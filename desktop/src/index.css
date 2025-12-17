@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+/* Force selector strategy manually */
+@variant dark (&:where(.dark, .dark *));
+
+
+/* 1. Define Custom Fonts */
+@font-face {
+  font-family: 'Segoe Script';
+  src: url('./assets/fonts/SegoeScript.ttf') format('truetype'); /* Adjust extension if .woff2 */
+  font-weight: normal;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'Sans Serif Collection';
+  src: url('./assets/fonts/SansSerifCollection.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'GeistMono';
+  src: url('./assets/fonts/GeistMono-Bold.otf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'GeistMono';
+  src: url('./assets/fonts/GeistMono-Medium.otf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'GeistMono';
+  src: url('./assets/fonts/GeistMono-Regular.otf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'Satoshi';
+  src: url('./assets/fonts/Satoshi-Bold.otf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'Satoshi';
+  src: url('./assets/fonts/Satoshi-Medium.otf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'Satoshi';
+  src: url('./assets/fonts/Satoshi-Regular.otf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+}
+
+/* 2. Configure Theme Variables */
+@theme {
+  /* Fonts */
+  --font-segoe: "Segoe Script", cursive;
+  --font-sans-collection: "Sans Serif Collection", sans-serif;
+  --font-family-geist-mono: "GeistMono", monospace;
+  --font-family-satoshi: "Satoshi", sans-serif;
+
+  /* --- Dark Mode Colors --- */
+  --color-dark-bg: #141414;
+  --color-dark-sidebar: #141414;
+  --color-dark-input: #212121;
+  --color-dark-sidebar-stroke: #3E3939;
+  --color-dark-circle-bg: #3B3B3B;
+  --color-dark-text-secondary: #B1A8A8;
+
+  /* --- Light Mode Colors --- */
+  --color-light-bg: #FAF9F5;
+  --color-light-sidebar: #FAF9F5;
+  --color-light-input: #FFFFFF;
+  --color-light-stroke: #B9E0A6;
+  --color-light-sidebar-stroke: #C0B6B6;
+  --color-light-text-primary: #3D3D3A;
+  --color-light-text-secondary: #949494;
+}
+
+/* 3. Global Reset */
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  @apply bg-light-bg dark:bg-dark-bg text-light-text-primary dark:text-white transition-colors duration-200;
+}
