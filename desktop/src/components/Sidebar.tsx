@@ -32,7 +32,7 @@ const Sidebar = () => {
     >
       {/* 1. Logo Section */}
       {/* Design says Y:19. We use paddingTop to mimic this space */}
-      <div className="pt-[19px] mb-[63px] cursor-pointer" onClick={() => navigate('/')}>
+      <div className="pt-[19px] mb-[43px] cursor-pointer" onClick={() => navigate('/')}>
         <img 
           src={logo} 
           alt="Logo" 
@@ -41,12 +41,16 @@ const Sidebar = () => {
       </div>
 
       {/* 2. Navigation Group */}
-      <div className="flex flex-col gap-[27px] w-full items-center">
+      <div className="flex flex-col gap-[10px] w-full items-center">
         
         {/* New Chat Button */}
         <button 
           onClick={() => navigate('/')}
-          className="w-[25px] h-[25px] flex items-center justify-center hover:opacity-80 transition-opacity"
+          className="
+            w-[35px] h-[35px] flex items-center justify-center rounded-xl
+            transition-colors duration-200 cursor-pointer
+            hover:bg-[#CAE8BD] dark:hover:bg-[#212121]
+          "
         >
           <img src={newChatIcon} alt="New Chat" className="w-[25px] h-[25px]" />
         </button>
@@ -54,9 +58,13 @@ const Sidebar = () => {
         {/* Search Button */}
         <button 
           onClick={() => navigate('/search')}
-          className="w-[25px] h-[25px] flex items-center justify-center hover:opacity-80 transition-opacity"
+          className="
+            w-[35px] h-[35px] flex items-center justify-center rounded-xl
+            transition-colors duration-200 cursor-pointer
+            hover:bg-[#CAE8BD] dark:hover:bg-[#212121]
+          "
         >
-          <img src={searchIcon} alt="Search" className="w-[40px] h-[40px]" />
+          <img src={searchIcon} alt="Search" className="w-[25px] h-[25px]" />
         </button>
 
       </div>
@@ -69,7 +77,7 @@ const Sidebar = () => {
       <div className="pb-[26px]"> 
         <button 
           onClick={() => navigate('/profile')}
-          className="hover:opacity-80 transition-opacity"
+          className="hover:opacity-80 transition-opacity cursor-pointer"
         >
           <img 
             src={CatAvatar} 

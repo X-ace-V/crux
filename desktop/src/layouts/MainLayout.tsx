@@ -11,7 +11,7 @@ const MainLayout = () => {
 
       {/* Main Content Area */}
       {/* We add ml-[66px] because the sidebar is fixed/absolute positioned */}
-      <main className="flex-1 ml-[66px] h-full relative flex flex-col">
+      <main className="flex-1 ml-[46px] h-full relative flex flex-col">
         
         {/* We place the Theme Toggle here or inside the specific pages. 
             Based on design, it's at Top Right. It's better to keep it global in Layout. */}

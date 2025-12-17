@@ -15,7 +15,7 @@ const ThemeToggle = () => {
   return (
     <button 
       onClick={toggleTheme}
-      className="w-[20px] h-[20px] flex items-center justify-center hover:opacity-80 transition-opacity"
+      className="w-[20px] h-[20px] flex items-center justify-center hover:opacity-80 transition-opacity cursor-pointer"
     >
       {theme === 'dark' ? (
         <img src={LightThemeIcon} alt="Switch to Light" className="w-[20px] h-[20px]" />

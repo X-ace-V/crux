@@ -96,3 +96,14 @@ body {
   overflow: hidden;
   @apply bg-light-bg dark:bg-dark-bg text-light-text-primary dark:text-white transition-colors duration-200;
 }
+
+/* Utility to hide scrollbar for Chrome, Safari and Opera */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Utility to hide scrollbar for IE, Edge and Firefox */
+.no-scrollbar {
+  -ms-overflow-style: none;  /* IE and Edge */
+  scrollbar-width: none;  /* Firefox */
+}
