@@ -1,0 +1,33 @@
+import { useEffect, useRef } from 'react';
+import type { Message } from '../../types/chat';
+import MessageBubble from './MessageBubble';
+
+interface ChatStreamProps {
+  messages: Message[];
+}
+
+const ChatStream = ({ messages }: ChatStreamProps) => {
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll to bottom when new messages arrive
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  return (
+    // Outer container: Flex column, takes available space, hides scrollbar
+    <div className="flex-1 w-full overflow-y-auto no-scrollbar px-4">
+      <div className="w-full max-w-[800px] mx-auto pt-8 pb-4">
+        
+        {messages.map((msg, index) => (
+          <MessageBubble key={index} message={msg} />
+        ))}
+        
+        {/* Invisible element to anchor scrolling to bottom */}
+        <div ref={bottomRef} />
+      </div>
+    </div>
+  );
+};
+
+export default ChatStream;

@@ -1,5 +1,5 @@
 @import "tailwindcss";
-
+@plugin "@tailwindcss/typography";
 /* Force selector strategy manually */
 @variant dark (&:where(.dark, .dark *));
 

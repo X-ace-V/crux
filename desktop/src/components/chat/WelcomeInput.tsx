@@ -7,7 +7,13 @@ import MicBlack from '../../assets/mic-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
 
-const WelcomeInput = () => {
+interface WelcomeInputProps {
+  onSendMessage?: (text: string) => void;
+  isChatMode?: boolean; // New prop to hide "Welcome" text
+}
+
+// 1. Updated Component Signature to accept props
+const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const [inputText, setInputText] = useState('');
@@ -50,7 +56,6 @@ const WelcomeInput = () => {
     }
 
     // 2. Shrink to 'auto' to correctly calculate the new smaller size
-    // We use 'auto' instead of '0px' to respect padding
     textarea.style.height = 'auto';
 
     // 3. Measure Content
@@ -68,21 +73,37 @@ const WelcomeInput = () => {
 
   }, [inputText]);
 
+  // --- NEW: Send Handlers ---
+  const handleSend = () => {
+    if (!hasText || !onSendMessage) return;
+    onSendMessage(inputText);
+    setInputText(''); // This triggers useEffect to reset height to 120px
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  };
+
   return (
     <div className="flex flex-col items-center w-full px-4">
       
-      {/* 1. Welcome Text */}
-      <h1 className="
-        font-segoe text-4xl md:text-5xl mb-8
-        text-light-text-primary dark:text-white 
-        transition-colors duration-200
-        text-center z-0
-      ">
-        Welcome, mev
-      </h1>
+      {/* 1. Welcome Text - Conditional Rendering based on isChatMode */}
+      {!isChatMode && (
+        <h1 className="
+          font-segoe text-4xl md:text-5xl mb-8
+          text-light-text-primary dark:text-white 
+          transition-colors duration-200
+          text-center z-0
+        ">
+          Welcome, mev
+        </h1>
+      )}
 
       {/* WRAPPER */}
-      <div className="relative w-full max-w-[700px] h-[120px]">
+      <div className="relative w-full max-w-[800px] h-[120px]">
         
         {/* INPUT BUBBLE */}
         <div 
@@ -98,14 +119,14 @@ const WelcomeInput = () => {
           {/* TOP SECTION: Text Area */}
           <textarea 
             ref={textareaRef}
-            placeholder="Ask Anything"
+            placeholder="Ask   anything"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
-            // Inline style forces cursor size to be consistent (20px)
-            style={{ lineHeight: '20px' }}
+            // Added onKeyDown handler
+            onKeyDown={handleKeyDown}
             className="
               w-full flex-1 bg-transparent resize-none outline-none 
-              pt-5 px-8 text-sm font-sans-collection
+              pt-5 px-6 text-sm font-sans-collection
               placeholder-light-text-secondary dark:placeholder-dark-text-secondary
               text-light-text-primary dark:text-white
               no-scrollbar overflow-y-auto z-10
@@ -119,7 +140,7 @@ const WelcomeInput = () => {
           " />
 
           {/* BOTTOM SECTION: Footer Toolbar */}
-          <div className="h-[50px] w-full flex items-center justify-between px-[20px] shrink-0 z-30 bg-light-input dark:bg-dark-input">
+          <div className="h-[50px] w-full flex items-center justify-between pl-[10px] pr-[10px] shrink-0 z-30 bg-light-input dark:bg-dark-input">
             
             {/* Left: Plus Icon */}
             <button 
@@ -132,7 +153,7 @@ const WelcomeInput = () => {
             </button>
 
             {/* Right: Mic & Send */}
-            <div className="flex items-center gap-[25px]">
+            <div className="flex items-center gap-[5px]">
               
               {/* Mic Icon */}
               <button 
@@ -145,7 +166,10 @@ const WelcomeInput = () => {
               </button>
 
               {/* Send Button */}
-              <button className={`
+              {/* Added onClick Handler */}
+              <button 
+                onClick={handleSend}
+                className={`
                 w-[40px] h-[40px] rounded-full flex items-center justify-center
                 transition-colors duration-200 active:scale-95
                 ${sendButtonBg}
