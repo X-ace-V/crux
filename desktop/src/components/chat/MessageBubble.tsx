@@ -1,5 +1,6 @@
 import type { Message } from '../../types/chat';
 import MarkdownRenderer from './MarkdownRenderer';
+import CopyButton from '../common/CopyButton';
 
 interface MessageBubbleProps {
   message: Message;
@@ -25,9 +26,19 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
 
   // Agent Message: Plain Text, Left Aligned, Full Width
   return (
-    <div className="flex w-full justify-start mb-6">
-      <div className="w-full font-family-satoshi leading-relaxed">
+    <div className="flex flex-col w-full justify-start mb-6 group">
+      <div className="w-full font-sans-collection">
         <MarkdownRenderer content={message.content} />
+      </div>
+
+      {/* 
+        ACTION TOOLBAR:
+        - Appears below the message
+        - Contains the Copy Button for the raw markdown
+        - 'mt-2': margin top spacing
+      */}
+      <div className="mt-2 flex items-center justify-start">
+        <CopyButton text={message.content} />
       </div>
     </div>
   );

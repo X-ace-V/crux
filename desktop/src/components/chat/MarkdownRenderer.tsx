@@ -71,14 +71,14 @@ const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
             // A. BLOCK CODE (Triple backticks)
             if (!inline && match) {
               return (
-                <div className="rounded-lg overflow-hidden my-4 border border-gray-200 dark:border-[#333]">
+                <div className="rounded-lg overflow-hidden my-4">
                   {/* Header Bar */}
-                  <div className="bg-[#eaeaea] dark:bg-[#262626] px-4 py-1 text-xs text-gray-600 dark:text-gray-400 font-mono uppercase font-bold tracking-wider">
+                  <div className="bg-[#E7E7E7] dark:bg-[#1E1E1E] px-4 py-1 text-xs text-[#000000] dark:text-[#ffffff] italic tracking-wider">
                     {match[1]}
                   </div>
                   
-                  {/* Container: Controls the REAL Background Color (#171717 / #f9f9f9) */}
-                  <div className="bg-[#f9f9f9] dark:bg-[#171717]">
+                  {/* Container: Controls the REAL Background Color (#1E1E1E / #E7E7E7) */}
+                  <div className="bg-[#E7E7E7] dark:bg-[#1E1E1E]">
                     <SyntaxHighlighter
                       style={isDark ? themeOneDark : themeOneLight}
                       language={match[1]}
