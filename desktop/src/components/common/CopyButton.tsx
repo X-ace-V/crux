@@ -40,7 +40,7 @@ const CopyButton = ({ text, className = '' }: CopyButtonProps) => {
   return (
     <button 
       onClick={handleCopy}
-      className={`flex items-center justify-center transition-all duration-200 ${className}`}
+      className={`flex items-center justify-center transition-all duration-200 cursor-pointer ${className}`}
       aria-label={isCopied ? "Copied" : "Copy to clipboard"}
     >
       <img 
@@ -48,7 +48,7 @@ const CopyButton = ({ text, className = '' }: CopyButtonProps) => {
         alt="Copy" 
         // Increased size slightly to 18px for better visibility as requested, 
         // or keep 16px if preferred. opacity-100 to ensure visibility.
-        className="w-[16px] h-[16px] opacity-70 hover:opacity-100 transition-opacity" 
+        className="w-[14px] h-[14px] opacity-70 hover:opacity-100 transition-opacity" 
       />
     </button>
   );

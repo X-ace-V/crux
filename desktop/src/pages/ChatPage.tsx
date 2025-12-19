@@ -6,16 +6,63 @@ import type { Message } from '../types/chat';
 
 const ChatPage = () => {
   const [messages, setMessages] = useState<Message[]>([]);
-  const isChatMode = messages.length > 0;
+  const [isLoading, setIsLoading] = useState(false);
+
+  const isChatMode = messages.length > 0 || isLoading;
 
   const handleSendMessage = async (text: string) => {
     const userMsg: Message = { role: 'user', content: text };
-    setMessages((prev) => [...prev, userMsg]);
-
-    const responseText = await sendMessageToAgent(text);
     
-    const agentMsg: Message = { role: 'agent', content: responseText };
-    setMessages((prev) => [...prev, agentMsg]);
+    // 1. Initialize with isStreaming: true
+    const agentMsg: Message = { role: 'agent', content: '', isStreaming: true };
+    
+    setMessages((prev) => [...prev, userMsg, agentMsg]);
+    setIsLoading(true);
+
+    await sendMessageToAgent(text, {
+      onToken: (token) => {
+        setIsLoading(false);
+        setMessages((prev) => {
+          const newHistory = [...prev];
+          const lastIndex = newHistory.length - 1;
+          if (newHistory[lastIndex].role === 'agent') {
+            newHistory[lastIndex] = {
+              ...newHistory[lastIndex],
+              content: newHistory[lastIndex].content + token
+            };
+          }
+          return newHistory;
+        });
+      },
+      onComplete: () => {
+        setIsLoading(false);
+        // 2. Mark streaming as finished so the button can appear
+        setMessages((prev) => {
+          const newHistory = [...prev];
+          const lastIndex = newHistory.length - 1;
+          if (newHistory[lastIndex].role === 'agent') {
+            newHistory[lastIndex] = { ...newHistory[lastIndex], isStreaming: false };
+          }
+          return newHistory;
+        });
+      },
+      onError: (err) => {
+        console.error(err);
+        setIsLoading(false);
+        setMessages((prev) => {
+            const newHistory = [...prev];
+            const lastIndex = newHistory.length - 1;
+            if (newHistory[lastIndex].role === 'agent') {
+                newHistory[lastIndex] = {
+                    ...newHistory[lastIndex],
+                    content: "Error connecting to server.",
+                    isStreaming: false // Also stop streaming on error
+                };
+            }
+            return newHistory;
+        });
+      }
+    });
   };
 
   return (
@@ -24,8 +71,17 @@ const ChatPage = () => {
       {/* 1. Chat Stream Layer */}
       {/* Absolute inset-0 fills the screen. pb-[140px] creates empty space at bottom for the input box */}
       {isChatMode && (
-        <div className="absolute inset-0 overflow-y-auto no-scrollbar pb-[140px]">
-           <ChatStream messages={messages} />
+        <div 
+            className="absolute inset-0 overflow-y-auto no-scrollbar pb-[140px]"
+            style={{
+            // "black" = Visible, "transparent" = Invisible
+            // 1. Keep fully visible until 150px from bottom (Top of input box)
+            // 2. Fade to invisible by 60px from bottom (Middle of input box)
+            maskImage: 'linear-gradient(to bottom, black calc(100% - 150px), transparent calc(100% - 60px))',
+            WebkitMaskImage: 'linear-gradient(to bottom, black calc(100% - 150px), transparent calc(100% - 60px))'
+          }}
+        >
+           <ChatStream messages={messages} isLoading={isLoading} />
         </div>
       )}
 

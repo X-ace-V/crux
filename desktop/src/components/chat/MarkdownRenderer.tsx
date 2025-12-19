@@ -5,6 +5,8 @@ import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { useTheme } from '../../context/ThemeContext';
 import 'katex/dist/katex.min.css';
+import CopyButton from '../common/CopyButton';
+import remarkGfm from 'remark-gfm';
 
 interface MarkdownRendererProps {
   content: string;
@@ -50,6 +52,9 @@ const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
       prose-strong:text-light-text-primary dark:prose-strong:text-white
       prose-li:marker:text-black dark:prose-li:marker:text-white
       prose-li:text-light-text-primary dark:prose-li:text-white
+
+      prose-a:text-[#339cff] dark:prose-a:text-[#339cff]
+      prose-a:no-underline hover:prose-a:underline
       
       prose-code:before:content-none prose-code:after:content-none
       prose-code:bg-transparent
@@ -62,9 +67,18 @@ const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
       prose-pre:my-0
     ">
       <ReactMarkdown
-        remarkPlugins={[remarkMath]}
+        remarkPlugins={[remarkMath, remarkGfm]}
         rehypePlugins={[rehypeKatex]}
         components={{
+
+          a: ({ node, ...props }) => (
+            <a 
+              {...props} 
+              target="_blank" 
+              rel="noopener noreferrer" 
+              className="text-[#339cff] hover:underline cursor-pointer break-words"
+            />
+          ),
           code({ node, inline, className, children, ...props }: any) {
             const match = /language-(\w+)/.exec(className || '');
             
@@ -73,8 +87,11 @@ const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
               return (
                 <div className="rounded-lg overflow-hidden my-4">
                   {/* Header Bar */}
-                  <div className="bg-[#E7E7E7] dark:bg-[#1E1E1E] px-4 py-1 text-xs text-[#000000] dark:text-[#ffffff] italic tracking-wider">
-                    {match[1]}
+                  <div className="bg-[#E7E7E7] dark:bg-[#1E1E1E] px-2 h-6 text-xs text-[#000000] dark:text-[#ffffff] italic tracking-wider flex items-center justify-between">
+                    <span>{match[1]}</span>
+                    <div className="ml-6">
+                        <CopyButton text={String(children).replace(/\n$/, '')} />
+                    </div>
                   </div>
                   
                   {/* Container: Controls the REAL Background Color (#1E1E1E / #E7E7E7) */}
