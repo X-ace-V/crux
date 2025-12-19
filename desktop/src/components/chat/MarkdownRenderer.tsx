@@ -97,6 +97,7 @@ const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
                   {/* Container: Controls the REAL Background Color (#1E1E1E / #E7E7E7) */}
                   <div className="bg-[#E7E7E7] dark:bg-[#1E1E1E]">
                     <SyntaxHighlighter
+                      className="code-scrollbar"
                       style={isDark ? themeOneDark : themeOneLight}
                       language={match[1]}
                       PreTag="div"

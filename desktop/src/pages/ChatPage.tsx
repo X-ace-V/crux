@@ -72,7 +72,7 @@ const ChatPage = () => {
       {/* Absolute inset-0 fills the screen. pb-[140px] creates empty space at bottom for the input box */}
       {isChatMode && (
         <div 
-            className="absolute inset-0 overflow-y-auto no-scrollbar pb-[140px]"
+            className="absolute inset-0 overflow-y-auto custom-scrollbar pb-[140px]"
             style={{
             // "black" = Visible, "transparent" = Invisible
             // 1. Keep fully visible until 150px from bottom (Top of input box)
