@@ -33,7 +33,7 @@ export const sendMessageToAgent = async (
       const data: ChatResponse = await response.json();
       const fullText = data.response;
       
-      const chunkSize = 30;
+      const chunkSize = 10;
       let currentIndex = 0;
 
       const interval = setInterval(() => {
@@ -45,7 +45,7 @@ export const sendMessageToAgent = async (
         const chunk = fullText.slice(currentIndex, currentIndex + chunkSize);
         onToken(chunk);
         currentIndex += chunkSize;
-      }, 10);
+      }, 1);
 
     } else {
       // --- SCENARIO 2: REAL STREAMING (SSE Parsing) ---

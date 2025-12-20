@@ -1,22 +1,42 @@
 import { Outlet } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
-import ThemeToggle from '../components/ThemeToggle'; // We will create this next
+import ThemeToggle from '../components/ThemeToggle';
+import { useEnvironment } from '../context/EnvironmentContext';
+import { useTheme } from '../context/ThemeContext'; 
+import DesktopWhite from '../assets/desktop-white.svg'; 
+import DesktopBlack from '../assets/desktop-black.svg'; 
 
 const MainLayout = () => {
+  const { toggleEnvironment, isOpen } = useEnvironment();
+  const { theme } = useTheme();
+  
+  const desktopIcon = theme === 'dark' ? DesktopWhite : DesktopBlack;
+
   return (
     <div className="flex w-full h-screen bg-light-bg dark:bg-dark-bg transition-colors duration-200 overflow-hidden">
       
       {/* Left Sidebar (Fixed width) */}
       <Sidebar />
 
-      {/* Main Content Area */}
-      {/* We add ml-[66px] because the sidebar is fixed/absolute positioned */}
       <main className="flex-1 ml-[46px] h-full relative flex flex-col">
         
-        {/* We place the Theme Toggle here or inside the specific pages. 
-            Based on design, it's at Top Right. It's better to keep it global in Layout. */}
-        <div className="absolute top-[26px] right-[26px] z-50">
-           <ThemeToggle /> 
+        {/* TOP RIGHT CONTROLS */}
+        <div className="absolute top-[10px] right-[20px] z-50 flex items-center gap-4">
+
+            <div className={`transition-opacity duration-200 ${isOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
+              <ThemeToggle /> 
+            </div>
+
+           {/* Desktop Toggle Button */}
+           <button 
+             onClick={toggleEnvironment}
+             className={`
+                w-[20px] h-[20px] flex items-center justify-center cursor-pointer transition-all duration-200
+                ${isOpen ? 'opacity-100 hover:opacity-60' : 'opacity-40 hover:opacity-100'}
+             `}
+           >
+             <img src={desktopIcon} alt="Toggle Env" className="w-full h-full" />
+           </button> 
         </div>
 
         {/* This is where pages (Chat, Search) will be injected */}
