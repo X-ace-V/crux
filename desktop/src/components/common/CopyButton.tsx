@@ -48,7 +48,7 @@ const CopyButton = ({ text, className = '' }: CopyButtonProps) => {
         alt="Copy" 
         // Increased size slightly to 18px for better visibility as requested, 
         // or keep 16px if preferred. opacity-100 to ensure visibility.
-        className="w-[14px] h-[14px] opacity-70 hover:opacity-100 transition-opacity" 
+        className="w-3.5 h-3.5 opacity-70 hover:opacity-100 transition-opacity" 
       />
     </button>
   );

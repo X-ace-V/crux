@@ -118,7 +118,7 @@ const ChatPage = () => {
       `}>
         {isChatMode && (
           <div 
-            className="absolute inset-0 overflow-y-auto custom-scrollbar pb-[140px]"
+            className="absolute inset-0 overflow-y-auto custom-scrollbar pb-35"
             style={{
               maskImage: 'linear-gradient(to bottom, black calc(100% - 150px), transparent calc(100% - 60px))',
               WebkitMaskImage: 'linear-gradient(to bottom, black calc(100% - 150px), transparent calc(100% - 60px))'

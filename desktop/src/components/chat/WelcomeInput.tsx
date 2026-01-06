@@ -144,7 +144,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
         </h1>
       )}
 
-      <div className="relative w-full max-w-[800px] h-[120px]">
+      <div className="relative w-full max-w-200 h-30">
         
         {/* --- POPUPS --- */}
         <PlusMenu 
@@ -199,18 +199,18 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
           />
 
           <div className="
-            absolute bottom-[50px] left-0 w-full h-[20px] z-20 pointer-events-none
-            bg-gradient-to-b from-transparent to-light-input dark:to-dark-input
+            absolute bottom-12.5 left-0 w-full h-5 z-20 pointer-events-none
+            bg-linear-to-b from-transparent to-light-input dark:to-dark-input
           " />
 
           {/* BOTTOM SECTION: Footer Toolbar */}
-          <div className="h-[50px] w-full flex items-center justify-between px-[10px] shrink-0 z-30 bg-light-input dark:bg-dark-input">
+          <div className="h-12.5 w-full flex items-center justify-between px-2.5 shrink-0 z-30 bg-light-input dark:bg-dark-input">
             
             {/* Left: Plus Icon */}
             <button 
               onClick={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
               className={`
-                w-[40px] h-[40px] rounded-full flex items-center justify-center
+                w-10 h-10 rounded-full flex items-center justify-center
                 transition-all duration-200 cursor-pointer
                 hover:bg-[#E6FADE] dark:hover:bg-dark-circle-bg
                 ${isPlusMenuOpen ? (isDark ? 'bg-dark-circle-bg' : 'bg-[#E6FADE]') : ''}
@@ -219,39 +219,39 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
               <img 
                 src={plusIcon} 
                 alt="Add" 
-                className={`w-[20px] h-[20px] transition-transform duration-200 ${isPlusMenuOpen ? 'rotate-45' : ''}`} 
+                className={`w-5 h-5 transition-transform duration-200 ${isPlusMenuOpen ? 'rotate-45' : ''}`} 
               />
             </button>
 
             {/* Right: Tools & Send */}
-            <div className="flex items-center gap-[5px]">
+            <div className="flex items-center gap-1.25">
               
               {/* Instant Search Icon (Only visible in 'web' mode) */}
               {activeMode === 'web' && (
-                  <div className="w-[40px] h-[40px] flex items-center justify-center animate-fade-in">
-                     <img src={instantIcon} alt="Instant" className="w-[20px] h-[20px]" />
+                  <div className="w-10 h-10 flex items-center justify-center animate-fade-in">
+                     <img src={instantIcon} alt="Instant" className="w-5 h-5" />
                   </div>
               )}
 
               {/* Mic Icon */}
               <button 
                 className="
-                w-[40px] h-[40px] rounded-full flex items-center justify-center
+                w-10 h-10 rounded-full flex items-center justify-center
                 transition-colors duration-200 cursor-pointer
                 hover:bg-[#E6FADE] dark:hover:bg-dark-circle-bg"
               >
-                 <img src={micIcon} alt="Mic" className="w-[20px] h-[20px]" />
+                 <img src={micIcon} alt="Mic" className="w-5 h-5" />
               </button>
 
               {/* Send Button */}
               <button 
                 onClick={handleSend}
                 className={`
-                w-[40px] h-[40px] rounded-full flex items-center justify-center
+                w-10 h-10 rounded-full flex items-center justify-center
                 transition-colors duration-200 active:scale-95
                 ${sendButtonBg}
               `}>
-                <img src={currentArrowIcon} alt="Send" className="w-[20px] h-[20px]" />
+                <img src={currentArrowIcon} alt="Send" className="w-5 h-5" />
               </button>
 
             </div>

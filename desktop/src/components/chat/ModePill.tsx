@@ -7,7 +7,7 @@ const ModePill = ({ mode }: ModePillProps) => {
   const label = mode === 'web' ? '@web search' : `@${mode}`;
 
   return (
-    <div className="absolute top-[20px] left-[24px] z-20 flex items-center select-none pointer-events-none">
+    <div className="absolute top-5 left-6 z-20 flex items-center select-none pointer-events-none">
       <span className="text-[#0096FF] text-sm font-family-satoshi whitespace-nowrap">
         {label}
       </span>

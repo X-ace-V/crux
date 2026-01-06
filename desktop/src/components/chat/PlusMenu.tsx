@@ -45,7 +45,7 @@ const PlusMenu = ({ isOpen, onClose, onSelectMode, onUpload }: PlusMenuProps) =>
       <div className="fixed inset-0 z-40" onClick={onClose} />
 
       <div className={`
-        absolute bottom-[60px] left-[10px] w-[200px] z-50 rounded-xl overflow-hidden
+        absolute bottom-15 left-2.5 w-50 z-50 rounded-xl overflow-hidden
         flex flex-col shadow-lg border-[0.5px]
         ${containerBg} ${borderColor}
       `}>
@@ -58,7 +58,7 @@ const PlusMenu = ({ isOpen, onClose, onSelectMode, onUpload }: PlusMenuProps) =>
             ${textColor} ${hoverColor} cursor-pointer
           `}
         >
-          <img src={pinIcon} alt="Upload" className="w-[25px] h-[25px]" />
+          <img src={pinIcon} alt="Upload" className="w-6.25 h-6.25" />
           <span>Upload files</span>
         </button>
 
@@ -73,7 +73,7 @@ const PlusMenu = ({ isOpen, onClose, onSelectMode, onUpload }: PlusMenuProps) =>
             ${textColor} ${hoverColor} cursor-pointer
           `}
         >
-          <img src={webIcon} alt="Web" className="w-[25px] h-[25px]" />
+          <img src={webIcon} alt="Web" className="w-6.25 h-6.25" />
           <span>Web search</span>
         </button>
 

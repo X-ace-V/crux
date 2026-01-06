@@ -36,7 +36,7 @@ const ThoughtSidebar = () => {
             onClick={closeSidePanel} 
             className="p-1 hover:opacity-60 transition-opacity cursor-pointer"
         >
-             <img src={closeIcon} alt="Close" className="w-[20px] h-[20px] transform rotate-45" />
+             <img src={closeIcon} alt="Close" className="w-5 h-5 transform rotate-45" />
         </button>
       </div>
 
@@ -52,14 +52,14 @@ const ThoughtSidebar = () => {
                     <div key={index} className="relative flex gap-4 pb-8 last:pb-0">
                         
                         {/* TIMELINE COLUMN */}
-                        <div className="relative flex flex-col items-center min-w-[24px]">
+                        <div className="relative flex flex-col items-center min-w-6">
                             <div className={`
-                                absolute top-[2px] w-[8px] h-[8px] rounded-full z-10
+                                absolute top-0.5 w-2 h-2 rounded-full z-10
                                 ${dotColor}
                             `} />
                             {!isLast && (
                                 <div className={`
-                                    absolute top-[14px] bottom-[-26px] w-[1px]
+                                    absolute top-3.5 -bottom-6.5 w-px
                                     ${lineColor}
                                 `} />
                             )}
@@ -67,12 +67,12 @@ const ThoughtSidebar = () => {
 
                         {/* CONTENT COLUMN */}
                         <div className="flex flex-col items-start gap-2 w-full">
-                             <div className="flex items-center flex-wrap -mt-1 min-h-[24px]">
+                             <div className="flex items-center flex-wrap -mt-1 min-h-6">
                                 
                                 <img 
                                     src={isSearching ? webIcon : sourcesIcon} 
                                     alt="icon" 
-                                    className="w-[18px] h-[18px] opacity-80 mr-3" 
+                                    className="w-4.5 h-4.5 opacity-80 mr-3" 
                                 />
                                 
                                 <span className={`text-base font-family-satoshi mr-3 ${isDark ? 'text-gray-200' : 'text-gray-700'}`}>

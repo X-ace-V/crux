@@ -44,7 +44,7 @@ const ThinkingProcess = ({ logs, isStreaming }: ThinkingProcessProps) => {
             <img 
               src={isSearching ? webIcon : sourcesIcon} 
               alt="icon" 
-              className="w-[16px] h-[16px] opacity-70" 
+              className="w-4 h-4 opacity-70" 
             />
             
             <span className={`text-sm font-family-satoshi ${isDark ? 'text-gray-300' : 'text-gray-600'}`}>
@@ -80,7 +80,7 @@ const ThinkingProcess = ({ logs, isStreaming }: ThinkingProcessProps) => {
         className={`
             text-base font-bold font-family-satoshi cursor-pointer hover:opacity-70 transition-opacity
             bg-clip-text text-transparent
-            bg-gradient-to-r from-[#000000] to-[#555555]
+            bg-linear-to-r from-[#000000] to-[#555555]
             dark:from-[#ffffff] dark:to-[#808080]
         `}
       >

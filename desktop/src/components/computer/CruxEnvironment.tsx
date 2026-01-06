@@ -88,7 +88,7 @@ const CruxEnvironment = () => {
     <div className={`h-full flex flex-col border-l-[0.5px] ${colors.borderColor} select-none`}>
       
       {/* 1. TOP STRIP */}
-      <div className={`h-[40px] shrink-0 flex items-center justify-between px-4 ${colors.topStrip} border-b-[0.5px] ${colors.borderColor}`}>
+      <div className={`h-10 shrink-0 flex items-center justify-between px-4 ${colors.topStrip} border-b-[0.5px] ${colors.borderColor}`}>
         <span className={`font-mono font-bold text-lg ${colors.textColor}`}>CRUX Environment</span>
       </div>
 
@@ -96,8 +96,8 @@ const CruxEnvironment = () => {
       <div className="flex-1 flex overflow-hidden">
         
         {/* Left: Explorer */}
-        <div className={`w-[200px] flex flex-col shrink-0 ${colors.sidebarBg} border-r-[0.5px] ${colors.borderColor}`}>
-          <div className={`h-[35px] shrink-0 px-4 flex items-center text-xs font-bold tracking-wider ${colors.explorerBg} ${colors.textColor} opacity-80 uppercase border-b-[0.5px] ${colors.borderColor}`}>
+        <div className={`w-50 flex flex-col shrink-0 ${colors.sidebarBg} border-r-[0.5px] ${colors.borderColor}`}>
+          <div className={`h-8.75 shrink-0 px-4 flex items-center text-xs font-bold tracking-wider ${colors.explorerBg} ${colors.textColor} opacity-80 uppercase border-b-[0.5px] ${colors.borderColor}`}>
             <img src={FileExplorerIcon} alt="" className="w-5 h-5 mr-2" />
             Explorer
           </div>
@@ -118,7 +118,7 @@ const CruxEnvironment = () => {
           
           {/* File Tab Header */}
           {activeFile && (
-            <div className={`h-[35px] flex items-center justify-between px-4 ${colors.sidebarBg} border-b-[0.5px] ${colors.borderColor}`}>
+            <div className={`h-8.75 flex items-center justify-between px-4 ${colors.sidebarBg} border-b-[0.5px] ${colors.borderColor}`}>
               <div className="flex items-center gap-2">
                 <img src={getFileIcon(activeFile, isDark)} alt="icon" className="w-4 h-4 opacity-70" />
                 <span className={`text-sm ${colors.textColor}`}>{activeFile.name}</span>
@@ -191,7 +191,7 @@ const CruxEnvironment = () => {
               // EMPTY STATE
               <div className="absolute inset-0 flex flex-col items-center justify-center">
                 <img src={SleepingCat} alt="No File" className="w-40 h-40 opacity-30 grayscale" />
-                <span className="text-[#808080] italic text-sm max-w-[200px] text-center">
+                <span className="text-[#808080] italic text-sm max-w-50 text-center">
                   No File Selected
                 </span>
               </div>
@@ -202,7 +202,7 @@ const CruxEnvironment = () => {
       </div>
 
       {/* 3. BOTTOM STRIP */}
-      <div className={`h-[30px] shrink-0 flex items-center px-4 ${colors.bottomStrip} border-t-[0.5px] ${colors.borderColor}`}>
+      <div className={`h-7.5 shrink-0 flex items-center px-4 ${colors.bottomStrip} border-t-[0.5px] ${colors.borderColor}`}>
         <button className="flex items-center gap-2 hover:opacity-80 transition-opacity cursor-pointer">
           <img src={ZipIcon} alt="Zip" className="w-4 h-4" />
           <span className={`text-xs ${colors.textColor}`}>Download as zip</span>

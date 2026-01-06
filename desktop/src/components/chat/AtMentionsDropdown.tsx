@@ -23,7 +23,7 @@ const AtMentionsDropdown = ({ onSelect, onClose }: AtMentionsDropdownProps) => {
       <div className="fixed inset-0 z-40" onClick={onClose} />
       
       <div className={`
-        absolute bottom-[60px] left-[20px] w-[220px] z-50 rounded-xl overflow-hidden
+        absolute bottom-15 left-5 w-55 z-50 rounded-xl overflow-hidden
         shadow-lg border-[0.5px] flex flex-col py-1
         ${containerBg} ${borderColor}
       `}>
@@ -38,7 +38,7 @@ const AtMentionsDropdown = ({ onSelect, onClose }: AtMentionsDropdownProps) => {
             ${textColor} ${hoverColor} cursor-pointer
           `}
         >
-          <img src={webIcon} alt="Web" className="w-[20px] h-[20px]" />
+          <img src={webIcon} alt="Web" className="w-5 h-5" />
           <span>Web search</span>
         </button>
       </div>

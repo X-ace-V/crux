@@ -76,7 +76,7 @@ const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
               {...props} 
               target="_blank" 
               rel="noopener noreferrer" 
-              className="text-[#339cff] hover:underline cursor-pointer break-words"
+              className="text-[#339cff] hover:underline cursor-pointer wrap-break-word"
             />
           ),
           code({ node, inline, className, children, ...props }: any) {

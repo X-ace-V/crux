@@ -18,7 +18,7 @@ const ChatStream = ({ messages, isLoading = false }: ChatStreamProps) => {
   return (
     // Outer container: Flex column, takes available space, hides scrollbar
     <div className="flex-1 w-full overflow-y-auto custom-scrollbar px-4">
-      <div className="w-full max-w-[800px] mx-auto pt-8 pb-4">
+      <div className="w-full max-w-200 mx-auto pt-8 pb-4">
         
         {messages.map((msg, index) => (
           <MessageBubble key={index} message={msg} />
