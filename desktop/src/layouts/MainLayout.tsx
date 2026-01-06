@@ -7,10 +7,11 @@ import DesktopWhite from '../assets/desktop-white.svg';
 import DesktopBlack from '../assets/desktop-black.svg'; 
 
 const MainLayout = () => {
-  const { toggleEnvironment, isOpen } = useEnvironment();
+  const { toggleEnvironment, isOpen, panelView } = useEnvironment();
   const { theme } = useTheme();
   
   const desktopIcon = theme === 'dark' ? DesktopWhite : DesktopBlack;
+  const showDesktopToggle = !(isOpen && panelView === 'thoughts');
 
   return (
     <div className="flex w-full h-screen bg-light-bg dark:bg-dark-bg transition-colors duration-200 overflow-hidden">
@@ -28,15 +29,17 @@ const MainLayout = () => {
             </div>
 
            {/* Desktop Toggle Button */}
-           <button 
-             onClick={toggleEnvironment}
-             className={`
-                w-[20px] h-[20px] flex items-center justify-center cursor-pointer transition-all duration-200
-                ${isOpen ? 'opacity-100 hover:opacity-60' : 'opacity-40 hover:opacity-100'}
-             `}
-           >
-             <img src={desktopIcon} alt="Toggle Env" className="w-full h-full" />
-           </button> 
+           {showDesktopToggle && (
+             <button 
+               onClick={toggleEnvironment}
+               className={`
+                  w-[20px] h-[20px] flex items-center justify-center cursor-pointer transition-all duration-200
+                  ${isOpen ? 'opacity-100 hover:opacity-60' : 'opacity-40 hover:opacity-100'}
+               `}
+             >
+               <img src={desktopIcon} alt="Toggle Env" className="w-full h-full" />
+             </button> 
+           )}
         </div>
 
         {/* This is where pages (Chat, Search) will be injected */}

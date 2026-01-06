@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { Message } from '../../types/chat';
 import MessageBubble from './MessageBubble';
-import ThinkingIndicator from './ThinkingIndicator';
 
 interface ChatStreamProps {
   messages: Message[];
@@ -24,9 +23,6 @@ const ChatStream = ({ messages, isLoading = false }: ChatStreamProps) => {
         {messages.map((msg, index) => (
           <MessageBubble key={index} message={msg} />
         ))}
-
-        {/* Render Thinking Indicator if loading */}
-        {isLoading && <ThinkingIndicator />}
         
         {/* Invisible element to anchor scrolling to bottom */}
         <div ref={bottomRef} />

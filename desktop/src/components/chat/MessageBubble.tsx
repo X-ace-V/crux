@@ -1,6 +1,7 @@
 import type { Message } from '../../types/chat';
 import MarkdownRenderer from './MarkdownRenderer';
 import CopyButton from '../common/CopyButton';
+import ThinkingProcess from './ThinkingProcess';
 
 interface MessageBubbleProps {
   message: Message;
@@ -10,7 +11,6 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
   const isUser = message.role === 'user';
 
   if (isUser) {
-    // User Message: Colored Pill, Right Aligned, Max 60% Width
     return (
       <div className="flex w-full justify-end mb-6">
         <div className="
@@ -25,18 +25,30 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
     );
   }
 
-  // Agent Message: Plain Text, Left Aligned, Full Width
+  // Agent Message
   return (
     <div className="flex flex-col w-full justify-start mb-6 group">
+      
       <div className="w-full font-family-satoshi">
-        <MarkdownRenderer content={message.content} />
+        
+        {/* 1. Render Thinking Process if logs exist */}
+        {message.logs && message.logs.length > 0 && (
+          <ThinkingProcess 
+            logs={message.logs} 
+            isStreaming={!!message.isStreaming}
+          />
+        )}
+
+        {/* 2. Render Markdown Content (if any) */}
+        {/* Only show renderer if there is actual text content */}
+        {message.content && (
+            <div className="animate-fade-in">
+                <MarkdownRenderer content={message.content} />
+            </div>
+        )}
       </div>
 
-      {/* 
-         Hide toolbar while streaming.
-         Only show when isStreaming is undefined (old messages) or false (completed) 
-      */}
-      {!message.isStreaming && (
+      {!message.isStreaming && message.content && (
         <div className="mt-2 flex items-center justify-start animate-fade-in">
           <CopyButton text={message.content} />
         </div>

@@ -177,7 +177,7 @@ const CruxEnvironment = () => {
                   <CodeViewer 
                     content={activeFile.content || ''} 
                     language={getLanguageFromFilename(activeFile.name)}
-                  />
+                    />
                 )}
                 
                 {/* 6. Fallback/Unknown */}
