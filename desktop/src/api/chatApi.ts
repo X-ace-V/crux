@@ -1,99 +1,100 @@
-import type { ChatResponse } from '../types/chat';
+import type { SearchLog } from '../types/chat';
 
-const BASE_URL = 'http://127.0.0.1:5000';
-const ENDPOINT = '/chat'; 
+const API_URL = 'http://localhost:5000/api/search'; // Adjust port if needed
 
-interface StreamOptions {
-  onToken: (token: string) => void;
-  onComplete?: () => void;
-  onError?: (error: Error) => void;
+interface StreamCallbacks {
+  onToken: (text: string) => void;
+  onLogs: (logs: SearchLog[]) => void;
+  onComplete: () => void;
+  onError: (error: string) => void;
 }
 
 export const sendMessageToAgent = async (
-  message: string, 
-  { onToken, onComplete, onError }: StreamOptions
-): Promise<void> => {
+  query: string,
+  callbacks: StreamCallbacks,
+  sessionId: string = 'default-session-id'
+) => {
   try {
-    const response = await fetch(`${BASE_URL}${ENDPOINT}`, {
+    const response = await fetch(API_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({
+        query: query,
+        mode: 'instant', // Explicitly requesting Instant Mode
+        session_id: sessionId
+      }),
     });
 
     if (!response.ok) {
-      throw new Error('Network response was not ok');
+      throw new Error(`Server Error: ${response.statusText}`);
     }
 
-    const contentType = response.headers.get('content-type');
+    if (!response.body) {
+      throw new Error('Response body is empty');
+    }
 
-    // --- SCENARIO 1: FULL DUMP (Simulated Streaming) ---
-    if (contentType && contentType.includes('application/json')) {
-      const data: ChatResponse = await response.json();
-      const fullText = data.response;
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
       
-      const chunkSize = 10;
-      let currentIndex = 0;
+      if (done) {
+        break;
+      }
 
-      const interval = setInterval(() => {
-        if (currentIndex >= fullText.length) {
-          clearInterval(interval);
-          onComplete?.();
-          return;
-        }
-        const chunk = fullText.slice(currentIndex, currentIndex + chunkSize);
-        onToken(chunk);
-        currentIndex += chunkSize;
-      }, 1);
+      // Decode the chunk and append to buffer
+      buffer += decoder.decode(value, { stream: true });
 
-    } else {
-      // --- SCENARIO 2: REAL STREAMING (SSE Parsing) ---
-      if (!response.body) throw new Error('ReadableStream not supported.');
+      // Split by newline (NDJSON format)
+      // We might get multiple JSON objects in one chunk, or half of one.
+      const lines = buffer.split('\n');
 
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder('utf-8');
+      // The last element is potentially incomplete, keep it in the buffer
+      buffer = lines.pop() || '';
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
+      for (const line of lines) {
+        if (!line.trim()) continue; // Skip empty lines
 
-        const rawChunk = decoder.decode(value, { stream: true });
-        
-        // Split by newlines as multiple data packets might arrive at once
-        const lines = rawChunk.split('\n');
+        try {
+          const event = JSON.parse(line);
 
-        for (const line of lines) {
-          const trimmedLine = line.trim();
-          
-          if (!trimmedLine || !trimmedLine.startsWith('data: ')) continue;
+          switch (event.type) {
+            case 'log':
+              // Backend sends: { type: "logs", data: [...] }
+              if (event.data) {
+                callbacks.onLogs([event.data]); // Wrap in array to match signature, or update callback signature
+              }
+              break;
 
-          try {
-            // Remove "data: " prefix and parse the JSON
-            const jsonStr = trimmedLine.replace('data: ', '');
-            
-            // Check for explicit DONE signal if your backend sends it
-            if (jsonStr === '[DONE]') continue;
+            case 'content':
+              // Backend sends: { type: "content", data: "token" }
+              if (typeof event.data === 'string') {
+                callbacks.onToken(event.data);
+              }
+              break;
 
-            const data = JSON.parse(jsonStr);
-            
-            // Only send the actual text content
-            if (data.chunk) {
-              onToken(data.chunk);
-            }
-          } catch (e) {
-            console.error('Error parsing SSE JSON:', e);
+            case 'error':
+              callbacks.onError(event.data);
+              break;
+              
+            default:
+              console.warn('Unknown event type:', event.type);
           }
+        } catch (parseError) {
+          console.error('Error parsing JSON chunk:', parseError, line);
         }
       }
-      
-      onComplete?.();
     }
 
+    // Finished stream
+    callbacks.onComplete();
+
   } catch (error) {
-    console.error('Error calling chat API:', error);
-    if (onError && error instanceof Error) {
-      onError(error);
-    }
+    console.error('API Request Failed:', error);
+    callbacks.onError(error instanceof Error ? error.message : 'Unknown error occurred');
   }
 };

@@ -5,8 +5,8 @@ import type { SearchLog } from '../../types/chat';
 // Icons
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
-import SourcesWhite from '../../assets/code-white.svg'; 
-import SourcesBlack from '../../assets/code-black.svg';
+import SourcesWhite from '../../assets/sources-white.svg'; 
+import SourcesBlack from '../../assets/sources-black.svg';
 
 interface ThinkingProcessProps {
   logs: SearchLog[];

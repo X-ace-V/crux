@@ -14,5 +14,6 @@ export interface ChatResponse {
 export interface SearchLog {
   step: string; // "searching" | "sources"
   content: string; // The query string or "Sources found"
+  query?: string;
   sources?: Array<{ title: string; url: string }>; // Only present if step === 'sources'
 }

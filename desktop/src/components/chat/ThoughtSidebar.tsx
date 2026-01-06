@@ -24,7 +24,6 @@ const ThoughtSidebar = () => {
   const lineColor = isDark ? 'bg-[#3E3939]' : 'bg-[#E5E5E5]';
   const dotColor = isDark ? 'bg-[#3E3939]' : 'bg-[#E5E5E5]';
   
-  // Border color for the overlapping icons to match the background (creating the cutout effect)
   const ringColor = isDark ? 'border-dark-bg' : 'border-light-bg';
 
   return (
@@ -45,6 +44,7 @@ const ThoughtSidebar = () => {
       <div className="flex-1 overflow-y-auto p-6">
         <div className="flex flex-col">
             {thoughtLogs.map((log, index) => {
+                 // Logic to determine icon: if it has content (query), use Web icon. Else sources icon.
                  const isSearching = log.step === 'searching';
                  const isLast = index === thoughtLogs.length - 1;
 
@@ -53,16 +53,13 @@ const ThoughtSidebar = () => {
                         
                         {/* TIMELINE COLUMN */}
                         <div className="relative flex flex-col items-center min-w-[24px]">
-                            {/* The DOT */}
                             <div className={`
                                 absolute top-[2px] w-[8px] h-[8px] rounded-full z-10
                                 ${dotColor}
                             `} />
-
-                            {/* The LINE */}
                             {!isLast && (
                                 <div className={`
-                                    absolute top-[14px] bottom-[-32px] w-[1px]
+                                    absolute top-[14px] bottom-[-26px] w-[1px]
                                     ${lineColor}
                                 `} />
                             )}
@@ -70,24 +67,20 @@ const ThoughtSidebar = () => {
 
                         {/* CONTENT COLUMN */}
                         <div className="flex flex-col items-start gap-2 w-full">
-                             
-                             {/* Row: Icon + Title + (Inline Sources) */}
                              <div className="flex items-center flex-wrap -mt-1 min-h-[24px]">
                                 
-                                {/* Step Icon */}
                                 <img 
                                     src={isSearching ? webIcon : sourcesIcon} 
                                     alt="icon" 
                                     className="w-[18px] h-[18px] opacity-80 mr-3" 
                                 />
                                 
-                                {/* Step Text */}
                                 <span className={`text-base font-family-satoshi mr-3 ${isDark ? 'text-gray-200' : 'text-gray-700'}`}>
                                     {isSearching ? `Searching web :  ${log.content}` : `Sources :`}
                                 </span>
 
-                                {/* INLINE SOURCES STACK */}
-                                {!isSearching && log.sources && (
+                                {/* Display Sources if they exist, regardless of step type */}
+                                {log.sources && log.sources.length > 0 && (
                                     <div className="flex items-center -space-x-2">
                                         {log.sources.map((source, i) => (
                                             <a 
@@ -103,7 +96,7 @@ const ThoughtSidebar = () => {
                                                     alt={source.title} 
                                                     className={`
                                                         w-5 h-5 rounded-full object-cover
-                                                        border-2 ${ringColor}
+                                                        border-[1.5px] ${ringColor}
                                                     `} 
                                                 />
                                             </a>
