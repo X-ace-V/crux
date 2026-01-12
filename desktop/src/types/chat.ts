@@ -1,9 +1,26 @@
+export interface Source {
+  title: string;
+  url: string;
+}
+
+export interface SubEvent {
+  type: 'status' | 'sources' | 'log';
+  text?: string;           
+  query?: string;          
+  sources?: Source[];      
+}
+
+export interface ThinkingStep {
+  id: string;
+  title: string;        
+  subEvents: SubEvent[];  
+}
+
 export interface Message {
   role: 'user' | 'agent';
   content: string;
-  isStreaming?: boolean; 
-  logs?: SearchLog[]; 
-  thinkingDuration?: number;
+  isStreaming?: boolean;
+  thinkingSteps?: ThinkingStep[];
 }
 
 export interface ChatResponse {
@@ -12,8 +29,8 @@ export interface ChatResponse {
 }
 
 export interface SearchLog {
-  step: string; // "searching" | "sources"
-  content: string; // The query string or "Sources found"
+  step: string;
+  content: string;
   query?: string;
-  sources?: Array<{ title: string; url: string }>; // Only present if step === 'sources'
+  sources?: Array<{ title: string; url: string }>;
 }

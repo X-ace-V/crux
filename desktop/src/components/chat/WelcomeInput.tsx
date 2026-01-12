@@ -26,11 +26,11 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   // --- STATE ---
   const [inputText, setInputText] = useState('');
   const [boxHeight, setBoxHeight] = useState(120);
-  
+
   // Menu States
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
   const [isAtMenuOpen, setIsAtMenuOpen] = useState(false);
-  
+
   // Search Mode States
   const [activeMode, setActiveMode] = useState<string | null>(null); // 'web' | null
   const [searchMode, setSearchMode] = useState<string>('instant');   // 'instant'|'deep'|'finance'|'academic'
@@ -64,7 +64,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
     // Check for '@' trigger
     if (val.endsWith('@') && (val.length === 1 || val[val.length - 2] === ' ')) {
       setIsAtMenuOpen(true);
-    } 
+    }
     else if (!val.includes('@')) {
       setIsAtMenuOpen(false);
     }
@@ -74,7 +74,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
     setActiveMode(mode);
     setIsPlusMenuOpen(false);
     setIsAtMenuOpen(false);
-    
+
     if (inputText.endsWith('@')) {
       setInputText(prev => prev.slice(0, -1));
     }
@@ -83,7 +83,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
 
   const removeMode = () => {
     setActiveMode(null);
-    setIsSearchMenuOpen(false); // Close search menu if open
+    setIsSearchMenuOpen(false);
     textareaRef.current?.focus();
   };
 
@@ -105,14 +105,16 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
 
   const handleSend = () => {
     if (!hasText || !onSendMessage) return;
-    
-    // If Web mode is active, pass the specific search mode (e.g. 'academic')
-    // If not, pass null or handle default
+
+    // Determine mode to send:
+    // - If web search is active, send the specific search mode (instant/deep/finance/academic)
+    // - If web search is NOT active, send undefined (for future non-web chat)
     const modeToSend = activeMode === 'web' ? searchMode : undefined;
 
     onSendMessage(inputText, modeToSend);
+    
+    // Reset input but keep activeMode and searchMode for continuous web searching
     setInputText('');
-    setActiveMode(null); 
     setIsSearchMenuOpen(false);
   };
 
@@ -125,7 +127,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
 
   return (
     <div className="flex flex-col items-center w-full px-4">
-      
+
       {!isChatMode && (
         <h1 className="
           font-segoe text-4xl md:text-5xl mb-8
@@ -138,31 +140,31 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
       )}
 
       <div className="relative w-full max-w-200 h-30">
-        
+
         {/* --- POPUPS --- */}
-        <PlusMenu 
-          isOpen={isPlusMenuOpen} 
+        <PlusMenu
+          isOpen={isPlusMenuOpen}
           onClose={() => setIsPlusMenuOpen(false)}
           onSelectMode={activateMode}
           onUpload={() => console.log('Upload clicked')}
         />
 
-        <SearchModeMenu 
-           isOpen={isSearchMenuOpen}
-           onClose={() => setIsSearchMenuOpen(false)}
-           currentMode={searchMode}
-           onSelect={setSearchMode}
+        <SearchModeMenu
+          isOpen={isSearchMenuOpen}
+          onClose={() => setIsSearchMenuOpen(false)}
+          currentMode={searchMode}
+          onSelect={setSearchMode}
         />
 
         {isAtMenuOpen && (
-            <AtMentionsDropdown 
-                onSelect={activateMode} 
-                onClose={() => setIsAtMenuOpen(false)} 
-            />
+          <AtMentionsDropdown
+            onSelect={activateMode}
+            onClose={() => setIsAtMenuOpen(false)}
+          />
         )}
 
         {/* INPUT BUBBLE */}
-        <div 
+        <div
           style={{ height: `${boxHeight}px` }}
           className={`
             absolute bottom-0 w-full rounded-[30px] z-10 flex flex-col overflow-hidden
@@ -171,8 +173,8 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
             ${!isDark ? 'border border-light-stroke/40' : ''} 
           `}
         >
-          
-          <textarea 
+
+          <textarea
             ref={textareaRef}
             placeholder={activeMode ? "Ask anything..." : "Ask   anything"}
             value={inputText}
@@ -196,11 +198,11 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
 
           {/* BOTTOM SECTION: Footer Toolbar */}
           <div className="h-14 w-full flex items-center justify-between px-2.5 shrink-0 z-30 bg-light-input dark:bg-dark-input mb-1">
-            
+
             {/* Left: Capsule or Plus Button */}
             <div className="flex items-center">
               {activeMode === 'web' ? (
-                <WebSearchCapsule 
+                <WebSearchCapsule
                   isDark={isDark}
                   isMenuOpen={isPlusMenuOpen}
                   currentSearchMode={searchMode}
@@ -209,7 +211,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
                   onToggleSearchMenu={() => setIsSearchMenuOpen(!isSearchMenuOpen)}
                 />
               ) : (
-                <button 
+                <button
                   onClick={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
                   className={`
                     w-10 h-10 rounded-full flex items-center justify-center
@@ -218,10 +220,10 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
                     ${isPlusMenuOpen ? (isDark ? 'bg-dark-circle-bg' : 'bg-[#E6FADE]') : ''}
                   `}
                 >
-                  <img 
-                    src={plusIcon} 
-                    alt="Add" 
-                    className={`w-5 h-5 transition-transform duration-200 ${isPlusMenuOpen ? 'rotate-45' : ''}`} 
+                  <img
+                    src={plusIcon}
+                    alt="Add"
+                    className={`w-5 h-5 transition-transform duration-200 ${isPlusMenuOpen ? 'rotate-45' : ''}`}
                   />
                 </button>
               )}
@@ -229,17 +231,17 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
 
             {/* Right: Tools & Send */}
             <div className="flex items-center gap-1.25">
-              
-              <button 
+
+              <button
                 className="
                 w-10 h-10 rounded-full flex items-center justify-center
                 transition-colors duration-200 cursor-pointer
                 hover:bg-[#E6FADE] dark:hover:bg-dark-circle-bg"
               >
-                 <img src={micIcon} alt="Mic" className="w-5 h-5" />
+                <img src={micIcon} alt="Mic" className="w-5 h-5" />
               </button>
 
-              <button 
+              <button
                 onClick={handleSend}
                 className={`
                 w-10 h-10 rounded-full flex items-center justify-center

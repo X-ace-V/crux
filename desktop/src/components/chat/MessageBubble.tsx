@@ -28,23 +28,22 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
   // Agent Message
   return (
     <div className="flex flex-col w-full justify-start mb-6 group">
-      
+
       <div className="w-full font-family-satoshi">
-        
-        {/* 1. Render Thinking Process if logs exist */}
-        {message.logs && message.logs.length > 0 && (
-          <ThinkingProcess 
-            logs={message.logs} 
+
+        {/* 1. Render Thinking Process if thinkingSteps exist */}
+        {message.thinkingSteps && message.thinkingSteps.length > 0 && (
+          <ThinkingProcess
+            thinkingSteps={message.thinkingSteps}
             isStreaming={!!message.isStreaming}
           />
         )}
 
         {/* 2. Render Markdown Content (if any) */}
-        {/* Only show renderer if there is actual text content */}
         {message.content && (
-            <div className="animate-fade-in">
-                <MarkdownRenderer content={message.content} />
-            </div>
+          <div className="animate-fade-in">
+            <MarkdownRenderer content={message.content} />
+          </div>
         )}
       </div>
 

@@ -1,93 +1,155 @@
 import { useTheme } from '../../context/ThemeContext';
 import { useEnvironment } from '../../context/EnvironmentContext';
-import type { SearchLog } from '../../types/chat';
+import type { ThinkingStep, SubEvent } from '../../types/chat';
 
 // Icons
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
-import SourcesWhite from '../../assets/sources-white.svg'; 
+import SourcesWhite from '../../assets/sources-white.svg';
 import SourcesBlack from '../../assets/sources-black.svg';
 
 interface ThinkingProcessProps {
-  logs: SearchLog[];
+  thinkingSteps: ThinkingStep[];
   isStreaming: boolean;
 }
 
-const ThinkingProcess = ({ logs, isStreaming }: ThinkingProcessProps) => {
+const ThinkingProcess = ({ thinkingSteps, isStreaming }: ThinkingProcessProps) => {
   const { theme } = useTheme();
   const { openThoughts } = useEnvironment();
   const isDark = theme === 'dark';
 
   const webIcon = isDark ? WebWhite : WebBlack;
   const sourcesIcon = isDark ? SourcesWhite : SourcesBlack;
-  
-  // Cutout border color
+
+  // Cutout border color for favicon overlap
   const ringColor = isDark ? 'border-dark-bg' : 'border-light-bg';
 
-  const isThinkingComplete = !isStreaming && logs.length > 0;
+  // Helper: Get favicon from URL
+  const getFavicon = (url: string) => `https://www.google.com/s2/favicons?domain_url=${url}&sz=32`;
 
-  // --- LIVE STREAMING VIEW ---
-  if (!isThinkingComplete) {
-    if (logs.length === 0) return null;
+  // No steps yet
+  if (thinkingSteps.length === 0) return null;
 
-    const currentLog = logs[logs.length - 1];
-    const isSearching = currentLog.step === 'searching';
-    const getFavicon = (url: string) => `https://www.google.com/s2/favicons?domain_url=${url}&sz=32`;
+  const isThinkingComplete = !isStreaming && thinkingSteps.length > 0;
 
+  if (isThinkingComplete) {
     return (
-      <div className="flex flex-col w-full mb-6 animate-fade-in">
-         <div className={`text-base font-bold mb-4 font-family-satoshi ${isDark ? 'text-white' : 'text-black'}`}>
-            Thinking
-         </div>
-         
-         <div className="flex items-center gap-3 pl-4 animate-pulse">
-            <img 
-              src={isSearching ? webIcon : sourcesIcon} 
-              alt="icon" 
-              className="w-4 h-4 opacity-70" 
-            />
-            
-            <span className={`text-sm font-family-satoshi ${isDark ? 'text-gray-300' : 'text-gray-600'}`}>
-              {isSearching ? `Searching web :  ${currentLog.content}` : `Sources :`}
-            </span>
-
-             {!isSearching && currentLog.sources && (
-                // ADDED OVERLAP STYLING HERE
-                <div className="flex items-center -space-x-2 ml-2">
-                    {currentLog.sources.map((source, i) => (
-                        <img 
-                            key={i} 
-                            src={getFavicon(source.url)} 
-                            alt="source" 
-                            className={`
-                                w-5 h-5 rounded-full object-cover
-                                border-[1.5px] ${ringColor}
-                            `} 
-                        />
-                    ))}
-                </div>
-             )}
-         </div>
-      </div>
-    );
-  }
-
-  // --- DONE VIEW ---
-  return (
-    <div className="flex w-full mb-6">
-      <button 
-        onClick={() => openThoughts(logs)}
-        className={`
+      <div className="flex w-full mb-6">
+        <button
+          onClick={() => openThoughts(thinkingSteps)}
+          className={`
             text-base font-bold font-family-satoshi cursor-pointer hover:opacity-70 transition-opacity
             bg-clip-text text-transparent
             bg-linear-to-r from-[#000000] to-[#555555]
             dark:from-[#ffffff] dark:to-[#808080]
-        `}
-      >
+          `}
+        >
+          Thinking
+        </button>
+      </div>
+    );
+  }
+
+  const currentStep = thinkingSteps[thinkingSteps.length - 1];
+
+  return (
+    <div className="flex flex-col w-full mb-6 animate-pulse">
+      {/* Header */}
+      <div className={`text-base font-bold mb-3 font-family-satoshi ${isDark ? 'text-white' : 'text-black'}`}>
         Thinking
-      </button>
+      </div>
+
+      {/* Current Step Container */}
+      <div className="flex flex-col gap-2 pl-4">
+        
+        {/* Step Title */}
+        <div className="flex items-center gap-3">
+          <img
+            src={webIcon}
+            alt="task"
+            className="w-4 h-4 opacity-70"
+          />
+          <span className={`text-sm font-medium font-family-satoshi ${isDark ? 'text-gray-200' : 'text-gray-700'}`}>
+            {currentStep.title}
+          </span>
+        </div>
+
+        {/* Sub Events - Dimmed */}
+        {currentStep.subEvents.length > 0 && (
+          <div className="flex flex-col gap-2 pl-7">
+            {currentStep.subEvents.map((subEvent, index) => (
+              <SubEventItem
+                key={index}
+                subEvent={subEvent}
+                isDark={isDark}
+                sourcesIcon={sourcesIcon}
+                ringColor={ringColor}
+                getFavicon={getFavicon}
+              />
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
+};
+
+interface SubEventItemProps {
+  subEvent: SubEvent;
+  isDark: boolean;
+  sourcesIcon: string;
+  ringColor: string;
+  getFavicon: (url: string) => string;
+}
+
+const SubEventItem = ({ subEvent, isDark, sourcesIcon, ringColor, getFavicon }: SubEventItemProps) => {
+  // Status or Log text
+  if (subEvent.type === 'status' || subEvent.type === 'log') {
+    return (
+      <div className="flex items-center gap-2">
+        <span className={`text-xs font-family-satoshi ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
+          {subEvent.text}
+        </span>
+      </div>
+    );
+  }
+
+  // Sources
+  if (subEvent.type === 'sources') {
+    return (
+      <div className="flex items-center gap-2 flex-wrap">
+        <img
+          src={sourcesIcon}
+          alt="sources"
+          className="w-3.5 h-3.5 opacity-60"
+        />
+        
+        {subEvent.query && (
+          <span className={`text-xs font-family-satoshi ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
+            {subEvent.query}
+          </span>
+        )}
+
+        {subEvent.sources && subEvent.sources.length > 0 && (
+          <div className="flex items-center -space-x-2 ml-1">
+            {subEvent.sources.map((source, i) => (
+              <img
+                key={i}
+                src={getFavicon(source.url)}
+                alt={source.title}
+                className={`
+                  w-4 h-4 rounded-full object-cover
+                  border-[1.5px] ${ringColor}
+                `}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return null;
 };
 
 export default ThinkingProcess;
