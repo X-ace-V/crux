@@ -16,11 +16,15 @@ export interface ThinkingStep {
   subEvents: SubEvent[];  
 }
 
+export type SearchMode = 'instant' | 'deep' | 'finance' | 'academic';
+
 export interface Message {
   role: 'user' | 'agent';
   content: string;
   isStreaming?: boolean;
   thinkingSteps?: ThinkingStep[];
+  isWebSearch?: boolean;
+  mode?: SearchMode;   
 }
 
 export interface ChatResponse {

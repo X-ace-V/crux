@@ -75,7 +75,7 @@ const WebSearchCapsule = ({
   const closeIcon = plusIcon;
   const currentModeIcon = getSearchModeIcon();
 
-  const widthClass = isExpanded ? 'w-37.5' : 'w-10';
+  const widthClass = isExpanded ? 'w-35' : 'w-10';
   const contentOpacity = isExpanded ? 'opacity-100 delay-100' : 'opacity-0 duration-200';
 
   return (
