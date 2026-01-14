@@ -11,7 +11,7 @@ const MainLayout = () => {
   const { theme } = useTheme();
   
   const desktopIcon = theme === 'dark' ? DesktopWhite : DesktopBlack;
-  const showDesktopToggle = !(isOpen && panelView === 'thoughts');
+  const showDesktopToggle = !(isOpen && (panelView === 'thoughts' || panelView === 'citations'));
 
   return (
     <div className="flex w-full h-screen bg-light-bg dark:bg-dark-bg transition-colors duration-200 overflow-hidden">
@@ -19,10 +19,10 @@ const MainLayout = () => {
       {/* Left Sidebar (Fixed width) */}
       <Sidebar />
 
-      <main className="flex-1 ml-[46px] h-full relative flex flex-col">
+      <main className="flex-1 ml-11.5 h-full relative flex flex-col">
         
         {/* TOP RIGHT CONTROLS */}
-        <div className="absolute top-[10px] right-[20px] z-50 flex items-center gap-4">
+        <div className="absolute top-2.5 right-5 z-50 flex items-center gap-4">
 
             <div className={`transition-opacity duration-200 ${isOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
               <ThemeToggle /> 
@@ -33,7 +33,7 @@ const MainLayout = () => {
              <button 
                onClick={toggleEnvironment}
                className={`
-                  w-[20px] h-[20px] flex items-center justify-center cursor-pointer transition-all duration-200
+                  w-5 h-5 flex items-center justify-center cursor-pointer transition-all duration-200
                   ${isOpen ? 'opacity-100 hover:opacity-60' : 'opacity-40 hover:opacity-100'}
                `}
              >
