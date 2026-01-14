@@ -1,12 +1,12 @@
 import { useState, useEffect } from 'react';
 
-// Icons - Plus/Web/Close
+// Icons - Plus/Close
 import PlusWhite from '../../assets/plus-white.svg';
 import PlusBlack from '../../assets/plus-black.svg';
+
+// Icons - Web/Search Modes
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
-
-// Icons - Search Modes
 import InstantWhite from '../../assets/instant-white.svg';
 import InstantDark from '../../assets/instant-black.svg';
 import AcademicWhite from '../../assets/academic-white.svg';
@@ -16,10 +16,15 @@ import DeepDark from '../../assets/deep-black.svg';
 import FinanceWhite from '../../assets/finance-white.svg';
 import FinanceDark from '../../assets/finance-black.svg';
 
+// Agent Mode
+import AgentWhite from '../../assets/agent-white.svg';
+import AgentBlack from '../../assets/agent-black.svg';
+
 interface WebSearchCapsuleProps {
   isDark: boolean;
   isMenuOpen: boolean;
   currentSearchMode: string;
+  activeMode: string; 
   onToggleMenu: () => void;
   onCloseMode: () => void;
   onToggleSearchMenu: () => void;
@@ -29,6 +34,7 @@ const WebSearchCapsule = ({
     isDark, 
     isMenuOpen, 
     currentSearchMode,
+    activeMode,
     onToggleMenu, 
     onCloseMode,
     onToggleSearchMenu 
@@ -71,11 +77,13 @@ const WebSearchCapsule = ({
   const hoverCircleBg = isDark ? 'bg-[#212121]' : 'bg-[#FFFFFF]';
   
   const plusIcon = isDark ? PlusWhite : PlusBlack;
-  const webIcon = isDark ? WebWhite : WebBlack;
+  const modeIcon = activeMode === 'agent' 
+    ? (isDark ? AgentWhite : AgentBlack)
+    : (isDark ? WebWhite : WebBlack);
   const closeIcon = plusIcon;
   const currentModeIcon = getSearchModeIcon();
 
-  const widthClass = isExpanded ? 'w-35' : 'w-10';
+  const widthClass = isExpanded ? (activeMode === 'web' ? 'w-35' : 'w-22.5') : 'w-10';
   const contentOpacity = isExpanded ? 'opacity-100 delay-100' : 'opacity-0 duration-200';
 
   return (
@@ -118,23 +126,28 @@ const WebSearchCapsule = ({
                   <img src={closeIcon} alt="Close" className="w-5 h-5 transform rotate-45" />
                </div>
             ) : (
-               <img src={webIcon} alt="Web" className="w-5 h-5" />
+               <img src={modeIcon} alt={activeMode} className="w-5 h-5" />
             )}
           </button>
         </div>
 
-        {/* Divider 2 */}
-        <div className={`w-[0.5px] h-7.5 ${dividerColor} shrink-0`} />
+        {/* MODIFIED: 3. Right Section - Only Render for Web Mode */}
+        {activeMode === 'web' && (
+          <>
+            {/* Divider 2 */}
+            <div className={`w-[0.5px] h-7.5 ${dividerColor} shrink-0`} />
 
-        {/* 3. Right Section: Search Mode Toggle */}
-        <div className="w-12.5 h-full flex items-center justify-center shrink-0">
-           <button
-             onClick={(e) => { e.stopPropagation(); onToggleSearchMenu(); }}
-             className="w-full h-full flex items-center justify-center cursor-pointer hover:opacity-70 transition-opacity"
-           >
-              <img src={currentModeIcon} alt={currentSearchMode} className="w-5 h-5" />
-           </button>
-        </div>
+            {/* Right Section: Search Mode Toggle */}
+            <div className="w-12.5 h-full flex items-center justify-center shrink-0">
+               <button
+                 onClick={(e) => { e.stopPropagation(); onToggleSearchMenu(); }}
+                 className="w-full h-full flex items-center justify-center cursor-pointer hover:opacity-70 transition-opacity"
+               >
+                  <img src={currentModeIcon} alt={currentSearchMode} className="w-5 h-5" />
+               </button>
+            </div>
+          </>
+        )}
 
       </div>
 

@@ -3,6 +3,8 @@ import PinWhite from '../../assets/pin-white.svg';
 import PinBlack from '../../assets/pin-black.svg';
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
+import AgentWhite from '../../assets/agent-white.svg';
+import AgentBlack from '../../assets/agent-black.svg';
 
 interface PlusMenuProps {
   isOpen: boolean;
@@ -19,17 +21,22 @@ const PlusMenu = ({ isOpen, onClose, onSelectMode, onUpload }: PlusMenuProps) =>
 
   // Colors & Styles based on specs
   const containerBg = isDark ? 'bg-[#212121]' : 'bg-[#ffffff]';
-  const borderColor = isDark ? 'border-[#3E3939]' : 'border-[#C0B6B6]';
-  const dividerColor = isDark ? 'bg-[#3E3939]' : 'bg-[#C0B6B6]';
+  const borderColor = isDark ? 'border-[#3E3939]/10' : 'border-[#C0B6B6]/10';
   const textColor = isDark ? 'text-white' : 'text-[#3D3D3A]';
-  const hoverColor = isDark ? 'hover:bg-[#3E3939]/50' : 'hover:bg-[#F2F2F2]';
+  const hoverColor = isDark ? 'hover:bg-[#3B3B3B]' : 'hover:bg-[#E6FADE]';
 
   const pinIcon = isDark ? PinWhite : PinBlack;
   const webIcon = isDark ? WebWhite : WebBlack;
+  const AgentIcon = isDark ? AgentWhite : AgentBlack;
 
   const handleWebClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     onSelectMode('web');
+    onClose();
+  };
+  
+  const handleAgentClick = () => {
+    onSelectMode('agent');
     onClose();
   };
 
@@ -58,12 +65,9 @@ const PlusMenu = ({ isOpen, onClose, onSelectMode, onUpload }: PlusMenuProps) =>
             ${textColor} ${hoverColor} cursor-pointer
           `}
         >
-          <img src={pinIcon} alt="Upload" className="w-6.25 h-6.25" />
+          <img src={pinIcon} alt="Upload" className="w-5 h-5" />
           <span>Upload files</span>
         </button>
-
-        {/* Divider */}
-        <div className={`w-full h-[0.5px] ${dividerColor}`} />
 
         {/* Web Search Option */}
         <button 
@@ -73,8 +77,20 @@ const PlusMenu = ({ isOpen, onClose, onSelectMode, onUpload }: PlusMenuProps) =>
             ${textColor} ${hoverColor} cursor-pointer
           `}
         >
-          <img src={webIcon} alt="Web" className="w-6.25 h-6.25" />
+          <img src={webIcon} alt="Web" className="w-5 h-5" />
           <span>Web search</span>
+        </button>
+
+        {/* Agent Mode Option */}
+        <button 
+          onClick={handleAgentClick}
+          className={`
+            w-full px-4 py-3 flex items-center gap-3 transition-colors text-sm font-family-satoshi
+            ${textColor} ${hoverColor} cursor-pointer
+          `}
+        >
+          <img src={AgentIcon} alt="Agent" className="w-5 h-5" />
+          <span>Agent mode</span>
         </button>
 
       </div>

@@ -201,11 +201,12 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
 
             {/* Left: Capsule or Plus Button */}
             <div className="flex items-center">
-              {activeMode === 'web' ? (
+              {activeMode ? (
                 <WebSearchCapsule
                   isDark={isDark}
                   isMenuOpen={isPlusMenuOpen}
                   currentSearchMode={searchMode}
+                  activeMode={activeMode}
                   onToggleMenu={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
                   onCloseMode={removeMode}
                   onToggleSearchMenu={() => setIsSearchMenuOpen(!isSearchMenuOpen)}

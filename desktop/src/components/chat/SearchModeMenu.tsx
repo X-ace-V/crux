@@ -7,13 +7,10 @@ import DeepWhite from '../../assets/deep-white.svg';
 import FinanceWhite from '../../assets/finance-white.svg';
 
 // Icons - Light Mode (Dark)
-import InstantDark from '../../assets/instant-black.svg'; // Assuming -black based on file tree, or -dark per prompt. Using variable to map.
+import InstantDark from '../../assets/instant-black.svg';
 import AcademicDark from '../../assets/academic-black.svg';
 import DeepDark from '../../assets/deep-black.svg';
 import FinanceDark from '../../assets/finance-black.svg';
-
-// NOTE: Ensure these specific filenames exist in your assets folder as requested.
-// If your file tree actually uses 'black' suffix (e.g. academic-black.svg), please rename the import accordingly.
 
 interface SearchModeMenuProps {
   isOpen: boolean;
@@ -30,9 +27,10 @@ const SearchModeMenu = ({ isOpen, onClose, onSelect, currentMode }: SearchModeMe
 
   // --- Styles matching PlusMenu ---
   const containerBg = isDark ? 'bg-[#212121]' : 'bg-[#ffffff]';
-  const borderColor = isDark ? 'border-[#3E3939]' : 'border-[#C0B6B6]';
+  const borderColor = isDark ? 'border-[#3E3939]/10' : 'border-[#C0B6B6]/10';
   const textColor = isDark ? 'text-white' : 'text-[#3D3D3A]';
-  const hoverColor = isDark ? 'hover:bg-[#3E3939]/50' : 'hover:bg-[#F2F2F2]';
+  const hoverColor = isDark ? 'hover:bg-[#3B3B3B]' : 'hover:bg-[#E6FADE]';
+
 
   // --- Data ---
   const modes = [
@@ -50,7 +48,7 @@ const SearchModeMenu = ({ isOpen, onClose, onSelect, currentMode }: SearchModeMe
       {/* Menu Container */}
       <div className={`
         absolute bottom-15 left-32 w-45 z-50 rounded-xl overflow-hidden
-        flex flex-col shadow-lg border-[0.5px] py-1
+        flex flex-col shadow-lg border-[0.5px]
         ${containerBg} ${borderColor}
       `}>
         
