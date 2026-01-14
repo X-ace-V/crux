@@ -6,6 +6,7 @@ import CopyButton from '../common/CopyButton';
 import ThinkingProcess from './ThinkingProcess';
 import { useMemo } from 'react';
 import { parseCitations } from './citations/CitationParser';
+import type { Source } from '../../types/chat';
 
 interface MessageBubbleProps {
   message: Message;
@@ -15,12 +16,27 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
   const isUser = message.role === 'user';
   const isWebSearch = !!message.isWebSearch;
 
+  // Extract rich sources from thinkingSteps
+  const richSources: Source[] = useMemo(() => {
+    if (!message.thinkingSteps) return [];
+    
+    const sources: Source[] = [];
+    for (const step of message.thinkingSteps) {
+      for (const subEvent of step.subEvents) {
+        if (subEvent.type === 'sources' && subEvent.sources) {
+          sources.push(...subEvent.sources);
+        }
+      }
+    }
+    return sources;
+  }, [message.thinkingSteps]);
+
   // Parse citations for web search messages (for SourcesToggle)
   const allCitations = useMemo(() => {
     if (!isWebSearch || !message.content) return [];
-    const parsed = parseCitations(message.content);
+    const parsed = parseCitations(message.content, richSources);
     return parsed.allCitations;
-  }, [message.content, isWebSearch]);
+  }, [message.content, isWebSearch, richSources]);
 
   if (isUser) {
     return (
@@ -54,7 +70,7 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
         {message.content && (
           <div className="animate-fade-in">
             {isWebSearch ? (
-              <WebSourcesRenderer content={message.content} />
+              <WebSourcesRenderer content={message.content} richSources={richSources} />
             ) : (
               <MarkdownRenderer content={message.content} />
             )}

@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import type { Citation } from './CitationParser';
-import { getFaviconUrl } from './CitationParser';
+import { getFaviconUrl, type Citation } from './CitationParser';
 import { useTheme } from '../../../context/ThemeContext';
 import { useEnvironment } from '../../../context/EnvironmentContext';
 

@@ -20,6 +20,7 @@ const CitationsSidebar = () => {
   const cardHover = isDark ? 'hover:bg-[#333333]' : 'hover:bg-[#EBEBEB]';
   const textPrimary = isDark ? 'text-white' : 'text-[#1A1A1A]';
   const textSecondary = isDark ? 'text-gray-400' : 'text-gray-500';
+  const textDescription = isDark ? 'text-gray-400' : 'text-gray-600';
 
   return (
     <div className="w-full h-full flex flex-col bg-light-bg dark:bg-dark-bg">
@@ -50,54 +51,35 @@ const CitationsSidebar = () => {
                 ${cardBg} ${cardHover}
               `}
             >
-              {/* Source Header */}
+              {/* Source Header: Favicon + Domain */}
               <div className="flex items-center gap-2 mb-2">
                 <img
                   src={getFaviconUrl(citation.url)}
-                  alt={citation.title}
+                  alt={citation.domain}
                   className="w-4 h-4 rounded-full bg-white"
                 />
                 <span className={`text-sm ${textSecondary}`}>
-                  {citation.title}
+                  {citation.domain}
                 </span>
               </div>
 
-              {/* Citation Title/URL */}
-              <h3 className={`text-base font-medium ${textPrimary} line-clamp-2`}>
-                {formatUrlTitle(citation.url)}
+              {/* Citation Title */}
+              <h3 className={`text-sm font-medium ${textPrimary} line-clamp-2 mb-1`}>
+                {citation.title}
               </h3>
+
+              {/* Citation Description */}
+              {citation.description && (
+                <p className={`text-xs ${textDescription} line-clamp-2`}>
+                  {citation.description}
+                </p>
+              )}
             </a>
           ))}
         </div>
       </div>
     </div>
   );
-};
-
-/**
- * Extract a readable title from URL path
- */
-const formatUrlTitle = (url: string): string => {
-  try {
-    const urlObj = new URL(url);
-    const path = urlObj.pathname;
-    
-    // Get last meaningful segment
-    const segments = path.split('/').filter(s => s.length > 0);
-    if (segments.length === 0) return urlObj.hostname;
-    
-    const lastSegment = segments[segments.length - 1];
-    
-    // Clean up the segment (replace dashes/underscores with spaces, decode URI)
-    return decodeURIComponent(lastSegment)
-      .replace(/[-_]/g, ' ')
-      .replace(/\.\w+$/, '') // Remove file extension
-      .split(' ')
-      .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-      .join(' ');
-  } catch {
-    return url;
-  }
 };
 
 export default CitationsSidebar;

@@ -1,6 +1,7 @@
 export interface Source {
   title: string;
   url: string;
+  description?: string;
 }
 
 export interface SubEvent {

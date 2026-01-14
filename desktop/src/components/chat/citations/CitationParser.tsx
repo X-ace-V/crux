@@ -1,7 +1,11 @@
+import type { Source } from '../../../types/chat';
+
 export interface Citation {
   index: number;
   url: string;
   title: string;
+  domain: string;
+  description?: string;
 }
 
 export interface ParagraphWithSources {
@@ -14,11 +18,7 @@ export interface ParsedContent {
   allCitations: Citation[];
 }
 
-/**
- * Extracts the citation map from the end of the content
- * Format: [1](https://example.com)
- */
-const extractCitationMap = (content: string): Map<number, Citation> => {
+const extractCitationMap = (content: string, richSources?: Source[]): Map<number, Citation> => {
   const citationMap = new Map<number, Citation>();
   
   // Match citation definitions at the end: [1](url)
@@ -29,12 +29,30 @@ const extractCitationMap = (content: string): Map<number, Citation> => {
     const index = parseInt(match[1], 10);
     const url = match[2];
     
-    // Extract domain as title
+    // Try to find rich source data (index is 1-based, array is 0-based)
+    const richSource = richSources?.[index - 1];
+    
+    // Extract domain
+    let domain = url;
     try {
-      const domain = new URL(url).hostname.replace('www.', '');
-      citationMap.set(index, { index, url, title: domain });
-    } catch {
-      citationMap.set(index, { index, url, title: url });
+      domain = new URL(url).hostname.replace('www.', '');
+    } catch {}
+    
+    if (richSource) {
+      citationMap.set(index, {
+        index,
+        url: richSource.url || url,
+        title: richSource.title || domain,
+        domain,
+        description: richSource.description
+      });
+    } else {
+      citationMap.set(index, {
+        index,
+        url,
+        title: domain,
+        domain
+      });
     }
   }
   
@@ -98,13 +116,9 @@ const removeInlineCitations = (text: string): string => {
     .trim();
 };
 
-/**
- * Main parser function
- * Takes raw agent content and returns parsed structure
- */
-export const parseCitations = (content: string): ParsedContent => {
+export const parseCitations = (content: string, richSources?: Source[]): ParsedContent => {
   // 1. Extract citation map from end
-  const citationMap = extractCitationMap(content);
+  const citationMap = extractCitationMap(content, richSources);
   
   // 2. Remove citation block from content
   const contentWithoutBlock = removeCitationBlock(content);

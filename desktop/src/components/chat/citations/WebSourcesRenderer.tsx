@@ -9,9 +9,11 @@ import { useTheme } from '../../../context/ThemeContext';
 import { parseCitations, type ParsedContent } from './CitationParser';
 import CitationBubbles from './CitationBubbles';
 import CopyButton from '../../common/CopyButton';
+import type { Source } from '../../../types/chat';
 
 interface WebSourcesRendererProps {
   content: string;
+  richSources?: Source[];
 }
 
 // Helper: Strip background colors from syntax theme
@@ -30,7 +32,7 @@ const createNoBackgroundTheme = (theme: any) => {
   return newTheme;
 };
 
-const WebSourcesRenderer = ({ content }: WebSourcesRendererProps) => {
+const WebSourcesRenderer = ({ content, richSources }: WebSourcesRendererProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
@@ -38,7 +40,7 @@ const WebSourcesRenderer = ({ content }: WebSourcesRendererProps) => {
   const themeOneLight = createNoBackgroundTheme(oneLight);
 
   // Parse citations from content
-  const parsed: ParsedContent = useMemo(() => parseCitations(content), [content]);
+  const parsed: ParsedContent = useMemo(() => parseCitations(content, richSources), [content, richSources]);
 
   return (
     <div className="flex flex-col gap-4">
