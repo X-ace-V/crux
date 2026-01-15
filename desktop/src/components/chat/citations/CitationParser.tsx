@@ -61,27 +61,31 @@ const extractCitationMap = (content: string, richSources?: Source[]): Map<number
 
 /**
  * Removes the citation block from the end of content
- * (the list of [1](url) definitions)
+ * (the list of [n](url) definitions)
+ * Also removes any inline citation links that appear during streaming
  */
 const removeCitationBlock = (content: string): string => {
-  // Find where citation definitions start (consecutive lines of [n](url))
+  // 1. Remove any standalone citation definitions [n](url) on their own lines
   const lines = content.split('\n');
-  let cutoffIndex = lines.length;
-  
-  // Walk backwards to find where citations block starts
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i].trim();
-    if (line === '') continue;
-    
-    // Check if line is a citation definition
-    if (/^\[\d+\]\(https?:\/\/[^\s)]+\)$/.test(line)) {
-      cutoffIndex = i;
-    } else {
-      break;
+  const filteredLines = lines.filter(line => {
+    const trimmed = line.trim();
+    // Remove lines that are just citation definitions
+    if (/^\[\d+\]\(https?:\/\/[^\s)]*\)?$/.test(trimmed)) {
+      return false;
     }
-  }
+    return true;
+  });
   
-  return lines.slice(0, cutoffIndex).join('\n').trim();
+  let result = filteredLines.join('\n');
+  
+  // 2. Remove any citation links that appear inline at the end during streaming
+  // Matches patterns like: [1](https://...) or [1](https://... (incomplete)
+  result = result.replace(/\[\d+\]\(https?:\/\/[^\s)]*\)?/g, '');
+  
+  // 3. Clean up any trailing whitespace or newlines
+  result = result.trim();
+  
+  return result;
 };
 
 /**

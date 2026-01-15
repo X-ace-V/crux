@@ -85,6 +85,7 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming }: ThinkingProcessProps) =
                 sourcesIcon={sourcesIcon}
                 ringColor={ringColor}
                 getFavicon={getFavicon}
+                maxSources={3}
               />
             ))}
           </div>
@@ -100,9 +101,10 @@ interface SubEventItemProps {
   sourcesIcon: string;
   ringColor: string;
   getFavicon: (url: string) => string;
+  maxSources?: number;
 }
 
-const SubEventItem = ({ subEvent, isDark, sourcesIcon, ringColor, getFavicon }: SubEventItemProps) => {
+const SubEventItem = ({ subEvent, isDark, sourcesIcon, ringColor, getFavicon, maxSources = 3 }: SubEventItemProps) => {
   // Status or Log text
   if (subEvent.type === 'status' || subEvent.type === 'log') {
     return (
@@ -116,6 +118,31 @@ const SubEventItem = ({ subEvent, isDark, sourcesIcon, ringColor, getFavicon }: 
 
   // Sources
   if (subEvent.type === 'sources') {
+    // Get unique sources by domain
+    const getUniqueSources = () => {
+      if (!subEvent.sources) return [];
+      
+      const seenDomains = new Set<string>();
+      const unique: typeof subEvent.sources = [];
+      
+      for (const source of subEvent.sources) {
+        try {
+          const domain = new URL(source.url).hostname.replace('www.', '');
+          if (!seenDomains.has(domain)) {
+            seenDomains.add(domain);
+            unique.push(source);
+          }
+        } catch {
+          unique.push(source);
+        }
+      }
+      
+      return unique;
+    };
+
+    const uniqueSources = getUniqueSources();
+    const displaySources = uniqueSources.slice(0, maxSources);
+
     return (
       <div className="flex items-center gap-2 flex-wrap">
         <img
@@ -130,19 +157,27 @@ const SubEventItem = ({ subEvent, isDark, sourcesIcon, ringColor, getFavicon }: 
           </span>
         )}
 
-        {subEvent.sources && subEvent.sources.length > 0 && (
+        {displaySources.length > 0 && (
           <div className="flex items-center -space-x-2 ml-1">
-            {subEvent.sources.map((source, i) => (
+            {displaySources.map((source, i) => (
               <img
                 key={i}
                 src={getFavicon(source.url)}
                 alt={source.title}
                 className={`
-                  w-4 h-4 rounded-full object-cover
+                  w-4 h-4 rounded-full object-cover bg-gray-200 dark:bg-gray-600
                   border-[1.5px] ${ringColor}
                 `}
               />
             ))}
+            {(
+              <span className={`
+                text-xs font-family-satoshi ml-1 px-2 py-0.5 rounded-full
+                ${isDark ? 'bg-[#3B3B3B] text-gray-300' : 'bg-[#E5E5E5] text-gray-600'}
+              `}>
+                +more
+              </span>
+            )}
           </div>
         )}
       </div>
