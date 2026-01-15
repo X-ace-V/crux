@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef } from 'react';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
 import { sendMessageToAgent } from '../api/websearchApi';
@@ -22,6 +22,7 @@ const ChatPage = () => {
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen && panelView === 'computer';
   const isOverlayOpen = isOpen && (panelView === 'thoughts' || panelView === 'citations');
+  
   const handleSendMessage = async (text: string, mode?: string) => {
     // Determine if this is a web search request
     const isWebSearch = !!mode; // If mode is provided, it's a web search
@@ -119,9 +120,11 @@ const ChatPage = () => {
   return (
     <div className="w-full h-full flex overflow-hidden bg-light-bg dark:bg-dark-bg relative">
 
+      {/* 1. CHAT AREA: flex-1 allows it to shrink/grow based on siblings */}
       <div className={`
         relative h-full transition-all duration-300 ease-in-out flex flex-col
-        ${isSplitScreen ? 'w-[40%] border-r border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20' : 'w-full'}
+        flex-1 min-w-0
+        ${isSplitScreen ? 'border-r border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20' : ''}
       `}>
         {isChatMode && (
           <div
@@ -146,6 +149,7 @@ const ChatPage = () => {
         </div>
       </div>
 
+      {/* 2. COMPUTER PANEL: Pushes layout when open */}
       <div className={`
         h-full transition-all duration-300 ease-in-out overflow-hidden
         ${isSplitScreen ? 'w-[60%] opacity-100' : 'w-0 opacity-0'}
@@ -153,16 +157,18 @@ const ChatPage = () => {
         <CruxEnvironment />
       </div>
 
+      {/* 3. SIDEBAR PANEL (Thoughts/Citations): Now pushes layout instead of overlaying */}
       <div className={`
-        absolute top-0 right-0 h-full z-40
-        w-[30%] min-w-[320px] 
+        h-full 
         bg-light-bg dark:bg-dark-bg
         border-l border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20
-        transition-transform duration-300 ease-in-out
-        ${isOverlayOpen ? 'translate-x-0' : 'translate-x-full'}
+        transition-all duration-300 ease-in-out overflow-hidden
+        ${isOverlayOpen ? 'w-[30%] min-w-[320px] opacity-100' : 'w-0 opacity-0'}
       `}>
-        {panelView === 'thoughts' && <ThoughtSidebar />}
-        {panelView === 'citations' && <CitationsSidebar />}
+        <div className="w-full h-full min-w-[320px]">
+          {panelView === 'thoughts' && <ThoughtSidebar />}
+          {panelView === 'citations' && <CitationsSidebar />}
+        </div>
       </div>
 
     </div>

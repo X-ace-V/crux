@@ -72,7 +72,7 @@ const ThoughtSidebar = () => {
                       alt="task"
                       className="w-4 h-4 opacity-80"
                     />
-                    <span className={`text-sm font-medium font-family-satoshi ${isDark ? 'text-gray-100' : 'text-gray-800'}`}>
+                    <span className={`text-sm font-medium font-family-satoshi ${isDark ? 'text-white' : 'text-black'}`}>
                       {step.title}
                     </span>
                   </div>
@@ -118,7 +118,7 @@ const SubEventRow = ({ subEvent, isDark, sourcesIcon, ringColor, getFavicon, max
   if (subEvent.type === 'status' || subEvent.type === 'log') {
     return (
       <div className="flex items-center">
-        <span className={`text-xs font-family-satoshi ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
+        <span className={`text-xs font-family-satoshi ${isDark ? 'text-[#808080]' : 'text-[#808080]'}`}>
           {subEvent.text}
         </span>
       </div>
@@ -161,7 +161,7 @@ const SubEventRow = ({ subEvent, isDark, sourcesIcon, ringColor, getFavicon, max
         />
 
         {subEvent.query && (
-          <span className={`text-xs font-family-satoshi ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
+          <span className={`text-xs font-family-satoshi ${isDark ? 'text-[#808080]' : 'text-[#808080]'}`}>
             {subEvent.query}
           </span>
         )}
@@ -181,14 +181,14 @@ const SubEventRow = ({ subEvent, isDark, sourcesIcon, ringColor, getFavicon, max
                 <img
                   src={getFavicon(source.url)}
                   alt={source.title}
-                  className={`w-5 h-5 rounded-full object-cover bg-gray-200 dark:bg-gray-600 border-[1.5px] ${ringColor}`}
+                  className={`w-5 h-5 rounded-full object-cover bg-white ${ringColor}`}
                 />
               </a>
             ))}
             {(
               <span className={`
                 text-xs font-family-satoshi ml-1 px-2 py-0.5 rounded-full
-                ${isDark ? 'bg-[#3B3B3B] text-gray-300' : 'bg-[#E5E5E5] text-gray-600'}
+                ${isDark ? 'bg-[#3B3B3B] text-[#808080]' : 'bg-[#E6FADE] text-[#808080]'}
               `}>
                 +more
               </span>

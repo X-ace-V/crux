@@ -6,6 +6,15 @@ import { getFaviconUrl } from './CitationParser';
 import CrossWhite from '../../../assets/plus-white.svg';
 import CrossBlack from '../../../assets/plus-black.svg';
 
+// --- HELPER: Strip Markdown ---
+const stripMarkdown = (text: string) => {
+  if (!text) return '';
+  return text
+    .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1') // Remove links [text](url) -> text
+    .replace(/[*_`#]/g, '')                    // Remove bold, italic, code, headers
+    .trim();
+};
+
 const CitationsSidebar = () => {
   const { citationLogs, closeSidePanel } = useEnvironment();
   const { theme } = useTheme();
@@ -16,11 +25,10 @@ const CitationsSidebar = () => {
   if (!citationLogs || citationLogs.length === 0) return null;
 
   // Card styling
-  const cardBg = isDark ? 'bg-[#2A2A2A]' : 'bg-[#F5F5F5]';
-  const cardHover = isDark ? 'hover:bg-[#333333]' : 'hover:bg-[#EBEBEB]';
-  const textPrimary = isDark ? 'text-white' : 'text-[#1A1A1A]';
-  const textSecondary = isDark ? 'text-gray-400' : 'text-gray-500';
-  const textDescription = isDark ? 'text-gray-400' : 'text-gray-600';
+  const cardHover = isDark ? 'hover:bg-[#3B3B3B]' : 'hover:bg-[#E6FADE]';
+  const textPrimary = isDark ? 'text-white' : 'text-black';
+  const textSecondary = isDark ? 'text-[#E7E7E7]' : 'text-[#3D3D3D]';
+  const textDescription = isDark ? 'text-[#808080]' : 'text-[#808080]';
 
   return (
     <div className="w-full h-full flex flex-col bg-light-bg dark:bg-dark-bg">
@@ -48,7 +56,7 @@ const CitationsSidebar = () => {
               rel="noopener noreferrer"
               className={`
                 block rounded-xl p-4 transition-colors duration-200
-                ${cardBg} ${cardHover}
+                ${cardHover}
               `}
             >
               {/* Source Header: Favicon + Domain */}
@@ -71,7 +79,7 @@ const CitationsSidebar = () => {
               {/* Citation Description */}
               {citation.description && (
                 <p className={`text-xs ${textDescription} line-clamp-2`}>
-                  {citation.description}
+                  {stripMarkdown(citation.description)}
                 </p>
               )}
             </a>

@@ -109,7 +109,7 @@ const SubEventItem = ({ subEvent, isDark, sourcesIcon, ringColor, getFavicon, ma
   if (subEvent.type === 'status' || subEvent.type === 'log') {
     return (
       <div className="flex items-center gap-2">
-        <span className={`text-xs font-family-satoshi ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
+        <span className={`text-xs font-family-satoshi ${isDark ? 'text-[#808080]' : 'text-[#808080]'}`}>
           {subEvent.text}
         </span>
       </div>
@@ -152,7 +152,7 @@ const SubEventItem = ({ subEvent, isDark, sourcesIcon, ringColor, getFavicon, ma
         />
         
         {subEvent.query && (
-          <span className={`text-xs font-family-satoshi ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
+          <span className={`text-xs font-family-satoshi ${isDark ? 'text-[#808080]' : 'text-[#808080]'}`}>
             {subEvent.query}
           </span>
         )}
@@ -165,15 +165,14 @@ const SubEventItem = ({ subEvent, isDark, sourcesIcon, ringColor, getFavicon, ma
                 src={getFavicon(source.url)}
                 alt={source.title}
                 className={`
-                  w-4 h-4 rounded-full object-cover bg-gray-200 dark:bg-gray-600
-                  border-[1.5px] ${ringColor}
+                  w-4 h-4 rounded-full object-cover bg-white ${ringColor}
                 `}
               />
             ))}
             {(
               <span className={`
                 text-xs font-family-satoshi ml-1 px-2 py-0.5 rounded-full
-                ${isDark ? 'bg-[#3B3B3B] text-gray-300' : 'bg-[#E5E5E5] text-gray-600'}
+                ${isDark ? 'bg-[#3B3B3B] text-gray-300' : 'bg-[#E6FADE] text-gray-600'}
               `}>
                 +more
               </span>
