@@ -12,9 +12,10 @@ interface ThinkingProcessProps {
   thinkingSteps: ThinkingStep[];
   isStreaming: boolean;
   isAgentMode?: boolean;
+  onThinkingClick?: () => void;
 }
 
-const ThinkingProcess = ({ thinkingSteps, isStreaming, isAgentMode = false }: ThinkingProcessProps) => {
+const ThinkingProcess = ({ thinkingSteps, isStreaming, isAgentMode = false, onThinkingClick }: ThinkingProcessProps) => {
   const { theme } = useTheme();
   const { openThoughts } = useEnvironment();
   const isDark = theme === 'dark';
@@ -37,7 +38,13 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming, isAgentMode = false }: Th
     return (
       <div className="flex w-full mb-6">
         <button
-          onClick={() => openThoughts(thinkingSteps)}
+          onClick={() => {
+            if (onThinkingClick) {
+              onThinkingClick();
+            } else {
+              openThoughts(thinkingSteps);
+            }
+          }}
           className={`
             text-base font-bold font-family-satoshi cursor-pointer hover:opacity-70 transition-opacity
             bg-clip-text text-transparent

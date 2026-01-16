@@ -1,4 +1,4 @@
-import type { ThinkingStep, SubEvent } from '../types/chat';
+import type { ThinkingStep } from '../types/chat';
 
 const WS_URL = 'ws://localhost:8000/ws';
 
@@ -21,6 +21,7 @@ interface AgentCallbacks {
   onArtifacts: (artifacts: ArtifactFile[]) => void;
   onComplete: () => void;
   onError: (error: string) => void;
+  onFullHistory: (history: ThinkingStep[]) => void;
 }
 
 export const sendMessageToAgentMode = async (
@@ -31,6 +32,7 @@ export const sendMessageToAgentMode = async (
   let ws: WebSocket | null = null;
   let currentPlanId: string | null = null;
   const artifacts: ArtifactFile[] = [];
+  const stepHistory: ThinkingStep[] = [];
 
   // Helper: Generate unique step ID
   const generateId = () => `step-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
@@ -81,7 +83,10 @@ export const sendMessageToAgentMode = async (
                 text: data.details
               }]
             };
+
+            stepHistory.push(step);
             callbacks.onStep(step);
+            callbacks.onFullHistory([...stepHistory]);
             break;
           }
 
@@ -95,7 +100,10 @@ export const sendMessageToAgentMode = async (
                 text: data.details
               }]
             };
+
+            stepHistory.push(step);
             callbacks.onStep(step);
+            callbacks.onFullHistory([...stepHistory]);
             break;
           }
 
@@ -119,13 +127,15 @@ export const sendMessageToAgentMode = async (
                 text: data.details
               }]
             };
+            
+            stepHistory.push(step);
             callbacks.onStep(step);
+            callbacks.onFullHistory([...stepHistory]);
             break;
           }
 
           case 'answer': {
             // Hide thinking step and show final answer
-            callbacks.onStep(null);
             callbacks.onToken(data.details);
             callbacks.onComplete();
             break;

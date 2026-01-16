@@ -23,7 +23,8 @@ export const handleAgentModeMessage = async (
     isStreaming: true,
     thinkingSteps: [],
     isAgentMode: true,
-    artifacts: []
+    artifacts: [],
+    fullThinkingHistory: []
   };
 
   onUpdateMessages((prev) => [...prev, userMsg, agentMsg]);
@@ -57,6 +58,21 @@ export const handleAgentModeMessage = async (
             newHistory[lastIndex] = {
               ...newHistory[lastIndex],
               thinkingSteps: step ? [step] : [] // Single step or empty
+            };
+          }
+          return newHistory;
+        });
+      },
+
+      // Handle Full History (for thought sidebar)
+      onFullHistory: (history: ThinkingStep[]) => {
+        onUpdateMessages((prev) => {
+          const newHistory = [...prev];
+          const lastIndex = newHistory.length - 1;
+          if (newHistory[lastIndex].role === 'agent') {
+            newHistory[lastIndex] = {
+              ...newHistory[lastIndex],
+              fullThinkingHistory: history  // NEW: Store full history
             };
           }
           return newHistory;

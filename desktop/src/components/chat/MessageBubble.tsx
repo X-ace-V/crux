@@ -17,6 +17,8 @@ interface MessageBubbleProps {
 const MessageBubble = ({ message }: MessageBubbleProps) => {
   const isUser = message.role === 'user';
   const isWebSearch = !!message.isWebSearch;
+  const isAgentMode = !!message.isAgentMode; 
+  const { openThoughts } = useEnvironment();
 
   // Extract rich sources from thinkingSteps
   const richSources: Source[] = useMemo(() => {
@@ -65,7 +67,13 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
           <ThinkingProcess
             thinkingSteps={message.thinkingSteps}
             isStreaming={!!message.isStreaming}
-            isAgentMode={!!message.isAgentMode}  // NEW: Pass agent mode flag
+            isAgentMode={!!message.isAgentMode}
+            onThinkingClick={() => {
+              const historyToShow = isAgentMode && message.fullThinkingHistory 
+                ? message.fullThinkingHistory 
+                : message.thinkingSteps || [];
+              openThoughts(historyToShow);
+            }}
           />
         )}
 

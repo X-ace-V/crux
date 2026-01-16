@@ -28,7 +28,8 @@ export interface Message {
   mode?: SearchMode;   
   isAgentMode?: boolean;        
   planId?: string;              
-  artifacts?: ArtifactFile[];   
+  artifacts?: ArtifactFile[];
+  fullThinkingHistory?: ThinkingStep[];    
 }
 
 export interface ChatResponse {
