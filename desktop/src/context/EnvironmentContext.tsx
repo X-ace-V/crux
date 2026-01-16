@@ -2,6 +2,7 @@ import { createContext, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ThinkingStep } from '../types/chat';
 import type { Citation } from '../components/chat/citations/CitationParser';
+import type { ArtifactFile } from '../types/chat';
 
 type PanelView = 'computer' | 'thoughts' | 'citations';
 
@@ -14,6 +15,8 @@ interface EnvironmentContextType {
   closeSidePanel: () => void;
   citationLogs: Citation[] | null;
   openCitations: (citations: Citation[]) => void;
+  artifacts: ArtifactFile[] | null;
+  openComputerWithArtifacts: (artifacts: ArtifactFile[]) => void;
 }
 
 const EnvironmentContext = createContext<EnvironmentContextType | undefined>(undefined);
@@ -21,9 +24,9 @@ const EnvironmentContext = createContext<EnvironmentContextType | undefined>(und
 export const EnvironmentProvider = ({ children }: { children: ReactNode }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [panelView, setPanelView] = useState<PanelView>('computer');
-  const [thoughtLogs, setThoughtLogs] = useState<ThinkingStep[] | null>
-  (null);
+  const [thoughtLogs, setThoughtLogs] = useState<ThinkingStep[] | null>(null);
   const [citationLogs, setCitationLogs] = useState<Citation[] | null>(null);
+  const [artifacts, setArtifacts] = useState<ArtifactFile[] | null>(null);
 
   const toggleEnvironment = () => {
     if (isOpen && panelView === 'thoughts') {
@@ -48,10 +51,19 @@ export const EnvironmentProvider = ({ children }: { children: ReactNode }) => {
     setIsOpen(true);
   };
 
+  const openComputerWithArtifacts = (newArtifacts: ArtifactFile[]) => {
+    setArtifacts(newArtifacts);
+    setThoughtLogs(null);
+    setCitationLogs(null);
+    setPanelView('computer');
+    setIsOpen(true);
+  };
+
   const closeSidePanel = () => {
     setIsOpen(false);
     setThoughtLogs(null);
     setCitationLogs(null);
+    setArtifacts(null);
   };
 
   return (
@@ -63,7 +75,9 @@ export const EnvironmentProvider = ({ children }: { children: ReactNode }) => {
       openThoughts,
       closeSidePanel,
       citationLogs,
-      openCitations
+      openCitations,
+      artifacts,  
+      openComputerWithArtifacts  
     }}>
       {children}
     </EnvironmentContext.Provider>

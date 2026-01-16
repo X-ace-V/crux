@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useTheme } from '../../context/ThemeContext';
+import { useEnvironment } from '../../context/EnvironmentContext';
 import { mockFileSystem } from '../../data/mockFileSystem';
 import type { FileSystemNode } from '../../data/mockFileSystem';
+import type { ArtifactFile } from '../../types/chat';
 import FileTreeItem, { getFileIcon } from './FileTreeItem';
 import CodeViewer from './viewers/CodeViewer';
 import ImageViewer from './viewers/ImageViewer';
@@ -46,8 +48,10 @@ const getLanguageFromFilename = (filename: string) => {
 
 const CruxEnvironment = () => {
   const { theme } = useTheme();
+  const { artifacts } = useEnvironment();
   const [activeFile, setActiveFile] = useState<FileSystemNode | null>(null);
   const [isPreviewMode, setIsPreviewMode] = useState(false);
+  const [isLoadingFile, setIsLoadingFile] = useState(false);
   
   const isDark = theme === 'dark';
 
@@ -55,6 +59,97 @@ const CruxEnvironment = () => {
   useEffect(() => {
     setIsPreviewMode(false);
   }, [activeFile?.id]);
+
+  // Function to load artifact content from backend
+  const loadArtifactContent = async (artifact: ArtifactFile) => {
+    setIsLoadingFile(true);
+    try {
+      const response = await fetch(
+        `http://localhost:8000/download/${artifact.planId}/${artifact.filename}`
+      );
+      
+      if (!response.ok) {
+        throw new Error('Failed to load file');
+      }
+
+      const content = await response.text();
+      
+      // Determine file type from extension
+      const ext = artifact.filename.split('.').pop()?.toLowerCase();
+      let fileType: FileSystemNode['fileType'] = 'text';
+      
+      if (['py', 'js', 'jsx', 'ts', 'tsx', 'json', 'html', 'css', 'sql', 'sh', 'yaml', 'yml'].includes(ext || '')) {
+        fileType = 'code';
+      } else if (['png', 'jpg', 'jpeg', 'svg', 'gif', 'webp'].includes(ext || '')) {
+        fileType = 'image';
+      } else if (ext === 'pdf') {
+        fileType = 'pdf';
+      } else if (ext === 'md') {
+        fileType = 'code';
+      }
+
+      const fileNode: FileSystemNode = {
+        id: `artifact-${artifact.filename}`,
+        name: artifact.filename,
+        type: 'file',
+        fileType,
+        content
+      };
+
+      setActiveFile(fileNode);
+    } catch (error) {
+      console.error('Failed to load artifact:', error);
+      const errorNode: FileSystemNode = {
+        id: 'error',
+        name: artifact.filename,
+        type: 'file',
+        fileType: 'text',
+        content: `Error loading file: ${error instanceof Error ? error.message : 'Unknown error'}`
+      };
+      setActiveFile(errorNode);
+    } finally {
+      setIsLoadingFile(false);
+    }
+  };
+
+  // Component to render artifact list
+  const ArtifactsList = () => {
+    if (!artifacts || artifacts.length === 0) return null;
+
+    return (
+      <div className="flex-1 overflow-y-auto py-2 custom-scrollbar">
+        {artifacts.map((artifact, index) => (
+          <div
+            key={index}
+            onClick={() => loadArtifactContent(artifact)}
+            className={`
+              group flex items-center justify-between py-1.5 cursor-pointer select-none mb-1
+              text-sm transition-colors duration-150 mx-3 rounded-lg pr-2 pl-4
+              text-light-text-primary dark:text-[#CCCCCC]
+              ${activeFile?.id === `artifact-${artifact.filename}` 
+                ? (isDark ? 'bg-[#3b3b3b]' : 'bg-[#DDF6D2]')
+                : 'bg-transparent hover:bg-[#DDF6D2] dark:hover:bg-[#3b3b3b]'
+              }
+            `}
+          >
+            <div className="flex items-center overflow-hidden">
+              <img 
+                src={getFileIcon({ 
+                  name: artifact.filename, 
+                  type: 'file',
+                  fileType: 'code',
+                  id: artifact.filename 
+                } as FileSystemNode, isDark)} 
+                alt="file" 
+                className="w-4 h-4 mr-2 opacity-70 shrink-0" 
+              />
+              <span className="truncate">{artifact.filename}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  };
 
   // Theme Configs
   const colors = {
@@ -99,18 +194,24 @@ const CruxEnvironment = () => {
         <div className={`w-50 flex flex-col shrink-0 ${colors.sidebarBg} border-r-[0.5px] ${colors.borderColor}`}>
           <div className={`h-8.75 shrink-0 px-4 flex items-center text-xs font-bold tracking-wider ${colors.explorerBg} ${colors.textColor} opacity-80 uppercase border-b-[0.5px] ${colors.borderColor}`}>
             <img src={FileExplorerIcon} alt="" className="w-5 h-5 mr-2" />
-            Explorer
+            {artifacts && artifacts.length > 0 ? 'Generated Files' : 'Explorer'}
           </div>
-          <div className="flex-1 overflow-y-auto py-2 custom-scrollbar">
-            {mockFileSystem.map((node) => (
-              <FileTreeItem 
-                key={node.id} 
-                node={node} 
-                activeFileId={activeFile?.id || null} 
-                onSelect={setActiveFile} 
-              />
-            ))}
-          </div>
+          
+          {/* Show artifacts if available, otherwise show mock file system */}
+          {artifacts && artifacts.length > 0 ? (
+            <ArtifactsList />
+          ) : (
+            <div className="flex-1 overflow-y-auto py-2 custom-scrollbar">
+              {mockFileSystem.map((node) => (
+                <FileTreeItem 
+                  key={node.id} 
+                  node={node} 
+                  activeFileId={activeFile?.id || null} 
+                  onSelect={setActiveFile} 
+                />
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Right: Viewer */}
@@ -125,7 +226,7 @@ const CruxEnvironment = () => {
               </div>
               
               <div className="flex items-center gap-3">
-                {/* PREVIEW TOGGLE (Only for Markdown) */}
+                {/* PREVIEW TOGGLE (Only for Markdown & HTML) */}
                 {canPreview && (
                    <button 
                      onClick={() => setIsPreviewMode(!isPreviewMode)}
@@ -149,7 +250,12 @@ const CruxEnvironment = () => {
 
           {/* Content Area */}
           <div className="flex-1 overflow-auto custom-scrollbar relative p-0">
-            {activeFile ? (
+            {isLoadingFile ? (
+              <div className="absolute inset-0 flex flex-col items-center justify-center">
+                <div className="animate-spin w-8 h-8 border-2 border-gray-300 border-t-gray-600 dark:border-gray-600 dark:border-t-gray-300 rounded-full"></div>
+                <span className="text-[#808080] italic text-sm mt-4">Loading file...</span>
+              </div>
+            ) : activeFile ? (
               <>
                 {/* 1. Markdown Logic */}
                 {isMarkdown && (
@@ -171,13 +277,12 @@ const CruxEnvironment = () => {
                   <PdfViewer content={activeFile.content || ''} />
                 )}
 
-                {/* 5. Generic Code/Text Logic (The Fix) */}
-                {/* Added !isHtml to prevent double rendering */}
+                {/* 5. Generic Code/Text Logic */}
                 {(activeFile.fileType === 'code' || activeFile.fileType === 'text') && !isMarkdown && !isHtml && (
                   <CodeViewer 
                     content={activeFile.content || ''} 
                     language={getLanguageFromFilename(activeFile.name)}
-                    />
+                  />
                 )}
                 
                 {/* 6. Fallback/Unknown */}

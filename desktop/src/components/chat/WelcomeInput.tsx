@@ -71,7 +71,14 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   };
 
   const activateMode = (mode: string) => {
-    setActiveMode(mode);
+    if (mode === 'web') {
+      setActiveMode('web');
+    } else if (mode === 'agent') {
+      setActiveMode('agent');
+    } else {
+      setActiveMode(mode);
+    }
+
     setIsPlusMenuOpen(false);
     setIsAtMenuOpen(false);
 
@@ -108,8 +115,15 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
 
     // Determine mode to send:
     // - If web search is active, send the specific search mode (instant/deep/finance/academic)
-    // - If web search is NOT active, send undefined (for future non-web chat)
-    const modeToSend = activeMode === 'web' ? searchMode : undefined;
+    // - If agent mode is active, send 'agent'
+    // - Otherwise, send undefined
+    let modeToSend: string | undefined = undefined;
+  
+    if (activeMode === 'web') {
+      modeToSend = searchMode;
+    } else if (activeMode === 'agent') {
+      modeToSend = 'agent';
+    }
 
     onSendMessage(inputText, modeToSend);
     

@@ -26,6 +26,9 @@ export interface Message {
   thinkingSteps?: ThinkingStep[];
   isWebSearch?: boolean;
   mode?: SearchMode;   
+  isAgentMode?: boolean;        
+  planId?: string;              
+  artifacts?: ArtifactFile[];   
 }
 
 export interface ChatResponse {
@@ -38,4 +41,9 @@ export interface SearchLog {
   content: string;
   query?: string;
   sources?: Array<{ title: string; url: string }>;
+}
+
+export interface ArtifactFile {
+  filename: string;
+  planId: string;
 }

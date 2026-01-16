@@ -1,12 +1,13 @@
 import { useState, useRef } from 'react';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
-import { sendMessageToAgent } from '../api/websearchApi';
-import type { Message, ThinkingStep, SearchMode } from '../types/chat';
+import type { Message } from '../types/chat';
 import CruxEnvironment from '../components/computer/CruxEnvironment';
 import ThoughtSidebar from '../components/chat/ThoughtSidebar';
 import { useEnvironment } from '../context/EnvironmentContext';
 import CitationsSidebar from '../components/chat/citations/CitationsSidebar';
+import { handleWebSearchMessage } from '../handlers/webSearchHandler';
+import { handleAgentModeMessage } from '../handlers/agentModeHandler';
 
 // Simple UUID generator for session
 const generateSessionId = () => `session-${Math.random().toString(36).substring(2, 9)}`;
@@ -19,102 +20,30 @@ const ChatPage = () => {
   // Persist session ID across renders
   const sessionIdRef = useRef(generateSessionId());
 
+  // client ID for agent mode:
+  const clientIdRef = useRef(`client-${Math.random().toString(36).substring(2, 9)}`);
+
+
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen && panelView === 'computer';
   const isOverlayOpen = isOpen && (panelView === 'thoughts' || panelView === 'citations');
   
   const handleSendMessage = async (text: string, mode?: string) => {
-    // Determine if this is a web search request
-    const isWebSearch = !!mode; // If mode is provided, it's a web search
-    const searchMode = mode as SearchMode | undefined;
-
-    // 1. Add User Message
-    const userMsg: Message = { role: 'user', content: text };
-
-    // 2. Add Empty Agent Message with Loading State
-    const agentMsg: Message = {
-      role: 'agent',
-      content: '',
-      isStreaming: true,
-      thinkingSteps: [],
-      isWebSearch,           // Set web search flag
-      mode: searchMode       // Set search mode
+    const callbacks = {
+      onUpdateMessages: setMessages,
+      onSetLoading: setIsLoading
     };
 
-    setMessages((prev) => [...prev, userMsg, agentMsg]);
-    setIsLoading(true);
-
-    // 3. Call Backend with mode
-    await sendMessageToAgent(
-      text,
-      {
-        // Handle Answer Token
-        onToken: (token) => {
-          setMessages((prev) => {
-            const newHistory = [...prev];
-            const lastIndex = newHistory.length - 1;
-            if (newHistory[lastIndex].role === 'agent') {
-              newHistory[lastIndex] = {
-                ...newHistory[lastIndex],
-                content: newHistory[lastIndex].content + token
-              };
-            }
-            return newHistory;
-          });
-        },
-
-        // Handle Thinking Steps
-        onSteps: (steps: ThinkingStep[]) => {
-          setMessages((prev) => {
-            const newHistory = [...prev];
-            const lastIndex = newHistory.length - 1;
-            if (newHistory[lastIndex].role === 'agent') {
-              newHistory[lastIndex] = {
-                ...newHistory[lastIndex],
-                thinkingSteps: steps
-              };
-            }
-            return newHistory;
-          });
-        },
-
-        // Handle Completion
-        onComplete: () => {
-          setIsLoading(false);
-          setMessages((prev) => {
-            const newHistory = [...prev];
-            const lastIndex = newHistory.length - 1;
-            if (newHistory[lastIndex].role === 'agent') {
-              newHistory[lastIndex] = {
-                ...newHistory[lastIndex],
-                isStreaming: false
-              };
-            }
-            return newHistory;
-          });
-        },
-
-        // Handle Errors
-        onError: (err) => {
-          console.error(err);
-          setIsLoading(false);
-          setMessages((prev) => {
-            const newHistory = [...prev];
-            const lastIndex = newHistory.length - 1;
-            if (newHistory[lastIndex].role === 'agent') {
-              newHistory[lastIndex] = {
-                ...newHistory[lastIndex],
-                content: newHistory[lastIndex].content + `\n\n[Error: ${err}]`,
-                isStreaming: false
-              };
-            }
-            return newHistory;
-          });
-        }
-      },
-      sessionIdRef.current,
-      mode // Pass mode to API
-    );
+    if (mode === 'agent') {
+      // Agent Mode
+      await handleAgentModeMessage(text, clientIdRef.current, callbacks);
+    } else if (mode) {
+      // Web Search Mode
+      await handleWebSearchMessage(text, mode, sessionIdRef.current, callbacks);
+    } else {
+      // No mode selected - show error or handle regular chat
+      console.warn('No mode selected');
+    }
   };
 
   return (

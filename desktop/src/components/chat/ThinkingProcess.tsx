@@ -11,9 +11,10 @@ import SourcesBlack from '../../assets/sources-black.svg';
 interface ThinkingProcessProps {
   thinkingSteps: ThinkingStep[];
   isStreaming: boolean;
+  isAgentMode?: boolean;
 }
 
-const ThinkingProcess = ({ thinkingSteps, isStreaming }: ThinkingProcessProps) => {
+const ThinkingProcess = ({ thinkingSteps, isStreaming, isAgentMode = false }: ThinkingProcessProps) => {
   const { theme } = useTheme();
   const { openThoughts } = useEnvironment();
   const isDark = theme === 'dark';
@@ -50,6 +51,45 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming }: ThinkingProcessProps) =
     );
   }
 
+  // AGENT MODE: Show only the latest step (single active step)
+  if (isAgentMode) {
+    const currentStep = thinkingSteps[thinkingSteps.length - 1];
+    
+    return (
+      <div className="flex flex-col w-full mb-6 animate-pulse">
+        {/* Header */}
+        <div className={`text-base font-bold mb-3 font-family-satoshi ${isDark ? 'text-white' : 'text-black'}`}>
+          Thinking
+        </div>
+
+        {/* Current Step Container */}
+        <div className="flex flex-col gap-2 pl-4">
+          
+          {/* Step Title (Label) */}
+          <div className="flex items-center gap-3">
+            <span className={`text-sm font-medium font-family-satoshi ${isDark ? 'text-gray-200' : 'text-gray-700'}`}>
+              {currentStep.title}
+            </span>
+          </div>
+
+          {/* Sub Events - Details */}
+          {currentStep.subEvents.length > 0 && (
+            <div className="flex flex-col gap-2 pl-0">
+              {currentStep.subEvents.map((subEvent, index) => (
+                <div key={index} className="flex items-center gap-2">
+                  <span className={`text-xs font-family-satoshi ${isDark ? 'text-[#808080]' : 'text-[#808080]'}`}>
+                    {subEvent.text}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // WEB SEARCH MODE: Show current step with sources (existing behavior)
   const currentStep = thinkingSteps[thinkingSteps.length - 1];
 
   return (

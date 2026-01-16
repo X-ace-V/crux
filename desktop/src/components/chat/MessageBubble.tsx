@@ -7,6 +7,8 @@ import ThinkingProcess from './ThinkingProcess';
 import { useMemo } from 'react';
 import { parseCitations } from './citations/CitationParser';
 import type { Source } from '../../types/chat';
+import { useEnvironment } from '../../context/EnvironmentContext';
+import type { ArtifactFile } from '../../types/chat';
 
 interface MessageBubbleProps {
   message: Message;
@@ -63,6 +65,7 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
           <ThinkingProcess
             thinkingSteps={message.thinkingSteps}
             isStreaming={!!message.isStreaming}
+            isAgentMode={!!message.isAgentMode}  // NEW: Pass agent mode flag
           />
         )}
 
@@ -78,7 +81,7 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
         )}
       </div>
 
-      {/* 3. Bottom actions: Copy + Sources (for web search) */}
+      {/* 3. Bottom actions: Copy + Sources (for web search) + Artifacts (for agent mode) */}
       {!message.isStreaming && message.content && (
         <div className="mt-2 flex items-center justify-start gap-2 animate-fade-in">
           <CopyButton text={message.content} />
@@ -87,9 +90,36 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
           {isWebSearch && allCitations.length > 0 && (
             <SourcesToggle citations={allCitations} maxDisplay={3} />
           )}
+
+          {/* NEW: Artifacts button - only for agent mode */}
+          {message.isAgentMode && message.artifacts && message.artifacts.length > 0 && (
+            <ArtifactsButton artifacts={message.artifacts} />
+          )}
         </div>
       )}
     </div>
+  );
+};
+
+interface ArtifactsButtonProps {
+  artifacts: ArtifactFile[];
+}
+
+const ArtifactsButton = ({ artifacts }: ArtifactsButtonProps) => {
+  const { openComputerWithArtifacts } = useEnvironment();
+
+  return (
+    <button
+      onClick={() => openComputerWithArtifacts(artifacts)}
+      className="
+        px-3 py-1.5 rounded-lg text-xs font-family-satoshi
+        bg-[#E6FADE] text-[#3D3D3A] hover:bg-[#D5E9CD]
+        dark:bg-[#3B3B3B] dark:text-white dark:hover:bg-[#4B4B4B]
+        transition-colors cursor-pointer
+      "
+    >
+      View {artifacts.length} generated {artifacts.length === 1 ? 'file' : 'files'}
+    </button>
   );
 };
 
