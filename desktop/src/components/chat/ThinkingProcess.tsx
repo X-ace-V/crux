@@ -7,6 +7,16 @@ import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
 import SourcesWhite from '../../assets/sources-white.svg';
 import SourcesBlack from '../../assets/sources-black.svg';
+import BrainWhite from '../../assets/brain-white.svg';
+import BrainBlack from '../../assets/brain-black.svg';
+import TerminalWhite from '../../assets/terminal-white.svg';
+import TerminalBlack from '../../assets/terminal-black.svg';
+import CodeWhite from '../../assets/code-white.svg';
+import CodeBlack from '../../assets/code-black.svg';
+import DoneWhite from '../../assets/done-white.svg';
+import DoneBlack from '../../assets/done-black.svg';
+import ErrorIconWhite from '../../assets/error-white.svg';
+import ErrorIconBlack from '../../assets/error-black.svg';
 
 interface ThinkingProcessProps {
   thinkingSteps: ThinkingStep[];
@@ -14,6 +24,49 @@ interface ThinkingProcessProps {
   isAgentMode?: boolean;
   onThinkingClick?: () => void;
 }
+
+const getAgentIcon = (label: string, isDark: boolean): string => {
+  const normalized = label.toUpperCase();
+  
+  if (normalized.includes('THINKING')) return isDark ? BrainWhite : BrainBlack;
+  if (normalized.includes('TERMINAL')) return isDark ? TerminalWhite : TerminalBlack;
+  if (normalized.includes('SEARCH') || normalized.includes('WEB')) return isDark ? WebWhite : WebBlack;
+  if (normalized.includes('WRITING') || normalized.includes('CODE')) return isDark ? CodeWhite : CodeBlack;
+  if (normalized.includes('COMPLETE') || normalized.includes('DONE')) return isDark ? DoneWhite : DoneBlack;
+  if (normalized.includes('ERROR')) return isDark ? ErrorIconWhite : ErrorIconBlack;
+  
+  return isDark ? BrainWhite : BrainBlack;
+};
+
+const TerminalBox = ({ text }: { text: string }) => (
+  <div className="
+    bg-[#F2F2F2] dark:bg-dark-circle-bg
+    rounded-md px-3 py-2
+    text-sm
+    text-[#FF2C2C] font-semibold
+    inline-block
+  ">
+    {text}
+  </div>
+);
+
+const ErrorBox = ({ text }: { text: string }) => (
+  <div className="
+    bg-light-input dark:bg-dark-input
+    rounded-md px-3 py-2
+    text-sm
+    text-[#FF2C2C]
+    inline-block
+  ">
+    {text}
+  </div>
+);
+
+const NormalText = ({ text, isDark }: { text: string; isDark: boolean }) => (
+  <span className={`text-sm font-family-satoshi ${isDark ? 'text-[#808080]' : 'text-[#808080]'}`}>
+    {text}
+  </span>
+);
 
 const ThinkingProcess = ({ thinkingSteps, isStreaming, isAgentMode = false, onThinkingClick }: ThinkingProcessProps) => {
   const { theme } = useTheme();
@@ -69,28 +122,34 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming, isAgentMode = false, onTh
           Thinking
         </div>
 
-        {/* Current Step Container */}
-        <div className="flex flex-col gap-2 pl-4">
+        {/* Current Step Container - New Agent Design */}
+        <div className="flex gap-3 items-start pl-4">
           
-          {/* Step Title (Label) */}
-          <div className="flex items-center gap-3">
-            <span className={`text-sm font-medium font-family-satoshi ${isDark ? 'text-gray-200' : 'text-gray-700'}`}>
-              {currentStep.title}
-            </span>
-          </div>
+          {/* Icon */}
+          <img
+            src={getAgentIcon(currentStep.title, isDark)}
+            alt={currentStep.title}
+            className="w-5 h-5 opacity-80 shrink-0 mt-2"
+          />
 
-          {/* Sub Events - Details */}
-          {currentStep.subEvents.length > 0 && (
-            <div className="flex flex-col gap-2 pl-0">
-              {currentStep.subEvents.map((subEvent, index) => (
-                <div key={index} className="flex items-center gap-2">
-                  <span className={`text-xs font-family-satoshi ${isDark ? 'text-[#808080]' : 'text-[#808080]'}`}>
-                    {subEvent.text}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
+          {/* Sub Events - Text with special formatting */}
+          <div className="flex flex-col gap-2 flex-1">
+            {currentStep.subEvents.map((subEvent, index) => (
+              <div key={index}>
+                {subEvent.type === 'status' || subEvent.type === 'log' ? (
+                  <>
+                    {currentStep.title.toUpperCase().includes('TERMINAL') ? (
+                      <TerminalBox text={subEvent.text || ''} />
+                    ) : currentStep.title.toUpperCase().includes('ERROR') ? (
+                      <ErrorBox text={subEvent.text || ''} />
+                    ) : (
+                      <NormalText text={subEvent.text || ''} isDark={isDark} />
+                    )}
+                  </>
+                ) : null}
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     );
@@ -219,7 +278,7 @@ const SubEventItem = ({ subEvent, isDark, sourcesIcon, ringColor, getFavicon, ma
             {(
               <span className={`
                 text-xs font-family-satoshi ml-1 px-2 py-0.5 rounded-full
-                ${isDark ? 'bg-[#3B3B3B] text-gray-300' : 'bg-[#E6FADE] text-gray-600'}
+                ${isDark ? 'bg-dark-circle-bg text-gray-300' : 'bg-[#E6FADE] text-gray-600'}
               `}>
                 +more
               </span>

@@ -47,8 +47,8 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
       <div className="flex w-full justify-end mb-6">
         <div className="
           max-w-[60%] px-5 py-3 rounded-[20px] text-base font-family-satoshi
-          bg-[#CAE8BD] text-[#3D3D3A]
-          dark:bg-[#3B3B3B] dark:text-white
+          bg-[#CAE8BD] text-light-text-primary
+          dark:bg-bg-dark-circle-bg dark:text-white
           whitespace-pre-wrap 
         ">
           {message.content}
@@ -121,8 +121,8 @@ const ArtifactsButton = ({ artifacts }: ArtifactsButtonProps) => {
       onClick={() => openComputerWithArtifacts(artifacts)}
       className="
         px-3 py-1.5 rounded-lg text-xs font-family-satoshi
-        bg-[#E6FADE] text-[#3D3D3A] hover:bg-[#D5E9CD]
-        dark:bg-[#3B3B3B] dark:text-white dark:hover:bg-[#4B4B4B]
+        bg-[#E6FADE] text-light-text-primary hover:bg-[#D5E9CD]
+        dark:bg-bg-dark-circle-bg dark:text-white dark:hover:bg-[#4B4B4B]
         transition-colors cursor-pointer
       "
     >
