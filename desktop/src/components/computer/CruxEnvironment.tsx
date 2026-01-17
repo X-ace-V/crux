@@ -20,6 +20,8 @@ import ClosedEyeWhite from '../../assets/closed-eye-white.svg';
 import OpenEyeBlack from '../../assets/open-eye.svg';
 import ClosedEyeBlack from '../../assets/closed-eye.svg';
 
+const BASE_URL = 'http://localhost:8000';
+
 const getLanguageFromFilename = (filename: string) => {
   const ext = filename.split('.').pop()?.toLowerCase();
   
@@ -65,7 +67,7 @@ const CruxEnvironment = () => {
     setIsLoadingFile(true);
     try {
       const response = await fetch(
-        `http://localhost:8000/download/${artifact.planId}/${artifact.filename}`
+        `${BASE_URL}/download/${artifact.planId}/${artifact.filename}`
       );
       
       if (!response.ok) {
@@ -178,6 +180,16 @@ const CruxEnvironment = () => {
 
   // Allow preview toggle for BOTH types
   const canPreview = isMarkdown || isHtml;
+
+  const handleDownloadZip = () => {
+    if (!artifacts || artifacts.length === 0) return;
+    
+    // We assume all artifacts in the current view belong to the same plan
+    const planId = artifacts[0].planId;
+    
+    // Trigger the browser's download behavior
+    window.location.href = `${BASE_URL}/download_all/${planId}`;
+  };
 
   return (
     <div className={`h-full flex flex-col border-l-[0.5px] ${colors.borderColor} select-none`}>
@@ -308,10 +320,15 @@ const CruxEnvironment = () => {
 
       {/* 3. BOTTOM STRIP */}
       <div className={`h-7.5 shrink-0 flex items-center px-4 ${colors.bottomStrip} border-t-[0.5px] ${colors.borderColor}`}>
-        <button className="flex items-center gap-2 hover:opacity-80 transition-opacity cursor-pointer">
-          <img src={ZipIcon} alt="Zip" className="w-4 h-4" />
-          <span className={`text-xs ${colors.textColor}`}>Download as zip</span>
-        </button>
+        {artifacts && artifacts.length > 0 && (
+          <button 
+            onClick={handleDownloadZip}
+            className="flex items-center gap-2 hover:opacity-80 transition-opacity cursor-pointer"
+          >
+            <img src={ZipIcon} alt="Zip" className="w-4 h-4" />
+            <span className={`text-xs ${colors.textColor}`}>Download as zip</span>
+          </button>
+        )}
       </div>
 
     </div>

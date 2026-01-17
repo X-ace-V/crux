@@ -48,7 +48,7 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
         <div className="
           max-w-[60%] px-5 py-3 rounded-[20px] text-base font-family-satoshi
           bg-[#CAE8BD] text-light-text-primary
-          dark:bg-bg-dark-circle-bg dark:text-white
+          dark:bg-dark-circle-bg dark:text-white
           whitespace-pre-wrap 
         ">
           {message.content}
@@ -122,7 +122,7 @@ const ArtifactsButton = ({ artifacts }: ArtifactsButtonProps) => {
       className="
         px-3 py-1.5 rounded-lg text-xs font-family-satoshi
         bg-[#E6FADE] text-light-text-primary hover:bg-[#D5E9CD]
-        dark:bg-bg-dark-circle-bg dark:text-white dark:hover:bg-[#4B4B4B]
+        dark:bg-dark-circle-bg dark:text-white dark:hover:bg-[#4B4B4B]
         transition-colors cursor-pointer
       "
     >
