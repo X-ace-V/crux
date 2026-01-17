@@ -42,9 +42,9 @@ const TerminalBox = ({ text }: { text: string }) => (
   <div className="
     bg-[#F2F2F2] dark:bg-dark-circle-bg
     rounded-md px-3 py-2
-    text-sm
-    text-[#FF2C2C] font-semibold
-    inline-block
+    font-mono text-sm
+    text-[#A300A3] dark:text-[#00FFFF]
+    inline-block font-semibold
   ">
     {text}
   </div>

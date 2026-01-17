@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import { useEnvironment } from '../../context/EnvironmentContext';
 import { mockFileSystem } from '../../data/mockFileSystem';
@@ -48,6 +48,15 @@ const getLanguageFromFilename = (filename: string) => {
   }
 };
 
+const determineFileType = (filename: string): FileSystemNode['fileType'] => {
+  const ext = filename.split('.').pop()?.toLowerCase() || '';
+  if (['png', 'jpg', 'jpeg', 'svg', 'gif', 'webp'].includes(ext)) return 'image';
+  if (['pdf'].includes(ext)) return 'pdf';
+  if (['md'].includes(ext)) return 'code'; // Markdown is treated as code for editor but has special viewer
+  if (['py', 'js', 'jsx', 'ts', 'tsx', 'json', 'html', 'css', 'sql', 'sh', 'yaml', 'yml'].includes(ext)) return 'code';
+  return 'text';
+};
+
 const CruxEnvironment = () => {
   const { theme } = useTheme();
   const { artifacts } = useEnvironment();
@@ -65,34 +74,34 @@ const CruxEnvironment = () => {
   // Function to load artifact content from backend
   const loadArtifactContent = async (artifact: ArtifactFile) => {
     setIsLoadingFile(true);
-    try {
-      const response = await fetch(
-        `${BASE_URL}/download/${artifact.planId}/${artifact.filename}`
-      );
-      
-      if (!response.ok) {
-        throw new Error('Failed to load file');
-      }
+    const fileType = determineFileType(artifact.filename);
 
-      const content = await response.text();
+    try {
+      let content = '';
       
-      // Determine file type from extension
-      const ext = artifact.filename.split('.').pop()?.toLowerCase();
-      let fileType: FileSystemNode['fileType'] = 'text';
+      // FIX: URL Encode the filename parts to handle spaces safely
+      const encodedFilename = artifact.filename.split('/').map(encodeURIComponent).join('/');
       
-      if (['py', 'js', 'jsx', 'ts', 'tsx', 'json', 'html', 'css', 'sql', 'sh', 'yaml', 'yml'].includes(ext || '')) {
-        fileType = 'code';
-      } else if (['png', 'jpg', 'jpeg', 'svg', 'gif', 'webp'].includes(ext || '')) {
-        fileType = 'image';
-      } else if (ext === 'pdf') {
-        fileType = 'pdf';
-      } else if (ext === 'md') {
-        fileType = 'code';
+      // FIX: Use the encodedFilename here
+      const downloadUrl = `${BASE_URL}/download/${artifact.planId}/${encodedFilename}`;
+      
+      if (fileType === 'image') {
+        // For images, pass the URL directly
+        content = downloadUrl;
+      } else {
+        // For text/code, fetch the content
+        const response = await fetch(downloadUrl);
+        
+        if (!response.ok) {
+            const errText = await response.text();
+            throw new Error(`Server returned ${response.status}: ${errText}`);
+        }
+        content = await response.text();
       }
 
       const fileNode: FileSystemNode = {
-        id: `artifact-${artifact.filename}`,
-        name: artifact.filename,
+        id: `file-${artifact.filename}`,
+        name: artifact.filename.split('/').pop() || artifact.filename,
         type: 'file',
         fileType,
         content
@@ -114,43 +123,61 @@ const CruxEnvironment = () => {
     }
   };
 
-  // Component to render artifact list
-  const ArtifactsList = () => {
-    if (!artifacts || artifacts.length === 0) return null;
+  // Convert flat artifacts list to nested FileSystemNode tree
+  const artifactTree = useMemo(() => {
+    if (!artifacts) return [];
+    
+    const root: FileSystemNode[] = [];
 
-    return (
-      <div className="flex-1 overflow-y-auto py-2 custom-scrollbar">
-        {artifacts.map((artifact, index) => (
-          <div
-            key={index}
-            onClick={() => loadArtifactContent(artifact)}
-            className={`
-              group flex items-center justify-between py-1.5 cursor-pointer select-none mb-1
-              text-sm transition-colors duration-150 mx-3 rounded-lg pr-2 pl-4
-              text-light-text-primary dark:text-[#CCCCCC]
-              ${activeFile?.id === `artifact-${artifact.filename}` 
-                ? (isDark ? 'bg-[#3b3b3b]' : 'bg-[#DDF6D2]')
-                : 'bg-transparent hover:bg-[#DDF6D2] dark:hover:bg-[#3b3b3b]'
-              }
-            `}
-          >
-            <div className="flex items-center overflow-hidden">
-              <img 
-                src={getFileIcon({ 
-                  name: artifact.filename, 
-                  type: 'file',
-                  fileType: 'code',
-                  id: artifact.filename 
-                } as FileSystemNode, isDark)} 
-                alt="file" 
-                className="w-4 h-4 mr-2 opacity-70 shrink-0" 
-              />
-              <span className="truncate">{artifact.filename}</span>
-            </div>
-          </div>
-        ))}
-      </div>
-    );
+    artifacts.forEach((artifact) => {
+      const parts = artifact.filename.split('/'); 
+      let currentLevel = root;
+
+      parts.forEach((part, index) => {
+        const isFile = index === parts.length - 1;
+        
+        // Find existing node
+        let node = currentLevel.find(n => n.name === part);
+
+        if (!node) {
+          const newNode: FileSystemNode = {
+            // Use full filename in ID for files to ensure unique and retrievable lookup
+            id: isFile ? `file-${artifact.filename}` : `folder-${part}-${index}-${Math.random().toString(36).substr(2, 5)}`,
+            name: part,
+            type: isFile ? 'file' : 'folder',
+            fileType: isFile ? determineFileType(part) : 'text', 
+            children: isFile ? undefined : [],
+            content: '' 
+          };
+          
+          currentLevel.push(newNode);
+          node = newNode;
+        }
+
+        if (!isFile && node.type === 'folder' && node.children) {
+          currentLevel = node.children;
+        }
+      });
+    });
+
+    return root;
+  }, [artifacts]);
+
+  // Robust selection handler
+  const handleNodeSelect = (node: FileSystemNode) => {
+    if (node.type === 'file' && artifacts) {
+      // Extract the full filename from the ID we created above
+      if (node.id.startsWith('file-')) {
+        const fullFilename = node.id.replace('file-', '');
+        const artifact = artifacts.find(a => a.filename === fullFilename);
+        
+        if (artifact) {
+          loadArtifactContent(artifact);
+        } else {
+            console.error('Artifact not found for node:', node.id);
+        }
+      }
+    }
   };
 
   // Theme Configs
@@ -210,24 +237,31 @@ const CruxEnvironment = () => {
           </div>
           
           {/* Show artifacts if available, otherwise show mock file system */}
-          {artifacts && artifacts.length > 0 ? (
-            <ArtifactsList />
-          ) : (
-            <div className="flex-1 overflow-y-auto py-2 custom-scrollbar">
-              {mockFileSystem.map((node) => (
+          <div className="flex-1 overflow-y-auto py-2 custom-scrollbar">
+            {artifacts && artifacts.length > 0 ? (
+              artifactTree.map((node) => (
+                <FileTreeItem 
+                  key={node.id} 
+                  node={node} 
+                  activeFileId={activeFile?.id || null} 
+                  onSelect={handleNodeSelect} 
+                />
+              ))
+            ) : (
+              mockFileSystem.map((node) => (
                 <FileTreeItem 
                   key={node.id} 
                   node={node} 
                   activeFileId={activeFile?.id || null} 
                   onSelect={setActiveFile} 
                 />
-              ))}
-            </div>
-          )}
+              ))
+            )}
+          </div>
         </div>
 
         {/* Right: Viewer */}
-        <div className={`flex-1 flex flex-col ${colors.mainAreaBg} overflow-hidden relative`}>
+        <div className={`flex-1 flex flex-col ${colors.mainAreaBg} overflow-hidden relative min-w-0`}>
           
           {/* File Tab Header */}
           {activeFile && (

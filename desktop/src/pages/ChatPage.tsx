@@ -80,7 +80,7 @@ const ChatPage = () => {
 
       {/* 2. COMPUTER PANEL: Pushes layout when open */}
       <div className={`
-        h-full transition-all duration-300 ease-in-out overflow-hidden
+        h-full transition-all duration-300 ease-in-out overflow-hidden shrink-0
         ${isSplitScreen ? 'w-[60%] opacity-100' : 'w-0 opacity-0'}
       `}>
         <CruxEnvironment />
