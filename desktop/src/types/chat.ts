@@ -48,3 +48,14 @@ export interface ArtifactFile {
   filename: string;
   planId: string;
 }
+
+export type FileType = 'code' | 'image' | 'pdf' | 'text' | 'unknown';
+
+export interface FileSystemNode {
+  id: string;
+  name: string;
+  type: 'file' | 'folder';
+  fileType?: FileType;
+  content?: string;
+  children?: FileSystemNode[];
+}

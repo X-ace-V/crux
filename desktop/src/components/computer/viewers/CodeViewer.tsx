@@ -12,23 +12,25 @@ const CodeViewer = ({ content, language = 'text' }: CodeViewerProps) => {
   const isDark = theme === 'dark';
 
   return (
-    <SyntaxHighlighter
-      language={language}
-      style={isDark ? oneDark : oneLight}
-      className="code-scrollbar"
-      customStyle={{ 
-        margin: 0, 
-        padding: '20px', 
-        height: '100%', 
-        fontSize: '14px', 
-        background: 'transparent' 
-      }}
-      codeTagProps={{
-        style: { background: 'transparent' }
-      }}
-    >
-      {content || ''}
-    </SyntaxHighlighter>
+    <div className="absolute inset-0 w-full h-full overflow-hidden">
+      <SyntaxHighlighter
+        language={language}
+        style={isDark ? oneDark : oneLight}
+        className="code-scrollbar"
+        customStyle={{ 
+          margin: 0, 
+          padding: '20px', 
+          height: '100%', 
+          fontSize: '14px', 
+          background: 'transparent',
+        }}
+        codeTagProps={{
+          style: { background: 'transparent' }
+        }}
+      >
+        {content || ''}
+      </SyntaxHighlighter>
+    </div>
   );
 };
 
