@@ -8,7 +8,7 @@ interface SourcesToggleProps {
   maxDisplay?: number;
 }
 
-const SourcesToggle = ({ citations, maxDisplay = 3 }: SourcesToggleProps) => {
+const SourcesToggle = ({ citations, maxDisplay }: SourcesToggleProps) => {
   const [isHovered, setIsHovered] = useState(false);
   const { theme } = useTheme();
   const { openCitations } = useEnvironment();

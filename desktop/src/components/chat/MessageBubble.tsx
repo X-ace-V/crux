@@ -96,10 +96,10 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
           
           {/* Sources toggle - only for web search */}
           {isWebSearch && allCitations.length > 0 && (
-            <SourcesToggle citations={allCitations} maxDisplay={3} />
+            <SourcesToggle citations={allCitations} maxDisplay={5} />
           )}
 
-          {/* NEW: Artifacts button - only for agent mode */}
+          {/* Artifacts button - only for agent mode */}
           {message.isAgentMode && message.artifacts && message.artifacts.length > 0 && (
             <ArtifactsButton artifacts={message.artifacts} />
           )}

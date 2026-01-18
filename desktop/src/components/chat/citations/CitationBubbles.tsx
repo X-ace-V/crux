@@ -1,67 +1,38 @@
-import { useState } from 'react';
-import { getFaviconUrl, type Citation } from './CitationParser';
 import { useTheme } from '../../../context/ThemeContext';
 import { useEnvironment } from '../../../context/EnvironmentContext';
+import { type Citation } from './CitationParser';
 
 interface CitationBubblesProps {
   citations: Citation[];
-  maxDisplay?: number;
 }
 
-const CitationBubbles = ({ citations, maxDisplay = 3 }: CitationBubblesProps) => {
-  const [isHovered, setIsHovered] = useState(false);
+const CitationBubbles = ({ citations }: CitationBubblesProps) => {
   const { theme } = useTheme();
   const { openCitations } = useEnvironment();
   const isDark = theme === 'dark';
 
-  if (citations.length === 0) return null;
+  if (!citations || citations.length === 0) return null;
 
-  // Limit to maxDisplay icons
-  const displayCitations = citations.slice(0, maxDisplay);
-
-  // Pill background color on hover
-  const pillBg = isDark ? 'bg-[#3B3B3B]' : 'bg-[#E5E5E5]';
-  
-  // Ring color to create cutout effect
-  const ringColor = isDark ? 'border-dark-bg' : 'border-light-bg';
-  
-  // When hovered, ring should match pill background
-  const hoverRingColor = isDark ? 'border-[#3B3B3B]' : 'border-[#E5E5E5]';
+  // Select assets and colors based on theme
+  const bgColor = isDark ? 'bg-[#212121]' : 'bg-[#E5E5E5]';
+  const textColor = isDark ? 'text-white' : 'text-black';
 
   return (
-    <span
-      className={`
-        inline-flex items-center relative ml-1.5 cursor-pointer
-        rounded-full transition-colors duration-200
-        px-1.5 py-0.5
-        ${isHovered ? pillBg : 'bg-transparent'}
-      `}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+    <button
       onClick={() => openCitations(citations)}
+      className={`
+        inline-flex items-center justify-center
+        px-2 py-0.5 ml-2 rounded-full 
+        cursor-pointer transition-opacity duration-200
+        hover:opacity-80
+        align-middle -translate-y-0.5 
+        ${bgColor} ${textColor}
+      `}
     >
-      <span className="flex items-center -space-x-1.5">
-        {displayCitations.map((citation, index) => (
-          <span
-            key={citation.index}
-            title={citation.title}
-            className={`
-              relative block w-5 h-5 rounded-full overflow-hidden
-              border-2 transition-colors duration-200
-              bg-white
-              ${isHovered ? hoverRingColor : ringColor}
-            `}
-            style={{ zIndex: displayCitations.length - index }}
-          >
-            <img
-              src={getFaviconUrl(citation.url)}
-              alt={citation.title}
-              className="w-full h-full object-cover"
-            />
-          </span>
-        ))}
+      <span className="text-[#808080] dark:text-[#969696] text-xs font-family-satoshi leading-none pb-0.5">
+        sources
       </span>
-    </span>
+    </button>
   );
 };
 

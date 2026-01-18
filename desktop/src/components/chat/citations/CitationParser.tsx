@@ -30,7 +30,11 @@ const extractCitationMap = (content: string, richSources?: Source[]): Map<number
     const url = match[2];
     
     // Try to find rich source data (index is 1-based, array is 0-based)
-    const richSource = richSources?.[index - 1];
+    const richSource = richSources?.find(source => {
+      if (!source.url) return false;
+      const normalize = (u: string) => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '').toLowerCase();
+      return normalize(source.url) === normalize(url);
+    });
     
     // Extract domain
     let domain = url;

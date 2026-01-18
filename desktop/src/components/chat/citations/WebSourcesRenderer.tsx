@@ -132,7 +132,7 @@ const WebSourcesRenderer = ({ content, richSources }: WebSourcesRendererProps) =
             {/* Citation bubbles inline at end of paragraph */}
             {paragraph.citations.length > 0 && (
               <span className="not-prose inline-flex align-middle">
-                <CitationBubbles citations={paragraph.citations} maxDisplay={3} />
+                <CitationBubbles citations={paragraph.citations} />
             </span>
             )}
           </span>
