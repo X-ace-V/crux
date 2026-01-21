@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import type { FileSystemNode } from '../../data/mockFileSystem';
+import type { FileSystemNode } from '../../types/chat';
 
 import FolderIcon from '../../assets/folder.svg'; 
 import CodeWhite from '../../assets/code-white.svg'; 
