@@ -1,0 +1,22 @@
+// routes/events.js
+import { state } from '../state.js';
+import { sendSystem } from '../services/sse.js';
+
+export const eventsRoute = (req, reply) => {
+  const { raw } = reply;
+
+  raw.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    'Connection': 'keep-alive',
+    'Access-Control-Allow-Origin': '*',
+  });
+
+  state.sseResponse = raw;
+  sendSystem('Backend Connected');
+
+  req.raw.on('close', () => {
+    console.log('[SSE] Client disconnected');
+    state.sseResponse = null;
+  });
+};
