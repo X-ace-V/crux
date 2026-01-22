@@ -1,5 +1,6 @@
 // listeners/sessionHandlers.js
 import { sendSSE } from '../services/sse.js';
+import { parseDiff } from '../utils/diffParser.js';
 
 export const handleSessionStatus = (properties) => {
   const status = properties.status || properties;
@@ -13,9 +14,18 @@ export const handleSessionIdle = () => {
 };
 
 export const handleSessionDiff = (properties) => {
-  console.log(`[FILE CHANGE]: ${properties.path}`);
+  const filePath = properties.path;
+  const diffString = properties.diff;
+
+  console.log(`[FILE CHANGE]: ${filePath}`);
+
+  if (!filePath) return;
+
+  const parsedDiff = parseDiff(diffString, filePath);
+
   sendSSE('file_change', {
-    path: properties.path,
-    diff: properties.diff,
+    path: filePath,
+    raw: diffString,
+    ...parsedDiff,
   });
 };

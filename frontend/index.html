@@ -29,6 +29,50 @@
             background: #238636;
             border-color: #2EA043;
         }
+
+        /* Tool cards */
+        .tool-card {
+            transition: all 0.2s ease;
+        }
+        .tool-card:hover {
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+        
+        /* Collapsible sections */
+        .tool-body, .file-body {
+            transition: all 0.2s ease;
+        }
+        .tool-toggle, .file-toggle {
+            font-size: 10px;
+            width: 12px;
+            display: inline-block;
+            text-align: center;
+            user-select: none;
+        }
+        
+        /* Code blocks */
+        pre {
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            font-family: 'Courier New', Courier, monospace;
+        }
+        
+        /* Diff line hover */
+        .file-body .flex:hover {
+            background: rgba(255, 255, 255, 0.03);
+        }
+        
+        /* Scrollbar for tool content */
+        .tool-body::-webkit-scrollbar,
+        .file-body::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        .tool-body::-webkit-scrollbar-thumb,
+        .file-body::-webkit-scrollbar-thumb {
+            background: #333;
+            border-radius: 3px;
+        }
     </style>
 </head>
 <body class="bg-[#0D1117] text-gray-200 h-screen flex flex-col overflow-hidden">
@@ -454,15 +498,16 @@
         }
 
         // --- Tool Cards ---
+        // --- Tool Card Renderer (NEW - handles all tool types) ---
         function addToolCard(data) {
             const panel = document.getElementById('tools-panel');
             const existing = document.getElementById(`tool-${data.id}`);
             
             const statusColors = {
-                'pending': 'border-gray-500/50 text-gray-400',
-                'running': 'border-yellow-500/50 text-yellow-400',
-                'completed': 'border-green-500/50 text-green-400',
-                'error': 'border-red-500/50 text-red-400'
+                'pending': 'border-gray-500/50',
+                'running': 'border-yellow-500/50',
+                'completed': 'border-green-500/50',
+                'error': 'border-red-500/50'
             };
             
             const statusIcons = {
@@ -472,48 +517,526 @@
                 'error': '✗'
             };
             
-            const color = statusColors[data.status] || statusColors['pending'];
+            const statusTextColors = {
+                'pending': 'text-gray-400',
+                'running': 'text-yellow-400',
+                'completed': 'text-green-400',
+                'error': 'text-red-400'
+            };
+
+            const borderColor = statusColors[data.status] || statusColors['pending'];
             const icon = statusIcons[data.status] || '⚡';
-            
-            // Special handling for question tool
-            const isQuestion = data.tool === 'question';
-            const toolIcon = isQuestion ? '❓' : icon;
-            const toolColor = isQuestion && data.status === 'running' ? 'border-yellow-500/50 text-yellow-400' : color;
-            
-            const content = `
-                <div class="flex items-center gap-2 mb-1 font-bold">
-                    <span>${toolIcon}</span> ${escapeHtml(data.tool || 'Tool')}
-                    <span class="ml-auto text-gray-500 font-normal text-[10px]">${data.status}</span>
-                </div>
-                ${data.title ? `<div class="text-white bg-black/30 p-1 rounded mb-1">${escapeHtml(data.title)}</div>` : ''}
-                ${data.input ? `<div class="text-gray-500 break-all opacity-70 max-h-16 overflow-hidden text-[10px]">${escapeHtml(JSON.stringify(data.input)).substring(0, 200)}...</div>` : ''}
-                ${data.output ? `<div class="text-green-400/70 mt-1 text-[10px] max-h-16 overflow-hidden">${escapeHtml(String(data.output)).substring(0, 200)}...</div>` : ''}
-            `;
-            
+            const textColor = statusTextColors[data.status] || 'text-gray-400';
+
+            // Build content based on display type
+            let content = renderToolContent(data, icon, textColor);
+
             if (existing) {
-                existing.className = `p-3 rounded bg-[#161B22] border ${toolColor} text-xs`;
+                existing.className = `tool-card p-3 rounded bg-[#161B22] border ${borderColor} text-xs`;
                 existing.innerHTML = content;
             } else {
                 const div = document.createElement('div');
                 div.id = `tool-${data.id}`;
-                div.className = `p-3 rounded bg-[#161B22] border ${toolColor} text-xs`;
+                div.className = `tool-card p-3 rounded bg-[#161B22] border ${borderColor} text-xs`;
                 div.innerHTML = content;
                 panel.insertBefore(div, panel.firstChild);
             }
+
+            // Add collapse/expand listeners
+            setTimeout(() => {
+                const card = document.getElementById(`tool-${data.id}`);
+                if (card) {
+                    const toggle = card.querySelector('.tool-toggle');
+                    const body = card.querySelector('.tool-body');
+                    if (toggle && body) {
+                        toggle.onclick = () => {
+                            body.classList.toggle('hidden');
+                            toggle.textContent = body.classList.contains('hidden') ? '▶' : '▼';
+                        };
+                    }
+                }
+            }, 0);
+        }
+
+        function renderToolContent(data, icon, textColor) {
+            const header = `
+                <div class="flex items-center gap-2 mb-2 font-bold ${textColor}">
+                    <span class="tool-toggle cursor-pointer">▼</span>
+                    <span>${icon}</span>
+                    <span>${escapeHtml(data.tool || 'Tool')}</span>
+                    <span class="ml-auto text-gray-500 font-normal text-[10px]">${data.status}</span>
+                </div>
+            `;
+
+            let body = '';
+
+            switch (data.displayType) {
+                case 'terminal':
+                    body = renderTerminal(data.data);
+                    break;
+                case 'file':
+                    body = renderFile(data.data);
+                    break;
+                case 'diff':
+                    body = renderDiff(data.data);
+                    break;
+                case 'list':
+                    body = renderList(data.data);
+                    break;
+                case 'search':
+                    body = renderSearch(data.data);
+                    break;
+                case 'web':
+                    body = renderWeb(data.data);
+                    break;
+                case 'todo':
+                    body = renderTodo(data.data);
+                    break;
+                case 'question':
+                    body = renderQuestion(data.data);
+                    break;
+                default:
+                    body = renderRaw(data.data);
+            }
+
+            return header + `<div class="tool-body">${body}</div>`;
+        }
+
+        // --- Terminal (bash) ---
+        function renderTerminal(data) {
+            let html = '';
+            
+            if (data.command) {
+                html += `
+                    <div class="bg-black rounded p-2 mb-2 font-mono">
+                        <span class="text-green-400">$</span> 
+                        <span class="text-white">${escapeHtml(data.command)}</span>
+                    </div>
+                `;
+            }
+            
+            if (data.stdout) {
+                html += `
+                    <div class="bg-black/50 rounded p-2 mb-1 max-h-40 overflow-auto">
+                        <pre class="text-gray-300 text-[10px]">${escapeHtml(data.stdout)}</pre>
+                    </div>
+                `;
+            }
+            
+            if (data.stderr) {
+                html += `
+                    <div class="bg-red-900/30 rounded p-2 max-h-20 overflow-auto">
+                        <pre class="text-red-400 text-[10px]">${escapeHtml(data.stderr)}</pre>
+                    </div>
+                `;
+            }
+
+            if (data.exitCode !== null && data.exitCode !== undefined) {
+                const exitColor = data.exitCode === 0 ? 'text-green-400' : 'text-red-400';
+                html += `<div class="${exitColor} text-[10px] mt-1">Exit code: ${data.exitCode}</div>`;
+            }
+
+            return html || '<div class="text-gray-500">No output</div>';
+        }
+
+        // --- File (read/write) ---
+        function renderFile(data) {
+            let html = '';
+            
+            if (data.filePath) {
+                html += `
+                    <div class="flex items-center gap-2 mb-2 text-blue-400">
+                        <span>📄</span>
+                        <span class="font-mono">${escapeHtml(data.filePath)}</span>
+                    </div>
+                `;
+            }
+
+            if (data.startLine && data.endLine) {
+                html += `<div class="text-gray-500 text-[10px] mb-1">Lines ${data.startLine}-${data.endLine}</div>`;
+            }
+
+            if (data.content) {
+                const lines = data.content.split('\n');
+                const lineNumbers = lines.map((_, i) => i + (data.startLine || 1)).join('\n');
+                
+                html += `
+                    <div class="bg-black/50 rounded overflow-hidden max-h-60 overflow-auto">
+                        <div class="flex">
+                            <pre class="text-gray-500 text-[10px] p-2 text-right select-none border-r border-gray-700">${lineNumbers}</pre>
+                            <pre class="text-gray-300 text-[10px] p-2 flex-1 overflow-x-auto">${escapeHtml(data.content)}</pre>
+                        </div>
+                    </div>
+                `;
+            }
+
+            return html || '<div class="text-gray-500">No content</div>';
+        }
+
+        // --- Diff (edit/patch) ---
+        function renderDiff(data) {
+            let html = '';
+
+            if (data.filePath) {
+                html += `
+                    <div class="flex items-center gap-2 mb-2 text-yellow-400">
+                        <span>✏️</span>
+                        <span class="font-mono">${escapeHtml(data.filePath)}</span>
+                    </div>
+                `;
+            }
+
+            // For edit tool with oldText/newText
+            if (data.oldText !== undefined && data.newText !== undefined) {
+                html += `
+                    <div class="bg-black/50 rounded overflow-hidden mb-2 max-h-40 overflow-auto">
+                        <div class="bg-red-900/30 p-2 border-b border-gray-700">
+                            <pre class="text-red-400 text-[10px]">- ${escapeHtml(data.oldText)}</pre>
+                        </div>
+                        <div class="bg-green-900/30 p-2">
+                            <pre class="text-green-400 text-[10px]">+ ${escapeHtml(data.newText)}</pre>
+                        </div>
+                    </div>
+                `;
+            }
+
+            // For patch tool
+            if (data.patch) {
+                html += renderPatchContent(data.patch);
+            }
+
+            return html || '<div class="text-gray-500">No changes</div>';
+        }
+
+        function renderPatchContent(patch) {
+            const lines = patch.split('\n');
+            let html = '<div class="bg-black/50 rounded overflow-hidden max-h-60 overflow-auto">';
+
+            for (const line of lines) {
+                let lineClass = 'text-gray-300';
+                let bgClass = '';
+
+                if (line.startsWith('+') && !line.startsWith('+++')) {
+                    lineClass = 'text-green-400';
+                    bgClass = 'bg-green-900/20';
+                } else if (line.startsWith('-') && !line.startsWith('---')) {
+                    lineClass = 'text-red-400';
+                    bgClass = 'bg-red-900/20';
+                } else if (line.startsWith('@@')) {
+                    lineClass = 'text-blue-400';
+                    bgClass = 'bg-blue-900/20';
+                }
+
+                html += `<pre class="${lineClass} ${bgClass} text-[10px] px-2">${escapeHtml(line)}</pre>`;
+            }
+
+            html += '</div>';
+            return html;
+        }
+
+        // --- List (glob/list) ---
+        function renderList(data) {
+            let html = '';
+
+            if (data.pattern) {
+                html += `<div class="text-purple-400 mb-2 font-mono text-[10px]">Pattern: ${escapeHtml(data.pattern)}</div>`;
+            }
+
+            if (data.path) {
+                html += `<div class="text-blue-400 mb-2 font-mono text-[10px]">Path: ${escapeHtml(data.path)}</div>`;
+            }
+
+            const items = data.matches || data.entries || [];
+            
+            if (items.length > 0) {
+                html += '<div class="bg-black/50 rounded p-2 max-h-40 overflow-auto">';
+                html += `<div class="text-gray-500 text-[10px] mb-1">${items.length} items</div>`;
+                
+                for (const item of items.slice(0, 50)) {
+                    const name = typeof item === 'string' ? item : (item.name || item.path || JSON.stringify(item));
+                    html += `<div class="text-gray-300 text-[10px] font-mono">📄 ${escapeHtml(name)}</div>`;
+                }
+                
+                if (items.length > 50) {
+                    html += `<div class="text-gray-500 text-[10px]">...and ${items.length - 50} more</div>`;
+                }
+                
+                html += '</div>';
+            } else {
+                html += '<div class="text-gray-500 text-[10px]">No matches</div>';
+            }
+
+            return html;
+        }
+
+        // --- Search (grep) ---
+        function renderSearch(data) {
+            let html = '';
+
+            if (data.pattern) {
+                html += `<div class="text-purple-400 mb-2 font-mono text-[10px]">Pattern: ${escapeHtml(data.pattern)}</div>`;
+            }
+
+            const matches = data.matches || [];
+
+            if (matches.length > 0) {
+                html += '<div class="bg-black/50 rounded p-2 max-h-60 overflow-auto space-y-1">';
+                
+                for (const match of matches.slice(0, 20)) {
+                    const file = match.path || match.file || '';
+                    const line = match.line || match.lineNumber || '';
+                    const content = match.content || match.text || match.lines || '';
+                    
+                    html += `
+                        <div class="border-b border-gray-700 pb-1">
+                            <div class="text-blue-400 text-[10px] font-mono">${escapeHtml(file)}:${line}</div>
+                            <pre class="text-gray-300 text-[10px]">${escapeHtml(String(content))}</pre>
+                        </div>
+                    `;
+                }
+
+                if (matches.length > 20) {
+                    html += `<div class="text-gray-500 text-[10px]">...and ${matches.length - 20} more matches</div>`;
+                }
+                
+                html += '</div>';
+            } else {
+                html += '<div class="text-gray-500 text-[10px]">No matches found</div>';
+            }
+
+            return html;
+        }
+
+        // --- Web (webfetch) ---
+        function renderWeb(data) {
+            let html = '';
+
+            if (data.url) {
+                html += `
+                    <div class="flex items-center gap-2 mb-2 text-blue-400">
+                        <span>🌐</span>
+                        <a href="${escapeHtml(data.url)}" target="_blank" class="font-mono text-[10px] hover:underline">${escapeHtml(data.url)}</a>
+                    </div>
+                `;
+            }
+
+            if (data.status) {
+                const statusColor = data.status >= 200 && data.status < 300 ? 'text-green-400' : 'text-red-400';
+                html += `<div class="${statusColor} text-[10px] mb-1">Status: ${data.status}</div>`;
+            }
+
+            if (data.content) {
+                html += `
+                    <div class="bg-black/50 rounded p-2 max-h-40 overflow-auto">
+                        <pre class="text-gray-300 text-[10px]">${escapeHtml(data.content.substring(0, 1000))}${data.content.length > 1000 ? '...' : ''}</pre>
+                    </div>
+                `;
+            }
+
+            return html || '<div class="text-gray-500">No content</div>';
+        }
+
+        // --- Todo ---
+        function renderTodo(data) {
+            const todos = data.todos || [];
+
+            if (todos.length === 0) {
+                return '<div class="text-gray-500 text-[10px]">No todos</div>';
+            }
+
+            let html = '<div class="space-y-1">';
+
+            for (const todo of todos) {
+                const text = typeof todo === 'string' ? todo : (todo.text || todo.task || todo.title || '');
+                const done = todo.done || todo.completed || false;
+                const icon = done ? '✅' : '⬜';
+                const textClass = done ? 'line-through text-gray-500' : 'text-gray-300';
+
+                html += `<div class="text-[10px] ${textClass}">${icon} ${escapeHtml(text)}</div>`;
+            }
+
+            html += '</div>';
+            return html;
+        }
+
+        // --- Question ---
+        function renderQuestion(data) {
+            let html = '';
+
+            const questions = data.questions || [];
+            
+            for (const q of questions) {
+                html += `<div class="text-yellow-400 text-[10px] mb-2">${escapeHtml(q.question || q)}</div>`;
+                
+                if (q.options && q.options.length > 0) {
+                    html += '<div class="space-y-1 mb-2">';
+                    for (const opt of q.options) {
+                        const label = typeof opt === 'string' ? opt : (opt.label || opt);
+                        html += `<div class="text-gray-400 text-[10px]">• ${escapeHtml(label)}</div>`;
+                    }
+                    html += '</div>';
+                }
+            }
+
+            if (data.answer) {
+                html += `
+                    <div class="bg-green-900/30 rounded p-2 mt-2">
+                        <div class="text-green-400 text-[10px]">Answer: ${escapeHtml(data.answer)}</div>
+                    </div>
+                `;
+            }
+
+            return html || '<div class="text-gray-500">No question data</div>';
+        }
+
+        // --- Raw (fallback) ---
+        function renderRaw(data) {
+            const input = data.input;
+            const output = data.output;
+
+            let html = '';
+
+            if (input) {
+                html += `
+                    <div class="mb-2">
+                        <div class="text-gray-500 text-[10px] mb-1">Input:</div>
+                        <pre class="bg-black/50 rounded p-2 text-gray-300 text-[10px] max-h-20 overflow-auto">${escapeHtml(JSON.stringify(input, null, 2))}</pre>
+                    </div>
+                `;
+            }
+
+            if (output) {
+                html += `
+                    <div>
+                        <div class="text-gray-500 text-[10px] mb-1">Output:</div>
+                        <pre class="bg-black/50 rounded p-2 text-gray-300 text-[10px] max-h-20 overflow-auto">${escapeHtml(JSON.stringify(output, null, 2))}</pre>
+                    </div>
+                `;
+            }
+
+            return html || '<div class="text-gray-500">No data</div>';
         }
 
         // --- File Change Card ---
+        // --- File Change Card (for session.diff events) ---
         function addFileChangeCard(data) {
             const panel = document.getElementById('tools-panel');
+            const cardId = `file-change-${Date.now()}`;
+            
+            const operationColors = {
+                'created': { border: 'border-green-500/50', text: 'text-green-400', icon: '✨', label: 'CREATED' },
+                'modified': { border: 'border-yellow-500/50', text: 'text-yellow-400', icon: '✏️', label: 'MODIFIED' },
+                'deleted': { border: 'border-red-500/50', text: 'text-red-400', icon: '🗑️', label: 'DELETED' },
+            };
+
+            const op = operationColors[data.operation] || operationColors['modified'];
+            const summary = data.summary || { added: 0, removed: 0 };
+
+            let summaryText = '';
+            if (summary.added > 0) summaryText += `<span class="text-green-400">+${summary.added}</span>`;
+            if (summary.added > 0 && summary.removed > 0) summaryText += ' / ';
+            if (summary.removed > 0) summaryText += `<span class="text-red-400">-${summary.removed}</span>`;
+
             const div = document.createElement('div');
-            div.className = "p-3 rounded bg-[#161B22] border border-blue-500/50 text-xs";
+            div.id = cardId;
+            div.className = `tool-card p-3 rounded bg-[#161B22] border ${op.border} text-xs`;
+            
             div.innerHTML = `
-                <div class="flex items-center gap-2 mb-1 text-blue-400 font-bold">
-                    <span>📝</span> FILE CHANGED
+                <div class="flex items-center gap-2 mb-2 font-bold ${op.text}">
+                    <span class="file-toggle cursor-pointer">▼</span>
+                    <span>${op.icon}</span>
+                    <span>${op.label}</span>
+                    <span class="ml-auto text-gray-500 font-normal text-[10px]">${summaryText}</span>
                 </div>
-                <div class="text-white bg-black/30 p-1 rounded">${escapeHtml(data.path || 'Unknown file')}</div>
+                <div class="file-body">
+                    <div class="flex items-center gap-2 mb-2 text-blue-400">
+                        <span>📄</span>
+                        <span class="font-mono">${escapeHtml(data.path || 'Unknown file')}</span>
+                    </div>
+                    ${renderHunks(data.hunks)}
+                </div>
             `;
+
             panel.insertBefore(div, panel.firstChild);
+
+            // Add collapse/expand listener
+            setTimeout(() => {
+                const card = document.getElementById(cardId);
+                if (card) {
+                    const toggle = card.querySelector('.file-toggle');
+                    const body = card.querySelector('.file-body');
+                    if (toggle && body) {
+                        toggle.onclick = () => {
+                            body.classList.toggle('hidden');
+                            toggle.textContent = body.classList.contains('hidden') ? '▶' : '▼';
+                        };
+                    }
+                }
+            }, 0);
+        }
+
+        // --- Render Diff Hunks ---
+        function renderHunks(hunks) {
+            if (!hunks || hunks.length === 0) {
+                return '<div class="text-gray-500 text-[10px]">No diff available</div>';
+            }
+
+            let html = '<div class="bg-black/50 rounded overflow-hidden max-h-80 overflow-auto">';
+
+            for (const hunk of hunks) {
+                // Hunk header
+                html += `
+                    <div class="bg-blue-900/30 px-2 py-1 text-blue-400 text-[10px] font-mono border-b border-gray-700">
+                        @@ -${hunk.oldStart} +${hunk.newStart} @@
+                    </div>
+                `;
+
+                // Lines
+                let oldLineNum = hunk.oldStart;
+                let newLineNum = hunk.newStart;
+
+                for (const line of hunk.lines) {
+                    let lineClass = '';
+                    let bgClass = '';
+                    let prefix = ' ';
+                    let oldNum = '';
+                    let newNum = '';
+
+                    switch (line.type) {
+                        case 'added':
+                            lineClass = 'text-green-400';
+                            bgClass = 'bg-green-900/20';
+                            prefix = '+';
+                            newNum = newLineNum++;
+                            break;
+                        case 'removed':
+                            lineClass = 'text-red-400';
+                            bgClass = 'bg-red-900/20';
+                            prefix = '-';
+                            oldNum = oldLineNum++;
+                            break;
+                        case 'context':
+                        default:
+                            lineClass = 'text-gray-400';
+                            bgClass = '';
+                            prefix = ' ';
+                            oldNum = oldLineNum++;
+                            newNum = newLineNum++;
+                            break;
+                    }
+
+                    html += `
+                        <div class="flex ${bgClass} hover:bg-white/5">
+                            <span class="w-8 text-right pr-1 text-gray-600 text-[10px] select-none border-r border-gray-700">${oldNum}</span>
+                            <span class="w-8 text-right pr-1 text-gray-600 text-[10px] select-none border-r border-gray-700">${newNum}</span>
+                            <pre class="flex-1 px-2 ${lineClass} text-[10px]"><span class="select-none">${prefix}</span>${escapeHtml(line.content)}</pre>
+                        </div>
+                    `;
+                }
+            }
+
+            html += '</div>';
+            return html;
         }
 
         // --- Session Status ---

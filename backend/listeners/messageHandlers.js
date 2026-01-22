@@ -1,6 +1,7 @@
 // listeners/messageHandlers.js
 import { state } from '../state.js';
 import { sendSSE } from '../services/sse.js';
+import { parseToolData } from '../utils/toolParser.js';
 
 export const handleMessagePartUpdated = (properties) => {
   const part = properties.part;
@@ -39,18 +40,23 @@ export const handleMessagePartUpdated = (properties) => {
     });
   }
 
-  // Tool calls
+  // Tool calls - parse and send structured data
   else if (part.type === 'tool') {
-    console.log(`[TOOL]: ${part.tool} - ${part.state?.status}`);
+    const toolName = part.tool;
+    const status = part.state?.status;
+    const input = part.state?.input;
+    const output = part.state?.output;
+
+    console.log(`[TOOL]: ${toolName} - ${status}`);
+
+    const parsed = parseToolData(toolName, input, output, status);
+
     sendSSE('agent_tool', {
       id: partId,
       messageId: part.messageID,
-      tool: part.tool,
       callId: part.callID,
-      status: part.state?.status,
-      input: part.state?.input,
-      output: part.state?.output,
       title: part.state?.title,
+      ...parsed,
     });
   }
 
@@ -84,8 +90,5 @@ export const handleMessageUpdated = (properties) => {
       tokens: info.tokens,
       finish: info.finish,
     });
-
-    // Clear tracked parts for this message
-    // (optional cleanup - keeps memory tidy)
   }
 };
