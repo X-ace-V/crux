@@ -4,6 +4,7 @@ import type { Message, ThinkingStep } from '../types/chat';
 interface WebSearchHandlerCallbacks {
   onUpdateMessages: (updater: (prev: Message[]) => Message[]) => void;
   onSetLoading: (loading: boolean) => void;
+  onSessionInit?: (sessionId: string) => void;
 }
 
 export const handleWebSearchMessage = async (
@@ -96,7 +97,10 @@ export const handleWebSearchMessage = async (
           }
           return newHistory;
         });
-      }
+      },
+
+      // Handle Session Initialization (URL update)
+      onSessionInit: callbacks.onSessionInit
     },
     sessionId,
     searchMode

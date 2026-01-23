@@ -7,6 +7,7 @@ interface StreamCallbacks {
   onSteps: (steps: ThinkingStep[]) => void;
   onComplete: () => void;
   onError: (error: string) => void;
+  onSessionInit?: (sessionId: string) => void;
 }
 
 export const sendMessageToAgent = async (
@@ -26,16 +27,16 @@ export const sendMessageToAgent = async (
   const steps: ThinkingStep[] = [];
   let currentStepId: string | null = null;
 
-  // Helper: Get current step
+  // Get current step
   const getCurrentStep = (): ThinkingStep | null => {
     if (!currentStepId) return null;
     return steps.find(s => s.id === currentStepId) || null;
   };
 
-  // Helper: Generate unique ID
+  // Generate unique ID
   const generateId = () => `step-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 
-  // Helper: Emit steps update
+  // Emit steps update
   const emitSteps = () => {
     callbacks.onSteps([...steps]);
   };
@@ -164,6 +165,13 @@ export const sendMessageToAgent = async (
 
             case 'error': {
               callbacks.onError(event.data);
+              break;
+            }
+
+            case 'session_init': {
+              if (event.data?.session_id && callbacks.onSessionInit) {
+                callbacks.onSessionInit(event.data.session_id);
+              }
               break;
             }
 
