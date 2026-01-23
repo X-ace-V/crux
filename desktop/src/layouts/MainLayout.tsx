@@ -1,5 +1,5 @@
 import { Outlet } from 'react-router-dom';
-import Sidebar from '../components/Sidebar';
+import Sidebar from '../components/sidebar/Sidebar';
 import ThemeToggle from '../components/ThemeToggle';
 import { useEnvironment } from '../context/EnvironmentContext';
 import { useTheme } from '../context/ThemeContext'; 
@@ -19,7 +19,7 @@ const MainLayout = () => {
       {/* Left Sidebar (Fixed width) */}
       <Sidebar />
 
-      <main className="flex-1 ml-11.5 h-full relative flex flex-col">
+      <main className="flex-1 h-full relative flex flex-col min-w-0">
         
         {/* TOP RIGHT CONTROLS */}
         <div className="absolute top-2.5 right-5 z-50 flex items-center gap-4">

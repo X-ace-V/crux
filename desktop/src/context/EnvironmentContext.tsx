@@ -17,6 +17,8 @@ interface EnvironmentContextType {
   openCitations: (citations: Citation[]) => void;
   artifacts: ArtifactFile[] | null;
   openComputerWithArtifacts: (artifacts: ArtifactFile[]) => void;
+  isSidebarExpanded: boolean;
+  setSidebarExpanded: (expanded: boolean) => void;
 }
 
 const EnvironmentContext = createContext<EnvironmentContextType | undefined>(undefined);
@@ -27,6 +29,7 @@ export const EnvironmentProvider = ({ children }: { children: ReactNode }) => {
   const [thoughtLogs, setThoughtLogs] = useState<ThinkingStep[] | null>(null);
   const [citationLogs, setCitationLogs] = useState<Citation[] | null>(null);
   const [artifacts, setArtifacts] = useState<ArtifactFile[] | null>(null);
+  const [isSidebarExpanded, setSidebarExpanded] = useState(false);
 
   const toggleEnvironment = () => {
     if (isOpen && panelView === 'thoughts') {
@@ -77,7 +80,9 @@ export const EnvironmentProvider = ({ children }: { children: ReactNode }) => {
       citationLogs,
       openCitations,
       artifacts,  
-      openComputerWithArtifacts  
+      openComputerWithArtifacts,
+      isSidebarExpanded,
+      setSidebarExpanded
     }}>
       {children}
     </EnvironmentContext.Provider>
