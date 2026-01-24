@@ -18,14 +18,14 @@ const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
       <button 
         onClick={handleProfile}
         className="
-          flex items-center w-full min-h-12 rounded-lg
+          flex items-center w-full h-10 rounded-lg
           transition-colors duration-200 cursor-pointer
           hover:bg-[#CAE8BD] dark:hover:bg-dark-circle-bg
         "
       >
         {/* Icon Anchor */}
         <div className="w-8 flex items-center justify-center shrink-0">
-          <img src={CatAvatar} alt="Profile" className="w-7.5 h-7.5 rounded-full" />
+          <img src={CatAvatar} alt="Profile" className="w-6.25 h-6.25 rounded-full" />
         </div>
         
         {/* Text Details */}

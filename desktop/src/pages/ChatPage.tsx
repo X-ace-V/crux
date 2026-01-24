@@ -2,13 +2,15 @@ import { useState, useRef, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
-import type { Message, ThinkingStep, SearchMode } from '../types/chat';
+import type { Message, ThinkingStep, SearchMode, Source } from '../types/chat';
 import CruxEnvironment from '../components/computer/CruxEnvironment';
 import ThoughtSidebar from '../components/chat/ThoughtSidebar';
 import { useEnvironment } from '../context/EnvironmentContext';
 import CitationsSidebar from '../components/chat/citations/CitationsSidebar';
 import { handleWebSearchMessage } from '../handlers/webSearchHandler';
 import { handleAgentModeMessage } from '../handlers/agentModeHandler';
+
+const API_URL = 'http://localhost:5000/api';
 
 const ChatPage = () => {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -21,8 +23,14 @@ const ChatPage = () => {
 
   // Session ID: Use URL param if exists, otherwise null (new chat)
   const sessionIdRef = useRef<string | null>(urlSessionId || null);
+  
+  // Track if we just created this session (to avoid race condition)
+  const justCreatedSessionRef = useRef<boolean>(false);
 
-  // Sync ref when URL changes (e.g., navigating between chats)
+  // Client ID for agent mode
+  const clientIdRef = useRef(`client-${Math.random().toString(36).substring(2, 9)}`);
+
+  // Sync ref when URL changes
   useEffect(() => {
     sessionIdRef.current = urlSessionId || null;
   }, [urlSessionId]);
@@ -30,20 +38,27 @@ const ChatPage = () => {
   // Load chat history when navigating to an existing session
   useEffect(() => {
     if (urlSessionId) {
+      // Skip fetch if we just created this session (messages already in state)
+      if (justCreatedSessionRef.current) {
+        justCreatedSessionRef.current = false;
+        return;
+      }
       loadSessionHistory(urlSessionId);
     } else {
       // New chat - clear messages
       setMessages([]);
+      justCreatedSessionRef.current = false;
     }
   }, [urlSessionId]);
 
   const loadSessionHistory = async (sessionId: string) => {
     try {
       setIsLoading(true);
-      const response = await fetch(`http://localhost:5000/api/session/${sessionId}`);
+      const response = await fetch(`${API_URL}/session/${sessionId}`);
       
       if (!response.ok) {
-        console.error('Failed to load session');
+        console.error('Failed to load session:', response.status);
+        setIsLoading(false);
         return;
       }
 
@@ -63,33 +78,101 @@ const ChatPage = () => {
 
         for (const log of turn.logs || []) {
           if (log.type === 'task_start') {
+            // Create new thinking step
             currentStep = {
               id: `step-${log.id}`,
               title: log.message,
               subEvents: []
             };
             thinkingSteps.push(currentStep);
-          } else if (currentStep && ['step_log', 'log'].includes(log.type)) {
-            currentStep.subEvents.push({
-              type: 'status',
-              text: log.message
-            });
+          } else if (log.type === 'step_log' || log.type === 'log') {
+            if (currentStep) {
+              // Add to existing step
+              currentStep.subEvents.push({
+                type: 'status',
+                text: log.message
+              });
+            } else {
+              // No current step - create one from this log
+              currentStep = {
+                id: `step-${log.id}`,
+                title: log.message,
+                subEvents: []
+              };
+              thinkingSteps.push(currentStep);
+            }
+          } else if (log.type === 'search_result_log' && currentStep) {
+            // Parse search query from log: "SEARCH_QUERY:xyz:SOURCE_COUNT:5"
+            const match = log.message.match(/SEARCH_QUERY:(.+):SOURCE_COUNT:(\d+)/);
+            if (match) {
+              const query = match[1];
+              currentStep.subEvents.push({
+                type: 'status',
+                text: query
+              });
+            }
           }
         }
 
         // Transform sources
-        const sources = (turn.sources || []).map((s: any) => ({
+        const sources: Source[] = (turn.sources || []).map((s: any) => ({
           title: s.title,
           url: s.url,
           description: s.description
         }));
 
-        // Add sources to last thinking step if exists
-        if (thinkingSteps.length > 0 && sources.length > 0) {
-          thinkingSteps[thinkingSteps.length - 1].subEvents.push({
-            type: 'sources',
-            sources: sources
+        // If we have sources but no thinking steps, create a default step
+        if (sources.length > 0 && thinkingSteps.length === 0) {
+          thinkingSteps.push({
+            id: `step-default-${turn.id}`,
+            title: 'Searching the web...',
+            subEvents: []
           });
+        }
+
+        // Count how many search queries we have (from search_result_log entries)
+        const searchQueryLogs = (turn.logs || []).filter((l: any) => l.type === 'search_result_log');
+        const numQueries = searchQueryLogs.length || 1;
+
+        // Distribute sources across queries (roughly equal split)
+        const sourcesPerQuery = Math.ceil(sources.length / numQueries);
+
+        if (thinkingSteps.length > 0 && sources.length > 0) {
+          // Find subEvents that are search queries (status type from search_result_log)
+          const lastStep = thinkingSteps[thinkingSteps.length - 1];
+          let sourceIndex = 0;
+          
+          // Try to attach sources after each query status
+          const newSubEvents: typeof lastStep.subEvents = [];
+          
+          for (const subEvent of lastStep.subEvents) {
+            newSubEvents.push(subEvent);
+            
+            // If this is a query status (not "Analyzing..." or "Synthesizing..."), attach sources
+            if (subEvent.type === 'status' && 
+                subEvent.text && 
+                !subEvent.text.includes('Analyzing') && 
+                !subEvent.text.includes('Synthesizing')) {
+              const querySourcesSlice = sources.slice(sourceIndex, sourceIndex + sourcesPerQuery);
+              if (querySourcesSlice.length > 0) {
+                newSubEvents.push({
+                  type: 'sources',
+                  sources: querySourcesSlice
+                });
+                sourceIndex += sourcesPerQuery;
+              }
+            }
+          }
+          
+          // If we still have remaining sources, add them at the end
+          if (sourceIndex < sources.length) {
+            newSubEvents.push({
+              type: 'sources',
+              sources: sources.slice(sourceIndex)
+            });
+          }
+          
+          lastStep.subEvents = newSubEvents;
         }
 
         // Add agent message
@@ -111,47 +194,44 @@ const ChatPage = () => {
     }
   };
 
-
-  // client ID for agent mode:
-  const clientIdRef = useRef(`client-${Math.random().toString(36).substring(2, 9)}`);
-
-
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen && panelView === 'computer';
   const isOverlayOpen = isOpen && (panelView === 'thoughts' || panelView === 'citations');
   
   const handleSendMessage = async (text: string, mode?: string) => {
-  const callbacks = {
-    onUpdateMessages: setMessages,
-    onSetLoading: setIsLoading,
-    onSessionInit: (newSessionId: string) => {
-      // Update ref with backend's authoritative session ID
-      sessionIdRef.current = newSessionId;
-      // Update URL without adding to history stack
-      navigate(`/c/${newSessionId}`, { replace: true });
-      // Notify sidebar to refresh chat list (title gets generated async)
-      setTimeout(() => {
-        window.dispatchEvent(new CustomEvent('new-chat-created'));
-      }, 1500); // Delay to allow title generation on backend
+    const callbacks = {
+      onUpdateMessages: setMessages,
+      onSetLoading: setIsLoading,
+      onSessionInit: (newSessionId: string) => {
+        // Update ref with backend's authoritative session ID
+        sessionIdRef.current = newSessionId;
+        // Mark that we just created this session
+        justCreatedSessionRef.current = true;
+        // Update URL without adding to history stack
+        navigate(`/c/${newSessionId}`, { replace: true });
+        // Notify sidebar to refresh chat list (title gets generated async)
+        setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('new-chat-created'));
+        }, 2000); // Increased delay to allow title generation
+      }
+    };
+
+    if (mode === 'agent') {
+      // Agent Mode
+      await handleAgentModeMessage(text, clientIdRef.current, callbacks);
+    } else if (mode) {
+      // Web Search Mode - pass empty string for new chats, let backend create session
+      await handleWebSearchMessage(text, mode, sessionIdRef.current || '', callbacks);
+    } else {
+      // No mode selected - show error or handle regular chat
+      console.warn('No mode selected');
     }
   };
-
-  if (mode === 'agent') {
-    // Agent Mode
-    await handleAgentModeMessage(text, clientIdRef.current, callbacks);
-  } else if (mode) {
-    // Web Search Mode - pass null for new chats, let backend create session
-    await handleWebSearchMessage(text, mode, sessionIdRef.current || '', callbacks);
-  } else {
-    // No mode selected - show error or handle regular chat
-    console.warn('No mode selected');
-  }
-};
 
   return (
     <div className="w-full h-full flex overflow-hidden bg-light-bg dark:bg-dark-bg relative">
 
-      {/* 1. CHAT AREA: flex-1 allows it to shrink/grow based on siblings */}
+      {/* 1. CHAT AREA */}
       <div className={`
         relative h-full transition-all duration-300 ease-in-out flex flex-col
         flex-1 min-w-0
@@ -180,7 +260,7 @@ const ChatPage = () => {
         </div>
       </div>
 
-      {/* 2. COMPUTER PANEL: Pushes layout when open */}
+      {/* 2. COMPUTER PANEL */}
       <div className={`
         h-full transition-all duration-300 ease-in-out overflow-hidden shrink-0
         ${isSplitScreen ? 'w-[60%] opacity-100' : 'w-0 opacity-0'}
@@ -188,7 +268,7 @@ const ChatPage = () => {
         <CruxEnvironment />
       </div>
 
-      {/* 3. SIDEBAR PANEL (Thoughts/Citations): Now pushes layout instead of overlaying */}
+      {/* 3. SIDEBAR PANEL (Thoughts/Citations) */}
       <div className={`
         h-full 
         bg-light-bg dark:bg-dark-bg

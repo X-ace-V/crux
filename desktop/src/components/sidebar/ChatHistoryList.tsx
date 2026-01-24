@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useLocation } from 'react-router-dom';
 
 interface ChatSession {
   id: string;
@@ -13,14 +13,15 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const navigate = useNavigate();
+  const location = useLocation();
   const { sessionId: activeSessionId } = useParams<{ sessionId: string }>();
 
-  // Fetch sessions on mount and when sidebar expands
+  // Fetch sessions on mount, when sidebar expands, or when route changes
   useEffect(() => {
     if (isExpanded) {
       fetchSessions();
     }
-  }, [isExpanded]);
+  }, [isExpanded, location.pathname]);
 
   // Listen for new chat creation to refresh list
   useEffect(() => {
