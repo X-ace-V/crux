@@ -1,8 +1,6 @@
 import { useTheme } from '../../context/ThemeContext';
 import { useEnvironment } from '../../context/EnvironmentContext';
 import type { ThinkingStep, SubEvent } from '../../types/chat';
-
-// Icons
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
 import SourcesWhite from '../../assets/sources-white.svg';
@@ -79,7 +77,7 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming, isAgentMode = false, onTh
   // Cutout border color for favicon overlap
   const ringColor = isDark ? 'border-dark-bg' : 'border-light-bg';
 
-  // Helper: Get favicon from URL
+  // Get favicon from URL
   const getFavicon = (url: string) => `https://www.google.com/s2/favicons?domain_url=${url}&sz=32`;
 
   // No steps yet
@@ -111,7 +109,7 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming, isAgentMode = false, onTh
     );
   }
 
-  // AGENT MODE: Show only the latest step (single active step)
+  // AGENT MODE: Show only the latest step
   if (isAgentMode) {
     const currentStep = thinkingSteps[thinkingSteps.length - 1];
     
@@ -155,7 +153,7 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming, isAgentMode = false, onTh
     );
   }
 
-  // WEB SEARCH MODE: Show current step with sources (existing behavior)
+  // WEB SEARCH MODE: Show current step with sources
   const currentStep = thinkingSteps[thinkingSteps.length - 1];
 
   return (

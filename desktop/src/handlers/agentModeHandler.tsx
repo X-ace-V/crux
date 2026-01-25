@@ -13,10 +13,10 @@ export const handleAgentModeMessage = async (
 ) => {
   const { onUpdateMessages, onSetLoading } = callbacks;
 
-  // 1. Add User Message
+  // Add User Message
   const userMsg: Message = { role: 'user', content: text };
 
-  // 2. Add Empty Agent Message with Loading State
+  // Add Empty Agent Message with Loading State
   const agentMsg: Message = {
     role: 'agent',
     content: '',
@@ -30,11 +30,11 @@ export const handleAgentModeMessage = async (
   onUpdateMessages((prev) => [...prev, userMsg, agentMsg]);
   onSetLoading(true);
 
-  // 3. Call Agent Mode Backend
+  // Call Agent Mode Backend
   await sendMessageToAgentMode(
     text,
     {
-      // Handle Answer Token (final summary)
+      // Handle Answer Token
       onToken: (token) => {
         onUpdateMessages((prev) => {
           const newHistory = [...prev];
@@ -57,14 +57,14 @@ export const handleAgentModeMessage = async (
           if (newHistory[lastIndex].role === 'agent') {
             newHistory[lastIndex] = {
               ...newHistory[lastIndex],
-              thinkingSteps: step ? [step] : [] // Single step or empty
+              thinkingSteps: step ? [step] : []
             };
           }
           return newHistory;
         });
       },
 
-      // Handle Full History (for thought sidebar)
+      // Handle Full History
       onFullHistory: (history: ThinkingStep[]) => {
         onUpdateMessages((prev) => {
           const newHistory = [...prev];
@@ -72,7 +72,7 @@ export const handleAgentModeMessage = async (
           if (newHistory[lastIndex].role === 'agent') {
             newHistory[lastIndex] = {
               ...newHistory[lastIndex],
-              fullThinkingHistory: history  // NEW: Store full history
+              fullThinkingHistory: history
             };
           }
           return newHistory;
@@ -88,7 +88,7 @@ export const handleAgentModeMessage = async (
             newHistory[lastIndex] = {
               ...newHistory[lastIndex],
               artifacts,
-              planId: artifacts[0]?.planId // Store plan_id for downloads
+              planId: artifacts[0]?.planId
             };
           }
           return newHistory;

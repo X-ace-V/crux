@@ -32,11 +32,7 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
         hover:bg-[#CAE8BD] dark:hover:bg-dark-circle-bg
       `}
     >
-      {/* Icon Anchor: 
-          Container width fixed at w-8 (32px).
-          When parent has px-2 (8px), total left offset to center is approx 16px + 8px = 24px, 
-          which aligns with the w-11.5 (46px) center (23px). 
-      */}
+      {/* Icon Anchor */}
       <div className="w-8 h-8 flex items-center justify-center shrink-0">
         <img src={icon} alt={label} className="w-6.25 h-6.25" />
       </div>
@@ -55,7 +51,6 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
   );
 
   return (
-    // Wrapper with padding ensures hover background never touches the edge
     <div className="flex flex-col gap-2 px-2 w-full">
       <NavItem icon={newChatIcon} label="New chat" onClick={(e) => handleNav('/', e)} />
       <NavItem icon={searchIcon} label="Search chats" onClick={(e) => handleNav('/search', e)} />

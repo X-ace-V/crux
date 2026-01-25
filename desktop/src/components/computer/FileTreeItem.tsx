@@ -70,7 +70,7 @@ const FileTreeItem = ({
           <span className="truncate">{node.name}</span>
         </div>
 
-        {/* Right Side: Chevron (Only for folders) */}
+        {/* Right Side*/}
         {node.type === 'folder' && (
           <img 
             src={chevronIcon} 

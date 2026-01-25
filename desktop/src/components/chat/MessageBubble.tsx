@@ -35,7 +35,7 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
     return sources;
   }, [message.thinkingSteps]);
 
-  // Parse citations for web search messages (for SourcesToggle)
+  // Parse citations for web search messages
   const allCitations = useMemo(() => {
     if (!isWebSearch || !message.content) return [];
     const parsed = parseCitations(message.content, richSources);
@@ -62,7 +62,7 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
     <div className="flex flex-col w-full justify-start mb-6 group">
       <div className="w-full font-family-satoshi">
 
-        {/* 1. Render Thinking Process if thinkingSteps exist */}
+        {/* Render Thinking Process if thinkingSteps exist */}
         {message.thinkingSteps && message.thinkingSteps.length > 0 && (
           <ThinkingProcess
             thinkingSteps={message.thinkingSteps}
@@ -77,7 +77,7 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
           />
         )}
 
-        {/* 2. Render Content */}
+        {/* Render Content */}
         {message.content && (
           <div className="animate-fade-in">
             {isWebSearch ? (
@@ -89,7 +89,7 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
         )}
       </div>
 
-      {/* 3. Bottom actions: Copy + Sources (for web search) + Artifacts (for agent mode) */}
+      {/* Bottom actions: Copy + Sources (for web search) + Artifacts (for agent mode) */}
       {!message.isStreaming && message.content && (
         <div className="mt-2 flex items-center justify-start gap-2 animate-fade-in">
           <CopyButton text={message.content} />

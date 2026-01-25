@@ -4,8 +4,6 @@ import PlusMenu from './PlusMenu';
 import AtMentionsDropdown from './AtMentionsDropdown';
 import WebSearchCapsule from './WebSearchCapsule';
 import SearchModeMenu from './SearchModeMenu';
-
-// Assets
 import PlusWhite from '../../assets/plus-white.svg';
 import PlusBlack from '../../assets/plus-black.svg';
 import MicWhite from '../../assets/mic-white.svg';
@@ -114,9 +112,6 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
     if (!hasText || !onSendMessage) return;
 
     // Determine mode to send:
-    // - If web search is active, send the specific search mode (instant/deep/finance/academic)
-    // - If agent mode is active, send 'agent'
-    // - Otherwise, send undefined
     let modeToSend: string | undefined = undefined;
   
     if (activeMode === 'web') {

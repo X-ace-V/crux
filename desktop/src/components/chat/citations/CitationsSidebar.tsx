@@ -1,17 +1,15 @@
 import { useEnvironment } from '../../../context/EnvironmentContext';
 import { useTheme } from '../../../context/ThemeContext';
 import { getFaviconUrl } from './CitationParser';
-
-// Icons
 import CrossWhite from '../../../assets/plus-white.svg';
 import CrossBlack from '../../../assets/plus-black.svg';
 
-// --- HELPER: Strip Markdown ---
+// --- Strip Markdown ---
 const stripMarkdown = (text: string) => {
   if (!text) return '';
   return text
-    .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1') // Remove links [text](url) -> text
-    .replace(/[*_`#]/g, '')                    // Remove bold, italic, code, headers
+    .replace(/\[([^\]]+)\]\([^\)]+\)/g, '$1') 
+    .replace(/[*_`#]/g, '')                   
     .trim();
 };
 

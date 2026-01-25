@@ -1,12 +1,8 @@
 import { useTheme } from '../../context/ThemeContext';
-
-// Icons - Dark Mode (White)
 import InstantWhite from '../../assets/instant-white.svg';
 import AcademicWhite from '../../assets/academic-white.svg';
 import DeepWhite from '../../assets/deep-white.svg';
 import FinanceWhite from '../../assets/finance-white.svg';
-
-// Icons - Light Mode (Dark)
 import InstantDark from '../../assets/instant-black.svg';
 import AcademicDark from '../../assets/academic-black.svg';
 import DeepDark from '../../assets/deep-black.svg';

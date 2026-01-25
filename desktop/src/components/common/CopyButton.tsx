@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 
-// Import all 4 icon variations
 import CopyBlack from '../../assets/copy.svg';
 import CopyWhite from '../../assets/copy-white.svg';
 import CheckBlack from '../../assets/check-black.svg';
@@ -21,15 +20,13 @@ const CopyButton = ({ text, className = '' }: CopyButtonProps) => {
     try {
       await navigator.clipboard.writeText(text);
       setIsCopied(true);
-      setTimeout(() => setIsCopied(false), 2000); // Reset after 2s
+      setTimeout(() => setIsCopied(false), 2000);
     } catch (err) {
       console.error('Failed to copy!', err);
     }
   };
 
   // Logic to determine which icon to show
-  // 1. If Copied: Show Check (White for Dark, Black for Light)
-  // 2. If Idle: Show Copy (White for Dark, Black/Default for Light)
   let iconSrc;
   if (isCopied) {
     iconSrc = isDark ? CheckWhite : CheckBlack;
@@ -46,8 +43,6 @@ const CopyButton = ({ text, className = '' }: CopyButtonProps) => {
       <img 
         src={iconSrc} 
         alt="Copy" 
-        // Increased size slightly to 18px for better visibility as requested, 
-        // or keep 16px if preferred. opacity-100 to ensure visibility.
         className="w-3.5 h-3.5 opacity-70 hover:opacity-100 transition-opacity" 
       />
     </button>

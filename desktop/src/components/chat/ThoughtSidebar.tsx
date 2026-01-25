@@ -1,8 +1,6 @@
 import { useEnvironment } from '../../context/EnvironmentContext';
 import { useTheme } from '../../context/ThemeContext';
 import type { ThinkingStep, SubEvent } from '../../types/chat';
-
-// Icons
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
 import SourcesWhite from '../../assets/sources-white.svg';
@@ -30,7 +28,7 @@ const getAgentIcon = (label: string, isDark: boolean): string => {
   if (normalized.includes('COMPLETE') || normalized.includes('DONE')) return isDark ? DoneWhite : DoneBlack;
   if (normalized.includes('ERROR')) return isDark ? ErrorIconWhite : ErrorIconBlack;
   
-  return isDark ? BrainWhite : BrainBlack; // default
+  return isDark ? BrainWhite : BrainBlack;
 };
 
 const TerminalBox = ({ text }: { text: string }) => (
@@ -154,7 +152,7 @@ const ThoughtSidebar = () => {
                       </div>
                     </>
                   ) : (
-                    // WEB SEARCH MODE DESIGN (Original)
+                    // WEB SEARCH MODE DESIGN
                     <>
                       {/* Step Title */}
                       <div className="flex items-center gap-3">

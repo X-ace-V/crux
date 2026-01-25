@@ -17,7 +17,7 @@ const MarkdownViewer = ({ content, isPreviewMode }: MarkdownViewerProps) => {
     );
   }
 
-  // Raw Code View (Reusing CodeViewer for transparency consistency)
+  // Raw Code View
   return <CodeViewer content={content} language="markdown" />;
 };
 

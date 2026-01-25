@@ -64,12 +64,10 @@ const extractCitationMap = (content: string, richSources?: Source[]): Map<number
 };
 
 /**
- * Removes the citation block from the end of content
- * (the list of [n](url) definitions)
+ * Removes the citation block from the end of content, (the list of [n](url) definitions)
  * Also removes any inline citation links that appear during streaming
  */
 const removeCitationBlock = (content: string): string => {
-  // 1. Remove any standalone citation definitions [n](url) on their own lines
   const lines = content.split('\n');
   const filteredLines = lines.filter(line => {
     const trimmed = line.trim();
@@ -81,25 +79,19 @@ const removeCitationBlock = (content: string): string => {
   });
   
   let result = filteredLines.join('\n');
-  
-  // 2. Remove any citation links that appear inline at the end during streaming
-  // Matches patterns like: [1](https://...) or [1](https://... (incomplete)
+
   result = result.replace(/\[\d+\]\(https?:\/\/[^\s)]*\)?/g, '');
   
-  // 3. Clean up any trailing whitespace or newlines
+  // Clean up any trailing whitespace or newlines
   result = result.trim();
   
   return result;
 };
 
-/**
- * Extracts citation numbers from a paragraph
- * Handles: [1], [2, 5], [1, 2, 3]
- */
+// Extracts citation numbers from a paragraph, Handles: [1], [2, 5], [1, 2, 3]
 const extractCitationNumbers = (text: string): number[] => {
   const numbers: number[] = [];
   
-  // Match [1] or [1, 2] or [1, 2, 3] patterns
   const citationRefRegex = /\[(\d+(?:\s*,\s*\d+)*)\]/g;
   let match;
   
@@ -108,16 +100,11 @@ const extractCitationNumbers = (text: string): number[] => {
     numbers.push(...nums);
   }
   
-  // Return unique numbers
   return [...new Set(numbers)];
 };
 
-/**
- * Removes inline citation references from text
- * [1], [2, 5] etc. are removed
- */
+// Removes inline citation references from text, [1], [2, 5] etc. are removed
 const removeInlineCitations = (text: string): string => {
-  // Remove citation references like [1] or [1, 2]
   return text
     .replace(/\s*\[(\d+(?:\s*,\s*\d+)*)\]/g, '')
     .replace(/\s{2,}/g, ' ')
@@ -125,24 +112,24 @@ const removeInlineCitations = (text: string): string => {
 };
 
 export const parseCitations = (content: string, richSources?: Source[]): ParsedContent => {
-  // 1. Extract citation map from end
+  // Extract citation map from end
   const citationMap = extractCitationMap(content, richSources);
   
-  // 2. Remove citation block from content
+  // Remove citation block from content
   const contentWithoutBlock = removeCitationBlock(content);
   
-  // 3. Split into paragraphs (by double newline or single newline with content)
+  // Split into paragraphs
   const rawParagraphs = contentWithoutBlock
     .split(/\n\n+/)
     .map(p => p.trim())
     .filter(p => p.length > 0);
   
-  // 4. Process each paragraph
+  // Process each paragraph
   const paragraphs: ParagraphWithSources[] = rawParagraphs.map(para => {
     // Extract which citations this paragraph uses
     const citationNumbers = extractCitationNumbers(para);
     
-    // Get citation objects (max 3 for display)
+    // Get citation objects
     const citations = citationNumbers
       .map(num => citationMap.get(num))
       .filter((c): c is Citation => c !== undefined);
@@ -156,7 +143,7 @@ export const parseCitations = (content: string, richSources?: Source[]): ParsedC
     };
   });
   
-  // 5. Collect all citations
+  // Collect all citations
   const allCitations = Array.from(citationMap.values());
   
   return {

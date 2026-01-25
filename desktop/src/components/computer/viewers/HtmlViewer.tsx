@@ -8,14 +8,13 @@ interface HtmlViewerProps {
 const HtmlViewer = ({ content, isPreviewMode }: HtmlViewerProps) => {
   
   if (isPreviewMode) {
-    // Rendered View using iframe to isolate styles
     return (
       <div className="w-full h-full bg-white">
         <iframe 
           srcDoc={content} 
           title="HTML Preview"
           className="w-full h-full border-none"
-          sandbox="allow-scripts" // Basic security, allow scripts if needed
+          sandbox="allow-scripts"
         />
       </div>
     );

@@ -12,19 +12,18 @@ interface MarkdownRendererProps {
   content: string;
 }
 
-// 1. HELPER: Completely strips background colors from the library theme
+// Completely strips background colors from the library theme
 const createNoBackgroundTheme = (theme: any) => {
   const newTheme = { ...theme };
   
-  // Locate the keys that control the main background and text background
-  // and force them to be transparent.
+  // Locate the keys that control the main background and text background and force them to be transparent.
   Object.keys(newTheme).forEach((key) => {
     if (key.includes('pre') || key.includes('code')) {
       newTheme[key] = {
         ...newTheme[key],
         background: 'transparent',
         backgroundColor: 'transparent',
-        textShadow: 'none', // Removes any blur effects
+        textShadow: 'none',
       };
     }
   });
@@ -36,7 +35,7 @@ const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  // 2. Create the "Naked" Themes (Text Colors Only, No BG)
+  // 2. Create the "Naked" Themes
   const themeOneDark = createNoBackgroundTheme(oneDark);
   const themeOneLight = createNoBackgroundTheme(oneLight);
 
@@ -82,7 +81,7 @@ const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
           code({ node, inline, className, children, ...props }: any) {
             const match = /language-(\w+)/.exec(className || '');
             
-            // A. BLOCK CODE (Triple backticks)
+            // BLOCK CODE (Triple backticks)
             if (!inline && match) {
               return (
                 <div className="rounded-lg overflow-hidden my-4">
@@ -94,14 +93,13 @@ const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
                     </div>
                   </div>
                   
-                  {/* Container: Controls the REAL Background Color (#1E1E1E / #E7E7E7) */}
+                  {/* Container: Controls the REAL Background Color */}
                   <div className="bg-[#E7E7E7] dark:bg-[#1E1E1E]">
                     <SyntaxHighlighter
                       className="code-scrollbar"
                       style={isDark ? themeOneDark : themeOneLight}
                       language={match[1]}
                       PreTag="div"
-                      // Force internal styles to be transparent so Container color shows through
                       customStyle={{
                         margin: 0,
                         padding: '1.5rem',
@@ -121,7 +119,7 @@ const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
               );
             }
 
-            // B. INLINE CODE (Single backticks)
+            // INLINE CODE
             return (
               <code className={className} {...props}>
                 {children}

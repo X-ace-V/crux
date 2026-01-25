@@ -15,10 +15,10 @@ export const handleWebSearchMessage = async (
 ) => {
   const { onUpdateMessages, onSetLoading } = callbacks;
 
-  // 1. Add User Message
+  // Add User Message
   const userMsg: Message = { role: 'user', content: text };
 
-  // 2. Add Empty Agent Message with Loading State
+  // Add Empty Agent Message with Loading State
   const agentMsg: Message = {
     role: 'agent',
     content: '',
@@ -31,7 +31,7 @@ export const handleWebSearchMessage = async (
   onUpdateMessages((prev) => [...prev, userMsg, agentMsg]);
   onSetLoading(true);
 
-  // 3. Call Backend with mode
+  // Call Backend with mode
   await sendMessageToAgent(
     text,
     {
@@ -99,7 +99,7 @@ export const handleWebSearchMessage = async (
         });
       },
 
-      // Handle Session Initialization (URL update)
+      // Handle Session Initialization
       onSessionInit: callbacks.onSessionInit
     },
     sessionId,

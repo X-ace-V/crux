@@ -19,7 +19,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     // Remove previous class
     root.classList.remove('dark', 'light');
     
-    // Add new class (Tailwind 'selector' strategy looks for the 'dark' class)
+    // Add new class
     if (theme === 'dark') {
       root.classList.add('dark');
     } else {

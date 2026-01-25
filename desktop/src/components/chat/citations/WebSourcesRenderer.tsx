@@ -1,5 +1,3 @@
-// components/chat/citations/WebSourcesRenderer.tsx
-
 import { useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -16,7 +14,7 @@ interface WebSourcesRendererProps {
   richSources?: Source[];
 }
 
-// Helper: Strip background colors from syntax theme
+// Strip background colors from syntax theme
 const createNoBackgroundTheme = (theme: any) => {
   const newTheme = { ...theme };
   Object.keys(newTheme).forEach((key) => {

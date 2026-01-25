@@ -33,19 +33,17 @@ export const sendMessageToAgentMode = async (
   const artifacts: ArtifactFile[] = [];
   const stepHistory: ThinkingStep[] = [];
   
-  // Helper: Generate unique step ID
+  // Generate unique step ID
   const generateId = () => `step-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 
-  // Helper: Extract filename from artifact details
+  // Extract filename from artifact details
   const extractFilename = (details: string): string | null => {
-    // Matches: filename.extension (e.g., "script.py", "styles.css", "report.pdf") anywhere in the string
     const match = details.match(/\b([a-zA-Z0-9_\-\/]+\.(?:html|pdf|md|pptx|py|json|txt|js|ts|jsx|tsx|css|png|jpg|jpeg|svg|csv|sql|yaml|yml))\b/i);
     return match ? match[1] : null;
   };
 
   try {
-    // 1. Setup the SSE Connection (Listening Channel)
-    // We connect using the clientId to receive events targeted at this session
+    // Setup the SSE Connection
     const streamUrl = `${BASE_URL}/api/stream/${clientId}`;
     eventSource = new EventSource(streamUrl);
 
@@ -65,7 +63,6 @@ export const sendMessageToAgentMode = async (
           case 'tool_start':
           case 'warning':
           case 'error': {
-            // Create a new thinking step
             const step: ThinkingStep = {
               id: generateId(),
               title: data.label,
@@ -76,8 +73,8 @@ export const sendMessageToAgentMode = async (
             };
 
             stepHistory.push(step);
-            callbacks.onStep(step); // Show current
-            callbacks.onFullHistory([...stepHistory]); // Update sidebar history
+            callbacks.onStep(step);
+            callbacks.onFullHistory([...stepHistory]);
             break;
           }
 
@@ -98,10 +95,10 @@ export const sendMessageToAgentMode = async (
           }
 
           case 'artifact': {
-            // 1. Extract filename using the robust regex
+            // Extract filename using the robust regex
             const filename = extractFilename(data.details);
             
-            // 2. Only process if we have a filename AND the backend provided a plan_id
+            // Only process if we have a filename AND the backend provided a plan_id
             if (filename && data.plan_id) {
               // Deduplicate: Don't add if we already have it
               const exists = artifacts.some(a => a.filename === filename && a.planId === data.plan_id);
@@ -117,7 +114,7 @@ export const sendMessageToAgentMode = async (
               }
             }
             
-            // 3. Render as a thinking step in the chat stream
+            // Render as a thinking step in the chat stream
             const step: ThinkingStep = {
               id: generateId(),
               title: data.label,
@@ -138,13 +135,7 @@ export const sendMessageToAgentMode = async (
             callbacks.onToken(data.details);
             
             // If the backend sends a specific "COMPLETE" signal in the label, we could close here,
-            // but usually we wait for the stream to end or explicit close.
-            // For now, if we get an answer, we assume the agent is talking.
-            // We trigger complete when the flow is seemingly done or we close manualy.
             callbacks.onComplete(); 
-            
-            // Close SSE if this is the final answer (optional, depends on backend behavior)
-            // eventSource?.close(); 
             break;
           }
 
@@ -157,12 +148,10 @@ export const sendMessageToAgentMode = async (
     };
 
     eventSource.onerror = (err) => {
-      // SSE retry logic is built-in, but if it fails hard:
       console.error('[AgentMode] SSE Error:', err);
-      // We don't immediately kill the callback unless it's a fatal error
     };
 
-    // 2. Send the Prompt (Trigger Channel)
+    // Send the Prompt
     const response = await fetch(`${BASE_URL}/api/chat`, {
       method: 'POST',
       headers: {

@@ -1,10 +1,6 @@
 import { useState, useEffect } from 'react';
-
-// Icons - Plus/Close
 import PlusWhite from '../../assets/plus-white.svg';
 import PlusBlack from '../../assets/plus-black.svg';
-
-// Icons - Web/Search Modes
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
 import InstantWhite from '../../assets/instant-white.svg';
@@ -15,8 +11,6 @@ import DeepWhite from '../../assets/deep-white.svg';
 import DeepDark from '../../assets/deep-black.svg';
 import FinanceWhite from '../../assets/finance-white.svg';
 import FinanceDark from '../../assets/finance-black.svg';
-
-// Agent Mode
 import AgentWhite from '../../assets/agent-white.svg';
 import AgentBlack from '../../assets/agent-black.svg';
 
@@ -42,13 +36,13 @@ const WebSearchCapsule = ({
   const [isHoveringWeb, setIsHoveringWeb] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
 
-  // 1. Enter Animation
+  // Enter Animation
   useEffect(() => {
     const timer = setTimeout(() => setIsExpanded(true), 10);
     return () => clearTimeout(timer);
   }, []);
 
-  // 2. Exit Animation
+  // Exit Animation
   const handleClose = (e: React.MouseEvent) => {
     e.stopPropagation();
     setIsExpanded(false); 
@@ -57,7 +51,6 @@ const WebSearchCapsule = ({
     }, 500); 
   };
 
-  // --- Helpers ---
   const getSearchModeIcon = () => {
     switch (currentSearchMode) {
         case 'academic': return isDark ? AcademicWhite : AcademicDark;
@@ -69,17 +62,13 @@ const WebSearchCapsule = ({
   };
 
   // --- Styles ---
-  const bgClass = isExpanded 
-    ? (isDark ? 'bg-[#3B3B3B]' : 'bg-[#E6FADE]') 
-    : 'bg-transparent';
+  const bgClass = isExpanded ? (isDark ? 'bg-[#3B3B3B]' : 'bg-[#E6FADE]') : 'bg-transparent';
 
   const dividerColor = isDark ? 'bg-[#575353]' : 'bg-[#FFFFFF]';
   const hoverCircleBg = isDark ? 'bg-[#212121]' : 'bg-[#FFFFFF]';
   
   const plusIcon = isDark ? PlusWhite : PlusBlack;
-  const modeIcon = activeMode === 'agent' 
-    ? (isDark ? AgentWhite : AgentBlack)
-    : (isDark ? WebWhite : WebBlack);
+  const modeIcon = activeMode === 'agent' ? (isDark ? AgentWhite : AgentBlack) : (isDark ? WebWhite : WebBlack);
   const closeIcon = plusIcon;
   const currentModeIcon = getSearchModeIcon();
 
@@ -93,7 +82,7 @@ const WebSearchCapsule = ({
       transition-all duration-500 ease-[cubic-bezier(0.25,1,0.5,1)]
     `}>
       
-      {/* 1. Left Section: Plus Button */}
+      {/* Left Section: Plus Button */}
       <div className="w-10 h-full flex items-center justify-center shrink-0 z-20">
         <button
           onClick={(e) => { e.stopPropagation(); onToggleMenu(); }}
@@ -113,7 +102,7 @@ const WebSearchCapsule = ({
         {/* Divider 1 */}
         <div className={`w-[0.5px] h-7.5 ${dividerColor} shrink-0`} />
 
-        {/* 2. Middle Section: Web Mode / Exit */}
+        {/* Middle Section: Web Mode / Exit */}
         <div className="w-12.5 h-full flex items-center justify-center shrink-0">
           <button
             onClick={handleClose}
@@ -131,7 +120,7 @@ const WebSearchCapsule = ({
           </button>
         </div>
 
-        {/* MODIFIED: 3. Right Section - Only Render for Web Mode */}
+        {/* Right Section - Only Render for Web Mode */}
         {activeMode === 'web' && (
           <>
             {/* Divider 2 */}
