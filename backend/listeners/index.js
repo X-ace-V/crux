@@ -38,6 +38,14 @@ export const startEventListener = async () => {
           handleQuestionAsked(properties);
           break;
 
+        case 'todo.updated':
+          handleTodoUpdated(properties);
+          break;
+
+        case 'file.edited':
+          handleFileEdited(properties);
+          break;
+
         case 'server.connected':
           sendSSE('system', { message: 'OpenCode server connected' });
           break;
@@ -57,3 +65,29 @@ export const startEventListener = async () => {
     sendError(err.message);
   }
 };
+
+// --- Todo Updated Handler ---
+function handleTodoUpdated(properties) {
+  const todos = properties.todos || [];
+  console.log(`[TODO UPDATED]: ${todos.length} items`);
+
+  sendSSE('todo_updated', {
+    sessionId: properties.sessionID,
+    todos: todos.map((todo) => ({
+      id: todo.id,
+      content: todo.content,
+      status: todo.status,
+      priority: todo.priority,
+    })),
+  });
+}
+
+// --- File Edited Handler ---
+function handleFileEdited(properties) {
+  const filePath = properties.file;
+  console.log(`[FILE EDITED]: ${filePath}`);
+
+  sendSSE('file_edited', {
+    path: filePath,
+  });
+}

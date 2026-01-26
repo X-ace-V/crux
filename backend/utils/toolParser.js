@@ -1,6 +1,6 @@
 // utils/toolParser.js
 
-export const parseToolData = (toolName, input, output, status) => {
+export const parseToolData = (toolName, input, output, status, metadata) => {
   const parsed = {
     tool: toolName,
     status,
@@ -42,9 +42,13 @@ export const parseToolData = (toolName, input, output, status) => {
     case 'edit':
       parsed.displayType = 'diff';
       parsed.data = {
-        filePath: input?.path || input?.filePath || '',
-        oldText: input?.oldText || input?.old || '',
-        newText: input?.newText || input?.new || '',
+        filePath: input?.filePath || input?.path || '',
+        oldString: input?.oldString || input?.oldText || input?.old || '',
+        newString: input?.newString || input?.newText || input?.new || '',
+        diff: metadata?.diff || '',
+        filediff: metadata?.filediff || null,
+        additions: metadata?.filediff?.additions || 0,
+        deletions: metadata?.filediff?.deletions || 0,
       };
       break;
 

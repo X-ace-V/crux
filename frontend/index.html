@@ -575,11 +575,13 @@
         }
 
         function renderToolContent(data, icon, textColor) {
+            const toolDisplay = getToolDisplay(data.tool);
+            
             const header = `
                 <div class="flex items-center gap-2 mb-2 font-bold ${textColor}">
-                    <span class="tool-toggle cursor-pointer">▼</span>
-                    <span>${icon}</span>
-                    <span>${escapeHtml(data.tool || 'Tool')}</span>
+                    <span class="tool-toggle cursor-pointer text-[10px]">▼</span>
+                    <span>${toolDisplay.icon}</span>
+                    <span class="uppercase tracking-wide">${toolDisplay.name}</span>
                     <span class="ml-auto text-gray-500 font-normal text-[10px]">${data.status}</span>
                 </div>
             `;
@@ -616,6 +618,30 @@
             }
 
             return header + `<div class="tool-body">${body}</div>`;
+        }
+
+        // --- Tool Display Names and Icons ---
+        function getToolDisplay(toolName) {
+            const toolMap = {
+                'bash': { icon: '🐚', name: 'Shell' },
+                'shell': { icon: '🐚', name: 'Shell' },
+                'read': { icon: '📖', name: 'Read File' },
+                'write': { icon: '📝', name: 'Write File' },
+                'edit': { icon: '✏️', name: 'Edit File' },
+                'patch': { icon: '🩹', name: 'Patch' },
+                'glob': { icon: '🔍', name: 'Find Files' },
+                'grep': { icon: '🔎', name: 'Search Content' },
+                'list': { icon: '📂', name: 'List Directory' },
+                'webfetch': { icon: '🌐', name: 'Web Fetch' },
+                'websearch': { icon: '🔍', name: 'Web Search' },
+                'todowrite': { icon: '📋', name: 'Todo Write' },
+                'todoread': { icon: '📋', name: 'Todo Read' },
+                'question': { icon: '❓', name: 'Question' },
+                'lsp': { icon: '🧠', name: 'LSP' },
+                'skill': { icon: '⚡', name: 'Skill' },
+            };
+
+            return toolMap[toolName?.toLowerCase()] || { icon: '🔧', name: toolName || 'Tool' };
         }
 
         // --- Terminal (bash) ---
@@ -852,23 +878,29 @@
             return html || '<div class="text-gray-500">No content</div>';
         }
 
-        // --- Todo ---
+        // --- Todo (updated to use correct properties) ---
         function renderTodo(data) {
             const todos = data.todos || [];
 
             if (todos.length === 0) {
-                return '<div class="text-gray-500 text-[10px]">No todos</div>';
+                return '<div class="text-gray-500 text-[10px]">Todo list will update in real-time...</div>';
             }
 
             let html = '<div class="space-y-1">';
 
             for (const todo of todos) {
-                const text = typeof todo === 'string' ? todo : (todo.text || todo.task || todo.title || '');
-                const done = todo.done || todo.completed || false;
-                const icon = done ? '✅' : '⬜';
-                const textClass = done ? 'line-through text-gray-500' : 'text-gray-300';
+                const content = todo.content || todo.text || todo.task || todo.title || '';
+                const status = todo.status || (todo.done || todo.completed ? 'completed' : 'pending');
+                
+                const statusConfig = {
+                    'completed': { icon: '✅', textClass: 'line-through text-gray-500' },
+                    'in_progress': { icon: '🔄', textClass: 'text-yellow-300' },
+                    'pending': { icon: '⬜', textClass: 'text-gray-300' }
+                };
 
-                html += `<div class="text-[10px] ${textClass}">${icon} ${escapeHtml(text)}</div>`;
+                const config = statusConfig[status] || statusConfig['pending'];
+
+                html += `<div class="text-[11px] ${config.textClass}">${config.icon} ${escapeHtml(content)}</div>`;
             }
 
             html += '</div>';
@@ -1156,6 +1188,120 @@
 
         // Initialize mode selector on page load
         setupModeSelector();
+
+        // --- Todo Updated (NEW) ---
+        eventSource.addEventListener('todo_updated', (e) => {
+            const data = JSON.parse(e.data);
+            console.log('[SSE] todo_updated:', data);
+            updateTodoPanel(data.todos);
+        });
+
+        // --- File Edited (NEW) ---
+        eventSource.addEventListener('file_edited', (e) => {
+            const data = JSON.parse(e.data);
+            console.log('[SSE] file_edited:', data);
+            addFileEditedCard(data.path);
+        });
+
+        // --- Todo Panel (Real-time updates) ---
+        let currentTodos = [];
+
+        function updateTodoPanel(todos) {
+            currentTodos = todos;
+            
+            // Find or create todo card in tools panel
+            const panel = document.getElementById('tools-panel');
+            let todoCard = document.getElementById('todo-card');
+            
+            if (!todoCard) {
+                todoCard = document.createElement('div');
+                todoCard.id = 'todo-card';
+                todoCard.className = 'tool-card p-3 rounded bg-[#161B22] border border-purple-500/50 text-xs';
+                panel.insertBefore(todoCard, panel.firstChild);
+            }
+
+            const completed = todos.filter(t => t.status === 'completed').length;
+            const total = todos.length;
+            const progress = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+            todoCard.innerHTML = `
+                <div class="flex items-center gap-2 mb-2 font-bold text-purple-400">
+                    <span class="todo-toggle cursor-pointer">▼</span>
+                    <span>📋</span>
+                    <span>TODOWRITE</span>
+                    <span class="ml-auto text-gray-500 font-normal text-[10px]">${completed}/${total} (${progress}%)</span>
+                </div>
+                <div class="todo-body">
+                    <!-- Progress Bar -->
+                    <div class="w-full bg-gray-700 rounded-full h-1.5 mb-3">
+                        <div class="bg-purple-500 h-1.5 rounded-full transition-all duration-300" style="width: ${progress}%"></div>
+                    </div>
+                    <!-- Todo Items -->
+                    <div class="space-y-1 max-h-60 overflow-y-auto">
+                        ${todos.map(todo => renderTodoItem(todo)).join('')}
+                    </div>
+                </div>
+            `;
+
+            // Add collapse listener
+            setTimeout(() => {
+                const toggle = todoCard.querySelector('.todo-toggle');
+                const body = todoCard.querySelector('.todo-body');
+                if (toggle && body) {
+                    toggle.onclick = () => {
+                        body.classList.toggle('hidden');
+                        toggle.textContent = body.classList.contains('hidden') ? '▶' : '▼';
+                    };
+                }
+            }, 0);
+        }
+
+        function renderTodoItem(todo) {
+            const statusConfig = {
+                'completed': { icon: '✅', textClass: 'line-through text-gray-500', bg: 'bg-green-900/20' },
+                'in_progress': { icon: '🔄', textClass: 'text-yellow-300', bg: 'bg-yellow-900/20' },
+                'pending': { icon: '⬜', textClass: 'text-gray-300', bg: '' }
+            };
+
+            const priorityConfig = {
+                'high': 'border-l-2 border-red-500',
+                'medium': 'border-l-2 border-yellow-500',
+                'low': 'border-l-2 border-gray-500'
+            };
+
+            const status = statusConfig[todo.status] || statusConfig['pending'];
+            const priority = priorityConfig[todo.priority] || '';
+
+            return `
+                <div class="flex items-start gap-2 p-1.5 rounded ${status.bg} ${priority}">
+                    <span class="flex-shrink-0">${status.icon}</span>
+                    <span class="${status.textClass} text-[11px]">${escapeHtml(todo.content)}</span>
+                </div>
+            `;
+        }
+
+        // --- File Edited Card ---
+        function addFileEditedCard(filePath) {
+            const panel = document.getElementById('tools-panel');
+            const cardId = `file-edited-${Date.now()}`;
+            
+            const div = document.createElement('div');
+            div.id = cardId;
+            div.className = 'tool-card p-3 rounded bg-[#161B22] border border-blue-500/50 text-xs';
+            
+            div.innerHTML = `
+                <div class="flex items-center gap-2 mb-2 font-bold text-blue-400">
+                    <span>✏️</span>
+                    <span>FILE EDITED</span>
+                </div>
+                <div class="flex items-center gap-2 text-white">
+                    <span>📄</span>
+                    <span class="font-mono text-[11px]">${escapeHtml(filePath)}</span>
+                </div>
+            `;
+
+            panel.insertBefore(div, panel.firstChild);
+        }
     </script>
 </body>
 </html>
