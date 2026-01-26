@@ -1,4 +1,5 @@
 // server.js
+import 'dotenv/config';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { PORT } from './config.js';

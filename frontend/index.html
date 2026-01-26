@@ -95,7 +95,8 @@
         <div class="bg-[#161B22] p-8 rounded-xl border border-[#30363D] shadow-2xl w-[450px]">
             <h2 class="text-xl font-bold mb-6 text-white font-mono">Initialize Agent</h2>
             
-            <div class="mb-5">
+            <!-- Folder Selection -->
+            <div class="mb-8">
                 <label class="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide">Project Workspace</label>
                 <div class="flex gap-2">
                     <input type="text" id="folder-path" placeholder="No folder selected" readonly
@@ -105,12 +106,6 @@
                         📂
                     </button>
                 </div>
-            </div>
-
-            <div class="mb-8">
-                <label class="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide">Gemini API Key</label>
-                <input type="password" id="api-key" placeholder="AIzaSy..." 
-                       class="w-full bg-[#0D1117] border border-[#30363D] rounded px-3 py-2 text-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition">
             </div>
 
             <button onclick="initializeAgent()" 
@@ -155,14 +150,36 @@
             </div>
 
             <div class="p-4 bg-[#161B22] border-t border-[#30363D]">
-                <div class="flex gap-2 bg-[#0D1117] border border-[#30363D] rounded-lg p-1 focus-within:border-blue-500 transition">
-                    <input type="text" id="user-input" placeholder="Type a command..." 
-                           class="flex-1 bg-transparent px-3 py-2 text-white outline-none"
-                           onkeypress="handleEnter(event)">
-                    <button onclick="sendMessage()" 
-                            class="bg-[#238636] hover:bg-[#2EA043] text-white px-4 rounded font-semibold text-sm transition">
-                        Run
-                    </button>
+                <div class="flex gap-2 items-center">
+                    <!-- Mode Selector -->
+                    <div class="relative">
+                        <select id="mode-selector" 
+                                class="appearance-none bg-[#0D1117] border border-[#30363D] rounded-lg px-3 py-2 text-sm text-white focus:border-blue-500 outline-none cursor-pointer pr-8">
+                            <option value="build">🔨 Build</option>
+                            <option value="plan">📝 Plan</option>
+                        </select>
+                        <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-400">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                            </svg>
+                        </div>
+                    </div>
+                    
+                    <!-- Input Box -->
+                    <div class="flex-1 flex gap-2 bg-[#0D1117] border border-[#30363D] rounded-lg p-1 focus-within:border-blue-500 transition">
+                        <input type="text" id="user-input" placeholder="Type a command..." 
+                               class="flex-1 bg-transparent px-3 py-2 text-white outline-none"
+                               onkeypress="handleEnter(event)">
+                        <button onclick="sendMessage()" 
+                                class="bg-[#238636] hover:bg-[#2EA043] text-white px-4 rounded font-semibold text-sm transition">
+                            Run
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- Mode Indicator -->
+                <div class="mt-2 text-[10px] text-gray-500">
+                    <span id="mode-indicator">🔨 Build mode: Agent will execute changes</span>
                 </div>
             </div>
         </div>
@@ -221,12 +238,11 @@
             // --- Initialize Agent ---
             async function initializeAgent() {
                 const folderPath = document.getElementById('folder-path').value;
-                const apiKey = document.getElementById('api-key').value;
                 const errorMsg = document.getElementById('init-error');
                 const btn = document.getElementById('start-btn');
 
-                if (!folderPath || !apiKey) {
-                    errorMsg.innerText = "Please select a folder and enter API key.";
+                if (!folderPath) {
+                    errorMsg.innerText = "Please select a folder.";
                     errorMsg.classList.remove('hidden');
                     return;
                 }
@@ -238,7 +254,7 @@
                     const res = await fetch(`${API_URL}/init`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ folderPath, apiKey })
+                        body: JSON.stringify({ folderPath })
                     });
 
                     const data = await res.json();
@@ -1067,6 +1083,8 @@
             const text = input.value.trim();
             if (!text) return;
 
+            const agent = document.getElementById('mode-selector').value;
+
             appendUserMessage(text);
             input.value = '';
             updateSessionStatus('running');
@@ -1079,7 +1097,7 @@
             await fetch(`${API_URL}/chat`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ message: text })
+                body: JSON.stringify({ message: text, agent: agent })
             });
         }
 
@@ -1112,6 +1130,32 @@
         function handleEnter(e) {
             if (e.key === 'Enter') sendMessage();
         }
+
+        // --- Mode Change Handler ---
+        function setupModeSelector() {
+            const selector = document.getElementById('mode-selector');
+            const indicator = document.getElementById('mode-indicator');
+            
+            const modeInfo = {
+                'build': '🔨 Build mode: Agent will execute changes',
+                'plan': '📝 Plan mode: Agent will only plan, no changes made'
+            };
+
+            selector.addEventListener('change', (e) => {
+                const mode = e.target.value;
+                indicator.innerText = modeInfo[mode];
+                
+                // Add visual feedback
+                if (mode === 'build') {
+                    indicator.className = 'mt-2 text-[10px] text-green-500/70';
+                } else {
+                    indicator.className = 'mt-2 text-[10px] text-yellow-500/70';
+                }
+            });
+        }
+
+        // Initialize mode selector on page load
+        setupModeSelector();
     </script>
 </body>
 </html>

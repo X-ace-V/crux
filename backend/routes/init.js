@@ -10,7 +10,12 @@ import {
 import { startEventListener } from '../listeners/index.js';
 
 export const initRoute = async (req, reply) => {
-  const { folderPath, apiKey, provider = 'google' } = req.body;
+  const { folderPath, provider = 'google' } = req.body;
+  const apiKey = process.env.GEMINI_API_KEY;
+
+  if (!apiKey) {
+    return reply.code(500).send({ error: 'GEMINI_API_KEY not set in .env file' });
+  }
 
   try {
     // Kill existing server if running

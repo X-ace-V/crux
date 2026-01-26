@@ -2,13 +2,13 @@
 import { state } from '../state.js';
 
 export const chatRoute = async (req, reply) => {
-  const { message, model = 'gemini-2.5-flash', provider = 'google' } = req.body;
+  const { message, agent = 'build', model = 'gemini-2.5-flash', provider = 'google' } = req.body;
 
   if (!state.client || !state.session?.id) {
     return reply.code(400).send({ error: 'Session not initialized' });
   }
 
-  console.log(`[SERVER] Sending prompt to ${state.session.id}`);
+  console.log(`[SERVER] Sending prompt to ${state.session.id} with agent: ${agent}`);
 
   state.client.session
     .prompt({
@@ -19,6 +19,7 @@ export const chatRoute = async (req, reply) => {
           providerID: provider,
           modelID: model,
         },
+        agent: agent,
       },
     })
     .catch((err) => console.error('[PROMPT ERROR]', err));
