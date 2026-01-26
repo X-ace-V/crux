@@ -715,39 +715,132 @@
             return html || '<div class="text-gray-500">No content</div>';
         }
 
-        // --- Diff (edit/patch) ---
+        // --- Diff (edit/patch) - with proper unified diff rendering ---
         function renderDiff(data) {
             let html = '';
 
+            // File path header with additions/deletions
             if (data.filePath) {
+                const stats = [];
+                if (data.additions > 0) stats.push(`<span class="text-green-400">+${data.additions}</span>`);
+                if (data.deletions > 0) stats.push(`<span class="text-red-400">-${data.deletions}</span>`);
+                const statsHtml = stats.length > 0 ? `<span class="ml-2 text-[10px]">${stats.join(' ')}</span>` : '';
+
                 html += `
                     <div class="flex items-center gap-2 mb-2 text-yellow-400">
                         <span>✏️</span>
-                        <span class="font-mono">${escapeHtml(data.filePath)}</span>
+                        <span class="font-mono text-[11px]">${escapeHtml(data.filePath)}</span>
+                        ${statsHtml}
                     </div>
                 `;
             }
 
-            // For edit tool with oldText/newText
-            if (data.oldText !== undefined && data.newText !== undefined) {
+            // If we have actual unified diff, render it properly
+            if (data.diff) {
+                html += renderUnifiedDiff(data.diff);
+            }
+            // Fallback to oldString/newString display
+            else if (data.oldString || data.newString) {
                 html += `
-                    <div class="bg-black/50 rounded overflow-hidden mb-2 max-h-40 overflow-auto">
-                        <div class="bg-red-900/30 p-2 border-b border-gray-700">
-                            <pre class="text-red-400 text-[10px]">- ${escapeHtml(data.oldText)}</pre>
+                    <div class="bg-black/50 rounded overflow-hidden max-h-60 overflow-auto">
+                        ${data.oldString ? `
+                            <div class="bg-red-900/30 p-2 border-b border-gray-700">
+                                <pre class="text-red-400 text-[10px]">- ${escapeHtml(data.oldString)}</pre>
+                            </div>
+                        ` : ''}
+                        ${data.newString ? `
+                            <div class="bg-green-900/30 p-2">
+                                <pre class="text-green-400 text-[10px]">+ ${escapeHtml(data.newString)}</pre>
+                            </div>
+                        ` : ''}
+                    </div>
+                `;
+            }
+            // For patch tool
+            else if (data.patch) {
+                html += renderUnifiedDiff(data.patch);
+            }
+
+            return html || '<div class="text-gray-500 text-[10px]">No changes</div>';
+        }
+
+        // --- Render Unified Diff (GitHub-style) ---
+        function renderUnifiedDiff(diffString) {
+            if (!diffString) return '';
+
+            const lines = diffString.split('\n');
+            let html = '<div class="bg-black/50 rounded overflow-hidden max-h-80 overflow-auto font-mono">';
+            
+            let oldLine = 0;
+            let newLine = 0;
+
+            for (const line of lines) {
+                // Skip index and file headers
+                if (line.startsWith('Index:') || line.startsWith('===') || line.startsWith('---') || line.startsWith('+++')) {
+                    continue;
+                }
+
+                // Hunk header @@ -1,1 +1,2 @@
+                const hunkMatch = line.match(/^@@ -(\d+),?\d* \+(\d+),?\d* @@/);
+                if (hunkMatch) {
+                    oldLine = parseInt(hunkMatch[1], 10);
+                    newLine = parseInt(hunkMatch[2], 10);
+                    html += `
+                        <div class="bg-blue-900/30 px-2 py-1 text-blue-400 text-[10px] border-b border-gray-700">
+                            ${escapeHtml(line)}
                         </div>
-                        <div class="bg-green-900/30 p-2">
-                            <pre class="text-green-400 text-[10px]">+ ${escapeHtml(data.newText)}</pre>
+                    `;
+                    continue;
+                }
+
+                // Diff lines
+                let lineClass = 'text-gray-400';
+                let bgClass = '';
+                let oldNum = '';
+                let newNum = '';
+                let prefix = ' ';
+                let content = line;
+
+                if (line.startsWith('+')) {
+                    lineClass = 'text-green-400';
+                    bgClass = 'bg-green-900/20';
+                    prefix = '+';
+                    content = line.substring(1);
+                    newNum = newLine++;
+                } else if (line.startsWith('-')) {
+                    lineClass = 'text-red-400';
+                    bgClass = 'bg-red-900/20';
+                    prefix = '-';
+                    content = line.substring(1);
+                    oldNum = oldLine++;
+                } else if (line.startsWith(' ')) {
+                    content = line.substring(1);
+                    oldNum = oldLine++;
+                    newNum = newLine++;
+                } else if (line.startsWith('\\')) {
+                    // "\ No newline at end of file" - render as info
+                    html += `
+                        <div class="px-2 text-gray-500 text-[10px] italic">
+                            ${escapeHtml(line)}
                         </div>
+                    `;
+                    continue;
+                } else {
+                    // Unknown line, skip or show as context
+                    continue;
+                }
+
+                html += `
+                    <div class="flex ${bgClass} hover:bg-white/5">
+                        <span class="w-8 text-right pr-1 text-gray-600 text-[10px] select-none border-r border-gray-800">${oldNum}</span>
+                        <span class="w-8 text-right pr-1 text-gray-600 text-[10px] select-none border-r border-gray-800">${newNum}</span>
+                        <pre class="flex-1 px-2 ${lineClass} text-[10px]"><span class="select-none text-gray-600">${prefix}</span>${escapeHtml(content)}</pre>
                     </div>
                 `;
             }
 
-            // For patch tool
-            if (data.patch) {
-                html += renderPatchContent(data.patch);
-            }
-
-            return html || '<div class="text-gray-500">No changes</div>';
+            html += '</div>';
+            return html;
         }
 
         function renderPatchContent(patch) {

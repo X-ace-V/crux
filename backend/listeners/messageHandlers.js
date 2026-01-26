@@ -46,10 +46,11 @@ export const handleMessagePartUpdated = (properties) => {
     const status = part.state?.status;
     const input = part.state?.input;
     const output = part.state?.output;
+    const metadata = part.state?.metadata;
 
     console.log(`[TOOL]: ${toolName} - ${status}`);
 
-    const parsed = parseToolData(toolName, input, output, status);
+    const parsed = parseToolData(toolName, input, output, status, metadata);
 
     sendSSE('agent_tool', {
       id: partId,
