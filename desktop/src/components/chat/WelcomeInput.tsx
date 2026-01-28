@@ -10,6 +10,8 @@ import MicWhite from '../../assets/mic-white.svg';
 import MicBlack from '../../assets/mic-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
+import { useLocation } from 'react-router-dom';
+import CoworkCapsule from '../cowork/CoworkCapsule';
 
 interface WelcomeInputProps {
   onSendMessage?: (text: string, mode?: string) => void;
@@ -33,6 +35,12 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   const [activeMode, setActiveMode] = useState<string | null>(null); // 'web' | null
   const [searchMode, setSearchMode] = useState<string>('instant');   // 'instant'|'deep'|'finance'|'academic'
   const [isSearchMenuOpen, setIsSearchMenuOpen] = useState(false);
+
+  // cowork mode
+  const location = useLocation();
+  const isCowork = location.pathname.includes('/cowork');
+  const [coworkMode, setCoworkMode] = useState<'build' | 'plan'>('build');
+
 
   const hasText = inputText.trim().length > 0;
 
@@ -209,8 +217,15 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
           <div className="h-14 w-full flex items-center justify-between px-2.5 shrink-0 z-30 bg-light-input dark:bg-dark-input mb-1">
 
             {/* Left: Capsule or Plus Button */}
-            <div className="flex items-center">
-              {activeMode ? (
+            <div className="flex items-center gap-2">
+              {isCowork ? (                  
+                  <CoworkCapsule 
+                    isDark={isDark}
+                    mode={coworkMode}
+                    onToggleMode={() => setCoworkMode(prev => prev === 'build' ? 'plan' : 'build')}
+                    onUpload={() => console.log('Upload clicked')}
+                  />
+              ) : activeMode ? (
                 <WebSearchCapsule
                   isDark={isDark}
                   isMenuOpen={isPlusMenuOpen}

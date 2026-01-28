@@ -4,6 +4,8 @@ import NewChatWhite from '../../assets/new-chat-white.svg';
 import NewChatBlack from '../../assets/new-chat-black.svg';
 import SearchWhite from '../../assets/search-white.svg';
 import SearchBlack from '../../assets/search-black.svg';
+import CodeWhite from '../../assets/code-white.svg';
+import CodeBlack from '../../assets/code-black.svg';
 
 interface SidebarNavigationProps {
   isExpanded: boolean;
@@ -16,6 +18,7 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
 
   const newChatIcon = isDark ? NewChatWhite : NewChatBlack;
   const searchIcon = isDark ? SearchWhite : SearchBlack;
+  const coworkIcon = isDark ? CodeWhite : CodeBlack;
 
   const handleNav = (path: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -54,6 +57,7 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
     <div className="flex flex-col gap-2 px-2 w-full">
       <NavItem icon={newChatIcon} label="New chat" onClick={(e) => handleNav('/', e)} />
       <NavItem icon={searchIcon} label="Search chats" onClick={(e) => handleNav('/search', e)} />
+      <NavItem icon={coworkIcon} label="Cowork" onClick={(e) => handleNav('/cowork', e)} />
     </div>
   );
 };

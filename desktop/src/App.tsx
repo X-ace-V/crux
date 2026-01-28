@@ -19,6 +19,8 @@ function App() {
 
               {/* Chat Session with ID */}
               <Route path="c/:sessionId" element={<ChatPage />} />
+
+              <Route path="cowork" element={<ChatPage />} />
               
               <Route path="search" element={<SearchPage />} />
               <Route path="profile" element={<ProfilePage />} />

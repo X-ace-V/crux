@@ -1,9 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
 import type { Message, ThinkingStep, SearchMode, Source } from '../types/chat';
 import CruxEnvironment from '../components/computer/CruxEnvironment';
+import CoworkEnvironment from '../components/cowork/CoworkEnvironment';
 import ThoughtSidebar from '../components/chat/ThoughtSidebar';
 import { useEnvironment } from '../context/EnvironmentContext';
 import CitationsSidebar from '../components/chat/citations/CitationsSidebar';
@@ -16,6 +17,11 @@ const ChatPage = () => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const { isOpen, panelView } = useEnvironment();
+
+  // Detect Cowork Mode
+  const location = useLocation();
+  const isCoworkMode = location.pathname.includes('/cowork');
+
 
   // Routing
   const { sessionId: urlSessionId } = useParams<{ sessionId: string }>();
@@ -197,6 +203,9 @@ const ChatPage = () => {
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen && panelView === 'computer';
   const isOverlayOpen = isOpen && (panelView === 'thoughts' || panelView === 'citations');
+
+  // Dynamic Width Class for Computer Panel
+  const panelWidthClass = isSplitScreen ? (isCoworkMode ? 'w-[50%] opacity-100' : 'w-[60%] opacity-100') : 'w-0 opacity-0';
   
   const handleSendMessage = async (text: string, mode?: string) => {
     const callbacks = {
@@ -263,9 +272,15 @@ const ChatPage = () => {
       {/* 2. COMPUTER PANEL */}
       <div className={`
         h-full transition-all duration-300 ease-in-out overflow-hidden shrink-0
-        ${isSplitScreen ? 'w-[60%] opacity-100' : 'w-0 opacity-0'}
+        ${panelWidthClass}
       `}>
-        <CruxEnvironment />
+        {/* Conditional Rendering based on Mode */}
+        
+        {isCoworkMode ? (
+           <CoworkEnvironment />
+        ) : (
+           <CruxEnvironment />
+        )}
       </div>
 
       {/* 3. SIDEBAR PANEL (Thoughts/Citations) */}
