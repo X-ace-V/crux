@@ -3,7 +3,6 @@ import { state } from '../state.js';
 import { sendSSE, sendError } from '../services/sse.js';
 import { handleMessagePartUpdated, handleMessageUpdated } from './messageHandlers.js';
 import { handleSessionStatus, handleSessionIdle, handleSessionDiff } from './sessionHandlers.js';
-import { handleQuestionAsked } from './questionHandler.js';
 
 export const startEventListener = async () => {
   try {
@@ -32,10 +31,6 @@ export const startEventListener = async () => {
 
         case 'session.diff':
           handleSessionDiff(properties);
-          break;
-
-        case 'question.asked':
-          handleQuestionAsked(properties);
           break;
 
         case 'todo.updated':

@@ -5,6 +5,13 @@ import { OPENCODE_CMD, OPENCODE_PORT } from '../config.js';
 import { state } from '../state.js';
 import { sendSSE } from './sse.js';
 
+// OpenWork config - disable question tool so agent asks in chat
+const OPENWORK_CONFIG = {
+  permission: {
+    question: "deny"
+  }
+};
+
 export const startOpencodeServer = (cwd) => {
   return new Promise((resolve) => {
     console.log(`[SERVER] Spawning ${OPENCODE_CMD}...`);
@@ -13,6 +20,10 @@ export const startOpencodeServer = (cwd) => {
       cwd,
       shell: true,
       stdio: 'pipe',
+      env: {
+        ...process.env,
+        OPENCODE_CONFIG_CONTENT: JSON.stringify(OPENWORK_CONFIG),
+      },
     });
 
     state.serverProcess = proc;
