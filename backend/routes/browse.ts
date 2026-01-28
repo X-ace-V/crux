@@ -1,7 +1,8 @@
-// routes/browse.js
+// routes/browse.ts
+import type { FastifyRequest, FastifyReply } from 'fastify';
 import { openFolderDialog } from '../services/dialog.js';
 
-export const browseRoute = async (req, reply) => {
+export const browseRoute = async (req: FastifyRequest, reply: FastifyReply) => {
   const path = await openFolderDialog();
 
   if (!path) {

@@ -1,5 +1,5 @@
-// routes/init.js
-import { state } from '../state.js';
+// routes/init.ts
+import type { FastifyRequest, FastifyReply } from 'fastify';
 import {
   startOpencodeServer,
   createClient,
@@ -9,7 +9,12 @@ import {
 } from '../services/opencode.js';
 import { startEventListener } from '../listeners/index.js';
 
-export const initRoute = async (req, reply) => {
+interface InitBody {
+  folderPath: string;
+  provider?: string;
+}
+
+export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: FastifyReply) => {
   const { folderPath, provider = 'google' } = req.body;
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -39,6 +44,6 @@ export const initRoute = async (req, reply) => {
     return { success: true, sessionId: session.id };
   } catch (error) {
     req.log.error(error);
-    return reply.code(500).send({ error: error.message });
+    return reply.code(500).send({ error: (error as Error).message });
   }
 };

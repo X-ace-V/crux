@@ -1,8 +1,9 @@
-// routes/events.js
+// routes/events.ts
+import type { FastifyRequest, FastifyReply } from 'fastify';
 import { state } from '../state.js';
 import { sendSystem } from '../services/sse.js';
 
-export const eventsRoute = (req, reply) => {
+export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
   const { raw } = reply;
 
   raw.writeHead(200, {

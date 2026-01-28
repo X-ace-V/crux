@@ -1,7 +1,23 @@
-// utils/toolParser.js
+// utils/toolParser.ts
 
-export const parseToolData = (toolName, input, output, status, metadata) => {
-  const parsed = {
+export type ToolStatus = 'pending' | 'running' | 'completed' | 'error' | string;
+export type DisplayType = 'terminal' | 'file' | 'diff' | 'patch' | 'list' | 'search' | 'web' | 'todo' | 'raw' | 'default';
+
+export interface ParsedTool {
+  tool: string;
+  status: ToolStatus;
+  displayType: DisplayType;
+  data: Record<string, any>;
+}
+
+export const parseToolData = (
+  toolName: string,
+  input: any,
+  output: any,
+  status: ToolStatus,
+  metadata: any
+): ParsedTool => {
+  const parsed: ParsedTool = {
     tool: toolName,
     status,
     displayType: 'default',
@@ -105,14 +121,6 @@ export const parseToolData = (toolName, input, output, status, metadata) => {
       parsed.displayType = 'todo';
       parsed.data = {
         todos: output?.todos || output?.items || (Array.isArray(output) ? output : []),
-      };
-      break;
-
-    case 'question':
-      parsed.displayType = 'question';
-      parsed.data = {
-        questions: input?.questions || [],
-        answer: output?.answer || output?.response || null,
       };
       break;
 

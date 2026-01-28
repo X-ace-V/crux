@@ -1,19 +1,29 @@
-// listeners/sessionHandlers.js
+// listeners/sessionHandlers.ts
 import { sendSSE } from '../services/sse.js';
 import { parseDiff } from '../utils/diffParser.js';
 
-export const handleSessionStatus = (properties) => {
+export interface SessionStatusProperties {
+  status?: any;
+  [key: string]: any;
+}
+
+export interface SessionDiffProperties {
+  path?: string;
+  diff?: string;
+}
+
+export const handleSessionStatus = (properties: SessionStatusProperties): void => {
   const status = properties.status || properties;
   console.log(`[SESSION STATUS]: ${JSON.stringify(status)}`);
   sendSSE('session_status', { status });
 };
 
-export const handleSessionIdle = () => {
+export const handleSessionIdle = (): void => {
   console.log(`[SESSION IDLE]`);
   sendSSE('session_idle', { idle: true });
 };
 
-export const handleSessionDiff = (properties) => {
+export const handleSessionDiff = (properties: SessionDiffProperties): void => {
   const filePath = properties.path;
   const diffString = properties.diff;
 

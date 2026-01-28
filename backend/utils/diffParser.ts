@@ -1,20 +1,51 @@
-// utils/diffParser.js
+// utils/diffParser.ts
 
-export const parseDiff = (diffString, filePath) => {
+export type DiffLineType = 'added' | 'removed' | 'context';
+export type Operation = 'created' | 'modified' | 'deleted';
+
+export interface DiffLine {
+  type: DiffLineType;
+  content: string;
+}
+
+export interface DiffHunk {
+  oldStart: number;
+  newStart: number;
+  lines: DiffLine[];
+}
+
+export interface DiffSummary {
+  added: number;
+  removed: number;
+}
+
+export interface ParsedDiff {
+  path: string;
+  operation: Operation;
+  summary: DiffSummary;
+  hunks: DiffHunk[];
+}
+
+export interface FormattedFileContent {
+  operation: Operation;
+  summary: DiffSummary;
+  hunks: DiffHunk[];
+}
+
+export const parseDiff = (diffString: string | null | undefined, filePath: string): ParsedDiff | null => {
   if (!diffString) {
     return null;
   }
 
   const lines = diffString.split('\n');
-  const hunks = [];
-  let currentHunk = null;
+  const hunks: DiffHunk[] = [];
+  let currentHunk: DiffHunk | null = null;
   let addedCount = 0;
   let removedCount = 0;
 
   for (const line of lines) {
-    // Hunk header: @@ -10,5 +10,7 @@
     const hunkMatch = line.match(/^@@ -(\d+),?\d* \+(\d+),?\d* @@/);
-    
+
     if (hunkMatch) {
       if (currentHunk) {
         hunks.push(currentHunk);
@@ -44,8 +75,7 @@ export const parseDiff = (diffString, filePath) => {
     hunks.push(currentHunk);
   }
 
-  // Determine operation type
-  let operation = 'modified';
+  let operation: Operation = 'modified';
   if (removedCount === 0 && addedCount > 0) {
     operation = 'created';
   } else if (addedCount === 0 && removedCount > 0) {
@@ -60,11 +90,11 @@ export const parseDiff = (diffString, filePath) => {
   };
 };
 
-export const formatFileContent = (content, operation) => {
+export const formatFileContent = (content: string | null | undefined, operation: Operation): FormattedFileContent | null => {
   if (!content) return null;
 
   const lines = content.split('\n');
-  const type = operation === 'deleted' ? 'removed' : 'added';
+  const type: DiffLineType = operation === 'deleted' ? 'removed' : 'added';
 
   return {
     operation,

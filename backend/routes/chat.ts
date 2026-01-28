@@ -1,8 +1,16 @@
-// routes/chat.js
+// routes/chat.ts
+import type { FastifyRequest, FastifyReply } from 'fastify';
 import { state } from '../state.js';
 import { sendSSE } from '../services/sse.js';
 
-export const chatRoute = async (req, reply) => {
+interface ChatBody {
+  message: string;
+  agent?: string;
+  model?: string;
+  provider?: string;
+}
+
+export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: FastifyReply) => {
   const { message, agent = 'build', model = 'gemini-2.5-flash', provider = 'google' } = req.body;
 
   if (!state.client || !state.session?.id) {
@@ -24,10 +32,10 @@ export const chatRoute = async (req, reply) => {
         agent: agent,
       },
     })
-    .then((response) => {
+    .then((response: any) => {
       // The response contains the full message
       console.log('[PROMPT RESPONSE]:', JSON.stringify(response).substring(0, 500));
-      
+
       // If events didn't stream it, send the final response
       if (response?.parts) {
         for (const part of response.parts) {
@@ -41,7 +49,7 @@ export const chatRoute = async (req, reply) => {
         }
       }
     })
-    .catch((err) => console.error('[PROMPT ERROR]', err));
+    .catch((err: Error) => console.error('[PROMPT ERROR]', err));
 
   return { status: 'processing' };
 };

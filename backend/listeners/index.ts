@@ -1,15 +1,42 @@
-// listeners/index.js
+// listeners/index.ts
 import { state } from '../state.js';
 import { sendSSE, sendError } from '../services/sse.js';
 import { handleMessagePartUpdated, handleMessageUpdated } from './messageHandlers.js';
 import { handleSessionStatus, handleSessionIdle, handleSessionDiff } from './sessionHandlers.js';
 
-export const startEventListener = async () => {
+interface EventProperties {
+  [key: string]: any;
+}
+
+interface Event {
+  type: string;
+  properties: EventProperties;
+}
+
+interface TodoItem {
+  id: string;
+  content: string;
+  status: string;
+  priority?: string;
+}
+
+interface TodoUpdatedProperties {
+  sessionID?: string;
+  todos?: TodoItem[];
+}
+
+interface FileEditedProperties {
+  file?: string;
+}
+
+export const startEventListener = async (): Promise<void> => {
+  if (!state.client) throw new Error('Client not initialized');
+
   try {
     const events = await state.client.event.subscribe();
     console.log('[LISTENER] Subscribed.');
 
-    for await (const event of events.stream) {
+    for await (const event of events.stream as AsyncIterable<Event>) {
       const { type, properties } = event;
 
       switch (type) {
@@ -57,12 +84,12 @@ export const startEventListener = async () => {
     }
   } catch (err) {
     console.error('[LISTENER CRASH]', err);
-    sendError(err.message);
+    sendError((err as Error).message);
   }
 };
 
 // --- Todo Updated Handler ---
-function handleTodoUpdated(properties) {
+function handleTodoUpdated(properties: TodoUpdatedProperties): void {
   const todos = properties.todos || [];
   console.log(`[TODO UPDATED]: ${todos.length} items`);
 
@@ -78,7 +105,7 @@ function handleTodoUpdated(properties) {
 }
 
 // --- File Edited Handler ---
-function handleFileEdited(properties) {
+function handleFileEdited(properties: FileEditedProperties): void {
   const filePath = properties.file;
   console.log(`[FILE EDITED]: ${filePath}`);
 

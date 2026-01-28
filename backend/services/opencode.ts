@@ -1,18 +1,19 @@
-// services/opencode.js
+// services/opencode.ts
 import { spawn } from 'child_process';
 import { createOpencodeClient } from '@opencode-ai/sdk';
+import type { Session } from '@opencode-ai/sdk';
 import { OPENCODE_CMD, OPENCODE_PORT } from '../config.js';
-import { state } from '../state.js';
+import { state, OpencodeClient } from '../state.js';
 import { sendSSE } from './sse.js';
 
 // OpenWork config - disable question tool so agent asks in chat
 const OPENWORK_CONFIG = {
   permission: {
-    question: "deny"
-  }
+    question: 'deny',
+  },
 };
 
-export const startOpencodeServer = (cwd) => {
+export const startOpencodeServer = (cwd: string): Promise<string> => {
   return new Promise((resolve) => {
     console.log(`[SERVER] Spawning ${OPENCODE_CMD}...`);
 
@@ -28,7 +29,7 @@ export const startOpencodeServer = (cwd) => {
 
     state.serverProcess = proc;
 
-    proc.stdout.on('data', (data) => {
+    proc.stdout?.on('data', (data: Buffer) => {
       const msg = data.toString();
       sendSSE('log', { type: 'CLI_OUTPUT', message: msg });
       if (msg.includes('http://')) {
@@ -36,12 +37,12 @@ export const startOpencodeServer = (cwd) => {
       }
     });
 
-    proc.stderr.on('data', (data) => {
+    proc.stderr?.on('data', (data: Buffer) => {
       console.error(`[CLI ERROR]: ${data}`);
       sendSSE('log', { type: 'CLI_ERROR', message: data.toString() });
     });
 
-    proc.on('close', (code) => {
+    proc.on('close', (code: number | null) => {
       console.log(`[CLI] Process exited with code ${code}`);
       sendSSE('system', { message: `CLI exited with code ${code}` });
     });
@@ -51,35 +52,42 @@ export const startOpencodeServer = (cwd) => {
   });
 };
 
-export const createClient = (serverUrl) => {
+export const createClient = (serverUrl: string): OpencodeClient => {
   state.client = createOpencodeClient({ baseUrl: serverUrl });
   return state.client;
 };
 
-export const authenticate = async (providerId, apiKey) => {
+export const authenticate = async (providerId: string, apiKey: string): Promise<void> => {
+  if (!state.client) throw new Error('Client not initialized');
+  
   await state.client.auth.set({
     path: { id: providerId },
     body: { type: 'api', key: apiKey },
   });
 };
 
-export const createSession = async (title = 'OpenWork Session') => {
-  const res = await state.client.session.create({
+export const createSession = async (title: string = 'OpenWork Session'): Promise<Session> => {
+  if (!state.client) throw new Error('Client not initialized');
+
+  const res: any = await state.client.session.create({
     body: { title },
   });
 
   state.session = res.data || res;
-  if (!state.session.id && state.session.name) {
-    state.session.id = state.session.name;
+  
+  if (!state.session!.id && (state.session as any).name) {
+    (state.session as any).id = (state.session as any).name;
   }
 
-  return state.session;
+  return state.session!;
 };
 
-export const killServer = () => {
+export const killServer = (): void => {
   if (state.serverProcess) {
     try {
-      process.kill(state.serverProcess.pid);
+      if (state.serverProcess.pid) {
+        process.kill(state.serverProcess.pid);
+      }
     } catch (e) {
       // Already dead
     }

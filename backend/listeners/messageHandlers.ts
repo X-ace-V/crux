@@ -1,17 +1,36 @@
-// listeners/messageHandlers.js
+// listeners/messageHandlers.ts
 import { state } from '../state.js';
 import { sendSSE } from '../services/sse.js';
 import { parseToolData } from '../utils/toolParser.js';
 
 // Track message roles by messageID
-const messageRoles = new Map();
+const messageRoles = new Map<string, string>();
 
-export const handleMessagePartUpdated = (properties) => {
+export interface MessagePartProperties {
+  part?: any;
+  delta?: string;
+}
+
+export interface MessageUpdatedProperties {
+  info?: {
+    id?: string;
+    sessionID?: string;
+    role?: string;
+    cost?: number;
+    tokens?: number;
+    finish?: string;
+    time?: {
+      completed?: string;
+    };
+  };
+}
+
+export const handleMessagePartUpdated = (properties: MessagePartProperties): void => {
   const part = properties.part;
   if (!part) return;
 
-  const messageId = part.messageID;
-  const partId = part.id;
+  const messageId: string = part.messageID;
+  const partId: string = part.id;
 
   // Skip user messages (their parts shouldn't stream to frontend)
   if (messageRoles.get(messageId) === 'user') {
@@ -52,7 +71,7 @@ export const handleMessagePartUpdated = (properties) => {
 
   // Tool calls - parse and send structured data
   else if (part.type === 'tool') {
-    const toolName = part.tool;
+    const toolName: string = part.tool;
     const status = part.state?.status;
     const input = part.state?.input;
     const output = part.state?.output;
@@ -60,13 +79,12 @@ export const handleMessagePartUpdated = (properties) => {
 
     console.log(`[TOOL]: ${toolName} - ${status}`);
 
-
     // Debug log - only when tool completes
     if (status === 'completed') {
       console.log(`[TOOL COMPLETE ${toolName}]:`, JSON.stringify({
         input,
         output,
-        metadata
+        metadata,
       }, null, 2));
     }
 
@@ -97,7 +115,7 @@ export const handleMessagePartUpdated = (properties) => {
   }
 };
 
-export const handleMessageUpdated = (properties) => {
+export const handleMessageUpdated = (properties: MessageUpdatedProperties): void => {
   const info = properties.info;
   if (!info) return;
 

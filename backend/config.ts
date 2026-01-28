@@ -1,4 +1,4 @@
-// config.js
+// config.ts
 import os from 'os';
 
 export const PORT = 3000;
