@@ -2,12 +2,14 @@ import { useRef, useEffect } from 'react';
 import FileTool, { type FileActionType } from './tools/FileTool';
 import BashTool from './tools/BashTool';
 import SearchTool, { type SearchType } from './tools/SearchTool';
+import TodoTool, { type TodoItem } from './tools/TodoTool';
 
 // --- Dummy Data Types ---
 type ToolEvent = 
   | { id: string; type: 'read' | 'write' | 'web'; target: string; content: string }
   | { id: string; type: 'bash'; command: string; output?: string }
-  | { id: string; type: 'glob' | 'grep'; pattern: string; result: string };
+  | { id: string; type: 'glob' | 'grep'; pattern: string; result: string }
+  | { id: string; type: 'todo'; tasks: TodoItem[] };
 
 // --- Dummy Data ---
 const DUMMY_EVENTS: ToolEvent[] = [
@@ -68,6 +70,16 @@ function App() {
     type: 'grep',
     pattern: 'google, maybe some more content',
     result: 'Found matches in 3 files:\n- src/api.ts:24\n- src/utils.ts:10\n- package.json:15'
+  },
+  {
+    id: '7',
+    type: 'todo',
+    tasks: [
+      { id: 't1', text: 'Initialize project structure', completed: true },
+      { id: 't2', text: 'Configure TypeScript', completed: true },
+      { id: 't3', text: 'Setup Tailwind CSS', completed: false },
+      { id: 't4', text: 'Implement routing', completed: false },
+    ]
   }
 ];
 
@@ -132,6 +144,15 @@ const CoworkEnvironment = () => {
                 type={event.type as SearchType}
                 pattern={event.pattern}
                 result={event.result}
+              />
+            );
+          }
+
+          if (event.type === 'todo') {
+            return (
+              <TodoTool 
+                key={event.id}
+                tasks={event.tasks}
               />
             );
           }
