@@ -1,17 +1,55 @@
-import { useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import FileTool, { type FileActionType } from './tools/FileTool';
 import BashTool from './tools/BashTool';
 import SearchTool, { type SearchType } from './tools/SearchTool';
 import TodoTool, { type TodoItem } from './tools/TodoTool';
+import DiffTool from './tools/DiffTool';
+import FullDiffView, { type FileDiff } from './FullDiffView';
 
 // --- Dummy Data Types ---
 type ToolEvent = 
   | { id: string; type: 'read' | 'write' | 'web'; target: string; content: string }
   | { id: string; type: 'bash'; command: string; output?: string }
   | { id: string; type: 'glob' | 'grep'; pattern: string; result: string }
-  | { id: string; type: 'todo'; tasks: TodoItem[] };
+  | { id: string; type: 'todo'; tasks: TodoItem[] }
+  | { id: string; type: 'diff'; filename: string; diffContent: string };
 
-// --- Dummy Data ---
+// --- Dummy Diff Data ---
+const DUMMY_DIFFS: FileDiff[] = [
+  {
+    id: 'd1',
+    filename: 'src/App.tsx',
+    diffContent: `@@ -2,12 +2,14 @@ import { useRef, useEffect } from 'react';
+ import FileTool, { type FileActionType } from './tools/FileTool';
+ import BashTool from './tools/BashTool';
+ import SearchTool, { type SearchType } from './tools/SearchTool';
++import TodoTool, { type TodoItem } from './tools/TodoTool';
+
+ // --- Dummy Data Types ---
+ type ToolEvent =
+   | { id: string; type: 'read' | 'write' | 'web'; target: string; content: string }
+   | { id: string; type: 'bash'; command: string; output?: string }
+-  | { id: string; type: 'glob' | 'grep'; pattern: string; result: string };
++  | { id: string; type: 'glob' | 'grep'; pattern: string; result: string }
++  | { id: string; type: 'todo'; tasks: TodoItem[] };`
+  },
+  {
+    id: 'd2',
+    filename: 'src/components/Header.tsx',
+    diffContent: `@@ -1,5 +1,9 @@
+ import React from 'react';
++import { useTheme } from '../context/ThemeContext';
+
+ const Header = () => {
++  const { isDark } = useTheme();
++
+   return (
+-    <header className="h-12 bg-white">
++    <header className={\`h-12 \${isDark ? 'bg-black' : 'bg-white'}\`}>`
+  }
+];
+
+// --- Dummy Events ---
 const DUMMY_EVENTS: ToolEvent[] = [
   {
     id: '1',
@@ -80,13 +118,20 @@ function App() {
       { id: 't3', text: 'Setup Tailwind CSS', completed: false },
       { id: 't4', text: 'Implement routing', completed: false },
     ]
+  },
+  {
+    id: '8',
+    type: 'diff',
+    filename: 'src/App.tsx',
+    diffContent: DUMMY_DIFFS[0].diffContent
   }
 ];
 
 const CoworkEnvironment = () => {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [activeTab, setActiveTab] = useState<'logs' | 'diff'>('logs');
 
-  // Auto-scroll to bottom (optional, good for feeds)
+  // Auto-scroll to bottom
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -95,70 +140,108 @@ const CoworkEnvironment = () => {
 
   return (
     <div className="
-      h-full w-full flex flex-col
+      h-full w-full flex flex-col relative
       bg-light-bg dark:bg-dark-bg
       border-l border-light-sidebar/20 dark:border-dark-sidebar/20
       transition-colors duration-200
     ">
       
+      {/* Tabbed Header */}
+      <div className="absolute top-4 left-10 z-20 flex items-center gap-4">
+        <button
+          onClick={() => setActiveTab('logs')}
+          className={`text-sm font-medium transition-colors cursor-pointer ${
+            activeTab === 'logs' 
+              ? 'text-black dark:text-white' 
+              : 'text-[#666] hover:text-[#999]'
+          }`}
+        >
+          Logs
+        </button>
+        <button
+          onClick={() => setActiveTab('diff')}
+          className={`text-sm font-medium transition-colors cursor-pointer ${
+            activeTab === 'diff' 
+              ? 'text-black dark:text-white' 
+              : 'text-[#666] hover:text-[#999]'
+          }`}
+        >
+          Diff
+        </button>
+      </div>
+
       {/* Scrollable Feed Area */}
       <div 
         ref={scrollRef}
         className="flex-1 overflow-y-auto px-10 pb-4 space-y-4 custom-scrollbar"
         style={{
-          // 1. Initial content starts below the invisible header
           paddingTop: '60px', 
-          
-          // 2. Strict Masking Logic:
           maskImage: 'linear-gradient(to bottom, transparent 0px, transparent 40px, black 60px, black 100%)',
           WebkitMaskImage: 'linear-gradient(to bottom, transparent 0px, transparent 40px, black 60px, black 100%)'
         }}
       >
-        {DUMMY_EVENTS.map((event) => {
-          
-          if (event.type === 'read' || event.type === 'write' || event.type === 'web') {
-            return (
-              <FileTool 
-                key={event.id}
-                type={event.type as FileActionType}
-                target={event.target}
-                content={event.content}
-              />
-            );
-          }
+        {activeTab === 'logs' ? (
+          <>
+            {DUMMY_EVENTS.map((event) => {
+              
+              if (event.type === 'read' || event.type === 'write' || event.type === 'web') {
+                return (
+                  <FileTool 
+                    key={event.id}
+                    type={event.type as FileActionType}
+                    target={event.target}
+                    content={event.content}
+                  />
+                );
+              }
 
-          if (event.type === 'bash') {
-            return (
-              <BashTool 
-                key={event.id}
-                command={event.command}
-                output={event.output}
-              />
-            );
-          }
+              if (event.type === 'bash') {
+                return (
+                  <BashTool 
+                    key={event.id}
+                    command={event.command}
+                    output={event.output}
+                  />
+                );
+              }
 
-          if (event.type === 'glob' || event.type === 'grep') {
-            return (
-              <SearchTool 
-                key={event.id}
-                type={event.type as SearchType}
-                pattern={event.pattern}
-                result={event.result}
-              />
-            );
-          }
+              if (event.type === 'glob' || event.type === 'grep') {
+                return (
+                  <SearchTool 
+                    key={event.id}
+                    type={event.type as SearchType}
+                    pattern={event.pattern}
+                    result={event.result}
+                  />
+                );
+              }
 
-          if (event.type === 'todo') {
-            return (
-              <TodoTool 
-                key={event.id}
-                tasks={event.tasks}
-              />
-            );
-          }
+              if (event.type === 'todo') {
+                return (
+                  <TodoTool 
+                    key={event.id}
+                    tasks={event.tasks}
+                  />
+                );
+              }
 
-          return null;
-        })}
+              if (event.type === 'diff') {
+                return (
+                  <DiffTool
+                    key={event.id}
+                    filename={event.filename}
+                    diffContent={event.diffContent}
+                    onSeeFullDiff={() => setActiveTab('diff')}
+                  />
+                );
+              }
+
+              return null;
+            })}
+          </>
+        ) : (
+          <FullDiffView diffs={DUMMY_DIFFS} />
+        )}
       </div>
 
     </div>
