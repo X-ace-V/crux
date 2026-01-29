@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
-import type { Message, ThinkingStep, SearchMode, Source } from '../types/chat';
+import type { Message, ThinkingStep, SearchMode, Source, Attachment } from '../types/chat';
 import CruxEnvironment from '../components/computer/CruxEnvironment';
 import CoworkEnvironment from '../components/cowork/CoworkEnvironment';
 import ThoughtSidebar from '../components/chat/ThoughtSidebar';
@@ -207,7 +207,16 @@ const ChatPage = () => {
   // Dynamic Width Class for Computer Panel
   const panelWidthClass = isSplitScreen ? (isCoworkMode ? 'w-[50%] opacity-100' : 'w-[60%] opacity-100') : 'w-0 opacity-0';
   
-  const handleSendMessage = async (text: string, mode?: string) => {
+  const handleSendMessage = async (text: string, mode?: string, attachments: Attachment[] = []) => {
+    const newUserMsg: Message = {
+      role: 'user',
+      content: text,
+      attachments: attachments // <--- Add attachments here
+    };
+
+    setMessages(prev => [...prev, newUserMsg]);
+    setIsLoading(true);
+
     const callbacks = {
       onUpdateMessages: setMessages,
       onSetLoading: setIsLoading,

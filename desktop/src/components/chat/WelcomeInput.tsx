@@ -12,9 +12,11 @@ import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
 import { useLocation } from 'react-router-dom';
 import CoworkCapsule from '../cowork/CoworkCapsule';
+import type { Attachment } from '../../types/chat';
+import FileAttachmentRow from '../uploads/FileAttachmentRow';
 
 interface WelcomeInputProps {
-  onSendMessage?: (text: string, mode?: string) => void;
+  onSendMessage?: (text: string, mode?: string, attachments?: Attachment[]) => void;
   isChatMode?: boolean;
 }
 
@@ -22,6 +24,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // --- STATE ---
   const [inputText, setInputText] = useState('');
@@ -41,8 +44,12 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   const isCowork = location.pathname.includes('/cowork');
   const [coworkMode, setCoworkMode] = useState<'build' | 'plan'>('build');
 
+  // File upload
+  const [selectedFiles, setSelectedFiles] = useState<Attachment[]>([]);
+  const hasFiles = selectedFiles.length > 0;
 
-  const hasText = inputText.trim().length > 0;
+
+  const canSend = inputText.trim().length > 0 || hasFiles;
 
   // --- ICONS LOGIC ---
   const plusIcon = isDark ? PlusWhite : PlusBlack;
@@ -50,16 +57,16 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
 
   let currentArrowIcon;
   if (isDark) {
-    currentArrowIcon = hasText ? UpArrowBlack : UpArrowWhite;
+    currentArrowIcon = canSend ? UpArrowBlack : UpArrowWhite;
   } else {
     currentArrowIcon = UpArrowBlack;
   }
 
   let sendButtonBg;
   if (isDark) {
-    sendButtonBg = hasText ? 'bg-white' : 'bg-dark-circle-bg';
+    sendButtonBg = canSend ? 'bg-white' : 'bg-dark-circle-bg';
   } else {
-    sendButtonBg = hasText ? 'bg-light-stroke' : 'bg-[#E6FADE]';
+    sendButtonBg = canSend ? 'bg-light-stroke' : 'bg-[#E6FADE]';
   }
 
   // --- HANDLERS ---
@@ -100,24 +107,58 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
     textareaRef.current?.focus();
   };
 
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) {
+      const newAttachments: Attachment[] = Array.from(e.target.files).map(file => ({
+        id: Math.random().toString(36).substring(7),
+        file
+      }));
+      setSelectedFiles(prev => [...prev, ...newAttachments]);
+      
+      // Reset input so same file can be selected again if needed
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const removeFile = (id: string) => {
+    setSelectedFiles(prev => prev.filter(f => f.id !== id));
+  };
+
+  const triggerFileUpload = () => {
+    fileInputRef.current?.click();
+  };
+
   useEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
 
-    if (inputText === '') {
-      setBoxHeight(120);
-      return;
-    }
     textarea.style.height = 'auto';
-    const contentHeight = textarea.scrollHeight;
+    let contentHeight = textarea.scrollHeight;
+
+    if (inputText === '') {
+        contentHeight = 40; 
+    }
+
     textarea.style.height = '100%';
-    const totalHeight = contentHeight + 40;
-    const finalHeight = Math.min(Math.max(totalHeight, 120), 200);
-    setBoxHeight(finalHeight);
-  }, [inputText]);
+
+    let filesHeight = 0;
+    if (selectedFiles.length > 0) {
+      filesHeight = 85;
+    }
+
+    let totalHeight = contentHeight + 40 + filesHeight;
+
+    if (inputText === '' && selectedFiles.length === 0) {
+      setBoxHeight(120);
+    } else {
+      const finalHeight = Math.min(Math.max(totalHeight, 120), 350);
+      setBoxHeight(finalHeight);
+    }
+
+  }, [inputText, selectedFiles]);
 
   const handleSend = () => {
-    if (!hasText || !onSendMessage) return;
+    if (!canSend || !onSendMessage) return;
 
     // Determine mode to send:
     let modeToSend: string | undefined = undefined;
@@ -128,10 +169,11 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
       modeToSend = 'agent';
     }
 
-    onSendMessage(inputText, modeToSend);
+    onSendMessage(inputText, modeToSend, selectedFiles);
     
     // Reset input but keep activeMode and searchMode for continuous web searching
     setInputText('');
+    setSelectedFiles([]);
     setIsSearchMenuOpen(false);
   };
 
@@ -163,7 +205,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
           isOpen={isPlusMenuOpen}
           onClose={() => setIsPlusMenuOpen(false)}
           onSelectMode={activateMode}
-          onUpload={() => console.log('Upload clicked')}
+          onUpload={triggerFileUpload}
         />
 
         <SearchModeMenu
@@ -180,6 +222,15 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
           />
         )}
 
+        {/* Hidden File Input */}
+        <input 
+          type="file" 
+          multiple 
+          ref={fileInputRef} 
+          onChange={handleFileUpload} 
+          className="hidden" 
+        />
+
         {/* INPUT BUBBLE */}
         <div
           style={{ height: `${boxHeight}px` }}
@@ -190,6 +241,16 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
             ${!isDark ? 'border border-light-stroke/40' : ''} 
           `}
         >
+          {/* Render Files Here */}
+          {selectedFiles.length > 0 && (
+            <div className="w-full overflow-hidden">
+              <FileAttachmentRow 
+                attachments={selectedFiles} 
+                onRemove={removeFile} 
+              />
+            </div>
+          )}
+
 
           <textarea
             ref={textareaRef}
@@ -200,7 +261,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
             style={{ paddingLeft: '24px' }}
             className="
               w-full flex-1 bg-transparent resize-none outline-none 
-              pt-5 pr-6 text-sm font-sans-collection
+              pt-4 pr-6 pb-4 text-sm font-sans-collection
               placeholder-light-text-secondary dark:placeholder-dark-text-secondary
               text-light-text-primary dark:text-white
               no-scrollbar overflow-y-auto z-10

@@ -30,6 +30,7 @@ export interface Message {
   planId?: string;              
   artifacts?: ArtifactFile[];
   fullThinkingHistory?: ThinkingStep[];    
+  attachments?: Attachment[];
 }
 
 export interface ChatResponse {
@@ -58,4 +59,9 @@ export interface FileSystemNode {
   fileType?: FileType;
   content?: string;
   children?: FileSystemNode[];
+}
+
+export interface Attachment {
+  id: string;
+  file: File;
 }

@@ -6,9 +6,9 @@ import CopyButton from '../common/CopyButton';
 import ThinkingProcess from './ThinkingProcess';
 import { useMemo } from 'react';
 import { parseCitations } from './citations/CitationParser';
-import type { Source } from '../../types/chat';
+import type { Source, ArtifactFile } from '../../types/chat';
 import { useEnvironment } from '../../context/EnvironmentContext';
-import type { ArtifactFile } from '../../types/chat';
+import FileAttachmentGrid from '../uploads/FileAttachmentGrid';
 
 interface MessageBubbleProps {
   message: Message;
@@ -44,15 +44,25 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
 
   if (isUser) {
     return (
-      <div className="flex w-full justify-end mb-6">
-        <div className="
-          max-w-[60%] px-5 py-3 rounded-[20px] text-base font-family-satoshi
-          bg-[#CAE8BD] text-light-text-primary
-          dark:bg-dark-circle-bg dark:text-white
-          whitespace-pre-wrap 
-        ">
-          {message.content}
-        </div>
+      <div className="flex flex-col w-full items-end mb-6">
+        {/* Render Attachments Grid ABOVE the text bubble */}
+        {message.attachments && message.attachments.length > 0 && (
+          <div className="mb-2 mr-1">
+             <FileAttachmentGrid attachments={message.attachments} />
+          </div>
+        )}
+
+        {/* Only render text bubble if there is content */}
+        {message.content && (
+          <div className="
+            max-w-[60%] px-5 py-3 rounded-[20px] text-base font-family-satoshi
+            bg-[#CAE8BD] text-light-text-primary
+            dark:bg-dark-circle-bg dark:text-white
+            whitespace-pre-wrap 
+          ">
+            {message.content}
+          </div>
+        )}
       </div>
     );
   }
