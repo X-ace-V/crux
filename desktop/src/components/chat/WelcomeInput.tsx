@@ -132,29 +132,39 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
     const textarea = textareaRef.current;
     if (!textarea) return;
 
+    const saved = {
+      position: textarea.style.position,
+      height: textarea.style.height,
+      flex: textarea.style.flex,
+    };
+
+    textarea.style.position = 'absolute';
     textarea.style.height = 'auto';
-    let contentHeight = textarea.scrollHeight;
+    textarea.style.flex = 'none';
+    
+    const contentHeight = textarea.scrollHeight;
+    
+    textarea.style.position = saved.position;
+    textarea.style.height = saved.height;
+    textarea.style.flex = saved.flex;
 
-    if (inputText === '') {
-        contentHeight = 40; 
-    }
+    // Constants
+    const TOOLBAR_HEIGHT = 56;
+    const FILE_ROW_HEIGHT = 85;
+    const MIN_TEXTAREA = 52;
+    const EXPANSION_THRESHOLD = 20;
+    const MIN_BOX = 120;
+    const MAX_BOX = 350;
 
-    textarea.style.height = '100%';
+    const fileHeight = selectedFiles.length > 0 ? FILE_ROW_HEIGHT : 0;
+    
+    // ignore small scrollHeight variations
+    const textareaHeight = contentHeight > MIN_TEXTAREA + EXPANSION_THRESHOLD ? contentHeight : MIN_TEXTAREA;
+    
+    const totalNeeded = textareaHeight + fileHeight + TOOLBAR_HEIGHT;
+    const minRequired = selectedFiles.length > 0 ? MIN_TEXTAREA + FILE_ROW_HEIGHT + TOOLBAR_HEIGHT : MIN_BOX;
 
-    let filesHeight = 0;
-    if (selectedFiles.length > 0) {
-      filesHeight = 85;
-    }
-
-    let totalHeight = contentHeight + 40 + filesHeight;
-
-    if (inputText === '' && selectedFiles.length === 0) {
-      setBoxHeight(120);
-    } else {
-      const finalHeight = Math.min(Math.max(totalHeight, 120), 350);
-      setBoxHeight(finalHeight);
-    }
-
+    setBoxHeight(Math.min(Math.max(totalNeeded, minRequired), MAX_BOX));
   }, [inputText, selectedFiles]);
 
   const handleSend = () => {
