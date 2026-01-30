@@ -15,9 +15,6 @@ export const handleWebSearchMessage = async (
 ) => {
   const { onUpdateMessages, onSetLoading } = callbacks;
 
-  // Add User Message
-  const userMsg: Message = { role: 'user', content: text };
-
   // Add Empty Agent Message with Loading State
   const agentMsg: Message = {
     role: 'agent',
@@ -28,7 +25,7 @@ export const handleWebSearchMessage = async (
     mode: searchMode as any
   };
 
-  onUpdateMessages((prev) => [...prev, userMsg, agentMsg]);
+  onUpdateMessages((prev) => [...prev, agentMsg]);
   onSetLoading(true);
 
   // Call Backend with mode

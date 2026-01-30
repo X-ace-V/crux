@@ -3,11 +3,13 @@ import { useNavigate, useParams, useLocation } from 'react-router-dom';
 
 interface ChatSession {
   id: string;
+  plan_id?: string;
   title: string;
   created_at: string;
 }
 
-const API_URL = 'http://localhost:5000/api';
+const CHAT_API_URL = 'http://localhost:5000';
+const WEBSEARCH_API_URL = 'http://localhost:5000/api';
 
 const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -38,10 +40,36 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const fetchSessions = async () => {
     try {
       setIsLoading(true);
-      const response = await fetch(`${API_URL}/sessions`);
-      if (!response.ok) throw new Error('Failed to fetch sessions');
-      const data = await response.json();
-      setSessions(data);
+      
+      // Fetch from both endpoints in parallel
+      const [chatRes, webSearchRes] = await Promise.allSettled([
+        fetch(`${CHAT_API_URL}/sessions`),
+        fetch(`${WEBSEARCH_API_URL}/sessions`)
+      ]);
+
+      const allSessions: ChatSession[] = [];
+
+      // Parse staged intelligence sessions
+      if (chatRes.status === 'fulfilled' && chatRes.value.ok) {
+        const chatData = await chatRes.value.json();
+        allSessions.push(...chatData.map((s: ChatSession) => ({
+          ...s,
+          id: s.plan_id // Normalize to use id
+        })));
+      }
+
+      // Parse web search sessions
+      if (webSearchRes.status === 'fulfilled' && webSearchRes.value.ok) {
+        const webData = await webSearchRes.value.json();
+        allSessions.push(...webData);
+      }
+
+      // Sort by created_at descending (newest first)
+      allSessions.sort((a, b) => 
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+
+      setSessions(allSessions);
     } catch (error) {
       console.error('Error fetching sessions:', error);
     } finally {

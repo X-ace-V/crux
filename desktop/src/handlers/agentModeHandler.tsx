@@ -13,9 +13,6 @@ export const handleAgentModeMessage = async (
 ) => {
   const { onUpdateMessages, onSetLoading } = callbacks;
 
-  // Add User Message
-  const userMsg: Message = { role: 'user', content: text };
-
   // Add Empty Agent Message with Loading State
   const agentMsg: Message = {
     role: 'agent',
@@ -27,7 +24,7 @@ export const handleAgentModeMessage = async (
     fullThinkingHistory: []
   };
 
-  onUpdateMessages((prev) => [...prev, userMsg, agentMsg]);
+  onUpdateMessages((prev) => [...prev, agentMsg]);
   onSetLoading(true);
 
   // Call Agent Mode Backend
