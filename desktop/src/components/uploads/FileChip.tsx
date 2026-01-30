@@ -39,7 +39,7 @@ const FileChip = ({ attachment, onRemove }: FileChipProps) => {
         className="
           w-12 h-12 rounded-xl flex items-center justify-center 
           text-white font-bold text-sm tracking-wide shadow-xs
-          transition-transform hover:scale-105 select-none
+          transition-transform select-none
         "
         style={{ backgroundColor: bgColor }}
         title={attachment.file.name}

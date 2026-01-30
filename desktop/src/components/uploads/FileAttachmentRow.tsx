@@ -10,7 +10,7 @@ const FileAttachmentRow = ({ attachments, onRemove }: FileAttachmentRowProps) =>
   if (!attachments || attachments.length === 0) return null;
 
   return (
-    <div className="flex gap-3 overflow-x-auto w-full pb-2 pt-3 px-4 code-scrollbar">
+    <div className="flex gap-3 overflow-x-auto w-full pb-1 pt-3 px-4 code-scrollbar">
       {attachments.map((att) => (
         <div key={att.id} className="shrink-0">
           <FileChip
