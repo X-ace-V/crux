@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import NewChatWhite from '../../assets/new-chat-white.svg';
 import NewChatBlack from '../../assets/new-chat-black.svg';
@@ -14,28 +14,65 @@ interface SidebarNavigationProps {
 const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
   const { theme } = useTheme();
   const navigate = useNavigate();
+  const location = useLocation();
   const isDark = theme === 'dark';
 
   const newChatIcon = isDark ? NewChatWhite : NewChatBlack;
   const searchIcon = isDark ? SearchWhite : SearchBlack;
   const coworkIcon = isDark ? CodeWhite : CodeBlack;
 
+  const isCoworkActive = location.pathname.includes('/cowork');
+
   const handleNav = (path: string, e: React.MouseEvent) => {
     e.stopPropagation();
     navigate(path);
   };
 
-  const NavItem = ({ icon, label, onClick }: { icon: string, label: string, onClick: (e: React.MouseEvent) => void }) => (
+  const handleCoworkClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (isCoworkActive) {
+      navigate('/'); 
+    } else {
+      navigate('/cowork');
+    }
+  };
+
+  const handleNewChat = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (isCoworkActive) {
+      navigate('/cowork');
+    } else {
+      navigate('/');
+    }
+  };
+
+  const NavItem = ({ 
+    icon, 
+    label, 
+    onClick, 
+    isActive = false 
+  }: { 
+    icon: string, 
+    label: string, 
+    onClick: (e: React.MouseEvent) => void,
+    isActive?: boolean
+  }) => (
     <button 
       onClick={onClick}
       className={`
-        group flex items-center relative
-        h-10 w-full rounded-lg
+        group flex items-center relative overflow-hidden
+        rounded-lg
+        ${isExpanded ? 'h-10 px-0 w-full' : 'h-8 w-8 justify-center'} 
         transition-colors duration-200 cursor-pointer
-        hover:bg-[#CAE8BD] dark:hover:bg-dark-circle-bg
+        
+        ${/* Background Logic */ ''}
+        ${isActive 
+          ? 'bg-[#90c3f4] hover:bg-[#F9BBBa] text-black dark:text-white' 
+          : 'hover:bg-[#CAE8BD] dark:hover:bg-dark-circle-bg text-black dark:text-white'
+        }
       `}
     >
-      {/* Icon Anchor */}
+      {/* Icon */}
       <div className="w-8 h-8 flex items-center justify-center shrink-0">
         <img src={icon} alt={label} className="w-6.25 h-6.25" />
       </div>
@@ -43,9 +80,9 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
       {/* Label */}
       <span 
         className={`
-          text-sm font-medium text-black dark:text-white whitespace-nowrap overflow-hidden
-          transition-all duration-300 ease-in-out ml-2
-          ${isExpanded ? 'opacity-100 max-w-50' : 'opacity-0 max-w-0'}
+          text-sm font-medium whitespace-nowrap overflow-hidden
+          transition-all duration-300 ease-in-out
+          ${isExpanded ? 'opacity-100 max-w-50 ml-2' : 'opacity-0 max-w-0 ml-0'}
         `}
       >
         {label}
@@ -55,9 +92,24 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
 
   return (
     <div className="flex flex-col gap-2 px-2 w-full">
-      <NavItem icon={newChatIcon} label="New chat" onClick={(e) => handleNav('/', e)} />
-      <NavItem icon={searchIcon} label="Search chats" onClick={(e) => handleNav('/search', e)} />
-      <NavItem icon={coworkIcon} label="Cowork" onClick={(e) => handleNav('/cowork', e)} />
+      <NavItem 
+        icon={newChatIcon} 
+        label="New chat" 
+        onClick={handleNewChat} 
+      />
+      
+      <NavItem 
+        icon={searchIcon} 
+        label="Search chats" 
+        onClick={(e) => handleNav('/search', e)} 
+      />
+      
+      <NavItem 
+        icon={coworkIcon} 
+        label="Cowork" 
+        onClick={handleCoworkClick} 
+        isActive={isCoworkActive}
+      />
     </div>
   );
 };

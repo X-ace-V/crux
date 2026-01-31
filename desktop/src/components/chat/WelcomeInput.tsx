@@ -14,6 +14,8 @@ import { useLocation } from 'react-router-dom';
 import CoworkCapsule from '../cowork/CoworkCapsule';
 import type { Attachment } from '../../types/chat';
 import FileAttachmentRow from '../uploads/FileAttachmentRow';
+import WorkspaceWhite from '../../assets/workspace-white.svg';
+import WorkspaceBlack from '../../assets/workspace-black.svg';
 
 interface WelcomeInputProps {
   onSendMessage?: (text: string, mode?: string, attachments?: Attachment[]) => void;
@@ -290,12 +292,32 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
             {/* Left: Capsule or Plus Button */}
             <div className="flex items-center gap-2">
               {isCowork ? (                  
+                <>
                   <CoworkCapsule 
                     isDark={isDark}
                     mode={coworkMode}
                     onToggleMode={() => setCoworkMode(prev => prev === 'build' ? 'plan' : 'build')}
                     onUpload={() => console.log('Upload clicked')}
                   />
+                  
+                  {/* Workspace Folder Button */}
+                  <button 
+                    className={`
+                      flex items-center gap-2 px-3 py-2.5 rounded-full cursor-pointer transition-colors duration-200
+                      bg-transparent
+                      hover:bg-[#E6FADE] dark:hover:bg-dark-circle-bg
+                    `}
+                  >
+                    <img 
+                      src={isDark ? WorkspaceWhite : WorkspaceBlack} 
+                      alt="Workspace" 
+                      className="w-4 h-4" 
+                    />
+                    <span className="text-[#016fd6] font-medium text-sm">
+                      Workspace
+                    </span>
+                  </button>
+                </>
               ) : activeMode ? (
                 <WebSearchCapsule
                   isDark={isDark}
