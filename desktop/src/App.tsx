@@ -5,6 +5,7 @@ import MainLayout from './layouts/MainLayout';
 import ChatPage from './pages/ChatPage';
 import SearchPage from './pages/SearchPage';
 import ProfilePage from './pages/ProfilePage';
+import { CoworkProvider } from './context/CoworkContext';
 
 function App() {
   return (
@@ -20,7 +21,12 @@ function App() {
               {/* Chat Session with ID */}
               <Route path="c/:sessionId" element={<ChatPage />} />
 
-              <Route path="cowork" element={<ChatPage />} />
+              <Route path="cowork" element={
+                  <CoworkProvider>
+                    <ChatPage />
+                  </CoworkProvider>
+                }
+              />
               
               <Route path="search" element={<SearchPage />} />
               <Route path="profile" element={<ProfilePage />} />

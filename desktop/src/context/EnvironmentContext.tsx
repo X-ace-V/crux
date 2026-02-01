@@ -11,6 +11,7 @@ interface EnvironmentContextType {
   panelView: PanelView;
   thoughtLogs: ThinkingStep[] | null;
   toggleEnvironment: () => void;
+  openEnvironment: () => void;
   openThoughts: (steps: ThinkingStep[]) => void;
   closeSidePanel: () => void;
   citationLogs: Citation[] | null;
@@ -38,6 +39,11 @@ export const EnvironmentProvider = ({ children }: { children: ReactNode }) => {
       setPanelView('computer');
       setIsOpen(prev => !prev);
     }
+  };
+
+  const openEnvironment = () => {
+    setPanelView('computer');
+    setIsOpen(true);
   };
 
   const openThoughts = (steps: ThinkingStep[]) => {
@@ -75,6 +81,7 @@ export const EnvironmentProvider = ({ children }: { children: ReactNode }) => {
       panelView,
       thoughtLogs,
       toggleEnvironment,
+      openEnvironment,
       openThoughts,
       closeSidePanel,
       citationLogs,

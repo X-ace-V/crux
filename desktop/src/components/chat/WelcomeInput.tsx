@@ -16,6 +16,7 @@ import type { Attachment } from '../../types/chat';
 import FileAttachmentRow from '../uploads/FileAttachmentRow';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
 import WorkspaceBlack from '../../assets/workspace-black.svg';
+import { useCowork } from '../../context/CoworkContext';
 
 interface WelcomeInputProps {
   onSendMessage?: (text: string, mode?: string, attachments?: Attachment[]) => void;
@@ -44,12 +45,20 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   // cowork mode
   const location = useLocation();
   const isCowork = location.pathname.includes('/cowork');
-  const [coworkMode, setCoworkMode] = useState<'build' | 'plan'>('build');
+  const coworkContext = isCowork ? useCowork() : null;
+  const [localCoworkMode, setLocalCoworkMode] = useState<'build' | 'plan'>('build');
+  const coworkMode = coworkContext?.coworkMode ?? localCoworkMode;
+  const setCoworkMode = coworkContext?.setCoworkMode ?? setLocalCoworkMode;
 
   // File/Folder upload
   const [selectedFiles, setSelectedFiles] = useState<Attachment[]>([]);
   const hasFiles = selectedFiles.length > 0;
-  const [selectedFolder, setSelectedFolder] = useState<{ path: string; name: string } | null>(null);
+  const [localSelectedFolder, setLocalSelectedFolder] = useState<{ path: string; name: string } | null>(null);
+
+  // Use context folder state if available
+  const selectedFolder = coworkContext?.folderPath 
+    ? { path: coworkContext.folderPath, name: coworkContext.folderName || 'Workspace' }
+    : localSelectedFolder;
 
 
   const canSend = inputText.trim().length > 0 || hasFiles;
@@ -171,11 +180,22 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   }, [inputText, selectedFiles]);
 
   const handleSend = () => {
-    if (!canSend || !onSendMessage) return;
+    if (!canSend) return;
+
+    // If in Cowork mode, use context's sendMessage
+    if (isCowork && coworkContext) {
+      coworkContext.sendMessage(inputText);
+      setInputText('');
+      setSelectedFiles([]);
+      return;
+    }
+
+    // Otherwise use the prop callback
+    if (!onSendMessage) return;
 
     // Determine mode to send:
     let modeToSend: string | undefined = undefined;
-  
+
     if (activeMode === 'web') {
       modeToSend = searchMode;
     } else if (activeMode === 'agent') {
@@ -201,7 +221,12 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
     if (window.electronAPI?.selectFolder) {
       const folder = await window.electronAPI.selectFolder();
       if (folder) {
-        setSelectedFolder(folder);
+        if (coworkContext) {
+          // Use context to connect folder (initializes OpenCode server)
+          await coworkContext.connectFolder(folder.path, folder.name);
+        } else {
+          setLocalSelectedFolder(folder);
+        }
       }
     }
   };
@@ -212,7 +237,11 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   };
 
   const clearFolder = () => {
-    setSelectedFolder(null);
+    if (coworkContext) {
+      coworkContext.disconnectFolder();
+    } else {
+      setLocalSelectedFolder(null);
+    }
   };
 
   return (
@@ -315,7 +344,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
                   <CoworkCapsule 
                     isDark={isDark}
                     mode={coworkMode}
-                    onToggleMode={() => setCoworkMode(prev => prev === 'build' ? 'plan' : 'build')}
+                    onToggleMode={() => setCoworkMode(coworkMode === 'build' ? 'plan' : 'build')}
                     onUpload={() => console.log('Upload clicked')}
                   />
                   
@@ -334,7 +363,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
                       className="w-4 h-4" 
                     />
                     <span className="text-[#016fd6] font-medium text-sm">
-                      {selectedFolder ? truncateFolderName(selectedFolder.name) : 'Workspace'}
+                      {coworkContext?.isInitializing ? 'Connecting...' : selectedFolder ? truncateFolderName(selectedFolder.name) : 'Workspace'}
                     </span>
                     
                     {/* Clear button when folder is selected */}

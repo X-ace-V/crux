@@ -1,0 +1,144 @@
+// types/cowork.ts
+
+// --- Tool Status & Display Types ---
+export type ToolStatus = 'pending' | 'running' | 'completed' | 'error';
+export type DisplayType = 'terminal' | 'file' | 'diff' | 'list' | 'search' | 'web' | 'todo' | 'raw' | 'default';
+
+// --- Tool Event (from SSE) ---
+export interface ToolEvent {
+  id: string;
+  messageId: string;
+  callId?: string;
+  tool: string;
+  status: ToolStatus;
+  displayType: DisplayType;
+  title?: string;
+  data: Record<string, any>;
+  timestamp: number;
+}
+
+// --- Diff Types ---
+export type DiffLineType = 'added' | 'removed' | 'context';
+export type Operation = 'created' | 'modified' | 'deleted';
+
+export interface DiffLine {
+  type: DiffLineType;
+  content: string;
+}
+
+export interface DiffHunk {
+  oldStart: number;
+  newStart: number;
+  lines: DiffLine[];
+}
+
+export interface DiffSummary {
+  added: number;
+  removed: number;
+}
+
+export interface FileDiff {
+  id: string;
+  path: string;
+  operation: Operation;
+  summary: DiffSummary;
+  hunks: DiffHunk[];
+  raw?: string;
+  timestamp: number;
+}
+
+// --- SSE Event Types ---
+export interface SSEAgentStreamEvent {
+  id: string;
+  messageId?: string;
+  text: string;
+  delta?: string;
+  isNew?: boolean;
+  isFinal?: boolean;
+}
+
+export interface SSEAgentToolEvent {
+  id: string;
+  messageId: string;
+  callId?: string;
+  tool: string;
+  status: ToolStatus;
+  displayType: DisplayType;
+  title?: string;
+  data: Record<string, any>;
+}
+
+export interface SSEFileChangeEvent {
+  path: string;
+  raw?: string;
+  operation?: Operation;
+  summary?: DiffSummary;
+  hunks?: DiffHunk[];
+}
+
+export interface SSEMessageCompleteEvent {
+  id: string;
+  sessionId?: string;
+  role?: string;
+  cost?: number;
+  tokens?: number;
+  finish?: string;
+}
+
+export interface SSESessionStatusEvent {
+  status: any;
+}
+
+export interface SSESystemEvent {
+  message: string;
+}
+
+export interface SSEErrorEvent {
+  message: string;
+}
+
+// --- Cowork Session State ---
+export interface CoworkSession {
+  sessionId: string | null;
+  folderPath: string | null;
+  folderName: string | null;
+  isConnected: boolean;
+  isInitializing: boolean;
+  error: string | null;
+}
+
+// --- Cowork Agent State ---
+export interface CoworkAgentState {
+  isWorking: boolean;
+  currentMessageId: string | null;
+  streamingText: string;
+}
+
+// --- API Types ---
+export interface InitRequest {
+  folderPath: string;
+  provider?: string;
+}
+
+export interface InitResponse {
+  success: boolean;
+  sessionId: string;
+  error?: string;
+}
+
+export interface ChatRequest {
+  message: string;
+  agent?: 'build' | 'plan';
+  model?: string;
+  provider?: string;
+}
+
+export interface ChatSimpleRequest {
+  message: string;
+  sessionId?: string;
+}
+
+export interface ChatResponse {
+  status: string;
+  error?: string;
+}

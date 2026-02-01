@@ -1,3 +1,4 @@
+import { useEffect } from 'react'; 
 import { useLocation } from 'react-router-dom';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
@@ -7,14 +8,23 @@ import ThoughtSidebar from '../components/chat/ThoughtSidebar';
 import CitationsSidebar from '../components/chat/citations/CitationsSidebar';
 import { useEnvironment } from '../context/EnvironmentContext';
 import { useSessionLoader } from '../hooks/useSessionLoader';
+import { useCowork } from '../context/CoworkContext';
 
 const ChatPage = () => {
-  const { messages, isLoading, sendMessage } = useSessionLoader();
-  const { isOpen, panelView } = useEnvironment();
+  const { isOpen, panelView, openEnvironment } = useEnvironment();
 
   // Detect Cowork Mode
   const location = useLocation();
   const isCoworkMode = location.pathname.includes('/cowork');
+
+  // Use cowork context when in cowork mode, otherwise use session loader
+  const coworkContext = isCoworkMode ? useCowork() : null;
+  const sessionLoader = useSessionLoader();
+
+  // Select the right messages/loading state based on mode
+  const messages = isCoworkMode && coworkContext ? coworkContext.messages : sessionLoader.messages;
+  const isLoading = isCoworkMode && coworkContext ? coworkContext.isLoading : sessionLoader.isLoading;
+  const sendMessage = isCoworkMode && coworkContext ? coworkContext.sendMessage : sessionLoader.sendMessage;
 
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen && panelView === 'computer';
@@ -23,6 +33,12 @@ const ChatPage = () => {
   const panelWidthClass = isSplitScreen 
     ? (isCoworkMode ? 'w-[50%] opacity-100' : 'w-[60%] opacity-100') 
     : 'w-0 opacity-0';
+  
+  useEffect(() => {
+    if (isCoworkMode && coworkContext && coworkContext.toolEvents.length > 0 && !isOpen) {
+      openEnvironment();
+    }
+  }, [isCoworkMode, coworkContext?.toolEvents.length, isOpen, openEnvironment]);
 
   return (
     <div className="w-full h-full flex overflow-hidden bg-light-bg dark:bg-dark-bg relative">

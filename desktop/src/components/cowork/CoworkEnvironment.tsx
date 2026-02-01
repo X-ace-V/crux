@@ -1,142 +1,26 @@
 import { useState, useRef, useEffect } from 'react';
-import FileTool, { type FileActionType } from './tools/FileTool';
+import FileTool from './tools/FileTool';
 import BashTool from './tools/BashTool';
-import SearchTool, { type SearchType } from './tools/SearchTool';
-import TodoTool, { type TodoItem } from './tools/TodoTool';
+import SearchTool from './tools/SearchTool';
+import TodoTool from './tools/TodoTool';
 import DiffTool from './tools/DiffTool';
-import FullDiffView, { type FileDiff } from './FullDiffView';
+import FullDiffView from './FullDiffView';
+import { useCowork } from '../../context/CoworkContext';
 
-// --- Dummy Data Types ---
-type ToolEvent = 
-  | { id: string; type: 'read' | 'write' | 'web'; target: string; content: string }
-  | { id: string; type: 'bash'; command: string; output?: string }
-  | { id: string; type: 'glob' | 'grep'; pattern: string; result: string }
-  | { id: string; type: 'todo'; tasks: TodoItem[] }
-  | { id: string; type: 'diff'; filename: string; diffContent: string };
-
-// --- Dummy Diff Data ---
-const DUMMY_DIFFS: FileDiff[] = [
-  {
-    id: 'd1',
-    filename: 'src/App.tsx',
-    diffContent: `@@ -2,12 +2,14 @@ import { useRef, useEffect } from 'react';
- import FileTool, { type FileActionType } from './tools/FileTool';
- import BashTool from './tools/BashTool';
- import SearchTool, { type SearchType } from './tools/SearchTool';
-+import TodoTool, { type TodoItem } from './tools/TodoTool';
-
- // --- Dummy Data Types ---
- type ToolEvent =
-   | { id: string; type: 'read' | 'write' | 'web'; target: string; content: string }
-   | { id: string; type: 'bash'; command: string; output?: string }
--  | { id: string; type: 'glob' | 'grep'; pattern: string; result: string };
-+  | { id: string; type: 'glob' | 'grep'; pattern: string; result: string }
-+  | { id: string; type: 'todo'; tasks: TodoItem[] };`
-  },
-  {
-    id: 'd2',
-    filename: 'src/components/Header.tsx',
-    diffContent: `@@ -1,5 +1,9 @@
- import React from 'react';
-+import { useTheme } from '../context/ThemeContext';
-
- const Header = () => {
-+  const { isDark } = useTheme();
-+
-   return (
--    <header className="h-12 bg-white">
-+    <header className={\`h-12 \${isDark ? 'bg-black' : 'bg-white'}\`}>`
-  }
-];
-
-// --- Dummy Events ---
-const DUMMY_EVENTS: ToolEvent[] = [
-  {
-    id: '1',
-    type: 'bash',
-    command: 'ls -a',
-    output: '.git\nhello.txt\nsrc/\npackage.json'
-  },
-  {
-    id: '2',
-    type: 'read',
-    target: 'hello.txt',
-    content: `file content not the whole content but some we will truncate after maybe 4 5 lines
-file content not the whole content but some we will truncate after maybe 4 5 lines
-file content not the whole content but some we will truncate after maybe 4 5 lines
-file content not the whole content but some we will truncate after maybe 4 5 lines
-This line should be faded out or hidden.`
-  },
-  {
-    id: '3',
-    type: 'write',
-    target: 'src/App.tsx',
-    content: `import React from 'react';
-import { BrowserRouter } from 'react-router-dom';
-
-function App() {
-  return (
-    <BrowserRouter>
-      {/* This content represents a file write operation */}
-    </BrowserRouter>
-  );
-}`
-  },
-  {
-    id: '4',
-    type: 'web',
-    target: 'https://example.com',
-    content: `<!DOCTYPE html>
-<html>
-<head>
-    <title>Example Domain</title>
-</head>
-<body>
-    <h1>Example Domain</h1>
-    <p>This domain is for use in illustrative examples in documents.</p>
-</body>
-</html>`
-  },
-  {
-    id: '5',
-    type: 'glob',
-    pattern: '**/*.txt, *',
-    result: 'src/types.ts\nsrc/index.tsx\nREADME.md'
-  },
-  {
-    id: '6',
-    type: 'grep',
-    pattern: 'google, maybe some more content',
-    result: 'Found matches in 3 files:\n- src/api.ts:24\n- src/utils.ts:10\n- package.json:15'
-  },
-  {
-    id: '7',
-    type: 'todo',
-    tasks: [
-      { id: 't1', text: 'Initialize project structure', completed: true },
-      { id: 't2', text: 'Configure TypeScript', completed: true },
-      { id: 't3', text: 'Setup Tailwind CSS', completed: false },
-      { id: 't4', text: 'Implement routing', completed: false },
-    ]
-  },
-  {
-    id: '8',
-    type: 'diff',
-    filename: 'src/App.tsx',
-    diffContent: DUMMY_DIFFS[0].diffContent
-  }
-];
 
 const CoworkEnvironment = () => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [activeTab, setActiveTab] = useState<'logs' | 'diff'>('logs');
+  
+  // Get real data from context
+  const { toolEvents, fileDiffs, isAgentWorking } = useCowork();
 
-  // Auto-scroll to bottom
+  // Auto-scroll to bottom when new events arrive
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, []);
+  }, [toolEvents.length]);
 
   return (
     <div className="
@@ -182,65 +66,105 @@ const CoworkEnvironment = () => {
       >
         {activeTab === 'logs' ? (
           <>
-            {DUMMY_EVENTS.map((event) => {
-              
-              if (event.type === 'read' || event.type === 'write' || event.type === 'web') {
-                return (
-                  <FileTool 
-                    key={event.id}
-                    type={event.type as FileActionType}
-                    target={event.target}
-                    content={event.content}
-                  />
-                );
-              }
+            {toolEvents.length === 0 ? (
+              <div className="h-32 flex items-center justify-center text-[#666] text-sm">
+                {isAgentWorking ? 'Agent is working...' : 'No tool activity yet'}
+              </div>
+            ) : (
+              toolEvents.map((event) => {
+                
+                if (event.displayType === 'file' || event.displayType === 'web') {
+                  return (
+                    <FileTool 
+                      key={event.id}
+                      type={event.data.operation === 'created' ? 'write' : event.displayType === 'web' ? 'web' : 'read'}
+                      target={event.data.filePath || event.data.url || ''}
+                      content={event.data.content || ''}
+                    />
+                  );
+                }
 
-              if (event.type === 'bash') {
-                return (
-                  <BashTool 
-                    key={event.id}
-                    command={event.command}
-                    output={event.output}
-                  />
-                );
-              }
+                if (event.displayType === 'terminal') {
+                  return (
+                    <BashTool 
+                      key={event.id}
+                      command={event.data.command || ''}
+                      output={event.data.stdout || event.data.stderr || ''}
+                    />
+                  );
+                }
 
-              if (event.type === 'glob' || event.type === 'grep') {
-                return (
-                  <SearchTool 
-                    key={event.id}
-                    type={event.type as SearchType}
-                    pattern={event.pattern}
-                    result={event.result}
-                  />
-                );
-              }
+                if (event.displayType === 'list') {
+                  const matches = event.data.matches || event.data.entries || [];
+                  return (
+                    <SearchTool 
+                      key={event.id}
+                      type="glob"
+                      pattern={event.data.pattern || event.data.path || ''}
+                      result={Array.isArray(matches) ? matches.join('\n') : String(matches)}
+                    />
+                  );
+                }
 
-              if (event.type === 'todo') {
-                return (
-                  <TodoTool 
-                    key={event.id}
-                    tasks={event.tasks}
-                  />
-                );
-              }
+                if (event.displayType === 'search') {
+                  const matches = event.data.matches || [];
+                  return (
+                    <SearchTool 
+                      key={event.id}
+                      type="grep"
+                      pattern={event.data.pattern || ''}
+                      result={Array.isArray(matches) ? matches.join('\n') : String(matches)}
+                    />
+                  );
+                }
 
-              if (event.type === 'diff') {
-                return (
-                  <DiffTool
-                    key={event.id}
-                    filename={event.filename}
-                    diffContent={event.diffContent}
-                    onSeeFullDiff={() => setActiveTab('diff')}
-                  />
-                );
-              }
+                if (event.displayType === 'todo') {
+                  const todos = event.data.todos || [];
+                  return (
+                    <TodoTool 
+                      key={event.id}
+                      tasks={todos.map((t: any) => ({
+                        id: t.id || String(Math.random()),
+                        text: t.content || t.text || '',
+                        completed: t.status === 'completed' || t.completed || false,
+                      }))}
+                    />
+                  );
+                }
 
-              return null;
-            })}
+                if (event.displayType === 'diff') {
+                  return (
+                    <DiffTool
+                      key={event.id}
+                      filename={event.data.filePath || ''}
+                      diffContent={event.data.diff || ''}
+                      onSeeFullDiff={() => setActiveTab('diff')}
+                    />
+                  );
+                }
+
+                // Default: raw display
+                return (
+                  <div key={event.id} className="p-2 bg-black rounded-md text-white/70 text-xs font-mono">
+                    <div className="text-[#A0A0A0] mb-1">{event.tool}</div>
+                    <pre className="whitespace-pre-wrap">{JSON.stringify(event.data, null, 2)}</pre>
+                  </div>
+                );
+              })
+            )}
           </>
         ) : (
-          <FullDiffView diffs={DUMMY_DIFFS} />
+          <FullDiffView diffs={fileDiffs.map(d => ({
+              id: d.id,
+              filename: d.path,
+              diffContent: d.raw || d.hunks.map(h => 
+                h.lines.map(l => {
+                  const prefix = l.type === 'added' ? '+' : l.type === 'removed' ? '-' : ' ';
+                  return prefix + l.content;
+                }).join('\n')
+              ).join('\n')
+            }))} 
+          />
         )}
       </div>
 
