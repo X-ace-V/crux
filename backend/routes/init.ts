@@ -8,6 +8,8 @@ import {
   killServer,
 } from '../services/opencode.js';
 import { startEventListener } from '../listeners/index.js';
+import { getFullSkillsPrompt } from '../services/skills.js';
+import { state } from '../state.js';
 
 interface InitBody {
   folderPath: string;
@@ -36,6 +38,20 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
 
     // Create session
     const session = await createSession();
+
+    // Inject skills into session context
+    const skillsPrompt = getFullSkillsPrompt();
+    if (skillsPrompt && state.client) {
+      await state.client.session.prompt({
+        path: { id: session.id },
+        body: {
+          noReply: true,
+          parts: [{ type: 'text', text: skillsPrompt }],
+        },
+      });
+      console.log(`[SERVER] Skills injected into session`);
+    }
+
     console.log(`[SERVER] Session ID: ${session.id}`);
 
     // Start listening to events

@@ -1,2 +1,4 @@
 node_modules
 .env
+codebase_output.md
+z.py
