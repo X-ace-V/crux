@@ -170,24 +170,23 @@
             folderStatus.innerText = 'Selecting...';
 
             try {
-                // Step 1: Open folder dialog
-                const browseRes = await fetch(`${API_URL}/browse`);
-                const browseData = await browseRes.json();
+                // Step 1: Open native folder dialog via Electron
+                const folderPath = await window.electronAPI.selectFolder();
 
-                if (!browseRes.ok || !browseData.path) {
+                if (!folderPath) {
                     folderStatus.innerText = 'Connect Folder';
                     btn.disabled = false;
                     return;
                 }
 
                 folderStatus.innerText = 'Initializing...';
-                addSystemMessage(`Connecting to: ${browseData.path}`);
+                addSystemMessage(`Connecting to: ${folderPath}`);
 
                 // Step 2: Initialize OpenCode with folder
                 const initRes = await fetch(`${API_URL}/init`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ folderPath: browseData.path })
+                    body: JSON.stringify({ folderPath: folderPath })
                 });
 
                 const initData = await initRes.json();
@@ -198,10 +197,10 @@
 
                 // Success - update state
                 folderConnected = true;
-                connectedFolderPath = browseData.path;
+                connectedFolderPath = folderPath;
 
                 // Update UI
-                const folderName = browseData.path.split(/[/\\]/).pop();
+                const folderName = folderPath.split(/[/\\]/).pop();
                 folderStatus.innerText = `📁 ${folderName}`;
                 btn.classList.remove('bg-[#21262D]', 'hover:bg-[#30363D]');
                 btn.classList.add('bg-green-900/50', 'border-green-500/50');
