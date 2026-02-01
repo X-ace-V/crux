@@ -1,4 +1,4 @@
-import { useEffect } from 'react'; 
+import { useEffect, useRef } from 'react'; 
 import { useLocation } from 'react-router-dom';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
@@ -34,11 +34,25 @@ const ChatPage = () => {
     ? (isCoworkMode ? 'w-[50%] opacity-100' : 'w-[60%] opacity-100') 
     : 'w-0 opacity-0';
   
+  const hasAutoOpenedRef = useRef(false);
+
+  // Auto-open computer panel ONCE when first tool event arrives
   useEffect(() => {
-    if (isCoworkMode && coworkContext && coworkContext.toolEvents.length > 0 && !isOpen) {
+    if (
+      isCoworkMode && 
+      coworkContext && 
+      coworkContext.toolEvents.length > 0 && 
+      !hasAutoOpenedRef.current
+    ) {
       openEnvironment();
+      hasAutoOpenedRef.current = true;
     }
-  }, [isCoworkMode, coworkContext?.toolEvents.length, isOpen, openEnvironment]);
+    
+    // Reset when tool events are cleared (new session or folder disconnect)
+    if (coworkContext?.toolEvents.length === 0) {
+      hasAutoOpenedRef.current = false;
+    }
+  }, [isCoworkMode, coworkContext?.toolEvents.length, openEnvironment]);
 
   return (
     <div className="w-full h-full flex overflow-hidden bg-light-bg dark:bg-dark-bg relative">

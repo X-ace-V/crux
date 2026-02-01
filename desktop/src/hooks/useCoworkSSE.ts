@@ -10,26 +10,34 @@ import type {
   SSEMessageCompleteEvent,
   SSEErrorEvent,
 } from '../types/cowork';
+import type { ThinkingStep } from '../types/chat';
 
 const SSE_URL = 'http://localhost:3000/api/events';
+
+// --- Interface ---
 
 interface UseCoworkSSEReturn {
   isConnected: boolean;
   toolEvents: ToolEvent[];
   fileDiffs: FileDiff[];
+  thinkingSteps: ThinkingStep[];
   streamingText: string;
   currentMessageId: string | null;
   isAgentWorking: boolean;
   error: string | null;
   clearToolEvents: () => void;
   clearFileDiffs: () => void;
+  clearThinkingSteps: () => void;
   resetState: () => void;
 }
+
+// --- Hook ---
 
 export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
   const [isConnected, setIsConnected] = useState(false);
   const [toolEvents, setToolEvents] = useState<ToolEvent[]>([]);
   const [fileDiffs, setFileDiffs] = useState<FileDiff[]>([]);
+  const [thinkingSteps, setThinkingSteps] = useState<ThinkingStep[]>([]);
   const [streamingText, setStreamingText] = useState('');
   const [currentMessageId, setCurrentMessageId] = useState<string | null>(null);
   const [isAgentWorking, setIsAgentWorking] = useState(false);
@@ -50,67 +58,84 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     }
   }, []);
 
+  const handleAgentReasoning = useCallback((data: { id: string; messageId?: string; text: string; isNew?: boolean }) => {
+    // Always replace with latest reasoning - only show current thought
+    const reasoningStep: ThinkingStep = {
+        id: 'current-reasoning',
+        title: 'Thinking',
+        subEvents: [{
+        type: 'log',
+        text: data.text,
+        }],
+    };
+    
+    // Replace entire array with just the latest reasoning
+    setThinkingSteps([reasoningStep]);
+    
+    setIsAgentWorking(true);
+  }, []);
+
   const handleAgentTool = useCallback((data: SSEAgentToolEvent) => {
     const toolEvent: ToolEvent = {
-        id: data.id,
-        messageId: data.messageId,
-        callId: data.callId,
-        tool: data.tool,
-        status: data.status,
-        displayType: data.displayType,
-        title: data.title,
-        data: data.data,
-        timestamp: Date.now(),
+      id: data.id,
+      messageId: data.messageId,
+      callId: data.callId,
+      tool: data.tool,
+      status: data.status,
+      displayType: data.displayType,
+      title: data.title,
+      data: data.data,
+      timestamp: Date.now(),
     };
 
     setToolEvents((prev) => {
-        // Update existing or add new
-        const existingIndex = prev.findIndex((t) => t.id === toolEvent.id);
-        if (existingIndex >= 0) {
+      // Update existing or add new
+      const existingIndex = prev.findIndex((t) => t.id === toolEvent.id);
+      if (existingIndex >= 0) {
         const updated = [...prev];
         updated[existingIndex] = toolEvent;
         return updated;
-        }
-        return [...prev, toolEvent];
+      }
+      return [...prev, toolEvent];
     });
 
     // If this is a diff/edit tool with diff data, also add to fileDiffs
     if (
-        (data.displayType === 'diff' || data.tool === 'edit' || data.tool === 'patch') &&
-        data.status === 'completed' &&
-        data.data?.filePath
+      (data.displayType === 'diff' || data.tool === 'edit' || data.tool === 'patch') &&
+      data.status === 'completed' &&
+      data.data?.filePath
     ) {
-        const diffContent = data.data.diff || data.data.patch || '';
-        
-        if (diffContent) {
+      const diffContent = data.data.diff || data.data.patch || '';
+      
+      if (diffContent) {
         const fileDiff: FileDiff = {
-            id: `diff-${data.id}`,
-            path: data.data.filePath,
-            operation: 'modified',
-            summary: {
+          id: `diff-${data.id}`,
+          path: data.data.filePath,
+          operation: 'modified',
+          summary: {
             added: data.data.additions || 0,
             removed: data.data.deletions || 0,
-            },
-            hunks: [],
-            raw: diffContent,
-            timestamp: Date.now(),
+          },
+          hunks: [],
+          raw: diffContent,
+          timestamp: Date.now(),
         };
 
         setFileDiffs((prev) => {
-            // Update existing file or add new
-            const existingIndex = prev.findIndex((d) => d.path === fileDiff.path);
-            if (existingIndex >= 0) {
+          // Update existing file or add new
+          const existingIndex = prev.findIndex((d) => d.path === fileDiff.path);
+          if (existingIndex >= 0) {
             const updated = [...prev];
             updated[existingIndex] = fileDiff;
             return updated;
-            }
-            return [...prev, fileDiff];
+          }
+          return [...prev, fileDiff];
         });
-        }
+      }
     }
 
     setIsAgentWorking(true);
-    }, []);
+  }, []);
 
   const handleFileChange = useCallback((data: SSEFileChangeEvent) => {
     if (!data.path) return;
@@ -141,6 +166,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     console.log('[SSE] Message complete:', data.id);
     setIsAgentWorking(false);
     setCurrentMessageId(null);
+    // Don't clear thinking steps - keep them for the completed message
   }, []);
 
   const handleSessionIdle = useCallback(() => {
@@ -207,6 +233,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     eventSource.addEventListener('agent_reasoning', (e) => {
       const data = JSON.parse(e.data);
       console.log('[SSE] Reasoning:', data.text?.substring(0, 50));
+      handleAgentReasoning(data);
     });
 
     eventSource.addEventListener('file_change', (e) => {
@@ -247,7 +274,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
       console.log('[SSE] File edited:', data.path);
     });
 
-  }, [enabled, handleAgentStream, handleAgentTool, handleFileChange, handleMessageComplete, handleSessionIdle, handleError]);
+  }, [enabled, handleAgentStream, handleAgentTool, handleAgentReasoning, handleFileChange, handleMessageComplete, handleSessionIdle, handleError]);
 
   // --- Lifecycle ---
 
@@ -277,9 +304,14 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     setFileDiffs([]);
   }, []);
 
+  const clearThinkingSteps = useCallback(() => {
+    setThinkingSteps([]);
+  }, []);
+
   const resetState = useCallback(() => {
     setToolEvents([]);
     setFileDiffs([]);
+    setThinkingSteps([]);
     setStreamingText('');
     setCurrentMessageId(null);
     setIsAgentWorking(false);
@@ -290,12 +322,14 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     isConnected,
     toolEvents,
     fileDiffs,
+    thinkingSteps,
     streamingText,
     currentMessageId,
     isAgentWorking,
     error,
     clearToolEvents,
     clearFileDiffs,
+    clearThinkingSteps,
     resetState,
   };
 };

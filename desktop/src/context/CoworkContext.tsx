@@ -11,7 +11,7 @@ import {
 import { useCoworkSSE } from '../hooks/useCoworkSSE';
 import { initCoworkSession, sendAgentMessage, sendSimpleMessage } from '../api/coworkApi';
 import type { ToolEvent, FileDiff } from '../types/cowork';
-import type { Message } from '../types/chat';
+import type { Message, ThinkingStep } from '../types/chat';
 
 // --- Context Types ---
 
@@ -32,6 +32,7 @@ interface CoworkContextType {
   // Tool Events & Diffs
   toolEvents: ToolEvent[];
   fileDiffs: FileDiff[];
+  thinkingSteps: ThinkingStep[];
 
   // Messages
   messages: Message[];
@@ -81,67 +82,110 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     isConnected,
     toolEvents,
     fileDiffs,
+    thinkingSteps,
     streamingText,
     currentMessageId,
     isAgentWorking,
     error: sseError,
     clearToolEvents,
     clearFileDiffs,
+    clearThinkingSteps,
     resetState: resetSSEState,
   } = useCoworkSSE(true);
 
   // Derived state
   const isFolderConnected = !!sessionId && !!folderPath;
 
+  // Create agent message immediately when thinking steps arrive (before text streams)
+  useEffect(() => {
+    if (thinkingSteps.length === 0) return;
+    
+    setMessages((prev) => {
+        const lastMsg = prev[prev.length - 1];
+        
+        // If last message is already a streaming agent message, update its thinking steps
+        if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
+        const updated = [...prev];
+        updated[updated.length - 1] = {
+            ...lastMsg,
+            thinkingSteps: [...thinkingSteps],
+            isAgentMode: true,
+        };
+        return updated;
+        }
+        
+        // If last message is user message (or no messages), create new agent message
+        if (!lastMsg || lastMsg.role === 'user') {
+        return [
+            ...prev,
+            {
+            role: 'agent',
+            content: '',
+            isStreaming: true,
+            thinkingSteps: [...thinkingSteps],
+            isAgentMode: true,
+            },
+        ];
+        }
+        
+        return prev;
+    });
+  }, [thinkingSteps]);
+
   // --- Sync SSE streaming text to messages ---
 
   useEffect(() => {
-    if (!streamingText || !currentMessageId) return;
+    if (!streamingText) return;
 
     setMessages((prev) => {
-      const lastMsg = prev[prev.length - 1];
+        const lastMsg = prev[prev.length - 1];
 
-      // If last message is already streaming agent message, update it
-      if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
+        // If last message is already streaming agent message, update its content
+        if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
         const updated = [...prev];
         updated[updated.length - 1] = {
-          ...lastMsg,
-          content: streamingText,
+            ...lastMsg,
+            content: streamingText,
         };
         return updated;
-      }
+        }
 
-      // Otherwise, add new streaming message
-      return [
+        // Fallback: create new message if none exists (shouldn't happen normally)
+        return [
         ...prev,
         {
-          role: 'agent',
-          content: streamingText,
-          isStreaming: true,
+            role: 'agent',
+            content: streamingText,
+            isStreaming: true,
+            isAgentMode: true,
         },
-      ];
+        ];
     });
-  }, [streamingText, currentMessageId]);
+  }, [streamingText]);
 
   // --- Mark message complete when agent stops working ---
 
   useEffect(() => {
     if (!isAgentWorking && messages.length > 0) {
-      setMessages((prev) => {
+        setMessages((prev) => {
         const lastMsg = prev[prev.length - 1];
         if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
-          const updated = [...prev];
-          updated[updated.length - 1] = {
+            const updated = [...prev];
+            updated[updated.length - 1] = {
             ...lastMsg,
             isStreaming: false,
-          };
-          return updated;
+            thinkingSteps: thinkingSteps.length > 0 ? [...thinkingSteps] : lastMsg.thinkingSteps,
+            fullThinkingHistory: thinkingSteps.length > 0 ? [...thinkingSteps] : undefined,
+            };
+            return updated;
         }
         return prev;
-      });
-      setIsLoading(false);
+        });
+        setIsLoading(false);
+        // Clear thinking steps for next message
+        clearThinkingSteps();
     }
-  }, [isAgentWorking, messages.length]);
+  }, [isAgentWorking, messages.length, thinkingSteps, clearThinkingSteps]);
 
   // --- Actions ---
 
@@ -251,6 +295,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     // Tool Events & Diffs
     toolEvents,
     fileDiffs,
+    thinkingSteps,
 
     // Messages
     messages,
