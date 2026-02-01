@@ -67,7 +67,7 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
         
         ${/* Background Logic */ ''}
         ${isActive 
-          ? 'bg-[#90c3f4] hover:bg-[#F9BBBa] text-black dark:text-white' 
+          ? 'bg-[#346aa038] hover:bg-[#c53e3c5a] text-black dark:text-white' 
           : 'hover:bg-[#CAE8BD] dark:hover:bg-dark-circle-bg text-black dark:text-white'
         }
       `}

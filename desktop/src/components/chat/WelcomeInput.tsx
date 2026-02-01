@@ -46,9 +46,10 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   const isCowork = location.pathname.includes('/cowork');
   const [coworkMode, setCoworkMode] = useState<'build' | 'plan'>('build');
 
-  // File upload
+  // File/Folder upload
   const [selectedFiles, setSelectedFiles] = useState<Attachment[]>([]);
   const hasFiles = selectedFiles.length > 0;
+  const [selectedFolder, setSelectedFolder] = useState<{ path: string; name: string } | null>(null);
 
 
   const canSend = inputText.trim().length > 0 || hasFiles;
@@ -196,6 +197,24 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
     }
   };
 
+  const handleFolderSelect = async () => {
+    if (window.electronAPI?.selectFolder) {
+      const folder = await window.electronAPI.selectFolder();
+      if (folder) {
+        setSelectedFolder(folder);
+      }
+    }
+  };
+
+  const truncateFolderName = (name: string, maxLength: number = 15) => {
+    if (name.length <= maxLength) return name;
+    return name.slice(0, maxLength) + '...';
+  };
+
+  const clearFolder = () => {
+    setSelectedFolder(null);
+  };
+
   return (
     <div className="flex flex-col items-center w-full px-4">
 
@@ -302,6 +321,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
                   
                   {/* Workspace Folder Button */}
                   <button 
+                    onClick={handleFolderSelect}
                     className={`
                       flex items-center gap-2 px-3 py-2.5 rounded-full cursor-pointer transition-colors duration-200
                       bg-transparent
@@ -314,8 +334,21 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
                       className="w-4 h-4" 
                     />
                     <span className="text-[#016fd6] font-medium text-sm">
-                      Workspace
+                      {selectedFolder ? truncateFolderName(selectedFolder.name) : 'Workspace'}
                     </span>
+                    
+                    {/* Clear button when folder is selected */}
+                    {selectedFolder && (
+                      <span
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          clearFolder();
+                        }}
+                        className="ml-1 text-[#016fd6] hover:text-red-500 font-bold"
+                      >
+                        ×
+                      </span>
+                    )}
                   </button>
                 </>
               ) : activeMode ? (
