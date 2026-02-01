@@ -70,42 +70,21 @@
     <!-- HEADER -->
     <header class="bg-[#161B22] border-b border-[#30363D] p-3 flex justify-between items-center text-xs">
         <div class="font-bold flex items-center gap-2">
-            <div class="w-3 h-3 rounded-full bg-blue-500"></div> OpenCode Desktop
+            <div class="w-3 h-3 rounded-full bg-blue-500"></div> Cowork Agent
         </div>
         <div class="flex items-center gap-4">
+            <!-- Connect Folder Button -->
+            <button id="connect-folder-btn" onclick="connectFolder()"
+                    class="flex items-center gap-2 bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] text-white px-3 py-1.5 rounded text-xs transition">
+                <span>📂</span>
+                <span id="folder-status">Connect Folder</span>
+            </button>
             <div id="session-status" class="text-gray-500">Ready</div>
-            <div id="status-indicator" class="flex items-center gap-2 text-red-400">
-                ● Disconnected
+            <div id="status-indicator" class="flex items-center gap-2 text-green-400">
+                ● Connected
             </div>
         </div>
     </header>
-
-    <!-- SETUP MODAL -->
-    <div id="setup-modal" class="absolute inset-0 bg-[#0D1117]/90 z-50 flex items-center justify-center">
-        <div class="bg-[#161B22] p-8 rounded-xl border border-[#30363D] shadow-2xl w-[450px]">
-            <h2 class="text-xl font-bold mb-6 text-white font-mono">Initialize Agent</h2>
-            
-            <!-- Folder Selection -->
-            <div class="mb-8">
-                <label class="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide">Project Workspace</label>
-                <div class="flex gap-2">
-                    <input type="text" id="folder-path" placeholder="No folder selected" readonly
-                           class="flex-1 bg-[#0D1117] border border-[#30363D] rounded px-3 py-2 text-sm text-gray-400 focus:outline-none cursor-not-allowed">
-                    <button onclick="browseFolder()" 
-                            class="bg-[#21262D] hover:bg-[#30363D] border border-[#30363D] text-white px-4 rounded text-sm transition">
-                        📂
-                    </button>
-                </div>
-            </div>
-
-            <button onclick="initializeAgent()" 
-                    id="start-btn"
-                    class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-lg transition shadow-lg shadow-blue-900/20">
-                Start Agent
-            </button>
-            <p id="init-error" class="text-red-400 text-xs mt-4 text-center hidden"></p>
-        </div>
-    </div>
 
     <!-- MAIN CONTENT -->
     <main class="flex-1 flex overflow-hidden">
@@ -114,15 +93,16 @@
         <div class="w-1/2 flex flex-col border-r border-[#30363D] bg-[#0D1117]">
             <div id="chat-container" class="flex-1 overflow-y-auto p-4 space-y-4">
                 <div class="text-center text-gray-600 mt-20 text-sm font-mono">
-                    // Ready to code.<br>
-                    // Initialize agent to begin.
+                    // Welcome to Cowork Agent 🚀<br>
+                    // Ask me anything about coding.<br>
+                    // Connect a folder to work on your project.
                 </div>
             </div>
 
             <div class="p-4 bg-[#161B22] border-t border-[#30363D]">
                 <div class="flex gap-2 items-center">
                     <!-- Mode Selector -->
-                    <div class="relative">
+                    <div class="relative hidden">
                         <select id="mode-selector" 
                                 class="appearance-none bg-[#0D1117] border border-[#30363D] rounded-lg px-3 py-2 text-sm text-white focus:border-blue-500 outline-none cursor-pointer pr-8">
                             <option value="build">🔨 Build</option>
@@ -149,7 +129,7 @@
                 
                 <!-- Mode Indicator -->
                 <div class="mt-2 text-[10px] text-gray-500">
-                    <span id="mode-indicator">🔨 Build mode: Agent will execute changes</span>
+                    <span id="mode-indicator">Simple chat mode — connect a folder for full capabilities</span>
                 </div>
             </div>
         </div>
@@ -172,972 +152,149 @@
 
     <script>
         const API_URL = 'http://localhost:3000/api';
-            let eventSource = null;
+        let folderConnected = false;
+        let connectedFolderPath = null;
+        let simpleSessionId = 'session-' + Date.now();
+        let eventSource = null;
+        
+        // Track streaming messages by part ID (not message ID)
+        const streamingMessages = new Map();
+        const reasoningParts = new Map();
+
+        // --- Connect Folder Flow ---
+        async function connectFolder() {
+            const btn = document.getElementById('connect-folder-btn');
+            const folderStatus = document.getElementById('folder-status');
             
-            // Track streaming messages by part ID (not message ID)
-            const streamingMessages = new Map();
-            const reasoningParts = new Map();
+            btn.disabled = true;
+            folderStatus.innerText = 'Selecting...';
 
-            // --- Browse Folder ---
-            async function browseFolder() {
-                const btn = document.querySelector('button[onclick="browseFolder()"]');
-                const input = document.getElementById('folder-path');
-                
-                btn.innerText = '...';
-                
-                try {
-                    const res = await fetch(`${API_URL}/browse`);
-                    const data = await res.json();
-                    
-                    if (data.path) {
-                        input.value = data.path;
-                        input.classList.remove('text-gray-400');
-                        input.classList.add('text-white');
-                    }
-                } catch (err) {
-                    alert("Could not open dialog. Ensure server is running.");
-                } finally {
-                    btn.innerText = '📂';
-                }
-            }
+            try {
+                // Step 1: Open folder dialog
+                const browseRes = await fetch(`${API_URL}/browse`);
+                const browseData = await browseRes.json();
 
-            // --- Initialize Agent ---
-            async function initializeAgent() {
-                const folderPath = document.getElementById('folder-path').value;
-                const errorMsg = document.getElementById('init-error');
-                const btn = document.getElementById('start-btn');
-
-                if (!folderPath) {
-                    errorMsg.innerText = "Please select a folder.";
-                    errorMsg.classList.remove('hidden');
+                if (!browseRes.ok || !browseData.path) {
+                    folderStatus.innerText = 'Connect Folder';
+                    btn.disabled = false;
                     return;
                 }
 
-                btn.innerText = "Initializing...";
-                btn.classList.add('opacity-50', 'cursor-not-allowed');
-
-                try {
-                    const res = await fetch(`${API_URL}/init`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ folderPath })
-                    });
-
-                    const data = await res.json();
-                    
-                    if (data.success) {
-                        document.getElementById('setup-modal').classList.add('hidden');
-                        clearPlaceholders();
-                        connectToSSE();
-                    } else {
-                        throw new Error(data.error);
-                    }
-                } catch (err) {
-                    errorMsg.innerText = err.message || "Connection failed.";
-                    errorMsg.classList.remove('hidden');
-                    btn.innerText = "Start Agent";
-                    btn.classList.remove('opacity-50', 'cursor-not-allowed');
-                }
-            }
-
-            function clearPlaceholders() {
-                document.getElementById('chat-container').innerHTML = '';
-                document.getElementById('reasoning-panel').innerHTML = '<span class="opacity-30">Waiting for reasoning...</span>';
-                document.getElementById('tools-panel').innerHTML = '';
-            }
-
-            // --- Connect to SSE ---
-            function connectToSSE() {
-                eventSource = new EventSource(`${API_URL}/events`);
-                const indicator = document.getElementById('status-indicator');
-
-                eventSource.onopen = () => {
-                    indicator.innerHTML = '● Connected';
-                    indicator.className = "flex items-center gap-2 text-green-400";
-                };
-
-                eventSource.onerror = () => {
-                    indicator.innerHTML = '● Disconnected';
-                    indicator.className = "flex items-center gap-2 text-red-400";
-                };
-
-                // --- Agent Stream (text responses) ---
-                eventSource.addEventListener('agent_stream', (e) => {
-                    const data = JSON.parse(e.data);
-                    updateStreamingMessage(data.id, data.text, data.isNew);
-                });
-
-                // --- Agent Reasoning ---
-                eventSource.addEventListener('agent_reasoning', (e) => {
-                    const data = JSON.parse(e.data);
-                    updateReasoningPanel(data.id, data.text, data.isNew);
-                });
-
-                // --- Agent Tool ---
-                eventSource.addEventListener('agent_tool', (e) => {
-                    const data = JSON.parse(e.data);
-                    addToolCard(data);
-                });
-
-                // --- Message Complete ---
-                eventSource.addEventListener('message_complete', (e) => {
-                    const data = JSON.parse(e.data);
-                    finalizeAllStreaming();
-                });
-
-                // --- Session Events ---
-                eventSource.addEventListener('session_status', (e) => {
-                    const data = JSON.parse(e.data);
-                    updateSessionStatus(data.status);
-                });
-
-                eventSource.addEventListener('session_idle', (e) => {
-                    updateSessionStatus('idle');
-                    finalizeAllStreaming();
-                });
-
-                // --- File Changes ---
-                eventSource.addEventListener('file_change', (e) => {
-                    const data = JSON.parse(e.data);
-                    if (data.path) addFileChangeCard(data);
-                });
-
-                // --- System & Error ---
-                eventSource.addEventListener('system', (e) => {
-                    const data = JSON.parse(e.data);
-                    addSystemMessage(data.message);
-                });
-
-                eventSource.addEventListener('error', (e) => {
-                    try {
-                        const data = JSON.parse(e.data);
-                        addSystemMessage(`Error: ${data.message}`, 'error');
-                    } catch {}
-                });
-            }
-
-            // --- Streaming Message Management (FIXED - uses part ID) ---
-            function updateStreamingMessage(partId, text, isNew) {
-                if (!text) return;
-                
-                const container = document.getElementById('chat-container');
-                let msgDiv = streamingMessages.get(partId);
-                
-                if (!msgDiv) {
-                    msgDiv = document.createElement('div');
-                    msgDiv.className = "bg-[#161B22] border border-[#30363D] text-gray-300 p-3 rounded-lg mr-10 text-sm";
-                    msgDiv.innerHTML = `<strong class="text-green-400">OpenCode</strong><div class="mt-1 content streaming-cursor"></div>`;
-                    container.appendChild(msgDiv);
-                    streamingMessages.set(partId, msgDiv);
-                }
-                
-                const contentDiv = msgDiv.querySelector('.content');
-                contentDiv.innerHTML = escapeHtml(text).replace(/\n/g, '<br>');
-                container.scrollTop = container.scrollHeight;
-            }
-
-            // --- Reasoning Panel (FIXED - uses part ID) ---
-            function updateReasoningPanel(partId, text, isNew) {
-                if (!text) return;
-                
-                const panel = document.getElementById('reasoning-panel');
-                
-                // Clear placeholder on first reasoning
-                if (reasoningParts.size === 0) {
-                    panel.innerHTML = '';
-                }
-                
-                let reasoningDiv = reasoningParts.get(partId);
-                
-                if (!reasoningDiv) {
-                    reasoningDiv = document.createElement('div');
-                    reasoningDiv.className = "text-purple-300 mb-2 pb-2 border-b border-purple-500/20";
-                    panel.appendChild(reasoningDiv);
-                    reasoningParts.set(partId, reasoningDiv);
-                }
-                
-                reasoningDiv.innerHTML = escapeHtml(text).replace(/\n/g, '<br>');
-                panel.scrollTop = panel.scrollHeight;
-            }
-
-            function finalizeAllStreaming() {
-                streamingMessages.forEach((msgDiv) => {
-                    const contentDiv = msgDiv.querySelector('.content');
-                    if (contentDiv) {
-                        contentDiv.classList.remove('streaming-cursor');
-                    }
-                });
-                // Don't clear - keep for reference, clear on new user message
-            }
-
-            // --- Tool Cards ---
-            // --- Tool Card Renderer (NEW - handles all tool types) ---
-            function addToolCard(data) {
-                const panel = document.getElementById('tools-panel');
-                const existing = document.getElementById(`tool-${data.id}`);
-                
-                const statusColors = {
-                    'pending': 'border-gray-500/50',
-                    'running': 'border-yellow-500/50',
-                    'completed': 'border-green-500/50',
-                    'error': 'border-red-500/50'
-                };
-                
-                const statusIcons = {
-                    'pending': '⏳',
-                    'running': '⚡',
-                    'completed': '✓',
-                    'error': '✗'
-                };
-                
-                const statusTextColors = {
-                    'pending': 'text-gray-400',
-                    'running': 'text-yellow-400',
-                    'completed': 'text-green-400',
-                    'error': 'text-red-400'
-                };
-
-                const borderColor = statusColors[data.status] || statusColors['pending'];
-                const icon = statusIcons[data.status] || '⚡';
-                const textColor = statusTextColors[data.status] || 'text-gray-400';
-
-                // Build content based on display type
-                let content = renderToolContent(data, icon, textColor);
-
-                if (existing) {
-                    existing.className = `tool-card p-3 rounded bg-[#161B22] border ${borderColor} text-xs`;
-                    existing.innerHTML = content;
-                } else {
-                    const div = document.createElement('div');
-                    div.id = `tool-${data.id}`;
-                    div.className = `tool-card p-3 rounded bg-[#161B22] border ${borderColor} text-xs`;
-                    div.innerHTML = content;
-                    panel.insertBefore(div, panel.firstChild);
-                }
-
-                // Add collapse/expand listeners
-                setTimeout(() => {
-                    const card = document.getElementById(`tool-${data.id}`);
-                    if (card) {
-                        const toggle = card.querySelector('.tool-toggle');
-                        const body = card.querySelector('.tool-body');
-                        if (toggle && body) {
-                            toggle.onclick = () => {
-                                body.classList.toggle('hidden');
-                                toggle.textContent = body.classList.contains('hidden') ? '▶' : '▼';
-                            };
-                        }
-                    }
-                }, 0);
-            }
-
-            function renderToolContent(data, icon, textColor) {
-                const toolDisplay = getToolDisplay(data.tool);
-                
-                const header = `
-                    <div class="flex items-center gap-2 mb-2 font-bold ${textColor}">
-                        <span class="tool-toggle cursor-pointer text-[10px]">▼</span>
-                        <span>${toolDisplay.icon}</span>
-                        <span class="uppercase tracking-wide">${toolDisplay.name}</span>
-                        <span class="ml-auto text-gray-500 font-normal text-[10px]">${data.status}</span>
-                    </div>
-                `;
-
-                let body = '';
-
-                switch (data.displayType) {
-                    case 'terminal':
-                        body = renderTerminal(data.data);
-                        break;
-                    case 'file':
-                        body = renderFile(data.data);
-                        break;
-                    case 'diff':
-                        body = renderDiff(data.data);
-                        break;
-                    case 'list':
-                        body = renderList(data.data);
-                        break;
-                    case 'search':
-                        body = renderSearch(data.data);
-                        break;
-                    case 'web':
-                        body = renderWeb(data.data);
-                        break;
-                    case 'todo':
-                        body = renderTodo(data.data);
-                        break;
-                    case 'question':
-                        body = renderQuestion(data.data);
-                        break;
-                    default:
-                        body = renderRaw(data.data);
-                }
-
-                return header + `<div class="tool-body">${body}</div>`;
-            }
-
-            // --- Tool Display Names and Icons ---
-            function getToolDisplay(toolName) {
-                const toolMap = {
-                    'bash': { icon: '🐚', name: 'Shell' },
-                    'shell': { icon: '🐚', name: 'Shell' },
-                    'read': { icon: '📖', name: 'Read File' },
-                    'write': { icon: '📝', name: 'Write File' },
-                    'edit': { icon: '✏️', name: 'Edit File' },
-                    'patch': { icon: '🩹', name: 'Patch' },
-                    'glob': { icon: '🔍', name: 'Find Files' },
-                    'grep': { icon: '🔎', name: 'Search Content' },
-                    'list': { icon: '📂', name: 'List Directory' },
-                    'webfetch': { icon: '🌐', name: 'Web Fetch' },
-                    'websearch': { icon: '🔍', name: 'Web Search' },
-                    'todowrite': { icon: '📋', name: 'Todo Write' },
-                    'todoread': { icon: '📋', name: 'Todo Read' },
-                    'question': { icon: '❓', name: 'Question' },
-                    'lsp': { icon: '🧠', name: 'LSP' },
-                    'skill': { icon: '⚡', name: 'Skill' },
-                };
-
-                return toolMap[toolName?.toLowerCase()] || { icon: '🔧', name: toolName || 'Tool' };
-            }
-
-            // --- Terminal (bash) ---
-            function renderTerminal(data) {
-                let html = '';
-                
-                if (data.command) {
-                    html += `
-                        <div class="bg-black rounded p-2 mb-2 font-mono">
-                            <span class="text-green-400">$</span> 
-                            <span class="text-white">${escapeHtml(data.command)}</span>
-                        </div>
-                    `;
-                }
-                
-                if (data.stdout) {
-                    html += `
-                        <div class="bg-black/50 rounded p-2 mb-1 max-h-40 overflow-auto">
-                            <pre class="text-gray-300 text-[10px]">${escapeHtml(data.stdout)}</pre>
-                        </div>
-                    `;
-                }
-                
-                if (data.stderr) {
-                    html += `
-                        <div class="bg-red-900/30 rounded p-2 max-h-20 overflow-auto">
-                            <pre class="text-red-400 text-[10px]">${escapeHtml(data.stderr)}</pre>
-                        </div>
-                    `;
-                }
-
-                if (data.exitCode !== null && data.exitCode !== undefined) {
-                    const exitColor = data.exitCode === 0 ? 'text-green-400' : 'text-red-400';
-                    html += `<div class="${exitColor} text-[10px] mt-1">Exit code: ${data.exitCode}</div>`;
-                }
-
-                return html || '<div class="text-gray-500">No output</div>';
-            }
-
-            // --- File (read/write) ---
-            function renderFile(data) {
-                let html = '';
-                
-                if (data.filePath) {
-                    html += `
-                        <div class="flex items-center gap-2 mb-2 text-blue-400">
-                            <span>📄</span>
-                            <span class="font-mono">${escapeHtml(data.filePath)}</span>
-                        </div>
-                    `;
-                }
-
-                if (data.startLine && data.endLine) {
-                    html += `<div class="text-gray-500 text-[10px] mb-1">Lines ${data.startLine}-${data.endLine}</div>`;
-                }
-
-                if (data.content) {
-                    const lines = data.content.split('\n');
-                    const lineNumbers = lines.map((_, i) => i + (data.startLine || 1)).join('\n');
-                    
-                    html += `
-                        <div class="bg-black/50 rounded overflow-hidden max-h-60 overflow-auto">
-                            <div class="flex">
-                                <pre class="text-gray-500 text-[10px] p-2 text-right select-none border-r border-gray-700">${lineNumbers}</pre>
-                                <pre class="text-gray-300 text-[10px] p-2 flex-1 overflow-x-auto">${escapeHtml(data.content)}</pre>
-                            </div>
-                        </div>
-                    `;
-                }
-
-                return html || '<div class="text-gray-500">No content</div>';
-            }
-
-            // --- Diff (edit/patch) - with proper unified diff rendering ---
-            function renderDiff(data) {
-                let html = '';
-
-                // File path header with additions/deletions
-                if (data.filePath) {
-                    const stats = [];
-                    if (data.additions > 0) stats.push(`<span class="text-green-400">+${data.additions}</span>`);
-                    if (data.deletions > 0) stats.push(`<span class="text-red-400">-${data.deletions}</span>`);
-                    const statsHtml = stats.length > 0 ? `<span class="ml-2 text-[10px]">${stats.join(' ')}</span>` : '';
-
-                    html += `
-                        <div class="flex items-center gap-2 mb-2 text-yellow-400">
-                            <span>✏️</span>
-                            <span class="font-mono text-[11px]">${escapeHtml(data.filePath)}</span>
-                            ${statsHtml}
-                        </div>
-                    `;
-                }
-
-                // If we have actual unified diff, render it properly
-                if (data.diff) {
-                    html += renderUnifiedDiff(data.diff);
-                }
-                // Fallback to oldString/newString display
-                else if (data.oldString || data.newString) {
-                    html += `
-                        <div class="bg-black/50 rounded overflow-hidden max-h-60 overflow-auto">
-                            ${data.oldString ? `
-                                <div class="bg-red-900/30 p-2 border-b border-gray-700">
-                                    <pre class="text-red-400 text-[10px]">- ${escapeHtml(data.oldString)}</pre>
-                                </div>
-                            ` : ''}
-                            ${data.newString ? `
-                                <div class="bg-green-900/30 p-2">
-                                    <pre class="text-green-400 text-[10px]">+ ${escapeHtml(data.newString)}</pre>
-                                </div>
-                            ` : ''}
-                        </div>
-                    `;
-                }
-                // For patch tool
-                else if (data.patch) {
-                    html += renderUnifiedDiff(data.patch);
-                }
-
-                return html || '<div class="text-gray-500 text-[10px]">No changes</div>';
-            }
-
-            // --- Render Unified Diff (GitHub-style) ---
-            function renderUnifiedDiff(diffString) {
-                if (!diffString) return '';
-
-                const lines = diffString.split('\n');
-                let html = '<div class="bg-black/50 rounded overflow-hidden max-h-80 overflow-auto font-mono">';
-                
-                let oldLine = 0;
-                let newLine = 0;
-
-                for (const line of lines) {
-                    // Skip index and file headers
-                    if (line.startsWith('Index:') || line.startsWith('===') || line.startsWith('---') || line.startsWith('+++')) {
-                        continue;
-                    }
-
-                    // Hunk header @@ -1,1 +1,2 @@
-                    const hunkMatch = line.match(/^@@ -(\d+),?\d* \+(\d+),?\d* @@/);
-                    if (hunkMatch) {
-                        oldLine = parseInt(hunkMatch[1], 10);
-                        newLine = parseInt(hunkMatch[2], 10);
-                        html += `
-                            <div class="bg-blue-900/30 px-2 py-1 text-blue-400 text-[10px] border-b border-gray-700">
-                                ${escapeHtml(line)}
-                            </div>
-                        `;
-                        continue;
-                    }
-
-                    // Diff lines
-                    let lineClass = 'text-gray-400';
-                    let bgClass = '';
-                    let oldNum = '';
-                    let newNum = '';
-                    let prefix = ' ';
-                    let content = line;
-
-                    if (line.startsWith('+')) {
-                        lineClass = 'text-green-400';
-                        bgClass = 'bg-green-900/20';
-                        prefix = '+';
-                        content = line.substring(1);
-                        newNum = newLine++;
-                    } else if (line.startsWith('-')) {
-                        lineClass = 'text-red-400';
-                        bgClass = 'bg-red-900/20';
-                        prefix = '-';
-                        content = line.substring(1);
-                        oldNum = oldLine++;
-                    } else if (line.startsWith(' ')) {
-                        content = line.substring(1);
-                        oldNum = oldLine++;
-                        newNum = newLine++;
-                    } else if (line.startsWith('\\')) {
-                        // "\ No newline at end of file" - render as info
-                        html += `
-                            <div class="px-2 text-gray-500 text-[10px] italic">
-                                ${escapeHtml(line)}
-                            </div>
-                        `;
-                        continue;
-                    } else {
-                        // Unknown line, skip or show as context
-                        continue;
-                    }
-
-                    html += `
-                        <div class="flex ${bgClass} hover:bg-white/5">
-                            <span class="w-8 text-right pr-1 text-gray-600 text-[10px] select-none border-r border-gray-800">${oldNum}</span>
-                            <span class="w-8 text-right pr-1 text-gray-600 text-[10px] select-none border-r border-gray-800">${newNum}</span>
-                            <pre class="flex-1 px-2 ${lineClass} text-[10px]"><span class="select-none text-gray-600">${prefix}</span>${escapeHtml(content)}</pre>
-                        </div>
-                    `;
-                }
-
-                html += '</div>';
-                return html;
-            }
-
-            function renderPatchContent(patch) {
-                const lines = patch.split('\n');
-                let html = '<div class="bg-black/50 rounded overflow-hidden max-h-60 overflow-auto">';
-
-                for (const line of lines) {
-                    let lineClass = 'text-gray-300';
-                    let bgClass = '';
-
-                    if (line.startsWith('+') && !line.startsWith('+++')) {
-                        lineClass = 'text-green-400';
-                        bgClass = 'bg-green-900/20';
-                    } else if (line.startsWith('-') && !line.startsWith('---')) {
-                        lineClass = 'text-red-400';
-                        bgClass = 'bg-red-900/20';
-                    } else if (line.startsWith('@@')) {
-                        lineClass = 'text-blue-400';
-                        bgClass = 'bg-blue-900/20';
-                    }
-
-                    html += `<pre class="${lineClass} ${bgClass} text-[10px] px-2">${escapeHtml(line)}</pre>`;
-                }
-
-                html += '</div>';
-                return html;
-            }
-
-            // --- List (glob/list) ---
-            function renderList(data) {
-                let html = '';
-
-                if (data.pattern) {
-                    html += `<div class="text-purple-400 mb-2 font-mono text-[10px]">Pattern: ${escapeHtml(data.pattern)}</div>`;
-                }
-
-                if (data.path) {
-                    html += `<div class="text-blue-400 mb-2 font-mono text-[10px]">Path: ${escapeHtml(data.path)}</div>`;
-                }
-
-                const items = data.matches || data.entries || [];
-                
-                if (items.length > 0) {
-                    html += '<div class="bg-black/50 rounded p-2 max-h-40 overflow-auto">';
-                    html += `<div class="text-gray-500 text-[10px] mb-1">${items.length} items</div>`;
-                    
-                    for (const item of items.slice(0, 50)) {
-                        const name = typeof item === 'string' ? item : (item.name || item.path || JSON.stringify(item));
-                        html += `<div class="text-gray-300 text-[10px] font-mono">📄 ${escapeHtml(name)}</div>`;
-                    }
-                    
-                    if (items.length > 50) {
-                        html += `<div class="text-gray-500 text-[10px]">...and ${items.length - 50} more</div>`;
-                    }
-                    
-                    html += '</div>';
-                } else {
-                    html += '<div class="text-gray-500 text-[10px]">No matches</div>';
-                }
-
-                return html;
-            }
-
-            // --- Search (grep) ---
-            function renderSearch(data) {
-                let html = '';
-
-                if (data.pattern) {
-                    html += `<div class="text-purple-400 mb-2 font-mono text-[10px]">Pattern: ${escapeHtml(data.pattern)}</div>`;
-                }
-
-                const matches = data.matches || [];
-
-                if (matches.length > 0) {
-                    html += '<div class="bg-black/50 rounded p-2 max-h-60 overflow-auto space-y-1">';
-                    
-                    for (const match of matches.slice(0, 20)) {
-                        const file = match.path || match.file || '';
-                        const line = match.line || match.lineNumber || '';
-                        const content = match.content || match.text || match.lines || '';
-                        
-                        html += `
-                            <div class="border-b border-gray-700 pb-1">
-                                <div class="text-blue-400 text-[10px] font-mono">${escapeHtml(file)}:${line}</div>
-                                <pre class="text-gray-300 text-[10px]">${escapeHtml(String(content))}</pre>
-                            </div>
-                        `;
-                    }
-
-                    if (matches.length > 20) {
-                        html += `<div class="text-gray-500 text-[10px]">...and ${matches.length - 20} more matches</div>`;
-                    }
-                    
-                    html += '</div>';
-                } else {
-                    html += '<div class="text-gray-500 text-[10px]">No matches found</div>';
-                }
-
-                return html;
-            }
-
-            // --- Web (webfetch) ---
-            function renderWeb(data) {
-                let html = '';
-
-                if (data.url) {
-                    html += `
-                        <div class="flex items-center gap-2 mb-2 text-blue-400">
-                            <span>🌐</span>
-                            <a href="${escapeHtml(data.url)}" target="_blank" class="font-mono text-[10px] hover:underline">${escapeHtml(data.url)}</a>
-                        </div>
-                    `;
-                }
-
-                if (data.status) {
-                    const statusColor = data.status >= 200 && data.status < 300 ? 'text-green-400' : 'text-red-400';
-                    html += `<div class="${statusColor} text-[10px] mb-1">Status: ${data.status}</div>`;
-                }
-
-                if (data.content) {
-                    html += `
-                        <div class="bg-black/50 rounded p-2 max-h-40 overflow-auto">
-                            <pre class="text-gray-300 text-[10px]">${escapeHtml(data.content.substring(0, 1000))}${data.content.length > 1000 ? '...' : ''}</pre>
-                        </div>
-                    `;
-                }
-
-                return html || '<div class="text-gray-500">No content</div>';
-            }
-
-            // --- Todo (updated to use correct properties) ---
-            function renderTodo(data) {
-                const todos = data.todos || [];
-
-                if (todos.length === 0) {
-                    return '<div class="text-gray-500 text-[10px]">Todo list will update in real-time...</div>';
-                }
-
-                let html = '<div class="space-y-1">';
-
-                for (const todo of todos) {
-                    const content = todo.content || todo.text || todo.task || todo.title || '';
-                    const status = todo.status || (todo.done || todo.completed ? 'completed' : 'pending');
-                    
-                    const statusConfig = {
-                        'completed': { icon: '✅', textClass: 'line-through text-gray-500' },
-                        'in_progress': { icon: '🔄', textClass: 'text-yellow-300' },
-                        'pending': { icon: '⬜', textClass: 'text-gray-300' }
-                    };
-
-                    const config = statusConfig[status] || statusConfig['pending'];
-
-                    html += `<div class="text-[11px] ${config.textClass}">${config.icon} ${escapeHtml(content)}</div>`;
-                }
-
-                html += '</div>';
-                return html;
-            }
-
-            // --- Question ---
-            function renderQuestion(data) {
-                let html = '';
-
-                const questions = data.questions || [];
-                
-                for (const q of questions) {
-                    html += `<div class="text-yellow-400 text-[10px] mb-2">${escapeHtml(q.question || q)}</div>`;
-                    
-                    if (q.options && q.options.length > 0) {
-                        html += '<div class="space-y-1 mb-2">';
-                        for (const opt of q.options) {
-                            const label = typeof opt === 'string' ? opt : (opt.label || opt);
-                            html += `<div class="text-gray-400 text-[10px]">• ${escapeHtml(label)}</div>`;
-                        }
-                        html += '</div>';
-                    }
-                }
-
-                if (data.answer) {
-                    html += `
-                        <div class="bg-green-900/30 rounded p-2 mt-2">
-                            <div class="text-green-400 text-[10px]">Answer: ${escapeHtml(data.answer)}</div>
-                        </div>
-                    `;
-                }
-
-                return html || '<div class="text-gray-500">No question data</div>';
-            }
-
-            // --- Raw (fallback) ---
-            function renderRaw(data) {
-                const input = data.input;
-                const output = data.output;
-
-                let html = '';
-
-                if (input) {
-                    html += `
-                        <div class="mb-2">
-                            <div class="text-gray-500 text-[10px] mb-1">Input:</div>
-                            <pre class="bg-black/50 rounded p-2 text-gray-300 text-[10px] max-h-20 overflow-auto">${escapeHtml(JSON.stringify(input, null, 2))}</pre>
-                        </div>
-                    `;
-                }
-
-                if (output) {
-                    html += `
-                        <div>
-                            <div class="text-gray-500 text-[10px] mb-1">Output:</div>
-                            <pre class="bg-black/50 rounded p-2 text-gray-300 text-[10px] max-h-20 overflow-auto">${escapeHtml(JSON.stringify(output, null, 2))}</pre>
-                        </div>
-                    `;
-                }
-
-                return html || '<div class="text-gray-500">No data</div>';
-            }
-
-            // --- File Change Card ---
-            // --- File Change Card (for session.diff events) ---
-            function addFileChangeCard(data) {
-                const panel = document.getElementById('tools-panel');
-                const cardId = `file-change-${Date.now()}`;
-                
-                const operationColors = {
-                    'created': { border: 'border-green-500/50', text: 'text-green-400', icon: '✨', label: 'CREATED' },
-                    'modified': { border: 'border-yellow-500/50', text: 'text-yellow-400', icon: '✏️', label: 'MODIFIED' },
-                    'deleted': { border: 'border-red-500/50', text: 'text-red-400', icon: '🗑️', label: 'DELETED' },
-                };
-
-                const op = operationColors[data.operation] || operationColors['modified'];
-                const summary = data.summary || { added: 0, removed: 0 };
-
-                let summaryText = '';
-                if (summary.added > 0) summaryText += `<span class="text-green-400">+${summary.added}</span>`;
-                if (summary.added > 0 && summary.removed > 0) summaryText += ' / ';
-                if (summary.removed > 0) summaryText += `<span class="text-red-400">-${summary.removed}</span>`;
-
-                const div = document.createElement('div');
-                div.id = cardId;
-                div.className = `tool-card p-3 rounded bg-[#161B22] border ${op.border} text-xs`;
-                
-                div.innerHTML = `
-                    <div class="flex items-center gap-2 mb-2 font-bold ${op.text}">
-                        <span class="file-toggle cursor-pointer">▼</span>
-                        <span>${op.icon}</span>
-                        <span>${op.label}</span>
-                        <span class="ml-auto text-gray-500 font-normal text-[10px]">${summaryText}</span>
-                    </div>
-                    <div class="file-body">
-                        <div class="flex items-center gap-2 mb-2 text-blue-400">
-                            <span>📄</span>
-                            <span class="font-mono">${escapeHtml(data.path || 'Unknown file')}</span>
-                        </div>
-                        ${renderHunks(data.hunks)}
-                    </div>
-                `;
-
-                panel.insertBefore(div, panel.firstChild);
-
-                // Add collapse/expand listener
-                setTimeout(() => {
-                    const card = document.getElementById(cardId);
-                    if (card) {
-                        const toggle = card.querySelector('.file-toggle');
-                        const body = card.querySelector('.file-body');
-                        if (toggle && body) {
-                            toggle.onclick = () => {
-                                body.classList.toggle('hidden');
-                                toggle.textContent = body.classList.contains('hidden') ? '▶' : '▼';
-                            };
-                        }
-                    }
-                }, 0);
-            }
-
-            // --- Render Diff Hunks ---
-            function renderHunks(hunks) {
-                if (!hunks || hunks.length === 0) {
-                    return '<div class="text-gray-500 text-[10px]">No diff available</div>';
-                }
-
-                let html = '<div class="bg-black/50 rounded overflow-hidden max-h-80 overflow-auto">';
-
-                for (const hunk of hunks) {
-                    // Hunk header
-                    html += `
-                        <div class="bg-blue-900/30 px-2 py-1 text-blue-400 text-[10px] font-mono border-b border-gray-700">
-                            @@ -${hunk.oldStart} +${hunk.newStart} @@
-                        </div>
-                    `;
-
-                    // Lines
-                    let oldLineNum = hunk.oldStart;
-                    let newLineNum = hunk.newStart;
-
-                    for (const line of hunk.lines) {
-                        let lineClass = '';
-                        let bgClass = '';
-                        let prefix = ' ';
-                        let oldNum = '';
-                        let newNum = '';
-
-                        switch (line.type) {
-                            case 'added':
-                                lineClass = 'text-green-400';
-                                bgClass = 'bg-green-900/20';
-                                prefix = '+';
-                                newNum = newLineNum++;
-                                break;
-                            case 'removed':
-                                lineClass = 'text-red-400';
-                                bgClass = 'bg-red-900/20';
-                                prefix = '-';
-                                oldNum = oldLineNum++;
-                                break;
-                            case 'context':
-                            default:
-                                lineClass = 'text-gray-400';
-                                bgClass = '';
-                                prefix = ' ';
-                                oldNum = oldLineNum++;
-                                newNum = newLineNum++;
-                                break;
-                        }
-
-                        html += `
-                            <div class="flex ${bgClass} hover:bg-white/5">
-                                <span class="w-8 text-right pr-1 text-gray-600 text-[10px] select-none border-r border-gray-700">${oldNum}</span>
-                                <span class="w-8 text-right pr-1 text-gray-600 text-[10px] select-none border-r border-gray-700">${newNum}</span>
-                                <pre class="flex-1 px-2 ${lineClass} text-[10px]"><span class="select-none">${prefix}</span>${escapeHtml(line.content)}</pre>
-                            </div>
-                        `;
-                    }
-                }
-
-                html += '</div>';
-                return html;
-            }
-
-            // --- Session Status ---
-            function updateSessionStatus(status) {
-                const statusEl = document.getElementById('session-status');
-                
-                // Handle object status
-                let statusKey = status;
-                if (typeof status === 'object') {
-                    statusKey = status.status || status.state || 'unknown';
-                }
-                
-                const statusMap = {
-                    'idle': { text: 'Ready', class: 'text-gray-500' },
-                    'running': { text: '⚡ Running...', class: 'text-yellow-400' },
-                    'thinking': { text: '🤔 Thinking...', class: 'text-blue-400' },
-                    'busy': { text: '⚡ Busy...', class: 'text-yellow-400' }
-                };
-                
-                const config = statusMap[statusKey] || { text: String(statusKey), class: 'text-gray-500' };
-                statusEl.innerText = config.text;
-                statusEl.className = config.class;
-            }
-
-            // --- Send Message ---
-            async function sendMessage() {
-                const input = document.getElementById('user-input');
-                const text = input.value.trim();
-                if (!text) return;
-
-                const agent = document.getElementById('mode-selector').value;
-
-                appendUserMessage(text);
-                input.value = '';
-                updateSessionStatus('running');
-                
-                // Clear previous streaming state for new conversation turn
-                streamingMessages.clear();
-                reasoningParts.clear();
-                document.getElementById('reasoning-panel').innerHTML = '<span class="opacity-30">Waiting for reasoning...</span>';
-
-                await fetch(`${API_URL}/chat`, {
+                folderStatus.innerText = 'Initializing...';
+                addSystemMessage(`Connecting to: ${browseData.path}`);
+
+                // Step 2: Initialize OpenCode with folder
+                const initRes = await fetch(`${API_URL}/init`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ message: text, agent: agent })
+                    body: JSON.stringify({ folderPath: browseData.path })
                 });
+
+                const initData = await initRes.json();
+
+                if (!initRes.ok) {
+                    throw new Error(initData.error || 'Failed to initialize');
+                }
+
+                // Success - update state
+                folderConnected = true;
+                connectedFolderPath = browseData.path;
+
+                // Update UI
+                const folderName = browseData.path.split(/[/\\]/).pop();
+                folderStatus.innerText = `📁 ${folderName}`;
+                btn.classList.remove('bg-[#21262D]', 'hover:bg-[#30363D]');
+                btn.classList.add('bg-green-900/50', 'border-green-500/50');
+
+                // Show mode selector (was hidden)
+                document.getElementById('mode-selector').parentElement.classList.remove('hidden');
+
+                addSystemMessage(`✅ Connected to project. Full agent capabilities enabled.`);
+                updateSessionStatus('Agent Ready');
+
+            } catch (error) {
+                console.error('Connect folder error:', error);
+                addSystemMessage(`Error: ${error.message}`, 'error');
+                folderStatus.innerText = 'Connect Folder';
+            } finally {
+                btn.disabled = false;
             }
+        }
 
-            function appendUserMessage(text) {
-                const container = document.getElementById('chat-container');
-                const div = document.createElement('div');
-                div.className = "bg-[#1F6FEB]/20 border border-[#1F6FEB]/40 text-[#58A6FF] p-3 rounded-lg ml-10 text-sm";
-                div.innerHTML = `<strong>User</strong><div class="mt-1">${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
-                container.appendChild(div);
-                container.scrollTop = container.scrollHeight;
-            }
+        function clearPlaceholders() {
+            document.getElementById('chat-container').innerHTML = '';
+            document.getElementById('reasoning-panel').innerHTML = '<span class="opacity-30">Waiting for reasoning...</span>';
+            document.getElementById('tools-panel').innerHTML = '';
+        }
 
-            function addSystemMessage(message, type = 'info') {
-                const container = document.getElementById('chat-container');
-                const div = document.createElement('div');
-                const color = type === 'error' ? 'text-red-400 border-red-500/30' : 'text-gray-500 border-gray-700';
-                div.className = `text-center text-xs ${color} border rounded p-2 mx-10`;
-                div.innerText = message;
-                container.appendChild(div);
-                container.scrollTop = container.scrollHeight;
-            }
+        // --- Connect to SSE ---
+        function connectToSSE() {
+            eventSource = new EventSource(`${API_URL}/events`);
+            const indicator = document.getElementById('status-indicator');
 
-            function escapeHtml(text) {
-                if (typeof text !== 'string') return '';
-                const div = document.createElement('div');
-                div.textContent = text;
-                return div.innerHTML;
-            }
+            eventSource.onopen = () => {
+                indicator.innerHTML = '● Connected';
+                indicator.className = "flex items-center gap-2 text-green-400";
+            };
 
-            function handleEnter(e) {
-                if (e.key === 'Enter') sendMessage();
-            }
+            eventSource.onerror = () => {
+                indicator.innerHTML = '● Disconnected';
+                indicator.className = "flex items-center gap-2 text-red-400";
+            };
 
-            // --- Mode Change Handler ---
-            function setupModeSelector() {
-                const selector = document.getElementById('mode-selector');
-                const indicator = document.getElementById('mode-indicator');
-                
-                const modeInfo = {
-                    'build': '🔨 Build mode: Agent will execute changes',
-                    'plan': '📝 Plan mode: Agent will only plan, no changes made'
-                };
+            // --- Agent Stream (text responses) ---
+            eventSource.addEventListener('agent_stream', (e) => {
+                const data = JSON.parse(e.data);
+                updateStreamingMessage(data.id, data.text, data.isNew);
+            });
 
-                selector.addEventListener('change', (e) => {
-                    const mode = e.target.value;
-                    indicator.innerText = modeInfo[mode];
-                    
-                    // Add visual feedback
-                    if (mode === 'build') {
-                        indicator.className = 'mt-2 text-[10px] text-green-500/70';
-                    } else {
-                        indicator.className = 'mt-2 text-[10px] text-yellow-500/70';
-                    }
-                });
-            }
+            // --- Agent Reasoning ---
+            eventSource.addEventListener('agent_reasoning', (e) => {
+                const data = JSON.parse(e.data);
+                updateReasoningPanel(data.id, data.text, data.isNew);
+            });
 
-            // Initialize mode selector on page load
-            setupModeSelector();
+            // --- Agent Tool ---
+            eventSource.addEventListener('agent_tool', (e) => {
+                const data = JSON.parse(e.data);
+                addToolCard(data);
+            });
+
+            // --- Message Complete ---
+            eventSource.addEventListener('message_complete', (e) => {
+                const data = JSON.parse(e.data);
+                finalizeAllStreaming();
+            });
+
+            // --- Session Events ---
+            eventSource.addEventListener('session_status', (e) => {
+                const data = JSON.parse(e.data);
+                updateSessionStatus(data.status);
+            });
+
+            eventSource.addEventListener('session_idle', (e) => {
+                updateSessionStatus('idle');
+                finalizeAllStreaming();
+            });
+
+            // --- File Changes ---
+            eventSource.addEventListener('file_change', (e) => {
+                const data = JSON.parse(e.data);
+                if (data.path) addFileChangeCard(data);
+            });
+
+            // --- System & Error ---
+            eventSource.addEventListener('system', (e) => {
+                const data = JSON.parse(e.data);
+                addSystemMessage(data.message);
+            });
+
+            eventSource.addEventListener('error', (e) => {
+                try {
+                    const data = JSON.parse(e.data);
+                    addSystemMessage(`Error: ${data.message}`, 'error');
+                } catch {}
+            });
 
             // --- Todo Updated (NEW) ---
             eventSource.addEventListener('todo_updated', (e) => {
@@ -1152,106 +309,906 @@
                 console.log('[SSE] file_edited:', data);
                 addFileEditedCard(data.path);
             });
+        }
 
-            // --- Todo Panel (Real-time updates) ---
-            let currentTodos = [];
+        connectToSSE();
 
-            function updateTodoPanel(todos) {
-                currentTodos = todos;
-                
-                // Find or create todo card in tools panel
-                const panel = document.getElementById('tools-panel');
-                let todoCard = document.getElementById('todo-card');
-                
-                if (!todoCard) {
-                    todoCard = document.createElement('div');
-                    todoCard.id = 'todo-card';
-                    todoCard.className = 'tool-card p-3 rounded bg-[#161B22] border border-purple-500/50 text-xs';
-                    panel.insertBefore(todoCard, panel.firstChild);
+        // --- Streaming Message Management (FIXED - uses part ID) ---
+        function updateStreamingMessage(partId, text, isNew) {
+            if (!text) return;
+            
+            const container = document.getElementById('chat-container');
+            let msgDiv = streamingMessages.get(partId);
+            
+            if (!msgDiv) {
+                msgDiv = document.createElement('div');
+                msgDiv.className = "bg-[#161B22] border border-[#30363D] text-gray-300 p-3 rounded-lg mr-10 text-sm";
+                msgDiv.innerHTML = `<strong class="text-green-400">OpenCode</strong><div class="mt-1 content streaming-cursor"></div>`;
+                container.appendChild(msgDiv);
+                streamingMessages.set(partId, msgDiv);
+            }
+            
+            const contentDiv = msgDiv.querySelector('.content');
+            contentDiv.innerHTML = escapeHtml(text).replace(/\n/g, '<br>');
+            container.scrollTop = container.scrollHeight;
+        }
+
+        // --- Reasoning Panel (FIXED - uses part ID) ---
+        function updateReasoningPanel(partId, text, isNew) {
+            if (!text) return;
+            
+            const panel = document.getElementById('reasoning-panel');
+            
+            // Clear placeholder on first reasoning
+            if (reasoningParts.size === 0) {
+                panel.innerHTML = '';
+            }
+            
+            let reasoningDiv = reasoningParts.get(partId);
+            
+            if (!reasoningDiv) {
+                reasoningDiv = document.createElement('div');
+                reasoningDiv.className = "text-purple-300 mb-2 pb-2 border-b border-purple-500/20";
+                panel.appendChild(reasoningDiv);
+                reasoningParts.set(partId, reasoningDiv);
+            }
+            
+            reasoningDiv.innerHTML = escapeHtml(text).replace(/\n/g, '<br>');
+            panel.scrollTop = panel.scrollHeight;
+        }
+
+        function finalizeAllStreaming() {
+            streamingMessages.forEach((msgDiv) => {
+                const contentDiv = msgDiv.querySelector('.content');
+                if (contentDiv) {
+                    contentDiv.classList.remove('streaming-cursor');
                 }
+            });
+            // Don't clear - keep for reference, clear on new user message
+        }
 
-                const completed = todos.filter(t => t.status === 'completed').length;
-                const total = todos.length;
-                const progress = total > 0 ? Math.round((completed / total) * 100) : 0;
+        // --- Tool Cards ---
+        // --- Tool Card Renderer (NEW - handles all tool types) ---
+        function addToolCard(data) {
+            const panel = document.getElementById('tools-panel');
+            const existing = document.getElementById(`tool-${data.id}`);
+            
+            const statusColors = {
+                'pending': 'border-gray-500/50',
+                'running': 'border-yellow-500/50',
+                'completed': 'border-green-500/50',
+                'error': 'border-red-500/50'
+            };
+            
+            const statusIcons = {
+                'pending': '⏳',
+                'running': '⚡',
+                'completed': '✓',
+                'error': '✗'
+            };
+            
+            const statusTextColors = {
+                'pending': 'text-gray-400',
+                'running': 'text-yellow-400',
+                'completed': 'text-green-400',
+                'error': 'text-red-400'
+            };
 
-                todoCard.innerHTML = `
-                    <div class="flex items-center gap-2 mb-2 font-bold text-purple-400">
-                        <span class="todo-toggle cursor-pointer">▼</span>
-                        <span>📋</span>
-                        <span>TODOWRITE</span>
-                        <span class="ml-auto text-gray-500 font-normal text-[10px]">${completed}/${total} (${progress}%)</span>
-                    </div>
-                    <div class="todo-body">
-                        <!-- Progress Bar -->
-                        <div class="w-full bg-gray-700 rounded-full h-1.5 mb-3">
-                            <div class="bg-purple-500 h-1.5 rounded-full transition-all duration-300" style="width: ${progress}%"></div>
-                        </div>
-                        <!-- Todo Items -->
-                        <div class="space-y-1 max-h-60 overflow-y-auto">
-                            ${todos.map(todo => renderTodoItem(todo)).join('')}
-                        </div>
-                    </div>
-                `;
+            const borderColor = statusColors[data.status] || statusColors['pending'];
+            const icon = statusIcons[data.status] || '⚡';
+            const textColor = statusTextColors[data.status] || 'text-gray-400';
 
-                // Add collapse listener
-                setTimeout(() => {
-                    const toggle = todoCard.querySelector('.todo-toggle');
-                    const body = todoCard.querySelector('.todo-body');
+            // Build content based on display type
+            let content = renderToolContent(data, icon, textColor);
+
+            if (existing) {
+                existing.className = `tool-card p-3 rounded bg-[#161B22] border ${borderColor} text-xs`;
+                existing.innerHTML = content;
+            } else {
+                const div = document.createElement('div');
+                div.id = `tool-${data.id}`;
+                div.className = `tool-card p-3 rounded bg-[#161B22] border ${borderColor} text-xs`;
+                div.innerHTML = content;
+                panel.insertBefore(div, panel.firstChild);
+            }
+
+            // Add collapse/expand listeners
+            setTimeout(() => {
+                const card = document.getElementById(`tool-${data.id}`);
+                if (card) {
+                    const toggle = card.querySelector('.tool-toggle');
+                    const body = card.querySelector('.tool-body');
                     if (toggle && body) {
                         toggle.onclick = () => {
                             body.classList.toggle('hidden');
                             toggle.textContent = body.classList.contains('hidden') ? '▶' : '▼';
                         };
                     }
-                }, 0);
+                }
+            }, 0);
+        }
+
+        function renderToolContent(data, icon, textColor) {
+            const toolDisplay = getToolDisplay(data.tool);
+            
+            const header = `
+                <div class="flex items-center gap-2 mb-2 font-bold ${textColor}">
+                    <span class="tool-toggle cursor-pointer text-[10px]">▼</span>
+                    <span>${toolDisplay.icon}</span>
+                    <span class="uppercase tracking-wide">${toolDisplay.name}</span>
+                    <span class="ml-auto text-gray-500 font-normal text-[10px]">${data.status}</span>
+                </div>
+            `;
+
+            let body = '';
+
+            switch (data.displayType) {
+                case 'terminal':
+                    body = renderTerminal(data.data);
+                    break;
+                case 'file':
+                    body = renderFile(data.data);
+                    break;
+                case 'diff':
+                    body = renderDiff(data.data);
+                    break;
+                case 'list':
+                    body = renderList(data.data);
+                    break;
+                case 'search':
+                    body = renderSearch(data.data);
+                    break;
+                case 'web':
+                    body = renderWeb(data.data);
+                    break;
+                case 'todo':
+                    body = renderTodo(data.data);
+                    break;
+                default:
+                    body = renderRaw(data.data);
             }
 
-            function renderTodoItem(todo) {
-                const statusConfig = {
-                    'completed': { icon: '✅', textClass: 'line-through text-gray-500', bg: 'bg-green-900/20' },
-                    'in_progress': { icon: '🔄', textClass: 'text-yellow-300', bg: 'bg-yellow-900/20' },
-                    'pending': { icon: '⬜', textClass: 'text-gray-300', bg: '' }
-                };
+            return header + `<div class="tool-body">${body}</div>`;
+        }
 
-                const priorityConfig = {
-                    'high': 'border-l-2 border-red-500',
-                    'medium': 'border-l-2 border-yellow-500',
-                    'low': 'border-l-2 border-gray-500'
-                };
+        // --- Tool Display Names and Icons ---
+        function getToolDisplay(toolName) {
+            const toolMap = {
+                'bash': { icon: '🐚', name: 'Shell' },
+                'shell': { icon: '🐚', name: 'Shell' },
+                'read': { icon: '📖', name: 'Read File' },
+                'write': { icon: '📝', name: 'Write File' },
+                'edit': { icon: '✏️', name: 'Edit File' },
+                'patch': { icon: '🩹', name: 'Patch' },
+                'glob': { icon: '🔍', name: 'Find Files' },
+                'grep': { icon: '🔎', name: 'Search Content' },
+                'list': { icon: '📂', name: 'List Directory' },
+                'webfetch': { icon: '🌐', name: 'Web Fetch' },
+                'websearch': { icon: '🔍', name: 'Web Search' },
+                'todowrite': { icon: '📋', name: 'Todo Write' },
+                'todoread': { icon: '📋', name: 'Todo Read' },
+                'lsp': { icon: '🧠', name: 'LSP' },
+                'skill': { icon: '⚡', name: 'Skill' },
+            };
 
-                const status = statusConfig[todo.status] || statusConfig['pending'];
-                const priority = priorityConfig[todo.priority] || '';
+            return toolMap[toolName?.toLowerCase()] || { icon: '🔧', name: toolName || 'Tool' };
+        }
 
-                return `
-                    <div class="flex items-start gap-2 p-1.5 rounded ${status.bg} ${priority}">
-                        <span class="flex-shrink-0">${status.icon}</span>
-                        <span class="${status.textClass} text-[11px]">${escapeHtml(todo.content)}</span>
+        // --- Terminal (bash) ---
+        function renderTerminal(data) {
+            let html = '';
+            
+            if (data.command) {
+                html += `
+                    <div class="bg-black rounded p-2 mb-2 font-mono">
+                        <span class="text-green-400">$</span> 
+                        <span class="text-white">${escapeHtml(data.command)}</span>
+                    </div>
+                `;
+            }
+            
+            if (data.stdout) {
+                html += `
+                    <div class="bg-black/50 rounded p-2 mb-1 max-h-40 overflow-auto">
+                        <pre class="text-gray-300 text-[10px]">${escapeHtml(data.stdout)}</pre>
+                    </div>
+                `;
+            }
+            
+            if (data.stderr) {
+                html += `
+                    <div class="bg-red-900/30 rounded p-2 max-h-20 overflow-auto">
+                        <pre class="text-red-400 text-[10px]">${escapeHtml(data.stderr)}</pre>
                     </div>
                 `;
             }
 
-            // --- File Edited Card ---
-            function addFileEditedCard(filePath) {
-                const panel = document.getElementById('tools-panel');
-                const cardId = `file-edited-${Date.now()}`;
-                
-                const div = document.createElement('div');
-                div.id = cardId;
-                div.className = 'tool-card p-3 rounded bg-[#161B22] border border-blue-500/50 text-xs';
-                
-                div.innerHTML = `
-                    <div class="flex items-center gap-2 mb-2 font-bold text-blue-400">
-                        <span>✏️</span>
-                        <span>FILE EDITED</span>
-                    </div>
-                    <div class="flex items-center gap-2 text-white">
+            if (data.exitCode !== null && data.exitCode !== undefined) {
+                const exitColor = data.exitCode === 0 ? 'text-green-400' : 'text-red-400';
+                html += `<div class="${exitColor} text-[10px] mt-1">Exit code: ${data.exitCode}</div>`;
+            }
+
+            return html || '<div class="text-gray-500">No output</div>';
+        }
+
+        // --- File (read/write) ---
+        function renderFile(data) {
+            let html = '';
+            
+            if (data.filePath) {
+                html += `
+                    <div class="flex items-center gap-2 mb-2 text-blue-400">
                         <span>📄</span>
-                        <span class="font-mono text-[11px]">${escapeHtml(filePath)}</span>
+                        <span class="font-mono">${escapeHtml(data.filePath)}</span>
+                    </div>
+                `;
+            }
+
+            if (data.startLine && data.endLine) {
+                html += `<div class="text-gray-500 text-[10px] mb-1">Lines ${data.startLine}-${data.endLine}</div>`;
+            }
+
+            if (data.content) {
+                const lines = data.content.split('\n');
+                const lineNumbers = lines.map((_, i) => i + (data.startLine || 1)).join('\n');
+                
+                html += `
+                    <div class="bg-black/50 rounded overflow-hidden max-h-60 overflow-auto">
+                        <div class="flex">
+                            <pre class="text-gray-500 text-[10px] p-2 text-right select-none border-r border-gray-700">${lineNumbers}</pre>
+                            <pre class="text-gray-300 text-[10px] p-2 flex-1 overflow-x-auto">${escapeHtml(data.content)}</pre>
+                        </div>
+                    </div>
+                `;
+            }
+
+            return html || '<div class="text-gray-500">No content</div>';
+        }
+
+        // --- Diff (edit/patch) - with proper unified diff rendering ---
+        function renderDiff(data) {
+            let html = '';
+
+            // File path header with additions/deletions
+            if (data.filePath) {
+                const stats = [];
+                if (data.additions > 0) stats.push(`<span class="text-green-400">+${data.additions}</span>`);
+                if (data.deletions > 0) stats.push(`<span class="text-red-400">-${data.deletions}</span>`);
+                const statsHtml = stats.length > 0 ? `<span class="ml-2 text-[10px]">${stats.join(' ')}</span>` : '';
+
+                html += `
+                    <div class="flex items-center gap-2 mb-2 text-yellow-400">
+                        <span>✏️</span>
+                        <span class="font-mono text-[11px]">${escapeHtml(data.filePath)}</span>
+                        ${statsHtml}
+                    </div>
+                `;
+            }
+
+            // If we have actual unified diff, render it properly
+            if (data.diff) {
+                html += renderUnifiedDiff(data.diff);
+            }
+            // Fallback to oldString/newString display
+            else if (data.oldString || data.newString) {
+                html += `
+                    <div class="bg-black/50 rounded overflow-hidden max-h-60 overflow-auto">
+                        ${data.oldString ? `
+                            <div class="bg-red-900/30 p-2 border-b border-gray-700">
+                                <pre class="text-red-400 text-[10px]">- ${escapeHtml(data.oldString)}</pre>
+                            </div>
+                        ` : ''}
+                        ${data.newString ? `
+                            <div class="bg-green-900/30 p-2">
+                                <pre class="text-green-400 text-[10px]">+ ${escapeHtml(data.newString)}</pre>
+                            </div>
+                        ` : ''}
+                    </div>
+                `;
+            }
+            // For patch tool
+            else if (data.patch) {
+                html += renderUnifiedDiff(data.patch);
+            }
+
+            return html || '<div class="text-gray-500 text-[10px]">No changes</div>';
+        }
+
+        // --- Render Unified Diff (GitHub-style) ---
+        function renderUnifiedDiff(diffString) {
+            if (!diffString) return '';
+
+            const lines = diffString.split('\n');
+            let html = '<div class="bg-black/50 rounded overflow-hidden max-h-80 overflow-auto font-mono">';
+            
+            let oldLine = 0;
+            let newLine = 0;
+
+            for (const line of lines) {
+                // Skip index and file headers
+                if (line.startsWith('Index:') || line.startsWith('===') || line.startsWith('---') || line.startsWith('+++')) {
+                    continue;
+                }
+
+                // Hunk header @@ -1,1 +1,2 @@
+                const hunkMatch = line.match(/^@@ -(\d+),?\d* \+(\d+),?\d* @@/);
+                if (hunkMatch) {
+                    oldLine = parseInt(hunkMatch[1], 10);
+                    newLine = parseInt(hunkMatch[2], 10);
+                    html += `
+                        <div class="bg-blue-900/30 px-2 py-1 text-blue-400 text-[10px] border-b border-gray-700">
+                            ${escapeHtml(line)}
+                        </div>
+                    `;
+                    continue;
+                }
+
+                // Diff lines
+                let lineClass = 'text-gray-400';
+                let bgClass = '';
+                let oldNum = '';
+                let newNum = '';
+                let prefix = ' ';
+                let content = line;
+
+                if (line.startsWith('+')) {
+                    lineClass = 'text-green-400';
+                    bgClass = 'bg-green-900/20';
+                    prefix = '+';
+                    content = line.substring(1);
+                    newNum = newLine++;
+                } else if (line.startsWith('-')) {
+                    lineClass = 'text-red-400';
+                    bgClass = 'bg-red-900/20';
+                    prefix = '-';
+                    content = line.substring(1);
+                    oldNum = oldLine++;
+                } else if (line.startsWith(' ')) {
+                    content = line.substring(1);
+                    oldNum = oldLine++;
+                    newNum = newLine++;
+                } else if (line.startsWith('\\')) {
+                    // "\ No newline at end of file" - render as info
+                    html += `
+                        <div class="px-2 text-gray-500 text-[10px] italic">
+                            ${escapeHtml(line)}
+                        </div>
+                    `;
+                    continue;
+                } else {
+                    // Unknown line, skip or show as context
+                    continue;
+                }
+
+                html += `
+                    <div class="flex ${bgClass} hover:bg-white/5">
+                        <span class="w-8 text-right pr-1 text-gray-600 text-[10px] select-none border-r border-gray-800">${oldNum}</span>
+                        <span class="w-8 text-right pr-1 text-gray-600 text-[10px] select-none border-r border-gray-800">${newNum}</span>
+                        <pre class="flex-1 px-2 ${lineClass} text-[10px]"><span class="select-none text-gray-600">${prefix}</span>${escapeHtml(content)}</pre>
+                    </div>
+                `;
+            }
+
+            html += '</div>';
+            return html;
+        }
+
+        function renderPatchContent(patch) {
+            const lines = patch.split('\n');
+            let html = '<div class="bg-black/50 rounded overflow-hidden max-h-60 overflow-auto">';
+
+            for (const line of lines) {
+                let lineClass = 'text-gray-300';
+                let bgClass = '';
+
+                if (line.startsWith('+') && !line.startsWith('+++')) {
+                    lineClass = 'text-green-400';
+                    bgClass = 'bg-green-900/20';
+                } else if (line.startsWith('-') && !line.startsWith('---')) {
+                    lineClass = 'text-red-400';
+                    bgClass = 'bg-red-900/20';
+                } else if (line.startsWith('@@')) {
+                    lineClass = 'text-blue-400';
+                    bgClass = 'bg-blue-900/20';
+                }
+
+                html += `<pre class="${lineClass} ${bgClass} text-[10px] px-2">${escapeHtml(line)}</pre>`;
+            }
+
+            html += '</div>';
+            return html;
+        }
+
+        // --- List (glob/list) ---
+        function renderList(data) {
+            let html = '';
+
+            if (data.pattern) {
+                html += `<div class="text-purple-400 mb-2 font-mono text-[10px]">Pattern: ${escapeHtml(data.pattern)}</div>`;
+            }
+
+            if (data.path) {
+                html += `<div class="text-blue-400 mb-2 font-mono text-[10px]">Path: ${escapeHtml(data.path)}</div>`;
+            }
+
+            const items = data.matches || data.entries || [];
+            
+            if (items.length > 0) {
+                html += '<div class="bg-black/50 rounded p-2 max-h-40 overflow-auto">';
+                html += `<div class="text-gray-500 text-[10px] mb-1">${items.length} items</div>`;
+                
+                for (const item of items.slice(0, 50)) {
+                    const name = typeof item === 'string' ? item : (item.name || item.path || JSON.stringify(item));
+                    html += `<div class="text-gray-300 text-[10px] font-mono">📄 ${escapeHtml(name)}</div>`;
+                }
+                
+                if (items.length > 50) {
+                    html += `<div class="text-gray-500 text-[10px]">...and ${items.length - 50} more</div>`;
+                }
+                
+                html += '</div>';
+            } else {
+                html += '<div class="text-gray-500 text-[10px]">No matches</div>';
+            }
+
+            return html;
+        }
+
+        // --- Search (grep) ---
+        function renderSearch(data) {
+            let html = '';
+
+            if (data.pattern) {
+                html += `<div class="text-purple-400 mb-2 font-mono text-[10px]">Pattern: ${escapeHtml(data.pattern)}</div>`;
+            }
+
+            const matches = data.matches || [];
+
+            if (matches.length > 0) {
+                html += '<div class="bg-black/50 rounded p-2 max-h-60 overflow-auto space-y-1">';
+                
+                for (const match of matches.slice(0, 20)) {
+                    const file = match.path || match.file || '';
+                    const line = match.line || match.lineNumber || '';
+                    const content = match.content || match.text || match.lines || '';
+                    
+                    html += `
+                        <div class="border-b border-gray-700 pb-1">
+                            <div class="text-blue-400 text-[10px] font-mono">${escapeHtml(file)}:${line}</div>
+                            <pre class="text-gray-300 text-[10px]">${escapeHtml(String(content))}</pre>
+                        </div>
+                    `;
+                }
+
+                if (matches.length > 20) {
+                    html += `<div class="text-gray-500 text-[10px]">...and ${matches.length - 20} more matches</div>`;
+                }
+                
+                html += '</div>';
+            } else {
+                html += '<div class="text-gray-500 text-[10px]">No matches found</div>';
+            }
+
+            return html;
+        }
+
+        // --- Web (webfetch) ---
+        function renderWeb(data) {
+            let html = '';
+
+            if (data.url) {
+                html += `
+                    <div class="flex items-center gap-2 mb-2 text-blue-400">
+                        <span>🌐</span>
+                        <a href="${escapeHtml(data.url)}" target="_blank" class="font-mono text-[10px] hover:underline">${escapeHtml(data.url)}</a>
+                    </div>
+                `;
+            }
+
+            if (data.status) {
+                const statusColor = data.status >= 200 && data.status < 300 ? 'text-green-400' : 'text-red-400';
+                html += `<div class="${statusColor} text-[10px] mb-1">Status: ${data.status}</div>`;
+            }
+
+            if (data.content) {
+                html += `
+                    <div class="bg-black/50 rounded p-2 max-h-40 overflow-auto">
+                        <pre class="text-gray-300 text-[10px]">${escapeHtml(data.content.substring(0, 1000))}${data.content.length > 1000 ? '...' : ''}</pre>
+                    </div>
+                `;
+            }
+
+            return html || '<div class="text-gray-500">No content</div>';
+        }
+
+        // --- Todo (updated to use correct properties) ---
+        function renderTodo(data) {
+            const todos = data.todos || [];
+
+            if (todos.length === 0) {
+                return '<div class="text-gray-500 text-[10px]">Todo list will update in real-time...</div>';
+            }
+
+            let html = '<div class="space-y-1">';
+
+            for (const todo of todos) {
+                const content = todo.content || todo.text || todo.task || todo.title || '';
+                const status = todo.status || (todo.done || todo.completed ? 'completed' : 'pending');
+                
+                const statusConfig = {
+                    'completed': { icon: '✅', textClass: 'line-through text-gray-500' },
+                    'in_progress': { icon: '🔄', textClass: 'text-yellow-300' },
+                    'pending': { icon: '⬜', textClass: 'text-gray-300' }
+                };
+
+                const config = statusConfig[status] || statusConfig['pending'];
+
+                html += `<div class="text-[11px] ${config.textClass}">${config.icon} ${escapeHtml(content)}</div>`;
+            }
+
+            html += '</div>';
+            return html;
+        }
+
+        // --- Raw (fallback) ---
+        function renderRaw(data) {
+            const input = data.input;
+            const output = data.output;
+
+            let html = '';
+
+            if (input) {
+                html += `
+                    <div class="mb-2">
+                        <div class="text-gray-500 text-[10px] mb-1">Input:</div>
+                        <pre class="bg-black/50 rounded p-2 text-gray-300 text-[10px] max-h-20 overflow-auto">${escapeHtml(JSON.stringify(input, null, 2))}</pre>
+                    </div>
+                `;
+            }
+
+            if (output) {
+                html += `
+                    <div>
+                        <div class="text-gray-500 text-[10px] mb-1">Output:</div>
+                        <pre class="bg-black/50 rounded p-2 text-gray-300 text-[10px] max-h-20 overflow-auto">${escapeHtml(JSON.stringify(output, null, 2))}</pre>
+                    </div>
+                `;
+            }
+
+            return html || '<div class="text-gray-500">No data</div>';
+        }
+
+        // --- File Change Card ---
+        // --- File Change Card (for session.diff events) ---
+        function addFileChangeCard(data) {
+            const panel = document.getElementById('tools-panel');
+            const cardId = `file-change-${Date.now()}`;
+            
+            const operationColors = {
+                'created': { border: 'border-green-500/50', text: 'text-green-400', icon: '✨', label: 'CREATED' },
+                'modified': { border: 'border-yellow-500/50', text: 'text-yellow-400', icon: '✏️', label: 'MODIFIED' },
+                'deleted': { border: 'border-red-500/50', text: 'text-red-400', icon: '🗑️', label: 'DELETED' },
+            };
+
+            const op = operationColors[data.operation] || operationColors['modified'];
+            const summary = data.summary || { added: 0, removed: 0 };
+
+            let summaryText = '';
+            if (summary.added > 0) summaryText += `<span class="text-green-400">+${summary.added}</span>`;
+            if (summary.added > 0 && summary.removed > 0) summaryText += ' / ';
+            if (summary.removed > 0) summaryText += `<span class="text-red-400">-${summary.removed}</span>`;
+
+            const div = document.createElement('div');
+            div.id = cardId;
+            div.className = `tool-card p-3 rounded bg-[#161B22] border ${op.border} text-xs`;
+            
+            div.innerHTML = `
+                <div class="flex items-center gap-2 mb-2 font-bold ${op.text}">
+                    <span class="file-toggle cursor-pointer">▼</span>
+                    <span>${op.icon}</span>
+                    <span>${op.label}</span>
+                    <span class="ml-auto text-gray-500 font-normal text-[10px]">${summaryText}</span>
+                </div>
+                <div class="file-body">
+                    <div class="flex items-center gap-2 mb-2 text-blue-400">
+                        <span>📄</span>
+                        <span class="font-mono">${escapeHtml(data.path || 'Unknown file')}</span>
+                    </div>
+                    ${renderHunks(data.hunks)}
+                </div>
+            `;
+
+            panel.insertBefore(div, panel.firstChild);
+
+            // Add collapse/expand listener
+            setTimeout(() => {
+                const card = document.getElementById(cardId);
+                if (card) {
+                    const toggle = card.querySelector('.file-toggle');
+                    const body = card.querySelector('.file-body');
+                    if (toggle && body) {
+                        toggle.onclick = () => {
+                            body.classList.toggle('hidden');
+                            toggle.textContent = body.classList.contains('hidden') ? '▶' : '▼';
+                        };
+                    }
+                }
+            }, 0);
+        }
+
+        // --- Render Diff Hunks ---
+        function renderHunks(hunks) {
+            if (!hunks || hunks.length === 0) {
+                return '<div class="text-gray-500 text-[10px]">No diff available</div>';
+            }
+
+            let html = '<div class="bg-black/50 rounded overflow-hidden max-h-80 overflow-auto">';
+
+            for (const hunk of hunks) {
+                // Hunk header
+                html += `
+                    <div class="bg-blue-900/30 px-2 py-1 text-blue-400 text-[10px] font-mono border-b border-gray-700">
+                        @@ -${hunk.oldStart} +${hunk.newStart} @@
                     </div>
                 `;
 
-                panel.insertBefore(div, panel.firstChild);
+                // Lines
+                let oldLineNum = hunk.oldStart;
+                let newLineNum = hunk.newStart;
+
+                for (const line of hunk.lines) {
+                    let lineClass = '';
+                    let bgClass = '';
+                    let prefix = ' ';
+                    let oldNum = '';
+                    let newNum = '';
+
+                    switch (line.type) {
+                        case 'added':
+                            lineClass = 'text-green-400';
+                            bgClass = 'bg-green-900/20';
+                            prefix = '+';
+                            newNum = newLineNum++;
+                            break;
+                        case 'removed':
+                            lineClass = 'text-red-400';
+                            bgClass = 'bg-red-900/20';
+                            prefix = '-';
+                            oldNum = oldLineNum++;
+                            break;
+                        case 'context':
+                        default:
+                            lineClass = 'text-gray-400';
+                            bgClass = '';
+                            prefix = ' ';
+                            oldNum = oldLineNum++;
+                            newNum = newLineNum++;
+                            break;
+                    }
+
+                    html += `
+                        <div class="flex ${bgClass} hover:bg-white/5">
+                            <span class="w-8 text-right pr-1 text-gray-600 text-[10px] select-none border-r border-gray-700">${oldNum}</span>
+                            <span class="w-8 text-right pr-1 text-gray-600 text-[10px] select-none border-r border-gray-700">${newNum}</span>
+                            <pre class="flex-1 px-2 ${lineClass} text-[10px]"><span class="select-none">${prefix}</span>${escapeHtml(line.content)}</pre>
+                        </div>
+                    `;
+                }
             }
+
+            html += '</div>';
+            return html;
+        }
+
+        // --- Session Status ---
+        function updateSessionStatus(status) {
+            const statusEl = document.getElementById('session-status');
+            
+            // Handle object status
+            let statusKey = status;
+            if (typeof status === 'object') {
+                statusKey = status.status || status.state || 'unknown';
+            }
+            
+            const statusMap = {
+                'idle': { text: 'Ready', class: 'text-gray-500' },
+                'running': { text: '⚡ Running...', class: 'text-yellow-400' },
+                'thinking': { text: '🤔 Thinking...', class: 'text-blue-400' },
+                'busy': { text: '⚡ Busy...', class: 'text-yellow-400' }
+            };
+            
+            const config = statusMap[statusKey] || { text: String(statusKey), class: 'text-gray-500' };
+            statusEl.innerText = config.text;
+            statusEl.className = config.class;
+        }
+
+        // --- Send Message ---
+        async function sendMessage() {
+            const input = document.getElementById('user-input');
+            const text = input.value.trim();
+            if (!text) return;
+
+            input.value = '';
+            appendUserMessage(text);
+
+            if (folderConnected) {
+                // Full agent mode - use OpenCode
+                const agent = document.getElementById('mode-selector').value;
+                await fetch(`${API_URL}/chat`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: text, agent: agent })
+                });
+            } else {
+                // Simple chat mode - use LangChain
+                updateSessionStatus('Thinking...');
+                await fetch(`${API_URL}/chat-simple`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: text, sessionId: simpleSessionId })
+                });
+                updateSessionStatus('Ready');
+            }
+        }
+
+        function appendUserMessage(text) {
+            const container = document.getElementById('chat-container');
+            const div = document.createElement('div');
+            div.className = "bg-[#1F6FEB]/20 border border-[#1F6FEB]/40 text-[#58A6FF] p-3 rounded-lg ml-10 text-sm";
+            div.innerHTML = `<strong>User</strong><div class="mt-1">${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+            container.appendChild(div);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function addSystemMessage(message, type = 'info') {
+            const container = document.getElementById('chat-container');
+            const div = document.createElement('div');
+            const color = type === 'error' ? 'text-red-400 border-red-500/30' : 'text-gray-500 border-gray-700';
+            div.className = `text-center text-xs ${color} border rounded p-2 mx-10`;
+            div.innerText = message;
+            container.appendChild(div);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function escapeHtml(text) {
+            if (typeof text !== 'string') return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function handleEnter(e) {
+            if (e.key === 'Enter') sendMessage();
+        }
+
+        // --- Mode Change Handler ---
+        function setupModeSelector() {
+            const selector = document.getElementById('mode-selector');
+            const indicator = document.getElementById('mode-indicator');
+            
+            const modeInfo = {
+                'build': '🔨 Build mode: Agent will execute changes',
+                'plan': '📝 Plan mode: Agent will only plan, no changes made'
+            };
+
+            selector.addEventListener('change', (e) => {
+                const mode = e.target.value;
+                indicator.innerText = modeInfo[mode];
+                
+                if (mode === 'build') {
+                    indicator.className = 'mt-2 text-[10px] text-green-500/70';
+                } else {
+                    indicator.className = 'mt-2 text-[10px] text-yellow-500/70';
+                }
+            });
+        }
+
+        // Initialize mode selector on page load
+        setupModeSelector();
+
+        // --- Todo Panel (Real-time updates) ---
+        let currentTodos = [];
+
+        function updateTodoPanel(todos) {
+            currentTodos = todos;
+            
+            // Find or create todo card in tools panel
+            const panel = document.getElementById('tools-panel');
+            let todoCard = document.getElementById('todo-card');
+            
+            if (!todoCard) {
+                todoCard = document.createElement('div');
+                todoCard.id = 'todo-card';
+                todoCard.className = 'tool-card p-3 rounded bg-[#161B22] border border-purple-500/50 text-xs';
+                panel.insertBefore(todoCard, panel.firstChild);
+            }
+
+            const completed = todos.filter(t => t.status === 'completed').length;
+            const total = todos.length;
+            const progress = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+            todoCard.innerHTML = `
+                <div class="flex items-center gap-2 mb-2 font-bold text-purple-400">
+                    <span class="todo-toggle cursor-pointer">▼</span>
+                    <span>📋</span>
+                    <span>TODOWRITE</span>
+                    <span class="ml-auto text-gray-500 font-normal text-[10px]">${completed}/${total} (${progress}%)</span>
+                </div>
+                <div class="todo-body">
+                    <!-- Progress Bar -->
+                    <div class="w-full bg-gray-700 rounded-full h-1.5 mb-3">
+                        <div class="bg-purple-500 h-1.5 rounded-full transition-all duration-300" style="width: ${progress}%"></div>
+                    </div>
+                    <!-- Todo Items -->
+                    <div class="space-y-1 max-h-60 overflow-y-auto">
+                        ${todos.map(todo => renderTodoItem(todo)).join('')}
+                    </div>
+                </div>
+            `;
+
+            // Add collapse listener
+            setTimeout(() => {
+                const toggle = todoCard.querySelector('.todo-toggle');
+                const body = todoCard.querySelector('.todo-body');
+                if (toggle && body) {
+                    toggle.onclick = () => {
+                        body.classList.toggle('hidden');
+                        toggle.textContent = body.classList.contains('hidden') ? '▶' : '▼';
+                    };
+                }
+            }, 0);
+        }
+
+        function renderTodoItem(todo) {
+            const statusConfig = {
+                'completed': { icon: '✅', textClass: 'line-through text-gray-500', bg: 'bg-green-900/20' },
+                'in_progress': { icon: '🔄', textClass: 'text-yellow-300', bg: 'bg-yellow-900/20' },
+                'pending': { icon: '⬜', textClass: 'text-gray-300', bg: '' }
+            };
+
+            const priorityConfig = {
+                'high': 'border-l-2 border-red-500',
+                'medium': 'border-l-2 border-yellow-500',
+                'low': 'border-l-2 border-gray-500'
+            };
+
+            const status = statusConfig[todo.status] || statusConfig['pending'];
+            const priority = priorityConfig[todo.priority] || '';
+
+            return `
+                <div class="flex items-start gap-2 p-1.5 rounded ${status.bg} ${priority}">
+                    <span class="flex-shrink-0">${status.icon}</span>
+                    <span class="${status.textClass} text-[11px]">${escapeHtml(todo.content)}</span>
+                </div>
+            `;
+        }
+
+        // --- File Edited Card ---
+        function addFileEditedCard(filePath) {
+            const panel = document.getElementById('tools-panel');
+            const cardId = `file-edited-${Date.now()}`;
+            
+            const div = document.createElement('div');
+            div.id = cardId;
+            div.className = 'tool-card p-3 rounded bg-[#161B22] border border-blue-500/50 text-xs';
+            
+            div.innerHTML = `
+                <div class="flex items-center gap-2 mb-2 font-bold text-blue-400">
+                    <span>✏️</span>
+                    <span>FILE EDITED</span>
+                </div>
+                <div class="flex items-center gap-2 text-white">
+                    <span>📄</span>
+                    <span class="font-mono text-[11px]">${escapeHtml(filePath)}</span>
+                </div>
+            `;
+
+            panel.insertBefore(div, panel.firstChild);
+        }
+
+        function updateSessionStatus(status) {
+            document.getElementById('session-status').innerText = status;
+        }
     </script>
 </body>
 </html>
