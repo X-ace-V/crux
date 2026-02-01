@@ -13,8 +13,8 @@ function createWindow() {
   const mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
-    title: 'Crux',
-    icon: path.join(__dirname, '../build/icon.png'),
+    frame: false,
+    icon: path.join(__dirname, '../build/icon-24.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -52,6 +52,24 @@ ipcMain.handle('select-folder', async () => {
     path: folderPath,
     name: folderName
   };
+});
+
+// Title bar window controls
+ipcMain.on('window-minimize', () => {
+  BrowserWindow.getFocusedWindow()?.minimize();
+});
+
+ipcMain.on('window-maximize', () => {
+  const win = BrowserWindow.getFocusedWindow();
+  if (win?.isMaximized()) {
+    win.unmaximize();
+  } else {
+    win?.maximize();
+  }
+});
+
+ipcMain.on('window-close', () => {
+  BrowserWindow.getFocusedWindow()?.close();
 });
 
 app.whenReady().then(createWindow);
