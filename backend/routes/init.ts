@@ -10,6 +10,7 @@ import {
 import { startEventListener } from '../listeners/index.js';
 import { getFullSkillsPrompt } from '../services/skills.js';
 import { state } from '../state.js';
+import { getChatHistory } from '../services/langchain.js';
 
 interface InitBody {
   folderPath: string;
@@ -50,6 +51,19 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
         },
       });
       console.log(`[SERVER] Skills injected into session`);
+    }
+
+    // Inject previous chat history for context continuity
+    const chatHistory = getChatHistory('default');
+    if (chatHistory && state.client) {
+      await state.client.session.prompt({
+        path: { id: session.id },
+        body: {
+          noReply: true,
+          parts: [{ type: 'text', text: chatHistory }],
+        },
+      });
+      console.log(`[SERVER] Chat history injected into session`);
     }
 
     console.log(`[SERVER] Session ID: ${session.id}`);

@@ -4,6 +4,9 @@ import { state } from '../state.js';
 import { sendSystem } from '../services/sse.js';
 
 export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
+  // CRITICAL: Tell Fastify we're handling the response ourselves
+  reply.hijack();
+  
   const { raw } = reply;
 
   raw.writeHead(200, {
