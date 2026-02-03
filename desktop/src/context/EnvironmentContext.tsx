@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useState, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import type { ThinkingStep } from '../types/chat';
 import type { Citation } from '../components/chat/citations/CitationParser';
@@ -32,48 +32,48 @@ export const EnvironmentProvider = ({ children }: { children: ReactNode }) => {
   const [artifacts, setArtifacts] = useState<ArtifactFile[] | null>(null);
   const [isSidebarExpanded, setSidebarExpanded] = useState(false);
 
-  const toggleEnvironment = () => {
+  const toggleEnvironment = useCallback(() => {
     if (isOpen && panelView === 'thoughts') {
       setPanelView('computer');
     } else {
       setPanelView('computer');
       setIsOpen(prev => !prev);
     }
-  };
+  }, [isOpen, panelView]);
 
-  const openEnvironment = () => {
+  const openEnvironment = useCallback(() => {
     setPanelView('computer');
     setIsOpen(true);
-  };
+  }, []);
 
-  const openThoughts = (steps: ThinkingStep[]) => {
+  const openThoughts = useCallback((steps: ThinkingStep[]) => {
     setThoughtLogs(steps);
     setCitationLogs(null);
     setPanelView('thoughts');
     setIsOpen(true);
-  };
+  }, []);
 
-  const openCitations = (citations: Citation[]) => {
+  const openCitations = useCallback((citations: Citation[]) => {
     setCitationLogs(citations);
     setThoughtLogs(null);
     setPanelView('citations');
     setIsOpen(true);
-  };
+  }, []);
 
-  const openComputerWithArtifacts = (newArtifacts: ArtifactFile[]) => {
+  const openComputerWithArtifacts = useCallback((newArtifacts: ArtifactFile[]) => {
     setArtifacts(newArtifacts);
     setThoughtLogs(null);
     setCitationLogs(null);
     setPanelView('computer');
     setIsOpen(true);
-  };
+  }, []);
 
-  const closeSidePanel = () => {
+  const closeSidePanel = useCallback(() => {
     setIsOpen(false);
     setThoughtLogs(null);
     setCitationLogs(null);
     setArtifacts(null);
-  };
+  }, []);
 
   return (
     <EnvironmentContext.Provider value={{

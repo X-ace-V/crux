@@ -9,7 +9,7 @@ import {
   useRef,
   type ReactNode,
 } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useCoworkSSE } from '../hooks/useCoworkSSE';
 import {
   initCoworkSession,
@@ -75,9 +75,10 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   // Router hooks
   const { sessionId: urlSessionId } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
 
   // Session State
-  const [sessionId, setSessionId] = useState<string | null>(urlSessionId || null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [opencodeSessionId, setOpencodeSessionId] = useState<string | null>(null);
   const [sessionTitle, setSessionTitle] = useState<string | null>(null);
   const [folderPath, setFolderPath] = useState<string | null>(null);
@@ -92,11 +93,12 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   // Cowork Mode
   const [coworkMode, setCoworkMode] = useState<'build' | 'plan'>('build');
 
-  // Track if session was just created (to avoid reloading)
-  const justCreatedSessionRef = useRef(false);
-  const isLoadingSessionRef = useRef(false);
+  // Refs for tracking
+  const lastLoadedSessionRef = useRef<string | null>(null);
+  const isCurrentlyLoadingRef = useRef(false);
+  const skipNextUrlEffectRef = useRef(false);
 
-  // SSE Hook - always enabled when in cowork context
+  // SSE Hook
   const {
     isConnected,
     toolEvents,
@@ -117,61 +119,58 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   // Derived state
   const isFolderConnected = !!sessionId && !!folderPath;
 
-  // Sync sessionId with URL param and handle new chat
-  useEffect(() => {
-    if (urlSessionId && urlSessionId !== sessionId) {
-      // Navigating to existing session
-      setSessionId(urlSessionId);
-    } else if (!urlSessionId && sessionId) {
-      // Navigating to /cowork (new chat) - reset all state
-      setSessionId(null);
-      setOpencodeSessionId(null);
-      setSessionTitle(null);
-      setFolderPath(null);
-      setFolderName(null);
-      setMessages([]);
-      setError(null);
-      clearToolEvents();
-      clearFileDiffs();
-      clearThinkingSteps();
+  // --- Reset all state helper ---
+  const resetAllState = useCallback(() => {
+    console.log('[Cowork] Resetting all state');
+    setSessionId(null);
+    setOpencodeSessionId(null);
+    setSessionTitle(null);
+    setFolderPath(null);
+    setFolderName(null);
+    setMessages([]);
+    setError(null);
+    setIsLoading(false);
+    clearToolEvents();
+    clearFileDiffs();
+    clearThinkingSteps();
+    resetSSEState();
+    lastLoadedSessionRef.current = null;
+  }, [clearToolEvents, clearFileDiffs, clearThinkingSteps, resetSSEState]);
+
+  // --- Load session from API ---
+  const loadSession = useCallback(async (id: string) => {
+    // Prevent duplicate loads
+    if (isCurrentlyLoadingRef.current) {
+      console.log('[Cowork] Already loading, skipping');
+      return;
     }
-  }, [urlSessionId, sessionId, clearToolEvents, clearFileDiffs, clearThinkingSteps]);
-
-  // Load existing session when URL has sessionId
-  useEffect(() => {
-    if (urlSessionId && !justCreatedSessionRef.current && !isLoadingSessionRef.current) {
-      loadSession(urlSessionId);
+    
+    if (lastLoadedSessionRef.current === id) {
+      console.log('[Cowork] Session already loaded:', id);
+      return;
     }
-    justCreatedSessionRef.current = false;
-  }, [urlSessionId]);
 
-  // Handle session title updates from SSE
-  useEffect(() => {
-    if (sessionUpdates && sessionUpdates.sessionId === sessionId) {
-      setSessionTitle(sessionUpdates.title);
-      clearSessionUpdates();
-
-      // Notify sidebar to refresh
-      window.dispatchEvent(new CustomEvent('session-title-updated'));
-    }
-  }, [sessionUpdates, sessionId, clearSessionUpdates]);
-
-  // Load session helper
-  const loadSession = async (id: string) => {
-    if (isLoadingSessionRef.current) return;
-
-    isLoadingSessionRef.current = true;
+    console.log('[Cowork] Loading session:', id);
+    isCurrentlyLoadingRef.current = true;
     setIsLoading(true);
+    setMessages([]); // Clear immediately
 
     try {
       const session = await fetchSession(id);
 
       if (session) {
+        setSessionId(id);
         setSessionTitle(session.title);
         setFolderPath(session.folderPath);
         setOpencodeSessionId(session.opencodeSessionId);
 
-        // Convert stored messages to Message format
+        if (session.folderPath) {
+          const name = session.folderPath.split('/').pop() || session.folderPath;
+          setFolderName(name);
+        } else {
+          setFolderName(null);
+        }
+
         const loadedMessages: Message[] = session.messages.map((msg: StoredMessage) => ({
           role: msg.role === 'assistant' ? 'agent' : 'user',
           content: msg.content,
@@ -180,26 +179,64 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         }));
 
         setMessages(loadedMessages);
+        lastLoadedSessionRef.current = id;
         console.log('[Cowork] Loaded session:', id, 'with', loadedMessages.length, 'messages');
       } else {
         console.log('[Cowork] Session not found:', id);
+        setMessages([]);
       }
     } catch (err) {
       console.error('[Cowork] Error loading session:', err);
+      setError(err instanceof Error ? err.message : 'Failed to load session');
+      setMessages([]);
     } finally {
       setIsLoading(false);
-      isLoadingSessionRef.current = false;
+      isCurrentlyLoadingRef.current = false;
     }
-  };
+  }, []);
 
-  // Create agent message immediately when thinking steps arrive (before text streams)
+  // --- MAIN URL SYNC EFFECT ---
+  // This is the ONLY effect that should react to URL changes
+  useEffect(() => {
+    // Skip if we just created a session (prevents reload after sendMessage creates one)
+    if (skipNextUrlEffectRef.current) {
+      skipNextUrlEffectRef.current = false;
+      console.log('[Cowork] Skipping URL effect (just created session)');
+      return;
+    }
+
+    console.log('[Cowork] URL effect running. urlSessionId:', urlSessionId, 'current sessionId:', sessionId);
+
+    if (urlSessionId) {
+      // We have a session ID in URL - load it if different
+      if (urlSessionId !== lastLoadedSessionRef.current) {
+        loadSession(urlSessionId);
+      }
+    } else {
+      // No session ID in URL (/cowork) - reset to fresh state
+      if (lastLoadedSessionRef.current !== null || messages.length > 0) {
+        resetAllState();
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlSessionId, location.pathname]); // Include location.pathname to catch all navigation
+
+  // --- Handle session title updates from SSE ---
+  useEffect(() => {
+    if (sessionUpdates && sessionUpdates.sessionId === sessionId) {
+      setSessionTitle(sessionUpdates.title);
+      clearSessionUpdates();
+      window.dispatchEvent(new CustomEvent('session-title-updated'));
+    }
+  }, [sessionUpdates, sessionId, clearSessionUpdates]);
+
+  // --- Sync SSE thinking steps to messages ---
   useEffect(() => {
     if (thinkingSteps.length === 0) return;
 
     setMessages((prev) => {
       const lastMsg = prev[prev.length - 1];
 
-      // If last message is already a streaming agent message, update its thinking steps
       if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
         const updated = [...prev];
         updated[updated.length - 1] = {
@@ -210,7 +247,6 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         return updated;
       }
 
-      // If last message is user message (or no messages), create new agent message
       if (!lastMsg || lastMsg.role === 'user') {
         return [
           ...prev,
@@ -229,14 +265,12 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   }, [thinkingSteps]);
 
   // --- Sync SSE streaming text to messages ---
-
   useEffect(() => {
     if (!streamingText) return;
 
     setMessages((prev) => {
       const lastMsg = prev[prev.length - 1];
 
-      // If last message is already streaming agent message, update its content
       if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
         const updated = [...prev];
         updated[updated.length - 1] = {
@@ -246,7 +280,6 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         return updated;
       }
 
-      // Fallback: create new message if none exists (shouldn't happen normally)
       return [
         ...prev,
         {
@@ -260,28 +293,38 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   }, [streamingText]);
 
   // --- Mark message complete when agent stops working ---
-
   useEffect(() => {
-    if (!isAgentWorking && messages.length > 0) {
-      setMessages((prev) => {
-        const lastMsg = prev[prev.length - 1];
-        if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
-          const updated = [...prev];
-          updated[updated.length - 1] = {
-            ...lastMsg,
-            isStreaming: false,
-            thinkingSteps: thinkingSteps.length > 0 ? [...thinkingSteps] : lastMsg.thinkingSteps,
-            fullThinkingHistory: thinkingSteps.length > 0 ? [...thinkingSteps] : undefined,
-          };
-          return updated;
-        }
-        return prev;
-      });
-      setIsLoading(false);
-      // Clear thinking steps for next message
-      clearThinkingSteps();
-    }
-  }, [isAgentWorking, messages.length, thinkingSteps, clearThinkingSteps]);
+    if (isAgentWorking) return; // Only run when agent STOPS working
+    
+    setMessages((prev) => {
+      if (prev.length === 0) return prev;
+      
+      const lastMsg = prev[prev.length - 1];
+      if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
+        const updated = [...prev];
+        updated[updated.length - 1] = {
+          ...lastMsg,
+          isStreaming: false,
+          thinkingSteps: thinkingSteps.length > 0 ? [...thinkingSteps] : lastMsg.thinkingSteps,
+          fullThinkingHistory: thinkingSteps.length > 0 ? [...thinkingSteps] : undefined,
+        };
+        setIsLoading(false);
+        return updated;
+      }
+      return prev;
+    });
+  }, [isAgentWorking, thinkingSteps]);
+
+  // --- Listen for "New Chat" click when already at /cowork ---
+  useEffect(() => {
+    const handleNewChat = () => {
+      console.log('[Cowork] New chat event received');
+      resetAllState();
+    };
+
+    window.addEventListener('cowork-new-chat', handleNewChat);
+    return () => window.removeEventListener('cowork-new-chat', handleNewChat);
+  }, [resetAllState]);
 
   // --- Actions ---
 
@@ -291,12 +334,12 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       setError(null);
 
       try {
-        // Ensure we have a session ID
         let currentSessionId = sessionId;
         if (!currentSessionId) {
           currentSessionId = crypto.randomUUID();
           setSessionId(currentSessionId);
-          justCreatedSessionRef.current = true;
+          lastLoadedSessionRef.current = currentSessionId;
+          skipNextUrlEffectRef.current = true;
           navigate(`/cowork/${currentSessionId}`, { replace: true });
         }
 
@@ -306,8 +349,6 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           setOpencodeSessionId(response.opencodeSessionId || null);
           setFolderPath(path);
           setFolderName(name);
-
-          // Clear previous state
           setMessages([]);
           clearToolEvents();
           clearFileDiffs();
@@ -328,14 +369,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   );
 
   const disconnectFolder = useCallback(() => {
-    // Keep sessionId - only disconnect folder
     setOpencodeSessionId(null);
     setFolderPath(null);
     setFolderName(null);
-    // Don't clear messages - keep chat history
     setError(null);
     resetSSEState();
-
     console.log('[Cowork] Folder disconnected');
   }, [resetSSEState]);
 
@@ -343,16 +381,15 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     async (text: string) => {
       if (!text.trim()) return;
 
-      // Generate session ID if this is the first message
       let currentSessionId = sessionId;
       if (!currentSessionId) {
         currentSessionId = crypto.randomUUID();
         setSessionId(currentSessionId);
-        justCreatedSessionRef.current = true;
+        lastLoadedSessionRef.current = currentSessionId;
+        skipNextUrlEffectRef.current = true; // Prevent URL effect from reloading
         navigate(`/cowork/${currentSessionId}`, { replace: true });
       }
 
-      // Add user message
       const userMessage: Message = {
         role: 'user',
         content: text,
@@ -363,20 +400,15 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
       try {
         if (isFolderConnected) {
-          // Use OpenCode agent
           await sendAgentMessage(text, currentSessionId, coworkMode);
-          // Response comes via SSE, not HTTP response
         } else {
-          // Use simple chat
           await sendSimpleMessage(text, currentSessionId);
-          // Response comes via SSE
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to send message';
         setError(message);
         setIsLoading(false);
 
-        // Add error message
         setMessages((prev) => [
           ...prev,
           {
@@ -398,9 +430,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   const combinedError = error || sseError;
 
   // --- Context Value ---
-
   const value: CoworkContextType = {
-    // Session State
     sessionId,
     opencodeSessionId,
     sessionTitle,
@@ -409,33 +439,21 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     isInitializing,
     isConnected,
     isFolderConnected,
-
-    // Agent State
     isAgentWorking,
     streamingText,
     currentMessageId,
-
-    // Tool Events & Diffs
     toolEvents,
     fileDiffs,
     thinkingSteps,
-
-    // Messages
     messages,
     isLoading,
-
-    // Cowork Mode
     coworkMode,
     setCoworkMode,
-
-    // Actions
     connectFolder,
     disconnectFolder,
     sendMessage,
     clearToolEvents,
     clearFileDiffs,
-
-    // Error
     error: combinedError,
     clearError,
   };

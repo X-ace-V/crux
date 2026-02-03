@@ -9,7 +9,7 @@ import { handleChatMessage } from '../handlers/chatHandler';
 const WEBSEARCH_API_URL = 'http://localhost:5000/api';
 const CHAT_API_URL = 'http://localhost:5000';
 
-export const useSessionLoader = () => {
+export const useSessionLoader = (disabled: boolean = false) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -32,6 +32,9 @@ export const useSessionLoader = () => {
 
   // Load history when navigating to existing session
   useEffect(() => {
+    // Don't run in cowork mode
+    if (disabled) return;
+
     if (urlSessionId) {
       if (justCreatedSessionRef.current) {
         justCreatedSessionRef.current = false;
@@ -42,7 +45,7 @@ export const useSessionLoader = () => {
       setMessages([]);
       justCreatedSessionRef.current = false;
     }
-  }, [urlSessionId]);
+  }, [urlSessionId, disabled]);
 
   /**
    * Load session history from backend
@@ -87,6 +90,11 @@ export const useSessionLoader = () => {
     mode?: string,
     attachments: Attachment[] = []
   ) => {
+    if (disabled) {
+      console.warn('[useSessionLoader] sendMessage called while disabled');
+      return;
+    }
+    
     const newUserMsg: Message = {
       role: 'user',
       content: text,

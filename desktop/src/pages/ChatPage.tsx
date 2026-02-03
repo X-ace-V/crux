@@ -19,7 +19,7 @@ const ChatPage = () => {
 
   // Use cowork context when in cowork mode, otherwise use session loader
   const coworkContext = isCoworkMode ? useCowork() : null;
-  const sessionLoader = useSessionLoader();
+  const sessionLoader = useSessionLoader(isCoworkMode);
 
   // Select the right messages/loading state based on mode
   const messages = isCoworkMode && coworkContext ? coworkContext.messages : sessionLoader.messages;
@@ -38,21 +38,30 @@ const ChatPage = () => {
 
   // Auto-open computer panel ONCE when first tool event arrives
   useEffect(() => {
-    if (
-      isCoworkMode && 
-      coworkContext && 
-      coworkContext.toolEvents.length > 0 && 
-      !hasAutoOpenedRef.current
-    ) {
+    // Only run in cowork mode with active context
+    if (!isCoworkMode || !coworkContext) {
+      hasAutoOpenedRef.current = false;
+      return;
+    }
+
+    const hasToolEvents = coworkContext.toolEvents.length > 0;
+
+    // Open panel when first tool event arrives
+    if (hasToolEvents && !hasAutoOpenedRef.current) {
       openEnvironment();
       hasAutoOpenedRef.current = true;
     }
-    
-    // Reset when tool events are cleared (new session or folder disconnect)
-    if (coworkContext?.toolEvents.length === 0) {
+
+    // Reset flag when tool events are cleared (new session)
+    if (!hasToolEvents) {
       hasAutoOpenedRef.current = false;
     }
   }, [isCoworkMode, coworkContext?.toolEvents.length, openEnvironment]);
+
+  // Reset auto-open flag when session changes
+  useEffect(() => {
+    hasAutoOpenedRef.current = false;
+  }, [coworkContext?.sessionId]);
 
   return (
     <div className="w-full h-full flex overflow-hidden bg-light-bg dark:bg-dark-bg relative">

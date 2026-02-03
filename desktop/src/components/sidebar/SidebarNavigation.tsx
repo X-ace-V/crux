@@ -40,7 +40,13 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
   const handleNewChat = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (isCoworkActive) {
-      navigate('/cowork');
+      // If already at /cowork, force a reset by navigating away and back
+      if (location.pathname === '/cowork') {
+        // Dispatch event to trigger reset in CoworkContext
+        window.dispatchEvent(new CustomEvent('cowork-new-chat'));
+      } else {
+        navigate('/cowork');
+      }
     } else {
       navigate('/');
     }
