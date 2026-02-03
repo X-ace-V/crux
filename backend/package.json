@@ -16,10 +16,13 @@
     "@fastify/cors": "^11.2.0",
     "@langchain/core": "^1.1.18",
     "@langchain/google-genai": "^2.1.14",
+    "@opencode-ai/plugin": "^1.1.49",
     "@opencode-ai/sdk": "^1.1.26",
+    "@tavily/core": "^0.7.1",
     "dotenv": "^17.2.3",
     "fastify": "^5.7.1",
-    "lowdb": "^7.0.1"
+    "lowdb": "^7.0.1",
+    "zod": "^4.3.6"
   },
   "devDependencies": {
     "@types/node": "^25.0.10",

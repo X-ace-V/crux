@@ -5,12 +5,21 @@ import type { Session } from '@opencode-ai/sdk';
 import { OPENCODE_CMD, OPENCODE_PORT } from '../config.js';
 import { state, OpencodeClient } from '../state.js';
 import { sendSSE } from './sse.js';
+import path from 'path';                              
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 // OpenWork config - disable question tool so agent asks in chat
 const OPENWORK_CONFIG = {
   permission: {
     question: 'deny',
+    webfetch: 'allow',
   },
+  plugin: [
+    `file://${path.resolve(__dirname, '../opencode-plugin/openwork-tools.ts')}`,
+  ],
 };
 
 export const startOpencodeServer = (cwd: string): Promise<string> => {
