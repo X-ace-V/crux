@@ -1,8 +1,8 @@
 // listeners/messageHandlers.ts
-import { state } from '../state.js';
+import { state, resetMessageAccumulator } from '../state.js';
 import { sendSSE } from '../services/sse.js';
 import { parseToolData } from '../utils/toolParser.js';
-import { updateAssistantMessage } from '../services/database.js';
+import { updateLastEmptyAssistantMessage } from '../services/database.js';
 
 // Track message roles by messageID
 const messageRoles = new Map<string, string>();
@@ -61,6 +61,9 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
     const isNew = !previousContent;
     state.messageParts.set(partId, part.text);
 
+    // Accumulate reasoning
+    state.messageAccumulator.reasoning = part.text;
+
     console.log(`[REASONING]: ${part.text.substring(0, 50)}...`);
     sendSSE('agent_reasoning', {
       id: partId,
@@ -82,6 +85,28 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
 
     console.log(`[TOOL]: ${toolName} - ${status}`);
 
+    const parsed = parseToolData(toolName, input, output, status, metadata);
+
+    // Accumulate tool call
+    const toolCall = {
+      id: partId,
+      tool: toolName,
+      status: status || 'pending',
+      displayType: parsed.displayType,
+      title: part.state?.title,
+      input: input || {},
+      output: output || {},
+      timestamp: Date.now(),
+    };
+
+    // Update or add tool call in accumulator
+    const existingIndex = state.messageAccumulator.toolCalls.findIndex(t => t.id === partId);
+    if (existingIndex >= 0) {
+      state.messageAccumulator.toolCalls[existingIndex] = toolCall;
+    } else {
+      state.messageAccumulator.toolCalls.push(toolCall);
+    }
+
     // Debug log - only when tool completes
     if (status === 'completed') {
       console.log(`[TOOL COMPLETE ${toolName}]:`, JSON.stringify({
@@ -91,12 +116,10 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
       }, null, 2));
     }
 
-    const parsed = parseToolData(toolName, input, output, status, metadata);
-
     sendSSE('agent_tool', {
       id: partId,
       messageId: messageId,
-      sessionId: state.currentSessionId, 
+      sessionId: state.currentSessionId,
       callId: part.callID,
       title: part.state?.title,
       ...parsed,
@@ -132,30 +155,41 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties): void
   if (info.role === 'assistant' && info.time?.completed) {
     console.log(`[MESSAGE COMPLETE]: ${info.id}`);
 
-    // Get accumulated content for this message
     const sessionId = state.currentSessionId;
-    
-    if (sessionId && info.id) {
-      // Find all parts for this message and combine text
-      const textContent: string[] = [];
-      for (const [partId, content] of state.messageParts.entries()) {
-        if (partId.includes(info.id)) {
-          textContent.push(content);
+
+    if (sessionId) {
+      // Get the accumulated text content
+      let fullText = '';
+      for (const content of state.messageParts.values()) {
+        if (content) {
+          fullText = content; // Take the latest (text parts overwrite)
         }
       }
-      
-      // Store final message to database (async, don't block)
-      if (textContent.length > 0) {
-        updateAssistantMessage(sessionId, info.id, textContent.join('')).catch((err) =>
-          console.error('[DB] Failed to store message:', err)
-        );
-      }
+
+      // Get accumulated data
+      const { toolCalls, reasoning, fileDiffs } = state.messageAccumulator;
+
+      console.log(`[SAVING] Session: ${sessionId}, Text: ${fullText.length} chars, Tools: ${toolCalls.length}, Diffs: ${fileDiffs.length}`);
+
+      // Store everything to database
+      updateLastEmptyAssistantMessage(
+        sessionId,
+        fullText,
+        toolCalls.length > 0 ? toolCalls : undefined,
+        reasoning || undefined,
+        fileDiffs.length > 0 ? fileDiffs : undefined
+      ).catch((err) =>
+        console.error('[DB] Failed to store message:', err)
+      );
+
+      // Reset accumulator for next message
+      resetMessageAccumulator();
     }
 
     sendSSE('message_complete', {
       id: info.id,
       sessionId: sessionId,
-      sessionID: info.sessionID,  // Keep OpenCode's sessionID too
+      sessionID: info.sessionID,
       role: info.role,
       cost: info.cost,
       tokens: info.tokens,

@@ -8,20 +8,35 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Types
+export interface ToolCall {
+  id: string;
+  tool: string;
+  status: string;
+  displayType: string;
+  title?: string;
+  input: Record<string, any>;
+  output: Record<string, any>;
+  timestamp: number;
+}
+
+export interface FileDiff {
+  id: string;
+  path: string;
+  operation: 'created' | 'modified' | 'deleted';
+  summary: { added: number; removed: number };
+  hunks: any[];
+  raw?: string;
+  timestamp: number;
+}
+
 export interface Message {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   timestamp: string;
   toolCalls?: ToolCall[];
-}
-
-export interface ToolCall {
-  id: string;
-  tool: string;
-  status: string;
-  input: Record<string, any>;
-  output: Record<string, any>;
+  reasoning?: string;
+  fileDiffs?: FileDiff[];
 }
 
 export interface ChatSession {
@@ -170,4 +185,43 @@ export const updateAssistantMessage = async (
   await db.write();
 
   return message;
+};
+
+// Update the last empty assistant message in a session (for OpenCode streaming)
+export const updateLastEmptyAssistantMessage = async (
+  sessionId: string,
+  content: string,
+  toolCalls?: ToolCall[],
+  reasoning?: string,
+  fileDiffs?: FileDiff[]
+): Promise<Message | null> => {
+  await db.read();
+
+  const session = db.data!.sessions.find((s) => s.id === sessionId);
+  if (!session) return null;
+
+  // Find the last assistant message with empty content
+  for (let i = session.messages.length - 1; i >= 0; i--) {
+    const msg = session.messages[i];
+    if (msg.role === 'assistant' && msg.content === '') {
+      msg.content = content;
+      if (toolCalls && toolCalls.length > 0) {
+        msg.toolCalls = toolCalls;
+      }
+      if (reasoning) {
+        msg.reasoning = reasoning;
+      }
+      if (fileDiffs && fileDiffs.length > 0) {
+        msg.fileDiffs = fileDiffs;
+      }
+      session.updatedAt = new Date().toISOString();
+      await db.write();
+      
+      console.log(`[DATABASE] Updated assistant message - text: ${content.length} chars, tools: ${toolCalls?.length || 0}, diffs: ${fileDiffs?.length || 0}`);
+      return msg;
+    }
+  }
+
+  console.log(`[DATABASE] No empty assistant message found in session: ${sessionId}`);
+  return null;
 };
