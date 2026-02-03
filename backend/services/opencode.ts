@@ -15,7 +15,6 @@ const __dirname = path.dirname(__filename);
 const OPENWORK_CONFIG = {
   permission: {
     question: 'deny',
-    webfetch: 'allow',
   },
   plugin: [
     `file://${path.resolve(__dirname, '../opencode-plugin/openwork-tools.ts')}`,
