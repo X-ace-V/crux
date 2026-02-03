@@ -162,14 +162,19 @@ export interface StoredMessage {
   content: string;
   timestamp: string;
   toolCalls?: ToolCall[];
+  reasoning?: string;
+  fileDiffs?: FileDiff[];
 }
 
 export interface ToolCall {
   id: string;
   tool: string;
   status: string;
+  displayType: string;
+  title?: string;
   input: Record<string, any>;
   output: Record<string, any>;
+  timestamp: number;
 }
 
 export interface ChatSessionFull {

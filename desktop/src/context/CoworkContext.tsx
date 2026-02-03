@@ -17,7 +17,7 @@ import {
   sendSimpleMessage,
   fetchSession,
 } from '../api/coworkApi';
-import type { ToolEvent, FileDiff, StoredMessage } from '../types/cowork';
+import type { ToolEvent, FileDiff, StoredMessage, ToolStatus, DisplayType } from '../types/cowork';
 import type { Message, ThinkingStep } from '../types/chat';
 
 // --- Context Types ---
@@ -114,6 +114,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     clearThinkingSteps,
     clearSessionUpdates,
     resetState: resetSSEState,
+    setToolEventsState,
+    setFileDiffsState,
+    setThinkingStepsState,
   } = useCoworkSSE(true);
 
   // Derived state
@@ -153,7 +156,10 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     console.log('[Cowork] Loading session:', id);
     isCurrentlyLoadingRef.current = true;
     setIsLoading(true);
-    setMessages([]); // Clear immediately
+    setMessages([]);
+    clearToolEvents();
+    clearFileDiffs();
+    clearThinkingSteps();
 
     try {
       const session = await fetchSession(id);
@@ -165,20 +171,70 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         setOpencodeSessionId(session.opencodeSessionId);
 
         if (session.folderPath) {
-          const name = session.folderPath.split('/').pop() || session.folderPath;
+          const name = session.folderPath.split(/[/\\]/).pop() || session.folderPath;
           setFolderName(name);
         } else {
           setFolderName(null);
         }
 
-        const loadedMessages: Message[] = session.messages.map((msg: StoredMessage) => ({
-          role: msg.role === 'assistant' ? 'agent' : 'user',
-          content: msg.content,
-          isStreaming: false,
-          isAgentMode: session.mode === 'opencode',
-        }));
+        // Collect all tool events and file diffs from messages
+        const allToolEvents: ToolEvent[] = [];
+        const allFileDiffs: FileDiff[] = [];
+
+        const loadedMessages: Message[] = session.messages.map((msg: StoredMessage) => {
+          // For assistant messages, extract tools, diffs, reasoning
+          if (msg.role === 'assistant') {
+            // Convert stored tool calls to ToolEvent format
+            if (msg.toolCalls && msg.toolCalls.length > 0) {
+              const toolEventsFromMsg = msg.toolCalls.map((tc): ToolEvent => ({
+                id: tc.id,
+                messageId: msg.id,
+                tool: tc.tool,
+                status: (tc.status || 'completed') as ToolStatus,
+                displayType: (tc.displayType || 'default') as DisplayType,
+                title: tc.title,
+                data: {
+                  ...tc.input,
+                  ...tc.output,
+                },
+                timestamp: tc.timestamp || Date.now(),
+              }));
+              allToolEvents.push(...toolEventsFromMsg);
+            }
+
+            // Collect file diffs
+            if (msg.fileDiffs && msg.fileDiffs.length > 0) {
+              allFileDiffs.push(...msg.fileDiffs);
+            }
+          }
+
+          return {
+            role: msg.role === 'assistant' ? 'agent' : 'user',
+            content: msg.content,
+            isStreaming: false,
+            isAgentMode: session.mode === 'opencode',
+            // Include reasoning in message's thinking steps if available
+            thinkingSteps: msg.reasoning ? [{
+              id: 'loaded-reasoning',
+              title: 'Thinking',
+              subEvents: [{ type: 'log' as const, text: msg.reasoning }],
+            }] : undefined,
+          };
+        });
 
         setMessages(loadedMessages);
+        
+        // Set accumulated tool events and file diffs
+        if (allToolEvents.length > 0) {
+          setToolEventsState(allToolEvents);
+          console.log('[Cowork] Loaded', allToolEvents.length, 'tool events');
+        }
+        
+        if (allFileDiffs.length > 0) {
+          setFileDiffsState(allFileDiffs);
+          console.log('[Cowork] Loaded', allFileDiffs.length, 'file diffs');
+        }
+
         lastLoadedSessionRef.current = id;
         console.log('[Cowork] Loaded session:', id, 'with', loadedMessages.length, 'messages');
       } else {
@@ -193,7 +249,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       setIsLoading(false);
       isCurrentlyLoadingRef.current = false;
     }
-  }, []);
+  }, [clearToolEvents, clearFileDiffs, clearThinkingSteps, setToolEventsState, setFileDiffsState, setThinkingStepsState]);
 
   // --- MAIN URL SYNC EFFECT ---
   // This is the ONLY effect that should react to URL changes

@@ -32,6 +32,9 @@ interface UseCoworkSSEReturn {
   clearThinkingSteps: () => void;
   clearSessionUpdates: () => void;  
   resetState: () => void;
+  setToolEventsState: (events: ToolEvent[]) => void;
+  setFileDiffsState: (diffs: FileDiff[]) => void;
+  setThinkingStepsState: (steps: ThinkingStep[]) => void;
 }
 
 // --- Hook ---
@@ -337,6 +340,18 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     setSessionUpdates(null);
   }, []);
 
+  const setToolEventsState = useCallback((events: ToolEvent[]) => {
+    setToolEvents(events);
+  }, []);
+
+  const setFileDiffsState = useCallback((diffs: FileDiff[]) => {
+    setFileDiffs(diffs);
+  }, []);
+
+  const setThinkingStepsState = useCallback((steps: ThinkingStep[]) => {
+    setThinkingSteps(steps);
+  }, []);
+
   return {
     isConnected,
     toolEvents,
@@ -352,5 +367,8 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     clearThinkingSteps,
     clearSessionUpdates,
     resetState,
+    setToolEventsState,
+    setFileDiffsState,
+    setThinkingStepsState,
   };
 };
