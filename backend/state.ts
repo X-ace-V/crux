@@ -13,6 +13,7 @@ export interface State {
   sseResponse: ServerResponse | null;
   serverProcess: ChildProcess | null;
   messageParts: Map<string, string>;
+  currentSessionId: string | null;
 }
 
 export const state: State = {
@@ -21,10 +22,12 @@ export const state: State = {
   sseResponse: null,
   serverProcess: null,
   messageParts: new Map(),
+  currentSessionId: null, 
 };
 
 export const resetState = (): void => {
   state.client = null;
   state.session = null;
   state.messageParts.clear();
+  state.currentSessionId = null;
 };

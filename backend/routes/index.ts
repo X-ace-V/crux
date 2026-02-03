@@ -4,10 +4,26 @@ import { eventsRoute } from './events.js';
 import { initRoute } from './init.js';
 import { chatRoute } from './chat.js';
 import { chatSimpleRoute } from './chat-simple.js';
+import {
+  listSessionsRoute,
+  createSessionRoute,
+  getSessionRoute,
+  updateSessionRoute,
+  deleteSessionRoute,
+  getMessagesRoute,
+} from './sessions.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/events', eventsRoute);
   fastify.post('/api/init', initRoute);
   fastify.post('/api/chat', chatRoute);
   fastify.post('/api/chat-simple', chatSimpleRoute);  
+
+  // Session routes
+  fastify.get('/api/sessions', listSessionsRoute);
+  fastify.post('/api/sessions', createSessionRoute);
+  fastify.get('/api/sessions/:id', getSessionRoute);
+  fastify.patch('/api/sessions/:id', updateSessionRoute);
+  fastify.delete('/api/sessions/:id', deleteSessionRoute);
+  fastify.get('/api/sessions/:id/messages', getMessagesRoute);
 };

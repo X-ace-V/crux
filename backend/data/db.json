@@ -1,0 +1,39 @@
+{
+  "sessions": [
+    {
+      "id": "040a008e-9494-4fb4-bd03-fb983ec8fa17",
+      "title": "Intro message",
+      "mode": "simple",
+      "folderPath": null,
+      "opencodeSessionId": null,
+      "createdAt": "2026-02-03T06:47:32.530Z",
+      "updatedAt": "2026-02-03T07:05:19.450Z",
+      "messages": [
+        {
+          "id": "user-1770101252538",
+          "role": "user",
+          "content": "hey",
+          "timestamp": "2026-02-03T06:47:32.596Z"
+        },
+        {
+          "id": "assistant-1770101252604",
+          "role": "assistant",
+          "content": "Hey there! 👋 How can I help you with your coding today? Feel free to ask me anything about programming concepts, debugging, planning, or just discussing ideas!",
+          "timestamp": "2026-02-03T06:47:32.648Z"
+        },
+        {
+          "id": "user-1770102313993",
+          "role": "user",
+          "content": "tell me what i asked you earlier?",
+          "timestamp": "2026-02-03T07:05:13.996Z"
+        },
+        {
+          "id": "assistant-1770102314016",
+          "role": "assistant",
+          "content": "I'm sorry, I don't have memory of past conversations. Each interaction is a fresh start for me!\n\nCould you please remind me what you asked earlier? I'd be happy to help you with it again. 😊",
+          "timestamp": "2026-02-03T07:05:14.046Z"
+        }
+      ]
+    }
+  ]
+}

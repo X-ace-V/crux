@@ -2,6 +2,7 @@
 import { state } from '../state.js';
 import { sendSSE } from '../services/sse.js';
 import { parseToolData } from '../utils/toolParser.js';
+import { updateAssistantMessage } from '../services/database.js';
 
 // Track message roles by messageID
 const messageRoles = new Map<string, string>();
@@ -48,6 +49,7 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
     sendSSE('agent_stream', {
       id: partId,
       messageId: messageId,
+      sessionId: state.currentSessionId,
       text: part.text,
       delta: properties.delta,
       isNew,
@@ -63,6 +65,7 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
     sendSSE('agent_reasoning', {
       id: partId,
       messageId: messageId,
+      sessionId: state.currentSessionId,
       text: part.text,
       delta: properties.delta,
       isNew,
@@ -93,6 +96,7 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
     sendSSE('agent_tool', {
       id: partId,
       messageId: messageId,
+      sessionId: state.currentSessionId, 
       callId: part.callID,
       title: part.state?.title,
       ...parsed,
@@ -127,9 +131,31 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties): void
   // Only send completion event for assistant messages that are done
   if (info.role === 'assistant' && info.time?.completed) {
     console.log(`[MESSAGE COMPLETE]: ${info.id}`);
+
+    // Get accumulated content for this message
+    const sessionId = state.currentSessionId;
+    
+    if (sessionId && info.id) {
+      // Find all parts for this message and combine text
+      const textContent: string[] = [];
+      for (const [partId, content] of state.messageParts.entries()) {
+        if (partId.includes(info.id)) {
+          textContent.push(content);
+        }
+      }
+      
+      // Store final message to database (async, don't block)
+      if (textContent.length > 0) {
+        updateAssistantMessage(sessionId, info.id, textContent.join('')).catch((err) =>
+          console.error('[DB] Failed to store message:', err)
+        );
+      }
+    }
+
     sendSSE('message_complete', {
       id: info.id,
-      sessionId: info.sessionID,
+      sessionId: sessionId,
+      sessionID: info.sessionID,  // Keep OpenCode's sessionID too
       role: info.role,
       cost: info.cost,
       tokens: info.tokens,

@@ -1,0 +1,165 @@
+// routes/sessions.ts
+import type { FastifyRequest, FastifyReply } from 'fastify';
+import {
+  createSession,
+  getSession,
+  getAllSessions,
+  updateSession,
+  deleteSession,
+  getMessages,
+} from '../services/database.js';
+
+// GET /api/sessions - List all sessions
+export const listSessionsRoute = async (
+  req: FastifyRequest,
+  reply: FastifyReply
+) => {
+  try {
+    const sessions = await getAllSessions();
+
+    // Return lightweight list (without full messages)
+    const sessionList = sessions.map((s) => ({
+      id: s.id,
+      title: s.title,
+      mode: s.mode,
+      folderPath: s.folderPath,
+      createdAt: s.createdAt,
+      updatedAt: s.updatedAt,
+      messageCount: s.messages.length,
+    }));
+
+    return { sessions: sessionList };
+  } catch (error) {
+    console.error('[SESSIONS] List error:', error);
+    return reply.code(500).send({ error: 'Failed to list sessions' });
+  }
+};
+
+// POST /api/sessions - Create new session
+interface CreateSessionBody {
+  id: string;
+  mode?: 'simple' | 'opencode';
+  folderPath?: string;
+}
+
+export const createSessionRoute = async (
+  req: FastifyRequest<{ Body: CreateSessionBody }>,
+  reply: FastifyReply
+) => {
+  const { id, mode = 'simple', folderPath = null } = req.body;
+
+  if (!id) {
+    return reply.code(400).send({ error: 'Session ID is required' });
+  }
+
+  try {
+    // Check if session already exists
+    const existing = await getSession(id);
+    if (existing) {
+      return { session: existing, created: false };
+    }
+
+    const session = await createSession(id, mode, folderPath);
+    return { session, created: true };
+  } catch (error) {
+    console.error('[SESSIONS] Create error:', error);
+    return reply.code(500).send({ error: 'Failed to create session' });
+  }
+};
+
+// GET /api/sessions/:id - Get session with messages
+interface SessionParams {
+  id: string;
+}
+
+export const getSessionRoute = async (
+  req: FastifyRequest<{ Params: SessionParams }>,
+  reply: FastifyReply
+) => {
+  const { id } = req.params;
+
+  try {
+    const session = await getSession(id);
+
+    if (!session) {
+      return reply.code(404).send({ error: 'Session not found' });
+    }
+
+    return { session };
+  } catch (error) {
+    console.error('[SESSIONS] Get error:', error);
+    return reply.code(500).send({ error: 'Failed to get session' });
+  }
+};
+
+// PATCH /api/sessions/:id - Update session (title, etc.)
+interface UpdateSessionBody {
+  title?: string;
+  mode?: 'simple' | 'opencode';
+  folderPath?: string;
+  opencodeSessionId?: string;
+}
+
+export const updateSessionRoute = async (
+  req: FastifyRequest<{ Params: SessionParams; Body: UpdateSessionBody }>,
+  reply: FastifyReply
+) => {
+  const { id } = req.params;
+  const updates = req.body;
+
+  try {
+    const session = await updateSession(id, updates);
+
+    if (!session) {
+      return reply.code(404).send({ error: 'Session not found' });
+    }
+
+    return { session };
+  } catch (error) {
+    console.error('[SESSIONS] Update error:', error);
+    return reply.code(500).send({ error: 'Failed to update session' });
+  }
+};
+
+// DELETE /api/sessions/:id - Delete session
+export const deleteSessionRoute = async (
+  req: FastifyRequest<{ Params: SessionParams }>,
+  reply: FastifyReply
+) => {
+  const { id } = req.params;
+
+  try {
+    const deleted = await deleteSession(id);
+
+    if (!deleted) {
+      return reply.code(404).send({ error: 'Session not found' });
+    }
+
+    return { success: true };
+  } catch (error) {
+    console.error('[SESSIONS] Delete error:', error);
+    return reply.code(500).send({ error: 'Failed to delete session' });
+  }
+};
+
+// GET /api/sessions/:id/messages - Get messages only
+export const getMessagesRoute = async (
+  req: FastifyRequest<{ Params: SessionParams }>,
+  reply: FastifyReply
+) => {
+  const { id } = req.params;
+
+  try {
+    const session = await getSession(id);
+
+    if (!session) {
+      return reply.code(404).send({ error: 'Session not found' });
+    }
+
+    const messages = await getMessages(id);
+    return { messages };
+  } catch (error) {
+    console.error('[SESSIONS] Get messages error:', error);
+    return reply.code(500).send({ error: 'Failed to get messages' });
+  }
+};
