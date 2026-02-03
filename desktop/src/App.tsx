@@ -27,6 +27,14 @@ function App() {
                   </CoworkProvider>
                 }
               />
+
+              {/* Cowork Session with ID */}
+              <Route path="cowork/:sessionId" element={
+                  <CoworkProvider>
+                    <ChatPage />
+                  </CoworkProvider>
+                }
+              />
               
               <Route path="search" element={<SearchPage />} />
               <Route path="profile" element={<ProfilePage />} />

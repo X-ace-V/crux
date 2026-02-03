@@ -4,12 +4,16 @@ import { useNavigate, useParams, useLocation } from 'react-router-dom';
 interface ChatSession {
   id: string;
   plan_id?: string;
-  title: string;
-  created_at: string;
+  title: string | null;
+  mode?: 'simple' | 'opencode';
+  created_at?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 const CHAT_API_URL = 'http://localhost:5000';
 const WEBSEARCH_API_URL = 'http://localhost:5000/api';
+const COWORK_API_URL = 'http://localhost:3000/api';
 
 const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -17,6 +21,9 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { sessionId: activeSessionId } = useParams<{ sessionId: string }>();
+
+  // Detect if we're in cowork mode
+  const isCoworkMode = location.pathname.includes('/cowork');
 
   // Fetch sessions on mount, when sidebar expands, or when route changes
   useEffect(() => {
@@ -27,13 +34,16 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
 
   // Listen for new chat creation to refresh list
   useEffect(() => {
-    const handleNewChat = () => {
+    const handleRefresh = () => {
       fetchSessions();
     };
 
-    window.addEventListener('new-chat-created', handleNewChat);
+    window.addEventListener('new-chat-created', handleRefresh);
+    window.addEventListener('session-title-updated', handleRefresh);
+    
     return () => {
-      window.removeEventListener('new-chat-created', handleNewChat);
+      window.removeEventListener('new-chat-created', handleRefresh);
+      window.removeEventListener('session-title-updated', handleRefresh);
     };
   }, []);
 
@@ -41,10 +51,11 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
     try {
       setIsLoading(true);
       
-      // Fetch from both endpoints in parallel
-      const [chatRes, webSearchRes] = await Promise.allSettled([
+      // Fetch from all three endpoints in parallel
+      const [chatRes, webSearchRes, coworkRes] = await Promise.allSettled([
         fetch(`${CHAT_API_URL}/sessions`),
-        fetch(`${WEBSEARCH_API_URL}/sessions`)
+        fetch(`${WEBSEARCH_API_URL}/sessions`),
+        fetch(`${COWORK_API_URL}/sessions`)
       ]);
 
       const allSessions: ChatSession[] = [];
@@ -54,7 +65,8 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
         const chatData = await chatRes.value.json();
         allSessions.push(...chatData.map((s: ChatSession) => ({
           ...s,
-          id: s.plan_id // Normalize to use id
+          id: s.plan_id || s.id,
+          created_at: s.created_at || s.createdAt,
         })));
       }
 
@@ -64,12 +76,31 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
         allSessions.push(...webData);
       }
 
-      // Sort by created_at descending (newest first)
-      allSessions.sort((a, b) => 
-        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-      );
+      // Parse cowork sessions
+      if (coworkRes.status === 'fulfilled' && coworkRes.value.ok) {
+        const coworkData = await coworkRes.value.json();
+        const coworkSessions = (coworkData.sessions || []).map((s: ChatSession) => ({
+          ...s,
+          created_at: s.createdAt,
+          title: s.title || 'New conversation',
+        }));
+        allSessions.push(...coworkSessions);
+      }
 
-      setSessions(allSessions);
+      // Sort by created_at descending (newest first)
+      allSessions.sort((a, b) => {
+        const dateA = new Date(a.created_at || a.createdAt || 0).getTime();
+        const dateB = new Date(b.created_at || b.createdAt || 0).getTime();
+        return dateB - dateA;
+      });
+
+      // Filter based on current mode
+      const filteredSessions = allSessions.filter((session) => {
+        const isCoworkSession = session.mode === 'simple' || session.mode === 'opencode';
+        return isCoworkMode ? isCoworkSession : !isCoworkSession;
+      });
+
+      setSessions(filteredSessions);
     } catch (error) {
       console.error('Error fetching sessions:', error);
     } finally {
@@ -77,8 +108,14 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
     }
   };
 
-  const handleSessionClick = (sessionId: string) => {
-    navigate(`/c/${sessionId}`);
+  const handleSessionClick = (session: ChatSession) => {
+    if (session.mode === 'simple' || session.mode === 'opencode') {
+      // Cowork session
+      navigate(`/cowork/${session.id}`);
+    } else {
+      // Web search or chat session
+      navigate(`/c/${session.id}`);
+    }
   };
 
   return (
@@ -97,7 +134,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
           sessions.map((session) => (
             <button 
               key={session.id}
-              onClick={() => handleSessionClick(session.id)}
+              onClick={() => handleSessionClick(session)}
               className={`
                 text-left text-sm px-2 py-2 rounded-lg truncate transition-colors cursor-pointer
                 ${activeSessionId === session.id 
@@ -106,7 +143,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
                 }
               `}
             >
-              {session.title}
+              {session.title || 'New conversation'}
             </button>
           ))
         )}

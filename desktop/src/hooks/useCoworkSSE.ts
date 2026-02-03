@@ -9,6 +9,7 @@ import type {
   SSEFileChangeEvent,
   SSEMessageCompleteEvent,
   SSEErrorEvent,
+  SSESessionUpdatedEvent,
 } from '../types/cowork';
 import type { ThinkingStep } from '../types/chat';
 
@@ -25,9 +26,11 @@ interface UseCoworkSSEReturn {
   currentMessageId: string | null;
   isAgentWorking: boolean;
   error: string | null;
+  sessionUpdates: SSESessionUpdatedEvent | null;  
   clearToolEvents: () => void;
   clearFileDiffs: () => void;
   clearThinkingSteps: () => void;
+  clearSessionUpdates: () => void;  
   resetState: () => void;
 }
 
@@ -42,6 +45,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
   const [currentMessageId, setCurrentMessageId] = useState<string | null>(null);
   const [isAgentWorking, setIsAgentWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sessionUpdates, setSessionUpdates] = useState<SSESessionUpdatedEvent | null>(null);
 
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -180,6 +184,11 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     setIsAgentWorking(false);
   }, []);
 
+  const handleSessionUpdated = useCallback((data: SSESessionUpdatedEvent) => {
+    console.log('[SSE] Session updated:', data.sessionId, data.title);
+    setSessionUpdates(data);
+  }, []);
+
   // --- SSE Connection ---
 
   const connect = useCallback(() => {
@@ -274,7 +283,12 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
       console.log('[SSE] File edited:', data.path);
     });
 
-  }, [enabled, handleAgentStream, handleAgentTool, handleAgentReasoning, handleFileChange, handleMessageComplete, handleSessionIdle, handleError]);
+    eventSource.addEventListener('session_updated', (e) => {
+      const data: SSESessionUpdatedEvent = JSON.parse(e.data);
+      handleSessionUpdated(data);
+    });
+
+  }, [enabled, handleAgentStream, handleAgentTool, handleAgentReasoning, handleFileChange, handleMessageComplete, handleSessionIdle, handleError, handleSessionUpdated]);
 
   // --- Lifecycle ---
 
@@ -308,6 +322,10 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     setThinkingSteps([]);
   }, []);
 
+  const clearSessionUpdates = useCallback(() => {
+    setSessionUpdates(null);
+  }, []);
+
   const resetState = useCallback(() => {
     setToolEvents([]);
     setFileDiffs([]);
@@ -316,6 +334,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     setCurrentMessageId(null);
     setIsAgentWorking(false);
     setError(null);
+    setSessionUpdates(null);
   }, []);
 
   return {
@@ -327,9 +346,11 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     currentMessageId,
     isAgentWorking,
     error,
+    sessionUpdates, 
     clearToolEvents,
     clearFileDiffs,
     clearThinkingSteps,
+    clearSessionUpdates,
     resetState,
   };
 };

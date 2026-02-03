@@ -6,21 +6,116 @@ import type {
   ChatRequest,
   ChatSimpleRequest,
   ChatResponse,
+  ChatSessionSummary,
+  ChatSessionFull,
 } from '../types/cowork';
 
 const COWORK_API_URL = 'http://localhost:3000/api';
+
+// --- Session CRUD APIs ---
+
+/**
+ * Fetch all sessions (for sidebar)
+ */
+export const fetchSessions = async (): Promise<ChatSessionSummary[]> => {
+  const response = await fetch(`${COWORK_API_URL}/sessions`);
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch sessions');
+  }
+
+  const data = await response.json();
+  return data.sessions;
+};
+
+/**
+ * Fetch a single session with messages
+ */
+export const fetchSession = async (sessionId: string): Promise<ChatSessionFull | null> => {
+  const response = await fetch(`${COWORK_API_URL}/sessions/${sessionId}`);
+
+  if (response.status === 404) {
+    return null;
+  }
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch session');
+  }
+
+  const data = await response.json();
+  return data.session;
+};
+
+/**
+ * Create a new session
+ */
+export const createSession = async (
+  sessionId: string,
+  mode: 'simple' | 'opencode' = 'simple',
+  folderPath: string | null = null
+): Promise<ChatSessionFull> => {
+  const response = await fetch(`${COWORK_API_URL}/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: sessionId, mode, folderPath }),
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to create session');
+  }
+
+  const data = await response.json();
+  return data.session;
+};
+
+/**
+ * Update session (e.g., title)
+ */
+export const updateSessionApi = async (
+  sessionId: string,
+  updates: { title?: string; mode?: 'simple' | 'opencode'; folderPath?: string }
+): Promise<ChatSessionFull> => {
+  const response = await fetch(`${COWORK_API_URL}/sessions/${sessionId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(updates),
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to update session');
+  }
+
+  const data = await response.json();
+  return data.session;
+};
+
+/**
+ * Delete a session
+ */
+export const deleteSessionApi = async (sessionId: string): Promise<boolean> => {
+  const response = await fetch(`${COWORK_API_URL}/sessions/${sessionId}`, {
+    method: 'DELETE',
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to delete session');
+  }
+
+  return true;
+};
 
 /**
  * Initialize OpenCode server with a folder path
  */
 export const initCoworkSession = async (
   folderPath: string,
+  sessionId: string,
   provider: string = 'google'
 ): Promise<InitResponse> => {
   const response = await fetch(`${COWORK_API_URL}/init`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ folderPath, provider } as InitRequest),
+    body: JSON.stringify({ folderPath, sessionId, provider } as InitRequest),
   });
 
   if (!response.ok) {
@@ -36,6 +131,7 @@ export const initCoworkSession = async (
  */
 export const sendAgentMessage = async (
   message: string,
+  sessionId: string,
   agent: 'build' | 'plan' = 'build',
   model: string = 'gemini-2.5-flash',
   provider: string = 'google'
@@ -43,7 +139,7 @@ export const sendAgentMessage = async (
   const response = await fetch(`${COWORK_API_URL}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, agent, model, provider } as ChatRequest),
+    body: JSON.stringify({ message, sessionId, agent, model, provider } as ChatRequest),
   });
 
   if (!response.ok) {
@@ -59,7 +155,7 @@ export const sendAgentMessage = async (
  */
 export const sendSimpleMessage = async (
   message: string,
-  sessionId: string = 'default'
+  sessionId: string
 ): Promise<ChatResponse> => {
   const response = await fetch(`${COWORK_API_URL}/chat-simple`, {
     method: 'POST',

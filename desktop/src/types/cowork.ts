@@ -117,17 +117,20 @@ export interface CoworkAgentState {
 // --- API Types ---
 export interface InitRequest {
   folderPath: string;
+  sessionId: string;
   provider?: string;
 }
 
 export interface InitResponse {
   success: boolean;
   sessionId: string;
+  opencodeSessionId?: string;
   error?: string;
 }
 
 export interface ChatRequest {
   message: string;
+  sessionId: string;
   agent?: 'build' | 'plan';
   model?: string;
   provider?: string;
@@ -135,10 +138,54 @@ export interface ChatRequest {
 
 export interface ChatSimpleRequest {
   message: string;
-  sessionId?: string;
+  sessionId: string;
 }
 
 export interface ChatResponse {
   status: string;
   error?: string;
+}
+
+export interface ChatSessionSummary {
+  id: string;
+  title: string | null;
+  mode: 'simple' | 'opencode';
+  folderPath: string | null;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+}
+
+export interface StoredMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: string;
+  toolCalls?: ToolCall[];
+}
+
+export interface ToolCall {
+  id: string;
+  tool: string;
+  status: string;
+  input: Record<string, any>;
+  output: Record<string, any>;
+}
+
+export interface ChatSessionFull {
+  id: string;
+  title: string | null;
+  mode: 'simple' | 'opencode';
+  folderPath: string | null;
+  opencodeSessionId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  messages: StoredMessage[];
+}
+
+// --- SSE Session Updated Event ---
+
+export interface SSESessionUpdatedEvent {
+  sessionId: string;
+  title: string;
 }
