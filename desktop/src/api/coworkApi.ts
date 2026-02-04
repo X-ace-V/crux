@@ -8,6 +8,8 @@ import type {
   ChatResponse,
   ChatSessionSummary,
   ChatSessionFull,
+  UploadResponse,
+  ChatImage,
 } from '../types/cowork';
 
 const COWORK_API_URL = 'http://localhost:3000/api';
@@ -134,12 +136,13 @@ export const sendAgentMessage = async (
   sessionId: string,
   agent: 'build' | 'plan' = 'build',
   model: string = 'gemini-2.5-flash',
-  provider: string = 'google'
+  provider: string = 'google',
+  images?: ChatImage[]
 ): Promise<ChatResponse> => {
   const response = await fetch(`${COWORK_API_URL}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, sessionId, agent, model, provider } as ChatRequest),
+    body: JSON.stringify({ message, sessionId, agent, model, provider, images } as ChatRequest),
   });
 
   if (!response.ok) {
@@ -166,6 +169,26 @@ export const sendSimpleMessage = async (
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: 'Failed to send message' }));
     throw new Error(error.error || 'Failed to send message');
+  }
+
+  return response.json();
+};
+
+/**
+ * Upload an image for use in chat
+ */
+export const uploadImage = async (file: File): Promise<UploadResponse> => {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const response = await fetch(`${COWORK_API_URL}/upload/image`, {
+    method: 'POST',
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Upload failed' }));
+    throw new Error(error.error || 'Failed to upload image');
   }
 
   return response.json();

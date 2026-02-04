@@ -17,8 +17,8 @@ import {
   sendSimpleMessage,
   fetchSession,
 } from '../api/coworkApi';
-import type { ToolEvent, FileDiff, StoredMessage, ToolStatus, DisplayType } from '../types/cowork';
-import type { Message, ThinkingStep } from '../types/chat';
+import type { ToolEvent, FileDiff, StoredMessage, ToolStatus, DisplayType, ChatImage } from '../types/cowork';
+import type { Message, ThinkingStep, Attachment } from '../types/chat';
 
 // --- Context Types ---
 
@@ -54,7 +54,7 @@ interface CoworkContextType {
   // Actions
   connectFolder: (path: string, name: string) => Promise<void>;
   disconnectFolder: () => void;
-  sendMessage: (text: string) => Promise<void>;
+  sendMessage: (text: string, images?: ChatImage[], attachments?: Attachment[]) => Promise<void>;
   clearToolEvents: () => void;
   clearFileDiffs: () => void;
 
@@ -434,8 +434,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   }, [resetSSEState]);
 
   const sendMessage = useCallback(
-    async (text: string) => {
-      if (!text.trim()) return;
+    async (text: string, images?: ChatImage[], attachments?: Attachment[]) => {
+      if (!text.trim() && (!images || images.length === 0)) return;
 
       let currentSessionId = sessionId;
       if (!currentSessionId) {
@@ -449,6 +449,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       const userMessage: Message = {
         role: 'user',
         content: text,
+        attachments: attachments,
       };
       setMessages((prev) => [...prev, userMessage]);
       setIsLoading(true);
@@ -456,7 +457,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
       try {
         if (isFolderConnected) {
-          await sendAgentMessage(text, currentSessionId, coworkMode);
+          await sendAgentMessage(text, currentSessionId, coworkMode, 'gemini-2.5-flash', 'google', images);
         } else {
           await sendSimpleMessage(text, currentSessionId);
         }

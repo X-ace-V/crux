@@ -134,6 +134,7 @@ export interface ChatRequest {
   agent?: 'build' | 'plan';
   model?: string;
   provider?: string;
+  images?: ChatImage[];
 }
 
 export interface ChatSimpleRequest {
@@ -193,4 +194,21 @@ export interface ChatSessionFull {
 export interface SSESessionUpdatedEvent {
   sessionId: string;
   title: string;
+}
+
+// --- Image Upload Types ---
+
+export interface UploadResponse {
+  success: boolean;
+  id: string;
+  filename: string;
+  originalName: string;
+  mimeType: string;
+  path: string;
+  size: number;
+}
+
+export interface ChatImage {
+  id: string;
+  name?: string;
 }

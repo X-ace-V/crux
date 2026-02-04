@@ -17,6 +17,8 @@ import FileAttachmentRow from '../uploads/FileAttachmentRow';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
 import WorkspaceBlack from '../../assets/workspace-black.svg';
 import { useCowork } from '../../context/CoworkContext';
+import { uploadImage } from '../../api/coworkApi';
+import type { ChatImage } from '../../types/cowork';
 
 interface WelcomeInputProps {
   onSendMessage?: (text: string, mode?: string, attachments?: Attachment[]) => void;
@@ -52,7 +54,6 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
 
   // File/Folder upload
   const [selectedFiles, setSelectedFiles] = useState<Attachment[]>([]);
-  const hasFiles = selectedFiles.length > 0;
   const [localSelectedFolder, setLocalSelectedFolder] = useState<{ path: string; name: string } | null>(null);
 
   // Use context folder state if available
@@ -61,7 +62,9 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
     : localSelectedFolder;
 
 
-  const canSend = inputText.trim().length > 0 || hasFiles;
+  const hasUploadingFiles = selectedFiles.some(f => f.uploading);
+  const hasReadyFiles = selectedFiles.some(f => !f.uploading && !f.error && (isCowork ? f.uploadedId : true));
+  const canSend = (inputText.trim().length > 0 || hasReadyFiles) && !hasUploadingFiles;
 
   // --- ICONS LOGIC ---
   const plusIcon = isDark ? PlusWhite : PlusBlack;
@@ -119,16 +122,55 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
     textareaRef.current?.focus();
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      const newAttachments: Attachment[] = Array.from(e.target.files).map(file => ({
-        id: Math.random().toString(36).substring(7),
-        file
-      }));
-      setSelectedFiles(prev => [...prev, ...newAttachments]);
-      
-      // Reset input so same file can be selected again if needed
-      if (fileInputRef.current) fileInputRef.current.value = '';
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files) return;
+
+    const files = Array.from(e.target.files);
+    
+    // Reset input so same file can be selected again
+    if (fileInputRef.current) fileInputRef.current.value = '';
+
+    for (const file of files) {
+      const attachmentId = Math.random().toString(36).substring(7);
+
+      // In Cowork mode: validate image and upload immediately
+      if (isCowork) {
+        if (!file.type.startsWith('image/')) {
+          console.warn('[Upload] Skipping non-image file:', file.name);
+          continue;
+        }
+
+        // Add with uploading state
+        setSelectedFiles(prev => [...prev, {
+          id: attachmentId,
+          file,
+          uploading: true,
+        }]);
+
+        // Upload to backend
+        try {
+          const result = await uploadImage(file);
+          
+          // Update with uploadedId
+          setSelectedFiles(prev => prev.map(att => 
+            att.id === attachmentId 
+              ? { ...att, uploading: false, uploadedId: result.id }
+              : att
+          ));
+          console.log('[Upload] Success:', file.name, '→', result.id);
+        } catch (err) {
+          // Mark as error
+          setSelectedFiles(prev => prev.map(att =>
+            att.id === attachmentId
+              ? { ...att, uploading: false, error: 'Upload failed' }
+              : att
+          ));
+          console.error('[Upload] Failed:', file.name, err);
+        }
+      } else {
+        // Non-Cowork mode: just add the file
+        setSelectedFiles(prev => [...prev, { id: attachmentId, file }]);
+      }
     }
   };
 
@@ -184,7 +226,19 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
 
     // If in Cowork mode, use context's sendMessage
     if (isCowork && coworkContext) {
-      coworkContext.sendMessage(inputText);
+      // Extract uploaded image IDs for API
+      const images: ChatImage[] = selectedFiles
+        .filter(att => att.uploadedId && !att.uploading && !att.error)
+        .map(att => ({ id: att.uploadedId!, name: att.file.name }));
+
+      // Get attachments for UI display
+      const attachments = selectedFiles.filter(att => att.uploadedId && !att.uploading && !att.error);
+
+      coworkContext.sendMessage(
+        inputText, 
+        images.length > 0 ? images : undefined,
+        attachments.length > 0 ? attachments : undefined
+      );
       setInputText('');
       setSelectedFiles([]);
       return;
@@ -288,6 +342,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
           multiple 
           ref={fileInputRef} 
           onChange={handleFileUpload} 
+          accept={isCowork ? "image/*" : undefined}
           className="hidden" 
         />
 
@@ -345,7 +400,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
                     isDark={isDark}
                     mode={coworkMode}
                     onToggleMode={() => setCoworkMode(coworkMode === 'build' ? 'plan' : 'build')}
-                    onUpload={() => console.log('Upload clicked')}
+                    onUpload={triggerFileUpload}
                   />
                   
                   {/* Workspace Folder Button */}

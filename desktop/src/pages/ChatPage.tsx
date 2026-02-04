@@ -24,7 +24,7 @@ const ChatPage = () => {
   // Select the right messages/loading state based on mode
   const messages = isCoworkMode && coworkContext ? coworkContext.messages : sessionLoader.messages;
   const isLoading = isCoworkMode && coworkContext ? coworkContext.isLoading : sessionLoader.isLoading;
-  const sendMessage = isCoworkMode && coworkContext ? coworkContext.sendMessage : sessionLoader.sendMessage;
+  const sendMessage = isCoworkMode ? undefined : sessionLoader.sendMessage;
 
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen && panelView === 'computer';
