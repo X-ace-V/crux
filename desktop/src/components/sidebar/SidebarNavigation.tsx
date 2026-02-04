@@ -4,8 +4,8 @@ import NewChatWhite from '../../assets/new-chat-white.svg';
 import NewChatBlack from '../../assets/new-chat-black.svg';
 import SearchWhite from '../../assets/search-white.svg';
 import SearchBlack from '../../assets/search-black.svg';
-import CodeWhite from '../../assets/code-white.svg';
-import CodeBlack from '../../assets/code-black.svg';
+import LocalWhite from '../../assets/local-white.svg';
+import LocalBlack from '../../assets/local-black.svg';
 
 interface SidebarNavigationProps {
   isExpanded: boolean;
@@ -19,7 +19,7 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
 
   const newChatIcon = isDark ? NewChatWhite : NewChatBlack;
   const searchIcon = isDark ? SearchWhite : SearchBlack;
-  const coworkIcon = isDark ? CodeWhite : CodeBlack;
+  const coworkIcon = isDark ? LocalWhite : LocalBlack;
 
   const isCoworkActive = location.pathname.includes('/cowork');
 
@@ -112,7 +112,7 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
       
       <NavItem 
         icon={coworkIcon} 
-        label="Cowork" 
+        label="Local work" 
         onClick={handleCoworkClick} 
         isActive={isCoworkActive}
       />

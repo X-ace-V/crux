@@ -16,15 +16,38 @@ const ChatStream = ({ messages, isLoading = false }: ChatStreamProps) => {
   }, [messages, isLoading]);
 
   return (
-    // Outer container: Flex column, takes available space, hides scrollbar
     <div className="flex-1 w-full overflow-y-auto custom-scrollbar px-4">
       <div className="w-full max-w-200 mx-auto pt-8 pb-4">
         
-        {messages.map((msg, index) => (
-          <MessageBubble key={index} message={msg} />
-        ))}
+        {/* Skeleton when loading previous conversation */}
+        {isLoading && messages.length === 0 ? (
+          <div className="flex flex-col gap-6">
+            {/* Fake user bubble - right aligned */}
+            <div className="flex justify-end">
+              <div className="w-[30%] h-12 rounded-[20px] bg-[#DBDBDB] dark:bg-dark-circle-bg overflow-hidden relative">
+                <div className="absolute inset-0 shimmer" />
+              </div>
+            </div>
+            
+            {/* Fake AI response - left aligned */}
+            <div className="flex flex-col gap-2">
+              {[100, 85, 90, 75, 95, 60, 80, 70, 88, 45].map((width, j) => (
+                <div
+                  key={j}
+                  className="h-4 rounded bg-[#DBDBDB] dark:bg-dark-circle-bg overflow-hidden relative"
+                  style={{ width: `${width}%` }}
+                >
+                  <div className="absolute inset-0 shimmer" />
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          messages.map((msg, index) => (
+            <MessageBubble key={index} message={msg} />
+          ))
+        )}
         
-        {/* Invisible element to anchor scrolling to bottom */}
         <div ref={bottomRef} />
       </div>
     </div>

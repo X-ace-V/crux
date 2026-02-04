@@ -11,8 +11,8 @@ Menu.setApplicationMenu(null);
 
 function createWindow() {
   const mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 900,
+    width: 1300,
+    height: 800,
     frame: false,
     icon: path.join(__dirname, '../build/icon-24.png'),
     webPreferences: {

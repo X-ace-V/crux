@@ -124,12 +124,20 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
       transition-opacity duration-500 ease-in-out
       ${isExpanded ? 'opacity-100 delay-200' : 'opacity-0 pointer-events-none'}
     `}>
-      <div className="text-xs font-semibold text-gray-500 mb-2 px-2">Your chats</div>
+      <div className="text-xs font-semibold text-[#808080] mb-2 px-2">Your chats</div>
       <div className="flex flex-col gap-0.5">
         {isLoading ? (
-          <div className="text-sm text-gray-500 px-2 py-2">Loading...</div>
+          <div className="flex flex-col gap-0.5">
+            {[...Array(10)].map((_, i) => (
+              <div key={i} className="px-2 py-2">
+                <div className="h-5 w-full rounded bg-[#DBDBDB] dark:bg-dark-circle-bg overflow-hidden relative">
+                  <div className="absolute inset-0 shimmer" />
+                </div>
+              </div>
+            ))}
+          </div>
         ) : sessions.length === 0 ? (
-          <div className="text-sm text-gray-500 px-2 py-2">No chats yet</div>
+          <div className="text-sm text-[#808080] px-2 py-2">No chats yet</div>
         ) : (
           sessions.map((session) => (
             <button 

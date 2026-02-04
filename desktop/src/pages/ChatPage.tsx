@@ -47,7 +47,7 @@ const ChatPage = () => {
     const hasToolEvents = coworkContext.toolEvents.length > 0;
 
     // Open panel when first tool event arrives
-    if (hasToolEvents && !hasAutoOpenedRef.current) {
+    if (hasToolEvents && coworkContext.isAgentWorking && !hasAutoOpenedRef.current) {
       openEnvironment();
       hasAutoOpenedRef.current = true;
     }
