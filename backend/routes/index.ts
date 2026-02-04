@@ -12,6 +12,7 @@ import {
   deleteSessionRoute,
   getMessagesRoute,
 } from './sessions.js';
+import { uploadImageRoute } from './upload.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/events', eventsRoute);
@@ -26,4 +27,5 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.patch('/api/sessions/:id', updateSessionRoute);
   fastify.delete('/api/sessions/:id', deleteSessionRoute);
   fastify.get('/api/sessions/:id/messages', getMessagesRoute);
+  fastify.post('/api/upload/image', uploadImageRoute);
 };

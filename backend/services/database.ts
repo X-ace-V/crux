@@ -34,6 +34,7 @@ export interface Message {
   role: 'user' | 'assistant';
   content: string;
   timestamp: string;
+  images?: string[];        // Array of upload IDs for user messages
   toolCalls?: ToolCall[];
   reasoning?: string;
   fileDiffs?: FileDiff[];
