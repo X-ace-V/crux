@@ -12,15 +12,17 @@ import { getFullSkillsPrompt } from '../services/skills.js';
 import { state } from '../state.js';
 import { getChatHistory } from '../services/langchain.js';
 import { getSession, updateSession, createSession as createDbSession } from '../services/database.js';
+import { generateSystemPrompt } from '../services/systemPrompt.js';
 
 interface InitBody {
   folderPath: string;
   provider?: string;
+  model?: string;
   sessionId: string;
 }
 
 export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: FastifyReply) => {
-  const { folderPath, provider = 'google', sessionId } = req.body;
+  const { folderPath, provider = 'google', model = 'gemini-2.5-flash', sessionId } = req.body;
   const apiKey = process.env.GEMINI_API_KEY;
 
   if (!apiKey) {
@@ -63,7 +65,23 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
     // Set current session ID for event handlers
     state.currentSessionId = sessionId;
 
-    // Inject skills into session context
+    // ============================================
+    // INJECT SYSTEM PROMPT FIRST (CRITICAL!)
+    // This must be the FIRST thing in the context
+    // ============================================
+    const systemPrompt = generateSystemPrompt(folderPath, model, provider);
+    if (state.client) {
+      await state.client.session.prompt({
+        path: { id: opencodeSession.id },
+        body: {
+          noReply: true,
+          parts: [{ type: 'text', text: systemPrompt }],
+        },
+      });
+      console.log(`[SERVER] System prompt injected into session`);
+    }
+
+    // Inject skills into session context (after system prompt)
     const skillsPrompt = getFullSkillsPrompt();
     if (skillsPrompt && state.client) {
       await state.client.session.prompt({
@@ -76,7 +94,7 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
       console.log(`[SERVER] Skills injected into session`);
     }
 
-    // Inject previous chat history for context continuity
+    // Inject previous chat history for context continuity (after skills)
     const chatHistory = getChatHistory('default');
     if (chatHistory && state.client) {
       await state.client.session.prompt({

@@ -11,11 +11,13 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// OpenWork config - disable question tool so agent asks in chat
+// OpenCode base config - system prompt is injected via session.prompt in init.ts
 const OPENWORK_CONFIG = {
+  // Disable question tool so agent asks in chat
   permission: {
     question: 'deny',
   },
+  // Load custom plugin with tools
   plugin: [
     `file://${path.resolve(__dirname, '../opencode-plugin/openwork-tools.ts')}`,
   ],
