@@ -13,6 +13,11 @@ tags:
 
 Convert HTML to PowerPoint (.pptx) presentations using PptxGenJS. Supports text parsing and image-based conversion modes.
 
+**Pre-installed packages** (do NOT install these, they are already available):
+- `puppeteer` — for screenshots
+- `python-pptx` — for assembling slides
+- `pptxgenjs`, `cheerio` — for HTML-to-PPTX conversion
+
 ## Quick Usage
 
 ### Basic conversion:
@@ -29,6 +34,71 @@ node {{SKILL_DIR}}/scripts/html-to-pptx.cjs https://example.com slides.pptx
 ```bash
 node {{SKILL_DIR}}/scripts/html-to-pptx.cjs complex.html slides.pptx --mode=image
 ```
+
+---
+
+## Workflow (MANDATORY)
+
+**Create ONE HTML file per slide.** Do not put all slides in a single HTML file.
+
+### Step-by-Step Process
+
+**For EACH slide:**
+
+1. **Create HTML** — `slide-01.html` for slide 1, `slide-02.html` for slide 2, etc.
+   - Each HTML is a complete standalone page
+   - Design for exactly ONE slide (full viewport, no scrolling)
+   - Apply Design Guidelines (color palette, typography, layout)
+
+2. **Convert to image** — Take a screenshot or convert HTML to PNG/JPG
+   - Save in user's project directory (e.g., `slide-01.png`)
+
+3. **QA with analyze_image** — Use the `analyze_image` tool to inspect the screenshot
+   - Look for: overlaps, cut-off text, alignment issues, low contrast, spacing problems
+   - If issues found → fix the HTML → re-screenshot → re-analyze
+   - Repeat until slide passes inspection
+
+4. **Clean up HTML only** — Once slide passes QA:
+   - Delete the HTML file (`slide-01.html`)
+   - **Keep the screenshot** (`slide-01.png`) — needed for final assembly
+   - Delete any helper scripts (like `screenshot.js`)
+
+5. **Move to next slide** — Repeat steps 1-4 for each slide
+
+### Final Assembly
+
+After ALL slides pass QA individually:
+
+1. **Keep the final screenshot** of each approved slide (don't delete the last set of PNGs)
+2. **Combine PNGs into PPTX** using python-pptx (already installed):
+```python
+   from pptx import Presentation
+   from pptx.util import Inches
+   
+   prs = Presentation()
+   prs.slide_width = Inches(13.333)
+   prs.slide_height = Inches(7.5)
+   
+   slides = ['slide-01.png', 'slide-02.png', ...]  # your slide images
+   for img in slides:
+       slide = prs.slides.add_slide(prs.slide_layouts[6])
+       slide.shapes.add_picture(img, Inches(0), Inches(0), prs.slide_width, prs.slide_height)
+   
+   prs.save('presentation.pptx')
+```
+3. **Delete all temporary files** — PNGs and the Python script
+4. **Deliver** the clean PPTX to the user
+
+**Do NOT create a combined HTML file. Go directly from approved PNGs to PPTX.**
+
+### Why This Workflow?
+
+- One slide at a time = focused design, better quality
+- Sequential QA = catch issues early, fix immediately
+- Clean as you go = user's directory stays organized
+- Final assembly = combines all approved slides into one polished presentation
+
+**Do not skip this workflow. Do not create all slides at once without QA.**
 
 ## Conversion Modes
 
@@ -177,43 +247,21 @@ Choose colors that match your topic — don't default to generic blue. Use these
 
 Your first render is almost never correct. Approach QA as a bug hunt, not a confirmation step.
 
-### Verification Process
+### What to Look For
 
-For EACH slide:
+When using `analyze_image` to inspect each slide:
 
-1. **Convert the slide to an image** (PNG/JPG) and save it in the user's project directory
-2. **Use the `analyze_image` tool** to visually inspect the slide image
-3. **Look for these issues:**
-   - Overlapping elements (text through shapes, lines through words)
-   - Text overflow or cut off at edges
-   - Elements too close (< 0.3" gaps) or nearly touching
-   - Uneven gaps (large empty area vs cramped)
-   - Insufficient margin from slide edges (< 0.5")
-   - Columns not aligned consistently
-   - Low-contrast text or icons
-   - Text boxes too narrow causing excessive wrapping
-4. **If issues found → fix and regenerate that slide → re-verify**
-5. **Only move to next slide when current slide passes inspection**
+- Overlapping elements (text through shapes, lines through words)
+- Text overflow or cut off at edges
+- Elements too close (< 0.3" gaps) or nearly touching
+- Uneven gaps (large empty area vs cramped)
+- Insufficient margin from slide edges (< 0.5")
+- Columns not aligned consistently
+- Low-contrast text or icons
+- Text boxes too narrow causing excessive wrapping
+- Placeholder text that wasn't replaced
+- Missing visual elements (every slide needs an image, icon, or shape)
 
-### Final Assembly
+**If ANY issue found → fix the HTML → re-screenshot → re-analyze.**
 
-Once ALL individual slides pass inspection:
-
-1. Combine all slides into the final `.pptx` file
-2. **Clean up the user's directory** — delete ALL temporary files created during the process:
-   - All slide images (PNG/JPG)
-   - All intermediate HTML files
-   - Any other temporary files
-3. Only the final `.pptx` file should remain
-
-### Verification Checklist
-
-Before declaring success, confirm:
-- [ ] Every slide was converted to image and visually inspected
-- [ ] All identified issues were fixed and re-verified
-- [ ] Final PPTX is assembled with all slides
-- [ ] All temporary images deleted
-- [ ] All temporary HTML files deleted
-- [ ] User's directory is clean (only final output remains)
-
-**Do not deliver the presentation until this checklist is complete.**
+**Do not move to the next slide until the current slide passes inspection.**
