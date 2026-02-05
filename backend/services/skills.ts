@@ -42,7 +42,8 @@ const parseFrontmatter = (content: string): { name: string; description: string;
  * Load a single skill by name
  */
 export const loadSkill = (skillName: string): Skill | null => {
-  const skillPath = path.join(SKILLS_DIR, skillName, 'SKILL.md');
+  const skillDir = path.join(SKILLS_DIR, skillName);
+  const skillPath = path.join(skillDir, 'SKILL.md');
 
   if (!fs.existsSync(skillPath)) {
     console.warn(`[SKILLS] Skill not found: ${skillName}`);
@@ -53,10 +54,13 @@ export const loadSkill = (skillName: string): Skill | null => {
     const content = fs.readFileSync(skillPath, 'utf-8');
     const { name, description, body } = parseFrontmatter(content);
 
+    // Replace {{SKILL_DIR}} with actual absolute path
+    const resolvedBody = body.replaceAll('{{SKILL_DIR}}', skillDir.replaceAll('\\', '/'));
+
     return {
       name: name || skillName,
       description,
-      content: body,
+      content: resolvedBody,
     };
   } catch (error) {
     console.error(`[SKILLS] Failed to load ${skillName}:`, error);

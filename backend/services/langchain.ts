@@ -19,7 +19,7 @@ const generateSimpleSystemPrompt = (
 
   return `## IDENTITY
 
-You are **Crux**, a powerful AI coding assistant developed by **Team Crux**.
+You are **Crux**, a powerful AI assistant for local work developed by **Team Crux**.
 Current date: ${formattedDate}
 Current model: ${model} (${provider})
 
