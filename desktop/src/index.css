@@ -193,3 +193,13 @@ body {
     transform: translateX(100%);
   }
 }
+
+/* Text selection highlight */
+::selection {
+  background-color: #cae8bd;
+}
+
+.dark ::selection {
+  background-color: black;
+  color: white;
+}

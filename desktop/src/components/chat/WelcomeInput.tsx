@@ -206,7 +206,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
     const TOOLBAR_HEIGHT = 56;
     const FILE_ROW_HEIGHT = 85;
     const MIN_TEXTAREA = 52;
-    const EXPANSION_THRESHOLD = 20;
+    const EXPANSION_THRESHOLD = 30;
     const MIN_BOX = 120;
     const MAX_BOX = 350;
 
@@ -369,14 +369,14 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
 
           <textarea
             ref={textareaRef}
-            placeholder={activeMode ? "Ask anything..." : "Ask   anything"}
+            placeholder={activeMode ? "Ask anything..." : "Ask anything"}
             value={inputText}
             onChange={handleTextChange}
             onKeyDown={handleKeyDown}
             style={{ paddingLeft: '24px' }}
             className="
               w-full flex-1 bg-transparent resize-none outline-none 
-              pt-4 pr-6 pb-4 text-sm font-sans-collection
+              pt-4 pr-6 pb-4 text-md font-family-satoshi
               placeholder-light-text-secondary dark:placeholder-dark-text-secondary
               text-light-text-primary dark:text-white
               no-scrollbar overflow-y-auto z-10

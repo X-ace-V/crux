@@ -34,7 +34,7 @@ const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
           transition-all duration-300 ease-in-out
           ${isExpanded ? 'opacity-100 max-w-37.5' : 'opacity-0 max-w-0'}
         `}>
-          <span className="text-sm font-medium text-black dark:text-white">
+          <span className="text-sm font-family-satoshi font-medium text-black dark:text-white">
             John Doe
           </span>
           <span className="text-xs text-gray-500">Free Plan</span>

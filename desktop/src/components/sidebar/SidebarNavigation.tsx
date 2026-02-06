@@ -86,7 +86,7 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
       {/* Label */}
       <span 
         className={`
-          text-sm font-medium whitespace-nowrap overflow-hidden
+          text-sm font-family-satoshi font-medium whitespace-nowrap overflow-hidden
           transition-all duration-300 ease-in-out
           ${isExpanded ? 'opacity-100 max-w-50 ml-2' : 'opacity-0 max-w-0 ml-0'}
         `}
