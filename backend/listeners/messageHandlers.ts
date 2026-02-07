@@ -7,6 +7,13 @@ import { updateLastEmptyAssistantMessage } from '../services/database.js';
 // Track message roles by messageID
 const messageRoles = new Map<string, string>();
 
+// Track active streams to send proper end events
+const streamTracking = {
+  activeReasoningPartId: null as string | null,
+  activeTextPartId: null as string | null,
+  lastMessageId: null as string | null,
+};
+
 export interface MessagePartProperties {
   part?: any;
   delta?: string;
@@ -26,6 +33,52 @@ export interface MessageUpdatedProperties {
   };
 }
 
+/**
+ * Send end event for active reasoning stream
+ */
+const endReasoningStream = (messageId: string, sessionId: string): void => {
+  if (streamTracking.activeReasoningPartId) {
+    const lastReasoningContent = state.messageParts.get(streamTracking.activeReasoningPartId);
+    
+    sendSSE('agent_reasoning', {
+      id: streamTracking.activeReasoningPartId,
+      messageId: messageId,
+      sessionId: sessionId,
+      text: lastReasoningContent || '',
+      delta: undefined,
+      isNew: false,
+      contentType: 'reasoning',
+      streamStatus: 'end',
+    });
+
+    console.log(`[REASONING STREAM END]`);
+    streamTracking.activeReasoningPartId = null;
+  }
+};
+
+/**
+ * Send end event for active text stream
+ */
+const endTextStream = (messageId: string, sessionId: string): void => {
+  if (streamTracking.activeTextPartId) {
+    const lastTextContent = state.messageParts.get(streamTracking.activeTextPartId);
+    
+    sendSSE('agent_stream', {
+      id: streamTracking.activeTextPartId,
+      messageId: messageId,
+      sessionId: sessionId,
+      text: lastTextContent || '',
+      delta: undefined,
+      isNew: false,
+      contentType: 'text',
+      streamStatus: 'end',
+    });
+
+    console.log(`[TEXT STREAM END]`);
+    streamTracking.activeTextPartId = null;
+  }
+};
+
 export const handleMessagePartUpdated = (properties: MessagePartProperties): void => {
   const part = properties.part;
   if (!part) return;
@@ -43,6 +96,17 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
   // Text streaming
   if (part.type === 'text' && part.text) {
     const isNew = !previousContent;
+    
+    // If text is starting and reasoning was active, end reasoning first
+    if (isNew && streamTracking.activeReasoningPartId) {
+      endReasoningStream(messageId, state.currentSessionId!);
+    }
+
+    // Track this as active text stream
+    if (isNew) {
+      streamTracking.activeTextPartId = partId;
+    }
+
     state.messageParts.set(partId, part.text);
 
     console.log(`[TEXT]: ${part.text.substring(0, 50)}...`);
@@ -53,12 +117,20 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
       text: part.text,
       delta: properties.delta,
       isNew,
+      contentType: 'text',
+      streamStatus: isNew ? 'start' : 'streaming',
     });
   }
 
   // Reasoning/thinking
   else if (part.type === 'reasoning' && part.text) {
     const isNew = !previousContent;
+    
+    // Track this as active reasoning stream
+    if (isNew) {
+      streamTracking.activeReasoningPartId = partId;
+    }
+
     state.messageParts.set(partId, part.text);
 
     // Accumulate reasoning
@@ -72,6 +144,8 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
       text: part.text,
       delta: properties.delta,
       isNew,
+      contentType: 'reasoning',
+      streamStatus: isNew ? 'start' : 'streaming',
     });
   }
 
@@ -122,13 +196,20 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
       sessionId: state.currentSessionId,
       callId: part.callID,
       title: part.state?.title,
+      contentType: 'tool',
+      streamStatus: 'complete',
       ...parsed,
     });
   }
 
   // Step markers
   else if (part.type === 'step-start') {
-    sendSSE('step_start', { id: partId, messageId: messageId });
+    sendSSE('step_start', { 
+      id: partId, 
+      messageId: messageId,
+      contentType: 'system',
+      streamStatus: 'start',
+    });
   }
 
   else if (part.type === 'step-finish') {
@@ -138,6 +219,8 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
       reason: part.reason,
       cost: part.cost,
       tokens: part.tokens,
+      contentType: 'system',
+      streamStatus: 'complete',
     });
   }
 };
@@ -157,7 +240,15 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties): void
 
     const sessionId = state.currentSessionId;
 
-    if (sessionId) {
+    if (sessionId && info.id) {
+      // End any active streams before sending message_complete
+      if (streamTracking.activeReasoningPartId) {
+        endReasoningStream(info.id, sessionId);
+      }
+      if (streamTracking.activeTextPartId) {
+        endTextStream(info.id, sessionId);
+      }
+
       // Get the accumulated text content
       let fullText = '';
       for (const content of state.messageParts.values()) {
@@ -194,6 +285,8 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties): void
       cost: info.cost,
       tokens: info.tokens,
       finish: info.finish,
+      contentType: 'system',
+      streamStatus: 'complete',
     });
   }
 };
