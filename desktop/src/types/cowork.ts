@@ -55,6 +55,8 @@ export interface SSEAgentStreamEvent {
   delta?: string;
   isNew?: boolean;
   isFinal?: boolean;
+  contentType?: string;
+  streamStatus?: string;
 }
 
 export interface SSEAgentToolEvent {

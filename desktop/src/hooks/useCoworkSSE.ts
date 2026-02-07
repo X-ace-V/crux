@@ -11,7 +11,7 @@ import type {
   SSEErrorEvent,
   SSESessionUpdatedEvent,
 } from '../types/cowork';
-import type { ThinkingStep } from '../types/chat';
+import type { ThinkingStep, SubEvent } from '../types/chat';
 
 const SSE_URL = 'http://localhost:3000/api/events';
 
@@ -22,6 +22,7 @@ interface UseCoworkSSEReturn {
   toolEvents: ToolEvent[];
   fileDiffs: FileDiff[];
   thinkingSteps: ThinkingStep[];
+  thinkingHistory: ThinkingStep[];
   streamingText: string;
   currentMessageId: string | null;
   isAgentWorking: boolean;
@@ -37,6 +38,68 @@ interface UseCoworkSSEReturn {
   setThinkingStepsState: (steps: ThinkingStep[]) => void;
 }
 
+/**
+ * Parse reasoning text with markdown headers into ONE thinking step with multiple sub-events
+ */
+const parseReasoningSteps = (text: string, baseId: string): ThinkingStep[] => {
+  if (!text || text.trim() === '') return [];
+
+  // Split by markdown headers pattern: **Header**
+  const headerRegex = /^\*\*(.+?)\*\*$/gm;
+  
+  let match;
+  const headers: { title: string; index: number }[] = [];
+  
+  // Find all headers
+  while ((match = headerRegex.exec(text)) !== null) {
+    headers.push({
+      title: match[1].trim(),
+      index: match.index,
+    });
+  }
+
+  // If no headers found, return entire text as one step
+  if (headers.length === 0) {
+    return [{
+      id: baseId,
+      title: 'Thinking',
+      subEvents: [{
+        type: 'log',
+        text: text.trim(),
+      }],
+    }];
+  }
+
+  // Extract content between headers and create sub-events
+  const subEvents: SubEvent[] = [];
+  
+  for (let i = 0; i < headers.length; i++) {
+    const currentHeader = headers[i];
+    const nextHeader = headers[i + 1];
+    
+    // Get content from after this header to before next header (or end)
+    const startPos = currentHeader.index + currentHeader.title.length + 4;
+    const endPos = nextHeader ? nextHeader.index : text.length;
+    
+    const content = text.slice(startPos, endPos).trim();
+    
+    // Add as a sub-event with the header as a status
+    if (content) {
+      subEvents.push({
+        type: 'status',  // or 'log', depending on your UI
+        text: `**${currentHeader.title}**\n${content}`,
+      });
+    }
+  }
+
+  // Return ONE thinking step with all sub-events
+  return [{
+    id: baseId,
+    title: 'Thinking',
+    subEvents,
+  }];
+};
+
 // --- Hook ---
 
 export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
@@ -44,6 +107,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
   const [toolEvents, setToolEvents] = useState<ToolEvent[]>([]);
   const [fileDiffs, setFileDiffs] = useState<FileDiff[]>([]);
   const [thinkingSteps, setThinkingSteps] = useState<ThinkingStep[]>([]);
+  const [thinkingHistory, setThinkingHistory] = useState<ThinkingStep[]>([]);
   const [streamingText, setStreamingText] = useState('');
   const [currentMessageId, setCurrentMessageId] = useState<string | null>(null);
   const [isAgentWorking, setIsAgentWorking] = useState(false);
@@ -56,30 +120,64 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
   // --- Event Handlers ---
 
   const handleAgentStream = useCallback((data: SSEAgentStreamEvent) => {
-    setStreamingText(data.text);
-    setCurrentMessageId(data.messageId || data.id);
-    setIsAgentWorking(true);
-
-    if (data.isFinal) {
-      setIsAgentWorking(false);
+    // When text stream starts
+    if (data.streamStatus === 'start') {
+      setStreamingText(data.text);
+      setCurrentMessageId(data.messageId || data.id);
+      setIsAgentWorking(true);
+    }
+    
+    // When text continues streaming
+    else if (data.streamStatus === 'streaming') {
+      setStreamingText(data.text);  // Update with latest text
+      setIsAgentWorking(true);
+    }
+    
+    // When text stream ends
+    else if (data.streamStatus === 'end') {
+      setStreamingText(data.text);  // Final text
+      // Keep isAgentWorking true - will be set false by message_complete
     }
   }, []);
 
-  const handleAgentReasoning = useCallback((data: { id: string; messageId?: string; text: string; isNew?: boolean }) => {
-    // Always replace with latest reasoning - only show current thought
-    const reasoningStep: ThinkingStep = {
-        id: 'current-reasoning',
-        title: 'Thinking',
-        subEvents: [{
-        type: 'log',
-        text: data.text,
-        }],
-    };
+  const handleAgentReasoning = useCallback((data: {
+    id: string;
+    messageId?: string;
+    text: string;
+    contentType?: string;
+    streamStatus?: string;
+    isNew?: boolean;
+  }) => {
+    // Parse the reasoning text into structured steps
+    const parsedSteps = parseReasoningSteps(data.text, data.id);
+
+    // When new reasoning starts
+    if (data.streamStatus === 'start') {
+      // REPLACE current display with new parsed reasoning
+      setThinkingSteps(parsedSteps);
+      setIsAgentWorking(true);
+    }
     
-    // Replace entire array with just the latest reasoning
-    setThinkingSteps([reasoningStep]);
+    // When reasoning continues
+    else if (data.streamStatus === 'streaming') {
+      // UPDATE current display with latest parsed steps
+      setThinkingSteps(parsedSteps);
+    }
     
-    setIsAgentWorking(true);
+    // When reasoning ends
+    else if (data.streamStatus === 'end') {
+      // Keep it visible in current display
+      setThinkingSteps(parsedSteps);
+      
+      // ADD all parsed steps to full history (accumulate)
+      setThinkingHistory(prev => {
+        // Add each parsed step to history if not already there
+        const newSteps = parsedSteps.filter(
+          step => !prev.some(existing => existing.id === step.id)
+        );
+        return [...prev, ...newSteps];
+      });
+    }
   }, []);
 
   const handleAgentTool = useCallback((data: SSEAgentToolEvent) => {
@@ -333,6 +431,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     setToolEvents([]);
     setFileDiffs([]);
     setThinkingSteps([]);
+    setThinkingHistory([]);
     setStreamingText('');
     setCurrentMessageId(null);
     setIsAgentWorking(false);
@@ -357,6 +456,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     toolEvents,
     fileDiffs,
     thinkingSteps,
+    thinkingHistory,
     streamingText,
     currentMessageId,
     isAgentWorking,
