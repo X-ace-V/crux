@@ -123,6 +123,48 @@ export const parseToolData = (
         todos: output?.todos || output?.items || (Array.isArray(output) ? output : []),
       };
       break;
+    
+    case 'web_search':
+      parsed.displayType = 'web';
+      parsed.data = {
+        query: input?.query || '',
+        maxResults: input?.max_results || 5,
+        searchDepth: input?.search_depth || 'basic',
+        topic: input?.topic || 'general',
+        results: parseWebSearchResults(output),
+        rawOutput: typeof output === 'string' ? output : '',
+      };
+      break;
+
+    case 'analyze_image':
+      parsed.displayType = 'raw';
+      parsed.data = {
+        source: input?.source || '',
+        prompt: input?.prompt || 'Analyze this image in detail',
+        analysis: typeof output === 'string' ? output : '',
+        error: output?.includes?.('Error:') ? output : null,
+      };
+      break;
+
+    case 'find_skills':
+      parsed.displayType = 'list';
+      parsed.data = {
+        skillCount: parseSkillCount(output),
+        skills: parseSkillsList(output),
+        rawOutput: typeof output === 'string' ? output : '',
+      };
+      break;
+
+    case 'use_skill':
+      parsed.displayType = 'raw';
+      parsed.data = {
+        skillName: input?.skill_name || '',
+        content: typeof output === 'string' ? output : '',
+        loaded: output && !output.includes('Skill not found'),
+        error: output?.includes?.('not found') || output?.includes?.('Error:') ? output : null,
+      };
+      break;
+
 
     default:
       parsed.displayType = 'raw';
@@ -130,4 +172,92 @@ export const parseToolData = (
   }
 
   return parsed;
+};
+
+/**
+ * Parse web search results from Tavily output
+ */
+const parseWebSearchResults = (output: any): any[] => {
+  if (!output || typeof output !== 'string') return [];
+
+  const results: any[] = [];
+  const lines = output.split('\n');
+  
+  let currentResult: any = null;
+  
+  for (const line of lines) {
+    // Match pattern: [1] Title
+    const titleMatch = line.match(/^\[(\d+)\]\s+(.+)$/);
+    if (titleMatch) {
+      if (currentResult) results.push(currentResult);
+      currentResult = {
+        index: parseInt(titleMatch[1]),
+        title: titleMatch[2].trim(),
+        url: '',
+        snippet: '',
+      };
+      continue;
+    }
+
+    // Match pattern: URL: https://...
+    const urlMatch = line.match(/^\s*URL:\s+(.+)$/);
+    if (urlMatch && currentResult) {
+      currentResult.url = urlMatch[1].trim();
+      continue;
+    }
+
+    // Snippet is the rest (not empty lines)
+    if (currentResult && line.trim() && !line.includes('---') && !line.includes('Quick Answer')) {
+      currentResult.snippet = line.trim();
+    }
+  }
+
+  if (currentResult) results.push(currentResult);
+  
+  return results;
+};
+
+/**
+ * Parse skill count from find_skills output
+ */
+const parseSkillCount = (output: any): number => {
+  if (!output || typeof output !== 'string') return 0;
+  
+  const match = output.match(/Available Skills \((\d+)\)/);
+  return match ? parseInt(match[1]) : 0;
+};
+
+/**
+ * Parse skills list from find_skills output
+ */
+const parseSkillsList = (output: any): any[] => {
+  if (!output || typeof output !== 'string') return [];
+
+  const skills: any[] = [];
+  const lines = output.split('\n');
+  
+  let currentSkill: any = null;
+  
+  for (const line of lines) {
+    // Match pattern: 1. skill-name
+    const skillMatch = line.match(/^(\d+)\.\s+(.+)$/);
+    if (skillMatch) {
+      if (currentSkill) skills.push(currentSkill);
+      currentSkill = {
+        index: parseInt(skillMatch[1]),
+        name: skillMatch[2].trim(),
+        description: '',
+      };
+      continue;
+    }
+
+    // Description is indented line after skill name
+    if (currentSkill && line.trim() && !line.includes('Use the use_skill')) {
+      currentSkill.description = line.trim();
+    }
+  }
+
+  if (currentSkill) skills.push(currentSkill);
+  
+  return skills;
 };

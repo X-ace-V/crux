@@ -2,6 +2,7 @@
 import type { Plugin } from '@opencode-ai/plugin';
 import { tavily } from '@tavily/core';
 import { z } from 'zod';
+import { loadAllSkills, loadSkill } from '../services/skills.js';
 
 export const OpenWorkToolsPlugin: Plugin = async () => {
   const tavilyKey = process.env.TAVILY_API_KEY;
@@ -240,6 +241,66 @@ Do NOT use this tool when:
             const msg = error instanceof Error ? error.message : 'Unknown error';
             console.error('[ANALYZE_IMAGE] Error:', msg);
             return `Analysis failed: ${msg}`;
+          }
+        },
+      },
+
+      // Find Skills Tool
+      find_skills: {
+        description: `List all available skills with their names and descriptions.
+Use this tool when you need to see what specialized skills are available.
+After finding a skill, use the use_skill tool to load its full instructions.`,
+        args: {},
+        async execute() {
+          try {
+            const skills = loadAllSkills();
+            
+            if (skills.length === 0) {
+              return 'No skills available.';
+            }
+
+            const skillsList = skills
+              .map((s, i) => `${i + 1}. ${s.name}\n   ${s.description}`)
+              .join('\n\n');
+
+            return `Available Skills (${skills.length}):\n\n${skillsList}\n\nUse the use_skill tool with a skill name to load its full instructions.`;
+          } catch (error) {
+            const message = error instanceof Error ? error.message : 'Unknown error';
+            console.error('[FIND_SKILLS] Error:', message);
+            return `Failed to load skills: ${message}`;
+          }
+        },
+      },
+
+      // Use Skill Tool
+      use_skill: {
+        description: `Load the full instructions and content for a specific skill.
+Call this tool when you need detailed guidance for a task that matches a skill's purpose.
+First use find_skills to see available skills, then use this tool with the skill name.`,
+        args: {
+          skill_name: z
+            .string()
+            .describe('The exact name of the skill to load (from find_skills)'),
+        },
+        async execute(args: { skill_name: string }) {
+          const { skill_name } = args;
+
+          if (!skill_name || skill_name.trim() === '') {
+            return 'Error: skill_name is required. Use find_skills to see available skills.';
+          }
+
+          try {
+            const skill = loadSkill(skill_name);
+
+            if (!skill) {
+              return `Skill not found: "${skill_name}"\n\nUse find_skills to see available skills.`;
+            }
+
+            return `# Skill: ${skill.name}\n\n${skill.content}\n\n---\nYou have now loaded the "${skill.name}" skill. Follow the instructions above to complete the task.`;
+          } catch (error) {
+            const message = error instanceof Error ? error.message : 'Unknown error';
+            console.error('[USE_SKILL] Error:', message);
+            return `Failed to load skill "${skill_name}": ${message}`;
           }
         },
       },

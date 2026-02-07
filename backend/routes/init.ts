@@ -8,7 +8,6 @@ import {
   killServer,
 } from '../services/opencode.js';
 import { startEventListener } from '../listeners/index.js';
-import { getFullSkillsPrompt } from '../services/skills.js';
 import { state } from '../state.js';
 import { getChatHistory } from '../services/langchain.js';
 import { getSession, updateSession, createSession as createDbSession } from '../services/database.js';
@@ -81,18 +80,8 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
       console.log(`[SERVER] System prompt injected into session`);
     }
 
-    // Inject skills into session context (after system prompt)
-    const skillsPrompt = getFullSkillsPrompt();
-    if (skillsPrompt && state.client) {
-      await state.client.session.prompt({
-        path: { id: opencodeSession.id },
-        body: {
-          noReply: true,
-          parts: [{ type: 'text', text: skillsPrompt }],
-        },
-      });
-      console.log(`[SERVER] Skills injected into session`);
-    }
+    // Skills are now loaded on-demand via find_skills and use_skill tools
+    console.log(`[SERVER] Skills system ready (on-demand loading enabled)`);
 
     // Inject previous chat history for context continuity (after skills)
     const chatHistory = getChatHistory(sessionId);
