@@ -21,6 +21,9 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
 
   req.raw.on('close', () => {
     console.log('[SSE] Client disconnected');
-    state.sseResponse = null;
+    // Only clear if this is the current connection
+    if (state.sseResponse === raw) {
+      state.sseResponse = null;
+    }
   });
 };

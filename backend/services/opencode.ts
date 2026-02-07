@@ -11,9 +11,8 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// OpenCode base config - system prompt is injected via session.prompt in init.ts
+// OpenCode base config
 const OPENWORK_CONFIG = {
-  // Disable question tool so agent asks in chat
   permission: {
     question: 'deny',
   },

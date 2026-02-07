@@ -95,7 +95,7 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
     }
 
     // Inject previous chat history for context continuity (after skills)
-    const chatHistory = getChatHistory('default');
+    const chatHistory = getChatHistory(sessionId);
     if (chatHistory && state.client) {
       await state.client.session.prompt({
         path: { id: opencodeSession.id },
