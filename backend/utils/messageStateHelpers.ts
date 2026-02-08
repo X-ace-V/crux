@@ -8,9 +8,7 @@ import {
   FileDiffPart,
 } from '../state.js';
 
-// ============================================
 // Message State Management
-// ============================================
 
 /**
  * Create empty message state
@@ -46,9 +44,7 @@ export const getMessageState = (messageId: string, sessionId?: string): MessageS
   return msgState;
 };
 
-// ============================================
 // Part Addition Functions
-// ============================================
 
 /**
  * Add a reasoning part to a message
@@ -130,6 +126,7 @@ export const addToolCallPart = (
   displayType: string,
   input: Record<string, any>,
   output: Record<string, any>,
+  parsedData: Record<string, any>,
   title?: string
 ): ToolCallPart => {
   const msgState = getMessageState(messageId);
@@ -137,14 +134,18 @@ export const addToolCallPart = (
   let part = msgState.toolCalls.get(partId);
 
   if (part) {
-    // Update existing
+    // Update existing - only update if we have better data
+    const prevStatus = part.status;
     part.status = status;
-    part.input = input;
-    part.output = output;
-    part.title = title;
+    if (Object.keys(input).length > 0) part.input = input;
+    if (Object.keys(output).length > 0) part.output = output;
+    if (Object.keys(parsedData).length > 0) part.parsedData = parsedData;
+    if (title) part.title = title;
     part.timestamp = Date.now();
+
+    console.log(`[STATE] Updated tool: ${tool} (${prevStatus} -> ${status})`);
   } else {
-    // Create new
+    // Create new tool call part
     part = {
       id: partId,
       type: 'tool',
@@ -154,11 +155,15 @@ export const addToolCallPart = (
       title,
       input,
       output,
+      parsedData,
       timestamp: Date.now(),
       order: msgState.partOrderCounter++,
     };
+    
     msgState.toolCalls.set(partId, part);
     msgState.parts.push(part);
+
+    console.log(`[STATE] Added new tool: ${tool} (${status}), order: ${part.order}`);
   }
 
   return part;
@@ -166,6 +171,8 @@ export const addToolCallPart = (
 
 /**
  * Add or update a file diff part
+ * - Deduplicates by file path (consolidates multiple edits to same file)
+ * - Accumulates summary counts for multiple edits
  */
 export const addFileDiffPart = (
   messageId: string,
@@ -178,42 +185,92 @@ export const addFileDiffPart = (
 ): FileDiffPart => {
   const msgState = getMessageState(messageId);
 
-  // Check if diff for this path already exists
-  const existingByPath = Array.from(msgState.fileDiffs.values()).find(
-    (d) => d.path === path
-  );
+  console.log(`[STATE] addFileDiffPart called:`, {
+    messageId,
+    partId,
+    path,
+    operation,
+    summary,
+    hunksCount: hunks?.length || 0,
+    existingDiffsCount: msgState.fileDiffs.size,
+  });
 
-  if (existingByPath) {
-    // Update existing
+  // Check if diff for this path already exists (by path, not by partId)
+  let existingByPath: FileDiffPart | undefined;
+  let existingPartId: string | undefined;
+
+  for (const [key, diff] of msgState.fileDiffs.entries()) {
+    if (diff.path === path) {
+      existingByPath = diff;
+      existingPartId = key;
+      break;
+    }
+  }
+
+  if (existingByPath && existingPartId) {
+    console.log(`[STATE] Updating existing diff for path: ${path}, existing partId: ${existingPartId}`);
+    
+    // Accumulate hunks and summary instead of replacing
+    
+    // Merge hunks (append new hunks)
+    const mergedHunks = [...(existingByPath.hunks || []), ...(hunks || [])];
+    
+    // Accumulate summary
+    const mergedSummary = {
+      added: (existingByPath.summary?.added || 0) + (summary?.added || 0),
+      removed: (existingByPath.summary?.removed || 0) + (summary?.removed || 0),
+    };
+    
+    // Append raw diff strings
+    const mergedRaw = existingByPath.raw && raw 
+      ? `${existingByPath.raw}\n\n${raw}` 
+      : (raw || existingByPath.raw);
+
+    // Update existing entry
     existingByPath.operation = operation;
-    existingByPath.summary = summary;
-    existingByPath.hunks = hunks;
-    existingByPath.raw = raw;
+    existingByPath.summary = mergedSummary;
+    existingByPath.hunks = mergedHunks;
+    existingByPath.raw = mergedRaw;
     existingByPath.timestamp = Date.now();
+
+    console.log(`[STATE] Updated diff:`, {
+      path,
+      mergedSummary,
+      totalHunks: mergedHunks.length,
+    });
+
     return existingByPath;
   }
 
-  // Create new
+  // Create new diff entry
+  console.log(`[STATE] Creating new diff for path: ${path}`);
+  
   const part: FileDiffPart = {
     id: partId,
     type: 'file_diff',
     path,
     operation,
-    summary,
-    hunks,
+    summary: summary || { added: 0, removed: 0 },
+    hunks: hunks || [],
     raw,
     timestamp: Date.now(),
     order: msgState.partOrderCounter++,
   };
+
   msgState.fileDiffs.set(partId, part);
   msgState.parts.push(part);
+
+  console.log(`[STATE] New diff created:`, {
+    id: part.id,
+    order: part.order,
+    totalDiffs: msgState.fileDiffs.size,
+    totalParts: msgState.parts.length,
+  });
 
   return part;
 };
 
-// ============================================
 // State Query Functions
-// ============================================
 
 /**
  * Check if text streaming has started for a message
@@ -265,9 +322,20 @@ export const getFinalReasoning = (messageId: string): string => {
  */
 export const getToolCalls = (messageId: string): ToolCallPart[] => {
   const msgState = state.messageStates.get(messageId);
-  if (!msgState) return [];
+  
+  if (!msgState) {
+    console.log(`[STATE] getToolCalls: No message state found for ${messageId}`);
+    return [];
+  }
 
-  return Array.from(msgState.toolCalls.values()).sort((a, b) => a.order - b.order);
+  const tools = Array.from(msgState.toolCalls.values()).sort((a, b) => a.order - b.order);
+  
+  console.log(`[STATE] getToolCalls for ${messageId}:`, {
+    count: tools.length,
+    tools: tools.map(t => `${t.tool}(${t.status})`),
+  });
+
+  return tools;
 };
 
 /**
@@ -275,24 +343,77 @@ export const getToolCalls = (messageId: string): ToolCallPart[] => {
  */
 export const getFileDiffs = (messageId: string): FileDiffPart[] => {
   const msgState = state.messageStates.get(messageId);
-  if (!msgState) return [];
+  
+  if (!msgState) {
+    console.log(`[STATE] getFileDiffs: No message state found for ${messageId}`);
+    return [];
+  }
 
-  return Array.from(msgState.fileDiffs.values()).sort((a, b) => a.order - b.order);
+  const diffs = Array.from(msgState.fileDiffs.values()).sort((a, b) => a.order - b.order);
+  
+  console.log(`[STATE] getFileDiffs for ${messageId}:`, {
+    count: diffs.length,
+    paths: diffs.map(d => d.path),
+  });
+
+  return diffs;
 };
 
 /**
  * Get all parts for a message (sorted by order)
+ * - Deduplicates parts by id
+ * - Filters out incomplete tool calls (pending/running without output)
  */
 export const getAllParts = (messageId: string): Array<ReasoningPart | TextPart | ToolCallPart | FileDiffPart> => {
   const msgState = state.messageStates.get(messageId);
-  if (!msgState) return [];
+  
+  if (!msgState) {
+    console.log(`[STATE] getAllParts: No message state found for ${messageId}`);
+    return [];
+  }
 
-  return [...msgState.parts].sort((a, b) => a.order - b.order);
+
+  // Deduplicate and filter parts
+
+  const seenIds = new Set<string>();
+  const uniqueParts: Array<ReasoningPart | TextPart | ToolCallPart | FileDiffPart> = [];
+
+  for (const part of msgState.parts) {
+    // Skip duplicates
+    if (seenIds.has(part.id)) {
+      continue;
+    }
+    
+    // For tool parts, skip if not completed (no output yet)
+    if (part.type === 'tool') {
+      const toolPart = part as ToolCallPart;
+      if (toolPart.status !== 'completed' && toolPart.status !== 'error') {
+        console.log(`[STATE] Skipping incomplete tool: ${toolPart.tool} (${toolPart.status})`);
+        continue;
+      }
+    }
+
+    seenIds.add(part.id);
+    uniqueParts.push(part);
+  }
+
+  const sortedParts = uniqueParts.sort((a, b) => a.order - b.order);
+
+  console.log(`[STATE] getAllParts for ${messageId}:`, {
+    totalInArray: msgState.parts.length,
+    uniqueCount: sortedParts.length,
+    byType: {
+      reasoning: sortedParts.filter(p => p.type === 'reasoning').length,
+      text: sortedParts.filter(p => p.type === 'text').length,
+      tool: sortedParts.filter(p => p.type === 'tool').length,
+      file_diff: sortedParts.filter(p => p.type === 'file_diff').length,
+    },
+  });
+
+  return sortedParts;
 };
 
-// ============================================
 // Cleanup Functions
-// ============================================
 
 /**
  * Clear state for a specific message (after saving to DB)

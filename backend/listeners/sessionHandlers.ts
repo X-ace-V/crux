@@ -28,9 +28,39 @@ export interface SessionDiffProperties {
   diff?: string;
 }
 
+// Queue for diffs that arrive before messageId is set
+interface PendingDiff {
+  path: string;
+  diffString: string | undefined;
+  timestamp: number;
+}
+
+let pendingDiffs: PendingDiff[] = [];
+
+// Helper to get the current or most recent message ID
+const getMessageIdForDiff = (): string | null => {
+  const currentId = getCurrentAssistantMessageId();
+  if (currentId) return currentId;
+  
+  // Fallback: get from pending message IDs
+  const pendingIds = getPendingMessageIds();
+  if (pendingIds.length > 0) {
+    return pendingIds[pendingIds.length - 1];
+  }
+  
+  return null;
+};
+
+
 export const handleSessionStatus = (properties: SessionStatusProperties): void => {
   const status = properties.status || properties;
   console.log(`[SESSION STATUS]: ${JSON.stringify(status)}`);
+  
+  //Clear pending diffs on session start
+  if (status === 'started' || status?.state === 'started') {
+    pendingDiffs = [];
+  }
+  
   sendSSE('session_status', { status });
 };
 
@@ -50,6 +80,10 @@ export const handleSessionIdle = async (): Promise<void> => {
 
     for (const messageId of pendingMessageIds) {
       try {
+        
+        // Process any queued diffs first 
+        processQueuedDiffs(messageId, sessionId);
+
         // Get all accumulated data for this message
         const finalText = getFinalText(messageId);
         const finalReasoning = getFinalReasoning(messageId);
@@ -57,14 +91,26 @@ export const handleSessionIdle = async (): Promise<void> => {
         const fileDiffs = getFileDiffs(messageId);
         const allParts = getAllParts(messageId);
 
+        
+        // ENHANCED LOGGING
         console.log(
-          `[SAVING] Message: ${messageId}, ` +
-          `Text: ${finalText.length} chars, ` +
-          `Reasoning: ${finalReasoning.length} chars, ` +
-          `Tools: ${toolCalls.length}, ` +
-          `Diffs: ${fileDiffs.length}, ` +
-          `Parts: ${allParts.length}`
+          `[SAVING] Message: ${messageId}\n` +
+          `  - Text: ${finalText.length} chars\n` +
+          `  - Reasoning: ${finalReasoning.length} chars\n` +
+          `  - Tools: ${toolCalls.length}\n` +
+          `  - Diffs: ${fileDiffs.length}\n` +
+          `  - Parts: ${allParts.length}`
         );
+
+        // Debug: Log diff details
+        if (fileDiffs.length > 0) {
+          console.log(`[SAVING] File diffs detail:`);
+          fileDiffs.forEach((d, i) => {
+            console.log(`  [${i}] ${d.path} - ${d.operation} (+${d.summary.added}/-${d.summary.removed})`);
+          });
+        } else {
+          console.log(`[SAVING] No file diffs found for message: ${messageId}`);
+        }
 
         // Convert to storage format
         const storedToolCalls = toolCalls.map((t) => ({
@@ -75,6 +121,7 @@ export const handleSessionIdle = async (): Promise<void> => {
           title: t.title,
           input: t.input,
           output: t.output,
+          parsedData: t.parsedData,
           timestamp: t.timestamp,
         }));
 
@@ -88,8 +135,17 @@ export const handleSessionIdle = async (): Promise<void> => {
           timestamp: d.timestamp,
         }));
 
+        
+        // Debug: Log what we're about to save
+        console.log(`[SAVING] Prepared for DB:`, {
+          toolCallsCount: storedToolCalls.length,
+          fileDiffsCount: storedFileDiffs.length,
+          partsCount: allParts.length,
+          partTypes: allParts.map(p => p.type),
+        });
+
         // Save to database with all data
-        await updateLastEmptyAssistantMessage(
+        const savedMessage = await updateLastEmptyAssistantMessage(
           sessionId,
           finalText,
           finalReasoning || undefined,
@@ -98,6 +154,12 @@ export const handleSessionIdle = async (): Promise<void> => {
           allParts.length > 0 ? allParts : undefined
         );
 
+        if (savedMessage) {
+          console.log(`[SAVED] Message ${messageId} saved successfully`);
+        } else {
+          console.warn(`[SAVED] No message was updated for session: ${sessionId}`);
+        }
+
       } catch (err) {
         console.error(`[DB] Failed to save message ${messageId}:`, err);
       }
@@ -105,6 +167,10 @@ export const handleSessionIdle = async (): Promise<void> => {
 
     // Clear all pending messages from memory
     clearAllPendingMessages();
+    
+    
+    // Clear any remaining queued diffs
+    pendingDiffs = [];
   }
 
   // Notify frontend that session is idle (all work complete)
@@ -123,16 +189,60 @@ export const handleSessionDiff = (properties: SessionDiffProperties): void => {
 
   console.log(`[FILE CHANGE]: ${filePath}`);
 
-  if (!filePath) return;
+  if (!filePath) {
+    console.warn('[FILE CHANGE] No file path provided, skipping');
+    return;
+  }
 
-  const parsedDiff = parseDiff(diffString, filePath);
   const sessionId = state.currentSessionId;
-  const messageId = getCurrentAssistantMessageId();
+  const messageId = getMessageIdForDiff();
+
+  // If no messageId yet, queue the diff
+  if (!messageId) {
+    console.warn(`[FILE CHANGE] No messageId available, queuing diff for: ${filePath}`);
+    pendingDiffs.push({
+      path: filePath,
+      diffString,
+      timestamp: Date.now(),
+    });
+    
+    // Still send SSE for live updates
+    const parsedDiff = parseDiff(diffString, filePath);
+    sendSSE('file_change', {
+      messageId: null,
+      sessionId: sessionId,
+      path: filePath,
+      raw: diffString,
+      ...parsedDiff,
+    });
+    return;
+  }
+
+  // Process this diff
+  processDiff(filePath, diffString, messageId, sessionId);
+};
+
+/**
+ * Process a single diff and store it
+ */
+const processDiff = (
+  filePath: string,
+  diffString: string | undefined,
+  messageId: string,
+  sessionId: string | null
+): void => {
+  const parsedDiff = parseDiff(diffString, filePath);
+  const partId = `diff-${Date.now()}-${filePath.replace(/[^a-zA-Z0-9]/g, '_')}`;
+
+  console.log(`[FILE CHANGE] Processing diff for message: ${messageId}, path: ${filePath}`);
+  console.log(`[FILE CHANGE] Parsed diff:`, parsedDiff ? {
+    operation: parsedDiff.operation,
+    summary: parsedDiff.summary,
+    hunksCount: parsedDiff.hunks.length,
+  } : 'null');
 
   // Store file diff with current message
-  if (parsedDiff && messageId) {
-    const partId = `diff-${Date.now()}-${filePath.replace(/[^a-zA-Z0-9]/g, '_')}`;
-    
+  if (parsedDiff) {
     const fileDiffPart = addFileDiffPart(
       messageId,
       partId,
@@ -142,6 +252,8 @@ export const handleSessionDiff = (properties: SessionDiffProperties): void => {
       parsedDiff.hunks,
       diffString
     );
+
+    console.log(`[FILE CHANGE] Added diff part: ${fileDiffPart.id}, order: ${fileDiffPart.order}`);
 
     // Store to DB incrementally
     if (sessionId) {
@@ -167,4 +279,20 @@ export const handleSessionDiff = (properties: SessionDiffProperties): void => {
     raw: diffString,
     ...parsedDiff,
   });
+};
+
+/**
+ * Process any queued diffs (call this when messageId becomes available)
+ */
+export const processQueuedDiffs = (messageId: string, sessionId: string | null): void => {
+  if (pendingDiffs.length === 0) return;
+
+  console.log(`[FILE CHANGE] Processing ${pendingDiffs.length} queued diffs for message: ${messageId}`);
+
+  for (const pending of pendingDiffs) {
+    processDiff(pending.path, pending.diffString, messageId, sessionId);
+  }
+
+  // Clear the queue
+  pendingDiffs = [];
 };

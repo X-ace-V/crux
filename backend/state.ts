@@ -36,6 +36,7 @@ export interface ToolCallPart {
   title?: string;
   input: Record<string, any>;
   output: Record<string, any>;
+  parsedData: Record<string, any>;
   timestamp: number;
   order: number;
 }

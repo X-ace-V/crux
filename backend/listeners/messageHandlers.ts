@@ -10,7 +10,9 @@ import {
   addToolCallPart,
   hasTextStarted,
   markMessageComplete,
+  getPendingMessageIds,
 } from '../utils/messageStateHelpers.js';
+import { processQueuedDiffs } from './sessionHandlers.js';
 
 // Track message roles by messageID
 const messageRoles = new Map<string, string>();
@@ -55,20 +57,26 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
     return;
   }
 
-  // Track current assistant message for file diffs
+  // Track assistant message ID and process queued diffs
+  const isNewAssistantMessage = currentAssistantMessageId !== messageId;
   currentAssistantMessageId = messageId;
 
   // Get or create message state
   const msgState = getMessageState(messageId, sessionId || undefined);
+
+  // If this is a new assistant message, process any queued diffs
+  if (isNewAssistantMessage && sessionId) {
+    console.log(`[MESSAGE] New assistant message detected: ${messageId}`);
+    // Process any diffs that arrived before we had a messageId
+    processQueuedDiffs(messageId, sessionId);
+  }
 
   // Check if this part already exists (for detecting new vs update)
   const isNewPart = !msgState.reasoningParts.has(partId) &&
                     !msgState.textParts.has(partId) &&
                     !msgState.toolCalls.has(partId);
 
-  // ============================================
   // REASONING
-  // ============================================
   if (part.type === 'reasoning' && part.text) {
     const reasoningPart = addReasoningPart(messageId, partId, part.text);
 
@@ -100,9 +108,7 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
     });
   }
 
-  // ============================================
   // TEXT (final response)
-  // ============================================
   else if (part.type === 'text' && part.text) {
     const textPart = addTextPart(messageId, partId, part.text);
     const textJustStarted = msgState.textParts.size === 1 && isNewPart;
@@ -144,9 +150,7 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
     }
   }
 
-  // ============================================
   // TOOL CALLS
-  // ============================================
   else if (part.type === 'tool') {
     const toolName: string = part.tool;
     const status = part.state?.status || 'pending';
@@ -167,11 +171,17 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
       parsed.displayType,
       input,
       output,
+      parsed.data,
       title
     );
 
-    // Store to DB incrementally
-    if (sessionId) {
+    // Only save to DB when tool is completed (has output)
+    // This ensures we don't save empty output for pending/running tools
+    if (sessionId && (status === 'completed' || status === 'error')) {
+      console.log(`[TOOL SAVE] Saving completed tool: ${toolName}, output length: ${
+        typeof output === 'string' ? output.length : JSON.stringify(output).length
+      }`);
+      
       appendMessagePart(sessionId, messageId, {
         id: toolPart.id,
         type: 'tool',
@@ -181,6 +191,7 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
         title: toolPart.title,
         input: toolPart.input,
         output: toolPart.output,
+        parsedData: toolPart.parsedData,
         timestamp: toolPart.timestamp,
         order: toolPart.order,
       }).catch((err) => console.error('[DB] Failed to append tool:', err));
@@ -190,10 +201,11 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
     if (status === 'completed') {
       console.log(`[TOOL COMPLETE ${toolName}]:`, JSON.stringify({
         input,
-        output: typeof output === 'string' ? output.substring(0, 200) : output,
-        metadata,
+        outputPreview: typeof output === 'string' ? output.substring(0, 200) : JSON.stringify(output).substring(0, 200),
+        parsedDataKeys: Object.keys(parsed.data),
       }, null, 2));
     }
+
 
     // Send SSE - frontend should show in thinking panel or tool area
     sendSSE('agent_tool', {
@@ -211,9 +223,7 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
     });
   }
 
-  // ============================================
   // STEP MARKERS
-  // ============================================
   else if (part.type === 'step-start') {
     sendSSE('step_start', {
       id: partId,
@@ -286,4 +296,13 @@ export const getCurrentAssistantMessageId = (): string | null => {
 export const resetMessageTracking = (): void => {
   messageRoles.clear();
   currentAssistantMessageId = null;
+  console.log('[MESSAGE] Message tracking reset');
+};
+
+/**
+ * Set current assistant message ID manually (for cases where parts haven't arrived yet)
+ */
+export const setCurrentAssistantMessageId = (messageId: string): void => {
+  currentAssistantMessageId = messageId;
+  console.log(`[MESSAGE] Assistant message ID set manually: ${messageId}`);
 };
