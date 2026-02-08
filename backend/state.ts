@@ -7,72 +7,90 @@ import { createOpencodeClient } from '@opencode-ai/sdk';
 // Infer client type from SDK
 export type OpencodeClient = ReturnType<typeof createOpencodeClient>;
 
-// Accumulated tool call during streaming
-export interface AccumulatedToolCall {
+// ============================================
+// Part Types (for streaming history)
+// ============================================
+
+export interface ReasoningPart {
   id: string;
+  type: 'reasoning';
+  text: string;
+  timestamp: number;
+  order: number;
+}
+
+export interface TextPart {
+  id: string;
+  type: 'text';
+  text: string;
+  timestamp: number;
+  order: number;
+}
+
+export interface ToolCallPart {
+  id: string;
+  type: 'tool';
   tool: string;
-  status: string;
+  status: 'pending' | 'running' | 'completed' | 'error';
   displayType: string;
   title?: string;
   input: Record<string, any>;
   output: Record<string, any>;
   timestamp: number;
+  order: number;
 }
 
-// Accumulated file diff during streaming
-export interface AccumulatedFileDiff {
+export interface FileDiffPart {
   id: string;
+  type: 'file_diff';
   path: string;
   operation: 'created' | 'modified' | 'deleted';
   summary: { added: number; removed: number };
   hunks: any[];
   raw?: string;
   timestamp: number;
+  order: number;
 }
 
-// Accumulators for current message being streamed
-export interface MessageAccumulator {
-  toolCalls: AccumulatedToolCall[];
-  reasoning: string;
-  fileDiffs: AccumulatedFileDiff[];
+export type MessagePart = ReasoningPart | TextPart | ToolCallPart | FileDiffPart;
+
+// ============================================
+// Per-Message State
+// ============================================
+
+export interface MessageState {
+  messageId: string;
+  sessionId: string;
+  parts: MessagePart[];
+  textParts: Map<string, TextPart>;
+  reasoningParts: Map<string, ReasoningPart>;
+  toolCalls: Map<string, ToolCallPart>;
+  fileDiffs: Map<string, FileDiffPart>;
+  partOrderCounter: number;
+  hasTextStarted: boolean;
+  isComplete: boolean;
 }
+
+// ============================================
+// Global State
+// ============================================
 
 export interface State {
   client: OpencodeClient | null;
   session: Session | null;
-  sseResponse: ServerResponse | null;
   serverProcess: ChildProcess | null;
-  messageParts: Map<string, string>;
+  sseResponse: ServerResponse | null;
   currentSessionId: string | null;
-  messageAccumulator: MessageAccumulator;
+  messageStates: Map<string, MessageState>;
+  pendingMessageIds: Set<string>;
 }
-
-// Initial empty accumulator
-const createEmptyAccumulator = (): MessageAccumulator => ({
-  toolCalls: [],
-  reasoning: '',
-  fileDiffs: [],
-});
 
 export const state: State = {
   client: null,
   session: null,
-  sseResponse: null,
   serverProcess: null,
-  messageParts: new Map(),
+  sseResponse: null,
   currentSessionId: null,
-  messageAccumulator: createEmptyAccumulator(),
-};
-
-export const resetState = (): void => {
-  state.client = null;
-  state.session = null;
-  state.messageParts.clear();
-  state.currentSessionId = null;
-  state.messageAccumulator = createEmptyAccumulator();
-};
-
-export const resetMessageAccumulator = (): void => {
-  state.messageAccumulator = createEmptyAccumulator();
-  state.messageParts.clear();
+  messageStates: new Map(),
+  pendingMessageIds: new Set(),
 };

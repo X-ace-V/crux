@@ -1,18 +1,22 @@
 // listeners/messageHandlers.ts
-import { state, resetMessageAccumulator } from '../state.js';
+import { state } from '../state.js';
 import { sendSSE } from '../services/sse.js';
 import { parseToolData } from '../utils/toolParser.js';
-import { updateLastEmptyAssistantMessage } from '../services/database.js';
+import { appendMessagePart } from '../services/database.js';
+import {
+  getMessageState,
+  addReasoningPart,
+  addTextPart,
+  addToolCallPart,
+  hasTextStarted,
+  markMessageComplete,
+} from '../utils/messageStateHelpers.js';
 
 // Track message roles by messageID
 const messageRoles = new Map<string, string>();
 
-// Track active streams to send proper end events
-const streamTracking = {
-  activeReasoningPartId: null as string | null,
-  activeTextPartId: null as string | null,
-  lastMessageId: null as string | null,
-};
+// Track the current assistant message ID for file diffs
+let currentAssistantMessageId: string | null = null;
 
 export interface MessagePartProperties {
   part?: any;
@@ -34,179 +38,187 @@ export interface MessageUpdatedProperties {
 }
 
 /**
- * Send end event for active reasoning stream
+ * Handle message.part.updated events
+ * - Stores parts incrementally to state AND database
+ * - Sends SSE events for frontend real-time updates
  */
-const endReasoningStream = (messageId: string, sessionId: string): void => {
-  if (streamTracking.activeReasoningPartId) {
-    const lastReasoningContent = state.messageParts.get(streamTracking.activeReasoningPartId);
-    
-    sendSSE('agent_reasoning', {
-      id: streamTracking.activeReasoningPartId,
-      messageId: messageId,
-      sessionId: sessionId,
-      text: lastReasoningContent || '',
-      delta: undefined,
-      isNew: false,
-      contentType: 'reasoning',
-      streamStatus: 'end',
-    });
-
-    console.log(`[REASONING STREAM END]`);
-    streamTracking.activeReasoningPartId = null;
-  }
-};
-
-/**
- * Send end event for active text stream
- */
-const endTextStream = (messageId: string, sessionId: string): void => {
-  if (streamTracking.activeTextPartId) {
-    const lastTextContent = state.messageParts.get(streamTracking.activeTextPartId);
-    
-    sendSSE('agent_stream', {
-      id: streamTracking.activeTextPartId,
-      messageId: messageId,
-      sessionId: sessionId,
-      text: lastTextContent || '',
-      delta: undefined,
-      isNew: false,
-      contentType: 'text',
-      streamStatus: 'end',
-    });
-
-    console.log(`[TEXT STREAM END]`);
-    streamTracking.activeTextPartId = null;
-  }
-};
-
 export const handleMessagePartUpdated = (properties: MessagePartProperties): void => {
   const part = properties.part;
   if (!part) return;
 
   const messageId: string = part.messageID;
   const partId: string = part.id;
+  const sessionId = state.currentSessionId;
 
-  // Skip user messages (their parts shouldn't stream to frontend)
+  // Skip user messages
   if (messageRoles.get(messageId) === 'user') {
     return;
   }
 
-  const previousContent = state.messageParts.get(partId);
+  // Track current assistant message for file diffs
+  currentAssistantMessageId = messageId;
 
-  // Text streaming
-  if (part.type === 'text' && part.text) {
-    const isNew = !previousContent;
-    
-    // If text is starting and reasoning was active, end reasoning first
-    if (isNew && streamTracking.activeReasoningPartId) {
-      endReasoningStream(messageId, state.currentSessionId!);
-    }
+  // Get or create message state
+  const msgState = getMessageState(messageId, sessionId || undefined);
 
-    // Track this as active text stream
-    if (isNew) {
-      streamTracking.activeTextPartId = partId;
-    }
+  // Check if this part already exists (for detecting new vs update)
+  const isNewPart = !msgState.reasoningParts.has(partId) &&
+                    !msgState.textParts.has(partId) &&
+                    !msgState.toolCalls.has(partId);
 
-    state.messageParts.set(partId, part.text);
-
-    console.log(`[TEXT]: ${part.text.substring(0, 50)}...`);
-    sendSSE('agent_stream', {
-      id: partId,
-      messageId: messageId,
-      sessionId: state.currentSessionId,
-      text: part.text,
-      delta: properties.delta,
-      isNew,
-      contentType: 'text',
-      streamStatus: isNew ? 'start' : 'streaming',
-    });
-  }
-
-  // Reasoning/thinking
-  else if (part.type === 'reasoning' && part.text) {
-    const isNew = !previousContent;
-    
-    // Track this as active reasoning stream
-    if (isNew) {
-      streamTracking.activeReasoningPartId = partId;
-    }
-
-    state.messageParts.set(partId, part.text);
-
-    // Accumulate reasoning
-    state.messageAccumulator.reasoning = part.text;
+  // ============================================
+  // REASONING
+  // ============================================
+  if (part.type === 'reasoning' && part.text) {
+    const reasoningPart = addReasoningPart(messageId, partId, part.text);
 
     console.log(`[REASONING]: ${part.text.substring(0, 50)}...`);
+
+    // Store to DB incrementally
+    if (sessionId) {
+      appendMessagePart(sessionId, messageId, {
+        id: reasoningPart.id,
+        type: 'reasoning',
+        text: reasoningPart.text,
+        timestamp: reasoningPart.timestamp,
+        order: reasoningPart.order,
+      }).catch((err) => console.error('[DB] Failed to append reasoning:', err));
+    }
+
+    // Send SSE - frontend should APPEND to thinking panel
     sendSSE('agent_reasoning', {
       id: partId,
       messageId: messageId,
-      sessionId: state.currentSessionId,
+      sessionId: sessionId,
       text: part.text,
       delta: properties.delta,
-      isNew,
+      isNew: isNewPart,
       contentType: 'reasoning',
-      streamStatus: isNew ? 'start' : 'streaming',
+      streamStatus: isNewPart ? 'start' : 'streaming',
+      // Signal if text has started (so frontend knows if still "thinking")
+      textStarted: hasTextStarted(messageId),
     });
   }
 
-  // Tool calls - parse and send structured data
+  // ============================================
+  // TEXT (final response)
+  // ============================================
+  else if (part.type === 'text' && part.text) {
+    const textPart = addTextPart(messageId, partId, part.text);
+    const textJustStarted = msgState.textParts.size === 1 && isNewPart;
+
+    console.log(`[TEXT]: ${part.text.substring(0, 50)}...`);
+
+    // Store to DB incrementally
+    if (sessionId) {
+      appendMessagePart(sessionId, messageId, {
+        id: textPart.id,
+        type: 'text',
+        text: textPart.text,
+        timestamp: textPart.timestamp,
+        order: textPart.order,
+      }).catch((err) => console.error('[DB] Failed to append text:', err));
+    }
+
+    // Send SSE
+    // If this is the FIRST text part, signal "thinking done, response starting"
+    sendSSE('agent_stream', {
+      id: partId,
+      messageId: messageId,
+      sessionId: sessionId,
+      text: part.text,
+      delta: properties.delta,
+      isNew: isNewPart,
+      contentType: 'text',
+      streamStatus: isNewPart ? 'start' : 'streaming',
+      // Critical: tell frontend that thinking phase is over
+      thinkingComplete: textJustStarted,
+    });
+
+    // If text just started, also send explicit signal
+    if (textJustStarted) {
+      sendSSE('thinking_complete', {
+        messageId: messageId,
+        sessionId: sessionId,
+      });
+    }
+  }
+
+  // ============================================
+  // TOOL CALLS
+  // ============================================
   else if (part.type === 'tool') {
     const toolName: string = part.tool;
-    const status = part.state?.status;
-    const input = part.state?.input;
-    const output = part.state?.output;
+    const status = part.state?.status || 'pending';
+    const input = part.state?.input || {};
+    const output = part.state?.output || {};
     const metadata = part.state?.metadata;
+    const title = part.state?.title;
 
     console.log(`[TOOL]: ${toolName} - ${status}`);
 
     const parsed = parseToolData(toolName, input, output, status, metadata);
 
-    // Accumulate tool call
-    const toolCall = {
-      id: partId,
-      tool: toolName,
-      status: status || 'pending',
-      displayType: parsed.displayType,
-      title: part.state?.title,
-      input: input || {},
-      output: output || {},
-      timestamp: Date.now(),
-    };
+    const toolPart = addToolCallPart(
+      messageId,
+      partId,
+      toolName,
+      status,
+      parsed.displayType,
+      input,
+      output,
+      title
+    );
 
-    // Update or add tool call in accumulator
-    const existingIndex = state.messageAccumulator.toolCalls.findIndex(t => t.id === partId);
-    if (existingIndex >= 0) {
-      state.messageAccumulator.toolCalls[existingIndex] = toolCall;
-    } else {
-      state.messageAccumulator.toolCalls.push(toolCall);
+    // Store to DB incrementally
+    if (sessionId) {
+      appendMessagePart(sessionId, messageId, {
+        id: toolPart.id,
+        type: 'tool',
+        tool: toolPart.tool,
+        status: toolPart.status,
+        displayType: toolPart.displayType,
+        title: toolPart.title,
+        input: toolPart.input,
+        output: toolPart.output,
+        timestamp: toolPart.timestamp,
+        order: toolPart.order,
+      }).catch((err) => console.error('[DB] Failed to append tool:', err));
     }
 
-    // Debug log - only when tool completes
+    // Debug log on completion
     if (status === 'completed') {
       console.log(`[TOOL COMPLETE ${toolName}]:`, JSON.stringify({
         input,
-        output,
+        output: typeof output === 'string' ? output.substring(0, 200) : output,
         metadata,
       }, null, 2));
     }
 
+    // Send SSE - frontend should show in thinking panel or tool area
     sendSSE('agent_tool', {
+      ...parsed,
       id: partId,
       messageId: messageId,
-      sessionId: state.currentSessionId,
+      sessionId: sessionId,
       callId: part.callID,
-      title: part.state?.title,
+      tool: toolName,
+      status: status,
+      title: title,
       contentType: 'tool',
-      streamStatus: 'complete',
-      ...parsed,
+      streamStatus: status === 'completed' ? 'complete' : 'streaming',
+      isNew: isNewPart,
     });
   }
 
-  // Step markers
+  // ============================================
+  // STEP MARKERS
+  // ============================================
   else if (part.type === 'step-start') {
-    sendSSE('step_start', { 
-      id: partId, 
+    sendSSE('step_start', {
+      id: partId,
       messageId: messageId,
+      sessionId: sessionId,
       contentType: 'system',
       streamStatus: 'start',
     });
@@ -216,6 +228,7 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
     sendSSE('step_finish', {
       id: partId,
       messageId: messageId,
+      sessionId: sessionId,
       reason: part.reason,
       cost: part.cost,
       tokens: part.tokens,
@@ -225,61 +238,30 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
   }
 };
 
+/**
+ * Handle message.updated events
+ * - Tracks message roles
+ * - Marks messages as complete (but doesn't save - that happens on session.idle)
+ */
 export const handleMessageUpdated = (properties: MessageUpdatedProperties): void => {
   const info = properties.info;
   if (!info) return;
 
-  // Track message role as soon as we see it
+  // Track message role
   if (info.id && info.role) {
     messageRoles.set(info.id, info.role);
   }
 
-  // Only send completion event for assistant messages that are done
-  if (info.role === 'assistant' && info.time?.completed) {
+  // Mark assistant messages as complete when done
+  if (info.role === 'assistant' && info.time?.completed && info.id) {
     console.log(`[MESSAGE COMPLETE]: ${info.id}`);
 
-    const sessionId = state.currentSessionId;
+    markMessageComplete(info.id);
 
-    if (sessionId && info.id) {
-      // End any active streams before sending message_complete
-      if (streamTracking.activeReasoningPartId) {
-        endReasoningStream(info.id, sessionId);
-      }
-      if (streamTracking.activeTextPartId) {
-        endTextStream(info.id, sessionId);
-      }
-
-      // Get the accumulated text content
-      let fullText = '';
-      for (const content of state.messageParts.values()) {
-        if (content) {
-          fullText = content; // Take the latest (text parts overwrite)
-        }
-      }
-
-      // Get accumulated data
-      const { toolCalls, reasoning, fileDiffs } = state.messageAccumulator;
-
-      console.log(`[SAVING] Session: ${sessionId}, Text: ${fullText.length} chars, Tools: ${toolCalls.length}, Diffs: ${fileDiffs.length}`);
-
-      // Store everything to database
-      updateLastEmptyAssistantMessage(
-        sessionId,
-        fullText,
-        toolCalls.length > 0 ? toolCalls : undefined,
-        reasoning || undefined,
-        fileDiffs.length > 0 ? fileDiffs : undefined
-      ).catch((err) =>
-        console.error('[DB] Failed to store message:', err)
-      );
-
-      // Reset accumulator for next message
-      resetMessageAccumulator();
-    }
-
+    // Send completion event (but DON'T save to DB yet - wait for session.idle)
     sendSSE('message_complete', {
       id: info.id,
-      sessionId: sessionId,
+      sessionId: state.currentSessionId,
       sessionID: info.sessionID,
       role: info.role,
       cost: info.cost,
@@ -289,4 +271,19 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties): void
       streamStatus: 'complete',
     });
   }
+};
+
+/**
+ * Get current assistant message ID (for file diffs from sessionHandlers)
+ */
+export const getCurrentAssistantMessageId = (): string | null => {
+  return currentAssistantMessageId;
+};
+
+/**
+ * Reset message tracking (call on new session)
+ */
+export const resetMessageTracking = (): void => {
+  messageRoles.clear();
+  currentAssistantMessageId = null;
 };

@@ -1,7 +1,7 @@
 // listeners/index.ts
 import { state } from '../state.js';
 import { sendSSE, sendError } from '../services/sse.js';
-import { handleMessagePartUpdated, handleMessageUpdated } from './messageHandlers.js';
+import { handleMessagePartUpdated, handleMessageUpdated, resetMessageTracking } from './messageHandlers.js';
 import { handleSessionStatus, handleSessionIdle, handleSessionDiff } from './sessionHandlers.js';
 
 interface EventProperties {
@@ -53,7 +53,10 @@ export const startEventListener = async (): Promise<void> => {
           break;
 
         case 'session.idle':
-          handleSessionIdle();
+          handleSessionIdle().catch((err) => {
+            console.error('[SESSION IDLE ERROR]', err);
+            sendError(err.message);
+          });
           break;
 
         case 'session.diff':
@@ -69,6 +72,7 @@ export const startEventListener = async (): Promise<void> => {
           break;
 
         case 'server.connected':
+          resetMessageTracking();
           sendSSE('system', { message: 'OpenCode server connected' });
           break;
 

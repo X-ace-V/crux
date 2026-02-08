@@ -62,7 +62,21 @@ export const startOpencodeServer = (cwd: string): Promise<string> => {
 };
 
 export const createClient = (serverUrl: string): OpencodeClient => {
-  state.client = createOpencodeClient({ baseUrl: serverUrl });
+  const password = process.env.OPENCODE_SERVER_PASSWORD;
+  const username = process.env.OPENCODE_SERVER_USERNAME || 'opencode';
+  
+  const clientConfig: any = { baseUrl: serverUrl };
+  
+  // If server password is set, add Basic Auth headers
+  if (password) {
+    const credentials = Buffer.from(`${username}:${password}`).toString('base64');
+    clientConfig.headers = {
+      'Authorization': `Basic ${credentials}`
+    };
+    console.log('[CLIENT] Using Basic Auth for OpenCode server');
+  }
+  
+  state.client = createOpencodeClient(clientConfig);
   return state.client;
 };
 

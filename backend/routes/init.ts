@@ -9,6 +9,8 @@ import {
 } from '../services/opencode.js';
 import { startEventListener } from '../listeners/index.js';
 import { state } from '../state.js';
+import { resetMessageTracking } from '../listeners/messageHandlers.js';
+import { clearAllPendingMessages } from '../utils/messageStateHelpers.js';
 import { getChatHistory } from '../services/langchain.js';
 import { getSession, updateSession, createSession as createDbSession } from '../services/database.js';
 import { generateSystemPrompt } from '../services/systemPrompt.js';
@@ -31,6 +33,11 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
   try {
     // Kill existing server if running
     killServer();
+
+    // Clear any stale message state from previous session
+    resetMessageTracking();
+    clearAllPendingMessages();
+    console.log('[SERVER] Cleared previous session state');
 
     // Start CLI server
     const serverUrl = await startOpencodeServer(folderPath);

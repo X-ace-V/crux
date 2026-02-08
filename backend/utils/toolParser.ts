@@ -138,11 +138,12 @@ export const parseToolData = (
 
     case 'analyze_image':
       parsed.displayType = 'raw';
+      const analysisOutput = typeof output === 'string' ? output : JSON.stringify(output || '');
       parsed.data = {
         source: input?.source || '',
         prompt: input?.prompt || 'Analyze this image in detail',
-        analysis: typeof output === 'string' ? output : '',
-        error: output?.includes?.('Error:') ? output : null,
+        analysis: analysisOutput,
+        error: analysisOutput.includes?.('Error:') ? analysisOutput : null,
       };
       break;
 
@@ -157,11 +158,12 @@ export const parseToolData = (
 
     case 'use_skill':
       parsed.displayType = 'raw';
+      const outputStr = typeof output === 'string' ? output : JSON.stringify(output || '');
       parsed.data = {
         skillName: input?.skill_name || '',
-        content: typeof output === 'string' ? output : '',
-        loaded: output && !output.includes('Skill not found'),
-        error: output?.includes?.('not found') || output?.includes?.('Error:') ? output : null,
+        content: outputStr,
+        loaded: outputStr && !outputStr.includes('Skill not found'),
+        error: outputStr.includes?.('not found') || outputStr.includes?.('Error:') ? outputStr : null,
       };
       break;
 

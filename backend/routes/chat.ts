@@ -118,7 +118,8 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     await addMessage(sessionId, {
       id: assistantMessageId,
       role: 'assistant',
-      content: '',
+      finalText: '',
+      parts: [],
     });
 
     console.log(`[CHAT] Sending prompt to ${state.session.id} with agent: ${agent}, images: ${images?.length || 0}`);
@@ -151,6 +152,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         console.log('[PROMPT RESPONSE]:', JSON.stringify(response).substring(0, 500));
 
         // If events didn't stream it, send the final response
+        // Note: This is a fallback - normally events handle this
         if (response?.parts) {
           let finalText = '';
           for (const part of response.parts) {
@@ -158,14 +160,17 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
               finalText += part.text;
               sendSSE('agent_stream', {
                 id: part.id || assistantMessageId,
+                messageId: assistantMessageId,
                 sessionId,
                 text: part.text,
-                isFinal: true,
+                contentType: 'text',
+                streamStatus: 'complete',
+                thinkingComplete: true,
               });
             }
           }
 
-          // Store final assistant message
+          // Store final assistant message (fallback only)
           updateAssistantMessage(sessionId, assistantMessageId, finalText);
         }
       })
