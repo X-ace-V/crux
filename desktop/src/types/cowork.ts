@@ -57,6 +57,7 @@ export interface SSEAgentStreamEvent {
   isFinal?: boolean;
   contentType?: string;
   streamStatus?: string;
+  thinkingComplete?: boolean;
 }
 
 export interface SSEAgentToolEvent {
@@ -162,11 +163,34 @@ export interface ChatSessionSummary {
 export interface StoredMessage {
   id: string;
   role: 'user' | 'assistant';
-  content: string;
   timestamp: string;
+  content?: string;
+  images?: string[];
+  finalText?: string;
+  finalReasoning?: string;
+  parts?: StoredMessagePart[];
   toolCalls?: ToolCall[];
-  reasoning?: string;
   fileDiffs?: FileDiff[];
+}
+
+export interface StoredMessagePart {
+  id: string;
+  type: 'reasoning' | 'text' | 'tool' | 'file_diff';
+  timestamp: number;
+  order: number;
+  // Type-specific fields
+  text?: string;
+  tool?: string;
+  status?: string;
+  displayType?: string;
+  title?: string;
+  input?: Record<string, any>;
+  output?: Record<string, any>;
+  path?: string;
+  operation?: 'created' | 'modified' | 'deleted';
+  summary?: { added: number; removed: number };
+  hunks?: any[];
+  raw?: string;
 }
 
 export interface ToolCall {

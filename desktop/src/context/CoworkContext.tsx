@@ -208,16 +208,24 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
             }
           }
 
+          // Get content - support both old (content) and new (finalText) schema
+          const messageContent = msg.role === 'assistant' 
+            ? (msg.finalText || msg.content || '')
+            : (msg.content || '');
+
+          // Get reasoning - support both old (reasoning) and new (finalReasoning) schema
+          const messageReasoning = msg.finalReasoning || (msg as any).reasoning;
+
           return {
             role: msg.role === 'assistant' ? 'agent' : 'user',
-            content: msg.content,
+            content: messageContent,
             isStreaming: false,
             isAgentMode: session.mode === 'opencode',
             // Include reasoning in message's thinking steps if available
-            thinkingSteps: msg.reasoning ? [{
-              id: 'loaded-reasoning',
+            thinkingSteps: messageReasoning ? [{
+              id: `loaded-reasoning-${msg.id}`,
               title: 'Thinking',
-              subEvents: [{ type: 'log' as const, text: msg.reasoning }],
+              subEvents: [{ type: 'log' as const, text: messageReasoning }],
             }] : undefined,
           };
         });
@@ -293,6 +301,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setMessages((prev) => {
       const lastMsg = prev[prev.length - 1];
 
+      // Case 1: Update existing streaming agent message
       if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
         const updated = [...prev];
         updated[updated.length - 1] = {
@@ -303,6 +312,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         return updated;
       }
 
+      // Case 2: Last message is user - create new agent message
       if (!lastMsg || lastMsg.role === 'user') {
         return [
           ...prev,
@@ -316,6 +326,26 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         ];
       }
 
+      // Case 3: Last message is agent but NOT streaming (completed)
+      if (lastMsg.role === 'agent' && !lastMsg.isStreaming) {
+        // Check if this is genuinely new thinking (not the same as what's stored)
+        const existingThinkingId = lastMsg.thinkingSteps?.[0]?.id;
+        const newThinkingId = thinkingSteps[0]?.id;
+        
+        if (existingThinkingId !== newThinkingId) {
+          return [
+            ...prev,
+            {
+              role: 'agent',
+              content: '',
+              isStreaming: true,
+              thinkingSteps: [...thinkingSteps],
+              isAgentMode: true,
+            },
+          ];
+        }
+      }
+
       return prev;
     });
   }, [thinkingSteps]);
@@ -327,6 +357,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setMessages((prev) => {
       const lastMsg = prev[prev.length - 1];
 
+      // Update existing streaming agent message
       if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
         const updated = [...prev];
         updated[updated.length - 1] = {
@@ -336,19 +367,24 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         return updated;
       }
 
-      return [
-        ...prev,
-        {
-          role: 'agent',
-          content: streamingText,
-          isStreaming: true,
-          isAgentMode: true,
-        },
-      ];
+      // ONLY create new message if last is user (not if agent is completed!)
+      if (!lastMsg || lastMsg.role === 'user') {
+        return [
+          ...prev,
+          {
+            role: 'agent',
+            content: streamingText,
+            isStreaming: true,
+            isAgentMode: true,
+          },
+        ];
+      }
+
+      return prev;
     });
   }, [streamingText]);
 
-  // --- Mark message complete when agent stops working ---
+  // --- Mark message complete when agent stops working (session.idle) ---
   useEffect(() => {
     if (isAgentWorking) return; // Only run when agent STOPS working
     
@@ -451,6 +487,10 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         content: text,
         attachments: attachments,
       };
+
+      // Clear previous thinking steps when starting new message
+      clearThinkingSteps();
+
       setMessages((prev) => [...prev, userMessage]);
       setIsLoading(true);
       setError(null);

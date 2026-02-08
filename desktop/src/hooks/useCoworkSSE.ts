@@ -22,16 +22,16 @@ interface UseCoworkSSEReturn {
   toolEvents: ToolEvent[];
   fileDiffs: FileDiff[];
   thinkingSteps: ThinkingStep[];
-  thinkingHistory: ThinkingStep[];
   streamingText: string;
   currentMessageId: string | null;
   isAgentWorking: boolean;
+  isThinkingComplete: boolean;
   error: string | null;
-  sessionUpdates: SSESessionUpdatedEvent | null;  
+  sessionUpdates: SSESessionUpdatedEvent | null;
   clearToolEvents: () => void;
   clearFileDiffs: () => void;
   clearThinkingSteps: () => void;
-  clearSessionUpdates: () => void;  
+  clearSessionUpdates: () => void;
   resetState: () => void;
   setToolEventsState: (events: ToolEvent[]) => void;
   setFileDiffsState: (diffs: FileDiff[]) => void;
@@ -39,65 +39,41 @@ interface UseCoworkSSEReturn {
 }
 
 /**
- * Parse reasoning text with markdown headers into ONE thinking step with multiple sub-events
+ * Parse reasoning text with markdown headers into sub-events
  */
-const parseReasoningSteps = (text: string, baseId: string): ThinkingStep[] => {
+const parseReasoningToSubEvents = (text: string): SubEvent[] => {
   if (!text || text.trim() === '') return [];
 
-  // Split by markdown headers pattern: **Header**
   const headerRegex = /^\*\*(.+?)\*\*$/gm;
-  
   let match;
   const headers: { title: string; index: number }[] = [];
-  
-  // Find all headers
+
   while ((match = headerRegex.exec(text)) !== null) {
-    headers.push({
-      title: match[1].trim(),
-      index: match.index,
-    });
+    headers.push({ title: match[1].trim(), index: match.index });
   }
 
-  // If no headers found, return entire text as one step
   if (headers.length === 0) {
-    return [{
-      id: baseId,
-      title: 'Thinking',
-      subEvents: [{
-        type: 'log',
-        text: text.trim(),
-      }],
-    }];
+    return [{ type: 'log', text: text.trim() }];
   }
 
-  // Extract content between headers and create sub-events
   const subEvents: SubEvent[] = [];
-  
+
   for (let i = 0; i < headers.length; i++) {
     const currentHeader = headers[i];
     const nextHeader = headers[i + 1];
-    
-    // Get content from after this header to before next header (or end)
     const startPos = currentHeader.index + currentHeader.title.length + 4;
     const endPos = nextHeader ? nextHeader.index : text.length;
-    
     const content = text.slice(startPos, endPos).trim();
-    
-    // Add as a sub-event with the header as a status
+
     if (content) {
       subEvents.push({
-        type: 'status',  // or 'log', depending on your UI
+        type: 'status',
         text: `**${currentHeader.title}**\n${content}`,
       });
     }
   }
 
-  // Return ONE thinking step with all sub-events
-  return [{
-    id: baseId,
-    title: 'Thinking',
-    subEvents,
-  }];
+  return subEvents;
 };
 
 // --- Hook ---
@@ -107,36 +83,72 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
   const [toolEvents, setToolEvents] = useState<ToolEvent[]>([]);
   const [fileDiffs, setFileDiffs] = useState<FileDiff[]>([]);
   const [thinkingSteps, setThinkingSteps] = useState<ThinkingStep[]>([]);
-  const [thinkingHistory, setThinkingHistory] = useState<ThinkingStep[]>([]);
   const [streamingText, setStreamingText] = useState('');
   const [currentMessageId, setCurrentMessageId] = useState<string | null>(null);
   const [isAgentWorking, setIsAgentWorking] = useState(false);
+  const [isThinkingComplete, setIsThinkingComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sessionUpdates, setSessionUpdates] = useState<SSESessionUpdatedEvent | null>(null);
 
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Track accumulated reasoning per message (keyed by messageId)
+  const reasoningAccumulatorRef = useRef<Map<string, Map<string, string>>>(new Map());
+
+  // --- Helper: Get or create reasoning map for a message ---
+  const getReasoningMap = useCallback((messageId: string): Map<string, string> => {
+    if (!reasoningAccumulatorRef.current.has(messageId)) {
+      reasoningAccumulatorRef.current.set(messageId, new Map());
+    }
+    return reasoningAccumulatorRef.current.get(messageId)!;
+  }, []);
+
+  // --- Helper: Build thinking steps from accumulated reasoning ---
+  const buildThinkingSteps = useCallback((messageId: string): ThinkingStep[] => {
+    const reasoningMap = reasoningAccumulatorRef.current.get(messageId);
+    if (!reasoningMap || reasoningMap.size === 0) return [];
+
+    // Combine all reasoning parts into sub-events
+    const allSubEvents: SubEvent[] = [];
+
+    // Sort by partId to maintain order (partIds are typically ordered)
+    const sortedEntries = Array.from(reasoningMap.entries());
+
+    for (const [, text] of sortedEntries) {
+      const subEvents = parseReasoningToSubEvents(text);
+      allSubEvents.push(...subEvents);
+    }
+
+    // Return ONE thinking step with all accumulated sub-events
+    return [{
+      id: `thinking-${messageId}`,
+      title: 'Thinking',
+      subEvents: allSubEvents,
+    }];
+  }, []);
+
   // --- Event Handlers ---
 
   const handleAgentStream = useCallback((data: SSEAgentStreamEvent) => {
-    // When text stream starts
+    const messageId = data.messageId || data.id;
+
     if (data.streamStatus === 'start') {
       setStreamingText(data.text);
-      setCurrentMessageId(data.messageId || data.id);
+      setCurrentMessageId(messageId);
       setIsAgentWorking(true);
-    }
-    
-    // When text continues streaming
-    else if (data.streamStatus === 'streaming') {
-      setStreamingText(data.text);  // Update with latest text
+      // Text started = thinking is complete
+      setIsThinkingComplete(true);
+    } else if (data.streamStatus === 'streaming') {
+      setStreamingText(data.text);
       setIsAgentWorking(true);
+    } else if (data.streamStatus === 'end' || data.streamStatus === 'complete') {
+      setStreamingText(data.text);
     }
-    
-    // When text stream ends
-    else if (data.streamStatus === 'end') {
-      setStreamingText(data.text);  // Final text
-      // Keep isAgentWorking true - will be set false by message_complete
+
+    // Handle thinkingComplete flag from backend
+    if (data.thinkingComplete) {
+      setIsThinkingComplete(true);
     }
   }, []);
 
@@ -147,37 +159,33 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     contentType?: string;
     streamStatus?: string;
     isNew?: boolean;
+    textStarted?: boolean;
   }) => {
-    // Parse the reasoning text into structured steps
-    const parsedSteps = parseReasoningSteps(data.text, data.id);
+    const messageId = data.messageId || 'unknown';
+    const partId = data.id;
 
-    // When new reasoning starts
-    if (data.streamStatus === 'start') {
-      // REPLACE current display with new parsed reasoning
-      setThinkingSteps(parsedSteps);
-      setIsAgentWorking(true);
+    // Get the reasoning map for this message
+    const reasoningMap = getReasoningMap(messageId);
+
+    // ACCUMULATE: Update or add this reasoning part
+    reasoningMap.set(partId, data.text);
+
+    // Rebuild thinking steps from ALL accumulated reasoning
+    const updatedSteps = buildThinkingSteps(messageId);
+    setThinkingSteps(updatedSteps);
+
+    setCurrentMessageId(messageId);
+    setIsAgentWorking(true);
+
+    // If backend signals text has started, mark thinking complete
+    if (data.textStarted) {
+      setIsThinkingComplete(true);
     }
-    
-    // When reasoning continues
-    else if (data.streamStatus === 'streaming') {
-      // UPDATE current display with latest parsed steps
-      setThinkingSteps(parsedSteps);
-    }
-    
-    // When reasoning ends
-    else if (data.streamStatus === 'end') {
-      // Keep it visible in current display
-      setThinkingSteps(parsedSteps);
-      
-      // ADD all parsed steps to full history (accumulate)
-      setThinkingHistory(prev => {
-        // Add each parsed step to history if not already there
-        const newSteps = parsedSteps.filter(
-          step => !prev.some(existing => existing.id === step.id)
-        );
-        return [...prev, ...newSteps];
-      });
-    }
+  }, [getReasoningMap, buildThinkingSteps]);
+
+  const handleThinkingComplete = useCallback((data: { messageId?: string; sessionId?: string }) => {
+    console.log('[SSE] Thinking complete:', data.messageId);
+    setIsThinkingComplete(true);
   }, []);
 
   const handleAgentTool = useCallback((data: SSEAgentToolEvent) => {
@@ -189,12 +197,11 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
       status: data.status,
       displayType: data.displayType,
       title: data.title,
-      data: data.data,
+      data: data.data || {},
       timestamp: Date.now(),
     };
 
     setToolEvents((prev) => {
-      // Update existing or add new
       const existingIndex = prev.findIndex((t) => t.id === toolEvent.id);
       if (existingIndex >= 0) {
         const updated = [...prev];
@@ -204,14 +211,14 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
       return [...prev, toolEvent];
     });
 
-    // If this is a diff/edit tool with diff data, also add to fileDiffs
+    // Handle diff/edit tools
     if (
       (data.displayType === 'diff' || data.tool === 'edit' || data.tool === 'patch') &&
       data.status === 'completed' &&
       data.data?.filePath
     ) {
       const diffContent = data.data.diff || data.data.patch || '';
-      
+
       if (diffContent) {
         const fileDiff: FileDiff = {
           id: `diff-${data.id}`,
@@ -227,7 +234,6 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
         };
 
         setFileDiffs((prev) => {
-          // Update existing file or add new
           const existingIndex = prev.findIndex((d) => d.path === fileDiff.path);
           if (existingIndex >= 0) {
             const updated = [...prev];
@@ -256,7 +262,6 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     };
 
     setFileDiffs((prev) => {
-      // Update existing file or add new
       const existingIndex = prev.findIndex((d) => d.path === fileDiff.path);
       if (existingIndex >= 0) {
         const updated = [...prev];
@@ -269,14 +274,16 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
 
   const handleMessageComplete = useCallback((data: SSEMessageCompleteEvent) => {
     console.log('[SSE] Message complete:', data.id);
-    setIsAgentWorking(false);
-    setCurrentMessageId(null);
-    // Don't clear thinking steps - keep them for the completed message
+    // DON'T set isAgentWorking = false here!
+    // Wait for session_idle to ensure all parts have arrived
   }, []);
 
   const handleSessionIdle = useCallback(() => {
-    console.log('[SSE] Session idle');
+    console.log('[SSE] Session idle - all work complete');
     setIsAgentWorking(false);
+    setCurrentMessageId(null);
+    // Clear the reasoning accumulator for next message
+    reasoningAccumulatorRef.current.clear();
   }, []);
 
   const handleError = useCallback((data: SSEErrorEvent) => {
@@ -310,8 +317,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     eventSource.onerror = (err) => {
       console.error('[SSE] Connection error:', err);
       setIsConnected(false);
-      
-      // Attempt reconnect after 3 seconds
+
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
       }
@@ -346,6 +352,11 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
       handleAgentReasoning(data);
     });
 
+    eventSource.addEventListener('thinking_complete', (e) => {
+      const data = JSON.parse(e.data);
+      handleThinkingComplete(data);
+    });
+
     eventSource.addEventListener('file_change', (e) => {
       const data: SSEFileChangeEvent = JSON.parse(e.data);
       handleFileChange(data);
@@ -370,7 +381,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
         const data: SSEErrorEvent = JSON.parse((e as MessageEvent).data);
         handleError(data);
       } catch {
-        // Native SSE error, not our custom error event
+        // Native SSE error
       }
     });
 
@@ -388,8 +399,18 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
       const data: SSESessionUpdatedEvent = JSON.parse(e.data);
       handleSessionUpdated(data);
     });
-
-  }, [enabled, handleAgentStream, handleAgentTool, handleAgentReasoning, handleFileChange, handleMessageComplete, handleSessionIdle, handleError, handleSessionUpdated]);
+  }, [
+    enabled,
+    handleAgentStream,
+    handleAgentTool,
+    handleAgentReasoning,
+    handleThinkingComplete,
+    handleFileChange,
+    handleMessageComplete,
+    handleSessionIdle,
+    handleError,
+    handleSessionUpdated,
+  ]);
 
   // --- Lifecycle ---
 
@@ -421,6 +442,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
 
   const clearThinkingSteps = useCallback(() => {
     setThinkingSteps([]);
+    reasoningAccumulatorRef.current.clear();
   }, []);
 
   const clearSessionUpdates = useCallback(() => {
@@ -431,12 +453,13 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     setToolEvents([]);
     setFileDiffs([]);
     setThinkingSteps([]);
-    setThinkingHistory([]);
     setStreamingText('');
     setCurrentMessageId(null);
     setIsAgentWorking(false);
+    setIsThinkingComplete(false);
     setError(null);
     setSessionUpdates(null);
+    reasoningAccumulatorRef.current.clear();
   }, []);
 
   const setToolEventsState = useCallback((events: ToolEvent[]) => {
@@ -456,12 +479,12 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     toolEvents,
     fileDiffs,
     thinkingSteps,
-    thinkingHistory,
     streamingText,
     currentMessageId,
     isAgentWorking,
+    isThinkingComplete,
     error,
-    sessionUpdates, 
+    sessionUpdates,
     clearToolEvents,
     clearFileDiffs,
     clearThinkingSteps,
