@@ -198,24 +198,20 @@ export const addMessage = async (
     timestamp: new Date().toISOString(),
   };
 
-  // Initialize arrays for assistant messages
+  // Initialize all arrays for assistant messages
   if (message.role === 'assistant') {
-    if (!fullMessage.parts) {
-      fullMessage.parts = [];
-    }
-    if (!fullMessage.toolCalls) {
-      fullMessage.toolCalls = [];
-    }
-    if (!fullMessage.fileDiffs) {
-      fullMessage.fileDiffs = [];
-    }
+    fullMessage.parts = fullMessage.parts || [];
+    fullMessage.toolCalls = fullMessage.toolCalls || [];
+    fullMessage.fileDiffs = fullMessage.fileDiffs || [];
+    fullMessage.finalText = fullMessage.finalText || '';
+    fullMessage.finalReasoning = fullMessage.finalReasoning || '';
   }
 
   session.messages.push(fullMessage);
   session.updatedAt = new Date().toISOString();
   await db.write();
 
-  console.log(`[DATABASE] Added ${message.role} message: ${message.id}, session: ${sessionId}`);
+  console.log(`[DATABASE] Added ${message.role} message: ${message.id}`);
   return fullMessage;
 };
 
@@ -304,16 +300,24 @@ export const appendMessagePart = async (
 
   const message = session.messages.find((m) => m.id === messageId);
   if (!message) {
-    console.error(`[DATABASE] appendMessagePart: Message not found: ${messageId} in session: ${sessionId}`);
-    
-    // Log available messages for debugging
-    console.error(`[DATABASE] Available messages:`, session.messages.map(m => ({ id: m.id, role: m.role })));
+    // If message not found by exact ID, this is likely
+    // because we received an SDK messageId. Log but don't error.
+    // The mapping should have been done before calling this.
+    console.warn(`[DATABASE] appendMessagePart: Message not found: ${messageId}`);
+    console.warn(`[DATABASE] This may be an unmapped SDK messageId. Available IDs:`, 
+      session.messages.map(m => m.id));
     return false;
   }
 
-  // Initialize parts array if needed
+  // Initialize arrays if needed
   if (!message.parts) {
     message.parts = [];
+  }
+  if (!message.toolCalls) {
+    message.toolCalls = [];
+  }
+  if (!message.fileDiffs) {
+    message.fileDiffs = [];
   }
 
   // Check if part already exists (update) or is new (append)
@@ -321,26 +325,56 @@ export const appendMessagePart = async (
   
   if (existingIndex >= 0) {
     message.parts[existingIndex] = part;
-    console.log(`[DATABASE] Updated part: ${part.type} (${part.id}) at index ${existingIndex}`);
+    console.log(`[DATABASE] Updated part: ${part.type} (${part.id})`);
   } else {
     message.parts.push(part);
-    console.log(`[DATABASE] Appended new part: ${part.type} (${part.id}), total parts: ${message.parts.length}`);
+    console.log(`[DATABASE] Appended new part: ${part.type} (${part.id}), total: ${message.parts.length}`);
   }
 
-  // Log additional details for file_diff parts
+  // Also update toolCalls array for tool parts
+  if (part.type === 'tool') {
+    const toolCall: ToolCall = {
+      id: part.id,
+      tool: part.tool || '',
+      status: part.status || 'completed',
+      displayType: part.displayType || 'default',
+      title: part.title,
+      input: part.input || {},
+      output: part.output || {},
+      timestamp: part.timestamp,
+    };
+
+    const existingToolIndex = message.toolCalls!.findIndex((t) => t.id === part.id);
+    if (existingToolIndex >= 0) {
+      message.toolCalls![existingToolIndex] = toolCall;
+    } else {
+      message.toolCalls!.push(toolCall);
+    }
+    console.log(`[DATABASE] Tool call saved: ${part.tool}, total tools: ${message.toolCalls!.length}`);
+  }
+
+  // Also update fileDiffs array for file_diff parts
   if (part.type === 'file_diff') {
-    console.log(`[DATABASE] File diff details:`, {
-      path: part.path,
-      operation: part.operation,
-      summary: part.summary,
-      hunksCount: part.hunks?.length || 0,
-      hasRaw: !!part.raw,
-    });
+    const fileDiff: FileDiff = {
+      id: part.id,
+      path: part.path || '',
+      operation: part.operation || 'modified',
+      summary: part.summary || { added: 0, removed: 0 },
+      hunks: part.hunks || [],
+      raw: part.raw,
+      timestamp: part.timestamp,
+    };
+
+    const existingDiffIndex = message.fileDiffs!.findIndex((d) => d.id === part.id);
+    if (existingDiffIndex >= 0) {
+      message.fileDiffs![existingDiffIndex] = fileDiff;
+    } else {
+      message.fileDiffs!.push(fileDiff);
+    }
+    console.log(`[DATABASE] File diff saved: ${part.path}, total diffs: ${message.fileDiffs!.length}`);
   }
 
-  // Don't update session.updatedAt for every part (too noisy)
   await db.write();
-
   return true;
 };
 
@@ -370,7 +404,51 @@ export const updateMessageFinals = async (
   return true;
 };
 
+// Get the DB messageId of the last empty assistant message
+// This is used to map SDK messageIds to DB messageIds
+export const getLastEmptyAssistantMessageId = async (
+  sessionId: string
+): Promise<string | null> => {
+  await db.read();
+
+  const session = db.data!.sessions.find((s) => s.id === sessionId);
+  if (!session) {
+    console.log(`[DATABASE] getLastEmptyAssistantMessageId: Session not found: ${sessionId}`);
+    return null;
+  }
+
+  // Find the last assistant message with empty finalText
+  for (let i = session.messages.length - 1; i >= 0; i--) {
+    const msg = session.messages[i];
+    const isEmptyAssistant = msg.role === 'assistant' && 
+      (!msg.finalText || msg.finalText === '') && 
+      (!msg.content || msg.content === '');
+
+    if (isEmptyAssistant) {
+      console.log(`[DATABASE] Found last empty assistant: ${msg.id} at index ${i}`);
+      return msg.id;
+    }
+  }
+
+  console.log(`[DATABASE] No empty assistant message found in session: ${sessionId}`);
+  return null;
+};
+
+// Get message by ID (for verification)
+export const getMessageById = async (
+  sessionId: string,
+  messageId: string
+): Promise<Message | null> => {
+  await db.read();
+
+  const session = db.data!.sessions.find((s) => s.id === sessionId);
+  if (!session) return null;
+
+  return session.messages.find((m) => m.id === messageId) || null;
+};
+
 // Update the last empty assistant message in a session (for OpenCode streaming)
+// This function MERGES data instead of overwriting
 export const updateLastEmptyAssistantMessage = async (
   sessionId: string,
   finalText: string,
@@ -379,7 +457,6 @@ export const updateLastEmptyAssistantMessage = async (
   fileDiffs?: FileDiff[],
   parts?: StoredMessagePart[]
 ): Promise<Message | null> => {
-  // ENHANCED LOGGING: Log what we received
   console.log(`[DATABASE] updateLastEmptyAssistantMessage called:`, {
     sessionId,
     finalTextLength: finalText?.length || 0,
@@ -389,27 +466,6 @@ export const updateLastEmptyAssistantMessage = async (
     partsCount: parts?.length || 0,
   });
 
-  // Log fileDiffs details if present
-  if (fileDiffs && fileDiffs.length > 0) {
-    console.log(`[DATABASE] FileDiffs received:`, fileDiffs.map(d => ({
-      id: d.id,
-      path: d.path,
-      operation: d.operation,
-      summary: d.summary,
-      hunksCount: d.hunks?.length || 0,
-      hasRaw: !!d.raw,
-    })));
-  }
-
-  // Log parts breakdown if present
-  if (parts && parts.length > 0) {
-    const partsByType = parts.reduce((acc, p) => {
-      acc[p.type] = (acc[p.type] || 0) + 1;
-      return acc;
-    }, {} as Record<string, number>);
-    console.log(`[DATABASE] Parts by type:`, partsByType);
-  }
-
   await db.read();
 
   const session = db.data!.sessions.find((s) => s.id === sessionId);
@@ -417,8 +473,6 @@ export const updateLastEmptyAssistantMessage = async (
     console.error(`[DATABASE] Session not found: ${sessionId}`);
     return null;
   }
-
-  console.log(`[DATABASE] Session found, total messages: ${session.messages.length}`);
 
   // Find the last assistant message with empty finalText
   for (let i = session.messages.length - 1; i >= 0; i--) {
@@ -431,12 +485,9 @@ export const updateLastEmptyAssistantMessage = async (
     if (isEmptyAssistant) {
       console.log(`[DATABASE] Found empty assistant message at index ${i}: ${msg.id}`);
 
-  
-      // Update all fields
-  
+      // Update text fields
       msg.finalText = finalText;
       
-      // Remove legacy content field if present (migration)
       if ('content' in msg) {
         delete (msg as any).content;
       }
@@ -445,45 +496,62 @@ export const updateLastEmptyAssistantMessage = async (
         msg.finalReasoning = finalReasoning;
       }
 
-  
-      // Always set arrays, even if updating existing
+      //MERGE arrays instead of replacing
+      // This preserves data that was saved incrementally
+
+      // Initialize arrays if needed
+      if (!msg.toolCalls) msg.toolCalls = [];
+      if (!msg.fileDiffs) msg.fileDiffs = [];
+      if (!msg.parts) msg.parts = [];
+
+      // Merge tool calls (avoid duplicates by ID)
       if (toolCalls && toolCalls.length > 0) {
-        msg.toolCalls = toolCalls;
-        console.log(`[DATABASE] Set toolCalls: ${toolCalls.length} items`);
+        for (const tc of toolCalls) {
+          const existingIndex = msg.toolCalls.findIndex(t => t.id === tc.id);
+          if (existingIndex >= 0) {
+            msg.toolCalls[existingIndex] = tc; // Update existing
+          } else {
+            msg.toolCalls.push(tc); // Add new
+          }
+        }
+        console.log(`[DATABASE] Merged toolCalls: ${msg.toolCalls.length} total`);
       }
 
+      // Merge file diffs (avoid duplicates by ID)
       if (fileDiffs && fileDiffs.length > 0) {
-        msg.fileDiffs = fileDiffs;
-        console.log(`[DATABASE] Set fileDiffs: ${fileDiffs.length} items`);
-        
-        // Extra verification
-        fileDiffs.forEach((diff, idx) => {
-          console.log(`[DATABASE]   [${idx}] ${diff.path}: +${diff.summary?.added || 0}/-${diff.summary?.removed || 0}, hunks: ${diff.hunks?.length || 0}`);
-        });
-      } else {
-        console.log(`[DATABASE] No fileDiffs to save (received: ${fileDiffs?.length || 0})`);
+        for (const diff of fileDiffs) {
+          const existingIndex = msg.fileDiffs.findIndex(d => d.id === diff.id);
+          if (existingIndex >= 0) {
+            msg.fileDiffs[existingIndex] = diff;
+          } else {
+            msg.fileDiffs.push(diff);
+          }
+        }
+        console.log(`[DATABASE] Merged fileDiffs: ${msg.fileDiffs.length} total`);
       }
 
+      // Merge parts (avoid duplicates by ID)
       if (parts && parts.length > 0) {
-        msg.parts = parts;
-        console.log(`[DATABASE] Set parts: ${parts.length} items`);
+        for (const part of parts) {
+          const existingIndex = msg.parts.findIndex(p => p.id === part.id);
+          if (existingIndex >= 0) {
+            msg.parts[existingIndex] = part;
+          } else {
+            msg.parts.push(part);
+          }
+        }
+        console.log(`[DATABASE] Merged parts: ${msg.parts.length} total`);
       }
+
+      // Sort parts by order
+      msg.parts.sort((a, b) => (a.order || 0) - (b.order || 0));
 
       session.updatedAt = new Date().toISOString();
-      
-  
-      // Write to database
-  
       await db.write();
 
-  
-      // Verification: Read back and confirm
-  
-      console.log(`[DATABASE] Message saved. Verifying...`);
-      console.log(`[DATABASE] Saved message summary:`, {
+      console.log(`[DATABASE] Message saved:`, {
         id: msg.id,
         finalTextLength: msg.finalText?.length || 0,
-        finalReasoningLength: msg.finalReasoning?.length || 0,
         toolCallsCount: msg.toolCalls?.length || 0,
         fileDiffsCount: msg.fileDiffs?.length || 0,
         partsCount: msg.parts?.length || 0,
@@ -493,15 +561,6 @@ export const updateLastEmptyAssistantMessage = async (
     }
   }
 
-  // No empty message found - log all messages for debugging
   console.warn(`[DATABASE] No empty assistant message found in session: ${sessionId}`);
-  console.warn(`[DATABASE] Messages in session:`, session.messages.map((m, i) => ({
-    index: i,
-    id: m.id,
-    role: m.role,
-    hasContent: !!(m.content || m.finalText),
-    contentPreview: (m.content || m.finalText || '').substring(0, 50),
-  })));
-
   return null;
 };

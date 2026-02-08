@@ -84,6 +84,7 @@ export interface State {
   currentSessionId: string | null;
   messageStates: Map<string, MessageState>;
   pendingMessageIds: Set<string>;
+  sdkToDbMessageId: Map<string, string>;
 }
 
 export const state: State = {
@@ -94,4 +95,5 @@ export const state: State = {
   currentSessionId: null,
   messageStates: new Map(),
   pendingMessageIds: new Set(),
+  sdkToDbMessageId: new Map(),                        
 };

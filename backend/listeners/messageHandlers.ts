@@ -2,7 +2,10 @@
 import { state } from '../state.js';
 import { sendSSE } from '../services/sse.js';
 import { parseToolData } from '../utils/toolParser.js';
-import { appendMessagePart } from '../services/database.js';
+import { 
+  appendMessagePart,
+  getLastEmptyAssistantMessageId,
+} from '../services/database.js';
 import {
   getMessageState,
   addReasoningPart,
@@ -10,7 +13,9 @@ import {
   addToolCallPart,
   hasTextStarted,
   markMessageComplete,
-  getPendingMessageIds,
+  registerMessageIdMapping,
+  getDbMessageId,
+  hasMessageIdMapping,
 } from '../utils/messageStateHelpers.js';
 import { processQueuedDiffs } from './sessionHandlers.js';
 
@@ -19,6 +24,9 @@ const messageRoles = new Map<string, string>();
 
 // Track the current assistant message ID for file diffs
 let currentAssistantMessageId: string | null = null;
+
+// Track which SDK messageIds we've already tried to map (to avoid repeated DB lookups)
+const mappingAttempted = new Set<string>();
 
 export interface MessagePartProperties {
   part?: any;
@@ -40,11 +48,77 @@ export interface MessageUpdatedProperties {
 }
 
 /**
+ * Ensure SDK messageId is mapped to DB messageId
+ * Call this before any database operations
+ */
+const ensureMessageIdMapping = async (sdkMessageId: string, sessionId: string): Promise<string | null> => {
+  // Already mapped?
+  if (hasMessageIdMapping(sdkMessageId)) {
+    return getDbMessageId(sdkMessageId);
+  }
+
+  // Already attempted mapping for this ID?
+  if (mappingAttempted.has(sdkMessageId)) {
+    // Return the SDK ID as fallback (mapping failed previously)
+    return null;
+  }
+
+  // Mark as attempted
+  mappingAttempted.add(sdkMessageId);
+
+  // Look up the DB messageId
+  const dbMessageId = await getLastEmptyAssistantMessageId(sessionId);
+
+  if (dbMessageId) {
+    registerMessageIdMapping(sdkMessageId, dbMessageId);
+    console.log(`[MAPPING] SDK: ${sdkMessageId} -> DB: ${dbMessageId}`);
+    return dbMessageId;
+  }
+
+  console.warn(`[MAPPING] Failed to find DB message for SDK: ${sdkMessageId}`);
+  return null;
+};
+
+/**
+ * Save a part to the database using the mapped DB messageId
+ */
+const savePartToDatabase = async (
+  sessionId: string,
+  sdkMessageId: string,
+  part: any
+): Promise<boolean> => {
+  // Get or create mapping
+  let dbMessageId = getDbMessageId(sdkMessageId);
+  
+  // If no mapping exists yet, try to create one
+  if (dbMessageId === sdkMessageId && !hasMessageIdMapping(sdkMessageId)) {
+    const mappedId = await ensureMessageIdMapping(sdkMessageId, sessionId);
+    if (mappedId) {
+      dbMessageId = mappedId;
+    } else {
+      console.warn(`[DB SAVE] No mapping for ${sdkMessageId}, save will likely fail`);
+      return false;
+    }
+  }
+
+  try {
+    const success = await appendMessagePart(sessionId, dbMessageId, part);
+    if (success) {
+      console.log(`[DB SAVE] Saved ${part.type} part to message: ${dbMessageId}`);
+    }
+    return success;
+  } catch (err) {
+    console.error(`[DB SAVE] Failed to save ${part.type} part:`, err);
+    return false;
+  }
+};
+
+/**
  * Handle message.part.updated events
  * - Stores parts incrementally to state AND database
  * - Sends SSE events for frontend real-time updates
  */
-export const handleMessagePartUpdated = (properties: MessagePartProperties): void => {
+export const handleMessagePartUpdated = async (properties: MessagePartProperties): Promise<void> => {
   const part = properties.part;
   if (!part) return;
 
@@ -61,12 +135,16 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
   const isNewAssistantMessage = currentAssistantMessageId !== messageId;
   currentAssistantMessageId = messageId;
 
-  // Get or create message state
+  // Get or create message state (using SDK messageId for in-memory tracking)
   const msgState = getMessageState(messageId, sessionId || undefined);
 
-  // If this is a new assistant message, process any queued diffs
+  // Register SDK->DB mapping on first encounter
   if (isNewAssistantMessage && sessionId) {
     console.log(`[MESSAGE] New assistant message detected: ${messageId}`);
+    
+    // Ensure mapping exists before any DB operations
+    await ensureMessageIdMapping(messageId, sessionId);
+    
     // Process any diffs that arrived before we had a messageId
     processQueuedDiffs(messageId, sessionId);
   }
@@ -82,15 +160,15 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
 
     console.log(`[REASONING]: ${part.text.substring(0, 50)}...`);
 
-    // Store to DB incrementally
+    // Store to DB incrementally (using mapped ID)
     if (sessionId) {
-      appendMessagePart(sessionId, messageId, {
+      savePartToDatabase(sessionId, messageId, {
         id: reasoningPart.id,
         type: 'reasoning',
         text: reasoningPart.text,
         timestamp: reasoningPart.timestamp,
         order: reasoningPart.order,
-      }).catch((err) => console.error('[DB] Failed to append reasoning:', err));
+      });
     }
 
     // Send SSE - frontend should APPEND to thinking panel
@@ -103,7 +181,6 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
       isNew: isNewPart,
       contentType: 'reasoning',
       streamStatus: isNewPart ? 'start' : 'streaming',
-      // Signal if text has started (so frontend knows if still "thinking")
       textStarted: hasTextStarted(messageId),
     });
   }
@@ -115,19 +192,18 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
 
     console.log(`[TEXT]: ${part.text.substring(0, 50)}...`);
 
-    // Store to DB incrementally
+    // Store to DB incrementally (using mapped ID)
     if (sessionId) {
-      appendMessagePart(sessionId, messageId, {
+      savePartToDatabase(sessionId, messageId, {
         id: textPart.id,
         type: 'text',
         text: textPart.text,
         timestamp: textPart.timestamp,
         order: textPart.order,
-      }).catch((err) => console.error('[DB] Failed to append text:', err));
+      });
     }
 
     // Send SSE
-    // If this is the FIRST text part, signal "thinking done, response starting"
     sendSSE('agent_stream', {
       id: partId,
       messageId: messageId,
@@ -137,11 +213,9 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
       isNew: isNewPart,
       contentType: 'text',
       streamStatus: isNewPart ? 'start' : 'streaming',
-      // Critical: tell frontend that thinking phase is over
       thinkingComplete: textJustStarted,
     });
 
-    // If text just started, also send explicit signal
     if (textJustStarted) {
       sendSSE('thinking_complete', {
         messageId: messageId,
@@ -175,16 +249,13 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
       title
     );
 
-    // Only save to DB when tool is completed (has output)
-    // This ensures we don't save empty output for pending/running tools
-    if (sessionId && (status === 'completed' || status === 'error')) {
-      console.log(`[TOOL SAVE] Saving completed tool: ${toolName}, output length: ${
-        typeof output === 'string' ? output.length : JSON.stringify(output).length
-      }`);
-      
-      appendMessagePart(sessionId, messageId, {
+    // Save ALL tool states, not just completed
+    // This ensures we have complete history
+    // The DB will update existing entries by part ID
+    if (sessionId) {
+      const toolPartForDb = {
         id: toolPart.id,
-        type: 'tool',
+        type: 'tool' as const,
         tool: toolPart.tool,
         status: toolPart.status,
         displayType: toolPart.displayType,
@@ -194,20 +265,19 @@ export const handleMessagePartUpdated = (properties: MessagePartProperties): voi
         parsedData: toolPart.parsedData,
         timestamp: toolPart.timestamp,
         order: toolPart.order,
-      }).catch((err) => console.error('[DB] Failed to append tool:', err));
+      };
+
+      // Save all states - DB will merge/update
+      savePartToDatabase(sessionId, messageId, toolPartForDb);
+
+      if (status === 'completed' || status === 'error') {
+        console.log(`[TOOL COMPLETE] ${toolName}: output size = ${
+          typeof output === 'string' ? output.length : JSON.stringify(output).length
+        } bytes`);
+      }
     }
 
-    // Debug log on completion
-    if (status === 'completed') {
-      console.log(`[TOOL COMPLETE ${toolName}]:`, JSON.stringify({
-        input,
-        outputPreview: typeof output === 'string' ? output.substring(0, 200) : JSON.stringify(output).substring(0, 200),
-        parsedDataKeys: Object.keys(parsed.data),
-      }, null, 2));
-    }
-
-
-    // Send SSE - frontend should show in thinking panel or tool area
+    // Send SSE
     sendSSE('agent_tool', {
       ...parsed,
       id: partId,
@@ -296,6 +366,7 @@ export const getCurrentAssistantMessageId = (): string | null => {
 export const resetMessageTracking = (): void => {
   messageRoles.clear();
   currentAssistantMessageId = null;
+  mappingAttempted.clear();
   console.log('[MESSAGE] Message tracking reset');
 };
 

@@ -8,6 +8,58 @@ import {
   FileDiffPart,
 } from '../state.js';
 
+// SDK to DB MessageId Mapping Functions
+
+/**
+ * Register a mapping from SDK messageId to DB messageId
+ */
+export const registerMessageIdMapping = (sdkMessageId: string, dbMessageId: string): void => {
+  state.sdkToDbMessageId.set(sdkMessageId, dbMessageId);
+  console.log(`[STATE] Registered messageId mapping: ${sdkMessageId} -> ${dbMessageId}`);
+};
+
+/**
+ * Get the DB messageId for a given SDK messageId
+ * Returns the original ID if no mapping exists
+ */
+export const getDbMessageId = (sdkMessageId: string): string => {
+  const dbId = state.sdkToDbMessageId.get(sdkMessageId);
+  if (dbId) {
+    return dbId;
+  }
+  // No mapping found - return original (might already be a DB ID)
+  return sdkMessageId;
+};
+
+/**
+ * Check if we have a mapping for this SDK messageId
+ */
+export const hasMessageIdMapping = (sdkMessageId: string): boolean => {
+  return state.sdkToDbMessageId.has(sdkMessageId);
+};
+
+/**
+ * Get all current mappings (for debugging)
+ */
+export const getAllMessageIdMappings = (): Map<string, string> => {
+  return new Map(state.sdkToDbMessageId);
+};
+
+/**
+ * Clear a specific mapping
+ */
+export const clearMessageIdMapping = (sdkMessageId: string): void => {
+  state.sdkToDbMessageId.delete(sdkMessageId);
+};
+
+/**
+ * Clear all mappings (call on session reset)
+ */
+export const clearAllMessageIdMappings = (): void => {
+  state.sdkToDbMessageId.clear();
+  console.log(`[STATE] Cleared all messageId mappings`);
+};
+
 // Message State Management
 
 /**
@@ -28,6 +80,7 @@ const createEmptyMessageState = (messageId: string, sessionId: string): MessageS
 
 /**
  * Get or create message state for a specific messageId
+ * Uses SDK messageId for state management (consistent across the session)
  */
 export const getMessageState = (messageId: string, sessionId?: string): MessageState => {
   let msgState = state.messageStates.get(messageId);
@@ -39,6 +92,7 @@ export const getMessageState = (messageId: string, sessionId?: string): MessageS
     );
     state.messageStates.set(messageId, msgState);
     state.pendingMessageIds.add(messageId);
+    console.log(`[STATE] Created new message state for: ${messageId}`);
   }
 
   return msgState;
@@ -62,6 +116,7 @@ export const addReasoningPart = (
     // Update existing
     part.text = text;
     part.timestamp = Date.now();
+    console.log(`[STATE] Updated reasoning part: ${partId}, length: ${text.length}`);
   } else {
     // Create new
     part = {
@@ -73,6 +128,7 @@ export const addReasoningPart = (
     };
     msgState.reasoningParts.set(partId, part);
     msgState.parts.push(part);
+    console.log(`[STATE] Added new reasoning part: ${partId}, order: ${part.order}`);
   }
 
   return part;
@@ -91,6 +147,7 @@ export const addTextPart = (
   // Mark that text has started (signals "done thinking")
   if (!msgState.hasTextStarted) {
     msgState.hasTextStarted = true;
+    console.log(`[STATE] Text streaming started for message: ${messageId}`);
   }
 
   let part = msgState.textParts.get(partId);
@@ -110,6 +167,7 @@ export const addTextPart = (
     };
     msgState.textParts.set(partId, part);
     msgState.parts.push(part);
+    console.log(`[STATE] Added new text part: ${partId}, order: ${part.order}`);
   }
 
   return part;
@@ -141,9 +199,10 @@ export const addToolCallPart = (
     if (Object.keys(output).length > 0) part.output = output;
     if (Object.keys(parsedData).length > 0) part.parsedData = parsedData;
     if (title) part.title = title;
+    part.displayType = displayType;
     part.timestamp = Date.now();
 
-    console.log(`[STATE] Updated tool: ${tool} (${prevStatus} -> ${status})`);
+    console.log(`[STATE] Updated tool: ${tool} (${prevStatus} -> ${status}), hasOutput: ${Object.keys(output).length > 0}`);
   } else {
     // Create new tool call part
     part = {
@@ -163,7 +222,7 @@ export const addToolCallPart = (
     msgState.toolCalls.set(partId, part);
     msgState.parts.push(part);
 
-    console.log(`[STATE] Added new tool: ${tool} (${status}), order: ${part.order}`);
+    console.log(`[STATE] Added new tool: ${tool} (${status}), order: ${part.order}, messageId: ${messageId}`);
   }
 
   return part;
@@ -185,17 +244,16 @@ export const addFileDiffPart = (
 ): FileDiffPart => {
   const msgState = getMessageState(messageId);
 
-  console.log(`[STATE] addFileDiffPart called:`, {
+  console.log(`[STATE] addFileDiffPart:`, {
     messageId,
     partId,
     path,
     operation,
     summary,
     hunksCount: hunks?.length || 0,
-    existingDiffsCount: msgState.fileDiffs.size,
   });
 
-  // Check if diff for this path already exists (by path, not by partId)
+  // Check if diff for this path already exists
   let existingByPath: FileDiffPart | undefined;
   let existingPartId: string | undefined;
 
@@ -208,43 +266,27 @@ export const addFileDiffPart = (
   }
 
   if (existingByPath && existingPartId) {
-    console.log(`[STATE] Updating existing diff for path: ${path}, existing partId: ${existingPartId}`);
-    
-    // Accumulate hunks and summary instead of replacing
-    
-    // Merge hunks (append new hunks)
+    // Merge hunks and summary
     const mergedHunks = [...(existingByPath.hunks || []), ...(hunks || [])];
-    
-    // Accumulate summary
     const mergedSummary = {
       added: (existingByPath.summary?.added || 0) + (summary?.added || 0),
       removed: (existingByPath.summary?.removed || 0) + (summary?.removed || 0),
     };
-    
-    // Append raw diff strings
     const mergedRaw = existingByPath.raw && raw 
       ? `${existingByPath.raw}\n\n${raw}` 
       : (raw || existingByPath.raw);
 
-    // Update existing entry
     existingByPath.operation = operation;
     existingByPath.summary = mergedSummary;
     existingByPath.hunks = mergedHunks;
     existingByPath.raw = mergedRaw;
     existingByPath.timestamp = Date.now();
 
-    console.log(`[STATE] Updated diff:`, {
-      path,
-      mergedSummary,
-      totalHunks: mergedHunks.length,
-    });
-
+    console.log(`[STATE] Updated existing diff for: ${path}, hunks: ${mergedHunks.length}`);
     return existingByPath;
   }
 
   // Create new diff entry
-  console.log(`[STATE] Creating new diff for path: ${path}`);
-  
   const part: FileDiffPart = {
     id: partId,
     type: 'file_diff',
@@ -260,13 +302,7 @@ export const addFileDiffPart = (
   msgState.fileDiffs.set(partId, part);
   msgState.parts.push(part);
 
-  console.log(`[STATE] New diff created:`, {
-    id: part.id,
-    order: part.order,
-    totalDiffs: msgState.fileDiffs.size,
-    totalParts: msgState.parts.length,
-  });
-
+  console.log(`[STATE] Added new diff: ${path}, order: ${part.order}`);
   return part;
 };
 
@@ -319,6 +355,7 @@ export const getFinalReasoning = (messageId: string): string => {
 
 /**
  * Get all tool calls for a message (sorted by order)
+ * Returns ALL tools regardless of status
  */
 export const getToolCalls = (messageId: string): ToolCallPart[] => {
   const msgState = state.messageStates.get(messageId);
@@ -361,8 +398,7 @@ export const getFileDiffs = (messageId: string): FileDiffPart[] => {
 
 /**
  * Get all parts for a message (sorted by order)
- * - Deduplicates parts by id
- * - Filters out incomplete tool calls (pending/running without output)
+ * Returns ALL parts including pending tools (for complete history)
  */
 export const getAllParts = (messageId: string): Array<ReasoningPart | TextPart | ToolCallPart | FileDiffPart> => {
   const msgState = state.messageStates.get(messageId);
@@ -372,29 +408,15 @@ export const getAllParts = (messageId: string): Array<ReasoningPart | TextPart |
     return [];
   }
 
-
-  // Deduplicate and filter parts
-
+  // Deduplicate by ID
   const seenIds = new Set<string>();
   const uniqueParts: Array<ReasoningPart | TextPart | ToolCallPart | FileDiffPart> = [];
 
   for (const part of msgState.parts) {
-    // Skip duplicates
-    if (seenIds.has(part.id)) {
-      continue;
+    if (!seenIds.has(part.id)) {
+      seenIds.add(part.id);
+      uniqueParts.push(part);
     }
-    
-    // For tool parts, skip if not completed (no output yet)
-    if (part.type === 'tool') {
-      const toolPart = part as ToolCallPart;
-      if (toolPart.status !== 'completed' && toolPart.status !== 'error') {
-        console.log(`[STATE] Skipping incomplete tool: ${toolPart.tool} (${toolPart.status})`);
-        continue;
-      }
-    }
-
-    seenIds.add(part.id);
-    uniqueParts.push(part);
   }
 
   const sortedParts = uniqueParts.sort((a, b) => a.order - b.order);
@@ -425,10 +447,15 @@ export const clearMessageState = (messageId: string): void => {
 
 /**
  * Clear all pending messages (called after session.idle saves everything)
+ * Also clears the SDK->DB mappings for those messages
  */
 export const clearAllPendingMessages = (): void => {
+  console.log(`[STATE] Clearing ${state.pendingMessageIds.size} pending messages`);
+  
   for (const messageId of state.pendingMessageIds) {
     state.messageStates.delete(messageId);
+    // Also clear mapping if this was an SDK messageId
+    state.sdkToDbMessageId.delete(messageId);
   }
   state.pendingMessageIds.clear();
 };
@@ -449,4 +476,6 @@ export const resetState = (): void => {
   state.currentSessionId = null;
   state.messageStates.clear();
   state.pendingMessageIds.clear();
+  state.sdkToDbMessageId.clear();
+  console.log(`[STATE] Full state reset completed`);
 };
