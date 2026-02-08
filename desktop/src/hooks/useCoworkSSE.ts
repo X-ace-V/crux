@@ -93,38 +93,31 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Track accumulated reasoning per message (keyed by messageId)
-  const reasoningAccumulatorRef = useRef<Map<string, Map<string, string>>>(new Map());
+  // Track current reasoning header and content
+  const currentReasoningRef = useRef<{
+    messageId: string;
+    currentHeader: string | null;
+    text: string;
+  } | null>(null);
 
-  // --- Helper: Get or create reasoning map for a message ---
-  const getReasoningMap = useCallback((messageId: string): Map<string, string> => {
-    if (!reasoningAccumulatorRef.current.has(messageId)) {
-      reasoningAccumulatorRef.current.set(messageId, new Map());
-    }
-    return reasoningAccumulatorRef.current.get(messageId)!;
+  // --- Helper: Extract the first header from reasoning text ---
+  const extractFirstHeader = useCallback((text: string): string | null => {
+    if (!text) return null;
+    const headerMatch = text.match(/^\*\*(.+?)\*\*/m);
+    return headerMatch ? headerMatch[1].trim() : null;
   }, []);
 
-  // --- Helper: Build thinking steps from accumulated reasoning ---
-  const buildThinkingSteps = useCallback((messageId: string): ThinkingStep[] => {
-    const reasoningMap = reasoningAccumulatorRef.current.get(messageId);
-    if (!reasoningMap || reasoningMap.size === 0) return [];
+  // --- Helper: Build thinking steps from current reasoning ---
+  const buildThinkingSteps = useCallback((messageId: string, text: string): ThinkingStep[] => {
+    if (!text || text.trim() === '') return [];
 
-    // Combine all reasoning parts into sub-events
-    const allSubEvents: SubEvent[] = [];
+    const subEvents = parseReasoningToSubEvents(text);
+    if (subEvents.length === 0) return [];
 
-    // Sort by partId to maintain order (partIds are typically ordered)
-    const sortedEntries = Array.from(reasoningMap.entries());
-
-    for (const [, text] of sortedEntries) {
-      const subEvents = parseReasoningToSubEvents(text);
-      allSubEvents.push(...subEvents);
-    }
-
-    // Return ONE thinking step with all accumulated sub-events
     return [{
       id: `thinking-${messageId}`,
       title: 'Thinking',
-      subEvents: allSubEvents,
+      subEvents: subEvents,
     }];
   }, []);
 
@@ -162,16 +155,36 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     textStarted?: boolean;
   }) => {
     const messageId = data.messageId || 'unknown';
-    const partId = data.id;
+    const incomingText = data.text || '';
+    // Detect header to decide replace vs updat
+    const incomingHeader = extractFirstHeader(incomingText);
+    const currentReasoning = currentReasoningRef.current;
 
-    // Get the reasoning map for this message
-    const reasoningMap = getReasoningMap(messageId);
+    // Check if this is a NEW reasoning block (different header or different message)
+    const isNewMessage = !currentReasoning || currentReasoning.messageId !== messageId;
+    const isNewHeader = currentReasoning && 
+                        currentReasoning.messageId === messageId && 
+                        incomingHeader && 
+                        currentReasoning.currentHeader !== incomingHeader;
 
-    // ACCUMULATE: Update or add this reasoning part
-    reasoningMap.set(partId, data.text);
+    if (isNewMessage || isNewHeader) {
+      // reasoning block - REPLACE
+      console.log('[SSE] New reasoning block:', incomingHeader || 'no header');
+      
+      currentReasoningRef.current = {
+        messageId,
+        currentHeader: incomingHeader,
+        text: incomingText,
+      };
+    } else {
+      // SAME reasoning block - UPDATE content
+      if (currentReasoningRef.current) {
+        currentReasoningRef.current.text = incomingText;
+      }
+    }
 
-    // Rebuild thinking steps from ALL accumulated reasoning
-    const updatedSteps = buildThinkingSteps(messageId);
+    // Build and set thinking steps from current reasoning
+    const updatedSteps = buildThinkingSteps(messageId, incomingText);
     setThinkingSteps(updatedSteps);
 
     setCurrentMessageId(messageId);
@@ -181,7 +194,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     if (data.textStarted) {
       setIsThinkingComplete(true);
     }
-  }, [getReasoningMap, buildThinkingSteps]);
+  }, [extractFirstHeader, buildThinkingSteps]);
 
   const handleThinkingComplete = useCallback((data: { messageId?: string; sessionId?: string }) => {
     console.log('[SSE] Thinking complete:', data.messageId);
@@ -282,8 +295,8 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     console.log('[SSE] Session idle - all work complete');
     setIsAgentWorking(false);
     setCurrentMessageId(null);
-    // Clear the reasoning accumulator for next message
-    reasoningAccumulatorRef.current.clear();
+    // Clear current reasoning for next message
+    currentReasoningRef.current = null;
   }, []);
 
   const handleError = useCallback((data: SSEErrorEvent) => {
@@ -442,7 +455,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
 
   const clearThinkingSteps = useCallback(() => {
     setThinkingSteps([]);
-    reasoningAccumulatorRef.current.clear();
+    currentReasoningRef.current = null;
   }, []);
 
   const clearSessionUpdates = useCallback(() => {
@@ -459,7 +472,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     setIsThinkingComplete(false);
     setError(null);
     setSessionUpdates(null);
-    reasoningAccumulatorRef.current.clear();
+    currentReasoningRef.current = null;
   }, []);
 
   const setToolEventsState = useCallback((events: ToolEvent[]) => {

@@ -17,8 +17,8 @@ import {
   sendSimpleMessage,
   fetchSession,
 } from '../api/coworkApi';
-import type { ToolEvent, FileDiff, StoredMessage, ToolStatus, DisplayType, ChatImage } from '../types/cowork';
-import type { Message, ThinkingStep, Attachment } from '../types/chat';
+import type { ToolEvent, FileDiff, StoredMessage, StoredMessagePart, ToolStatus, DisplayType, ChatImage, DiffHunk } from '../types/cowork';
+import type { Message, ThinkingStep, Attachment, SubEvent } from '../types/chat';
 
 // --- Context Types ---
 
@@ -62,6 +62,133 @@ interface CoworkContextType {
   error: string | null;
   clearError: () => void;
 }
+// Helper: Parse reasoning text with markdown headers into sub-events
+// (Same logic as in useCoworkSSE.ts for consistency
+const parseReasoningToSubEvents = (text: string): SubEvent[] => {
+  if (!text || text.trim() === '') return [];
+
+  const headerRegex = /^\*\*(.+?)\*\*$/gm;
+  let match;
+  const headers: { title: string; index: number }[] = [];
+
+  while ((match = headerRegex.exec(text)) !== null) {
+    headers.push({ title: match[1].trim(), index: match.index });
+  }
+
+  if (headers.length === 0) {
+    return [{ type: 'log', text: text.trim() }];
+  }
+
+  const subEvents: SubEvent[] = [];
+
+  for (let i = 0; i < headers.length; i++) {
+    const currentHeader = headers[i];
+    const nextHeader = headers[i + 1];
+    const startPos = currentHeader.index + currentHeader.title.length + 4;
+    const endPos = nextHeader ? nextHeader.index : text.length;
+    const content = text.slice(startPos, endPos).trim();
+
+    if (content) {
+      subEvents.push({
+        type: 'status',
+        text: `**${currentHeader.title}**\n${content}`,
+      });
+    }
+  }
+
+  return subEvents;
+};
+// Helper: Parse raw diff string into hunks (for DB retrieval
+const parseDiffToHunks = (diffString: string | undefined): DiffHunk[] => {
+  if (!diffString) return [];
+
+  const lines = diffString.split('\n');
+  const hunks: DiffHunk[] = [];
+  let currentHunk: DiffHunk | null = null;
+
+  for (const line of lines) {
+    const hunkMatch = line.match(/^@@ -(\d+),?\d* \+(\d+),?\d* @@/);
+
+    if (hunkMatch) {
+      if (currentHunk) {
+        hunks.push(currentHunk);
+      }
+      currentHunk = {
+        oldStart: parseInt(hunkMatch[1], 10),
+        newStart: parseInt(hunkMatch[2], 10),
+        lines: [],
+      };
+      continue;
+    }
+
+    if (!currentHunk) continue;
+
+    if (line.startsWith('+') && !line.startsWith('+++')) {
+      currentHunk.lines.push({ type: 'added', content: line.slice(1) });
+    } else if (line.startsWith('-') && !line.startsWith('---')) {
+      currentHunk.lines.push({ type: 'removed', content: line.slice(1) });
+    } else if (line.startsWith(' ')) {
+      currentHunk.lines.push({ type: 'context', content: line.slice(1) });
+    }
+  }
+
+  if (currentHunk) {
+    hunks.push(currentHunk);
+  }
+
+  return hunks;
+};
+// Helper: Convert stored tool call to ToolEven
+const convertToolCallToEvent = (tc: any, messageId: string): ToolEvent => {
+  // Use parsedData for the `data` field if available
+  // parsedData contains the properly formatted display data
+  let toolData: Record<string, any> = {};
+
+  if (tc.parsedData && Object.keys(tc.parsedData).length > 0) {
+    // Use parsedData (already parsed by toolParser.ts)
+    toolData = tc.parsedData;
+  } else {
+    // Fallback: combine input and output
+    toolData = {
+      ...tc.input,
+      ...tc.output,
+    };
+  }
+
+  return {
+    id: tc.id,
+    messageId: messageId,
+    tool: tc.tool,
+    status: (tc.status || 'completed') as ToolStatus,
+    displayType: (tc.displayType || 'default') as DisplayType,
+    title: tc.title,
+    data: toolData,
+    timestamp: tc.timestamp || Date.now(),
+  };
+};
+
+// Helper: Convert stored file diff with hunk re-parsing
+const convertFileDiff = (diff: any): FileDiff => {
+
+  // Re-parse hunks from raw if hunks are empty
+
+  let hunks = diff.hunks || [];
+  
+  if ((!hunks || hunks.length === 0) && diff.raw) {
+    console.log('[Cowork] Re-parsing hunks from raw for:', diff.path);
+    hunks = parseDiffToHunks(diff.raw);
+  }
+
+  return {
+    id: diff.id,
+    path: diff.path,
+    operation: diff.operation || 'modified',
+    summary: diff.summary || { added: 0, removed: 0 },
+    hunks: hunks,
+    raw: diff.raw,
+    timestamp: diff.timestamp || Date.now(),
+  };
+};
 
 const CoworkContext = createContext<CoworkContextType | null>(null);
 
@@ -184,27 +311,66 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         const loadedMessages: Message[] = session.messages.map((msg: StoredMessage) => {
           // For assistant messages, extract tools, diffs, reasoning
           if (msg.role === 'assistant') {
-            // Convert stored tool calls to ToolEvent format
+            // Convert tool calls with proper parsedData mapping
             if (msg.toolCalls && msg.toolCalls.length > 0) {
-              const toolEventsFromMsg = msg.toolCalls.map((tc): ToolEvent => ({
-                id: tc.id,
-                messageId: msg.id,
-                tool: tc.tool,
-                status: (tc.status || 'completed') as ToolStatus,
-                displayType: (tc.displayType || 'default') as DisplayType,
-                title: tc.title,
-                data: {
-                  ...tc.input,
-                  ...tc.output,
-                },
-                timestamp: tc.timestamp || Date.now(),
-              }));
+              const toolEventsFromMsg = msg.toolCalls.map((tc) => 
+                convertToolCallToEvent(tc, msg.id)
+              );
               allToolEvents.push(...toolEventsFromMsg);
+              console.log(`[Cowork] Converted ${toolEventsFromMsg.length} tool calls for message ${msg.id}`);
             }
 
-            // Collect file diffs
+            // Also check parts array for tool parts (fallback)
+            if (msg.parts && msg.parts.length > 0) {
+              const toolPartsFromMsg = msg.parts
+                .filter((p: StoredMessagePart) => p.type === 'tool')
+                .map((p: StoredMessagePart) => convertToolCallToEvent({
+                  id: p.id,
+                  tool: p.tool,
+                  status: p.status,
+                  displayType: p.displayType,
+                  title: p.title,
+                  input: p.input,
+                  output: p.output,
+                  parsedData: (p as any).parsedData,
+                  timestamp: p.timestamp,
+                }, msg.id));
+              
+              // Add only if not already in allToolEvents (avoid duplicates)
+              for (const toolEvent of toolPartsFromMsg) {
+                if (!allToolEvents.find(t => t.id === toolEvent.id)) {
+                  allToolEvents.push(toolEvent);
+                }
+              }
+            }
+
+            // Convert file diffs with hunk re-parsing
             if (msg.fileDiffs && msg.fileDiffs.length > 0) {
-              allFileDiffs.push(...msg.fileDiffs);
+              const convertedDiffs = msg.fileDiffs.map(convertFileDiff);
+              allFileDiffs.push(...convertedDiffs);
+              console.log(`[Cowork] Converted ${convertedDiffs.length} file diffs for message ${msg.id}`);
+            }
+
+            // Also check parts array for file_diff parts (fallback)
+            if (msg.parts && msg.parts.length > 0) {
+              const diffPartsFromMsg = msg.parts
+                .filter((p: StoredMessagePart) => p.type === 'file_diff')
+                .map((p: StoredMessagePart) => convertFileDiff({
+                  id: p.id,
+                  path: p.path,
+                  operation: p.operation,
+                  summary: p.summary,
+                  hunks: p.hunks,
+                  raw: p.raw,
+                  timestamp: p.timestamp,
+                }));
+              
+              // Add only if not already in allFileDiffs (avoid duplicates by path)
+              for (const diff of diffPartsFromMsg) {
+                if (!allFileDiffs.find(d => d.path === diff.path)) {
+                  allFileDiffs.push(diff);
+                }
+              }
             }
           }
 
@@ -216,17 +382,26 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           // Get reasoning - support both old (reasoning) and new (finalReasoning) schema
           const messageReasoning = msg.finalReasoning || (msg as any).reasoning;
 
+          // Parse reasoning with proper header detection
+          let thinkingSteps: ThinkingStep[] | undefined = undefined;
+          
+          if (messageReasoning) {
+            const subEvents = parseReasoningToSubEvents(messageReasoning);
+            if (subEvents.length > 0) {
+              thinkingSteps = [{
+                id: `loaded-reasoning-${msg.id}`,
+                title: 'Thinking',
+                subEvents: subEvents,
+              }];
+            }
+          }
+
           return {
             role: msg.role === 'assistant' ? 'agent' : 'user',
             content: messageContent,
             isStreaming: false,
             isAgentMode: session.mode === 'opencode',
-            // Include reasoning in message's thinking steps if available
-            thinkingSteps: messageReasoning ? [{
-              id: `loaded-reasoning-${msg.id}`,
-              title: 'Thinking',
-              subEvents: [{ type: 'log' as const, text: messageReasoning }],
-            }] : undefined,
+            thinkingSteps: thinkingSteps,
           };
         });
 
@@ -235,12 +410,14 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         // Set accumulated tool events and file diffs
         if (allToolEvents.length > 0) {
           setToolEventsState(allToolEvents);
-          console.log('[Cowork] Loaded', allToolEvents.length, 'tool events');
+          console.log('[Cowork] Loaded', allToolEvents.length, 'tool events:', 
+            allToolEvents.map(t => `${t.tool}(${t.status})`));
         }
         
         if (allFileDiffs.length > 0) {
           setFileDiffsState(allFileDiffs);
-          console.log('[Cowork] Loaded', allFileDiffs.length, 'file diffs');
+          console.log('[Cowork] Loaded', allFileDiffs.length, 'file diffs:',
+            allFileDiffs.map(d => `${d.path} (+${d.summary.added}/-${d.summary.removed}, hunks: ${d.hunks?.length || 0})`));
         }
 
         lastLoadedSessionRef.current = id;
