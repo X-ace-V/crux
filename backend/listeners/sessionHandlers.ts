@@ -1,4 +1,5 @@
 // listeners/sessionHandlers.ts
+import { ulid } from 'ulid';
 import { state } from '../state.js';
 import { sendSSE } from '../services/sse.js';
 import { parseDiff } from '../utils/diffParser.js';
@@ -248,7 +249,8 @@ const processDiff = (
   sessionId: string | null
 ): void => {
   const parsedDiff = parseDiff(diffString, filePath);
-  const partId = `diff-${Date.now()}-${filePath.replace(/[^a-zA-Z0-9]/g, '_')}`;
+  // Use ULID for part ID to ensure proper chronological sorting
+  const partId = ulid();
 
   console.log(`[FILE CHANGE] Processing diff for message: ${sdkMessageId}, path: ${filePath}`);
   console.log(`[FILE CHANGE] Parsed diff:`, parsedDiff ? {

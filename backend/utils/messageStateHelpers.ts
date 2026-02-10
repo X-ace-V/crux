@@ -73,7 +73,6 @@ const createEmptyMessageState = (messageId: string, sessionId: string): MessageS
   reasoningParts: new Map(),
   toolCalls: new Map(),
   fileDiffs: new Map(),
-  partOrderCounter: 0,
   hasTextStarted: false,
   isComplete: false,
 });
@@ -118,17 +117,17 @@ export const addReasoningPart = (
     part.timestamp = Date.now();
     console.log(`[STATE] Updated reasoning part: ${partId}, length: ${text.length}`);
   } else {
-    // Create new
+    // Create new - order will be derived from part ID (ULID) during retrieval
     part = {
       id: partId,
       type: 'reasoning',
       text,
       timestamp: Date.now(),
-      order: msgState.partOrderCounter++,
+      order: 0, // Placeholder - actual order derived from ULID sorting
     };
     msgState.reasoningParts.set(partId, part);
     msgState.parts.push(part);
-    console.log(`[STATE] Added new reasoning part: ${partId}, order: ${part.order}`);
+    console.log(`[STATE] Added new reasoning part: ${partId}`);
   }
 
   return part;
@@ -157,17 +156,17 @@ export const addTextPart = (
     part.text = text;
     part.timestamp = Date.now();
   } else {
-    // Create new
+    // Create new - order will be derived from part ID (ULID) during retrieval
     part = {
       id: partId,
       type: 'text',
       text,
       timestamp: Date.now(),
-      order: msgState.partOrderCounter++,
+      order: 0, // Placeholder - actual order derived from ULID sorting
     };
     msgState.textParts.set(partId, part);
     msgState.parts.push(part);
-    console.log(`[STATE] Added new text part: ${partId}, order: ${part.order}`);
+    console.log(`[STATE] Added new text part: ${partId}`);
   }
 
   return part;
@@ -204,7 +203,7 @@ export const addToolCallPart = (
 
     console.log(`[STATE] Updated tool: ${tool} (${prevStatus} -> ${status}), hasOutput: ${Object.keys(output).length > 0}`);
   } else {
-    // Create new tool call part
+    // Create new tool call part - order will be derived from part ID (ULID) during retrieval
     part = {
       id: partId,
       type: 'tool',
@@ -216,13 +215,13 @@ export const addToolCallPart = (
       output,
       parsedData,
       timestamp: Date.now(),
-      order: msgState.partOrderCounter++,
+      order: 0, // Placeholder - actual order derived from ULID sorting
     };
     
     msgState.toolCalls.set(partId, part);
     msgState.parts.push(part);
 
-    console.log(`[STATE] Added new tool: ${tool} (${status}), order: ${part.order}, messageId: ${messageId}`);
+    console.log(`[STATE] Added new tool: ${tool} (${status}), messageId: ${messageId}`);
   }
 
   return part;
@@ -286,7 +285,7 @@ export const addFileDiffPart = (
     return existingByPath;
   }
 
-  // Create new diff entry
+  // Create new diff entry - order will be derived from part ID during retrieval
   const part: FileDiffPart = {
     id: partId,
     type: 'file_diff',
@@ -296,13 +295,13 @@ export const addFileDiffPart = (
     hunks: hunks || [],
     raw,
     timestamp: Date.now(),
-    order: msgState.partOrderCounter++,
+    order: 0, // Placeholder - actual order derived from ULID sorting
   };
 
   msgState.fileDiffs.set(partId, part);
   msgState.parts.push(part);
 
-  console.log(`[STATE] Added new diff: ${path}, order: ${part.order}`);
+  console.log(`[STATE] Added new diff: ${path}`);
   return part;
 };
 
@@ -365,7 +364,8 @@ export const getToolCalls = (messageId: string): ToolCallPart[] => {
     return [];
   }
 
-  const tools = Array.from(msgState.toolCalls.values()).sort((a, b) => a.order - b.order);
+  // Sort by part ID (ULID) for chronological order
+  const tools = Array.from(msgState.toolCalls.values()).sort((a, b) => a.id.localeCompare(b.id));
   
   console.log(`[STATE] getToolCalls for ${messageId}:`, {
     count: tools.length,
@@ -386,7 +386,8 @@ export const getFileDiffs = (messageId: string): FileDiffPart[] => {
     return [];
   }
 
-  const diffs = Array.from(msgState.fileDiffs.values()).sort((a, b) => a.order - b.order);
+  // Sort by part ID (ULID) for chronological order
+  const diffs = Array.from(msgState.fileDiffs.values()).sort((a, b) => a.id.localeCompare(b.id));
   
   console.log(`[STATE] getFileDiffs for ${messageId}:`, {
     count: diffs.length,
@@ -419,7 +420,8 @@ export const getAllParts = (messageId: string): Array<ReasoningPart | TextPart |
     }
   }
 
-  const sortedParts = uniqueParts.sort((a, b) => a.order - b.order);
+  // Sort by part ID (ULID) - ULIDs are lexicographically sortable in chronological order
+  const sortedParts = uniqueParts.sort((a, b) => a.id.localeCompare(b.id));
 
   console.log(`[STATE] getAllParts for ${messageId}:`, {
     totalInArray: msgState.parts.length,

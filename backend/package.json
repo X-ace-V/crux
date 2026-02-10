@@ -26,6 +26,7 @@
     "lowdb": "^7.0.1",
     "pptxgenjs": "^4.0.1",
     "puppeteer": "^24.37.1",
+    "ulid": "^3.0.2",
     "zod": "^4.3.6"
   },
   "devDependencies": {

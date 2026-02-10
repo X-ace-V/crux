@@ -67,7 +67,6 @@ export interface MessageState {
   reasoningParts: Map<string, ReasoningPart>;
   toolCalls: Map<string, ToolCallPart>;
   fileDiffs: Map<string, FileDiffPart>;
-  partOrderCounter: number;
   hasTextStarted: boolean;
   isComplete: boolean;
 }

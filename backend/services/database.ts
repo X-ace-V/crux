@@ -374,6 +374,9 @@ export const appendMessagePart = async (
     console.log(`[DATABASE] File diff saved: ${part.path}, total diffs: ${message.fileDiffs!.length}`);
   }
 
+  // Sort parts by ID (ULID) to maintain chronological order
+  message.parts.sort((a, b) => a.id.localeCompare(b.id));
+
   await db.write();
   return true;
 };
@@ -543,8 +546,8 @@ export const updateLastEmptyAssistantMessage = async (
         console.log(`[DATABASE] Merged parts: ${msg.parts.length} total`);
       }
 
-      // Sort parts by order
-      msg.parts.sort((a, b) => (a.order || 0) - (b.order || 0));
+      // Sort parts by ID (ULID) - ULIDs are lexicographically sortable in chronological order
+      msg.parts.sort((a, b) => a.id.localeCompare(b.id));
 
       session.updatedAt = new Date().toISOString();
       await db.write();
