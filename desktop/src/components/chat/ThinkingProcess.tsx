@@ -97,7 +97,7 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming, isAgentMode = false, onTh
             }
           }}
           className={`
-            text-base font-bold font-family-satoshi cursor-pointer hover:opacity-70 transition-opacity
+            text-base font-medium font-family-satoshi cursor-pointer hover:opacity-70 transition-opacity
             bg-clip-text text-transparent
             bg-linear-to-r from-[#000000] to-[#555555]
             dark:from-[#ffffff] dark:to-[#808080]
