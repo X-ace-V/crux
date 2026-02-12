@@ -126,17 +126,24 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
   const handleAgentStream = useCallback((data: SSEAgentStreamEvent) => {
     const messageId = data.messageId || data.id;
 
+    // Handle OpenCode format (with streamStatus)
     if (data.streamStatus === 'start') {
       setStreamingText(data.text);
       setCurrentMessageId(messageId);
       setIsAgentWorking(true);
-      // Text started = thinking is complete
       setIsThinkingComplete(true);
     } else if (data.streamStatus === 'streaming') {
       setStreamingText(data.text);
       setIsAgentWorking(true);
     } else if (data.streamStatus === 'end' || data.streamStatus === 'complete') {
       setStreamingText(data.text);
+    } 
+    // Handle simple chat format (with isNew/delta)
+    else if (data.isNew !== undefined || data.delta !== undefined) {
+      setStreamingText(data.text);
+      setCurrentMessageId(messageId);
+      setIsAgentWorking(true);
+      setIsThinkingComplete(true);
     }
 
     // Handle thinkingComplete flag from backend

@@ -238,3 +238,12 @@ export interface ChatImage {
   id: string;
   name?: string;
 }
+
+export interface ResumeResponse {
+  success: boolean;
+  sessionId: string;
+  mode: 'simple' | 'opencode';
+  folderPath?: string;
+  opencodeSessionId?: string;
+  message: string;
+}

@@ -16,6 +16,7 @@ import {
   sendAgentMessage,
   sendSimpleMessage,
   fetchSession,
+  resumeSessionApi,
 } from '../api/coworkApi';
 import type { ToolEvent, FileDiff, StoredMessage, StoredMessagePart, ToolStatus, DisplayType, ChatImage, DiffHunk } from '../types/cowork';
 import type { Message, ThinkingStep, Attachment, SubEvent } from '../types/chat';
@@ -46,6 +47,7 @@ interface CoworkContextType {
   // Messages
   messages: Message[];
   isLoading: boolean;
+  isResuming: boolean;
 
   // Cowork Mode
   coworkMode: 'build' | 'plan';
@@ -216,6 +218,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   // Messages State
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isResuming, setIsResuming] = useState(false);
 
   // Cowork Mode
   const [coworkMode, setCoworkMode] = useState<'build' | 'plan'>('build');
@@ -422,6 +425,17 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
         lastLoadedSessionRef.current = id;
         console.log('[Cowork] Loaded session:', id, 'with', loadedMessages.length, 'messages');
+
+        // Resume backend session (for opencode: spawns server + injects history, for simple: sets state)
+        try {
+          setIsResuming(true);
+          await resumeSessionApi(id);
+          console.log('[Cowork] Backend session resumed for:', id);
+        } catch (resumeErr) {
+          console.error('[Cowork] Failed to resume backend session:', resumeErr);
+        } finally {
+          setIsResuming(false);
+        }
       } else {
         console.log('[Cowork] Session not found:', id);
         setMessages([]);
@@ -721,6 +735,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     thinkingSteps,
     messages,
     isLoading,
+    isResuming,
     coworkMode,
     setCoworkMode,
     connectFolder,

@@ -10,6 +10,7 @@ import type {
   ChatSessionFull,
   UploadResponse,
   ChatImage,
+  ResumeResponse
 } from '../types/cowork';
 
 const COWORK_API_URL = 'http://localhost:3000/api';
@@ -189,6 +190,28 @@ export const uploadImage = async (file: File): Promise<UploadResponse> => {
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: 'Upload failed' }));
     throw new Error(error.error || 'Failed to upload image');
+  }
+
+  return response.json();
+};
+
+/**
+ * Resume a previous session (spawns OpenCode server if needed, injects history)
+*/
+export const resumeSessionApi = async (
+  sessionId: string,
+  provider: string = 'google',
+  model: string = 'gemini-2.5-flash'
+): Promise<ResumeResponse> => {
+  const response = await fetch(`${COWORK_API_URL}/sessions/${sessionId}/resume`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider, model }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to resume session' }));
+    throw new Error(error.error || 'Failed to resume session');
   }
 
   return response.json();

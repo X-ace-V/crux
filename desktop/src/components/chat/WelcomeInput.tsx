@@ -51,6 +51,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   const [localCoworkMode, setLocalCoworkMode] = useState<'build' | 'plan'>('build');
   const coworkMode = coworkContext?.coworkMode ?? localCoworkMode;
   const setCoworkMode = coworkContext?.setCoworkMode ?? setLocalCoworkMode;
+  const isResuming = coworkContext?.isResuming ?? false;
 
   // File/Folder upload
   const [selectedFiles, setSelectedFiles] = useState<Attachment[]>([]);
@@ -64,7 +65,8 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
 
   const hasUploadingFiles = selectedFiles.some(f => f.uploading);
   const hasReadyFiles = selectedFiles.some(f => !f.uploading && !f.error && (isCowork ? f.uploadedId : true));
-  const canSend = (inputText.trim().length > 0 || hasReadyFiles) && !hasUploadingFiles;
+  const canSend = (inputText.trim().length > 0 || hasReadyFiles) && !hasUploadingFiles && !isResuming;
+  
 
   // --- ICONS LOGIC ---
   const plusIcon = isDark ? PlusWhite : PlusBlack;
@@ -373,6 +375,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
             value={inputText}
             onChange={handleTextChange}
             onKeyDown={handleKeyDown}
+            disabled={isResuming}
             style={{ paddingLeft: '24px' }}
             className="
               w-full flex-1 bg-transparent resize-none outline-none 
