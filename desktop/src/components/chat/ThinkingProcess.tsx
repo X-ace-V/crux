@@ -109,9 +109,14 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming, isAgentMode = false, onTh
     );
   }
 
-  // AGENT MODE: Show only the latest step
-  if (isAgentMode) {
-    const currentStep = thinkingSteps[thinkingSteps.length - 1];
+  // Get current step
+  const currentStep = thinkingSteps[thinkingSteps.length - 1];
+  
+  // Check if this is cowork mode from step data
+  const isCoworkMode = currentStep?.isCoworkMode === true;
+
+  // AGENT MODE or COWORK MODE: Show only the latest step with brain icon
+  if (isAgentMode || isCoworkMode) {
     
     return (
       <div className="flex flex-col w-full mb-6 animate-pulse">
@@ -152,9 +157,6 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming, isAgentMode = false, onTh
       </div>
     );
   }
-
-  // WEB SEARCH MODE: Show current step with sources
-  const currentStep = thinkingSteps[thinkingSteps.length - 1];
 
   return (
     <div className="flex flex-col w-full mb-6 animate-pulse">

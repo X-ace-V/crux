@@ -86,6 +86,9 @@ const ThoughtSidebar = () => {
     )
   );
 
+  // Check if this is cowork mode from step data
+  const isCoworkMode = steps.some(step => step.isCoworkMode === true);
+
   return (
     <div className="w-full h-full flex flex-col bg-light-bg dark:bg-dark-bg border-l border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20">
 
@@ -120,8 +123,8 @@ const ThoughtSidebar = () => {
                 {/* CONTENT COLUMN */}
                 <div className="flex flex-col gap-2 w-full -mt-0.5">
 
-                  {isAgentMode ? (
-                    // AGENT MODE DESIGN
+                   {(isAgentMode || isCoworkMode) ? (
+                  // AGENT MODE or COWORK MODE DESIGN
                     <>
                       {/* Icon + Text on same line */}
                       <div className="flex gap-3 items-start">

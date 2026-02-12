@@ -15,6 +15,7 @@ export interface ThinkingStep {
   id: string;
   title: string;        
   subEvents: SubEvent[];  
+  isCoworkMode?: boolean;
 }
 
 export type SearchMode = 'instant' | 'deep' | 'finance' | 'academic';

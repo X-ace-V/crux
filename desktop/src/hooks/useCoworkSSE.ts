@@ -11,7 +11,7 @@ import type {
   SSEErrorEvent,
   SSESessionUpdatedEvent,
 } from '../types/cowork';
-import type { ThinkingStep, SubEvent } from '../types/chat';
+import type { ThinkingStep } from '../types/chat';
 
 const SSE_URL = 'http://localhost:3000/api/events';
 
@@ -37,44 +37,6 @@ interface UseCoworkSSEReturn {
   setFileDiffsState: (diffs: FileDiff[]) => void;
   setThinkingStepsState: (steps: ThinkingStep[]) => void;
 }
-
-/**
- * Parse reasoning text with markdown headers into sub-events
- */
-const parseReasoningToSubEvents = (text: string): SubEvent[] => {
-  if (!text || text.trim() === '') return [];
-
-  const headerRegex = /^\*\*(.+?)\*\*$/gm;
-  let match;
-  const headers: { title: string; index: number }[] = [];
-
-  while ((match = headerRegex.exec(text)) !== null) {
-    headers.push({ title: match[1].trim(), index: match.index });
-  }
-
-  if (headers.length === 0) {
-    return [{ type: 'log', text: text.trim() }];
-  }
-
-  const subEvents: SubEvent[] = [];
-
-  for (let i = 0; i < headers.length; i++) {
-    const currentHeader = headers[i];
-    const nextHeader = headers[i + 1];
-    const startPos = currentHeader.index + currentHeader.title.length + 4;
-    const endPos = nextHeader ? nextHeader.index : text.length;
-    const content = text.slice(startPos, endPos).trim();
-
-    if (content) {
-      subEvents.push({
-        type: 'status',
-        text: `**${currentHeader.title}**\n${content}`,
-      });
-    }
-  }
-
-  return subEvents;
-};
 
 // --- Hook ---
 
@@ -107,18 +69,48 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     return headerMatch ? headerMatch[1].trim() : null;
   }, []);
 
-  // --- Helper: Build thinking steps from current reasoning ---
+  // --- Build thinking steps from current reasoning ---
+  // Creates ONE ThinkingStep PER header found in the text
   const buildThinkingSteps = useCallback((messageId: string, text: string): ThinkingStep[] => {
     if (!text || text.trim() === '') return [];
 
-    const subEvents = parseReasoningToSubEvents(text);
-    if (subEvents.length === 0) return [];
+    const headerRegex = /^\*\*(.+?)\*\*$/gm;
+    let match;
+    const headers: { title: string; index: number }[] = [];
 
-    return [{
-      id: `thinking-${messageId}`,
-      title: 'Thinking',
-      subEvents: subEvents,
-    }];
+    while ((match = headerRegex.exec(text)) !== null) {
+      headers.push({ title: match[1].trim(), index: match.index });
+    }
+
+    // No headers found - create single step with raw text
+    if (headers.length === 0) {
+      return [{
+        id: `thinking-${messageId}-0`,
+        title: 'Thinking',
+        subEvents: [{ type: 'log', text: text.trim() }],
+        isCoworkMode: true,
+      }];
+    }
+
+    // Create one ThinkingStep per header
+    const steps: ThinkingStep[] = [];
+
+    for (let i = 0; i < headers.length; i++) {
+      const currentHeader = headers[i];
+      const nextHeader = headers[i + 1];
+      const startPos = currentHeader.index + currentHeader.title.length + 4; // skip "**title**"
+      const endPos = nextHeader ? nextHeader.index : text.length;
+      const content = text.slice(startPos, endPos).trim();
+
+      steps.push({
+        id: `thinking-${messageId}-${i}`,
+        title: currentHeader.title,  // Actual header as title
+        subEvents: content ? [{ type: 'status', text: content }] : [],
+        isCoworkMode: true,
+      });
+    }
+
+    return steps;
   }, []);
 
   // --- Event Handlers ---

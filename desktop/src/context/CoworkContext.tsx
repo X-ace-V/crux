@@ -19,7 +19,7 @@ import {
   resumeSessionApi,
 } from '../api/coworkApi';
 import type { ToolEvent, FileDiff, StoredMessage, StoredMessagePart, ToolStatus, DisplayType, ChatImage, DiffHunk } from '../types/cowork';
-import type { Message, ThinkingStep, Attachment, SubEvent } from '../types/chat';
+import type { Message, ThinkingStep, Attachment } from '../types/chat';
 
 // --- Context Types ---
 
@@ -64,43 +64,8 @@ interface CoworkContextType {
   error: string | null;
   clearError: () => void;
 }
-// Helper: Parse reasoning text with markdown headers into sub-events
-// (Same logic as in useCoworkSSE.ts for consistency
-const parseReasoningToSubEvents = (text: string): SubEvent[] => {
-  if (!text || text.trim() === '') return [];
 
-  const headerRegex = /^\*\*(.+?)\*\*$/gm;
-  let match;
-  const headers: { title: string; index: number }[] = [];
-
-  while ((match = headerRegex.exec(text)) !== null) {
-    headers.push({ title: match[1].trim(), index: match.index });
-  }
-
-  if (headers.length === 0) {
-    return [{ type: 'log', text: text.trim() }];
-  }
-
-  const subEvents: SubEvent[] = [];
-
-  for (let i = 0; i < headers.length; i++) {
-    const currentHeader = headers[i];
-    const nextHeader = headers[i + 1];
-    const startPos = currentHeader.index + currentHeader.title.length + 4;
-    const endPos = nextHeader ? nextHeader.index : text.length;
-    const content = text.slice(startPos, endPos).trim();
-
-    if (content) {
-      subEvents.push({
-        type: 'status',
-        text: `**${currentHeader.title}**\n${content}`,
-      });
-    }
-  }
-
-  return subEvents;
-};
-// Helper: Parse raw diff string into hunks (for DB retrieval
+//  Parse raw diff string into hunks (for DB retrieval
 const parseDiffToHunks = (diffString: string | undefined): DiffHunk[] => {
   if (!diffString) return [];
 
@@ -140,7 +105,51 @@ const parseDiffToHunks = (diffString: string | undefined): DiffHunk[] => {
 
   return hunks;
 };
-// Helper: Convert stored tool call to ToolEven
+
+// Build thinking steps from reasoning text (one step per header)
+const buildThinkingStepsFromReasoning = (messageId: string, text: string): ThinkingStep[] => {
+  if (!text || text.trim() === '') return [];
+
+  const headerRegex = /^\*\*(.+?)\*\*$/gm;
+  let match;
+  const headers: { title: string; index: number }[] = [];
+
+  while ((match = headerRegex.exec(text)) !== null) {
+    headers.push({ title: match[1].trim(), index: match.index });
+  }
+
+  // No headers found - create single step with raw text
+  if (headers.length === 0) {
+    return [{
+      id: `loaded-reasoning-${messageId}-0`,
+      title: 'Thinking',
+      subEvents: [{ type: 'log', text: text.trim() }],
+      isCoworkMode: true,
+    }];
+  }
+
+  // Create one ThinkingStep per header
+  const steps: ThinkingStep[] = [];
+
+  for (let i = 0; i < headers.length; i++) {
+    const currentHeader = headers[i];
+    const nextHeader = headers[i + 1];
+    const startPos = currentHeader.index + currentHeader.title.length + 4;
+    const endPos = nextHeader ? nextHeader.index : text.length;
+    const content = text.slice(startPos, endPos).trim();
+
+    steps.push({
+      id: `loaded-reasoning-${messageId}-${i}`,
+      title: currentHeader.title,
+      subEvents: content ? [{ type: 'status', text: content }] : [],
+      isCoworkMode: true,
+    });
+  }
+
+  return steps;
+};
+
+// Convert stored tool call to ToolEven
 const convertToolCallToEvent = (tc: any, messageId: string): ToolEvent => {
   // Use parsedData for the `data` field if available
   // parsedData contains the properly formatted display data
@@ -169,7 +178,7 @@ const convertToolCallToEvent = (tc: any, messageId: string): ToolEvent => {
   };
 };
 
-// Helper: Convert stored file diff with hunk re-parsing
+//  Convert stored file diff with hunk re-parsing
 const convertFileDiff = (diff: any): FileDiff => {
 
   // Re-parse hunks from raw if hunks are empty
@@ -385,17 +394,13 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           // Get reasoning - support both old (reasoning) and new (finalReasoning) schema
           const messageReasoning = msg.finalReasoning || (msg as any).reasoning;
 
-          // Parse reasoning with proper header detection
+          // Parse reasoning with proper header detection (one step per header)
           let thinkingSteps: ThinkingStep[] | undefined = undefined;
           
           if (messageReasoning) {
-            const subEvents = parseReasoningToSubEvents(messageReasoning);
-            if (subEvents.length > 0) {
-              thinkingSteps = [{
-                id: `loaded-reasoning-${msg.id}`,
-                title: 'Thinking',
-                subEvents: subEvents,
-              }];
+            const steps = buildThinkingStepsFromReasoning(msg.id, messageReasoning);
+            if (steps.length > 0) {
+              thinkingSteps = steps;
             }
           }
 
