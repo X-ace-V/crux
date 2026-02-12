@@ -78,6 +78,7 @@ export const chatSimpleRoute = async (
           id: assistantMessageId,
           sessionId,
           text: accumulatedText,
+          delta: chunk,
           isNew: isFirst,
         });
       },

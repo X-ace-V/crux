@@ -13,12 +13,13 @@ import {
   getMessagesRoute,
 } from './sessions.js';
 import { uploadImageRoute } from './upload.js';
+import { resumeSessionRoute } from './resume.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/events', eventsRoute);
   fastify.post('/api/init', initRoute);
   fastify.post('/api/chat', chatRoute);
-  fastify.post('/api/chat-simple', chatSimpleRoute);  
+  fastify.post('/api/chat-simple', chatSimpleRoute);
 
   // Session routes
   fastify.get('/api/sessions', listSessionsRoute);
@@ -27,5 +28,6 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.patch('/api/sessions/:id', updateSessionRoute);
   fastify.delete('/api/sessions/:id', deleteSessionRoute);
   fastify.get('/api/sessions/:id/messages', getMessagesRoute);
+  fastify.post('/api/sessions/:id/resume', resumeSessionRoute);
   fastify.post('/api/upload/image', uploadImageRoute);
 };

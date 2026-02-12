@@ -246,3 +246,24 @@ export const getChatHistory = (sessionId: string): string => {
 export const clearChatHistory = (sessionId: string): void => {
   chatHistories.delete(sessionId);
 };
+
+/**
+ * Restore chat history from database (for session resume)
+ */
+export const restoreChatHistory = (
+  sessionId: string, 
+  messages: Array<{ role: string; content: string }>
+): void => {
+  const history: Array<HumanMessage | AIMessage> = [];
+  
+  for (const msg of messages) {
+    if (msg.role === 'user') {
+      history.push(new HumanMessage(msg.content));
+    } else if (msg.role === 'assistant') {
+      history.push(new AIMessage(msg.content));
+    }
+  }
+  
+  chatHistories.set(sessionId, history);
+  console.log(`[LANGCHAIN] Restored ${history.length} messages for session ${sessionId}`);
+};
