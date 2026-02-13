@@ -16,6 +16,7 @@ export interface ToolCall {
   title?: string;
   input: Record<string, any>;
   output: Record<string, any>;
+  parsedData?: Record<string, any>;
   timestamp: number;
 }
 
@@ -115,6 +116,48 @@ export const initDatabase = async (): Promise<void> => {
   console.log('[DATABASE] Initialized at', dbPath);
 };
 
+/**
+ * Derive toolCalls and fileDiffs from the parts array.
+ * This avoids storing duplicate data — parts[] is the single source of truth.
+ * Called at read time so API responses include these fields for the frontend.
+ */
+const enrichMessageFromParts = (message: Message): Message => {
+  if (!message.parts || message.parts.length === 0) return message;
+
+  message.toolCalls = message.parts
+    .filter((p): p is StoredToolCallPart => p.type === 'tool')
+    .map((p) => ({
+      id: p.id,
+      tool: p.tool,
+      status: p.status,
+      displayType: p.displayType,
+      title: p.title,
+      input: p.input,
+      output: p.output,
+      parsedData: p.parsedData,
+      timestamp: p.timestamp,
+    }));
+
+  message.fileDiffs = message.parts
+    .filter((p): p is StoredFileDiffPart => p.type === 'file_diff')
+    .map((p) => ({
+      id: p.id,
+      path: p.path,
+      operation: p.operation,
+      summary: p.summary,
+      hunks: p.hunks,
+      raw: p.raw,
+      timestamp: p.timestamp,
+    }));
+
+  return message;
+};
+
+const enrichSessionMessages = (session: ChatSession): ChatSession => {
+  session.messages = session.messages.map(enrichMessageFromParts);
+  return session;
+};
+
 // Session CRUD operations
 export const createSession = async (
   id: string,
@@ -143,7 +186,8 @@ export const createSession = async (
 
 export const getSession = async (id: string): Promise<ChatSession | null> => {
   await db.read();
-  return db.data!.sessions.find((s) => s.id === id) || null;
+  const session = db.data!.sessions.find((s) => s.id === id) || null;
+  return session ? enrichSessionMessages(session) : null;
 };
 
 export const getAllSessions = async (): Promise<ChatSession[]> => {
@@ -198,11 +242,10 @@ export const addMessage = async (
     timestamp: new Date().toISOString(),
   };
 
-  // Initialize all arrays for assistant messages
+  // Initialize fields for assistant messages
+  // toolCalls and fileDiffs are derived from parts at read time (enrichMessageFromParts)
   if (message.role === 'assistant') {
     fullMessage.parts = fullMessage.parts || [];
-    fullMessage.toolCalls = fullMessage.toolCalls || [];
-    fullMessage.fileDiffs = fullMessage.fileDiffs || [];
     fullMessage.finalText = fullMessage.finalText || '';
     fullMessage.finalReasoning = fullMessage.finalReasoning || '';
   }
@@ -219,26 +262,20 @@ export const getMessages = async (sessionId: string): Promise<Message[]> => {
   await db.read();
 
   const session = db.data!.sessions.find((s) => s.id === sessionId);
-  return session?.messages || [];
+  if (!session) return [];
+  return session.messages.map(enrichMessageFromParts);
 };
 
-// Update assistant message (for streaming completion)
+// Update assistant message with final text (fallback for simple chat / prompt response)
 export const updateAssistantMessage = async (
   sessionId: string,
   messageId: string,
-  finalText: string,
-  toolCalls?: ToolCall[],
-  finalReasoning?: string,
-  fileDiffs?: FileDiff[],
-  parts?: StoredMessagePart[]
+  finalText: string
 ): Promise<Message | null> => {
   console.log(`[DATABASE] updateAssistantMessage:`, {
     sessionId,
     messageId,
     finalTextLength: finalText?.length || 0,
-    toolCallsCount: toolCalls?.length || 0,
-    fileDiffsCount: fileDiffs?.length || 0,
-    partsCount: parts?.length || 0,
   });
 
   await db.read();
@@ -256,21 +293,7 @@ export const updateAssistantMessage = async (
   }
 
   message.finalText = finalText;
-  
-  if (finalReasoning) {
-    message.finalReasoning = finalReasoning;
-  }
-  if (toolCalls && toolCalls.length > 0) {
-    message.toolCalls = toolCalls;
-  }
-  if (fileDiffs && fileDiffs.length > 0) {
-    message.fileDiffs = fileDiffs;
-    console.log(`[DATABASE] Saved ${fileDiffs.length} file diffs`);
-  }
-  if (parts && parts.length > 0) {
-    message.parts = parts;
-  }
-  
+
   session.updatedAt = new Date().toISOString();
   await db.write();
 
@@ -309,69 +332,20 @@ export const appendMessagePart = async (
     return false;
   }
 
-  // Initialize arrays if needed
+  // Initialize parts array if needed
   if (!message.parts) {
     message.parts = [];
-  }
-  if (!message.toolCalls) {
-    message.toolCalls = [];
-  }
-  if (!message.fileDiffs) {
-    message.fileDiffs = [];
   }
 
   // Check if part already exists (update) or is new (append)
   const existingIndex = message.parts.findIndex((p) => p.id === part.id);
-  
+
   if (existingIndex >= 0) {
     message.parts[existingIndex] = part;
     console.log(`[DATABASE] Updated part: ${part.type} (${part.id})`);
   } else {
     message.parts.push(part);
     console.log(`[DATABASE] Appended new part: ${part.type} (${part.id}), total: ${message.parts.length}`);
-  }
-
-  // Also update toolCalls array for tool parts
-  if (part.type === 'tool') {
-    const toolCall: ToolCall = {
-      id: part.id,
-      tool: part.tool || '',
-      status: part.status || 'completed',
-      displayType: part.displayType || 'default',
-      title: part.title,
-      input: part.input || {},
-      output: part.output || {},
-      timestamp: part.timestamp,
-    };
-
-    const existingToolIndex = message.toolCalls!.findIndex((t) => t.id === part.id);
-    if (existingToolIndex >= 0) {
-      message.toolCalls![existingToolIndex] = toolCall;
-    } else {
-      message.toolCalls!.push(toolCall);
-    }
-    console.log(`[DATABASE] Tool call saved: ${part.tool}, total tools: ${message.toolCalls!.length}`);
-  }
-
-  // Also update fileDiffs array for file_diff parts
-  if (part.type === 'file_diff') {
-    const fileDiff: FileDiff = {
-      id: part.id,
-      path: part.path || '',
-      operation: part.operation || 'modified',
-      summary: part.summary || { added: 0, removed: 0 },
-      hunks: part.hunks || [],
-      raw: part.raw,
-      timestamp: part.timestamp,
-    };
-
-    const existingDiffIndex = message.fileDiffs!.findIndex((d) => d.id === part.id);
-    if (existingDiffIndex >= 0) {
-      message.fileDiffs![existingDiffIndex] = fileDiff;
-    } else {
-      message.fileDiffs!.push(fileDiff);
-    }
-    console.log(`[DATABASE] File diff saved: ${part.path}, total diffs: ${message.fileDiffs!.length}`);
   }
 
   // Sort parts by ID (ULID) to maintain chronological order
@@ -451,21 +425,17 @@ export const getMessageById = async (
 };
 
 // Update the last empty assistant message in a session (for OpenCode streaming)
-// This function MERGES data instead of overwriting
+// Sets finalText/finalReasoning and merges any parts that weren't saved incrementally
 export const updateLastEmptyAssistantMessage = async (
   sessionId: string,
   finalText: string,
   finalReasoning?: string,
-  toolCalls?: ToolCall[],
-  fileDiffs?: FileDiff[],
   parts?: StoredMessagePart[]
 ): Promise<Message | null> => {
   console.log(`[DATABASE] updateLastEmptyAssistantMessage called:`, {
     sessionId,
     finalTextLength: finalText?.length || 0,
     finalReasoningLength: finalReasoning?.length || 0,
-    toolCallsCount: toolCalls?.length || 0,
-    fileDiffsCount: fileDiffs?.length || 0,
     partsCount: parts?.length || 0,
   });
 
@@ -480,17 +450,17 @@ export const updateLastEmptyAssistantMessage = async (
   // Find the last assistant message with empty finalText
   for (let i = session.messages.length - 1; i >= 0; i--) {
     const msg = session.messages[i];
-    
-    const isEmptyAssistant = msg.role === 'assistant' && 
-      (!msg.finalText || msg.finalText === '') && 
+
+    const isEmptyAssistant = msg.role === 'assistant' &&
+      (!msg.finalText || msg.finalText === '') &&
       (!msg.content || msg.content === '');
 
     if (isEmptyAssistant) {
       console.log(`[DATABASE] Found empty assistant message at index ${i}: ${msg.id}`);
 
-      // Update text fields
+      // Set derived text fields
       msg.finalText = finalText;
-      
+
       if ('content' in msg) {
         delete (msg as any).content;
       }
@@ -499,41 +469,10 @@ export const updateLastEmptyAssistantMessage = async (
         msg.finalReasoning = finalReasoning;
       }
 
-      //MERGE arrays instead of replacing
-      // This preserves data that was saved incrementally
-
-      // Initialize arrays if needed
-      if (!msg.toolCalls) msg.toolCalls = [];
-      if (!msg.fileDiffs) msg.fileDiffs = [];
+      // Safety net: merge any parts that weren't saved incrementally
+      // (e.g., if SDK->DB mapping wasn't available during streaming)
       if (!msg.parts) msg.parts = [];
 
-      // Merge tool calls (avoid duplicates by ID)
-      if (toolCalls && toolCalls.length > 0) {
-        for (const tc of toolCalls) {
-          const existingIndex = msg.toolCalls.findIndex(t => t.id === tc.id);
-          if (existingIndex >= 0) {
-            msg.toolCalls[existingIndex] = tc; // Update existing
-          } else {
-            msg.toolCalls.push(tc); // Add new
-          }
-        }
-        console.log(`[DATABASE] Merged toolCalls: ${msg.toolCalls.length} total`);
-      }
-
-      // Merge file diffs (avoid duplicates by ID)
-      if (fileDiffs && fileDiffs.length > 0) {
-        for (const diff of fileDiffs) {
-          const existingIndex = msg.fileDiffs.findIndex(d => d.id === diff.id);
-          if (existingIndex >= 0) {
-            msg.fileDiffs[existingIndex] = diff;
-          } else {
-            msg.fileDiffs.push(diff);
-          }
-        }
-        console.log(`[DATABASE] Merged fileDiffs: ${msg.fileDiffs.length} total`);
-      }
-
-      // Merge parts (avoid duplicates by ID)
       if (parts && parts.length > 0) {
         for (const part of parts) {
           const existingIndex = msg.parts.findIndex(p => p.id === part.id);
@@ -546,7 +485,7 @@ export const updateLastEmptyAssistantMessage = async (
         console.log(`[DATABASE] Merged parts: ${msg.parts.length} total`);
       }
 
-      // Sort parts by ID (ULID) - ULIDs are lexicographically sortable in chronological order
+      // Sort parts by ID (ULID) - chronological order
       msg.parts.sort((a, b) => a.id.localeCompare(b.id));
 
       session.updatedAt = new Date().toISOString();
@@ -555,8 +494,6 @@ export const updateLastEmptyAssistantMessage = async (
       console.log(`[DATABASE] Message saved:`, {
         id: msg.id,
         finalTextLength: msg.finalText?.length || 0,
-        toolCallsCount: msg.toolCalls?.length || 0,
-        fileDiffsCount: msg.fileDiffs?.length || 0,
         partsCount: msg.parts?.length || 0,
       });
 

@@ -11,8 +11,6 @@ import {
   addFileDiffPart,
   getFinalText,
   getFinalReasoning,
-  getToolCalls,
-  getFileDiffs,
   getAllParts,
   clearAllPendingMessages,
   getPendingMessageIds,
@@ -83,89 +81,27 @@ export const handleSessionIdle = async (): Promise<void> => {
 
     for (const sdkMessageId of pendingMessageIds) {
       try {
-        // Process any queued diffs first 
+        // Process any queued diffs first
         processQueuedDiffs(sdkMessageId, sessionId);
 
-        // Get all accumulated data for this message (using SDK messageId for state lookup)
+        // Get accumulated data for this message (using SDK messageId for state lookup)
         const finalText = getFinalText(sdkMessageId);
         const finalReasoning = getFinalReasoning(sdkMessageId);
-        const toolCalls = getToolCalls(sdkMessageId);
-        const fileDiffs = getFileDiffs(sdkMessageId);
         const allParts = getAllParts(sdkMessageId);
 
-        // ENHANCED LOGGING
         console.log(
           `[SAVING] Message: ${sdkMessageId}\n` +
           `  - Text: ${finalText.length} chars\n` +
           `  - Reasoning: ${finalReasoning.length} chars\n` +
-          `  - Tools: ${toolCalls.length}\n` +
-          `  - Diffs: ${fileDiffs.length}\n` +
           `  - Parts: ${allParts.length}`
         );
 
-        // Debug: Log tool details
-        if (toolCalls.length > 0) {
-          console.log(`[SAVING] Tool calls detail:`);
-          toolCalls.forEach((t: any, i: number) => {
-            const outputSize = typeof t.output === 'string' 
-              ? t.output.length 
-              : JSON.stringify(t.output || {}).length;
-            console.log(`  [${i}] ${t.tool} (${t.status}) - output: ${outputSize} bytes`);
-          });
-        }
-
-        // Debug: Log diff details
-        if (fileDiffs.length > 0) {
-          console.log(`[SAVING] File diffs detail:`);
-          fileDiffs.forEach((d, i) => {
-            console.log(`  [${i}] ${d.path} - ${d.operation} (+${d.summary.added}/-${d.summary.removed}), hunks: ${d.hunks?.length || 0}`);
-          });
-        } else {
-          console.log(`[SAVING] No file diffs found for message: ${sdkMessageId}`);
-        }
-
-        // Convert to storage format
-        const storedToolCalls = toolCalls.map((t) => ({
-          id: t.id,
-          tool: t.tool,
-          status: t.status,
-          displayType: t.displayType,
-          title: t.title,
-          input: t.input,
-          output: t.output,
-          parsedData: t.parsedData,
-          timestamp: t.timestamp,
-        }));
-
-        const storedFileDiffs = fileDiffs.map((d) => ({
-          id: d.id,
-          path: d.path,
-          operation: d.operation,
-          summary: d.summary,
-          hunks: d.hunks,
-          raw: d.raw,
-          timestamp: d.timestamp,
-        }));
-
-        // Debug: Log what we're about to save
-        console.log(`[SAVING] Prepared for DB:`, {
-          toolCallsCount: storedToolCalls.length,
-          fileDiffsCount: storedFileDiffs.length,
-          partsCount: allParts.length,
-          partTypes: allParts.map(p => p.type),
-        });
-
-        // ============================================
-        // Save to database with all data
-        // updateLastEmptyAssistantMessage finds the message by position
-        // so it doesn't need the SDK->DB mapping
-        // ============================================
+        // Finalize: set derived text fields + merge any parts that
+        // weren't saved incrementally (safety net)
         const savedMessage = await updateLastEmptyAssistantMessage(
           sessionId,
           finalText,
           finalReasoning || undefined,
-          storedToolCalls.length > 0 ? storedToolCalls : undefined,
-          storedFileDiffs.length > 0 ? storedFileDiffs : undefined,
           allParts.length > 0 ? allParts : undefined
         );
 

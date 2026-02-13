@@ -353,51 +353,6 @@ export const getFinalReasoning = (messageId: string): string => {
 };
 
 /**
- * Get all tool calls for a message (sorted by order)
- * Returns ALL tools regardless of status
- */
-export const getToolCalls = (messageId: string): ToolCallPart[] => {
-  const msgState = state.messageStates.get(messageId);
-  
-  if (!msgState) {
-    console.log(`[STATE] getToolCalls: No message state found for ${messageId}`);
-    return [];
-  }
-
-  // Sort by part ID (ULID) for chronological order
-  const tools = Array.from(msgState.toolCalls.values()).sort((a, b) => a.id.localeCompare(b.id));
-  
-  console.log(`[STATE] getToolCalls for ${messageId}:`, {
-    count: tools.length,
-    tools: tools.map(t => `${t.tool}(${t.status})`),
-  });
-
-  return tools;
-};
-
-/**
- * Get all file diffs for a message (sorted by order)
- */
-export const getFileDiffs = (messageId: string): FileDiffPart[] => {
-  const msgState = state.messageStates.get(messageId);
-  
-  if (!msgState) {
-    console.log(`[STATE] getFileDiffs: No message state found for ${messageId}`);
-    return [];
-  }
-
-  // Sort by part ID (ULID) for chronological order
-  const diffs = Array.from(msgState.fileDiffs.values()).sort((a, b) => a.id.localeCompare(b.id));
-  
-  console.log(`[STATE] getFileDiffs for ${messageId}:`, {
-    count: diffs.length,
-    paths: diffs.map(d => d.path),
-  });
-
-  return diffs;
-};
-
-/**
  * Get all parts for a message (sorted by order)
  * Returns ALL parts including pending tools (for complete history)
  */
