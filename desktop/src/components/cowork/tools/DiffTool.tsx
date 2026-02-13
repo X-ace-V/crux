@@ -21,7 +21,12 @@ const DiffTool = ({ filename, diffContent, onSeeFullDiff }: DiffToolProps) => {
 
       {/* Truncated Diff Content (Max 10 lines) */}
       <div className="relative">
-        <DiffViewer content={diffContent} maxLines={10} />
+        <DiffViewer 
+          content={diffContent} 
+          maxLines={10} 
+          truncated={true}
+          showHunkHeaders={false}
+        />
         
         {/* Fade Out Effect */}
         <div className="absolute bottom-0 left-0 w-full h-6 bg-linear-to-t from-black to-transparent pointer-events-none" />

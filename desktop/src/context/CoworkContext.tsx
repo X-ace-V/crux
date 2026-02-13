@@ -383,6 +383,40 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
                   allFileDiffs.push(diff);
                 }
               }
+
+              // Extract diffs from tool parts with displayType === 'diff'
+              const toolDiffParts = msg.parts.filter(
+                (p: StoredMessagePart) => p.type === 'tool' && p.displayType === 'diff'
+              );
+
+              for (const p of toolDiffParts) {
+                const parsedData = (p as any).parsedData || {};
+                const input = (p as any).input || {};
+                
+                const filePath = parsedData.filePath || input.filePath || p.title;
+                const rawDiff = parsedData.diff || '';
+                
+                if (!filePath || !rawDiff) continue;
+                
+                // Skip if we already have a diff for this path
+                if (allFileDiffs.find(d => d.path === filePath)) continue;
+
+                const fileDiff = convertFileDiff({
+                  id: p.id,
+                  path: filePath,
+                  operation: 'modified',
+                  summary: {
+                    added: parsedData.additions || parsedData.filediff?.additions || 0,
+                    removed: parsedData.deletions || parsedData.filediff?.deletions || 0,
+                  },
+                  hunks: [],
+                  raw: rawDiff,
+                  timestamp: p.timestamp,
+                });
+
+                allFileDiffs.push(fileDiff);
+                console.log(`[Cowork] Extracted diff from tool part for: ${filePath}`);
+              }
             }
           }
 

@@ -4,6 +4,7 @@ export interface FileDiff {
   id: string;
   filename: string;
   diffContent: string;
+  operation?: 'created' | 'modified' | 'deleted';
 }
 
 interface FullDiffViewProps {
@@ -47,7 +48,7 @@ const FullDiffView = ({ diffs }: FullDiffViewProps) => {
             bg-black
             flex items-center justify-between
           ">
-            {/* Left: Icon + Filename */}
+            {/* Left: Icon + Filename + Operation Badge */}
             <div className="flex items-center gap-2">
               <svg 
                 className="w-4 h-4 text-[#8B949E]" 
@@ -66,6 +67,19 @@ const FullDiffView = ({ diffs }: FullDiffViewProps) => {
               <span className="text-[#E6EDF3] text-[12px] font-mono">
                 {file.filename}
               </span>
+
+              {/* Operation Badge */}
+              {file.operation && file.operation !== 'modified' && (
+                <span className={`
+                  text-[9px] px-1.5 py-0.5 rounded font-medium uppercase
+                  ${file.operation === 'created' 
+                    ? 'bg-[rgba(46,160,67,0.2)] text-[#7ee787]' 
+                    : 'bg-[rgba(248,81,73,0.2)] text-[#ff7b72]'
+                  }
+                `}>
+                  {file.operation}
+                </span>
+              )}
             </div>
 
             {/* Right: Diff Stats */}
@@ -82,7 +96,13 @@ const FullDiffView = ({ diffs }: FullDiffViewProps) => {
 
           {/* Full Diff Content */}
           <div className="p-0">
-            <DiffViewer content={file.diffContent} />
+            <DiffViewer 
+              content={file.diffContent} 
+              maxLines={200}
+              showLineNumbers={true}
+              showHunkHeaders={true}
+              truncated={false}
+            />
           </div>
 
         </div>

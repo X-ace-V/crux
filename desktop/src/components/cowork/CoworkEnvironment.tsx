@@ -157,6 +157,7 @@ const CoworkEnvironment = () => {
           <FullDiffView diffs={fileDiffs.map(d => ({
               id: d.id,
               filename: d.path,
+              operation: d.operation,
               diffContent: d.raw || d.hunks.map(h => 
                 h.lines.map(l => {
                   const prefix = l.type === 'added' ? '+' : l.type === 'removed' ? '-' : ' ';
