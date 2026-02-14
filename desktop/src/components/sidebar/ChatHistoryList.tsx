@@ -145,9 +145,9 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
               onClick={() => handleSessionClick(session)}
               className={`
                 text-left text-sm px-2 py-2 rounded-lg truncate transition-colors cursor-pointer
-                ${activeSessionId === session.id 
-                  ? 'bg-[#CAE8BD] dark:bg-dark-circle-bg text-gray-900 dark:text-white' 
-                  : 'text-gray-700 dark:text-gray-300 hover:bg-[#CAE8BD] dark:hover:bg-dark-circle-bg'
+                ${activeSessionId === session.id
+                  ? 'bg-[#b9e0a6] dark:bg-[#3B3B3B] text-gray-900 dark:text-white'
+                  : 'text-gray-700 dark:text-gray-300 hover:bg-[#cae8bd] dark:hover:bg-[#212121]'
                 }
               `}
             >

@@ -10,7 +10,7 @@ const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
 
   const handleProfile = (e: React.MouseEvent) => {
     e.stopPropagation();
-    navigate('/profile');
+    navigate('/settings');
   };
 
   return (

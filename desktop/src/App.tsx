@@ -4,7 +4,7 @@ import { EnvironmentProvider } from './context/EnvironmentContext';
 import MainLayout from './layouts/MainLayout';
 import ChatPage from './pages/ChatPage';
 import SearchPage from './pages/SearchPage';
-import ProfilePage from './pages/ProfilePage';
+import SettingsPage from './pages/SettingsPage';
 import { CoworkProvider } from './context/CoworkContext';
 
 function App() {
@@ -37,7 +37,7 @@ function App() {
               />
               
               <Route path="search" element={<SearchPage />} />
-              <Route path="profile" element={<ProfilePage />} />
+              <Route path="settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
               
             </Route>            
