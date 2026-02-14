@@ -6,7 +6,7 @@ import UsageSettings from "../components/settings/UsageSettings";
 import ModalsSettings from "../components/settings/ModalsSettings";
 import ConnectorsSettings from "../components/settings/ConnectorsSettings";
 
-type TabKey = "general" | "appearance" | "billing" | "usage" | "modals" | "connectors";
+type TabKey = "general" | "appearance" | "billing" | "usage" | "models" | "connectors";
 
 interface Tab {
   key: TabKey;
@@ -19,7 +19,7 @@ const tabs: Tab[] = [
   { key: "appearance", label: "Appearance", component: AppearanceSettings },
   { key: "billing", label: "Billing", component: BillingSettings },
   { key: "usage", label: "Usage", component: UsageSettings },
-  { key: "modals", label: "Modals", component: ModalsSettings },
+  { key: "models", label: "Models", component: ModalsSettings },
   { key: "connectors", label: "Connectors", component: ConnectorsSettings },
 ];
 
@@ -44,11 +44,11 @@ const SettingsPage = () => {
                 key={tab.key}
                 onClick={() => setActiveTab(tab.key)}
                 className={`
-                  text-left px-4 py-2 rounded-md text-sm font-semibold transition-colors duration-150 font-family-satoshi cursor-pointer
+                  text-left px-4 py-2 rounded-md text-sm font-medium transition-colors duration-150 font-family-satoshi cursor-pointer
                   ${
                     activeTab === tab.key
                       ? "bg-[#b9e0a6] dark:bg-dark-circle-bg text-light-text-primary dark:text-white"
-                      : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-[#cae8bd] dark:hover:bg-dark-i  nput"
+                      : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-[#ddf6d2] dark:hover:bg-dark-input"
                   }
                 `}
               >

@@ -1,9 +1,158 @@
+import { useState, useRef, useEffect } from "react";
+import CatAvatar from "../../assets/cat-avatar.svg";
+
+const workFunctions = [
+  "Select your work function",
+  "Product Management",
+  "Engineering",
+  "Human Resources",
+  "Finance",
+  "Marketing",
+  "Sales",
+  "Operations",
+  "Data Science",
+  "Design",
+  "Legal",
+  "Other",
+];
+
 const GeneralSettings = () => {
+  const [fullName, setFullName] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [workFunction, setWorkFunction] = useState("Select your work function");
+  const [preferences, setPreferences] = useState("");
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Auto-resize textarea based on content
+  useEffect(() => {
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+      const scrollHeight = textareaRef.current.scrollHeight;
+      const maxHeight = 300; // Max height in pixels
+      textareaRef.current.style.height = `${Math.min(scrollHeight, maxHeight)}px`;
+    }
+  }, [preferences]);
+
   return (
-    <div className="flex items-center justify-center h-full">
-      <p className="text-lg text-light-text-secondary dark:text-dark-text-secondary">
-        This feature is coming soon
-      </p>
+    <div>
+      {/* Profile Section */}
+      <div className="mb-8">
+        <h2 className="text-md font-semibold text-black dark:text-white font-family-satoshi mb-6">
+          Profile
+        </h2>
+
+        {/* Name Fields Row */}
+        <div className="flex gap-6 mb-6">
+          {/* Full Name */}
+          <div className="flex-1">
+            <label className="block text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-2">
+              Full name
+            </label>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-white dark:bg-dark-input shrink-0">
+                <img src={CatAvatar} alt="Avatar" className="w-6 h-6" />
+              </div>
+              <input
+                type="text"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Your name"
+                className="flex-1 px-4 py-2.5 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border border-transparent focus:border-[#b9e0a6] dark:focus:border-dark-circle-bg outline-none transition-colors"
+              />
+            </div>
+          </div>
+
+          {/* Display Name */}
+          <div className="flex-1">
+            <label className="block text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-2">
+              What should Crux call you?
+            </label>
+            <input
+              type="text"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder="Display name"
+              className="w-full px-4 py-2.5 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border border-transparent focus:border-[#b9e0a6] dark:focus:border-dark-circle-bg outline-none transition-colors"
+            />
+          </div>
+        </div>
+
+        {/* Work Function Dropdown */}
+        <div className="mb-6">
+          <label className="block text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-2">
+            What best describes your work?
+          </label>
+          <div className="relative">
+            <button
+              onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+              className="w-full px-4 py-2.5 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi text-left flex items-center justify-between border border-transparent focus:border-[#b9e0a6] dark:focus:border-dark-circle-bg outline-none transition-colors cursor-pointer"
+            >
+              <span className={workFunction === "Select your work function" ? "text-light-text-secondary dark:text-dark-text-secondary" : ""}>
+                {workFunction}
+              </span>
+              <svg
+                className={`w-4 h-4 transition-transform ${isDropdownOpen ? "rotate-180" : ""}`}
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+
+            {isDropdownOpen && (
+              <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-dark-input rounded-lg shadow-lg border border-[#e0e0e0] dark:border-dark-circle-bg z-10 max-h-64 overflow-hidden">
+                <div className="overflow-y-auto max-h-64 p-1.5 settings-scrollbar">
+                  {workFunctions.map((option) => (
+                    <button
+                      key={option}
+                      onClick={() => {
+                        setWorkFunction(option);
+                        setIsDropdownOpen(false);
+                      }}
+                      className={`w-full px-3 py-2 text-left text-sm font-family-satoshi transition-colors cursor-pointer rounded-md mb-0.5
+                        ${option === workFunction
+                          ? "text-[#808080] dark:text-white bg-[#b9e0a6] dark:bg-dark-circle-bg"
+                          : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-[#ddf6d2] dark:hover:bg-[#333333]"
+                        }
+                        ${option === "Select your work function" ? "text-light-text-secondary dark:text-dark-text-secondary" : ""}
+                      `}
+                    >
+                      <div className="flex items-center justify-between">
+                        {option}
+                        {option === workFunction && option !== "Select your work function" && (
+                          <svg className="w-4 h-4 text-[#b9e0a6]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                          </svg>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Personal Preferences */}
+        <div>
+          <label className="block text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-2">
+            What personal preferences should Crux consider in responses
+          </label>
+          <div className="rounded-lg bg-white dark:bg-dark-input border border-transparent focus-within:border-[#b9e0a6] dark:focus-within:border-dark-circle-bg overflow-hidden transition-colors">
+            <textarea
+              ref={textareaRef}
+              value={preferences}
+              onChange={(e) => setPreferences(e.target.value)}
+              placeholder="e.g. I primarily code in Python (not a coding beginner)"
+              rows={3}
+              className="w-full px-4 py-3 bg-transparent text-light-text-primary dark:text-white text-sm font-family-satoshi outline-none resize-none overflow-y-auto settings-scrollbar"
+              style={{ minHeight: "80px", maxHeight: "500px" }}
+            />
+          </div>
+        </div>
+      </div>
     </div>
   );
 };

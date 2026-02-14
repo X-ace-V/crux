@@ -49,7 +49,7 @@ const FileTreeItem = ({
   const paddingLeft = `${depth * 12 + 18}px`;
 
   const activeBg = isDark ? 'bg-[#3B3B3B]' : 'bg-[#b9e0a6]';
-  const hoverBg = isDark ? 'hover:bg-[#212121]' : 'hover:bg-[#cae8bd]';
+  const hoverBg = isDark ? 'hover:bg-[#212121]' : 'hover:bg-[#ddf6d2]';
   const isActive = activeFileId === node.id;
 
   return (
