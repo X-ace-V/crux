@@ -10,7 +10,8 @@ import type {
   ChatSessionFull,
   UploadResponse,
   ChatImage,
-  ResumeResponse
+  ResumeResponse,
+  ConnectorStatus
 } from '../types/cowork';
 
 const COWORK_API_URL = 'http://localhost:3000/api';
@@ -215,4 +216,49 @@ export const resumeSessionApi = async (
   }
 
   return response.json();
+};
+
+// --- Connector OAuth APIs ---
+
+/**
+ * Fetch all connectors and their status
+ */
+export const fetchConnectors = async (): Promise<ConnectorStatus[]> => {
+  const response = await fetch(`${COWORK_API_URL}/connectors`);
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch connectors');
+  }
+
+  const data = await response.json();
+  return data.connectors;
+};
+
+/**
+ * Get OAuth URL for a service
+ */
+export const getOAuthUrl = async (service: string): Promise<string> => {
+  const response = await fetch(`${COWORK_API_URL}/oauth/${service}/url`);
+
+  if (!response.ok) {
+    throw new Error(`Failed to get OAuth URL for ${service}`);
+  }
+
+  const data = await response.json();
+  return data.url;
+};
+
+/**
+ * Disconnect a service
+ */
+export const disconnectService = async (service: string): Promise<boolean> => {
+  const response = await fetch(`${COWORK_API_URL}/oauth/${service}/disconnect`, {
+    method: 'POST',
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to disconnect ${service}`);
+  }
+
+  return true;
 };

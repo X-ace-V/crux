@@ -247,3 +247,11 @@ export interface ResumeResponse {
   opencodeSessionId?: string;
   message: string;
 }
+
+export interface ConnectorStatus {
+  id: string;
+  name: string;
+  connected: boolean;
+  connectedAt?: string;
+  accountEmail?: string;
+}

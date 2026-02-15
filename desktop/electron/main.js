@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, ipcMain, dialog } from 'electron';
+import { app, BrowserWindow, Menu, ipcMain, dialog, shell } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -70,6 +70,55 @@ ipcMain.on('window-maximize', () => {
 
 ipcMain.on('window-close', () => {
   BrowserWindow.getFocusedWindow()?.close();
+});
+
+// Open OAuth in a popup window (returns when auth completes or window closes)
+ipcMain.handle('open-oauth-window', async (_, url) => {
+  return new Promise((resolve) => {
+    const authWindow = new BrowserWindow({
+      width: 600,
+      height: 700,
+      parent: BrowserWindow.getFocusedWindow(),
+      modal: false,
+      show: true,
+      webPreferences: {
+        nodeIntegration: false,
+        contextIsolation: true,
+      },
+    });
+
+    authWindow.loadURL(url);
+
+    // Listen for redirect to callback URL
+    authWindow.webContents.on('will-redirect', (event, redirectUrl) => {
+      if (redirectUrl.includes('/api/oauth/callback')) {
+        // Let it load the callback page, then close after delay
+        setTimeout(() => {
+          if (!authWindow.isDestroyed()) {
+            authWindow.close();
+          }
+          resolve({ success: true, url: redirectUrl });
+        }, 2000); // Show "Connected!" for 2 seconds
+      }
+    });
+
+    // Also check on page load (for some OAuth flows)
+    authWindow.webContents.on('did-navigate', (event, navigatedUrl) => {
+      if (navigatedUrl.includes('/api/oauth/callback')) {
+        setTimeout(() => {
+          if (!authWindow.isDestroyed()) {
+            authWindow.close();
+          }
+          resolve({ success: true, url: navigatedUrl });
+        }, 2000);
+      }
+    });
+
+    // Handle window closed by user
+    authWindow.on('closed', () => {
+      resolve({ success: false, reason: 'closed' });
+    });
+  });
 });
 
 app.whenReady().then(createWindow);

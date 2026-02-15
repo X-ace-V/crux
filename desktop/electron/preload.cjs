@@ -10,4 +10,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   minimizeWindow: () => ipcRenderer.send('window-minimize'),
   maximizeWindow: () => ipcRenderer.send('window-maximize'),
   closeWindow: () => ipcRenderer.send('window-close'),
+
+  // OAuth - open in Electron popup window
+  openOAuthWindow: (url) => ipcRenderer.invoke('open-oauth-window', url),
 });
