@@ -14,6 +14,13 @@ import {
 } from './sessions.js';
 import { uploadImageRoute } from './upload.js';
 import { resumeSessionRoute } from './resume.js';
+import {
+  getConnectorsRoute,
+  getOAuthUrlRoute,
+  oauthCallbackRoute,
+  disconnectRoute,
+  getStatusRoute,
+} from './oauth.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/events', eventsRoute);
@@ -30,4 +37,11 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/sessions/:id/messages', getMessagesRoute);
   fastify.post('/api/sessions/:id/resume', resumeSessionRoute);
   fastify.post('/api/upload/image', uploadImageRoute);
+
+  // --- Connectors & OAuth Routes ---
+  fastify.get('/api/connectors', getConnectorsRoute);
+  fastify.get('/api/oauth/:service/url', getOAuthUrlRoute);
+  fastify.get('/api/oauth/callback', oauthCallbackRoute);
+  fastify.post('/api/oauth/:service/disconnect', disconnectRoute);
+  fastify.get('/api/oauth/:service/status', getStatusRoute);
 };

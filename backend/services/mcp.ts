@@ -1,4 +1,5 @@
 // services/mcp.ts
+import { getConnectorTokens } from './connectors.js';
 
 export interface MCPServerConfig {
   type: 'remote' | 'local';
@@ -19,16 +20,18 @@ export interface MCPConfig {
 export const buildMCPConfig = (): MCPConfig => {
   const config: MCPConfig = {};
 
-  // GitHub MCP Server
-  if (process.env.GITHUB_PAT) {
+  // GitHub MCP Server (OAuth only)
+  const githubTokens = getConnectorTokens('github');
+  if (githubTokens?.accessToken) {
     config.github = {
       type: 'remote',
       url: 'https://api.githubcopilot.com/mcp/',
       headers: {
-        Authorization: `Bearer ${process.env.GITHUB_PAT}`,
+        Authorization: `Bearer ${githubTokens.accessToken}`,
       },
       enabled: true,
     };
+    console.log('[MCP] GitHub loaded from OAuth');
   }
 
   // Context7 - Library documentation lookup (no auth required)
