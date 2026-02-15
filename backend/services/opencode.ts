@@ -7,12 +7,13 @@ import { state, OpencodeClient } from '../state.js';
 import { sendSSE } from './sse.js';
 import path from 'path';                              
 import { fileURLToPath } from 'url';
+import { buildMCPConfig } from './mcp.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // OpenCode base config
-const OPENWORK_CONFIG = {
+const buildOpenworkConfig = () => ({
   permission: {
     question: 'deny',
   },
@@ -20,7 +21,9 @@ const OPENWORK_CONFIG = {
   plugin: [
     `file://${path.resolve(__dirname, '../opencode-plugin/openwork-tools.ts')}`,
   ],
-};
+  // MCP Servers (loaded dynamically)
+  mcp: buildMCPConfig(),
+});
 
 export const startOpencodeServer = (cwd: string): Promise<string> => {
   return new Promise((resolve) => {
@@ -32,7 +35,7 @@ export const startOpencodeServer = (cwd: string): Promise<string> => {
       stdio: 'pipe',
       env: {
         ...process.env,
-        OPENCODE_CONFIG_CONTENT: JSON.stringify(OPENWORK_CONFIG),
+        OPENCODE_CONFIG_CONTENT: JSON.stringify(buildOpenworkConfig()),
       },
     });
 
