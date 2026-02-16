@@ -43,6 +43,11 @@ const DEFAULT_CONNECTORS: ConnectorsData = {
       name: 'GitHub',
       connected: false,
     },
+    notion: {
+      id: 'notion',
+      name: 'Notion',
+      connected: false,
+    },
     gmail: {
       id: 'gmail',
       name: 'Gmail',

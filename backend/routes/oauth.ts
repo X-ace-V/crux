@@ -7,12 +7,18 @@ import {
   getAllConnectors,
   getConnectorTokens,
 } from '../services/connectors.js';
+import { generateCallbackHTML } from '../utils/oauthCallback.js';
 
 // --- GitHub OAuth Config ---
 
 const GITHUB_CLIENT_ID = process.env.GITHUB_CLIENT_ID;
 const GITHUB_CLIENT_SECRET = process.env.GITHUB_CLIENT_SECRET;
-const OAUTH_CALLBACK_URL = process.env.OAUTH_CALLBACK_URL || 'http://localhost:3000/api/oauth/callback';
+const OAUTH_CALLBACK_URL = process.env.OAUTH_CALLBACK_URL!;
+
+// --- Notion OAuth Config ---
+
+const NOTION_CLIENT_ID = process.env.NOTION_CLIENT_ID;
+const NOTION_CLIENT_SECRET = process.env.NOTION_CLIENT_SECRET;
 
 // --- Types ---
 
@@ -76,6 +82,27 @@ export const getOAuthUrlRoute = async (
     return { url: url.toString(), service: 'github' };
   }
 
+  if (service === 'notion') {
+    if (!NOTION_CLIENT_ID) {
+      return reply.code(500).send({ error: 'Notion OAuth not configured' });
+    }
+
+    const state = Buffer.from(JSON.stringify({
+      service: 'notion',
+      timestamp: Date.now()
+    })).toString('base64');
+
+    const url = new URL('https://api.notion.com/v1/oauth/authorize');
+    url.searchParams.set('client_id', NOTION_CLIENT_ID);
+    url.searchParams.set('redirect_uri', OAUTH_CALLBACK_URL);
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('owner', 'user');
+    url.searchParams.set('state', state);
+
+    console.log('[OAuth] Generated Notion auth URL');
+    return { url: url.toString(), service: 'notion' };
+  }
+
   // Future: Add Google OAuth for Gmail/Calendar here
 
   return reply.code(400).send({ error: `Unknown service: ${service}` });
@@ -113,7 +140,7 @@ export const oauthCallbackRoute = async (
   // --- GitHub Token Exchange ---
   if (service === 'github') {
     if (!GITHUB_CLIENT_ID || !GITHUB_CLIENT_SECRET) {
-      return reply.type('text/html').send(generateCallbackHTML(false, 'GitHub OAuth not configured'));
+      return reply.type('text/html').send(generateCallbackHTML(false, 'GitHub OAuth not configured', undefined, 'github'));
     }
 
     try {
@@ -142,7 +169,7 @@ export const oauthCallbackRoute = async (
 
       if (tokenData.error || !tokenData.access_token) {
         console.error('[OAuth] GitHub token error:', tokenData.error_description || tokenData.error);
-        return reply.type('text/html').send(generateCallbackHTML(false, tokenData.error_description || 'Token exchange failed'));
+        return reply.type('text/html').send(generateCallbackHTML(false, tokenData.error_description || 'Token exchange failed', undefined, 'github'));
       }
 
       // Get user info
@@ -166,15 +193,71 @@ export const oauthCallbackRoute = async (
       }, userData.email || userData.login);
 
       console.log('[OAuth] GitHub connected for:', userData.login);
-      return reply.type('text/html').send(generateCallbackHTML(true, 'GitHub connected!', userData.login));
+      return reply.type('text/html').send(generateCallbackHTML(true, 'GitHub connected!', userData.login, 'github'));
 
     } catch (err) {
       console.error('[OAuth] GitHub exchange error:', err);
-      return reply.type('text/html').send(generateCallbackHTML(false, 'Failed to connect GitHub'));
+      return reply.type('text/html').send(generateCallbackHTML(false, 'Failed to connect GitHub', undefined, 'github'));
     }
   }
 
-  return reply.type('text/html').send(generateCallbackHTML(false, `Unknown service: ${service}`));
+  // --- Notion Token Exchange ---
+  if (service === 'notion') {
+    if (!NOTION_CLIENT_ID || !NOTION_CLIENT_SECRET) {
+      return reply.type('text/html').send(generateCallbackHTML(false, 'Notion OAuth not configured', undefined, 'notion'));
+    }
+
+    try {
+      // Notion uses Basic auth for token exchange
+      const credentials = Buffer.from(`${NOTION_CLIENT_ID}:${NOTION_CLIENT_SECRET}`).toString('base64');
+
+      const tokenResponse = await fetch('https://api.notion.com/v1/oauth/token', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Basic ${credentials}`,
+        },
+        body: JSON.stringify({
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: OAUTH_CALLBACK_URL,
+        }),
+      });
+
+      const tokenData = await tokenResponse.json() as {
+        access_token?: string;
+        token_type?: string;
+        bot_id?: string;
+        workspace_name?: string;
+        workspace_id?: string;
+        owner?: { user?: { name?: string; person?: { email?: string } } };
+        error?: string;
+      };
+
+      if (tokenData.error || !tokenData.access_token) {
+        console.error('[OAuth] Notion token error:', tokenData.error);
+        return reply.type('text/html').send(generateCallbackHTML(false, tokenData.error || 'Token exchange failed', undefined, 'notion'));
+      }
+
+      const ownerEmail = tokenData.owner?.user?.person?.email;
+      const workspaceName = tokenData.workspace_name;
+
+      // Save tokens
+      saveConnectorTokens('notion', {
+        accessToken: tokenData.access_token,
+        tokenType: tokenData.token_type,
+      }, ownerEmail || workspaceName);
+
+      console.log('[OAuth] Notion connected for workspace:', workspaceName);
+      return reply.type('text/html').send(generateCallbackHTML(true, 'Notion connected!', workspaceName, 'notion'));
+
+    } catch (err) {
+      console.error('[OAuth] Notion exchange error:', err);
+      return reply.type('text/html').send(generateCallbackHTML(false, 'Failed to connect Notion', undefined, 'notion'));
+    }
+  }
+
+  return reply.type('text/html').send(generateCallbackHTML(false, `Unknown service: ${service}`, undefined, service));
 };
 
 /**
@@ -211,75 +294,4 @@ export const getStatusRoute = async (
     service,
     connected: !!tokens,
   };
-};
-
-// --- Helper: Generate callback HTML ---
-
-const generateCallbackHTML = (success: boolean, message: string, username?: string): string => {
-  return `
-<!DOCTYPE html>
-<html>
-<head>
-  <title>${success ? 'Connected!' : 'Connection Failed'}</title>
-  <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 100vh;
-      margin: 0;
-      background: ${success ? '#f0fdf4' : '#fef2f2'};
-    }
-    .container {
-      text-align: center;
-      padding: 40px;
-      background: white;
-      border-radius: 16px;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.1);
-    }
-    .icon {
-      font-size: 48px;
-      margin-bottom: 16px;
-    }
-    h1 {
-      color: ${success ? '#16a34a' : '#dc2626'};
-      margin: 0 0 8px 0;
-    }
-    p {
-      color: #666;
-      margin: 0;
-    }
-    .username {
-      font-weight: 600;
-      color: #333;
-    }
-    .close-hint {
-      margin-top: 24px;
-      font-size: 14px;
-      color: #999;
-    }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="icon">${success ? '✅' : '❌'}</div>
-    <h1>${success ? 'Connected!' : 'Connection Failed'}</h1>
-    <p>${message}${username ? ` as <span class="username">@${username}</span>` : ''}</p>
-    <p class="close-hint">You can close this window now.</p>
-  </div>
-  <script>
-    // Notify opener window and close
-    if (window.opener) {
-      window.opener.postMessage({ 
-        type: 'oauth-callback', 
-        success: ${success}, 
-        service: 'github' 
-      }, '*');
-      setTimeout(() => window.close(), 2000);
-    }
-  </script>
-</body>
-</html>
-  `;
 };
