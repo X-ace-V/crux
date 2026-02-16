@@ -1,0 +1,113 @@
+import { useTheme } from '../../context/ThemeContext';
+import PinWhite from '../../assets/pin-white.svg';
+import PinBlack from '../../assets/pin-black.svg';
+import GithubIcon from '../../assets/github.svg';
+import GithubDarkIcon from '../../assets/github-dark.svg';
+import NotionIcon from '../../assets/notion-white.svg';
+import NotionDarkIcon from '../../assets/notion-black.svg';
+import CalendarIcon from '../../assets/calendar.svg';
+import WebWhite from '../../assets/web-white.svg';
+import WebBlack from '../../assets/web-black.svg';
+import type { MCPInfo } from '../../types/cowork';
+
+interface CoworkPlusMenuProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onUpload: () => void;
+  onSelectMcp: (mcpId: string) => void;
+  availableMcps: MCPInfo[];
+}
+
+// Icon mapping for MCPs
+const MCP_ICONS: Record<string, { light: string; dark: string }> = {
+  github: { light: GithubIcon, dark: GithubDarkIcon },
+  notion: { light: NotionDarkIcon, dark: NotionIcon },
+  calendar: { light: CalendarIcon, dark: CalendarIcon },
+  context7: { light: WebBlack, dark: WebWhite },
+};
+
+const CoworkPlusMenu = ({
+  isOpen,
+  onClose,
+  onUpload,
+  onSelectMcp,
+  availableMcps
+}: CoworkPlusMenuProps) => {
+  const { theme } = useTheme();
+  const isDark = theme === 'dark';
+
+  if (!isOpen) return null;
+
+  const containerBg = isDark ? 'bg-[#212121]' : 'bg-[#ffffff]';
+  const borderColor = isDark ? 'border-[#3E3939]/10' : 'border-[#C0B6B6]/10';
+  const textColor = isDark ? 'text-white' : 'text-[#3D3D3A]';
+  const hoverColor = isDark ? 'hover:bg-[#3B3B3B]' : 'hover:bg-[#E6FADE]';
+
+  const pinIcon = isDark ? PinWhite : PinBlack;
+
+  const handleUploadClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onUpload();
+    onClose();
+  };
+
+  const handleMcpClick = (mcpId: string) => {
+    onSelectMcp(mcpId);
+    onClose();
+  };
+
+  const getMcpIcon = (mcpId: string) => {
+    const icons = MCP_ICONS[mcpId];
+    if (!icons) return null;
+    return isDark ? icons.dark : icons.light;
+  };
+
+  return (
+    <>
+      {/* Backdrop */}
+      <div className="fixed inset-0 z-40" onClick={onClose} />
+
+      <div className={`
+        absolute bottom-15 left-2.5 w-50 z-50 rounded-xl overflow-hidden
+        flex flex-col shadow-lg border-[0.5px]
+        ${containerBg} ${borderColor}
+      `}>
+
+        {/* Upload Files Option */}
+        <button
+          onClick={handleUploadClick}
+          className={`
+            w-full px-4 py-3 flex items-center gap-3 transition-colors text-sm font-family-satoshi
+            ${textColor} ${hoverColor} cursor-pointer
+          `}
+        >
+          <img src={pinIcon} alt="Upload" className="w-5 h-5" />
+          <span>Upload files</span>
+        </button>
+
+        {/* Available MCPs */}
+        {availableMcps.map((mcp) => {
+          const icon = getMcpIcon(mcp.id);
+          if (!icon) return null;
+
+          return (
+            <button
+              key={mcp.id}
+              onClick={() => handleMcpClick(mcp.id)}
+              className={`
+                w-full px-4 py-3 flex items-center gap-3 transition-colors text-sm font-family-satoshi
+                ${textColor} ${hoverColor} cursor-pointer
+              `}
+            >
+              <img src={icon} alt={mcp.name} className="w-5 h-5" />
+              <span>{mcp.name}</span>
+            </button>
+          );
+        })}
+
+      </div>
+    </>
+  );
+};
+
+export default CoworkPlusMenu;

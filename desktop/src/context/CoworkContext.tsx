@@ -230,7 +230,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   }, [resetSSEState]);
 
   const sendMessage = useCallback(
-    async (text: string, images?: ChatImage[], attachments?: Attachment[]) => {
+    async (text: string, images?: ChatImage[], attachments?: Attachment[], activeMcp?: string) => {
       if (!text.trim() && (!images || images.length === 0)) return;
 
       let currentSessionId = session.sessionId;
@@ -257,7 +257,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
       try {
         if (session.isFolderConnected) {
-          await sendAgentMessage(text, currentSessionId, coworkMode, 'gemini-2.5-flash', 'google', images);
+          // Pass activeMcp as array if selected
+          const activeMcps = activeMcp ? [activeMcp] : undefined;
+          await sendAgentMessage(text, currentSessionId, coworkMode, 'gemini-2.5-flash', 'google', images, activeMcps);
         } else {
           await sendSimpleMessage(text, currentSessionId);
         }

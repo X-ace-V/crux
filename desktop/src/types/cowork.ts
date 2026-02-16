@@ -138,6 +138,7 @@ export interface ChatRequest {
   model?: string;
   provider?: string;
   images?: ChatImage[];
+  activeMcps?: string[];
 }
 
 export interface ChatSimpleRequest {
@@ -254,4 +255,11 @@ export interface ConnectorStatus {
   connected: boolean;
   connectedAt?: string;
   accountEmail?: string;
+}
+
+// MCP info for plus menu (from /api/mcp/available)
+export interface MCPInfo {
+  id: string;
+  name: string;
+  connected: boolean;
 }

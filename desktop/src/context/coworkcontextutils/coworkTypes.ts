@@ -38,7 +38,7 @@ export interface CoworkContextType {
   // Actions
   connectFolder: (path: string, name: string) => Promise<void>;
   disconnectFolder: () => void;
-  sendMessage: (text: string, images?: ChatImage[], attachments?: Attachment[]) => Promise<void>;
+  sendMessage: (text: string, images?: ChatImage[], attachments?: Attachment[], activeMcp?: string) => Promise<void>;
   clearToolEvents: () => void;
   clearFileDiffs: () => void;
 

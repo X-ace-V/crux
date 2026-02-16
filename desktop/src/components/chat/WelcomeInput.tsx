@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import PlusMenu from './PlusMenu';
 import AtMentionsDropdown from './AtMentionsDropdown';
@@ -12,13 +12,14 @@ import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
 import { useLocation } from 'react-router-dom';
 import CoworkCapsule from '../cowork/CoworkCapsule';
+import CoworkPlusMenu from '../cowork/CoworkPlusMenu';
 import type { Attachment } from '../../types/chat';
 import FileAttachmentRow from '../uploads/FileAttachmentRow';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
 import WorkspaceBlack from '../../assets/workspace-black.svg';
 import { useCowork } from '../../context/CoworkContext';
-import { uploadImage } from '../../api/coworkApi';
-import type { ChatImage } from '../../types/cowork';
+import { uploadImage, fetchAvailableMCPs } from '../../api/coworkApi';
+import type { ChatImage, MCPInfo } from '../../types/cowork';
 
 interface WelcomeInputProps {
   onSendMessage?: (text: string, mode?: string, attachments?: Attachment[]) => void;
@@ -57,6 +58,11 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   const [selectedFiles, setSelectedFiles] = useState<Attachment[]>([]);
   const [localSelectedFolder, setLocalSelectedFolder] = useState<{ path: string; name: string } | null>(null);
 
+  // Available MCPs for cowork
+  const [availableMcps, setAvailableMcps] = useState<MCPInfo[]>([]);
+  const [selectedMcp, setSelectedMcp] = useState<string | null>(null);
+  const [isCoworkPlusMenuOpen, setIsCoworkPlusMenuOpen] = useState(false);
+
   // Use context folder state if available
   const selectedFolder = coworkContext?.folderPath 
     ? { path: coworkContext.folderPath, name: coworkContext.folderName || 'Workspace' }
@@ -66,6 +72,22 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   const hasUploadingFiles = selectedFiles.some(f => f.uploading);
   const hasReadyFiles = selectedFiles.some(f => !f.uploading && !f.error && (isCowork ? f.uploadedId : true));
   const canSend = (inputText.trim().length > 0 || hasReadyFiles) && !hasUploadingFiles && !isResuming;
+
+  // Fetch available MCPs for cowork mode
+  const loadAvailableMcps = useCallback(async () => {
+    try {
+      const mcps = await fetchAvailableMCPs();
+      setAvailableMcps(mcps);
+    } catch (err) {
+      console.error('[WelcomeInput] Failed to load MCPs:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isCowork) {
+      loadAvailableMcps();
+    }
+  }, [isCowork, loadAvailableMcps]);
   
 
   // --- ICONS LOGIC ---
@@ -237,9 +259,10 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
       const attachments = selectedFiles.filter(att => att.uploadedId && !att.uploading && !att.error);
 
       coworkContext.sendMessage(
-        inputText, 
+        inputText,
         images.length > 0 ? images : undefined,
-        attachments.length > 0 ? attachments : undefined
+        attachments.length > 0 ? attachments : undefined,
+        selectedMcp || undefined
       );
       setInputText('');
       setSelectedFiles([]);
@@ -324,6 +347,22 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
           onUpload={triggerFileUpload}
         />
 
+        {isCowork && (
+          <CoworkPlusMenu
+            isOpen={isCoworkPlusMenuOpen}
+            onClose={() => setIsCoworkPlusMenuOpen(false)}
+            onUpload={() => {
+              triggerFileUpload();
+              setIsCoworkPlusMenuOpen(false);
+            }}
+            onSelectMcp={(mcpId) => {
+              setSelectedMcp(mcpId);
+              setIsCoworkPlusMenuOpen(false);
+            }}
+            availableMcps={availableMcps}
+          />
+        )}
+
         <SearchModeMenu
           isOpen={isSearchMenuOpen}
           onClose={() => setIsSearchMenuOpen(false)}
@@ -397,13 +436,16 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
 
             {/* Left: Capsule or Plus Button */}
             <div className="flex items-center gap-2">
-              {isCowork ? (                  
+              {isCowork ? (
                 <>
-                  <CoworkCapsule 
+                  <CoworkCapsule
                     isDark={isDark}
                     mode={coworkMode}
                     onToggleMode={() => setCoworkMode(coworkMode === 'build' ? 'plan' : 'build')}
-                    onUpload={triggerFileUpload}
+                    onTogglePlusMenu={() => setIsCoworkPlusMenuOpen(!isCoworkPlusMenuOpen)}
+                    isPlusMenuOpen={isCoworkPlusMenuOpen}
+                    selectedMcp={selectedMcp}
+                    onRemoveMcp={() => setSelectedMcp(null)}
                   />
                   
                   {/* Workspace Folder Button */}

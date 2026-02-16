@@ -11,7 +11,8 @@ import type {
   UploadResponse,
   ChatImage,
   ResumeResponse,
-  ConnectorStatus
+  ConnectorStatus,
+  MCPInfo
 } from '../types/cowork';
 
 const COWORK_API_URL = 'http://localhost:3000/api';
@@ -139,12 +140,21 @@ export const sendAgentMessage = async (
   agent: 'build' | 'plan' = 'build',
   model: string = 'gemini-2.5-flash',
   provider: string = 'google',
-  images?: ChatImage[]
+  images?: ChatImage[],
+  activeMcps?: string[]
 ): Promise<ChatResponse> => {
   const response = await fetch(`${COWORK_API_URL}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, sessionId, agent, model, provider, images } as ChatRequest),
+    body: JSON.stringify({
+      message,
+      sessionId,
+      agent,
+      model,
+      provider,
+      images,
+      activeMcps
+    } as ChatRequest),
   });
 
   if (!response.ok) {
@@ -261,4 +271,20 @@ export const disconnectService = async (service: string): Promise<boolean> => {
   }
 
   return true;
+};
+
+// --- MCP APIs ---
+
+/**
+ * Fetch available MCPs for the plus menu (connected MCPs ready to use)
+ */
+export const fetchAvailableMCPs = async (): Promise<MCPInfo[]> => {
+  const response = await fetch(`${COWORK_API_URL}/mcp/available`);
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch available MCPs');
+  }
+
+  const data = await response.json();
+  return data.mcps;
 };

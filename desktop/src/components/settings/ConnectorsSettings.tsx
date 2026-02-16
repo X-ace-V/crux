@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useTheme } from "../../context/ThemeContext";
-import GmailIcon from "../../assets/gmail.svg";
+import NotionIcon from "../../assets/notion-white.svg";
+import NotionDarkIcon from "../../assets/notion-black.svg";
 import GithubIcon from "../../assets/github.svg";
 import GithubDarkIcon from "../../assets/github-dark.svg";
 import CalendarIcon from "../../assets/calendar.svg";
@@ -21,8 +22,8 @@ interface ConnectorConfig {
 
 const CONNECTOR_CONFIGS: ConnectorConfig[] = [
   { id: "github", name: "GitHub", icon: GithubIcon, iconDark: GithubDarkIcon, oauthSupported: true },
-  { id: "gmail", name: "Gmail", icon: GmailIcon, oauthSupported: false },
-  { id: "calendar", name: "Google Calendar", icon: CalendarIcon, oauthSupported: false },
+  { id: "notion", name: "Notion", icon: NotionDarkIcon, iconDark: NotionIcon, oauthSupported: true },
+  { id: "calendar", name: "Google Calendar", icon: CalendarIcon, oauthSupported: true },
 ];
 
 const ConnectorsSettings = () => {
@@ -30,7 +31,6 @@ const ConnectorsSettings = () => {
   const isDark = theme === "dark";
 
   const [connectors, setConnectors] = useState<ConnectorStatus[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [connectingService, setConnectingService] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,8 +43,6 @@ const ConnectorsSettings = () => {
     } catch (err) {
       setError("Failed to load connectors");
       console.error("[Connectors] Load error:", err);
-    } finally {
-      setIsLoading(false);
     }
   }, []);
 
@@ -69,13 +67,6 @@ const ConnectorsSettings = () => {
 
   // --- Connect handler ---
   const handleConnect = async (serviceId: string) => {
-    const config = CONNECTOR_CONFIGS.find((c) => c.id === serviceId);
-
-    if (!config?.oauthSupported) {
-      setError(`${config?.name || serviceId} OAuth not yet supported`);
-      return;
-    }
-
     try {
       setError(null);
       setConnectingService(serviceId);
@@ -163,78 +154,66 @@ const ConnectorsSettings = () => {
         </div>
       )}
 
-      {/* Loading State */}
-      {isLoading ? (
-        <div className="text-sm text-light-text-secondary dark:text-dark-text-secondary">
-          Loading connectors...
-        </div>
-      ) : (
-        /* Connectors List */
-        <div className="flex flex-col gap-4">
-          {CONNECTOR_CONFIGS.map((config) => {
-            const connector = getConnectorData(config);
-            const isConnecting = connectingService === config.id;
+      {/* Connectors List */}
+      <div className="flex flex-col gap-4">
+        {CONNECTOR_CONFIGS.map((config) => {
+          const connector = getConnectorData(config);
+          const isConnecting = connectingService === config.id;
 
-            return (
-              <div
-                key={connector.id}
-                className="flex items-center justify-between py-3"
-              >
-                {/* Left: Icon and Name */}
-                <div className="flex items-center gap-4">
-                  <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-white dark:bg-[#2a2a2a] shadow-md dark:shadow-none">
-                    <img
-                      src={isDark && connector.iconDark ? connector.iconDark : connector.icon}
-                      alt={connector.name}
-                      className="w-6 h-6"
-                    />
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
-                      {connector.name}
-                    </span>
-                    {connector.connected && connector.accountEmail && (
-                      <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary">
-                        {connector.accountEmail}
-                      </span>
-                    )}
-                    {!connector.oauthSupported && !connector.connected && (
-                      <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary">
-                        Coming soon
-                      </span>
-                    )}
-                  </div>
+          return (
+            <div
+              key={connector.id}
+              className="flex items-center justify-between py-3"
+            >
+              {/* Left: Icon and Name */}
+              <div className="flex items-center gap-4">
+                <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-white dark:bg-[#2a2a2a] shadow-md dark:shadow-none">
+                  <img
+                    src={isDark && connector.iconDark ? connector.iconDark : connector.icon}
+                    alt={connector.name}
+                    className="w-6 h-6"
+                  />
                 </div>
-
-                {/* Right: Connect/Disconnect Button */}
-                <button
-                  onClick={() =>
-                    connector.connected
-                      ? handleDisconnect(connector.id)
-                      : handleConnect(connector.id)
-                  }
-                  disabled={isConnecting || !connector.oauthSupported}
-                  className={`
-                    px-5 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer
-                    disabled:opacity-50 disabled:cursor-not-allowed
-                    ${
-                      connector.connected
-                        ? "bg-red-500 hover:bg-red-600 text-white"
-                        : "bg-black dark:bg-white text-white dark:text-black hover:opacity-90"
-                    }
-                  `}
-                >
-                  {isConnecting
-                    ? "Connecting..."
-                    : connector.connected
-                    ? "Disconnect"
-                    : "Connect"}
-                </button>
+                <div className="flex flex-col">
+                  <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
+                    {connector.name}
+                  </span>
+                  {connector.connected && connector.accountEmail && (
+                    <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary">
+                      {connector.accountEmail}
+                    </span>
+                  )}
+                </div>
               </div>
-            );
-          })}
-        </div>
-      )}
+
+              {/* Right: Connect/Disconnect Button */}
+              <button
+                onClick={() =>
+                  connector.connected
+                    ? handleDisconnect(connector.id)
+                    : handleConnect(connector.id)
+                }
+                disabled={isConnecting}
+                className={`
+                  px-5 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer
+                  disabled:opacity-50 disabled:cursor-not-allowed
+                  ${
+                    connector.connected
+                      ? "bg-red-500 hover:bg-red-600 text-white"
+                      : "bg-black dark:bg-white text-white dark:text-black hover:opacity-90"
+                  }
+                `}
+              >
+                {isConnecting
+                  ? "Connecting..."
+                  : connector.connected
+                  ? "Disconnect"
+                  : "Connect"}
+              </button>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 };
