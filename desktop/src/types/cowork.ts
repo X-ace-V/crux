@@ -138,7 +138,6 @@ export interface ChatRequest {
   model?: string;
   provider?: string;
   images?: ChatImage[];
-  activeMcps?: string[];
 }
 
 export interface ChatSimpleRequest {
@@ -262,4 +261,14 @@ export interface MCPInfo {
   id: string;
   name: string;
   connected: boolean;
+}
+
+// MCP status (from /api/mcp/status)
+export interface MCPStatusItem {
+  connected: boolean;
+  tools: number;
+}
+
+export interface MCPStatusResponse {
+  status: Record<string, MCPStatusItem>;
 }

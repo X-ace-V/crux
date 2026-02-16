@@ -12,7 +12,8 @@ import type {
   ChatImage,
   ResumeResponse,
   ConnectorStatus,
-  MCPInfo
+  MCPInfo,
+  MCPStatusResponse
 } from '../types/cowork';
 
 const COWORK_API_URL = 'http://localhost:3000/api';
@@ -140,8 +141,7 @@ export const sendAgentMessage = async (
   agent: 'build' | 'plan' = 'build',
   model: string = 'gemini-2.5-flash',
   provider: string = 'google',
-  images?: ChatImage[],
-  activeMcps?: string[]
+  images?: ChatImage[]
 ): Promise<ChatResponse> => {
   const response = await fetch(`${COWORK_API_URL}/chat`, {
     method: 'POST',
@@ -152,8 +152,7 @@ export const sendAgentMessage = async (
       agent,
       model,
       provider,
-      images,
-      activeMcps
+      images
     } as ChatRequest),
   });
 
@@ -276,7 +275,7 @@ export const disconnectService = async (service: string): Promise<boolean> => {
 // --- MCP APIs ---
 
 /**
- * Fetch available MCPs for the plus menu (connected MCPs ready to use)
+ * Fetch available MCPs for the plus menu (MCPs ready to use)
  */
 export const fetchAvailableMCPs = async (): Promise<MCPInfo[]> => {
   const response = await fetch(`${COWORK_API_URL}/mcp/available`);
@@ -287,4 +286,45 @@ export const fetchAvailableMCPs = async (): Promise<MCPInfo[]> => {
 
   const data = await response.json();
   return data.mcps;
+};
+
+/**
+ * Get MCP connection status (which MCPs are currently connected)
+ */
+export const getMCPStatus = async (): Promise<MCPStatusResponse> => {
+  const response = await fetch(`${COWORK_API_URL}/mcp/status`);
+
+  if (!response.ok) {
+    throw new Error('Failed to get MCP status');
+  }
+
+  return response.json();
+};
+
+/**
+ * Connect an MCP to the OpenCode session
+ */
+export const connectMCP = async (mcpId: string): Promise<void> => {
+  const response = await fetch(`${COWORK_API_URL}/mcp/${mcpId}/connect`, {
+    method: 'POST',
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to connect MCP' }));
+    throw new Error(error.error || `Failed to connect ${mcpId}`);
+  }
+};
+
+/**
+ * Disconnect an MCP from the OpenCode session
+ */
+export const disconnectMCP = async (mcpId: string): Promise<void> => {
+  const response = await fetch(`${COWORK_API_URL}/mcp/${mcpId}/disconnect`, {
+    method: 'POST',
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to disconnect MCP' }));
+    throw new Error(error.error || `Failed to disconnect ${mcpId}`);
+  }
 };

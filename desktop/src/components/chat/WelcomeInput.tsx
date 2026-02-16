@@ -18,7 +18,7 @@ import FileAttachmentRow from '../uploads/FileAttachmentRow';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
 import WorkspaceBlack from '../../assets/workspace-black.svg';
 import { useCowork } from '../../context/CoworkContext';
-import { uploadImage, fetchAvailableMCPs } from '../../api/coworkApi';
+import { uploadImage, fetchAvailableMCPs, getMCPStatus, connectMCP, disconnectMCP } from '../../api/coworkApi';
 import type { ChatImage, MCPInfo } from '../../types/cowork';
 
 interface WelcomeInputProps {
@@ -83,11 +83,26 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
     }
   }, []);
 
+  // Restore connected MCP state from server
+  const loadMCPStatus = useCallback(async () => {
+    try {
+      const { status } = await getMCPStatus();
+      // Find the first connected MCP
+      const connectedMcp = Object.entries(status).find(([, value]) => value.connected);
+      if (connectedMcp) {
+        setSelectedMcp(connectedMcp[0]);
+      }
+    } catch (err) {
+      console.error('[WelcomeInput] Failed to load MCP status:', err);
+    }
+  }, []);
+
   useEffect(() => {
     if (isCowork) {
       loadAvailableMcps();
+      loadMCPStatus();
     }
-  }, [isCowork, loadAvailableMcps]);
+  }, [isCowork, loadAvailableMcps, loadMCPStatus]);
   
 
   // --- ICONS LOGIC ---
@@ -261,8 +276,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
       coworkContext.sendMessage(
         inputText,
         images.length > 0 ? images : undefined,
-        attachments.length > 0 ? attachments : undefined,
-        selectedMcp || undefined
+        attachments.length > 0 ? attachments : undefined
       );
       setInputText('');
       setSelectedFiles([]);
@@ -355,9 +369,14 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
               triggerFileUpload();
               setIsCoworkPlusMenuOpen(false);
             }}
-            onSelectMcp={(mcpId) => {
-              setSelectedMcp(mcpId);
+            onSelectMcp={async (mcpId) => {
               setIsCoworkPlusMenuOpen(false);
+              try {
+                await connectMCP(mcpId);
+                setSelectedMcp(mcpId);
+              } catch (err) {
+                console.error('[WelcomeInput] Failed to connect MCP:', err);
+              }
             }}
             availableMcps={availableMcps}
           />
@@ -445,7 +464,16 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
                     onTogglePlusMenu={() => setIsCoworkPlusMenuOpen(!isCoworkPlusMenuOpen)}
                     isPlusMenuOpen={isCoworkPlusMenuOpen}
                     selectedMcp={selectedMcp}
-                    onRemoveMcp={() => setSelectedMcp(null)}
+                    onRemoveMcp={async () => {
+                      if (selectedMcp) {
+                        try {
+                          await disconnectMCP(selectedMcp);
+                          setSelectedMcp(null);
+                        } catch (err) {
+                          console.error('[WelcomeInput] Failed to disconnect MCP:', err);
+                        }
+                      }
+                    }}
                   />
                   
                   {/* Workspace Folder Button */}
