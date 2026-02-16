@@ -23,7 +23,9 @@ import {
 } from './oauth.js';
 import {
   getAvailableMCPsRoute,
-  getMCPConfigRoute,
+  getMCPStatusRoute,
+  connectMCPRoute,
+  disconnectMCPRoute,
 } from './mcp.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
@@ -51,5 +53,7 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
 
   // --- MCP Routes ---
   fastify.get('/api/mcp/available', getAvailableMCPsRoute);
-  fastify.post('/api/mcp/config', getMCPConfigRoute);
+  fastify.get('/api/mcp/status', getMCPStatusRoute);
+  fastify.post('/api/mcp/:id/connect', connectMCPRoute);
+  fastify.post('/api/mcp/:id/disconnect', disconnectMCPRoute);
 };

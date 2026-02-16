@@ -10,7 +10,6 @@ import {
 } from '../services/database.js';
 import { generateTitle } from '../services/titleGenerator.js';
 import { getImageAsBase64 } from './upload.js';
-import { getMCPConfigByIds } from '../services/mcp.js';
 
 interface ChatImage {
   id: string;        // Upload ID from /api/upload/image
@@ -24,7 +23,6 @@ interface ChatBody {
   model?: string;
   provider?: string;
   sessionId: string;
-  activeMcps?: string[];  // Selected MCP IDs for this request
 }
 
 // Build parts array for OpenCode prompt
@@ -84,7 +82,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     agent = 'build',
     model = 'gemini-2.5-flash',
     provider = 'google',
-    activeMcps = [],
   } = req.body;
 
   if (!state.client || !state.session?.id) {
@@ -125,10 +122,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       parts: [],
     });
 
-    // Get MCP config for selected MCPs
-    const mcpConfig = activeMcps.length > 0 ? getMCPConfigByIds(activeMcps) : {};
-
-    console.log(`[CHAT] Sending prompt to ${state.session.id} with agent: ${agent}, images: ${images?.length || 0}, mcps: ${activeMcps.join(', ') || 'none'}`);
+    console.log(`[CHAT] Sending prompt to ${state.session.id} with agent: ${agent}, images: ${images?.length || 0}`);
 
     // Generate title async if first message
     if (isFirstMessage) {
@@ -152,8 +146,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
             modelID: model,
           },
           agent: agent,
-          // On-demand MCP injection - only selected MCPs
-          ...(Object.keys(mcpConfig).length > 0 && { mcp: mcpConfig }),
         },
       })
       .then((response: any) => {
