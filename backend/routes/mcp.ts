@@ -3,7 +3,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { state } from '../state.js';
 import { getConnectedMCPList, getAllMCPList, MCP_URLS } from '../services/mcp.js';
-import { markConnectorConnected, disconnectConnector } from '../services/connectors.js';
+import { markConnectorConnected, disconnectConnector, isConnectorConnected } from '../services/connectors.js';
 import { getMCPAuthConfig, requiresAuth } from '../services/mcpAuth.js';
 
 /**
@@ -92,10 +92,12 @@ export const connectMCPRoute = async (
       }
     }
 
-    // If MCP requires auth, trigger authentication first
-    // OpenCode will open browser and handle OAuth using our configured credentials
-    if (requiresAuth(id)) {
-      console.log(`[MCP] ${id} requires auth, calling mcp.auth.authenticate()...`);
+    // Only trigger auth if MCP requires it AND is not already connected
+    // Skip auth for already authenticated MCPs (faster reconnection)
+    const alreadyConnected = isConnectorConnected(id);
+
+    if (requiresAuth(id) && !alreadyConnected) {
+      console.log(`[MCP] ${id} requires auth and not connected, calling mcp.auth.authenticate()...`);
       try {
         const authResult = await state.client.mcp.auth.authenticate({
           path: { name: id },
@@ -105,6 +107,8 @@ export const connectMCPRoute = async (
         console.error(`[MCP] ${id} auth error:`, authErr?.message || authErr);
         // Don't fail yet - auth might have actually worked
       }
+    } else if (alreadyConnected) {
+      console.log(`[MCP] ${id} already authenticated, skipping auth`);
     }
 
     // Connect the MCP
