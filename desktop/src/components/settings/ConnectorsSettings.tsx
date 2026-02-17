@@ -5,6 +5,7 @@ import NotionDarkIcon from "../../assets/notion-black.svg";
 import GithubIcon from "../../assets/github.svg";
 import GithubDarkIcon from "../../assets/github-dark.svg";
 import Context7 from "../../assets/context7.svg";
+import CanvaIcon from "../../assets/canva.svg";
 import {
   fetchAllMCPs,
   getMCPAuthUrl,
@@ -18,6 +19,7 @@ const MCP_ICONS: Record<string, { icon: string; iconDark?: string }> = {
   github: { icon: GithubIcon, iconDark: GithubDarkIcon },
   notion: { icon: NotionDarkIcon, iconDark: NotionIcon },
   context7: { icon: Context7 },
+  canva: { icon: CanvaIcon },
 };
 
 const ConnectorsSettings = () => {

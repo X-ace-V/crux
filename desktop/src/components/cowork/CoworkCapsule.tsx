@@ -8,6 +8,7 @@ import NotionDarkIcon from '../../assets/notion-black.svg';
 import CalendarIcon from '../../assets/calendar.svg';
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
+import CanvaIcon from '../../assets/canva.svg';
 
 interface CoworkCapsuleProps {
   isDark: boolean;
@@ -25,6 +26,7 @@ export const MCP_ICONS: Record<string, { light: string; dark: string }> = {
   notion: { light: NotionDarkIcon, dark: NotionIcon },
   calendar: { light: CalendarIcon, dark: CalendarIcon },
   context7: { light: WebBlack, dark: WebWhite },
+  canva: { light: CanvaIcon, dark: CanvaIcon },
 };
 
 const CoworkCapsule = ({
