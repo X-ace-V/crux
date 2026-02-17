@@ -16,8 +16,6 @@ import { uploadImageRoute } from './upload.js';
 import { resumeSessionRoute } from './resume.js';
 import {
   getConnectorsRoute,
-  getOAuthUrlRoute,
-  oauthCallbackRoute,
   disconnectRoute,
   getStatusRoute,
 } from './oauth.js';
@@ -45,12 +43,10 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.post('/api/sessions/:id/resume', resumeSessionRoute);
   fastify.post('/api/upload/image', uploadImageRoute);
 
-  // --- Connectors & OAuth Routes ---
+  // --- Connector Status Routes ---
   fastify.get('/api/connectors', getConnectorsRoute);
-  fastify.get('/api/oauth/:service/url', getOAuthUrlRoute);
-  fastify.get('/api/oauth/callback', oauthCallbackRoute);
-  fastify.post('/api/oauth/:service/disconnect', disconnectRoute);
-  fastify.get('/api/oauth/:service/status', getStatusRoute);
+  fastify.post('/api/connectors/:service/disconnect', disconnectRoute);
+  fastify.get('/api/connectors/:service/status', getStatusRoute);
 
   // --- MCP Routes ---
   fastify.get('/api/mcp/available', getAvailableMCPsRoute);

@@ -3,7 +3,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { state } from '../state.js';
 import { getConnectedMCPList, MCP_URLS } from '../services/mcp.js';
-import { markConnectorConnected, disconnectConnector } from '../services/connectors.js';
+import { markConnectorConnected } from '../services/connectors.js';
 
 /**
  * GET /api/mcp/available
@@ -84,8 +84,8 @@ export const connectMCPRoute = async (
 
 /**
  * POST /api/mcp/:id/auth
- * Authenticate with an MCP server (triggers OAuth flow)
- * Used for MCPs like Notion that have their own OAuth via OpenCode
+ * Authenticate with an MCP server (triggers OAuth flow via OpenCode)
+ * Single entry point for all MCP authentication
  */
 export const authMCPRoute = async (
   req: FastifyRequest<{ Params: MCPParams }>,

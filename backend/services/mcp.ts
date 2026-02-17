@@ -1,12 +1,10 @@
 // services/mcp.ts
-import { getConnectorTokens, getAllConnectors } from './connectors.js';
+import { getAllConnectors } from './connectors.js';
 
 export interface MCPServerConfig {
   type: 'remote' | 'local';
   url?: string;
   command?: string[];
-  headers?: Record<string, string>;
-  environment?: Record<string, string>;
   enabled: boolean;
 }
 
@@ -36,44 +34,31 @@ const MCP_NAMES: Record<string, string> = {
 
 /**
  * Build MCP configuration from available servers
+ * All MCPs use OpenCode's built-in OAuth - no headers needed
  */
 export const buildMCPConfig = (): MCPConfig => {
   const config: MCPConfig = {};
 
-  // GitHub MCP Server (OAuth only)
-  const githubTokens = getConnectorTokens('github');
-  if (githubTokens?.accessToken) {
-    config.github = {
-      type: 'remote',
-      url: 'https://api.githubcopilot.com/mcp/',
-      headers: {
-        Authorization: `Bearer ${githubTokens.accessToken}`,
-      },
-      enabled: false,
-    };
-    console.log('[MCP] GitHub loaded from OAuth');
-  }
-
-  // Notion MCP - uses its own OAuth flow (no headers needed)
-  config.notion = {
+  // GitHub MCP Server (OAuth via OpenCode)
+  config.github = {
     type: 'remote',
-    url: 'https://mcp.notion.com/mcp',
+    url: MCP_URLS.github,
     enabled: false,
   };
-  console.log('[MCP] Notion MCP configured');
+
+  // Notion MCP (OAuth via OpenCode)
+  config.notion = {
+    type: 'remote',
+    url: MCP_URLS.notion,
+    enabled: false,
+  };
 
   // Context7 - Library documentation lookup (no auth required)
   config.context7 = {
     type: 'remote',
-    url: 'https://mcp.context7.com/mcp',
+    url: MCP_URLS.context7,
     enabled: false,
   };
-
-  // Add more MCP servers here in the future:
-  // 
-  // if (process.env.SOME_OTHER_API_KEY) {
-  //   config.someService = { ... };
-  // }
 
   console.log(`[MCP] Loaded ${Object.keys(config).length} MCP servers:`, Object.keys(config));
 
@@ -82,12 +67,12 @@ export const buildMCPConfig = (): MCPConfig => {
 
 /**
  * Get list of connected MCPs (for plus menu)
- * Returns only MCPs that have valid tokens/are ready to use
+ * Returns only MCPs that have been authenticated
  */
 export const getConnectedMCPList = (): MCPInfo[] => {
   const connectedMCPs: MCPInfo[] = [];
 
-  // Check OAuth-based MCPs
+  // Check connector status for OAuth-based MCPs
   const connectors = getAllConnectors();
   for (const connector of connectors) {
     if (connector.connected && MCP_URLS[connector.id]) {
@@ -108,4 +93,3 @@ export const getConnectedMCPList = (): MCPInfo[] => {
 
   return connectedMCPs;
 };
-
