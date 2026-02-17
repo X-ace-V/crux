@@ -328,3 +328,18 @@ export const disconnectMCP = async (mcpId: string): Promise<void> => {
     throw new Error(error.error || `Failed to disconnect ${mcpId}`);
   }
 };
+
+/**
+ * Authenticate MCP via OpenCode's built-in auth flow (opens browser)
+ * Used for MCPs like Notion that use OpenCode's mcp.auth.authenticate()
+ */
+export const authMCP = async (mcpId: string): Promise<void> => {
+  const response = await fetch(`${COWORK_API_URL}/mcp/${mcpId}/auth`, {
+    method: 'POST',
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to authenticate MCP' }));
+    throw new Error(error.error || `Failed to authenticate ${mcpId}`);
+  }
+};

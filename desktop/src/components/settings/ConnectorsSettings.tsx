@@ -9,6 +9,7 @@ import {
   fetchConnectors,
   getOAuthUrl,
   disconnectService,
+  authMCP,
 } from "../../api/coworkApi";
 import type { ConnectorStatus } from "../../types/cowork";
 
@@ -17,13 +18,13 @@ interface ConnectorConfig {
   name: string;
   icon: string;
   iconDark?: string;
-  oauthSupported: boolean;
+  authType: 'oauth' | 'mcp-auth';
 }
 
 const CONNECTOR_CONFIGS: ConnectorConfig[] = [
-  { id: "github", name: "GitHub", icon: GithubIcon, iconDark: GithubDarkIcon, oauthSupported: true },
-  { id: "notion", name: "Notion", icon: NotionDarkIcon, iconDark: NotionIcon, oauthSupported: true },
-  { id: "calendar", name: "Google Calendar", icon: CalendarIcon, oauthSupported: true },
+  { id: "github", name: "GitHub", icon: GithubIcon, iconDark: GithubDarkIcon, authType: 'oauth' },
+  { id: "notion", name: "Notion", icon: NotionDarkIcon, iconDark: NotionIcon, authType: 'mcp-auth' },
+  { id: "calendar", name: "Google Calendar", icon: CalendarIcon, authType: 'oauth' },
 ];
 
 const ConnectorsSettings = () => {
@@ -67,24 +68,32 @@ const ConnectorsSettings = () => {
 
   // --- Connect handler ---
   const handleConnect = async (serviceId: string) => {
+    const config = CONNECTOR_CONFIGS.find((c) => c.id === serviceId);
+    if (!config) return;
+
     try {
       setError(null);
       setConnectingService(serviceId);
 
+      // MCP auth flow (Notion) - backend opens browser
+      if (config.authType === 'mcp-auth') {
+        await authMCP(serviceId);
+        await loadConnectors();
+        setConnectingService(null);
+        return;
+      }
+
+      // OAuth flow (GitHub, Calendar) - frontend opens popup
       const url = await getOAuthUrl(serviceId);
 
-      // Open in Electron popup or web popup
       if (window.electronAPI?.openOAuthWindow) {
-        // Electron: open OAuth in popup window
         const result = await window.electronAPI.openOAuthWindow(url);
-        
+
         if (result.success) {
-          // Refresh connectors list
           await loadConnectors();
         }
         setConnectingService(null);
       } else {
-        // Web: use popup
         const width = 600;
         const height = 700;
         const left = window.screenX + (window.outerWidth - width) / 2;
