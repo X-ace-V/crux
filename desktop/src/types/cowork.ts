@@ -263,6 +263,25 @@ export interface MCPInfo {
   connected: boolean;
 }
 
+// MCP full info (from /api/mcp/all)
+export type MCPAuthType = 'custom_oauth' | 'opencode_oauth' | 'none';
+
+export interface MCPFullInfo {
+  id: string;
+  name: string;
+  connected: boolean;
+  authType: MCPAuthType;
+  enabled: boolean;
+}
+
+// MCP auth URL response (from /api/mcp/:id/auth-url)
+export interface MCPAuthUrlResponse {
+  success: boolean;
+  url?: string;
+  authType: MCPAuthType;
+  error?: string;
+}
+
 // MCP status (from /api/mcp/status)
 export interface MCPStatusItem {
   connected: boolean;

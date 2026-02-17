@@ -13,6 +13,8 @@ import type {
   ResumeResponse,
   ConnectorStatus,
   MCPInfo,
+  MCPFullInfo,
+  MCPAuthUrlResponse,
   MCPStatusResponse
 } from '../types/cowork';
 
@@ -227,7 +229,7 @@ export const resumeSessionApi = async (
   return response.json();
 };
 
-// --- Connector OAuth APIs ---
+// --- Connector APIs ---
 
 /**
  * Fetch all connectors and their status
@@ -244,24 +246,10 @@ export const fetchConnectors = async (): Promise<ConnectorStatus[]> => {
 };
 
 /**
- * Get OAuth URL for a service
+ * Disconnect a connector
  */
-export const getOAuthUrl = async (service: string): Promise<string> => {
-  const response = await fetch(`${COWORK_API_URL}/oauth/${service}/url`);
-
-  if (!response.ok) {
-    throw new Error(`Failed to get OAuth URL for ${service}`);
-  }
-
-  const data = await response.json();
-  return data.url;
-};
-
-/**
- * Disconnect a service
- */
-export const disconnectService = async (service: string): Promise<boolean> => {
-  const response = await fetch(`${COWORK_API_URL}/oauth/${service}/disconnect`, {
+export const disconnectConnector = async (service: string): Promise<boolean> => {
+  const response = await fetch(`${COWORK_API_URL}/connectors/${service}/disconnect`, {
     method: 'POST',
   });
 
@@ -273,6 +261,37 @@ export const disconnectService = async (service: string): Promise<boolean> => {
 };
 
 // --- MCP APIs ---
+
+/**
+ * Fetch all MCPs with connection status and auth type info
+ */
+export const fetchAllMCPs = async (): Promise<MCPFullInfo[]> => {
+  const response = await fetch(`${COWORK_API_URL}/mcp/all`);
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch MCPs');
+  }
+
+  const data = await response.json();
+  return data.mcps;
+};
+
+/**
+ * Get OAuth URL for an MCP (or trigger OpenCode OAuth for opencode_oauth types)
+ * - custom_oauth: Returns { url: "https://..." } - frontend opens popup
+ * - opencode_oauth: Backend opens browser, returns { success: true }
+ * - none: Should not be called
+ */
+export const getMCPAuthUrl = async (mcpId: string): Promise<MCPAuthUrlResponse> => {
+  const response = await fetch(`${COWORK_API_URL}/mcp/${mcpId}/auth-url`);
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to get auth URL' }));
+    throw new Error(error.error || `Failed to get auth URL for ${mcpId}`);
+  }
+
+  return response.json();
+};
 
 /**
  * Fetch available MCPs for the plus menu (MCPs ready to use)
@@ -329,17 +348,3 @@ export const disconnectMCP = async (mcpId: string): Promise<void> => {
   }
 };
 
-/**
- * Authenticate MCP via OpenCode's built-in auth flow (opens browser)
- * Used for MCPs like Notion that use OpenCode's mcp.auth.authenticate()
- */
-export const authMCP = async (mcpId: string): Promise<void> => {
-  const response = await fetch(`${COWORK_API_URL}/mcp/${mcpId}/auth`, {
-    method: 'POST',
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to authenticate MCP' }));
-    throw new Error(error.error || `Failed to authenticate ${mcpId}`);
-  }
-};

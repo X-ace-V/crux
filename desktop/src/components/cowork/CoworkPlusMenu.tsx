@@ -5,9 +5,7 @@ import GithubIcon from '../../assets/github.svg';
 import GithubDarkIcon from '../../assets/github-dark.svg';
 import NotionIcon from '../../assets/notion-white.svg';
 import NotionDarkIcon from '../../assets/notion-black.svg';
-import CalendarIcon from '../../assets/calendar.svg';
-import WebWhite from '../../assets/web-white.svg';
-import WebBlack from '../../assets/web-black.svg';
+import Context7 from '../../assets/context7.svg';
 import type { MCPInfo } from '../../types/cowork';
 
 interface CoworkPlusMenuProps {
@@ -22,8 +20,7 @@ interface CoworkPlusMenuProps {
 const MCP_ICONS: Record<string, { light: string; dark: string }> = {
   github: { light: GithubIcon, dark: GithubDarkIcon },
   notion: { light: NotionDarkIcon, dark: NotionIcon },
-  calendar: { light: CalendarIcon, dark: CalendarIcon },
-  context7: { light: WebBlack, dark: WebWhite },
+  context7: { light: Context7, dark: Context7 },
 };
 
 const CoworkPlusMenu = ({

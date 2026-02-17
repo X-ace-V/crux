@@ -4,43 +4,36 @@ import NotionIcon from "../../assets/notion-white.svg";
 import NotionDarkIcon from "../../assets/notion-black.svg";
 import GithubIcon from "../../assets/github.svg";
 import GithubDarkIcon from "../../assets/github-dark.svg";
-import CalendarIcon from "../../assets/calendar.svg";
+import Context7 from "../../assets/context7.svg";
 import {
-  fetchConnectors,
-  getOAuthUrl,
-  disconnectService,
-  authMCP,
+  fetchAllMCPs,
+  getMCPAuthUrl,
+  connectMCP,
+  disconnectMCP,
 } from "../../api/coworkApi";
-import type { ConnectorStatus } from "../../types/cowork";
+import type { MCPFullInfo } from "../../types/cowork";
 
-interface ConnectorConfig {
-  id: string;
-  name: string;
-  icon: string;
-  iconDark?: string;
-  authType: 'oauth' | 'mcp-auth';
-}
-
-const CONNECTOR_CONFIGS: ConnectorConfig[] = [
-  { id: "github", name: "GitHub", icon: GithubIcon, iconDark: GithubDarkIcon, authType: 'oauth' },
-  { id: "notion", name: "Notion", icon: NotionDarkIcon, iconDark: NotionIcon, authType: 'mcp-auth' },
-  { id: "calendar", name: "Google Calendar", icon: CalendarIcon, authType: 'oauth' },
-];
+// Icon config for each MCP (backend doesn't provide icons)
+const MCP_ICONS: Record<string, { icon: string; iconDark?: string }> = {
+  github: { icon: GithubIcon, iconDark: GithubDarkIcon },
+  notion: { icon: NotionDarkIcon, iconDark: NotionIcon },
+  context7: { icon: Context7 },
+};
 
 const ConnectorsSettings = () => {
   const { theme } = useTheme();
   const isDark = theme === "dark";
 
-  const [connectors, setConnectors] = useState<ConnectorStatus[]>([]);
+  const [mcps, setMcps] = useState<MCPFullInfo[]>([]);
   const [connectingService, setConnectingService] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // --- Fetch connectors on mount ---
-  const loadConnectors = useCallback(async () => {
+  // --- Fetch MCPs on mount ---
+  const loadMCPs = useCallback(async () => {
     try {
       setError(null);
-      const data = await fetchConnectors();
-      setConnectors(data);
+      const data = await fetchAllMCPs();
+      setMcps(data);
     } catch (err) {
       setError("Failed to load connectors");
       console.error("[Connectors] Load error:", err);
@@ -48,100 +41,106 @@ const ConnectorsSettings = () => {
   }, []);
 
   useEffect(() => {
-    loadConnectors();
-  }, [loadConnectors]);
+    loadMCPs();
+  }, [loadMCPs]);
 
-  // --- Listen for OAuth callback messages ---
-  useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      if (event.data?.type === "oauth-callback") {
-        console.log("[Connectors] OAuth callback received:", event.data);
-        // Refresh connectors list
-        loadConnectors();
-        setConnectingService(null);
-      }
-    };
-
-    window.addEventListener("message", handleMessage);
-    return () => window.removeEventListener("message", handleMessage);
-  }, [loadConnectors]);
-
-  // --- Connect handler ---
-  const handleConnect = async (serviceId: string) => {
-    const config = CONNECTOR_CONFIGS.find((c) => c.id === serviceId);
-    if (!config) return;
-
+  // --- Connect handler (handles different auth types) ---
+  const handleConnect = async (mcp: MCPFullInfo) => {
     try {
       setError(null);
-      setConnectingService(serviceId);
+      setConnectingService(mcp.id);
 
-      // MCP auth flow (Notion) - backend opens browser
-      if (config.authType === 'mcp-auth') {
-        await authMCP(serviceId);
-        await loadConnectors();
-        setConnectingService(null);
+      if (mcp.authType === "none") {
+        // No auth needed - just connect
+        await connectMCP(mcp.id);
+        await loadMCPs();
         return;
       }
 
-      // OAuth flow (GitHub, Calendar) - frontend opens popup
-      const url = await getOAuthUrl(serviceId);
-
-      if (window.electronAPI?.openOAuthWindow) {
-        const result = await window.electronAPI.openOAuthWindow(url);
-
-        if (result.success) {
-          await loadConnectors();
-        }
-        setConnectingService(null);
-      } else {
-        const width = 600;
-        const height = 700;
-        const left = window.screenX + (window.outerWidth - width) / 2;
-        const top = window.screenY + (window.outerHeight - height) / 2;
-
-        const popup = window.open(
-          url,
-          `${serviceId}-oauth`,
-          `width=${width},height=${height},left=${left},top=${top},popup=yes`
-        );
-
-        if (popup) {
-          const pollTimer = setInterval(() => {
-            if (popup.closed) {
-              clearInterval(pollTimer);
-              loadConnectors();
-              setConnectingService(null);
-            }
-          }, 500);
-        }
+      if (mcp.authType === "opencode_oauth") {
+        // OpenCode handles OAuth - backend opens browser
+        await getMCPAuthUrl(mcp.id);
+        await connectMCP(mcp.id);
+        await loadMCPs();
+        return;
       }
+
+      if (mcp.authType === "custom_oauth") {
+        // Custom OAuth - get URL and open popup
+        const authResponse = await getMCPAuthUrl(mcp.id);
+
+        if (!authResponse.url) {
+          throw new Error("No auth URL returned");
+        }
+
+        // Open OAuth popup
+        if (window.electronAPI?.openOAuthWindow) {
+          // Electron: use native OAuth window
+          const result = await window.electronAPI.openOAuthWindow(authResponse.url);
+          if (result.success) {
+            await connectMCP(mcp.id);
+            await loadMCPs();
+          }
+        } else {
+          // Browser: open popup and poll for close
+          const width = 600;
+          const height = 700;
+          const left = window.screenX + (window.outerWidth - width) / 2;
+          const top = window.screenY + (window.outerHeight - height) / 2;
+
+          const popup = window.open(
+            authResponse.url,
+            `${mcp.id}-oauth`,
+            `width=${width},height=${height},left=${left},top=${top},popup=yes`
+          );
+
+          if (popup) {
+            // Poll for popup close
+            await new Promise<void>((resolve) => {
+              const pollTimer = setInterval(() => {
+                if (popup.closed) {
+                  clearInterval(pollTimer);
+                  resolve();
+                }
+              }, 500);
+            });
+
+            // After popup closes, try to connect and refresh
+            await connectMCP(mcp.id);
+            await loadMCPs();
+          }
+        }
+        return;
+      }
+
+      // Fallback: unknown auth type, try direct connect
+      await connectMCP(mcp.id);
+      await loadMCPs();
     } catch (err) {
-      setError(`Failed to connect ${serviceId}`);
-      setConnectingService(null);
+      setError(`Failed to connect ${mcp.name}`);
       console.error("[Connectors] Connect error:", err);
+    } finally {
+      setConnectingService(null);
     }
   };
 
   // --- Disconnect handler ---
-  const handleDisconnect = async (serviceId: string) => {
+  const handleDisconnect = async (mcp: MCPFullInfo) => {
     try {
       setError(null);
-      await disconnectService(serviceId);
-      await loadConnectors();
+      await disconnectMCP(mcp.id);
+      await loadMCPs();
     } catch (err) {
-      setError(`Failed to disconnect ${serviceId}`);
+      setError(`Failed to disconnect ${mcp.name}`);
       console.error("[Connectors] Disconnect error:", err);
     }
   };
 
-  // --- Merge config with status ---
-  const getConnectorData = (config: ConnectorConfig) => {
-    const status = connectors.find((c) => c.id === config.id);
-    return {
-      ...config,
-      connected: status?.connected ?? false,
-      accountEmail: status?.accountEmail,
-    };
+  // --- Get icon for MCP ---
+  const getIcon = (mcpId: string) => {
+    const icons = MCP_ICONS[mcpId];
+    if (!icons) return null;
+    return isDark && icons.iconDark ? icons.iconDark : icons.icon;
   };
 
   return (
@@ -165,49 +164,47 @@ const ConnectorsSettings = () => {
 
       {/* Connectors List */}
       <div className="flex flex-col gap-4">
-        {CONNECTOR_CONFIGS.map((config) => {
-          const connector = getConnectorData(config);
-          const isConnecting = connectingService === config.id;
+        {mcps.map((mcp) => {
+          const icon = getIcon(mcp.id);
+          const isConnecting = connectingService === mcp.id;
+
+          // Skip MCPs without icons (not configured in frontend)
+          if (!icon) return null;
 
           return (
             <div
-              key={connector.id}
+              key={mcp.id}
               className="flex items-center justify-between py-3"
             >
               {/* Left: Icon and Name */}
               <div className="flex items-center gap-4">
                 <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-white dark:bg-[#2a2a2a] shadow-md dark:shadow-none">
                   <img
-                    src={isDark && connector.iconDark ? connector.iconDark : connector.icon}
-                    alt={connector.name}
+                    src={icon}
+                    alt={mcp.name}
                     className="w-6 h-6"
                   />
                 </div>
                 <div className="flex flex-col">
                   <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
-                    {connector.name}
+                    {mcp.name}
                   </span>
-                  {connector.connected && connector.accountEmail && (
-                    <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary">
-                      {connector.accountEmail}
-                    </span>
-                  )}
                 </div>
               </div>
 
               {/* Right: Connect/Disconnect Button */}
               <button
                 onClick={() =>
-                  connector.connected
-                    ? handleDisconnect(connector.id)
-                    : handleConnect(connector.id)
+                  mcp.connected
+                    ? handleDisconnect(mcp)
+                    : handleConnect(mcp)
                 }
                 disabled={isConnecting}
                 className={`
                   px-5 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer
                   disabled:opacity-50 disabled:cursor-not-allowed
                   ${
-                    connector.connected
+                    mcp.connected
                       ? "bg-red-500 hover:bg-red-600 text-white"
                       : "bg-black dark:bg-white text-white dark:text-black hover:opacity-90"
                   }
@@ -215,7 +212,7 @@ const ConnectorsSettings = () => {
               >
                 {isConnecting
                   ? "Connecting..."
-                  : connector.connected
+                  : mcp.connected
                   ? "Disconnect"
                   : "Connect"}
               </button>
