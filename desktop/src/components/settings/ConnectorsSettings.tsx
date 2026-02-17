@@ -57,59 +57,11 @@ const ConnectorsSettings = () => {
         return;
       }
 
-      if (mcp.authType === "opencode_oauth") {
-        // OpenCode handles OAuth - backend opens browser
+      if (mcp.authType === "opencode_oauth" || mcp.authType === "custom_oauth") {
+        // Backend handles OAuth - opens browser automatically
         await getMCPAuthUrl(mcp.id);
         await connectMCP(mcp.id);
         await loadMCPs();
-        return;
-      }
-
-      if (mcp.authType === "custom_oauth") {
-        // Custom OAuth - get URL and open popup
-        const authResponse = await getMCPAuthUrl(mcp.id);
-
-        if (!authResponse.url) {
-          throw new Error("No auth URL returned");
-        }
-
-        // Open OAuth popup
-        if (window.electronAPI?.openOAuthWindow) {
-          // Electron: use native OAuth window
-          const result = await window.electronAPI.openOAuthWindow(authResponse.url);
-          if (result.success) {
-            await connectMCP(mcp.id);
-            await loadMCPs();
-          }
-        } else {
-          // Browser: open popup and poll for close
-          const width = 600;
-          const height = 700;
-          const left = window.screenX + (window.outerWidth - width) / 2;
-          const top = window.screenY + (window.outerHeight - height) / 2;
-
-          const popup = window.open(
-            authResponse.url,
-            `${mcp.id}-oauth`,
-            `width=${width},height=${height},left=${left},top=${top},popup=yes`
-          );
-
-          if (popup) {
-            // Poll for popup close
-            await new Promise<void>((resolve) => {
-              const pollTimer = setInterval(() => {
-                if (popup.closed) {
-                  clearInterval(pollTimer);
-                  resolve();
-                }
-              }, 500);
-            });
-
-            // After popup closes, try to connect and refresh
-            await connectMCP(mcp.id);
-            await loadMCPs();
-          }
-        }
         return;
       }
 
