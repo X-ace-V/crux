@@ -2,8 +2,9 @@
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { state } from '../state.js';
-import { getConnectedMCPList, MCP_URLS } from '../services/mcp.js';
-import { markConnectorConnected } from '../services/connectors.js';
+import { getConnectedMCPList, getAllMCPList, MCP_URLS } from '../services/mcp.js';
+import { markConnectorConnected, disconnectConnector } from '../services/connectors.js';
+import { getMCPAuthConfig, requiresAuth } from '../services/mcpAuth.js';
 
 /**
  * GET /api/mcp/available
@@ -18,8 +19,20 @@ export const getAvailableMCPsRoute = async (
 };
 
 /**
+ * GET /api/mcp/all
+ * Returns list of all MCPs with their connection status
+ */
+export const getAllMCPsRoute = async (
+  req: FastifyRequest,
+  reply: FastifyReply
+) => {
+  const mcps = getAllMCPList();
+  return { mcps };
+};
+
+/**
  * GET /api/mcp/status
- * Returns current MCP server connection status
+ * Returns current MCP server connection status from OpenCode
  */
 export const getMCPStatusRoute = async (
   req: FastifyRequest,
@@ -45,6 +58,11 @@ interface MCPParams {
 /**
  * POST /api/mcp/:id/connect
  * Connect an MCP server (enable its tools)
+ *
+ * For MCPs that require auth, this triggers OpenCode's OAuth flow.
+ * OpenCode uses the clientId/clientSecret we configured for custom OAuth MCPs (like GitHub)
+ * or DCR for standard OAuth MCPs (like Notion).
+ *
  * Automatically disconnects all other MCPs first (one MCP at a time)
  */
 export const connectMCPRoute = async (
@@ -55,6 +73,11 @@ export const connectMCPRoute = async (
 
   if (!state.client) {
     return reply.code(400).send({ error: 'OpenCode client not initialized' });
+  }
+
+  const config = getMCPAuthConfig(id);
+  if (!config) {
+    return reply.code(404).send({ error: `Unknown MCP: ${id}` });
   }
 
   try {
@@ -69,50 +92,35 @@ export const connectMCPRoute = async (
       }
     }
 
-    // Now connect the requested MCP
+    // If MCP requires auth, trigger authentication first
+    // OpenCode will open browser and handle OAuth using our configured credentials
+    if (requiresAuth(id)) {
+      console.log(`[MCP] ${id} requires auth, calling mcp.auth.authenticate()...`);
+      try {
+        const authResult = await state.client.mcp.auth.authenticate({
+          path: { name: id },
+        });
+        console.log(`[MCP] ${id} auth result:`, authResult.data);
+      } catch (authErr: any) {
+        console.error(`[MCP] ${id} auth error:`, authErr?.message || authErr);
+        // Don't fail yet - auth might have actually worked
+      }
+    }
+
+    // Connect the MCP
+    console.log(`[MCP] Connecting ${id}...`);
     const result = await state.client.mcp.connect({
       path: { name: id },
     });
 
-    console.log(`[MCP] Connected: ${id} (only this MCP is now active)`);
-    return { success: true, mcpId: id, connected: result.data };
-  } catch (err) {
-    console.error(`[MCP] Connect error for ${id}:`, err);
-    return reply.code(500).send({ error: `Failed to connect MCP: ${id}` });
-  }
-};
-
-/**
- * POST /api/mcp/:id/auth
- * Authenticate with an MCP server (triggers OAuth flow via OpenCode)
- * Single entry point for all MCP authentication
- */
-export const authMCPRoute = async (
-  req: FastifyRequest<{ Params: MCPParams }>,
-  reply: FastifyReply
-) => {
-  const { id } = req.params;
-
-  if (!state.client) {
-    return reply.code(400).send({ error: 'OpenCode client not initialized' });
-  }
-
-  try {
-    console.log(`[MCP] Starting OAuth for: ${id}`);
-
-    // Trigger MCP OAuth flow (opens browser)
-    const result = await state.client.mcp.auth.authenticate({
-      path: { name: id },
-    });
-
-    // Mark as connected in connectors.json
+    // Mark as connected in our connector tracking
     markConnectorConnected(id);
 
-    console.log(`[MCP] OAuth completed for: ${id}`);
-    return { success: true, mcpId: id, authenticated: result.data };
-  } catch (err) {
-    console.error(`[MCP] Auth error for ${id}:`, err);
-    return reply.code(500).send({ error: `Failed to authenticate MCP: ${id}` });
+    console.log(`[MCP] Connected: ${id} (only this MCP is now active)`);
+    return { success: true, mcpId: id, connected: result.data };
+  } catch (err: any) {
+    console.error(`[MCP] Connect error for ${id}:`, err?.message || err);
+    return reply.code(500).send({ error: `Failed to connect MCP: ${id}` });
   }
 };
 
@@ -134,6 +142,9 @@ export const disconnectMCPRoute = async (
     const result = await state.client.mcp.disconnect({
       path: { name: id },
     });
+
+    // Mark as disconnected in our connector tracking
+    disconnectConnector(id);
 
     console.log(`[MCP] Disconnected: ${id}`);
     return { success: true, mcpId: id, disconnected: result.data };

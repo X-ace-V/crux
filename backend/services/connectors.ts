@@ -39,6 +39,11 @@ const DEFAULT_CONNECTORS: ConnectorsData = {
       name: 'Notion',
       connected: false,
     },
+    context7: {
+      id: 'context7',
+      name: 'Context7',
+      connected: false,
+    },
   },
 };
 

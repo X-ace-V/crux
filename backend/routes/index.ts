@@ -21,10 +21,10 @@ import {
 } from './oauth.js';
 import {
   getAvailableMCPsRoute,
+  getAllMCPsRoute,
   getMCPStatusRoute,
   connectMCPRoute,
   disconnectMCPRoute,
-  authMCPRoute,
 } from './mcp.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
@@ -43,15 +43,16 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.post('/api/sessions/:id/resume', resumeSessionRoute);
   fastify.post('/api/upload/image', uploadImageRoute);
 
-  // --- Connector Status Routes ---
+  // --- Connector Status Routes (legacy) ---
   fastify.get('/api/connectors', getConnectorsRoute);
   fastify.post('/api/connectors/:service/disconnect', disconnectRoute);
   fastify.get('/api/connectors/:service/status', getStatusRoute);
 
   // --- MCP Routes ---
-  fastify.get('/api/mcp/available', getAvailableMCPsRoute);
-  fastify.get('/api/mcp/status', getMCPStatusRoute);
-  fastify.post('/api/mcp/:id/connect', connectMCPRoute);
-  fastify.post('/api/mcp/:id/disconnect', disconnectMCPRoute);
-  fastify.post('/api/mcp/:id/auth', authMCPRoute);
+  // OpenCode handles OAuth for all MCPs using configured credentials
+  fastify.get('/api/mcp/available', getAvailableMCPsRoute);   // Connected MCPs only
+  fastify.get('/api/mcp/all', getAllMCPsRoute);               // All MCPs with status
+  fastify.get('/api/mcp/status', getMCPStatusRoute);          // OpenCode MCP status
+  fastify.post('/api/mcp/:id/connect', connectMCPRoute);      // Connect MCP (triggers OAuth if needed)
+  fastify.post('/api/mcp/:id/disconnect', disconnectMCPRoute); // Disconnect MCP
 };
