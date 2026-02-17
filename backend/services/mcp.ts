@@ -54,19 +54,13 @@ export const buildMCPConfig = (): MCPConfig => {
     console.log('[MCP] GitHub loaded from OAuth');
   }
 
-  // Notion MCP Server (OAuth only)
-  const notionTokens = getConnectorTokens('notion');
-  if (notionTokens?.accessToken) {
-    config.notion = {
-      type: 'remote',
-      url: 'https://mcp.notion.com/mcp',
-      headers: {
-        Authorization: `Bearer ${notionTokens.accessToken}`,
-      },
-      enabled: false,
-    };
-    console.log('[MCP] Notion loaded from OAuth');
-  }
+  // Notion MCP - uses its own OAuth flow (no headers needed)
+  config.notion = {
+    type: 'remote',
+    url: 'https://mcp.notion.com/mcp',
+    enabled: false,
+  };
+  console.log('[MCP] Notion MCP configured');
 
   // Context7 - Library documentation lookup (no auth required)
   config.context7 = {

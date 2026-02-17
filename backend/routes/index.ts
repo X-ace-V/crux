@@ -26,6 +26,7 @@ import {
   getMCPStatusRoute,
   connectMCPRoute,
   disconnectMCPRoute,
+  authMCPRoute,
 } from './mcp.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
@@ -56,4 +57,5 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/mcp/status', getMCPStatusRoute);
   fastify.post('/api/mcp/:id/connect', connectMCPRoute);
   fastify.post('/api/mcp/:id/disconnect', disconnectMCPRoute);
+  fastify.post('/api/mcp/:id/auth', authMCPRoute);
 };

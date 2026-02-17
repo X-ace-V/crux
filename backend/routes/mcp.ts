@@ -3,6 +3,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { state } from '../state.js';
 import { getConnectedMCPList, MCP_URLS } from '../services/mcp.js';
+import { markConnectorConnected, disconnectConnector } from '../services/connectors.js';
 
 /**
  * GET /api/mcp/available
@@ -78,6 +79,40 @@ export const connectMCPRoute = async (
   } catch (err) {
     console.error(`[MCP] Connect error for ${id}:`, err);
     return reply.code(500).send({ error: `Failed to connect MCP: ${id}` });
+  }
+};
+
+/**
+ * POST /api/mcp/:id/auth
+ * Authenticate with an MCP server (triggers OAuth flow)
+ * Used for MCPs like Notion that have their own OAuth via OpenCode
+ */
+export const authMCPRoute = async (
+  req: FastifyRequest<{ Params: MCPParams }>,
+  reply: FastifyReply
+) => {
+  const { id } = req.params;
+
+  if (!state.client) {
+    return reply.code(400).send({ error: 'OpenCode client not initialized' });
+  }
+
+  try {
+    console.log(`[MCP] Starting OAuth for: ${id}`);
+
+    // Trigger MCP OAuth flow (opens browser)
+    const result = await state.client.mcp.auth.authenticate({
+      path: { name: id },
+    });
+
+    // Mark as connected in connectors.json
+    markConnectorConnected(id);
+
+    console.log(`[MCP] OAuth completed for: ${id}`);
+    return { success: true, mcpId: id, authenticated: result.data };
+  } catch (err) {
+    console.error(`[MCP] Auth error for ${id}:`, err);
+    return reply.code(500).send({ error: `Failed to authenticate MCP: ${id}` });
   }
 };
 

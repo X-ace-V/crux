@@ -168,6 +168,35 @@ export const saveConnectorTokens = (
 };
 
 /**
+ * Mark a connector as connected (for MCP-based auth where tokens are managed externally)
+ */
+export const markConnectorConnected = (
+  id: string,
+  accountInfo?: string
+): void => {
+  const data = loadConnectors();
+
+  if (!data.connectors[id]) {
+    data.connectors[id] = {
+      id,
+      name: id.charAt(0).toUpperCase() + id.slice(1),
+      connected: false,
+    };
+  }
+
+  data.connectors[id] = {
+    ...data.connectors[id],
+    connected: true,
+    connectedAt: new Date().toISOString(),
+    accountEmail: accountInfo,
+    // No tokens - managed by OpenCode MCP
+  };
+
+  saveConnectors(data);
+  console.log(`[Connectors] ${id} marked as connected (MCP auth)`);
+};
+
+/**
  * Disconnect a connector (remove tokens)
  */
 export const disconnectConnector = (id: string): boolean => {
