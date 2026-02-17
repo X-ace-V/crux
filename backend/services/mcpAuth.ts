@@ -44,6 +44,12 @@ export const MCP_AUTH_CONFIGS: Record<string, MCPAuthConfig> = {
     url: 'https://mcp.context7.com/mcp',
     authType: 'none', // No auth required
   },
+  canva: {
+    id: 'canva',
+    name: 'Canva',
+    url: 'https://mcp.canva.com/mcp',
+    authType: 'opencode_oauth', // Canva supports DCR, OpenCode handles it
+  },
 };
 
 // Get auth config for an MCP

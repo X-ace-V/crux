@@ -44,6 +44,11 @@ const DEFAULT_CONNECTORS: ConnectorsData = {
       name: 'Context7',
       connected: false,
     },
+    canva: {
+      id: 'canva',
+      name: 'Canva',
+      connected: false,
+    },
   },
 };
 
