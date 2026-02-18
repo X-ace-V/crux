@@ -120,3 +120,22 @@ export const killServer = (): void => {
     state.serverProcess = null;
   }
 };
+
+/**
+ * Get an existing OpenCode session by ID
+ * Returns the session if found, null if not found
+ */
+export const getSession = async (sessionId: string): Promise<Session | null> => {
+  if (!state.client) throw new Error('Client not initialized');
+
+  try {
+    const res: any = await state.client.session.get({
+      path: { id: sessionId },
+    });
+    return res.data || res;
+  } catch (error: any) {
+    // Session not found or other error
+    console.log(`[OPENCODE] Session ${sessionId} not found:`, error.message);
+    return null;
+  }
+};

@@ -5,14 +5,14 @@ import {
   createClient,
   authenticate,
   createSession as createOpencodeSession,
+  getSession as getOpencodeSession,
   killServer,
 } from '../services/opencode.js';
 import { startEventListener } from '../listeners/index.js';
 import { state } from '../state.js';
 import { resetMessageTracking } from '../listeners/messageHandlers.js';
 import { clearAllPendingMessages } from '../utils/messageStateHelpers.js';
-import { getSession, updateSession, getRecentMessagesForContext } from '../services/database.js';
-import { generateSystemPrompt } from '../services/systemPrompt.js';
+import { getSession, updateSession } from '../services/database.js';
 import { restoreChatHistory } from '../services/langchain.js';
 
 interface ResumeParams {
@@ -86,43 +86,43 @@ export const resumeSessionRoute = async (
     createClient(serverUrl);
     await authenticate(provider, apiKey);
 
-    const opencodeSession = await createOpencodeSession();
-
-    // Update session with new OpenCode session ID
-    await updateSession(sessionId, {
-      mode: 'opencode',
-      opencodeSessionId: opencodeSession.id,
-    });
-
-    console.log(`[RESUME] Linked session ${sessionId} to OpenCode session ${opencodeSession.id}`);
-
     // Set current session ID for event handlers
     state.currentSessionId = sessionId;
 
-    // Inject system prompt
-    const systemPrompt = generateSystemPrompt(folderPath, model, provider);
-    if (state.client) {
-      await state.client.session.prompt({
-        path: { id: opencodeSession.id },
-        body: {
-          noReply: true,
-          parts: [{ type: 'text', text: systemPrompt }],
-        },
-      });
-      console.log(`[RESUME] System prompt injected`);
-    }
+    // Try to resume existing OpenCode session if we have one stored
+    const storedOpencodeSessionId = dbSession.opencodeSessionId;
+    let opencodeSessionId: string;
+    let isResumedSession = false;
 
-    // Inject conversation history from database (last 20 messages)
-    const conversationHistory = await getRecentMessagesForContext(sessionId, 20);
-    if (conversationHistory && state.client) {
-      await state.client.session.prompt({
-        path: { id: opencodeSession.id },
-        body: {
-          noReply: true,
-          parts: [{ type: 'text', text: conversationHistory }],
-        },
-      });
-      console.log(`[RESUME] Conversation history injected from database`);
+    if (storedOpencodeSessionId) {
+      console.log(`[RESUME] Attempting to resume OpenCode session: ${storedOpencodeSessionId}`);
+
+      const existingSession = await getOpencodeSession(storedOpencodeSessionId);
+
+      if (existingSession) {
+        // Session exists in OpenCode - use it directly (full context preserved)
+        opencodeSessionId = existingSession.id;
+        isResumedSession = true;
+        // IMPORTANT: Set state.session so chat route can use it
+        state.session = existingSession;
+        console.log(`[RESUME] Successfully resumed OpenCode session: ${opencodeSessionId}`);
+      } else {
+        // Session not found in OpenCode - create fresh session
+        console.log(`[RESUME] OpenCode session not found, creating fresh session`);
+        const newSession = await createOpencodeSession();
+        opencodeSessionId = newSession.id;
+
+        // Update DB with new OpenCode session ID
+        await updateSession(sessionId, { opencodeSessionId });
+      }
+    } else {
+      // No stored session - create new
+      console.log(`[RESUME] No stored OpenCode session, creating new`);
+      const newSession = await createOpencodeSession();
+      opencodeSessionId = newSession.id;
+
+      // Update DB with new OpenCode session ID
+      await updateSession(sessionId, { opencodeSessionId });
     }
 
     // Start listening to events
@@ -133,10 +133,13 @@ export const resumeSessionRoute = async (
     return {
       success: true,
       sessionId,
-      opencodeSessionId: opencodeSession.id,
+      opencodeSessionId,
       mode: 'opencode',
       folderPath,
-      message: 'Session resumed with OpenCode server',
+      resumed: isResumedSession,
+      message: isResumedSession
+        ? 'Session resumed with full OpenCode context'
+        : 'Fresh OpenCode session created',
     };
   } catch (error) {
     req.log.error(error);
