@@ -59,6 +59,8 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
   // Event handlers (extracted to separate hook)
   const {
     currentReasoningRef,
+    textPartsRef,
+    currentTextMessageIdRef,
     handleAgentStream,
     handleAgentReasoning,
     handleThinkingComplete,
@@ -243,6 +245,8 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     setError(null);
     setSessionUpdates(null);
     currentReasoningRef.current = null;
+    textPartsRef.current.clear();
+    currentTextMessageIdRef.current = null;
   }, []);
 
   const setToolEventsState = useCallback((events: ToolEvent[]) => {

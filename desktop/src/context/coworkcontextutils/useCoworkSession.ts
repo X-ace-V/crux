@@ -220,13 +220,37 @@ export const useCoworkSession = (sse: SSEDeps) => {
             }
           }
 
-          // Get content - support both old (content) and new (finalText) schema
-          const messageContent = msg.role === 'assistant'
-            ? (msg.finalText || msg.content || '')
-            : (msg.content || '');
+          // Build content from ALL text parts (sorted by ULID = chronological)
+          // Fallback to finalText for backwards compatibility
+          let messageContent = '';
+          if (msg.role === 'assistant') {
+            const textParts = (msg.parts || [])
+              .filter((p: StoredMessagePart) => p.type === 'text')
+              .sort((a: StoredMessagePart, b: StoredMessagePart) => a.id.localeCompare(b.id))
+              .map((p: StoredMessagePart) => p.text || '')
+              .filter(Boolean);
 
-          // Get reasoning - support both old (reasoning) and new (finalReasoning) schema
-          const messageReasoning = msg.finalReasoning || (msg as any).reasoning;
+            messageContent = textParts.length > 0
+              ? textParts.join('\n\n')
+              : (msg.finalText || msg.content || '');
+          } else {
+            messageContent = msg.content || '';
+          }
+
+          // Build reasoning from ALL reasoning parts (sorted by ULID = chronological)
+          // Fallback to finalReasoning for backwards compatibility
+          let messageReasoning = '';
+          if (msg.role === 'assistant') {
+            const reasoningParts = (msg.parts || [])
+              .filter((p: StoredMessagePart) => p.type === 'reasoning')
+              .sort((a: StoredMessagePart, b: StoredMessagePart) => a.id.localeCompare(b.id))
+              .map((p: StoredMessagePart) => p.text || '')
+              .filter(Boolean);
+
+            messageReasoning = reasoningParts.length > 0
+              ? reasoningParts.join('\n\n')
+              : (msg.finalReasoning || (msg as any).reasoning || '');
+          }
 
           // Parse reasoning with proper header detection (one step per header)
           let thinkingSteps: ThinkingStep[] | undefined = undefined;

@@ -18,7 +18,7 @@ const DiffViewer = ({
   truncated = false,
 }: DiffViewerProps) => {
   
-  const { hunks, isEmpty, isTooLarge, totalLines } = useMemo(() => {
+  const { hunks, isEmpty, isTooLarge } = useMemo(() => {
     const parsed = parseDiff(content, maxLines);
     
     if (parsed.hunks.length === 0) {
@@ -47,18 +47,6 @@ const DiffViewer = ({
     );
   }
 
-  // Too large state
-  if (isTooLarge && !truncated) {
-    return (
-      <div className="w-full rounded-md bg-black p-4 text-center">
-        <div className="text-[#f85149] text-sm mb-1">File too large</div>
-        <div className="text-[#6e7681] text-xs">
-          This diff has {totalLines} lines. Showing diffs over 200 lines is not supported.
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="w-full overflow-hidden rounded-md bg-black font-mono text-[11px] leading-normal">
       {hunks.map((hunk, hunkIndex) => (
@@ -67,10 +55,10 @@ const DiffViewer = ({
           {showHunkHeaders && (
             <HunkHeader header={hunk.header} />
           )}
-          
+
           {/* Hunk Lines */}
           {hunk.lines.map((line, lineIndex) => (
-            <DiffLine 
+            <DiffLine
               key={`${hunkIndex}-${lineIndex}`}
               line={line}
               showLineNumber={showLineNumbers}
@@ -78,6 +66,13 @@ const DiffViewer = ({
           ))}
         </div>
       ))}
+
+      {/* Truncation footer - only in full diff view, not preview */}
+      {isTooLarge && !truncated && (
+        <div className="px-3 py-2 text-center text-[#f85149] text-xs border-t border-[#30363d]">
+          File is too large
+        </div>
+      )}
     </div>
   );
 };

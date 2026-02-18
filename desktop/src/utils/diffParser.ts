@@ -103,11 +103,14 @@ export function parseDiff(rawDiff: string, maxLines: number = LINES_LIMIT): Pars
       totalLines++;
     }
 
-    currentHunk.lines.push({
-      type,
-      content: content || ' ', // Preserve empty lines
-      lineNo: currentLineNo,
-    });
+    // Stop adding lines if we've hit the limit (but continue counting totalLines)
+    if (totalLines <= maxLines) {
+      currentHunk.lines.push({
+        type,
+        content: content || ' ', // Preserve empty lines
+        lineNo: currentLineNo,
+      });
+    }
 
     // Increment line number for added and context lines (they exist in new file)
     if (type === 'added' || type === 'context') {

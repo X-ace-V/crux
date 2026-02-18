@@ -35,6 +35,10 @@ export const useSSEEventHandlers = (state: SSEStateDeps) => {
     text: string;
   } | null>(null);
 
+  // Track text parts by ID for accumulation (multiple text parts per message)
+  const textPartsRef = useRef<Map<string, string>>(new Map());
+  const currentTextMessageIdRef = useRef<string | null>(null);
+
   // --- Helper: Extract the first header from reasoning text ---
   const extractFirstHeader = useCallback((text: string): string | null => {
     if (!text) return null;
@@ -89,23 +93,42 @@ export const useSSEEventHandlers = (state: SSEStateDeps) => {
   // --- Event Handlers ---
 
   const handleAgentStream = useCallback((data: SSEAgentStreamEvent) => {
-    const messageId = data.messageId || data.id;
+    const messageId = data.messageId || 'unknown';
+    const partId = data.id;
+
+    // If this is a new message, clear accumulated text parts
+    if (currentTextMessageIdRef.current !== messageId) {
+      textPartsRef.current.clear();
+      currentTextMessageIdRef.current = messageId;
+    }
+
+    // Store/update this text part by its ID
+    if (partId && data.text) {
+      textPartsRef.current.set(partId, data.text);
+    }
+
+    // Build accumulated text from all parts (sorted by ID = chronological order via ULID)
+    const allPartIds = Array.from(textPartsRef.current.keys()).sort();
+    const accumulatedText = allPartIds
+      .map(id => textPartsRef.current.get(id))
+      .filter(Boolean)
+      .join('\n\n');
 
     // Handle OpenCode format (with streamStatus)
     if (data.streamStatus === 'start') {
-      state.setStreamingText(data.text);
+      state.setStreamingText(accumulatedText);
       state.setCurrentMessageId(messageId);
       state.setIsAgentWorking(true);
       state.setIsThinkingComplete(true);
     } else if (data.streamStatus === 'streaming') {
-      state.setStreamingText(data.text);
+      state.setStreamingText(accumulatedText);
       state.setIsAgentWorking(true);
     } else if (data.streamStatus === 'end' || data.streamStatus === 'complete') {
-      state.setStreamingText(data.text);
+      state.setStreamingText(accumulatedText);
     }
     // Handle simple chat format (with isNew/delta)
     else if (data.isNew !== undefined || data.delta !== undefined) {
-      state.setStreamingText(data.text);
+      state.setStreamingText(accumulatedText);
       state.setCurrentMessageId(messageId);
       state.setIsAgentWorking(true);
       state.setIsThinkingComplete(true);
@@ -267,8 +290,10 @@ export const useSSEEventHandlers = (state: SSEStateDeps) => {
     console.log('[SSE] Session idle - all work complete');
     state.setIsAgentWorking(false);
     state.setCurrentMessageId(null);
-    // Clear current reasoning for next message
+    // Clear current reasoning and text parts for next message
     currentReasoningRef.current = null;
+    textPartsRef.current.clear();
+    currentTextMessageIdRef.current = null;
   }, []);
 
   const handleError = useCallback((data: SSEErrorEvent) => {
@@ -284,6 +309,8 @@ export const useSSEEventHandlers = (state: SSEStateDeps) => {
 
   return {
     currentReasoningRef,
+    textPartsRef,
+    currentTextMessageIdRef,
     handleAgentStream,
     handleAgentReasoning,
     handleThinkingComplete,
