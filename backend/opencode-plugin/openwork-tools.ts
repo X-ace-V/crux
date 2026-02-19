@@ -3,6 +3,7 @@ import type { Plugin } from '@opencode-ai/plugin';
 import { tavily } from '@tavily/core';
 import { z } from 'zod';
 import { loadAllSkills, loadSkill } from '../services/skills.js';
+import { browserTools } from './browser-tools.js';
 
 export const OpenWorkToolsPlugin: Plugin = async () => {
   const tavilyKey = process.env.TAVILY_API_KEY;
@@ -20,6 +21,9 @@ export const OpenWorkToolsPlugin: Plugin = async () => {
 
   return {
     tool: {
+      // Browser automation tools
+      ...browserTools,
+
       // Web Search Tool
       web_search: {
         description: `Search the web for current information, news, documentation, or answers to questions.

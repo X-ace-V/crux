@@ -49,6 +49,11 @@ const DEFAULT_CONNECTORS: ConnectorsData = {
       name: 'Canva',
       connected: false,
     },
+    browser: {
+      id: 'browser',
+      name: 'Browser Control',
+      connected: false,
+    },
   },
 };
 
