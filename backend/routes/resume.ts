@@ -13,7 +13,8 @@ import { state } from '../state.js';
 import { resetMessageTracking } from '../listeners/messageHandlers.js';
 import { clearAllPendingMessages } from '../utils/messageStateHelpers.js';
 import { getSession, updateSession } from '../services/database.js';
-import { restoreChatHistory } from '../services/langchain.js';
+import { SANDBOX_PATH } from '../config.js';
+import { generateSandboxSystemPrompt, generateSystemPrompt } from '../services/systemPrompt.js';
 
 interface ResumeParams {
   id: string;
@@ -45,42 +46,21 @@ export const resumeSessionRoute = async (
 
     const { folderPath, mode } = dbSession;
 
-    // If session has no folder, set up for simple chat mode
-    if (!folderPath) {
-      state.currentSessionId = sessionId;
-      
-      // Restore chat history from database to LangChain memory
-      if (dbSession.messages && dbSession.messages.length > 0) {
-        const messagesToRestore = dbSession.messages.map((msg: any) => ({
-          role: msg.role,
-          content: msg.content || msg.finalText || '',
-        }));
-        restoreChatHistory(sessionId, messagesToRestore);
-        console.log(`[RESUME] Restored ${messagesToRestore.length} messages for simple chat`);
-      }
-      
-      console.log(`[RESUME] Session ${sessionId} resumed in simple mode (no folder)`);
-      return {
-        success: true,
-        sessionId,
-        mode: 'simple',
-        message: 'Session resumed in simple chat mode',
-      };
-    }
-
-    // --- OpenCode mode: full server spawn ---
-
-    // Kill existing server if running
-    killServer();
+    // Kill existing server before resuming
+    await killServer();
 
     // Clear stale state from any previous session
     resetMessageTracking();
     clearAllPendingMessages();
     console.log(`[RESUME] Cleared previous session state`);
 
-    // Start CLI server with the stored folder path
-    const serverUrl = await startOpencodeServer(folderPath);
-    console.log(`[RESUME] CLI running at ${serverUrl}`);
+    // Determine which folder to use
+    const targetFolder = folderPath || SANDBOX_PATH;
+    const isSandbox = !folderPath;
+
+    // Start CLI server with the appropriate folder
+    const serverUrl = await startOpencodeServer(targetFolder);
+    console.log(`[RESUME] OpenCode server running at ${serverUrl}`);
 
     // Create client and authenticate
     createClient(serverUrl);
@@ -88,6 +68,8 @@ export const resumeSessionRoute = async (
 
     // Set current session ID for event handlers
     state.currentSessionId = sessionId;
+    state.isSandboxMode = isSandbox;
+    state.currentFolderPath = folderPath;
 
     // Try to resume existing OpenCode session if we have one stored
     const storedOpencodeSessionId = dbSession.opencodeSessionId;
@@ -103,7 +85,6 @@ export const resumeSessionRoute = async (
         // Session exists in OpenCode - use it directly (full context preserved)
         opencodeSessionId = existingSession.id;
         isResumedSession = true;
-        // IMPORTANT: Set state.session so chat route can use it
         state.session = existingSession;
         console.log(`[RESUME] Successfully resumed OpenCode session: ${opencodeSessionId}`);
       } else {
@@ -111,6 +92,22 @@ export const resumeSessionRoute = async (
         console.log(`[RESUME] OpenCode session not found, creating fresh session`);
         const newSession = await createOpencodeSession();
         opencodeSessionId = newSession.id;
+
+        // Inject appropriate system prompt for fresh session
+        if (state.client) {
+          const systemPrompt = isSandbox
+            ? generateSandboxSystemPrompt(model, provider)
+            : generateSystemPrompt(folderPath!, model, provider);
+
+          await state.client.session.prompt({
+            path: { id: opencodeSessionId },
+            body: {
+              noReply: true,
+              parts: [{ type: 'text', text: systemPrompt }],
+            },
+          });
+          console.log(`[RESUME] System prompt injected (${isSandbox ? 'sandbox' : 'full'} mode)`);
+        }
 
         // Update DB with new OpenCode session ID
         await updateSession(sessionId, { opencodeSessionId });
@@ -121,6 +118,22 @@ export const resumeSessionRoute = async (
       const newSession = await createOpencodeSession();
       opencodeSessionId = newSession.id;
 
+      // Inject appropriate system prompt
+      if (state.client) {
+        const systemPrompt = isSandbox
+          ? generateSandboxSystemPrompt(model, provider)
+          : generateSystemPrompt(folderPath!, model, provider);
+
+        await state.client.session.prompt({
+          path: { id: opencodeSessionId },
+          body: {
+            noReply: true,
+            parts: [{ type: 'text', text: systemPrompt }],
+          },
+        });
+        console.log(`[RESUME] System prompt injected (${isSandbox ? 'sandbox' : 'full'} mode)`);
+      }
+
       // Update DB with new OpenCode session ID
       await updateSession(sessionId, { opencodeSessionId });
     }
@@ -128,14 +141,14 @@ export const resumeSessionRoute = async (
     // Start listening to events
     startEventListener();
 
-    console.log(`[RESUME] Session ${sessionId} fully resumed with OpenCode`);
+    console.log(`[RESUME] Session ${sessionId} resumed (${isSandbox ? 'sandbox' : 'folder'} mode)`);
 
     return {
       success: true,
       sessionId,
       opencodeSessionId,
-      mode: 'opencode',
-      folderPath,
+      mode: isSandbox ? 'sandbox' : 'opencode',
+      folderPath: folderPath || null,
       resumed: isResumedSession,
       message: isResumedSession
         ? 'Session resumed with full OpenCode context'

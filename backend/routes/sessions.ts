@@ -38,7 +38,7 @@ export const listSessionsRoute = async (
 // POST /api/sessions - Create new session
 interface CreateSessionBody {
   id: string;
-  mode?: 'simple' | 'opencode';
+  mode?: 'sandbox' | 'opencode';
   folderPath?: string;
 }
 
@@ -46,7 +46,7 @@ export const createSessionRoute = async (
   req: FastifyRequest<{ Body: CreateSessionBody }>,
   reply: FastifyReply
 ) => {
-  const { id, mode = 'simple', folderPath = null } = req.body;
+  const { id, mode = 'sandbox', folderPath = null } = req.body;
 
   if (!id) {
     return reply.code(400).send({ error: 'Session ID is required' });
@@ -95,7 +95,7 @@ export const getSessionRoute = async (
 // PATCH /api/sessions/:id - Update session (title, etc.)
 interface UpdateSessionBody {
   title?: string;
-  mode?: 'simple' | 'opencode';
+  mode?: 'sandbox' | 'opencode';
   folderPath?: string;
   opencodeSessionId?: string;
 }

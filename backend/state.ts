@@ -84,6 +84,9 @@ export interface State {
   messageStates: Map<string, MessageState>;
   pendingMessageIds: Set<string>;
   sdkToDbMessageId: Map<string, string>;
+  // Sandbox mode tracking
+  isSandboxMode: boolean;
+  currentFolderPath: string | null;
 }
 
 export const state: State = {
@@ -94,5 +97,8 @@ export const state: State = {
   currentSessionId: null,
   messageStates: new Map(),
   pendingMessageIds: new Set(),
-  sdkToDbMessageId: new Map(),                        
+  sdkToDbMessageId: new Map(),
+  // Sandbox mode - true when no user folder is connected
+  isSandboxMode: true,
+  currentFolderPath: null,
 };

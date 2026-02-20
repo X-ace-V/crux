@@ -26,7 +26,7 @@ const buildOpenworkConfig = () => ({
 });
 
 export const startOpencodeServer = (cwd: string): Promise<string> => {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     console.log(`[SERVER] Spawning ${OPENCODE_CMD}...`);
 
     const proc = spawn(OPENCODE_CMD, ['serve', '--port', OPENCODE_PORT.toString()], {
@@ -40,11 +40,13 @@ export const startOpencodeServer = (cwd: string): Promise<string> => {
     });
 
     state.serverProcess = proc;
+    let resolved = false;
 
     proc.stdout?.on('data', (data: Buffer) => {
       const msg = data.toString();
       sendSSE('log', { type: 'CLI_OUTPUT', message: msg });
-      if (msg.includes('http://')) {
+      if (msg.includes('http://') && !resolved) {
+        resolved = true;
         resolve(`http://127.0.0.1:${OPENCODE_PORT}`);
       }
     });
@@ -57,10 +59,19 @@ export const startOpencodeServer = (cwd: string): Promise<string> => {
     proc.on('close', (code: number | null) => {
       console.log(`[CLI] Process exited with code ${code}`);
       sendSSE('system', { message: `CLI exited with code ${code}` });
+      if (!resolved && code !== 0) {
+        resolved = true;
+        reject(new Error(`OpenCode server exited with code ${code}`));
+      }
     });
 
-    // Fallback timeout
-    setTimeout(() => resolve(`http://127.0.0.1:${OPENCODE_PORT}`), 3000);
+    // Fallback timeout - only if not resolved yet
+    setTimeout(() => {
+      if (!resolved) {
+        resolved = true;
+        resolve(`http://127.0.0.1:${OPENCODE_PORT}`);
+      }
+    }, 5000);
   });
 };
 
@@ -108,16 +119,37 @@ export const createSession = async (title: string = 'OpenWork Session'): Promise
   return state.session!;
 };
 
-export const killServer = (): void => {
+export const killServer = async (): Promise<void> => {
   if (state.serverProcess) {
+    const pid = state.serverProcess.pid;
     try {
-      if (state.serverProcess.pid) {
-        process.kill(state.serverProcess.pid);
+      if (pid) {
+        // On Windows, we need to kill the entire process tree
+        // because shell: true spawns cmd.exe which spawns the actual process
+        if (process.platform === 'win32') {
+          await new Promise<void>((resolve) => {
+            const killProc = spawn('taskkill', ['/F', '/T', '/PID', pid.toString()], {
+              shell: true,
+              stdio: 'ignore',
+            });
+            killProc.on('close', () => resolve());
+            // Timeout in case taskkill hangs
+            setTimeout(resolve, 2000);
+          });
+        } else {
+          try {
+            process.kill(-pid); // Kill process group on Unix
+          } catch {
+            process.kill(pid);
+          }
+        }
       }
     } catch (e) {
       // Already dead
     }
     state.serverProcess = null;
+    // Give OS time to release the port
+    await new Promise(resolve => setTimeout(resolve, 500));
   }
 };
 

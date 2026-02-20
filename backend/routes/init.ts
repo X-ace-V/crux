@@ -11,70 +11,66 @@ import { startEventListener } from '../listeners/index.js';
 import { state } from '../state.js';
 import { resetMessageTracking } from '../listeners/messageHandlers.js';
 import { clearAllPendingMessages } from '../utils/messageStateHelpers.js';
-import { getChatHistory } from '../services/langchain.js';
-import { getSession, updateSession, createSession as createDbSession } from '../services/database.js';
+import { createSession as createDbSession } from '../services/database.js';
 import { generateSystemPrompt } from '../services/systemPrompt.js';
+import { ulid } from 'ulid';
 
 interface InitBody {
   folderPath: string;
   provider?: string;
   model?: string;
-  sessionId: string;
 }
 
 export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: FastifyReply) => {
-  const { folderPath, provider = 'google', model = 'gemini-2.5-flash', sessionId } = req.body;
+  const { folderPath, provider = 'google', model = 'gemini-2.5-flash' } = req.body;
   const apiKey = process.env.GEMINI_API_KEY;
 
   if (!apiKey) {
     return reply.code(500).send({ error: 'GEMINI_API_KEY not set in .env file' });
   }
 
+  if (!folderPath) {
+    return reply.code(400).send({ error: 'folderPath is required' });
+  }
+
   try {
-    // Kill existing server if running
-    killServer();
+    // Kill existing server (sandbox or previous folder)
+    await killServer();
 
     // Clear any stale message state from previous session
     resetMessageTracking();
     clearAllPendingMessages();
-    console.log('[SERVER] Cleared previous session state');
+    console.log('[INIT] Cleared previous session state');
 
-    // Start CLI server
+    // Start CLI server with user's folder
     const serverUrl = await startOpencodeServer(folderPath);
-    console.log(`[SERVER] CLI running at ${serverUrl}`);
+    console.log(`[INIT] OpenCode server running at ${serverUrl}`);
 
     // Create client and authenticate
     createClient(serverUrl);
     await authenticate(provider, apiKey);
 
+    // Create OpenCode session
     const opencodeSession = await createSession();
+    console.log(`[INIT] OpenCode session created: ${opencodeSession.id}`);
 
-    // Link to our database session
-    if (sessionId) {
-      let dbSession = await getSession(sessionId);
-      
-      if (!dbSession) {
-        // Create if doesn't exist
-        dbSession = await createDbSession(sessionId, 'opencode', folderPath);
-      } else {
-        // Update existing session to opencode mode
-        await updateSession(sessionId, {
-          mode: 'opencode',
-          folderPath,
-          opencodeSessionId: opencodeSession.id,
-        });
-      }
-      
-      console.log(`[SERVER] Linked session ${sessionId} to OpenCode session ${opencodeSession.id}`);
-    }
+    // Create NEW database session for this folder
+    // Each folder connection = new session (no reusing old sessions)
+    const newSessionId = ulid();
+    await createDbSession(newSessionId, 'opencode', folderPath);
+    console.log(`[INIT] New database session created: ${newSessionId}`);
 
-    // Set current session ID for event handlers
-    state.currentSessionId = sessionId;
+    // Store the OpenCode session ID in the database for resumption
+    const { updateSession } = await import('../services/database.js');
+    await updateSession(newSessionId, { opencodeSessionId: opencodeSession.id });
+    console.log(`[INIT] Stored OpenCode session ID: ${opencodeSession.id}`);
 
-    // ============================================
-    // INJECT SYSTEM PROMPT FIRST (CRITICAL!)
-    // This must be the FIRST thing in the context
-    // ============================================
+    // Update state
+    state.currentSessionId = newSessionId;
+    state.isSandboxMode = false;
+    state.currentFolderPath = folderPath;
+
+    // Inject full system prompt (with file operation permissions)
     const systemPrompt = generateSystemPrompt(folderPath, model, provider);
     if (state.client) {
       await state.client.session.prompt({
@@ -84,31 +80,25 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
           parts: [{ type: 'text', text: systemPrompt }],
         },
       });
-      console.log(`[SERVER] System prompt injected into session`);
+      console.log('[INIT] System prompt injected');
     }
 
-    // Skills are now loaded on-demand via find_skills and use_skill tools
-    console.log(`[SERVER] Skills system ready (on-demand loading enabled)`);
-
-    // Inject previous chat history for context continuity (after skills)
-    const chatHistory = getChatHistory(sessionId);
-    if (chatHistory && state.client) {
-      await state.client.session.prompt({
-        path: { id: opencodeSession.id },
-        body: {
-          noReply: true,
-          parts: [{ type: 'text', text: chatHistory }],
-        },
-      });
-      console.log(`[SERVER] Chat history injected into session`);
-    }
-
-    console.log(`[SERVER] Session ID: ${opencodeSession.id}`);
+    // Skills are loaded on-demand via find_skills and use_skill tools
+    console.log('[INIT] Skills system ready (on-demand loading enabled)');
 
     // Start listening to events
     startEventListener();
 
-    return { success: true, sessionId, opencodeSessionId: opencodeSession.id };
+    console.log(`[INIT] Folder connected: ${folderPath}`);
+    console.log(`[INIT] Exited sandbox mode, now in full mode`);
+
+    return {
+      success: true,
+      sessionId: newSessionId,
+      opencodeSessionId: opencodeSession.id,
+      folderPath,
+      mode: 'opencode',
+    };
   } catch (error) {
     req.log.error(error);
     return reply.code(500).send({ error: (error as Error).message });

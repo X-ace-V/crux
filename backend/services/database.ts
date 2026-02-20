@@ -46,7 +46,7 @@ export interface Message {
 export interface ChatSession {
   id: string;
   title: string | null;
-  mode: 'simple' | 'opencode';
+  mode: 'sandbox' | 'opencode';
   folderPath: string | null;
   opencodeSessionId: string | null;
   createdAt: string;
@@ -161,7 +161,7 @@ const enrichSessionMessages = (session: ChatSession): ChatSession => {
 // Session CRUD operations
 export const createSession = async (
   id: string,
-  mode: 'simple' | 'opencode',
+  mode: 'sandbox' | 'opencode',
   folderPath: string | null = null
 ): Promise<ChatSession> => {
   await db.read();

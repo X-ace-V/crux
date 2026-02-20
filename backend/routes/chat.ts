@@ -4,6 +4,7 @@ import { state } from '../state.js';
 import { sendSSE } from '../services/sse.js';
 import {
   getSession,
+  createSession,
   addMessage,
   updateAssistantMessage,
   updateSession,
@@ -85,7 +86,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
   } = req.body;
 
   if (!state.client || !state.session?.id) {
-    return reply.code(400).send({ error: 'OpenCode session not initialized' });
+    return reply.code(503).send({ error: 'OpenCode server is starting up. Please try again in a moment.' });
   }
 
   if (!sessionId) {
@@ -98,8 +99,18 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
   try {
     // Get our session and check if first message
-    const session = await getSession(sessionId);
+    let session = await getSession(sessionId);
     const isFirstMessage = !session || session.messages.length === 0;
+
+    // Create session if it doesn't exist (sandbox mode)
+    if (!session) {
+      const mode = state.isSandboxMode ? 'sandbox' : 'opencode';
+      session = await createSession(sessionId, mode, state.currentFolderPath);
+      console.log(`[CHAT] Created new ${mode} session: ${sessionId}`);
+    }
+
+    // Update current session ID in state for event handlers
+    state.currentSessionId = sessionId;
 
     // Store user message (with image references)
     const userMessageId = `user-${Date.now()}`;
