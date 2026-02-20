@@ -107,6 +107,16 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       const mode = state.isSandboxMode ? 'sandbox' : 'opencode';
       session = await createSession(sessionId, mode, state.currentFolderPath);
       console.log(`[CHAT] Created new ${mode} session: ${sessionId}`);
+
+      // Store OpenCode session ID and projectID for resumption
+      if (state.session) {
+        const opencodeProjectId = (state.session as any).projectID || null;
+        await updateSession(sessionId, {
+          opencodeSessionId: state.session.id,
+          opencodeProjectId,
+        });
+        console.log(`[CHAT] Linked to OpenCode session: ${state.session.id}, projectId: ${opencodeProjectId}`);
+      }
     }
 
     // Update current session ID in state for event handlers

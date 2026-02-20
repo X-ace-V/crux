@@ -54,16 +54,23 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
     const opencodeSession = await createSession();
     console.log(`[INIT] OpenCode session created: ${opencodeSession.id}`);
 
+    // Extract projectID from OpenCode session (git root commit hash or "global")
+    const opencodeProjectId = (opencodeSession as any).projectID || null;
+    console.log(`[INIT] OpenCode projectID: ${opencodeProjectId}`);
+
     // Create NEW database session for this folder
     // Each folder connection = new session (no reusing old sessions)
     const newSessionId = ulid();
     await createDbSession(newSessionId, 'opencode', folderPath);
     console.log(`[INIT] New database session created: ${newSessionId}`);
 
-    // Store the OpenCode session ID in the database for resumption
+    // Store the OpenCode session ID and projectID in the database for resumption
     const { updateSession } = await import('../services/database.js');
-    await updateSession(newSessionId, { opencodeSessionId: opencodeSession.id });
-    console.log(`[INIT] Stored OpenCode session ID: ${opencodeSession.id}`);
+    await updateSession(newSessionId, {
+      opencodeSessionId: opencodeSession.id,
+      opencodeProjectId: opencodeProjectId,
+    });
+    console.log(`[INIT] Stored OpenCode session ID: ${opencodeSession.id}, projectID: ${opencodeProjectId}`);
 
     // Update state
     state.currentSessionId = newSessionId;
@@ -96,6 +103,7 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
       success: true,
       sessionId: newSessionId,
       opencodeSessionId: opencodeSession.id,
+      opencodeProjectId,
       folderPath,
       mode: 'opencode',
     };

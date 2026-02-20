@@ -73,8 +73,12 @@ export const resumeSessionRoute = async (
 
     // Try to resume existing OpenCode session if we have one stored
     const storedOpencodeSessionId = dbSession.opencodeSessionId;
+    const storedProjectId = dbSession.opencodeProjectId;
     let opencodeSessionId: string;
+    let opencodeProjectId: string | null = storedProjectId;
     let isResumedSession = false;
+
+    console.log(`[RESUME] Stored OpenCode data - sessionId: ${storedOpencodeSessionId}, projectId: ${storedProjectId}`);
 
     if (storedOpencodeSessionId) {
       console.log(`[RESUME] Attempting to resume OpenCode session: ${storedOpencodeSessionId}`);
@@ -84,14 +88,16 @@ export const resumeSessionRoute = async (
       if (existingSession) {
         // Session exists in OpenCode - use it directly (full context preserved)
         opencodeSessionId = existingSession.id;
+        opencodeProjectId = (existingSession as any).projectID || storedProjectId;
         isResumedSession = true;
         state.session = existingSession;
-        console.log(`[RESUME] Successfully resumed OpenCode session: ${opencodeSessionId}`);
+        console.log(`[RESUME] Successfully resumed OpenCode session: ${opencodeSessionId} (projectId: ${opencodeProjectId})`);
       } else {
         // Session not found in OpenCode - create fresh session
-        console.log(`[RESUME] OpenCode session not found, creating fresh session`);
+        console.log(`[RESUME] OpenCode session not found (stored projectId: ${storedProjectId}), creating fresh session`);
         const newSession = await createOpencodeSession();
         opencodeSessionId = newSession.id;
+        opencodeProjectId = (newSession as any).projectID || null;
 
         // Inject appropriate system prompt for fresh session
         if (state.client) {
@@ -109,14 +115,19 @@ export const resumeSessionRoute = async (
           console.log(`[RESUME] System prompt injected (${isSandbox ? 'sandbox' : 'full'} mode)`);
         }
 
-        // Update DB with new OpenCode session ID
-        await updateSession(sessionId, { opencodeSessionId });
+        // Update DB with new OpenCode session ID and projectId
+        await updateSession(sessionId, {
+          opencodeSessionId,
+          opencodeProjectId,
+        });
+        console.log(`[RESUME] Updated DB with new OpenCode session: ${opencodeSessionId}, projectId: ${opencodeProjectId}`);
       }
     } else {
       // No stored session - create new
       console.log(`[RESUME] No stored OpenCode session, creating new`);
       const newSession = await createOpencodeSession();
       opencodeSessionId = newSession.id;
+      opencodeProjectId = (newSession as any).projectID || null;
 
       // Inject appropriate system prompt
       if (state.client) {
@@ -134,8 +145,12 @@ export const resumeSessionRoute = async (
         console.log(`[RESUME] System prompt injected (${isSandbox ? 'sandbox' : 'full'} mode)`);
       }
 
-      // Update DB with new OpenCode session ID
-      await updateSession(sessionId, { opencodeSessionId });
+      // Update DB with new OpenCode session ID and projectId
+      await updateSession(sessionId, {
+        opencodeSessionId,
+        opencodeProjectId,
+      });
+      console.log(`[RESUME] Stored new OpenCode session: ${opencodeSessionId}, projectId: ${opencodeProjectId}`);
     }
 
     // Start listening to events
@@ -147,6 +162,7 @@ export const resumeSessionRoute = async (
       success: true,
       sessionId,
       opencodeSessionId,
+      opencodeProjectId,
       mode: isSandbox ? 'sandbox' : 'opencode',
       folderPath: folderPath || null,
       resumed: isResumedSession,

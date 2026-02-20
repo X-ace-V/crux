@@ -49,6 +49,7 @@ export interface ChatSession {
   mode: 'sandbox' | 'opencode';
   folderPath: string | null;
   opencodeSessionId: string | null;
+  opencodeProjectId: string | null;  // OpenCode's projectID (git root commit hash or "global")
   createdAt: string;
   updatedAt: string;
   messages: Message[];
@@ -172,6 +173,7 @@ export const createSession = async (
     mode,
     folderPath,
     opencodeSessionId: null,
+    opencodeProjectId: null,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     messages: [],
@@ -197,7 +199,7 @@ export const getAllSessions = async (): Promise<ChatSession[]> => {
 
 export const updateSession = async (
   id: string,
-  updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'folderPath' | 'mode'>>
+  updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'opencodeProjectId' | 'folderPath' | 'mode'>>
 ): Promise<ChatSession | null> => {
   await db.read();
 
