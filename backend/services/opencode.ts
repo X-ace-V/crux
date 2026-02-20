@@ -12,8 +12,8 @@ import { buildMCPConfig } from './mcp.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// OpenCode base config
-const buildOpenworkConfig = () => ({
+// OpenCode base config for FULL mode (folder connected)
+const buildFullModeConfig = () => ({
   permission: {
     question: 'deny',
   },
@@ -25,9 +25,36 @@ const buildOpenworkConfig = () => ({
   mcp: buildMCPConfig(),
 });
 
-export const startOpencodeServer = (cwd: string): Promise<string> => {
+// OpenCode config for SANDBOX mode (no folder connected)
+// Denies all file operation tools at the system level
+const buildSandboxModeConfig = () => ({
+  permission: {
+    question: 'deny',
+    // Block all file/system operations in sandbox mode
+    read: 'deny',
+    write: 'deny',
+    edit: 'deny',
+    bash: 'deny',
+    glob: 'deny',
+    grep: 'deny',
+    list: 'deny',
+    patch: 'deny',
+    notebook_edit: 'deny',
+  },
+  // Load custom plugin with tools (web_search, browser, skills still work)
+  plugin: [
+    `file://${path.resolve(__dirname, '../opencode-plugin/openwork-tools.ts')}`,
+  ],
+  // MCP Servers (loaded dynamically)
+  mcp: buildMCPConfig(),
+});
+
+export const startOpencodeServer = (cwd: string, sandboxMode: boolean = false): Promise<string> => {
   return new Promise((resolve, reject) => {
-    console.log(`[SERVER] Spawning ${OPENCODE_CMD}...`);
+    console.log(`[SERVER] Spawning ${OPENCODE_CMD}... (${sandboxMode ? 'SANDBOX' : 'FULL'} mode)`);
+
+    // Use different config based on mode
+    const config = sandboxMode ? buildSandboxModeConfig() : buildFullModeConfig();
 
     const proc = spawn(OPENCODE_CMD, ['serve', '--port', OPENCODE_PORT.toString()], {
       cwd,
@@ -35,7 +62,7 @@ export const startOpencodeServer = (cwd: string): Promise<string> => {
       stdio: 'pipe',
       env: {
         ...process.env,
-        OPENCODE_CONFIG_CONTENT: JSON.stringify(buildOpenworkConfig()),
+        OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
       },
     });
 

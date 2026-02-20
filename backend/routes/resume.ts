@@ -58,8 +58,8 @@ export const resumeSessionRoute = async (
     const targetFolder = folderPath || SANDBOX_PATH;
     const isSandbox = !folderPath;
 
-    // Start CLI server with the appropriate folder
-    const serverUrl = await startOpencodeServer(targetFolder);
+    // Start CLI server with the appropriate folder and mode
+    const serverUrl = await startOpencodeServer(targetFolder, isSandbox);
     console.log(`[RESUME] OpenCode server running at ${serverUrl}`);
 
     // Create client and authenticate

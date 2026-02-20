@@ -75,8 +75,8 @@ const startSandboxMode = async () => {
       console.log('[SERVER] Created sandbox directory:', SANDBOX_PATH);
     }
 
-    // Start OpenCode server with sandbox folder
-    const serverUrl = await startOpencodeServer(SANDBOX_PATH);
+    // Start OpenCode server with sandbox folder (sandbox mode = true)
+    const serverUrl = await startOpencodeServer(SANDBOX_PATH, true);
     console.log(`[SERVER] OpenCode sandbox server spawned at ${serverUrl}`);
 
     // Create client and authenticate (with retry for server startup)
