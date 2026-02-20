@@ -1,10 +1,8 @@
 // api/coworkApi.ts
 
 import type {
-  InitRequest,
   InitResponse,
   ChatRequest,
-  ChatSimpleRequest,
   ChatResponse,
   ChatSessionSummary,
   ChatSessionFull,
@@ -59,7 +57,7 @@ export const fetchSession = async (sessionId: string): Promise<ChatSessionFull |
  */
 export const createSession = async (
   sessionId: string,
-  mode: 'simple' | 'opencode' = 'simple',
+  mode: 'sandbox' | 'opencode' = 'sandbox',
   folderPath: string | null = null
 ): Promise<ChatSessionFull> => {
   const response = await fetch(`${COWORK_API_URL}/sessions`, {
@@ -81,7 +79,7 @@ export const createSession = async (
  */
 export const updateSessionApi = async (
   sessionId: string,
-  updates: { title?: string; mode?: 'simple' | 'opencode'; folderPath?: string }
+  updates: { title?: string; mode?: 'sandbox' | 'opencode'; folderPath?: string }
 ): Promise<ChatSessionFull> => {
   const response = await fetch(`${COWORK_API_URL}/sessions/${sessionId}`, {
     method: 'PATCH',
@@ -114,16 +112,16 @@ export const deleteSessionApi = async (sessionId: string): Promise<boolean> => {
 
 /**
  * Initialize OpenCode server with a folder path
+ * Backend creates a new session and returns the new sessionId
  */
 export const initCoworkSession = async (
   folderPath: string,
-  sessionId: string,
   provider: string = 'google'
 ): Promise<InitResponse> => {
   const response = await fetch(`${COWORK_API_URL}/init`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ folderPath, sessionId, provider } as InitRequest),
+    body: JSON.stringify({ folderPath, provider }),
   });
 
   if (!response.ok) {
@@ -156,27 +154,6 @@ export const sendAgentMessage = async (
       provider,
       images
     } as ChatRequest),
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to send message' }));
-    throw new Error(error.error || 'Failed to send message');
-  }
-
-  return response.json();
-};
-
-/**
- * Send message to simple chat (when no folder connected)
- */
-export const sendSimpleMessage = async (
-  message: string,
-  sessionId: string
-): Promise<ChatResponse> => {
-  const response = await fetch(`${COWORK_API_URL}/chat-simple`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, sessionId } as ChatSimpleRequest),
   });
 
   if (!response.ok) {

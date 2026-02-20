@@ -5,7 +5,7 @@ interface ChatSession {
   id: string;
   plan_id?: string;
   title: string | null;
-  mode?: 'simple' | 'opencode';
+  mode?: 'sandbox' | 'opencode';
   created_at?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -96,7 +96,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
 
       // Filter based on current mode
       const filteredSessions = allSessions.filter((session) => {
-        const isCoworkSession = session.mode === 'simple' || session.mode === 'opencode';
+        const isCoworkSession = session.mode === 'sandbox' || session.mode === 'opencode';
         return isCoworkMode ? isCoworkSession : !isCoworkSession;
       });
 
@@ -109,7 +109,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   };
 
   const handleSessionClick = (session: ChatSession) => {
-    if (session.mode === 'simple' || session.mode === 'opencode') {
+    if (session.mode === 'sandbox' || session.mode === 'opencode') {
       // Cowork session
       navigate(`/cowork/${session.id}`);
     } else {

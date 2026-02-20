@@ -12,7 +12,6 @@ import { useCoworkSSE } from '../hooks/useCoworkSSE';
 import {
   initCoworkSession,
   sendAgentMessage,
-  sendSimpleMessage,
 } from '../api/coworkApi';
 import { useCoworkSession } from './coworkcontextutils/useCoworkSession';
 import type { CoworkContextType } from './coworkcontextutils/coworkTypes';
@@ -186,26 +185,28 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       session.setError(null);
 
       try {
-        let currentSessionId = session.sessionId;
-        if (!currentSessionId) {
-          currentSessionId = crypto.randomUUID();
-          session.setSessionId(currentSessionId);
-          session.lastLoadedSessionRef.current = currentSessionId;
-          session.skipNextUrlEffectRef.current = true;
-          session.navigate(`/cowork/${currentSessionId}`, { replace: true });
-        }
+        // Backend creates new session and returns the new sessionId
+        const response = await initCoworkSession(path);
 
-        const response = await initCoworkSession(path, currentSessionId);
-
-        if (response.success) {
-          session.setOpencodeSessionId(response.opencodeSessionId || null);
-          session.setFolderPath(path);
-          session.setFolderName(name);
+        if (response.success && response.sessionId) {
+          // Clear previous state
           session.setMessages([]);
           clearToolEvents();
           clearFileDiffs();
+          clearThinkingSteps();
 
-          console.log('[Cowork] Folder connected:', name, 'Session:', currentSessionId);
+          // Set new session state
+          session.setSessionId(response.sessionId);
+          session.setOpencodeSessionId(response.opencodeSessionId || null);
+          session.setFolderPath(path);
+          session.setFolderName(name);
+
+          // Navigate to new session
+          session.lastLoadedSessionRef.current = response.sessionId;
+          session.skipNextUrlEffectRef.current = true;
+          session.navigate(`/cowork/${response.sessionId}`, { replace: true });
+
+          console.log('[Cowork] Folder connected:', name, 'New session:', response.sessionId);
         } else {
           throw new Error(response.error || 'Failed to initialize session');
         }
@@ -217,7 +218,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         session.setIsInitializing(false);
       }
     },
-    [session.sessionId, session.navigate, clearToolEvents, clearFileDiffs]
+    [session.navigate, clearToolEvents, clearFileDiffs, clearThinkingSteps]
   );
 
   const disconnectFolder = useCallback(() => {
@@ -256,11 +257,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       session.setError(null);
 
       try {
-        if (session.isFolderConnected) {
-          await sendAgentMessage(text, currentSessionId, coworkMode, 'gemini-2.5-flash', 'google', images);
-        } else {
-          await sendSimpleMessage(text, currentSessionId);
-        }
+        // Always use sendAgentMessage - OpenCode is always running (sandbox or folder mode)
+        await sendAgentMessage(text, currentSessionId, coworkMode, 'gemini-2.5-flash', 'google', images);
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to send message';
         session.setError(message);
@@ -276,7 +274,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         ]);
       }
     },
-    [session.sessionId, session.isFolderConnected, coworkMode, session.navigate]
+    [session.sessionId, coworkMode, session.navigate]
   );
 
   const clearError = useCallback(() => {

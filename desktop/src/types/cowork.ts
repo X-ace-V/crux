@@ -140,11 +140,6 @@ export interface ChatRequest {
   images?: ChatImage[];
 }
 
-export interface ChatSimpleRequest {
-  message: string;
-  sessionId: string;
-}
-
 export interface ChatResponse {
   status: string;
   error?: string;
@@ -153,7 +148,7 @@ export interface ChatResponse {
 export interface ChatSessionSummary {
   id: string;
   title: string | null;
-  mode: 'simple' | 'opencode';
+  mode: 'sandbox' | 'opencode';
   folderPath: string | null;
   createdAt: string;
   updatedAt: string;
@@ -207,7 +202,7 @@ export interface ToolCall {
 export interface ChatSessionFull {
   id: string;
   title: string | null;
-  mode: 'simple' | 'opencode';
+  mode: 'sandbox' | 'opencode';
   folderPath: string | null;
   opencodeSessionId: string | null;
   createdAt: string;
@@ -242,7 +237,7 @@ export interface ChatImage {
 export interface ResumeResponse {
   success: boolean;
   sessionId: string;
-  mode: 'simple' | 'opencode';
+  mode: 'sandbox' | 'opencode';
   folderPath?: string;
   opencodeSessionId?: string;
   message: string;

@@ -266,7 +266,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
             role: msg.role === 'assistant' ? 'agent' : 'user',
             content: messageContent,
             isStreaming: false,
-            isAgentMode: session.mode === 'opencode',
+            isAgentMode: true, // Always agent mode - OpenCode is always running (sandbox or folder)
             thinkingSteps: thinkingSteps,
           };
         });
