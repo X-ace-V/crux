@@ -16,10 +16,11 @@ const __dirname = path.dirname(__filename);
 const buildFullModeConfig = () => ({
   permission: {
     question: 'deny',
+    websearch: 'allow',  // Enable built-in Exa websearch
   },
   // Load custom plugin with tools
   plugin: [
-    `file://${path.resolve(__dirname, '../opencode-plugin/openwork-tools.ts')}`,
+    `file://${path.resolve(__dirname, '../custom-plugin/custom-tools.ts')}`,
   ],
   // MCP Servers (loaded dynamically)
   mcp: buildMCPConfig(),
@@ -30,6 +31,8 @@ const buildFullModeConfig = () => ({
 const buildSandboxModeConfig = () => ({
   permission: {
     question: 'deny',
+    websearch: 'allow',  // Web search works in sandbox
+    webfetch: 'allow',   // Web fetch works in sandbox
     // Block all file/system operations in sandbox mode
     read: 'deny',
     write: 'deny',
@@ -43,7 +46,7 @@ const buildSandboxModeConfig = () => ({
   },
   // Load custom plugin with tools (web_search, browser, skills still work)
   plugin: [
-    `file://${path.resolve(__dirname, '../opencode-plugin/openwork-tools.ts')}`,
+    `file://${path.resolve(__dirname, '../custom-plugin/custom-tools.ts')}`,
   ],
   // MCP Servers (loaded dynamically)
   mcp: buildMCPConfig(),
