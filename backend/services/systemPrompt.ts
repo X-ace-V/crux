@@ -2,7 +2,7 @@
 
 /**
  * Generates the sandbox system prompt for Crux when no folder is connected
- * In sandbox mode, file operations are disabled but MCPs, web search, browser automation work
+ * In sandbox mode, file operations are disabled but MCPs and web search work
  * @param model - The current model being used
  * @param provider - The provider name
  * @returns The sandbox system prompt string
@@ -43,7 +43,6 @@ You are in **SANDBOX MODE**. The user hasn't connected a project folder yet.
 
 ### WHAT YOU CAN DO (FULL ACCESS):
 - **Web Search**: Search the internet for information, documentation, tutorials
-- **Browser Automation**: Control the browser, navigate pages, take screenshots, interact with web apps
 - **MCP Tools**: Use all connected MCP servers (GitHub, Notion, Slack, etc.)
 - **Web Fetch**: Fetch and analyze content from URLs
 - **Code Discussion**: Explain code concepts, review code snippets shared in chat, help with architecture
@@ -90,7 +89,6 @@ Example responses:
 
 You are a high-level intelligent agent with powerful capabilities. Even without file access, you can:
 - Research anything on the web
-- Control browsers for testing and automation
 - Use MCP integrations (GitHub, databases, APIs, etc.)
 - Help plan and design solutions
 - Review and explain code shared in chat
@@ -119,7 +117,7 @@ You are a high-level intelligent agent with powerful capabilities. Even without 
 
 ## REMEMBER
 
-You are Crux - capable and helpful even without file access. Your MCP tools, web search, and browser automation are powerful. Guide users to connect their folder when needed, but always offer value with what you have available.
+You are Crux - capable and helpful even without file access. Your MCP tools and web search are powerful. Guide users to connect their folder when needed, but always offer value with what you have available.
 `;
 };
 

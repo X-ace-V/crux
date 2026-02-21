@@ -3,13 +3,12 @@ import 'dotenv/config';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
-import { PORT, BROWSER_WS_PORT, SANDBOX_PATH } from './config.js';
+import { PORT, SANDBOX_PATH } from './config.js';
 import { registerRoutes } from './routes/index.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { initDatabase } from './services/database.js';
-import { browserService } from './services/browserControl.js';
 import { startOpencodeServer, createClient, authenticate, createSession } from './services/opencode.js';
 import { startEventListener } from './listeners/index.js';
 import { state } from './state.js';
@@ -123,23 +122,6 @@ const startSandboxMode = async () => {
 };
 
 await startSandboxMode();
-
-// Start browser control WebSocket server
-browserService.start(BROWSER_WS_PORT);
-console.log(`[SERVER] Browser control WebSocket server started on port ${BROWSER_WS_PORT}`);
-
-// Auto-update connector status when browser extension connects/disconnects
-import { markConnectorConnected, disconnectConnector } from './services/connectors.js';
-
-browserService.on('connected', () => {
-  markConnectorConnected('browser');
-  console.log('[SERVER] Browser extension connected');
-});
-
-browserService.on('disconnected', () => {
-  disconnectConnector('browser');
-  console.log('[SERVER] Browser extension disconnected');
-});
 
 try {
   await fastify.listen({ port: PORT });

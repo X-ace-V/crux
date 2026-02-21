@@ -25,15 +25,6 @@ import {
   connectMCPRoute,
   disconnectMCPRoute,
 } from './mcp.js';
-import {
-  getBrowserStatusRoute,
-  getBrowserTabsRoute,
-  connectBrowserRoute,
-  disconnectBrowserRoute,
-  navigateBrowserRoute,
-  screenshotBrowserRoute,
-  browserCommandRoute,
-} from './browser.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/events', eventsRoute);
@@ -62,13 +53,4 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/mcp/status', getMCPStatusRoute);          // OpenCode MCP status
   fastify.post('/api/mcp/:id/connect', connectMCPRoute);      // Connect MCP (triggers OAuth if needed)
   fastify.post('/api/mcp/:id/disconnect', disconnectMCPRoute); // Disconnect MCP
-
-  // --- Browser Control Routes ---
-  fastify.get('/api/browser/status', getBrowserStatusRoute);
-  fastify.get('/api/browser/tabs', getBrowserTabsRoute);
-  fastify.post('/api/browser/connect', connectBrowserRoute);
-  fastify.post('/api/browser/disconnect', disconnectBrowserRoute);
-  fastify.post('/api/browser/navigate', navigateBrowserRoute);
-  fastify.post('/api/browser/screenshot', screenshotBrowserRoute);
-  fastify.post('/api/browser/command', browserCommandRoute);
 };

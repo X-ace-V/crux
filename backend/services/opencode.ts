@@ -8,6 +8,7 @@ import { sendSSE } from './sse.js';
 import path from 'path';                              
 import { fileURLToPath } from 'url';
 import { buildMCPConfig } from './mcp.js';
+import { buildProviderModelConfig } from '../config/modelConfig.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,6 +25,8 @@ const buildFullModeConfig = () => ({
   ],
   // MCP Servers (loaded dynamically)
   mcp: buildMCPConfig(),
+  // Provider model configs (thinkingBudget, etc.) to prevent empty responses
+  provider: buildProviderModelConfig(),
 });
 
 // OpenCode config for SANDBOX mode (no folder connected)
@@ -44,12 +47,14 @@ const buildSandboxModeConfig = () => ({
     patch: 'deny',
     notebook_edit: 'deny',
   },
-  // Load custom plugin with tools (web_search, browser, skills still work)
+  // Load custom plugin with tools (web_search, skills still work)
   plugin: [
     `file://${path.resolve(__dirname, '../custom-plugin/custom-tools.ts')}`,
   ],
   // MCP Servers (loaded dynamically)
   mcp: buildMCPConfig(),
+  // Provider model configs (thinkingBudget, etc.) to prevent empty responses
+  provider: buildProviderModelConfig(),
 });
 
 export const startOpencodeServer = (cwd: string, sandboxMode: boolean = false): Promise<string> => {
