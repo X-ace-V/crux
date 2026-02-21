@@ -830,4 +830,53 @@
 
   window.__devBrowser_getAISnapshot = getAISnapshot;
   window.__devBrowser_selectSnapshotRef = selectSnapshotRef;
+
+  // Message passing for content script communication (isolated world)
+  window.addEventListener('message', function(event) {
+    if (event.source !== window) return;
+
+    if (event.data && event.data.type === '__OPENCODE_SNAPSHOT_REQUEST') {
+      try {
+        const snapshot = getAISnapshot(event.data.options || {});
+        window.postMessage({
+          type: '__OPENCODE_SNAPSHOT_RESPONSE',
+          requestId: event.data.requestId,
+          success: true,
+          snapshot: snapshot
+        }, '*');
+      } catch (err) {
+        window.postMessage({
+          type: '__OPENCODE_SNAPSHOT_RESPONSE',
+          requestId: event.data.requestId,
+          success: false,
+          error: err.message
+        }, '*');
+      }
+    }
+
+    if (event.data && event.data.type === '__OPENCODE_SELECT_REF_REQUEST') {
+      try {
+        const element = selectSnapshotRef(event.data.ref);
+        // Can't pass DOM element through postMessage, store it
+        window.__devBrowser_selectedElement = element;
+        const rect = element.getBoundingClientRect();
+        window.postMessage({
+          type: '__OPENCODE_SELECT_REF_RESPONSE',
+          requestId: event.data.requestId,
+          success: true,
+          rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+        }, '*');
+      } catch (err) {
+        window.postMessage({
+          type: '__OPENCODE_SELECT_REF_RESPONSE',
+          requestId: event.data.requestId,
+          success: false,
+          error: err.message
+        }, '*');
+      }
+    }
+  });
+
+  // Signal that snapshot script is ready
+  window.postMessage({ type: '__OPENCODE_SNAPSHOT_READY' }, '*');
 })();

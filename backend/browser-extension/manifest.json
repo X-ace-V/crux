@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "OpenCode Browser Control",
-  "version": "1.0.0",
+  "name": "Crux Browser Control",
+  "version": "1.0.1",
   "description": "Allows AI agent to control your browser with your existing sessions",
   "permissions": [
     "activeTab",
     "scripting",
     "tabs",
-    "storage"
+    "storage",
+    "offscreen"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -26,11 +27,5 @@
   "action": {
     "default_popup": "popup.html",
     "default_title": "OpenCode Browser Control"
-  },
-  "web_accessible_resources": [
-    {
-      "resources": ["snapshot.js"],
-      "matches": ["<all_urls>"]
-    }
-  ]
+  }
 }
