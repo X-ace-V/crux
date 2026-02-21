@@ -1,6 +1,11 @@
 // services/mcp.ts
 import { getAllConnectors } from './connectors.js';
 import { MCP_AUTH_CONFIGS } from './mcpAuth.js';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 export interface MCPServerConfig {
   type: 'remote' | 'local';
@@ -40,6 +45,16 @@ const MCP_NAMES: Record<string, string> = Object.fromEntries(
  */
 export const buildMCPConfig = (): MCPConfig => {
   const config: MCPConfig = {};
+
+  // Add local browser MCP
+  const browserMcpPath = path.resolve(__dirname, '../browser-mcp/src/index.ts');
+  config['browser'] = {
+    type: 'local',
+    command: ['npx', 'tsx', browserMcpPath],
+    enabled: true,
+    oauth: false,
+  };
+  console.log(`[MCP] browser configured (local MCP at ${browserMcpPath})`);
 
   for (const [mcpId, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
     const mcpConfig: MCPServerConfig = {

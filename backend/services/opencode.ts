@@ -71,6 +71,8 @@ export const startOpencodeServer = (cwd: string, sandboxMode: boolean = false): 
       env: {
         ...process.env,
         OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
+        // Browser MCP environment - CDP endpoint for browser automation
+        CDP_ENDPOINT: process.env.CDP_ENDPOINT,
       },
     });
 
