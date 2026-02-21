@@ -9,9 +9,10 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.1",
-    "playwright": "npm:rebrowser-playwright@^1.52.0"
+    "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@types/ws": "^8.5.13",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3"
   }

@@ -25,6 +25,7 @@ import {
   connectMCPRoute,
   disconnectMCPRoute,
 } from './mcp.js';
+import { registerBrowserRoutes } from './browser.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/events', eventsRoute);
@@ -53,4 +54,7 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/mcp/status', getMCPStatusRoute);          // OpenCode MCP status
   fastify.post('/api/mcp/:id/connect', connectMCPRoute);      // Connect MCP (triggers OAuth if needed)
   fastify.post('/api/mcp/:id/disconnect', disconnectMCPRoute); // Disconnect MCP
+
+  // --- Browser Extension Routes ---
+  registerBrowserRoutes(fastify);
 };

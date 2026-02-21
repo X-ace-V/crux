@@ -1,34 +1,27 @@
 // connection.ts
-// Simplified CDP connection management for browser automation
-// Based on Accomplish's dev-browser-mcp
+// WebSocket-based connection management for browser automation via Chrome extension
 
-import { chromium, type Browser, type Page } from 'playwright';
+import {
+  isExtensionConnected,
+  getExtensionInfo,
+  sendCommand,
+} from './websocket.js';
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
 export interface ConnectionConfig {
-  /** CDP endpoint URL (e.g. http://localhost:9222) */
-  cdpEndpoint: string;
-  /** Optional headers for CDP connection (e.g. auth) */
-  cdpHeaders?: Record<string, string>;
+  /** WebSocket server URL (default: ws://localhost:3001) */
+  wsEndpoint: string;
 }
-
-// ---------------------------------------------------------------------------
-// Shared state
-// ---------------------------------------------------------------------------
-
-let browser: Browser | null = null;
-let connectingPromise: Promise<Browser> | null = null;
-const pageRegistry = new Map<string, Page>();
 
 // ---------------------------------------------------------------------------
 // Configuration
 // ---------------------------------------------------------------------------
 
 let config: ConnectionConfig = {
-  cdpEndpoint: 'http://localhost:9222',
+  wsEndpoint: 'ws://localhost:3001',
 };
 
 export function configure(cfg: Partial<ConnectionConfig>): void {
@@ -39,14 +32,8 @@ export function configure(cfg: Partial<ConnectionConfig>): void {
  * Configure from environment variables
  */
 export function configureFromEnv(): ConnectionConfig {
-  const cdpEndpoint = process.env.CDP_ENDPOINT || 'http://localhost:9222';
-  const headers: Record<string, string> = {};
-
-  if (process.env.CDP_SECRET) {
-    headers['X-CDP-Secret'] = process.env.CDP_SECRET;
-  }
-
-  config = { cdpEndpoint, cdpHeaders: headers };
+  const wsEndpoint = process.env.BROWSER_WS_ENDPOINT || 'ws://localhost:3001';
+  config = { wsEndpoint };
   return config;
 }
 
@@ -54,110 +41,87 @@ export function configureFromEnv(): ConnectionConfig {
 // Connection Management
 // ---------------------------------------------------------------------------
 
-export function getBrowser(): Browser | null {
-  return browser;
+/**
+ * Check if the browser extension is connected
+ */
+export function isConnected(): boolean {
+  return isExtensionConnected();
 }
 
-export async function ensureConnected(): Promise<Browser> {
-  if (browser && browser.isConnected()) {
-    return browser;
+/**
+ * Ensure the extension is connected, throw if not
+ */
+export async function ensureConnected(): Promise<void> {
+  if (!isExtensionConnected()) {
+    throw new Error(
+      'Browser extension not connected. Please:\n' +
+      '1. Install the OpenCode Browser Control extension\n' +
+      '2. Load it in Chrome (chrome://extensions → Load unpacked)\n' +
+      '3. Check the extension popup shows "Connected"'
+    );
   }
+}
 
-  if (connectingPromise) {
-    return connectingPromise;
-  }
-
-  connectingPromise = (async () => {
-    try {
-      console.error(`[browser-mcp] Connecting to CDP at ${config.cdpEndpoint}...`);
-
-      const options: { headers?: Record<string, string> } = {};
-      if (config.cdpHeaders && Object.keys(config.cdpHeaders).length > 0) {
-        options.headers = config.cdpHeaders;
-      }
-
-      browser = await chromium.connectOverCDP(config.cdpEndpoint, options);
-      console.error('[browser-mcp] Connected to browser');
-
-      // Reset download behavior to Chrome's native
-      // (Playwright hijacks downloads by default)
-      try {
-        const cdpSession = await browser.newBrowserCDPSession();
-        await cdpSession.send('Browser.setDownloadBehavior', { behavior: 'default' });
-        await cdpSession.detach();
-      } catch (err) {
-        console.error('[browser-mcp] Failed to reset download behavior:', err);
-      }
-
-      return browser;
-    } finally {
-      connectingPromise = null;
-    }
-  })();
-
-  return connectingPromise;
+/**
+ * Get information about the connected extension
+ */
+export function getConnectionInfo(): { userAgent?: string } {
+  return getExtensionInfo();
 }
 
 // ---------------------------------------------------------------------------
-// Page Management
+// Page Management (via Extension)
 // ---------------------------------------------------------------------------
 
-export async function getPage(pageName: string = 'main'): Promise<Page> {
-  // Return existing page from registry
-  const existing = pageRegistry.get(pageName);
-  if (existing && !existing.isClosed()) {
-    return existing;
-  }
+// Track the current "page" - in extension mode, this is really the active tab
+let currentPageName = 'main';
 
-  // Create new page
-  const b = await ensureConnected();
-  const context = b.contexts()[0];
-  if (!context) {
-    throw new Error('No browser context available');
-  }
-
-  const page = await context.newPage();
-  pageRegistry.set(pageName, page);
-
-  page.on('close', () => {
-    pageRegistry.delete(pageName);
-  });
-
-  return page;
+/**
+ * Get the current page/tab
+ * In extension mode, we track which tab is "active" for commands
+ */
+export async function getPage(pageName: string = 'main'): Promise<string> {
+  await ensureConnected();
+  currentPageName = pageName;
+  return pageName;
 }
 
-export function listPages(): string[] {
-  return Array.from(pageRegistry.keys()).filter((name) => {
-    const page = pageRegistry.get(name);
-    return page && !page.isClosed();
-  });
-}
-
-export async function closePage(pageName: string): Promise<boolean> {
-  const page = pageRegistry.get(pageName);
-  if (!page) return false;
-
-  pageRegistry.delete(pageName);
-  if (!page.isClosed()) {
-    await page.close();
-  }
-  return true;
-}
-
+/**
+ * Reset connection state
+ */
 export function resetConnection(): void {
-  browser = null;
-  connectingPromise = null;
-  pageRegistry.clear();
+  currentPageName = 'main';
 }
 
 // ---------------------------------------------------------------------------
 // Utility Functions
 // ---------------------------------------------------------------------------
 
-export async function waitForPageLoad(page: Page, timeout = 3000): Promise<void> {
+/**
+ * Wait for page to load
+ * In extension mode, this sends a wait command
+ */
+export async function waitForPageLoad(timeout = 3000): Promise<void> {
   try {
-    await page.waitForLoadState('domcontentloaded', { timeout });
+    await sendCommand('wait', {
+      condition: 'timeout',
+      timeout: Math.min(timeout, 1000)
+    }, timeout + 1000);
   } catch {
-    // Intentionally ignore timeout - page may already be loaded
+    // Ignore timeout errors
+  }
+}
+
+/**
+ * Wait for page to stabilize (network idle)
+ */
+export async function waitForPageStable(timeout = 10000): Promise<void> {
+  try {
+    await sendCommand('wait', {
+      condition: 'network_idle',
+      timeout
+    }, timeout + 5000);
+  } catch {
+    // Ignore timeout errors - page may already be stable
   }
 }

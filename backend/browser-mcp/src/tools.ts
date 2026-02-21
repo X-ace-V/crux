@@ -1,80 +1,38 @@
 // tools.ts
 // Browser MCP Tool Definitions and Handlers
+// Using WebSocket connection to Chrome Extension instead of Playwright
 
-import type { Page, ElementHandle } from 'playwright';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { SNAPSHOT_SCRIPT, DEFAULT_SNAPSHOT_OPTIONS, type SnapshotOptions } from './snapshot.js';
 import {
   ensureConnected,
-  getPage,
-  listPages,
-  closePage,
   waitForPageLoad,
+  waitForPageStable,
 } from './connection.js';
-import { ensureBrowserRunning } from './browser-launcher.js';
-
-// ---------------------------------------------------------------------------
-// Track active page for tab switching
-// ---------------------------------------------------------------------------
-let activePageOverride: Page | null = null;
-
-// ---------------------------------------------------------------------------
-// Snapshot Functions
-// ---------------------------------------------------------------------------
-
-async function getAISnapshot(page: Page, options: SnapshotOptions = {}): Promise<string> {
-  const isInjected = await page.evaluate(() => {
-    return !!(globalThis as any).__devBrowser_getAISnapshot;
-  });
-
-  if (!isInjected) {
-    await page.evaluate((script: string) => {
-      eval(script);
-    }, SNAPSHOT_SCRIPT);
-  }
-
-  const optsToSend = {
-    interactiveOnly: options.interactiveOnly ?? true,
-    maxElements: options.maxElements ?? 300,
-    viewportOnly: options.viewportOnly ?? false,
-  };
-
-  const result = await page.evaluate((opts) => {
-    return (globalThis as any).__devBrowser_getAISnapshot(opts);
-  }, optsToSend);
-
-  const url = page.url();
-  const title = await page.title();
-
-  return `# Page: ${title}\n# URL: ${url}\n\n${result}`;
-}
-
-async function selectSnapshotRef(page: Page, ref: string): Promise<ElementHandle | null> {
-  const elementHandle = await page.evaluateHandle((refId: string) => {
-    const w = globalThis as any;
-    const refs = w.__devBrowserRefs;
-    if (!refs) {
-      throw new Error('No snapshot refs found. Call browser_snapshot first.');
-    }
-    const element = refs[refId];
-    if (!element) {
-      throw new Error(`Ref "${refId}" not found. Available refs: ${Object.keys(refs).join(', ')}`);
-    }
-    return element;
-  }, ref);
-
-  const element = elementHandle.asElement();
-  if (!element) {
-    await elementHandle.dispose();
-    return null;
-  }
-
-  return element;
-}
-
-function resetSnapshotManager() {
-  // Placeholder - snapshot state is maintained in page context via __devBrowserRefs
-}
+import {
+  sendNavigate,
+  sendSnapshot,
+  sendClick,
+  sendType,
+  sendKeyboard,
+  sendScroll,
+  sendScreenshot,
+  sendEvaluate,
+  sendWait,
+  sendHover,
+  sendSelect,
+  sendGetText,
+  sendIsVisible,
+  sendIsEnabled,
+  sendIsChecked,
+  sendDrag,
+  sendIframe,
+  sendTabs,
+  sendPages,
+  sendCanvasType,
+  sendHighlight,
+  sendSequence,
+  sendScript,
+} from './websocket.js';
 
 // ---------------------------------------------------------------------------
 // Helper Functions
@@ -83,82 +41,25 @@ function resetSnapshotManager() {
 function toAIFriendlyError(error: unknown, context: string): Error {
   const message = error instanceof Error ? error.message : String(error);
 
-  if (message.includes('strict mode violation')) {
+  if (message.includes('not connected')) {
     return new Error(
-      `Selector "${context}" matched multiple elements. Run browser_snapshot() to get updated refs.`
+      'Browser extension not connected. Please install the OpenCode Browser Control extension and ensure it shows "Connected" in the popup.'
     );
   }
 
-  if (message.includes('intercepts pointer events') || message.includes('element is not visible')) {
+  if (message.includes('not found') || message.includes('No snapshot refs')) {
     return new Error(
-      `Element "${context}" is blocked by another element (modal, overlay, or banner). ` +
-        `Try: 1) Look for close/dismiss buttons in the snapshot, 2) Press Escape, 3) Click outside the overlay.`
+      `Element "${context}" not found. Run browser_snapshot() to get updated refs.`
     );
   }
 
-  if (message.includes('Target closed') || message.includes('Page closed')) {
+  if (message.includes('timed out')) {
     return new Error(
-      `The page was closed. Use browser_pages(action="list") to see open pages.`
+      `Action "${context}" timed out. The page may be slow or unresponsive. Try taking a new browser_snapshot() to see current page state.`
     );
   }
 
   return new Error(`${message}. Try taking a new browser_snapshot() to see current page state.`);
-}
-
-async function getElementCoordinates(
-  element: ElementHandle
-): Promise<{ centerX: number; centerY: number; x: number; y: number; width: number; height: number } | null> {
-  try {
-    await element.scrollIntoViewIfNeeded();
-    const box = await element.boundingBox();
-    if (!box) return null;
-    return {
-      centerX: Math.round(box.x + box.width / 2),
-      centerY: Math.round(box.y + box.height / 2),
-      x: Math.round(box.x),
-      y: Math.round(box.y),
-      width: Math.round(box.width),
-      height: Math.round(box.height),
-    };
-  } catch {
-    return null;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Visual Highlight (Glow Effect)
-// ---------------------------------------------------------------------------
-
-async function injectActiveTabGlow(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    if (document.getElementById('__browser-mcp-glow')) return;
-    const style = document.createElement('style');
-    style.id = '__browser-mcp-glow';
-    style.textContent = `
-      @keyframes __browser-mcp-rainbow {
-        0% { box-shadow: inset 0 0 0 4px #ff0000; }
-        17% { box-shadow: inset 0 0 0 4px #ff8800; }
-        33% { box-shadow: inset 0 0 0 4px #ffff00; }
-        50% { box-shadow: inset 0 0 0 4px #00ff00; }
-        67% { box-shadow: inset 0 0 0 4px #0088ff; }
-        83% { box-shadow: inset 0 0 0 4px #8800ff; }
-        100% { box-shadow: inset 0 0 0 4px #ff0000; }
-      }
-      html.__browser-mcp-active {
-        animation: __browser-mcp-rainbow 3s linear infinite !important;
-      }
-    `;
-    document.head.appendChild(style);
-    document.documentElement.classList.add('__browser-mcp-active');
-  });
-}
-
-async function removeActiveTabGlow(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    document.documentElement.classList.remove('__browser-mcp-active');
-    const style = document.getElementById('__browser-mcp-glow');
-    if (style) style.remove();
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -366,7 +267,7 @@ interface BrowserBatchActionsInput {
 }
 
 // ---------------------------------------------------------------------------
-// Tool Definitions (All 25 Tools)
+// Tool Definitions (All 25 Tools) - UNCHANGED
 // ---------------------------------------------------------------------------
 
 export const toolDefinitions = [
@@ -747,12 +648,13 @@ export const toolDefinitions = [
 ];
 
 // ---------------------------------------------------------------------------
-// Tool Handler
+// Tool Handler - Using WebSocket Commands
 // ---------------------------------------------------------------------------
 
 export async function handleToolCall(name: string, args: unknown): Promise<CallToolResult> {
   try {
-    await ensureBrowserRunning();
+    // Ensure extension is connected for all browser tools
+    await ensureConnected();
 
     switch (name) {
       // -----------------------------------------------------------------------
@@ -764,12 +666,20 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
         if (!url.match(/^https?:\/\//i)) {
           url = 'https://' + url;
         }
-        const page = await getPage(input.page_name);
-        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-        await waitForPageLoad(page);
-        resetSnapshotManager();
-        const snapshot = await getAISnapshot(page, DEFAULT_SNAPSHOT_OPTIONS);
-        return { content: [{ type: 'text', text: snapshot }] };
+
+        // Navigate via extension
+        await sendNavigate(url);
+
+        // Wait for page to stabilize
+        await waitForPageStable(10000);
+
+        // Get snapshot
+        const result = await sendSnapshot({
+          interactive_only: true,
+          max_elements: 300,
+        });
+
+        return { content: [{ type: 'text', text: result.snapshot }] };
       }
 
       // -----------------------------------------------------------------------
@@ -777,13 +687,12 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_snapshot': {
         const input = args as BrowserSnapshotInput;
-        const page = await getPage(input.page_name);
-        const snapshot = await getAISnapshot(page, {
-          interactiveOnly: input.interactive_only ?? true,
-          maxElements: input.max_elements ?? 300,
-          viewportOnly: input.viewport_only,
+        const result = await sendSnapshot({
+          interactive_only: input.interactive_only ?? true,
+          max_elements: input.max_elements ?? 300,
+          viewport_only: input.viewport_only,
         });
-        return { content: [{ type: 'text', text: snapshot }] };
+        return { content: [{ type: 'text', text: result.snapshot }] };
       }
 
       // -----------------------------------------------------------------------
@@ -791,47 +700,20 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_click': {
         const input = args as BrowserClickInput;
-        const page = await getPage(input.page_name);
-        const viewport = page.viewportSize() || { width: 1280, height: 720 };
-        const button = input.button || 'left';
-        const clickCount = input.click_count || 1;
 
         try {
-          if (input.position) {
-            const x = viewport.width / 2;
-            const y = input.position === 'center-lower' ? (viewport.height * 2) / 3 : viewport.height / 2;
-            await page.mouse.click(x, y, { button, clickCount });
-            await waitForPageLoad(page);
-            return { content: [{ type: 'text', text: `Clicked at position (${x}, ${y})` }] };
-          }
+          const result = await sendClick({
+            ref: input.ref,
+            selector: input.selector,
+            x: input.x,
+            y: input.y,
+            position: input.position,
+            button: input.button,
+            click_count: input.click_count,
+          });
 
-          if (input.x !== undefined && input.y !== undefined) {
-            await page.mouse.click(input.x, input.y, { button, clickCount });
-            await waitForPageLoad(page);
-            return { content: [{ type: 'text', text: `Clicked at (${input.x}, ${input.y})` }] };
-          }
-
-          if (input.ref) {
-            const element = await selectSnapshotRef(page, input.ref);
-            if (!element) throw new Error(`Element with ref "${input.ref}" not found`);
-            const coords = await getElementCoordinates(element);
-            if (coords) {
-              await page.mouse.click(coords.centerX, coords.centerY, { button, clickCount });
-            } else {
-              await element.click({ button, clickCount });
-            }
-            await element.dispose();
-            await waitForPageLoad(page);
-            return { content: [{ type: 'text', text: `Clicked element [ref=${input.ref}]` }] };
-          }
-
-          if (input.selector) {
-            await page.click(input.selector, { button, clickCount });
-            await waitForPageLoad(page);
-            return { content: [{ type: 'text', text: `Clicked element: ${input.selector}` }] };
-          }
-
-          throw new Error('Must provide ref, selector, position, or x/y coordinates');
+          await waitForPageLoad();
+          return { content: [{ type: 'text', text: `Clicked ${result.target || 'element'}` }] };
         } catch (error) {
           throw toAIFriendlyError(error, input.ref || input.selector || 'click target');
         }
@@ -842,37 +724,20 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_type': {
         const input = args as BrowserTypeInput;
-        const page = await getPage(input.page_name);
 
         try {
-          if (input.ref) {
-            const element = await selectSnapshotRef(page, input.ref);
-            if (!element) throw new Error(`Element with ref "${input.ref}" not found`);
-            await element.click();
-            await element.fill(input.text);
-            if (input.press_enter) {
-              await page.keyboard.press('Enter');
-              await waitForPageLoad(page);
-            }
-            await element.dispose();
-            return { content: [{ type: 'text', text: `Typed "${input.text}" into [ref=${input.ref}]` }] };
-          }
+          const result = await sendType({
+            ref: input.ref,
+            selector: input.selector,
+            text: input.text,
+            press_enter: input.press_enter,
+          });
 
-          if (input.selector) {
-            await page.fill(input.selector, input.text);
-            if (input.press_enter) {
-              await page.keyboard.press('Enter');
-              await waitForPageLoad(page);
-            }
-            return { content: [{ type: 'text', text: `Typed "${input.text}" into ${input.selector}` }] };
-          }
-
-          await page.keyboard.type(input.text);
           if (input.press_enter) {
-            await page.keyboard.press('Enter');
-            await waitForPageLoad(page);
+            await waitForPageLoad();
           }
-          return { content: [{ type: 'text', text: `Typed "${input.text}" into focused element` }] };
+
+          return { content: [{ type: 'text', text: `Typed "${input.text}" into ${result.target || 'element'}` }] };
         } catch (error) {
           throw toAIFriendlyError(error, input.ref || input.selector || 'input');
         }
@@ -883,28 +748,20 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_keyboard': {
         const input = args as BrowserKeyboardInput;
-        const page = await getPage(input.page_name);
-        const delay = input.typing_delay ?? 20;
 
-        switch (input.action) {
-          case 'press':
-            if (!input.key) throw new Error('key is required for press action');
-            await page.keyboard.press(input.key);
-            return { content: [{ type: 'text', text: `Pressed key: ${input.key}` }] };
-          case 'type':
-            if (!input.text) throw new Error('text is required for type action');
-            await page.keyboard.type(input.text, { delay });
-            return { content: [{ type: 'text', text: `Typed: "${input.text}"` }] };
-          case 'down':
-            if (!input.key) throw new Error('key is required for down action');
-            await page.keyboard.down(input.key);
-            return { content: [{ type: 'text', text: `Key down: ${input.key}` }] };
-          case 'up':
-            if (!input.key) throw new Error('key is required for up action');
-            await page.keyboard.up(input.key);
-            return { content: [{ type: 'text', text: `Key up: ${input.key}` }] };
-          default:
-            throw new Error(`Unknown keyboard action: ${input.action}`);
+        const result = await sendKeyboard({
+          action: input.action,
+          key: input.key,
+          text: input.text,
+          typing_delay: input.typing_delay,
+        });
+
+        if (input.action === 'press' && input.key) {
+          return { content: [{ type: 'text', text: `Pressed key: ${input.key}` }] };
+        } else if (input.action === 'type' && input.text) {
+          return { content: [{ type: 'text', text: `Typed: "${input.text}"` }] };
+        } else {
+          return { content: [{ type: 'text', text: `Keyboard action: ${input.action}` }] };
         }
       }
 
@@ -913,72 +770,34 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_scroll': {
         const input = args as BrowserScrollInput;
-        const page = await getPage(input.page_name);
 
-        if (input.ref) {
-          const element = await selectSnapshotRef(page, input.ref);
-          if (!element) {
-            return { content: [{ type: 'text', text: `Error: Could not find element with ref "${input.ref}"` }], isError: true };
-          }
-          await element.scrollIntoViewIfNeeded();
-          resetSnapshotManager();
-          return { content: [{ type: 'text', text: `Scrolled [ref=${input.ref}] into view` }] };
-        }
+        const result = await sendScroll({
+          direction: input.direction,
+          amount: input.amount,
+          ref: input.ref,
+          selector: input.selector,
+          position: input.position,
+        });
 
-        if (input.selector) {
-          const element = await page.$(input.selector);
-          if (!element) {
-            return { content: [{ type: 'text', text: `Error: Could not find element matching "${input.selector}"` }], isError: true };
-          }
-          await element.scrollIntoViewIfNeeded();
-          resetSnapshotManager();
-          return { content: [{ type: 'text', text: `Scrolled "${input.selector}" into view` }] };
-        }
-
-        if (input.position) {
-          if (input.position === 'top') {
-            await page.evaluate(() => window.scrollTo(0, 0));
-          } else {
-            await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-          }
-          resetSnapshotManager();
+        if (input.ref || input.selector) {
+          const target = input.ref ? `[ref=${input.ref}]` : `"${input.selector}"`;
+          return { content: [{ type: 'text', text: `Scrolled ${target} into view` }] };
+        } else if (input.position) {
           return { content: [{ type: 'text', text: `Scrolled to ${input.position} of page` }] };
+        } else if (input.direction) {
+          return { content: [{ type: 'text', text: `Scrolled ${input.direction} by ${input.amount || 500}px` }] };
         }
 
-        if (input.direction) {
-          const scrollAmount = input.amount || 500;
-          let deltaX = 0, deltaY = 0;
-          switch (input.direction) {
-            case 'up': deltaY = -scrollAmount; break;
-            case 'down': deltaY = scrollAmount; break;
-            case 'left': deltaX = -scrollAmount; break;
-            case 'right': deltaX = scrollAmount; break;
-          }
-          const vp = page.viewportSize();
-          const centerX = (vp?.width || 1280) / 2;
-          const centerY = (vp?.height || 720) / 2;
-          await page.mouse.move(centerX, centerY);
-          await page.mouse.wheel(deltaX, deltaY);
-          resetSnapshotManager();
-          return { content: [{ type: 'text', text: `Scrolled ${input.direction} by ${scrollAmount}px` }] };
-        }
-
-        return { content: [{ type: 'text', text: 'Error: Provide direction, ref, selector, or position' }], isError: true };
+        return { content: [{ type: 'text', text: 'Scrolled' }] };
       }
 
       // -----------------------------------------------------------------------
       // browser_screenshot
       // -----------------------------------------------------------------------
       case 'browser_screenshot': {
-        const input = args as BrowserScreenshotInput;
-        const page = await getPage(input.page_name);
-        const buffer = await page.screenshot({
-          fullPage: input.full_page ?? false,
-          type: 'jpeg',
-          quality: 80,
-        });
+        const result = await sendScreenshot();
         return {
-          content: [{ type: 'image', data: buffer.toString('base64'), mimeType: 'image/jpeg' }],
+          content: [{ type: 'image', data: result.screenshot, mimeType: result.mimeType }],
         };
       }
 
@@ -987,10 +806,8 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_evaluate': {
         const input = args as BrowserEvaluateInput;
-        const page = await getPage(input.page_name);
-        const result = await page.evaluate((script) => eval(script), input.script);
-        const resultStr = result === undefined ? 'undefined' : JSON.stringify(result, null, 2);
-        return { content: [{ type: 'text', text: `Result: ${resultStr}` }] };
+        const result = await sendEvaluate(input.script);
+        return { content: [{ type: 'text', text: `Result: ${result.result}` }] };
       }
 
       // -----------------------------------------------------------------------
@@ -998,16 +815,21 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_pages': {
         const input = args as BrowserPagesInput;
+
         if (input.action === 'list') {
-          const pages = listPages();
-          return { content: [{ type: 'text', text: `Open pages: ${pages.join(', ') || '(none)'}` }] };
+          const result = await sendPages({ pageAction: 'list' });
+          return { content: [{ type: 'text', text: `Open pages: ${result.pages?.join(', ') || '(none)'}` }] };
         }
+
         if (input.action === 'close') {
-          if (!input.page_name) throw new Error('page_name is required for close action');
-          const closed = await closePage(input.page_name);
-          return { content: [{ type: 'text', text: closed ? `Closed page: ${input.page_name}` : `Page not found: ${input.page_name}` }] };
+          if (!input.page_name) {
+            return { content: [{ type: 'text', text: 'Error: page_name is required for close action' }], isError: true };
+          }
+          const result = await sendPages({ pageAction: 'close', pageName: input.page_name });
+          return { content: [{ type: 'text', text: result.closed ? `Closed page: ${input.page_name}` : `Page not found: ${input.page_name}` }] };
         }
-        throw new Error(`Unknown action: ${input.action}`);
+
+        return { content: [{ type: 'text', text: `Unknown action: ${input.action}` }], isError: true };
       }
 
       // -----------------------------------------------------------------------
@@ -1015,34 +837,29 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_wait': {
         const input = args as BrowserWaitInput;
-        const page = await getPage(input.page_name);
-        const timeout = input.timeout ?? 30000;
+
+        const result = await sendWait({
+          condition: input.condition,
+          selector: input.selector,
+          script: input.script,
+          timeout: input.timeout,
+        });
 
         switch (input.condition) {
           case 'selector':
-            if (!input.selector) return { content: [{ type: 'text', text: 'Error: selector is required' }], isError: true };
-            await page.waitForSelector(input.selector, { timeout });
             return { content: [{ type: 'text', text: `Element "${input.selector}" appeared` }] };
           case 'hidden':
-            if (!input.selector) return { content: [{ type: 'text', text: 'Error: selector is required' }], isError: true };
-            await page.waitForSelector(input.selector, { state: 'hidden', timeout });
             return { content: [{ type: 'text', text: `Element "${input.selector}" is now hidden` }] };
           case 'navigation':
-            await page.waitForNavigation({ timeout });
-            return { content: [{ type: 'text', text: `Navigation completed. Now at: ${page.url()}` }] };
+            return { content: [{ type: 'text', text: `Navigation completed. Now at: ${result.url || 'unknown'}` }] };
           case 'network_idle':
-            await page.waitForLoadState('networkidle', { timeout });
             return { content: [{ type: 'text', text: 'Network is idle' }] };
           case 'timeout':
-            const waitMs = input.timeout || 1000;
-            await page.waitForTimeout(waitMs);
-            return { content: [{ type: 'text', text: `Waited ${waitMs}ms` }] };
+            return { content: [{ type: 'text', text: `Waited ${input.timeout || 1000}ms` }] };
           case 'function':
-            if (!input.script) return { content: [{ type: 'text', text: 'Error: script is required for function condition' }], isError: true };
-            await page.waitForFunction(input.script, { timeout });
-            return { content: [{ type: 'text', text: `Custom condition met` }] };
+            return { content: [{ type: 'text', text: 'Custom condition met' }] };
           default:
-            return { content: [{ type: 'text', text: `Error: Unknown condition "${input.condition}"` }], isError: true };
+            return { content: [{ type: 'text', text: 'Wait completed' }] };
         }
       }
 
@@ -1051,31 +868,15 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_hover': {
         const input = args as BrowserHoverInput;
-        const page = await getPage(input.page_name);
 
-        if (input.x !== undefined && input.y !== undefined) {
-          await page.mouse.move(input.x, input.y);
-          return { content: [{ type: 'text', text: `Hovered at coordinates (${input.x}, ${input.y})` }] };
-        }
+        const result = await sendHover({
+          ref: input.ref,
+          selector: input.selector,
+          x: input.x,
+          y: input.y,
+        });
 
-        if (input.ref) {
-          const element = await selectSnapshotRef(page, input.ref);
-          if (!element) return { content: [{ type: 'text', text: `Error: Could not find element with ref "${input.ref}"` }], isError: true };
-          const coords = await getElementCoordinates(element);
-          if (coords) {
-            await page.mouse.move(coords.centerX, coords.centerY);
-            return { content: [{ type: 'text', text: `Hovered over [ref=${input.ref}] at (${coords.centerX}, ${coords.centerY})` }] };
-          }
-          await element.hover();
-          return { content: [{ type: 'text', text: `Hovered over [ref=${input.ref}]` }] };
-        }
-
-        if (input.selector) {
-          await page.hover(input.selector);
-          return { content: [{ type: 'text', text: `Hovered over "${input.selector}"` }] };
-        }
-
-        return { content: [{ type: 'text', text: 'Error: Provide ref, selector, or x/y coordinates' }], isError: true };
+        return { content: [{ type: 'text', text: `Hovered over ${result.target || 'element'}` }] };
       }
 
       // -----------------------------------------------------------------------
@@ -1083,55 +884,30 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_select': {
         const input = args as BrowserSelectInput;
-        const page = await getPage(input.page_name);
 
-        let selectOption: { value?: string; label?: string; index?: number } | undefined;
-        if (input.value !== undefined) selectOption = { value: input.value };
-        else if (input.label !== undefined) selectOption = { label: input.label };
-        else if (input.index !== undefined) selectOption = { index: input.index };
+        const result = await sendSelect({
+          ref: input.ref,
+          selector: input.selector,
+          value: input.value,
+          label: input.label,
+          index: input.index,
+        });
 
-        if (!selectOption) return { content: [{ type: 'text', text: 'Error: Provide value, label, or index' }], isError: true };
-
-        if (input.ref) {
-          const element = await selectSnapshotRef(page, input.ref);
-          if (!element) return { content: [{ type: 'text', text: `Error: Could not find element with ref "${input.ref}"` }], isError: true };
-          await element.selectOption(selectOption);
-          return { content: [{ type: 'text', text: `Selected option in [ref=${input.ref}]` }] };
-        }
-
-        if (input.selector) {
-          await page.selectOption(input.selector, selectOption);
-          return { content: [{ type: 'text', text: `Selected option in "${input.selector}"` }] };
-        }
-
-        return { content: [{ type: 'text', text: 'Error: Provide ref or selector' }], isError: true };
+        const target = input.ref ? `[ref=${input.ref}]` : `"${input.selector}"`;
+        return { content: [{ type: 'text', text: `Selected option in ${target}` }] };
       }
 
       // -----------------------------------------------------------------------
       // browser_file_upload
       // -----------------------------------------------------------------------
       case 'browser_file_upload': {
-        const input = args as BrowserFileUploadInput;
-        const page = await getPage(input.page_name);
-
-        if (!input.files || input.files.length === 0) {
-          return { content: [{ type: 'text', text: 'Error: At least one file path is required' }], isError: true };
-        }
-
-        let element: ElementHandle | null = null;
-        if (input.ref) {
-          element = await selectSnapshotRef(page, input.ref);
-        } else if (input.selector) {
-          element = await page.$(input.selector);
-        }
-
-        if (!element) {
-          return { content: [{ type: 'text', text: 'Error: Could not find file input element' }], isError: true };
-        }
-
-        await element.setInputFiles(input.files);
-        const target = input.ref ? `[ref=${input.ref}]` : `"${input.selector}"`;
-        return { content: [{ type: 'text', text: `Uploaded ${input.files.length} file(s) to ${target}` }] };
+        return {
+          content: [{
+            type: 'text',
+            text: 'Error: File upload is not supported in extension mode. Please use the browser\'s native file picker.',
+          }],
+          isError: true,
+        };
       }
 
       // -----------------------------------------------------------------------
@@ -1139,52 +915,19 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_drag': {
         const input = args as BrowserDragInput;
-        const page = await getPage(input.page_name);
 
-        let sourcePos: { x: number; y: number } | null = null;
-        let targetPos: { x: number; y: number } | null = null;
+        const result = await sendDrag({
+          source_ref: input.source_ref,
+          source_selector: input.source_selector,
+          source_x: input.source_x,
+          source_y: input.source_y,
+          target_ref: input.target_ref,
+          target_selector: input.target_selector,
+          target_x: input.target_x,
+          target_y: input.target_y,
+        });
 
-        if (input.source_x !== undefined && input.source_y !== undefined) {
-          sourcePos = { x: input.source_x, y: input.source_y };
-        } else if (input.source_ref) {
-          const element = await selectSnapshotRef(page, input.source_ref);
-          if (!element) return { content: [{ type: 'text', text: `Error: Could not find source with ref "${input.source_ref}"` }], isError: true };
-          const box = await element.boundingBox();
-          if (!box) return { content: [{ type: 'text', text: `Error: Source element has no bounding box` }], isError: true };
-          sourcePos = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-        } else if (input.source_selector) {
-          const element = await page.$(input.source_selector);
-          if (!element) return { content: [{ type: 'text', text: `Error: Could not find source "${input.source_selector}"` }], isError: true };
-          const box = await element.boundingBox();
-          if (!box) return { content: [{ type: 'text', text: `Error: Source element has no bounding box` }], isError: true };
-          sourcePos = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-        }
-
-        if (input.target_x !== undefined && input.target_y !== undefined) {
-          targetPos = { x: input.target_x, y: input.target_y };
-        } else if (input.target_ref) {
-          const element = await selectSnapshotRef(page, input.target_ref);
-          if (!element) return { content: [{ type: 'text', text: `Error: Could not find target with ref "${input.target_ref}"` }], isError: true };
-          const box = await element.boundingBox();
-          if (!box) return { content: [{ type: 'text', text: `Error: Target element has no bounding box` }], isError: true };
-          targetPos = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-        } else if (input.target_selector) {
-          const element = await page.$(input.target_selector);
-          if (!element) return { content: [{ type: 'text', text: `Error: Could not find target "${input.target_selector}"` }], isError: true };
-          const box = await element.boundingBox();
-          if (!box) return { content: [{ type: 'text', text: `Error: Target element has no bounding box` }], isError: true };
-          targetPos = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-        }
-
-        if (!sourcePos) return { content: [{ type: 'text', text: 'Error: Provide source_ref, source_selector, or source_x/y' }], isError: true };
-        if (!targetPos) return { content: [{ type: 'text', text: 'Error: Provide target_ref, target_selector, or target_x/y' }], isError: true };
-
-        await page.mouse.move(sourcePos.x, sourcePos.y);
-        await page.mouse.down();
-        await page.mouse.move(targetPos.x, targetPos.y, { steps: 10 });
-        await page.mouse.up();
-
-        return { content: [{ type: 'text', text: `Dragged from (${sourcePos.x}, ${sourcePos.y}) to (${targetPos.x}, ${targetPos.y})` }] };
+        return { content: [{ type: 'text', text: `Dragged from (${result.from?.x}, ${result.from?.y}) to (${result.to?.x}, ${result.to?.y})` }] };
       }
 
       // -----------------------------------------------------------------------
@@ -1192,28 +935,13 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_get_text': {
         const input = args as BrowserGetTextInput;
-        const page = await getPage(input.page_name);
 
-        let element: ElementHandle | null = null;
-        let target: string = '';
-
-        if (input.ref) {
-          element = await selectSnapshotRef(page, input.ref);
-          target = `[ref=${input.ref}]`;
-        } else if (input.selector) {
-          element = await page.$(input.selector);
-          target = `"${input.selector}"`;
-        }
-
-        if (!element) return { content: [{ type: 'text', text: `Error: Could not find element` }], isError: true };
-
-        const value = await element.evaluate((el) => {
-          if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return { type: 'value', text: el.value };
-          if (el instanceof HTMLSelectElement) return { type: 'value', text: el.options[el.selectedIndex]?.text || '' };
-          return { type: 'text', text: el.textContent || '' };
+        const result = await sendGetText({
+          ref: input.ref,
+          selector: input.selector,
         });
 
-        return { content: [{ type: 'text', text: `${target} ${value.type}: "${value.text}"` }] };
+        return { content: [{ type: 'text', text: `${result.target} ${result.type}: "${result.text}"` }] };
       }
 
       // -----------------------------------------------------------------------
@@ -1221,23 +949,15 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_is_visible': {
         const input = args as BrowserIsVisibleInput;
-        const page = await getPage(input.page_name);
 
         try {
-          if (input.ref) {
-            const element = await selectSnapshotRef(page, input.ref);
-            if (!element) return { content: [{ type: 'text', text: `false (element [ref=${input.ref}] not found)` }] };
-            const isVisible = await element.isVisible();
-            return { content: [{ type: 'text', text: `${isVisible}` }] };
-          } else if (input.selector) {
-            const element = await page.$(input.selector);
-            if (!element) return { content: [{ type: 'text', text: `false (element "${input.selector}" not found)` }] };
-            const isVisible = await element.isVisible();
-            return { content: [{ type: 'text', text: `${isVisible}` }] };
-          }
-          return { content: [{ type: 'text', text: 'Error: Provide ref or selector' }], isError: true };
-        } catch (err) {
-          return { content: [{ type: 'text', text: toAIFriendlyError(err, input.ref || input.selector || 'element').message }], isError: true };
+          const result = await sendIsVisible({
+            ref: input.ref,
+            selector: input.selector,
+          });
+          return { content: [{ type: 'text', text: `${result.visible}` }] };
+        } catch {
+          return { content: [{ type: 'text', text: 'false (element not found)' }] };
         }
       }
 
@@ -1246,23 +966,15 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_is_enabled': {
         const input = args as BrowserIsEnabledInput;
-        const page = await getPage(input.page_name);
 
         try {
-          if (input.ref) {
-            const element = await selectSnapshotRef(page, input.ref);
-            if (!element) return { content: [{ type: 'text', text: `false (element [ref=${input.ref}] not found)` }] };
-            const isEnabled = await element.isEnabled();
-            return { content: [{ type: 'text', text: `${isEnabled}` }] };
-          } else if (input.selector) {
-            const element = await page.$(input.selector);
-            if (!element) return { content: [{ type: 'text', text: `false (element "${input.selector}" not found)` }] };
-            const isEnabled = await element.isEnabled();
-            return { content: [{ type: 'text', text: `${isEnabled}` }] };
-          }
-          return { content: [{ type: 'text', text: 'Error: Provide ref or selector' }], isError: true };
-        } catch (err) {
-          return { content: [{ type: 'text', text: toAIFriendlyError(err, input.ref || input.selector || 'element').message }], isError: true };
+          const result = await sendIsEnabled({
+            ref: input.ref,
+            selector: input.selector,
+          });
+          return { content: [{ type: 'text', text: `${result.enabled}` }] };
+        } catch {
+          return { content: [{ type: 'text', text: 'false (element not found)' }] };
         }
       }
 
@@ -1271,23 +983,15 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_is_checked': {
         const input = args as BrowserIsCheckedInput;
-        const page = await getPage(input.page_name);
 
         try {
-          if (input.ref) {
-            const element = await selectSnapshotRef(page, input.ref);
-            if (!element) return { content: [{ type: 'text', text: `false (element [ref=${input.ref}] not found)` }] };
-            const isChecked = await element.isChecked();
-            return { content: [{ type: 'text', text: `${isChecked}` }] };
-          } else if (input.selector) {
-            const element = await page.$(input.selector);
-            if (!element) return { content: [{ type: 'text', text: `false (element "${input.selector}" not found)` }] };
-            const isChecked = await element.isChecked();
-            return { content: [{ type: 'text', text: `${isChecked}` }] };
-          }
-          return { content: [{ type: 'text', text: 'Error: Provide ref or selector' }], isError: true };
-        } catch (err) {
-          return { content: [{ type: 'text', text: toAIFriendlyError(err, input.ref || input.selector || 'element').message }], isError: true };
+          const result = await sendIsChecked({
+            ref: input.ref,
+            selector: input.selector,
+          });
+          return { content: [{ type: 'text', text: `${result.checked}` }] };
+        } catch {
+          return { content: [{ type: 'text', text: 'false (element not found)' }] };
         }
       }
 
@@ -1296,28 +1000,18 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_iframe': {
         const input = args as BrowserIframeInput;
-        const page = await getPage(input.page_name);
+
+        const result = await sendIframe({
+          action: input.action,
+          ref: input.ref,
+          selector: input.selector,
+        });
 
         if (input.action === 'enter') {
-          let frameElement: ElementHandle | null = null;
-          if (input.ref) {
-            frameElement = await selectSnapshotRef(page, input.ref);
-          } else if (input.selector) {
-            frameElement = await page.$(input.selector);
-          }
-
-          if (!frameElement) return { content: [{ type: 'text', text: 'Error: Could not find iframe' }], isError: true };
-
-          const frame = await frameElement.contentFrame();
-          if (!frame) return { content: [{ type: 'text', text: 'Error: Element is not an iframe' }], isError: true };
-
-          const frameUrl = frame.url();
-          return { content: [{ type: 'text', text: `Entered iframe. Frame URL: ${frameUrl}` }] };
-        } else if (input.action === 'exit') {
+          return { content: [{ type: 'text', text: `Entered iframe. Frame URL: ${result.url || 'unknown'}` }] };
+        } else {
           return { content: [{ type: 'text', text: 'Exited iframe. Now working with main page.' }] };
         }
-
-        return { content: [{ type: 'text', text: `Error: Unknown iframe action "${input.action}"` }], isError: true };
       }
 
       // -----------------------------------------------------------------------
@@ -1325,63 +1019,32 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_tabs': {
         const input = args as BrowserTabsInput;
-        const b = await ensureConnected();
 
-        if (input.action === 'list') {
-          const allPages = b.contexts().flatMap((ctx) => ctx.pages());
-          const pageList = allPages.map((p, i) => `${i}: ${p.url()}`).join('\n');
-          let output = `Open tabs (${allPages.length}):\n${pageList}`;
-          if (allPages.length > 1) {
-            output += `\n\nMultiple tabs detected! Use browser_tabs(action="switch", index=N) to switch.`;
+        const result = await sendTabs({
+          tabAction: input.action,
+          index: input.index,
+          timeout: input.timeout,
+        });
+
+        switch (input.action) {
+          case 'list': {
+            const tabs = result.tabs || [];
+            const tabList = tabs.map((t: any) => `${t.index}: ${t.url}`).join('\n');
+            let output = `Open tabs (${tabs.length}):\n${tabList}`;
+            if (tabs.length > 1) {
+              output += '\n\nMultiple tabs detected! Use browser_tabs(action="switch", index=N) to switch.';
+            }
+            return { content: [{ type: 'text', text: output }] };
           }
-          return { content: [{ type: 'text', text: output }] };
+          case 'switch':
+            return { content: [{ type: 'text', text: `Switched to tab ${input.index}: ${result.url}` }] };
+          case 'close':
+            return { content: [{ type: 'text', text: `Closed tab ${input.index}: ${result.url}` }] };
+          case 'wait_for_new':
+            return { content: [{ type: 'text', text: `New tab opened at index ${result.index}: ${result.url}` }] };
+          default:
+            return { content: [{ type: 'text', text: `Tabs action completed` }] };
         }
-
-        if (input.action === 'switch') {
-          if (input.index === undefined) return { content: [{ type: 'text', text: 'Error: index is required for switch' }], isError: true };
-          const allPages = b.contexts().flatMap((ctx) => ctx.pages());
-          if (input.index < 0 || input.index >= allPages.length) {
-            return { content: [{ type: 'text', text: `Error: Invalid tab index ${input.index}` }], isError: true };
-          }
-          const targetPage = allPages[input.index]!;
-          await targetPage.bringToFront();
-          activePageOverride = targetPage;
-          await injectActiveTabGlow(targetPage);
-          return { content: [{ type: 'text', text: `Switched to tab ${input.index}: ${targetPage.url()}` }] };
-        }
-
-        if (input.action === 'close') {
-          if (input.index === undefined) return { content: [{ type: 'text', text: 'Error: index is required for close' }], isError: true };
-          const allPages = b.contexts().flatMap((ctx) => ctx.pages());
-          if (input.index < 0 || input.index >= allPages.length) {
-            return { content: [{ type: 'text', text: `Error: Invalid tab index ${input.index}` }], isError: true };
-          }
-          const targetPage = allPages[input.index]!;
-          const closedUrl = targetPage.url();
-          if (activePageOverride === targetPage) activePageOverride = null;
-          await targetPage.close();
-          return { content: [{ type: 'text', text: `Closed tab ${input.index}: ${closedUrl}` }] };
-        }
-
-        if (input.action === 'wait_for_new') {
-          const waitTimeout = input.timeout || 5000;
-          const context = b.contexts()[0];
-          if (!context) return { content: [{ type: 'text', text: 'Error: No browser context' }], isError: true };
-
-          try {
-            const newPage = await context.waitForEvent('page', { timeout: waitTimeout });
-            await newPage.waitForLoadState('domcontentloaded');
-            const allPages = context.pages();
-            const newIndex = allPages.indexOf(newPage);
-            activePageOverride = newPage;
-            await injectActiveTabGlow(newPage);
-            return { content: [{ type: 'text', text: `New tab opened at index ${newIndex}: ${newPage.url()}` }] };
-          } catch {
-            return { content: [{ type: 'text', text: `No new tab opened within ${waitTimeout}ms` }], isError: true };
-          }
-        }
-
-        return { content: [{ type: 'text', text: `Error: Unknown tabs action "${input.action}"` }], isError: true };
       }
 
       // -----------------------------------------------------------------------
@@ -1389,25 +1052,15 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_canvas_type': {
         const input = args as BrowserCanvasTypeInput;
-        const page = await getPage(input.page_name);
-        const jumpToStart = input.position !== 'current';
 
-        const viewport = page.viewportSize();
-        const clickX = (viewport?.width || 1280) / 2;
-        const clickY = ((viewport?.height || 720) * 2) / 3;
-        await page.mouse.click(clickX, clickY);
-        await page.waitForTimeout(100);
+        const result = await sendCanvasType({
+          text: input.text,
+          position: input.position,
+        });
 
-        if (jumpToStart) {
-          const isMac = process.platform === 'darwin';
-          const modifier = isMac ? 'Meta' : 'Control';
-          await page.keyboard.press(`${modifier}+Home`);
-          await page.waitForTimeout(50);
-        }
-
-        await page.keyboard.type(input.text);
-        const positionDesc = jumpToStart ? 'at document start' : 'at current position';
-        return { content: [{ type: 'text', text: `Typed "${input.text.length > 50 ? input.text.slice(0, 50) + '...' : input.text}" ${positionDesc}` }] };
+        const positionDesc = input.position === 'current' ? 'at current position' : 'at document start';
+        const textPreview = input.text.length > 50 ? input.text.slice(0, 50) + '...' : input.text;
+        return { content: [{ type: 'text', text: `Typed "${textPreview}" ${positionDesc}` }] };
       }
 
       // -----------------------------------------------------------------------
@@ -1415,75 +1068,17 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_sequence': {
         const input = args as BrowserSequenceInput;
-        const page = await getPage(input.page_name);
-        const results: string[] = [];
 
-        for (let i = 0; i < input.actions.length; i++) {
-          const step = input.actions[i];
-          const stepNum = i + 1;
+        const result = await sendSequence(input.actions);
 
-          try {
-            switch (step.action) {
-              case 'click': {
-                if (step.x !== undefined && step.y !== undefined) {
-                  await page.mouse.click(step.x, step.y);
-                  results.push(`${stepNum}. Clicked at (${step.x}, ${step.y})`);
-                } else if (step.ref) {
-                  const element = await selectSnapshotRef(page, step.ref);
-                  if (!element) throw new Error(`Ref "${step.ref}" not found`);
-                  await element.click();
-                  results.push(`${stepNum}. Clicked [ref=${step.ref}]`);
-                } else if (step.selector) {
-                  await page.click(step.selector);
-                  results.push(`${stepNum}. Clicked "${step.selector}"`);
-                }
-                await waitForPageLoad(page);
-                break;
-              }
-              case 'type': {
-                let element: ElementHandle | null = null;
-                if (step.ref) {
-                  element = await selectSnapshotRef(page, step.ref);
-                } else if (step.selector) {
-                  element = await page.$(step.selector);
-                }
-                if (!element) throw new Error('Element not found for type');
-                await element.click();
-                await element.fill(step.text || '');
-                if (step.press_enter) {
-                  await element.press('Enter');
-                  await waitForPageLoad(page);
-                }
-                const target = step.ref ? `[ref=${step.ref}]` : `"${step.selector}"`;
-                results.push(`${stepNum}. Typed "${step.text}" into ${target}`);
-                break;
-              }
-              case 'snapshot': {
-                await getAISnapshot(page, DEFAULT_SNAPSHOT_OPTIONS);
-                results.push(`${stepNum}. Snapshot taken`);
-                break;
-              }
-              case 'screenshot': {
-                results.push(`${stepNum}. Screenshot taken`);
-                break;
-              }
-              case 'wait': {
-                const timeout = step.timeout || 1000;
-                await new Promise((r) => setTimeout(r, timeout));
-                results.push(`${stepNum}. Waited ${timeout}ms`);
-                break;
-              }
-              default:
-                results.push(`${stepNum}. Unknown action: ${step.action}`);
-            }
-          } catch (err) {
-            const errMsg = err instanceof Error ? err.message : String(err);
-            results.push(`${stepNum}. FAILED: ${errMsg}`);
-            return { content: [{ type: 'text', text: `Sequence stopped at step ${stepNum}:\n${results.join('\n')}` }], isError: true };
-          }
+        if (result.completed) {
+          return { content: [{ type: 'text', text: `Sequence completed (${input.actions.length} actions):\n${result.results.join('\n')}` }] };
+        } else {
+          return {
+            content: [{ type: 'text', text: `Sequence stopped at step ${result.failedAt}:\n${result.results.join('\n')}` }],
+            isError: true,
+          };
         }
-
-        return { content: [{ type: 'text', text: `Sequence completed (${input.actions.length} actions):\n${results.join('\n')}` }] };
       }
 
       // -----------------------------------------------------------------------
@@ -1491,167 +1086,18 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_script': {
         const input = args as BrowserScriptInput;
-        const page = await getPage(input.page_name);
-        const results: string[] = [];
-        let snapshotResult = '';
-        let screenshotData: { type: 'image'; mimeType: string; data: string } | null = null;
 
-        for (let i = 0; i < input.actions.length; i++) {
-          const step = input.actions[i];
-          const stepNum = i + 1;
+        const result = await sendScript(input.actions);
 
-          try {
-            switch (step.action) {
-              case 'goto': {
-                if (!step.url) throw new Error('goto requires url');
-                let fullUrl = step.url;
-                if (!fullUrl.startsWith('http://') && !fullUrl.startsWith('https://')) {
-                  fullUrl = 'https://' + fullUrl;
-                }
-                await page.goto(fullUrl, { waitUntil: 'domcontentloaded', timeout: step.timeout || 30000 });
-                results.push(`${stepNum}. Navigated to ${fullUrl}`);
-                break;
-              }
-              case 'waitForLoad': {
-                await waitForPageLoad(page, step.timeout || 10000);
-                results.push(`${stepNum}. Page loaded`);
-                break;
-              }
-              case 'waitForSelector': {
-                if (!step.selector) throw new Error('waitForSelector requires selector');
-                await page.waitForSelector(step.selector, { timeout: step.timeout || 10000 });
-                results.push(`${stepNum}. Found "${step.selector}"`);
-                break;
-              }
-              case 'waitForNavigation': {
-                await page.waitForNavigation({ timeout: step.timeout || 10000 }).catch(() => {});
-                results.push(`${stepNum}. Navigation completed`);
-                break;
-              }
-              case 'findAndFill': {
-                if (!step.selector) throw new Error('findAndFill requires selector');
-                const element = await page.$(step.selector);
-                if (element) {
-                  await element.click();
-                  await element.fill(step.text || '');
-                  if (step.pressEnter) {
-                    await element.press('Enter');
-                    await waitForPageLoad(page);
-                  }
-                  results.push(`${stepNum}. Filled "${step.selector}" with "${step.text || ''}"`);
-                } else if (step.skipIfNotFound) {
-                  results.push(`${stepNum}. Skipped (not found): "${step.selector}"`);
-                } else {
-                  throw new Error(`Element not found: "${step.selector}"`);
-                }
-                break;
-              }
-              case 'findAndClick': {
-                if (!step.selector) throw new Error('findAndClick requires selector');
-                const element = await page.$(step.selector);
-                if (element) {
-                  await element.click();
-                  await waitForPageLoad(page);
-                  results.push(`${stepNum}. Clicked "${step.selector}"`);
-                } else if (step.skipIfNotFound) {
-                  results.push(`${stepNum}. Skipped (not found): "${step.selector}"`);
-                } else {
-                  throw new Error(`Element not found: "${step.selector}"`);
-                }
-                break;
-              }
-              case 'fillByRef': {
-                if (!step.ref) throw new Error('fillByRef requires ref');
-                const element = await selectSnapshotRef(page, step.ref);
-                if (element) {
-                  await element.click();
-                  await element.fill(step.text || '');
-                  if (step.pressEnter) {
-                    await element.press('Enter');
-                    await waitForPageLoad(page);
-                  }
-                  results.push(`${stepNum}. Filled [ref=${step.ref}] with "${step.text || ''}"`);
-                } else if (step.skipIfNotFound) {
-                  results.push(`${stepNum}. Skipped (ref not found): "${step.ref}"`);
-                } else {
-                  throw new Error(`Ref not found: "${step.ref}"`);
-                }
-                break;
-              }
-              case 'clickByRef': {
-                if (!step.ref) throw new Error('clickByRef requires ref');
-                const element = await selectSnapshotRef(page, step.ref);
-                if (element) {
-                  await element.click();
-                  await waitForPageLoad(page);
-                  results.push(`${stepNum}. Clicked [ref=${step.ref}]`);
-                } else if (step.skipIfNotFound) {
-                  results.push(`${stepNum}. Skipped (ref not found): "${step.ref}"`);
-                } else {
-                  throw new Error(`Ref not found: "${step.ref}"`);
-                }
-                break;
-              }
-              case 'snapshot': {
-                snapshotResult = await getAISnapshot(page, DEFAULT_SNAPSHOT_OPTIONS);
-                results.push(`${stepNum}. Snapshot taken`);
-                break;
-              }
-              case 'screenshot': {
-                const buffer = await page.screenshot({ fullPage: step.fullPage ?? false, type: 'jpeg', quality: 80 });
-                screenshotData = { type: 'image', mimeType: 'image/jpeg', data: buffer.toString('base64') };
-                results.push(`${stepNum}. Screenshot taken`);
-                break;
-              }
-              case 'keyboard': {
-                if (step.key) {
-                  await page.keyboard.press(step.key);
-                  results.push(`${stepNum}. Pressed key: ${step.key}`);
-                } else if (step.text) {
-                  await page.keyboard.type(step.text);
-                  results.push(`${stepNum}. Typed: "${step.text}"`);
-                }
-                break;
-              }
-              case 'evaluate': {
-                if (!step.code) throw new Error('evaluate requires code');
-                const evalResult = await page.evaluate((code: string) => eval(code), step.code);
-                results.push(`${stepNum}. Evaluated: ${JSON.stringify(evalResult)}`);
-                break;
-              }
-              default:
-                results.push(`${stepNum}. Unknown action: ${(step as any).action}`);
-            }
-          } catch (err) {
-            const errMsg = err instanceof Error ? err.message : String(err);
-            results.push(`${stepNum}. FAILED: ${errMsg}`);
+        const content: CallToolResult['content'] = [
+          { type: 'text', text: `Script ${result.completed ? 'completed' : 'stopped'} (${input.actions.length} actions):\n${result.results.join('\n')}` },
+        ];
 
-            try {
-              snapshotResult = await getAISnapshot(page, DEFAULT_SNAPSHOT_OPTIONS);
-              results.push(`→ Captured page state at failure`);
-            } catch { /* empty */ }
-
-            const content: CallToolResult['content'] = [{ type: 'text', text: `Script stopped at step ${stepNum}:\n${results.join('\n')}` }];
-            if (snapshotResult) content.push({ type: 'text', text: `\nPage state:\n${snapshotResult}` });
-            if (screenshotData) content.push(screenshotData);
-            return { content, isError: true };
-          }
+        if (result.snapshot) {
+          content.push({ type: 'text', text: `\nPage state:\n${result.snapshot}` });
         }
 
-        // Auto-capture final page state
-        const lastAction = input.actions[input.actions.length - 1];
-        if (lastAction?.action !== 'snapshot') {
-          try {
-            await waitForPageLoad(page, 2000);
-            snapshotResult = await getAISnapshot(page, DEFAULT_SNAPSHOT_OPTIONS);
-            results.push(`→ Auto-captured final page state`);
-          } catch { /* empty */ }
-        }
-
-        const content: CallToolResult['content'] = [{ type: 'text', text: `Script completed (${input.actions.length} actions):\n${results.join('\n')}` }];
-        if (snapshotResult) content.push({ type: 'text', text: `\nPage state:\n${snapshotResult}` });
-        if (screenshotData) content.push(screenshotData);
-        return { content };
+        return { content, isError: !result.completed };
       }
 
       // -----------------------------------------------------------------------
@@ -1666,67 +1112,16 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
         if (input.urls.length > 20) {
           return { content: [{ type: 'text', text: 'Error: Maximum 20 URLs per batch' }], isError: true };
         }
-        if (!input.extractScript) {
-          return { content: [{ type: 'text', text: 'Error: extractScript is required' }], isError: true };
-        }
 
-        const BATCH_TIMEOUT_MS = 120_000;
-        const MAX_RESULT_SIZE_BYTES = 1_048_576;
-
-        const page = await getPage(input.page_name);
-        const batchResults: Array<{ url: string; status: 'success' | 'failed'; data?: Record<string, unknown>; error?: string }> = [];
-        const batchStart = Date.now();
-
-        for (const url of input.urls) {
-          if (Date.now() - batchStart > BATCH_TIMEOUT_MS) {
-            batchResults.push({ url, status: 'failed', error: 'Batch timeout exceeded' });
-            continue;
-          }
-
-          let fullUrl = url;
-          if (!fullUrl.startsWith('http://') && !fullUrl.startsWith('https://')) {
-            fullUrl = 'https://' + fullUrl;
-          }
-
-          const remainingTime = BATCH_TIMEOUT_MS - (Date.now() - batchStart);
-          const effectiveTimeout = Math.min(30000, remainingTime);
-
-          try {
-            await page.goto(fullUrl, { waitUntil: 'domcontentloaded', timeout: effectiveTimeout });
-
-            if (input.waitForSelector) {
-              await page.waitForSelector(input.waitForSelector, { timeout: Math.min(10000, remainingTime) }).catch(() => {});
-            }
-
-            const data = await page.evaluate((script: string) => {
-              const fn = new Function(script);
-              return fn();
-            }, input.extractScript);
-
-            const serialized = JSON.stringify(data);
-            if (serialized.length > MAX_RESULT_SIZE_BYTES) {
-              batchResults.push({ url: fullUrl, status: 'failed', error: `Result too large: ${serialized.length} bytes` });
-              continue;
-            }
-
-            batchResults.push({ url: fullUrl, status: 'success', data });
-          } catch (err) {
-            const errMsg = err instanceof Error ? err.message : String(err);
-            batchResults.push({ url: fullUrl, status: 'failed', error: errMsg });
-          }
-        }
-
-        resetSnapshotManager();
-
-        const succeeded = batchResults.filter((r) => r.status === 'success').length;
-        const failed = batchResults.filter((r) => r.status === 'failed').length;
-
-        const output = {
-          results: batchResults,
-          summary: { total: input.urls.length, succeeded, failed },
+        // Note: Batch actions require navigation which resets the content script
+        // This is a limitation of the extension approach
+        return {
+          content: [{
+            type: 'text',
+            text: 'Error: Batch actions with multiple URLs are limited in extension mode because each navigation resets the page context. Use browser_script with individual goto actions, or call browser_navigate separately for each URL.',
+          }],
+          isError: true,
         };
-
-        return { content: [{ type: 'text', text: JSON.stringify(output, null, 2) }] };
       }
 
       // -----------------------------------------------------------------------
@@ -1734,13 +1129,12 @@ export async function handleToolCall(name: string, args: unknown): Promise<CallT
       // -----------------------------------------------------------------------
       case 'browser_highlight': {
         const input = args as BrowserHighlightInput;
-        const page = await getPage(input.page_name);
+
+        await sendHighlight(input.enabled);
 
         if (input.enabled) {
-          await injectActiveTabGlow(page);
           return { content: [{ type: 'text', text: 'Highlight enabled - tab shows color-cycling glow' }] };
         } else {
-          await removeActiveTabGlow(page);
           return { content: [{ type: 'text', text: 'Highlight disabled - glow removed' }] };
         }
       }

@@ -16,7 +16,7 @@ import { toolDefinitions, handleToolCall } from './tools.js';
 
 // Initialize configuration from environment
 const config = configureFromEnv();
-console.error('[browser-mcp] CDP endpoint:', config.cdpEndpoint);
+console.error('[browser-mcp] Using backend API for browser extension commands');
 
 // ---------------------------------------------------------------------------
 // MCP Server Setup
