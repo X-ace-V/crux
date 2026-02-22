@@ -13,7 +13,6 @@ import { startOpencodeServer, createClient, authenticate, createSession } from '
 import { startEventListener } from './listeners/index.js';
 import { state } from './state.js';
 import { generateSandboxSystemPrompt } from './services/systemPrompt.js';
-import { startBrowserWebSocketServer } from './services/browserWs.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -39,13 +38,6 @@ if (!fs.existsSync(dataDir)) {
 
 // Initialize database
 await initDatabase();
-
-// ============================================
-// Start Browser Extension WebSocket Server
-// This allows the Chrome extension to connect
-// ============================================
-
-await startBrowserWebSocketServer();
 
 // ============================================
 // Auto-start OpenCode with Sandbox
