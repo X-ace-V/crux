@@ -9,8 +9,14 @@ export type MCPAuthType = 'opencode_oauth' | 'custom_oauth' | 'none';
 export interface MCPAuthConfig {
   id: string;
   name: string;
-  url: string;
+  url?: string;
   authType: MCPAuthType;
+  // Local vs remote MCP
+  type?: 'local' | 'remote';
+  // For local MCPs (stdio transport)
+  command?: string[];
+  requiresExtension?: boolean;
+  setupInstructions?: string;
   // For custom_oauth (MCPs that don't support DCR like GitHub)
   clientId?: string;
   clientSecret?: string;
@@ -49,6 +55,15 @@ export const MCP_AUTH_CONFIGS: Record<string, MCPAuthConfig> = {
     name: 'Canva',
     url: 'https://mcp.canva.com/mcp',
     authType: 'opencode_oauth', // Canva supports DCR, OpenCode handles it
+  },
+  browsermcp: {
+    id: 'browsermcp',
+    name: 'Browser',
+    authType: 'none',
+    type: 'local',
+    command: ['npx', '@browsermcp/mcp@latest'],
+    requiresExtension: true,
+    setupInstructions: 'Install the BrowserMCP extension from browsermcp.io/install, then click the extension icon and connect a tab.',
   },
 };
 

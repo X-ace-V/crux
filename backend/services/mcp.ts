@@ -22,11 +22,15 @@ export interface MCPInfo {
   name: string;
   connected: boolean;
   requiresAuth: boolean;
+  requiresExtension?: boolean;
+  setupInstructions?: string;
 }
 
-// MCP URL mappings (derived from auth configs)
+// MCP URL mappings (derived from auth configs, only remote MCPs with URLs)
 export const MCP_URLS: Record<string, string> = Object.fromEntries(
-  Object.entries(MCP_AUTH_CONFIGS).map(([id, config]) => [id, config.url])
+  Object.entries(MCP_AUTH_CONFIGS)
+    .filter(([, config]) => config.url)
+    .map(([id, config]) => [id, config.url!])
 );
 
 // MCP display names
@@ -42,6 +46,18 @@ export const buildMCPConfig = (): MCPConfig => {
   const config: MCPConfig = {};
 
   for (const [mcpId, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
+    // Local MCPs (stdio transport, e.g. BrowserMCP)
+    if (authConfig.type === 'local') {
+      config[mcpId] = {
+        type: 'local',
+        command: authConfig.command,
+        enabled: false,
+      };
+      console.log(`[MCP] ${mcpId} configured as local MCP`);
+      continue;
+    }
+
+    // Remote MCPs
     const mcpConfig: MCPServerConfig = {
       type: 'remote',
       url: authConfig.url,
@@ -88,6 +104,8 @@ export const getConnectedMCPList = (): MCPInfo[] => {
         name: MCP_NAMES[connector.id] || connector.name,
         connected: true,
         requiresAuth: authConfig.authType !== 'none',
+        requiresExtension: authConfig.requiresExtension,
+        setupInstructions: authConfig.setupInstructions,
       });
     }
   }
@@ -110,6 +128,8 @@ export const getAllMCPList = (): MCPInfo[] => {
         name: MCP_NAMES[connector.id] || connector.name,
         connected: connector.connected,
         requiresAuth: authConfig.authType !== 'none',
+        requiresExtension: authConfig.requiresExtension,
+        setupInstructions: authConfig.setupInstructions,
       });
     }
   }

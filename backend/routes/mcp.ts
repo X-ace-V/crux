@@ -2,9 +2,9 @@
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { state } from '../state.js';
-import { getConnectedMCPList, getAllMCPList, MCP_URLS } from '../services/mcp.js';
+import { getConnectedMCPList, getAllMCPList } from '../services/mcp.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected } from '../services/connectors.js';
-import { getMCPAuthConfig, requiresAuth } from '../services/mcpAuth.js';
+import { getMCPAuthConfig, requiresAuth, MCP_AUTH_CONFIGS } from '../services/mcpAuth.js';
 
 /**
  * GET /api/mcp/available
@@ -82,7 +82,7 @@ export const connectMCPRoute = async (
 
   try {
     // Disconnect ALL MCPs first (one MCP at a time policy)
-    const allMcpIds = Object.keys(MCP_URLS);
+    const allMcpIds = Object.keys(MCP_AUTH_CONFIGS);
     for (const mcpId of allMcpIds) {
       try {
         await state.client.mcp.disconnect({ path: { name: mcpId } });

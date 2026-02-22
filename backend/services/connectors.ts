@@ -49,6 +49,11 @@ const DEFAULT_CONNECTORS: ConnectorsData = {
       name: 'Canva',
       connected: false,
     },
+    browsermcp: {
+      id: 'browsermcp',
+      name: 'Browser',
+      connected: true,
+    },
   },
 };
 
@@ -70,7 +75,22 @@ const loadConnectors = (): ConnectorsData => {
 
   try {
     const data = fs.readFileSync(CONNECTORS_FILE, 'utf-8');
-    return JSON.parse(data);
+    const parsed: ConnectorsData = JSON.parse(data);
+
+    // Merge any new connectors from defaults that don't exist in saved file
+    let updated = false;
+    for (const [id, connector] of Object.entries(DEFAULT_CONNECTORS.connectors)) {
+      if (!parsed.connectors[id]) {
+        parsed.connectors[id] = connector;
+        updated = true;
+        console.log(`[Connectors] Added new connector: ${id}`);
+      }
+    }
+    if (updated) {
+      saveConnectors(parsed);
+    }
+
+    return parsed;
   } catch (err) {
     console.error('[Connectors] Failed to load:', err);
     return DEFAULT_CONNECTORS;
