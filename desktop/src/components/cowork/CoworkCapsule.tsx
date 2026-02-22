@@ -27,6 +27,7 @@ export const MCP_ICONS: Record<string, { light: string; dark: string }> = {
   calendar: { light: CalendarIcon, dark: CalendarIcon },
   context7: { light: WebBlack, dark: WebWhite },
   canva: { light: CanvaIcon, dark: CanvaIcon },
+  browsermcp: { light: WebBlack, dark: WebWhite },
 };
 
 const CoworkCapsule = ({

@@ -256,6 +256,8 @@ export interface MCPInfo {
   id: string;
   name: string;
   connected: boolean;
+  requiresExtension?: boolean;
+  setupInstructions?: string;
 }
 
 // MCP full info (from /api/mcp/all)
@@ -267,6 +269,8 @@ export interface MCPFullInfo {
   connected: boolean;
   authType: MCPAuthType;
   enabled: boolean;
+  requiresExtension?: boolean;
+  setupInstructions?: string;
 }
 
 // MCP auth URL response (from /api/mcp/:id/auth-url)

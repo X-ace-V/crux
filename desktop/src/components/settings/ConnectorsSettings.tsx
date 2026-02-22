@@ -116,9 +116,9 @@ const ConnectorsSettings = () => {
         </div>
       )}
 
-      {/* Connectors List */}
+      {/* Connectors List (exclude local MCPs like BrowserMCP that are managed via plus menu) */}
       <div className="flex flex-col gap-4">
-        {mcps.map((mcp) => {
+        {mcps.filter((mcp) => !mcp.requiresExtension).map((mcp) => {
           const icon = getIcon(mcp.id);
           const isConnecting = connectingService === mcp.id;
 
