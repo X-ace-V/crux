@@ -258,6 +258,7 @@ export interface MCPInfo {
   connected: boolean;
   requiresExtension?: boolean;
   setupInstructions?: string;
+  isCustom?: boolean;
 }
 
 // MCP full info (from /api/mcp/all)
@@ -271,6 +272,36 @@ export interface MCPFullInfo {
   enabled: boolean;
   requiresExtension?: boolean;
   setupInstructions?: string;
+  isCustom?: boolean;
+}
+
+// Custom MCP config (from /api/mcp/custom)
+export interface CustomMCPConfig {
+  id: string;
+  name: string;
+  url: string;
+  type: 'remote';
+  authType: MCPAuthType;
+  clientId?: string;
+  clientSecret?: string;
+  isCustom: true;
+  addedAt: string;
+}
+
+// Custom MCP add request
+export interface AddCustomMCPRequest {
+  name: string;
+  url: string;
+  clientId?: string;
+  clientSecret?: string;
+}
+
+// Custom MCP update request
+export interface UpdateCustomMCPRequest {
+  name?: string;
+  url?: string;
+  clientId?: string;
+  clientSecret?: string;
 }
 
 // MCP auth URL response (from /api/mcp/:id/auth-url)

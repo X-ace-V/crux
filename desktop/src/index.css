@@ -221,6 +221,43 @@ body {
   }
 }
 
+/* Global custom scrollbar — applies to all scrollable elements */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: #d4d4d4;
+  border-radius: 20px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: #b0b0b0;
+}
+
+.dark *::-webkit-scrollbar-thumb {
+  background-color: #3b3b3b;
+}
+
+.dark *::-webkit-scrollbar-thumb:hover {
+  background-color: #525252;
+}
+
+/* Firefox global scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #d4d4d4 transparent;
+}
+
+.dark * {
+  scrollbar-color: #3b3b3b transparent;
+}
+
 /* Text selection highlight */
 ::selection {
   background-color: #cae8bd;

@@ -90,7 +90,6 @@ const CoworkPlusMenu = ({
         {/* Available MCPs */}
         {availableMcps.map((mcp) => {
           const icon = getMcpIcon(mcp.id);
-          if (!icon) return null;
 
           return (
             <button
@@ -101,7 +100,7 @@ const CoworkPlusMenu = ({
                 ${textColor} ${hoverColor} cursor-pointer
               `}
             >
-              <img src={icon} alt={mcp.name} className="w-5 h-5" />
+              <img src={icon || (isDark ? WebWhite : WebBlack)} alt={mcp.name} className="w-5 h-5" />
               <span>{mcp.name}</span>
             </button>
           );

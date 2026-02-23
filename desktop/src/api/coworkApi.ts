@@ -13,7 +13,10 @@ import type {
   MCPInfo,
   MCPFullInfo,
   MCPAuthUrlResponse,
-  MCPStatusResponse
+  MCPStatusResponse,
+  CustomMCPConfig,
+  AddCustomMCPRequest,
+  UpdateCustomMCPRequest,
 } from '../types/cowork';
 
 const COWORK_API_URL = 'http://localhost:3000/api';
@@ -322,6 +325,77 @@ export const disconnectMCP = async (mcpId: string): Promise<void> => {
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: 'Failed to disconnect MCP' }));
     throw new Error(error.error || `Failed to disconnect ${mcpId}`);
+  }
+};
+
+// --- Custom MCP APIs ---
+
+/**
+ * Add a new custom MCP server
+ */
+export const addCustomMCPApi = async (data: AddCustomMCPRequest): Promise<CustomMCPConfig> => {
+  const response = await fetch(`${COWORK_API_URL}/mcp/custom`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to add custom MCP' }));
+    throw new Error(error.error || 'Failed to add custom MCP');
+  }
+
+  const result = await response.json();
+  return result.mcp;
+};
+
+/**
+ * List all custom MCPs
+ */
+export const fetchCustomMCPs = async (): Promise<CustomMCPConfig[]> => {
+  const response = await fetch(`${COWORK_API_URL}/mcp/custom`);
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch custom MCPs');
+  }
+
+  const data = await response.json();
+  return data.mcps;
+};
+
+/**
+ * Update a custom MCP server
+ */
+export const updateCustomMCPApi = async (
+  mcpId: string,
+  data: UpdateCustomMCPRequest
+): Promise<CustomMCPConfig> => {
+  const response = await fetch(`${COWORK_API_URL}/mcp/custom/${mcpId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to update custom MCP' }));
+    throw new Error(error.error || `Failed to update ${mcpId}`);
+  }
+
+  const result = await response.json();
+  return result.mcp;
+};
+
+/**
+ * Delete a custom MCP server
+ */
+export const deleteCustomMCPApi = async (mcpId: string): Promise<void> => {
+  const response = await fetch(`${COWORK_API_URL}/mcp/custom/${mcpId}`, {
+    method: 'DELETE',
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to delete custom MCP' }));
+    throw new Error(error.error || `Failed to delete ${mcpId}`);
   }
 };
 
