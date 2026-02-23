@@ -19,7 +19,10 @@ const __dirname = path.dirname(__filename);
 
 const fastify = Fastify({ logger: true });
 
-await fastify.register(cors, { origin: '*' });
+await fastify.register(cors, {
+  origin: '*',
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+});
 
 await fastify.register(multipart, {
   limits: {

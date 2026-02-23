@@ -24,6 +24,10 @@ import {
   getMCPStatusRoute,
   connectMCPRoute,
   disconnectMCPRoute,
+  addCustomMCPRoute,
+  getCustomMCPsRoute,
+  updateCustomMCPRoute,
+  deleteCustomMCPRoute,
 } from './mcp.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
@@ -51,6 +55,14 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/mcp/available', getAvailableMCPsRoute);   // Connected MCPs only
   fastify.get('/api/mcp/all', getAllMCPsRoute);               // All MCPs with status
   fastify.get('/api/mcp/status', getMCPStatusRoute);          // OpenCode MCP status
+
+  // Custom MCP management (must be before :id wildcard routes)
+  fastify.get('/api/mcp/custom', getCustomMCPsRoute);          // List custom MCPs
+  fastify.post('/api/mcp/custom', addCustomMCPRoute);          // Add custom MCP
+  fastify.put('/api/mcp/custom/:id', updateCustomMCPRoute);    // Update custom MCP
+  fastify.delete('/api/mcp/custom/:id', deleteCustomMCPRoute); // Delete custom MCP
+
+  // Connect/disconnect (plus menu — actually loads/unloads tools, one at a time)
   fastify.post('/api/mcp/:id/connect', connectMCPRoute);      // Connect MCP (triggers OAuth if needed)
   fastify.post('/api/mcp/:id/disconnect', disconnectMCPRoute); // Disconnect MCP
 

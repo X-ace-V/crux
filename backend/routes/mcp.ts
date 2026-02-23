@@ -4,7 +4,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { state } from '../state.js';
 import { getConnectedMCPList, getAllMCPList } from '../services/mcp.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected } from '../services/connectors.js';
-import { getMCPAuthConfig, requiresAuth, MCP_AUTH_CONFIGS } from '../services/mcpAuth.js';
+import { getMCPAuthConfig, requiresAuth, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP } from '../services/mcpAuth.js';
 
 /**
  * GET /api/mcp/available
@@ -124,6 +124,19 @@ export const connectMCPRoute = async (
     return { success: true, mcpId: id, connected: result.data };
   } catch (err: any) {
     console.error(`[MCP] Connect error for ${id}:`, err?.message || err);
+
+    // Graceful auth error for custom MCPs without credentials
+    if (isCustomMCP(id)) {
+      const authConfig = getMCPAuthConfig(id);
+      if (!authConfig?.clientId || !authConfig?.clientSecret) {
+        return reply.code(400).send({
+          error: 'auth_required',
+          message: 'This MCP server requires OAuth credentials. Edit the connector to add Client ID and Secret.',
+          mcpId: id,
+        });
+      }
+    }
+
     return reply.code(500).send({ error: `Failed to connect MCP: ${id}` });
   }
 };
@@ -156,4 +169,143 @@ export const disconnectMCPRoute = async (
     console.error(`[MCP] Disconnect error for ${id}:`, err);
     return reply.code(500).send({ error: `Failed to disconnect MCP: ${id}` });
   }
+};
+
+// ============================================
+// Custom MCP Management Routes
+// ============================================
+
+interface AddCustomMCPBody {
+  name: string;
+  url: string;
+  clientId?: string;
+  clientSecret?: string;
+}
+
+interface UpdateCustomMCPBody {
+  name?: string;
+  url?: string;
+  clientId?: string;
+  clientSecret?: string;
+}
+
+/**
+ * POST /api/mcp/custom
+ * Add a new custom MCP server
+ */
+export const addCustomMCPRoute = async (
+  req: FastifyRequest<{ Body: AddCustomMCPBody }>,
+  reply: FastifyReply
+) => {
+  const { name, url, clientId, clientSecret } = req.body || {};
+
+  if (!name || !url) {
+    return reply.code(400).send({ error: 'name and url are required' });
+  }
+
+  // Generate slug ID and check for collision
+  const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (MCP_AUTH_CONFIGS[id]) {
+    return reply.code(409).send({ error: `An MCP with id "${id}" already exists` });
+  }
+
+  try {
+    const config = addCustomMCP({ name, url, clientId, clientSecret });
+
+    // Mark as connected so it appears in the plus menu immediately
+    markConnectorConnected(id);
+
+    // Register dynamically with OpenCode if client is running
+    if (state.client) {
+      try {
+        await state.client.mcp.add({
+          body: {
+            name: id,
+            config: {
+              type: 'remote',
+              url,
+              enabled: false,
+              oauth: clientId && clientSecret ? { clientId, clientSecret } : false,
+            },
+          },
+        });
+        console.log(`[MCP] Dynamically registered custom MCP: ${id}`);
+      } catch (err) {
+        console.warn(`[MCP] Failed to dynamically register ${id} (will be included on next restart):`, err);
+      }
+    }
+
+    return { success: true, mcp: config };
+  } catch (err) {
+    console.error('[MCP] Add custom MCP error:', err);
+    return reply.code(500).send({ error: 'Failed to add custom MCP' });
+  }
+};
+
+/**
+ * GET /api/mcp/custom
+ * List all custom MCPs
+ */
+export const getCustomMCPsRoute = async (
+  req: FastifyRequest,
+  reply: FastifyReply
+) => {
+  const mcps = getCustomMCPs();
+  return { mcps };
+};
+
+/**
+ * PUT /api/mcp/custom/:id
+ * Update a custom MCP server
+ */
+export const updateCustomMCPRoute = async (
+  req: FastifyRequest<{ Params: MCPParams; Body: UpdateCustomMCPBody }>,
+  reply: FastifyReply
+) => {
+  const { id } = req.params;
+  const { name, url, clientId, clientSecret } = req.body || {};
+
+  if (!isCustomMCP(id)) {
+    return reply.code(404).send({ error: `Custom MCP not found: ${id}` });
+  }
+
+  const updated = updateCustomMCP(id, { name, url, clientId, clientSecret });
+  if (!updated) {
+    return reply.code(500).send({ error: 'Failed to update custom MCP' });
+  }
+
+  return { success: true, mcp: updated };
+};
+
+/**
+ * DELETE /api/mcp/custom/:id
+ * Remove a custom MCP server
+ */
+export const deleteCustomMCPRoute = async (
+  req: FastifyRequest<{ Params: MCPParams }>,
+  reply: FastifyReply
+) => {
+  const { id } = req.params;
+
+  if (!isCustomMCP(id)) {
+    return reply.code(400).send({ error: `Cannot delete: "${id}" is not a custom MCP` });
+  }
+
+  // Disconnect if connected
+  if (state.client) {
+    try {
+      await state.client.mcp.disconnect({ path: { name: id } });
+    } catch {
+      // Ignore — may not be connected
+    }
+  }
+
+  // Remove from persistence and in-memory config
+  removeCustomMCP(id);
+
+  // Remove from connector tracking
+  disconnectConnector(id);
+
+  console.log(`[MCP] Deleted custom MCP: ${id}`);
+  return { success: true };
 };

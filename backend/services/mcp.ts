@@ -1,6 +1,6 @@
 // services/mcp.ts
-import { getAllConnectors } from './connectors.js';
-import { MCP_AUTH_CONFIGS } from './mcpAuth.js';
+import { isConnectorConnected } from './connectors.js';
+import { MCP_AUTH_CONFIGS, initCustomMCPs, isCustomMCP } from './mcpAuth.js';
 
 export interface MCPServerConfig {
   type: 'remote' | 'local';
@@ -24,25 +24,18 @@ export interface MCPInfo {
   requiresAuth: boolean;
   requiresExtension?: boolean;
   setupInstructions?: string;
+  isCustom?: boolean;
 }
 
-// MCP URL mappings (derived from auth configs, only remote MCPs with URLs)
-export const MCP_URLS: Record<string, string> = Object.fromEntries(
-  Object.entries(MCP_AUTH_CONFIGS)
-    .filter(([, config]) => config.url)
-    .map(([id, config]) => [id, config.url!])
-);
-
-// MCP display names
-const MCP_NAMES: Record<string, string> = Object.fromEntries(
-  Object.entries(MCP_AUTH_CONFIGS).map(([id, config]) => [id, config.name])
-);
 
 /**
  * Build MCP configuration for OpenCode
  * Configures OAuth credentials for MCPs that need custom OAuth (like GitHub)
  */
 export const buildMCPConfig = (): MCPConfig => {
+  // Ensure custom MCPs are loaded from disk before building config
+  initCustomMCPs();
+
   const config: MCPConfig = {};
 
   for (const [mcpId, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
@@ -93,21 +86,22 @@ export const buildMCPConfig = (): MCPConfig => {
  * Only returns MCPs that are actually connected by the user
  */
 export const getConnectedMCPList = (): MCPInfo[] => {
+  initCustomMCPs();
   const connectedMCPs: MCPInfo[] = [];
 
-  const connectors = getAllConnectors();
-  for (const connector of connectors) {
-    if (connector.connected && MCP_AUTH_CONFIGS[connector.id]) {
-      const authConfig = MCP_AUTH_CONFIGS[connector.id];
-      connectedMCPs.push({
-        id: connector.id,
-        name: MCP_NAMES[connector.id] || connector.name,
-        connected: true,
-        requiresAuth: authConfig.authType !== 'none',
-        requiresExtension: authConfig.requiresExtension,
-        setupInstructions: authConfig.setupInstructions,
-      });
-    }
+  for (const [id, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
+    if (!isConnectorConnected(id)) continue;
+
+    const info: MCPInfo = {
+      id,
+      name: authConfig.name,
+      connected: true,
+      requiresAuth: authConfig.authType !== 'none',
+      requiresExtension: authConfig.requiresExtension,
+      setupInstructions: authConfig.setupInstructions,
+    };
+    if (isCustomMCP(id)) info.isCustom = true;
+    connectedMCPs.push(info);
   }
 
   return connectedMCPs;
@@ -115,23 +109,23 @@ export const getConnectedMCPList = (): MCPInfo[] => {
 
 /**
  * Get list of all available MCPs (for connection UI)
+ * Iterates MCP_AUTH_CONFIGS as source of truth (includes both built-in and custom MCPs)
  */
 export const getAllMCPList = (): MCPInfo[] => {
-  const connectors = getAllConnectors();
+  initCustomMCPs();
   const allMCPs: MCPInfo[] = [];
 
-  for (const connector of connectors) {
-    if (MCP_AUTH_CONFIGS[connector.id]) {
-      const authConfig = MCP_AUTH_CONFIGS[connector.id];
-      allMCPs.push({
-        id: connector.id,
-        name: MCP_NAMES[connector.id] || connector.name,
-        connected: connector.connected,
-        requiresAuth: authConfig.authType !== 'none',
-        requiresExtension: authConfig.requiresExtension,
-        setupInstructions: authConfig.setupInstructions,
-      });
-    }
+  for (const [id, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
+    const info: MCPInfo = {
+      id,
+      name: authConfig.name,
+      connected: isConnectorConnected(id),
+      requiresAuth: authConfig.authType !== 'none',
+      requiresExtension: authConfig.requiresExtension,
+      setupInstructions: authConfig.setupInstructions,
+    };
+    if (isCustomMCP(id)) info.isCustom = true;
+    allMCPs.push(info);
   }
 
   return allMCPs;
