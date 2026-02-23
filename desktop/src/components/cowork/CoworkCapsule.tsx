@@ -9,6 +9,8 @@ import CalendarIcon from '../../assets/calendar.svg';
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
 import CanvaIcon from '../../assets/canva.svg';
+import BrowserWhite from '../../assets/browser-white.svg';
+import BrowserBlack from '../../assets/browser-black.svg';
 
 interface CoworkCapsuleProps {
   isDark: boolean;
@@ -27,7 +29,7 @@ export const MCP_ICONS: Record<string, { light: string; dark: string }> = {
   calendar: { light: CalendarIcon, dark: CalendarIcon },
   context7: { light: WebBlack, dark: WebWhite },
   canva: { light: CanvaIcon, dark: CanvaIcon },
-  browsermcp: { light: WebBlack, dark: WebWhite },
+  browsermcp: { light: BrowserBlack, dark: BrowserWhite },
 };
 
 const CoworkCapsule = ({
@@ -69,7 +71,7 @@ const CoworkCapsule = ({
 
   const getMcpIcon = (mcpId: string) => {
     const icons = MCP_ICONS[mcpId];
-    if (!icons) return null;
+    if (!icons) return isDark ? WebWhite : WebBlack;
     return isDark ? icons.dark : icons.light;
   };
 
@@ -129,7 +131,7 @@ const CoworkCapsule = ({
                     </div>
                   ) : (
                     <img
-                      src={getMcpIcon(selectedMcp) || ''}
+                      src={getMcpIcon(selectedMcp)}
                       alt={selectedMcp}
                       className="w-5 h-5"
                     />

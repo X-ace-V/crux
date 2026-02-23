@@ -10,6 +10,8 @@ import CanvaIcon from '../../assets/canva.svg';
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
 import type { MCPInfo } from '../../types/cowork';
+import BrowserWhite from '../../assets/browser-white.svg';
+import BrowserBlack from '../../assets/browser-black.svg';
 
 interface CoworkPlusMenuProps {
   isOpen: boolean;
@@ -25,7 +27,7 @@ const MCP_ICONS: Record<string, { light: string; dark: string }> = {
   notion: { light: NotionDarkIcon, dark: NotionIcon },
   context7: { light: Context7, dark: Context7 },
   canva: { light: CanvaIcon, dark: CanvaIcon },
-  browsermcp: { light: WebBlack, dark: WebWhite },
+  browsermcp: { light: BrowserBlack, dark: BrowserWhite },
 };
 
 const CoworkPlusMenu = ({
