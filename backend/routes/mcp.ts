@@ -63,7 +63,8 @@ interface MCPParams {
  * OpenCode uses the clientId/clientSecret we configured for custom OAuth MCPs (like GitHub)
  * or DCR for standard OAuth MCPs (like Notion).
  *
- * Automatically disconnects all other MCPs first (one MCP at a time)
+ * Only one MCP's tools are loaded at a time. If another MCP is currently active,
+ * it gets disconnected first before connecting the new one.
  */
 export const connectMCPRoute = async (
   req: FastifyRequest<{ Params: MCPParams }>,
@@ -81,15 +82,15 @@ export const connectMCPRoute = async (
   }
 
   try {
-    // Disconnect ALL MCPs first (one MCP at a time policy)
-    const allMcpIds = Object.keys(MCP_AUTH_CONFIGS);
-    for (const mcpId of allMcpIds) {
+    // Disconnect only the previously active MCP (if any and different from requested)
+    if (state.activeMcpId && state.activeMcpId !== id) {
       try {
-        await state.client.mcp.disconnect({ path: { name: mcpId } });
-        console.log(`[MCP] Disconnected: ${mcpId}`);
+        await state.client.mcp.disconnect({ path: { name: state.activeMcpId } });
+        console.log(`[MCP] Disconnected previous active: ${state.activeMcpId}`);
       } catch {
-        // Ignore errors - MCP might not be connected
+        // Ignore — may not be connected
       }
+      state.activeMcpId = null;
     }
 
     // Only trigger auth if MCP requires it AND is not already connected
@@ -117,10 +118,11 @@ export const connectMCPRoute = async (
       path: { name: id },
     });
 
-    // Mark as connected in our connector tracking
+    // Track as active and mark connected
+    state.activeMcpId = id;
     markConnectorConnected(id);
 
-    console.log(`[MCP] Connected: ${id} (only this MCP is now active)`);
+    console.log(`[MCP] Connected: ${id} (active MCP)`);
     return { success: true, mcpId: id, connected: result.data };
   } catch (err: any) {
     console.error(`[MCP] Connect error for ${id}:`, err?.message || err);
@@ -159,6 +161,11 @@ export const disconnectMCPRoute = async (
     const result = await state.client.mcp.disconnect({
       path: { name: id },
     });
+
+    // Clear active tracking if this was the active MCP
+    if (state.activeMcpId === id) {
+      state.activeMcpId = null;
+    }
 
     // Mark as disconnected in our connector tracking
     disconnectConnector(id);

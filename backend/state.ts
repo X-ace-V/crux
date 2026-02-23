@@ -87,6 +87,8 @@ export interface State {
   // Sandbox mode tracking
   isSandboxMode: boolean;
   currentFolderPath: string | null;
+  // Currently active MCP (tools loaded in agent context)
+  activeMcpId: string | null;
 }
 
 export const state: State = {
@@ -101,4 +103,6 @@ export const state: State = {
   // Sandbox mode - true when no user folder is connected
   isSandboxMode: true,
   currentFolderPath: null,
+  // No MCP tools loaded initially
+  activeMcpId: null,
 };
