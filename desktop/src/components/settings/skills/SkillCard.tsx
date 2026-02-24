@@ -42,7 +42,7 @@ const SkillCard = ({ name, description, onClick, isCustom, onEdit, onDelete, isD
       </div>
 
       {/* Name */}
-      <h3 className="text-sm font-bold text-light-text-primary dark:text-white font-family-satoshi mb-1">
+      <h3 className="text-sm font-bold text-light-text-primary dark:text-white font-family-satoshi mb-1 uppercase">
         {name}
       </h3>
 

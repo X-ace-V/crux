@@ -204,7 +204,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           // Navigate to new session
           session.lastLoadedSessionRef.current = response.sessionId;
           session.skipNextUrlEffectRef.current = true;
-          session.navigate(`/cowork/${response.sessionId}`, { replace: true });
+          session.navigate(`/c/${response.sessionId}`, { replace: true });
 
           console.log('[Cowork] Folder connected:', name, 'New session:', response.sessionId);
         } else {
@@ -240,7 +240,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         session.setSessionId(currentSessionId);
         session.lastLoadedSessionRef.current = currentSessionId;
         session.skipNextUrlEffectRef.current = true; // Prevent URL effect from reloading
-        session.navigate(`/cowork/${currentSessionId}`, { replace: true });
+        session.navigate(`/c/${currentSessionId}`, { replace: true });
       }
 
       const userMessage: Message = {

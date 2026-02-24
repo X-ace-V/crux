@@ -1,10 +1,7 @@
 import ReactMarkdown from 'react-markdown';
-import remarkMath from 'remark-math';
-import rehypeKatex from 'rehype-katex';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { useTheme } from '../../context/ThemeContext';
-import 'katex/dist/katex.min.css';
 import CopyButton from '../common/CopyButton';
 import remarkGfm from 'remark-gfm';
 
@@ -66,8 +63,7 @@ const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
       prose-pre:my-0
     ">
       <ReactMarkdown
-        remarkPlugins={[remarkMath, remarkGfm]}
-        rehypePlugins={[rehypeKatex]}
+        remarkPlugins={[remarkGfm]}
         components={{
 
           a: ({ node, ...props }) => (

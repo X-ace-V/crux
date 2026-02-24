@@ -3,7 +3,6 @@ import { useNavigate, useParams, useLocation } from 'react-router-dom';
 
 interface ChatSession {
   id: string;
-  plan_id?: string;
   title: string | null;
   mode?: 'sandbox' | 'opencode';
   created_at?: string;
@@ -11,8 +10,6 @@ interface ChatSession {
   updatedAt?: string;
 }
 
-const CHAT_API_URL = 'http://localhost:5000';
-const WEBSEARCH_API_URL = 'http://localhost:5000/api';
 const COWORK_API_URL = 'http://localhost:3000/api';
 
 const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
@@ -21,9 +18,6 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { sessionId: activeSessionId } = useParams<{ sessionId: string }>();
-
-  // Detect if we're in cowork mode
-  const isCoworkMode = location.pathname.includes('/cowork');
 
   // Fetch sessions on mount, when sidebar expands, or when route changes
   useEffect(() => {
@@ -40,7 +34,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
 
     window.addEventListener('new-chat-created', handleRefresh);
     window.addEventListener('session-title-updated', handleRefresh);
-    
+
     return () => {
       window.removeEventListener('new-chat-created', handleRefresh);
       window.removeEventListener('session-title-updated', handleRefresh);
@@ -50,35 +44,13 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const fetchSessions = async () => {
     try {
       setIsLoading(true);
-      
-      // Fetch from all three endpoints in parallel
-      const [chatRes, webSearchRes, coworkRes] = await Promise.allSettled([
-        fetch(`${CHAT_API_URL}/sessions`),
-        fetch(`${WEBSEARCH_API_URL}/sessions`),
-        fetch(`${COWORK_API_URL}/sessions`)
-      ]);
+
+      const coworkRes = await fetch(`${COWORK_API_URL}/sessions`);
 
       const allSessions: ChatSession[] = [];
 
-      // Parse staged intelligence sessions
-      if (chatRes.status === 'fulfilled' && chatRes.value.ok) {
-        const chatData = await chatRes.value.json();
-        allSessions.push(...chatData.map((s: ChatSession) => ({
-          ...s,
-          id: s.plan_id || s.id,
-          created_at: s.created_at || s.createdAt,
-        })));
-      }
-
-      // Parse web search sessions
-      if (webSearchRes.status === 'fulfilled' && webSearchRes.value.ok) {
-        const webData = await webSearchRes.value.json();
-        allSessions.push(...webData);
-      }
-
-      // Parse cowork sessions
-      if (coworkRes.status === 'fulfilled' && coworkRes.value.ok) {
-        const coworkData = await coworkRes.value.json();
+      if (coworkRes.ok) {
+        const coworkData = await coworkRes.json();
         const coworkSessions = (coworkData.sessions || []).map((s: ChatSession) => ({
           ...s,
           created_at: s.createdAt,
@@ -94,13 +66,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
         return dateB - dateA;
       });
 
-      // Filter based on current mode
-      const filteredSessions = allSessions.filter((session) => {
-        const isCoworkSession = session.mode === 'sandbox' || session.mode === 'opencode';
-        return isCoworkMode ? isCoworkSession : !isCoworkSession;
-      });
-
-      setSessions(filteredSessions);
+      setSessions(allSessions);
     } catch (error) {
       console.error('Error fetching sessions:', error);
     } finally {
@@ -109,13 +75,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   };
 
   const handleSessionClick = (session: ChatSession) => {
-    if (session.mode === 'sandbox' || session.mode === 'opencode') {
-      // Cowork session
-      navigate(`/cowork/${session.id}`);
-    } else {
-      // Web search or chat session
-      navigate(`/c/${session.id}`);
-    }
+    navigate(`/c/${session.id}`);
   };
 
   return (
@@ -140,7 +100,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
           <div className="text-sm font-family-satoshi text-[#808080] px-2 py-2">No chats yet</div>
         ) : (
           sessions.map((session) => (
-            <button 
+            <button
               key={session.id}
               onClick={() => handleSessionClick(session)}
               className={`

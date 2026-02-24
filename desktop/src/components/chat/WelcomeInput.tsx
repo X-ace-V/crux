@@ -1,16 +1,9 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import PlusMenu from './PlusMenu';
-import AtMentionsDropdown from './AtMentionsDropdown';
-import WebSearchCapsule from './WebSearchCapsule';
-import SearchModeMenu from './SearchModeMenu';
-import PlusWhite from '../../assets/plus-white.svg';
-import PlusBlack from '../../assets/plus-black.svg';
 import MicWhite from '../../assets/mic-white.svg';
 import MicBlack from '../../assets/mic-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
-import { useLocation } from 'react-router-dom';
 import CoworkCapsule from '../cowork/CoworkCapsule';
 import CoworkPlusMenu from '../cowork/CoworkPlusMenu';
 import type { Attachment } from '../../types/chat';
@@ -22,11 +15,10 @@ import { uploadImage, fetchAvailableMCPs, getMCPStatus, connectMCP, disconnectMC
 import type { ChatImage, MCPInfo } from '../../types/cowork';
 
 interface WelcomeInputProps {
-  onSendMessage?: (text: string, mode?: string, attachments?: Attachment[]) => void;
   isChatMode?: boolean;
 }
 
-const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) => {
+const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -36,19 +28,8 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   const [inputText, setInputText] = useState('');
   const [boxHeight, setBoxHeight] = useState(120);
 
-  // Menu States
-  const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
-  const [isAtMenuOpen, setIsAtMenuOpen] = useState(false);
-
-  // Search Mode States
-  const [activeMode, setActiveMode] = useState<string | null>(null); // 'web' | null
-  const [searchMode, setSearchMode] = useState<string>('instant');   // 'instant'|'deep'|'finance'|'academic'
-  const [isSearchMenuOpen, setIsSearchMenuOpen] = useState(false);
-
   // cowork mode
-  const location = useLocation();
-  const isCowork = location.pathname.includes('/cowork');
-  const coworkContext = isCowork ? useCowork() : null;
+  const coworkContext = useCowork();
   const [localCoworkMode, setLocalCoworkMode] = useState<'build' | 'plan'>('build');
   const coworkMode = coworkContext?.coworkMode ?? localCoworkMode;
   const setCoworkMode = coworkContext?.setCoworkMode ?? setLocalCoworkMode;
@@ -64,16 +45,16 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   const [isCoworkPlusMenuOpen, setIsCoworkPlusMenuOpen] = useState(false);
 
   // Use context folder state if available
-  const selectedFolder = coworkContext?.folderPath 
+  const selectedFolder = coworkContext?.folderPath
     ? { path: coworkContext.folderPath, name: coworkContext.folderName || 'Workspace' }
     : localSelectedFolder;
 
 
   const hasUploadingFiles = selectedFiles.some(f => f.uploading);
-  const hasReadyFiles = selectedFiles.some(f => !f.uploading && !f.error && (isCowork ? f.uploadedId : true));
+  const hasReadyFiles = selectedFiles.some(f => !f.uploading && !f.error && f.uploadedId);
   const canSend = (inputText.trim().length > 0 || hasReadyFiles) && !hasUploadingFiles && !isResuming;
 
-  // Fetch available MCPs for cowork mode
+  // Fetch available MCPs
   const loadAvailableMcps = useCallback(async () => {
     try {
       const mcps = await fetchAvailableMCPs();
@@ -98,15 +79,12 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   }, []);
 
   useEffect(() => {
-    if (isCowork) {
-      loadAvailableMcps();
-      loadMCPStatus();
-    }
-  }, [isCowork, loadAvailableMcps, loadMCPStatus]);
-  
+    loadAvailableMcps();
+    loadMCPStatus();
+  }, [loadAvailableMcps, loadMCPStatus]);
+
 
   // --- ICONS LOGIC ---
-  const plusIcon = isDark ? PlusWhite : PlusBlack;
   const micIcon = isDark ? MicWhite : MicBlack;
 
   let currentArrowIcon;
@@ -125,90 +103,51 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
 
   // --- HANDLERS ---
   const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const val = e.target.value;
-    setInputText(val);
-
-    // Check for '@' trigger
-    if (val.endsWith('@') && (val.length === 1 || val[val.length - 2] === ' ')) {
-      setIsAtMenuOpen(true);
-    }
-    else if (!val.includes('@')) {
-      setIsAtMenuOpen(false);
-    }
-  };
-
-  const activateMode = (mode: string) => {
-    if (mode === 'web') {
-      setActiveMode('web');
-    } else if (mode === 'agent') {
-      setActiveMode('agent');
-    } else {
-      setActiveMode(mode);
-    }
-
-    setIsPlusMenuOpen(false);
-    setIsAtMenuOpen(false);
-
-    if (inputText.endsWith('@')) {
-      setInputText(prev => prev.slice(0, -1));
-    }
-    textareaRef.current?.focus();
-  };
-
-  const removeMode = () => {
-    setActiveMode(null);
-    setIsSearchMenuOpen(false);
-    textareaRef.current?.focus();
+    setInputText(e.target.value);
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files) return;
 
     const files = Array.from(e.target.files);
-    
+
     // Reset input so same file can be selected again
     if (fileInputRef.current) fileInputRef.current.value = '';
 
     for (const file of files) {
       const attachmentId = Math.random().toString(36).substring(7);
 
-      // In Cowork mode: validate image and upload immediately
-      if (isCowork) {
-        if (!file.type.startsWith('image/')) {
-          console.warn('[Upload] Skipping non-image file:', file.name);
-          continue;
-        }
+      if (!file.type.startsWith('image/')) {
+        console.warn('[Upload] Skipping non-image file:', file.name);
+        continue;
+      }
 
-        // Add with uploading state
-        setSelectedFiles(prev => [...prev, {
-          id: attachmentId,
-          file,
-          uploading: true,
-        }]);
+      // Add with uploading state
+      setSelectedFiles(prev => [...prev, {
+        id: attachmentId,
+        file,
+        uploading: true,
+      }]);
 
-        // Upload to backend
-        try {
-          const result = await uploadImage(file);
-          
-          // Update with uploadedId
-          setSelectedFiles(prev => prev.map(att => 
-            att.id === attachmentId 
-              ? { ...att, uploading: false, uploadedId: result.id }
-              : att
-          ));
-          console.log('[Upload] Success:', file.name, '→', result.id);
-        } catch (err) {
-          // Mark as error
-          setSelectedFiles(prev => prev.map(att =>
-            att.id === attachmentId
-              ? { ...att, uploading: false, error: 'Upload failed' }
-              : att
-          ));
-          console.error('[Upload] Failed:', file.name, err);
-        }
-      } else {
-        // Non-Cowork mode: just add the file
-        setSelectedFiles(prev => [...prev, { id: attachmentId, file }]);
+      // Upload to backend
+      try {
+        const result = await uploadImage(file);
+
+        // Update with uploadedId
+        setSelectedFiles(prev => prev.map(att =>
+          att.id === attachmentId
+            ? { ...att, uploading: false, uploadedId: result.id }
+            : att
+        ));
+        console.log('[Upload] Success:', file.name, '→', result.id);
+      } catch (err) {
+        // Mark as error
+        setSelectedFiles(prev => prev.map(att =>
+          att.id === attachmentId
+            ? { ...att, uploading: false, error: 'Upload failed' }
+            : att
+        ));
+        console.error('[Upload] Failed:', file.name, err);
       }
     }
   };
@@ -234,9 +173,9 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
     textarea.style.position = 'absolute';
     textarea.style.height = 'auto';
     textarea.style.flex = 'none';
-    
+
     const contentHeight = textarea.scrollHeight;
-    
+
     textarea.style.position = saved.position;
     textarea.style.height = saved.height;
     textarea.style.flex = saved.flex;
@@ -250,10 +189,10 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
     const MAX_BOX = 350;
 
     const fileHeight = selectedFiles.length > 0 ? FILE_ROW_HEIGHT : 0;
-    
+
     // ignore small scrollHeight variations
     const textareaHeight = contentHeight > MIN_TEXTAREA + EXPANSION_THRESHOLD ? contentHeight : MIN_TEXTAREA;
-    
+
     const totalNeeded = textareaHeight + fileHeight + TOOLBAR_HEIGHT;
     const minRequired = selectedFiles.length > 0 ? MIN_TEXTAREA + FILE_ROW_HEIGHT + TOOLBAR_HEIGHT : MIN_BOX;
 
@@ -263,8 +202,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
   const handleSend = () => {
     if (!canSend) return;
 
-    // If in Cowork mode, use context's sendMessage
-    if (isCowork && coworkContext) {
+    if (coworkContext) {
       // Extract uploaded image IDs for API
       const images: ChatImage[] = selectedFiles
         .filter(att => att.uploadedId && !att.uploading && !att.error)
@@ -282,25 +220,6 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
       setSelectedFiles([]);
       return;
     }
-
-    // Otherwise use the prop callback
-    if (!onSendMessage) return;
-
-    // Determine mode to send:
-    let modeToSend: string | undefined = undefined;
-
-    if (activeMode === 'web') {
-      modeToSend = searchMode;
-    } else if (activeMode === 'agent') {
-      modeToSend = 'agent';
-    }
-
-    onSendMessage(inputText, modeToSend, selectedFiles);
-    
-    // Reset input but keep activeMode and searchMode for continuous web searching
-    setInputText('');
-    setSelectedFiles([]);
-    setIsSearchMenuOpen(false);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -343,7 +262,7 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
       {!isChatMode && (
         <h1 className="
           font-segoe text-4xl md:text-5xl mb-8
-          text-light-text-primary dark:text-white 
+          text-light-text-primary dark:text-white
           transition-colors duration-200
           text-center z-0
         ">
@@ -354,56 +273,33 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
       <div className="relative w-full max-w-200 h-30">
 
         {/* --- POPUPS --- */}
-        <PlusMenu
-          isOpen={isPlusMenuOpen}
-          onClose={() => setIsPlusMenuOpen(false)}
-          onSelectMode={activateMode}
-          onUpload={triggerFileUpload}
+        <CoworkPlusMenu
+          isOpen={isCoworkPlusMenuOpen}
+          onClose={() => setIsCoworkPlusMenuOpen(false)}
+          onUpload={() => {
+            triggerFileUpload();
+            setIsCoworkPlusMenuOpen(false);
+          }}
+          onSelectMcp={async (mcpId) => {
+            setIsCoworkPlusMenuOpen(false);
+            try {
+              await connectMCP(mcpId);
+              setSelectedMcp(mcpId);
+            } catch (err) {
+              console.error('[WelcomeInput] Failed to connect MCP:', err);
+            }
+          }}
+          availableMcps={availableMcps}
         />
-
-        {isCowork && (
-          <CoworkPlusMenu
-            isOpen={isCoworkPlusMenuOpen}
-            onClose={() => setIsCoworkPlusMenuOpen(false)}
-            onUpload={() => {
-              triggerFileUpload();
-              setIsCoworkPlusMenuOpen(false);
-            }}
-            onSelectMcp={async (mcpId) => {
-              setIsCoworkPlusMenuOpen(false);
-              try {
-                await connectMCP(mcpId);
-                setSelectedMcp(mcpId);
-              } catch (err) {
-                console.error('[WelcomeInput] Failed to connect MCP:', err);
-              }
-            }}
-            availableMcps={availableMcps}
-          />
-        )}
-
-        <SearchModeMenu
-          isOpen={isSearchMenuOpen}
-          onClose={() => setIsSearchMenuOpen(false)}
-          currentMode={searchMode}
-          onSelect={setSearchMode}
-        />
-
-        {isAtMenuOpen && (
-          <AtMentionsDropdown
-            onSelect={activateMode}
-            onClose={() => setIsAtMenuOpen(false)}
-          />
-        )}
 
         {/* Hidden File Input */}
-        <input 
-          type="file" 
-          multiple 
-          ref={fileInputRef} 
-          onChange={handleFileUpload} 
-          accept={isCowork ? "image/*" : undefined}
-          className="hidden" 
+        <input
+          type="file"
+          multiple
+          ref={fileInputRef}
+          onChange={handleFileUpload}
+          accept="image/*"
+          className="hidden"
         />
 
         {/* INPUT BUBBLE */}
@@ -413,15 +309,15 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
             absolute bottom-0 w-full rounded-[30px] z-10 flex flex-col overflow-hidden
             transition-all duration-100 ease-out
             bg-light-input dark:bg-dark-input
-            ${!isDark ? 'border border-light-stroke/40' : ''} 
+            ${!isDark ? 'border border-light-stroke/40' : ''}
           `}
         >
           {/* Render Files Here */}
           {selectedFiles.length > 0 && (
             <div className="w-full overflow-hidden">
-              <FileAttachmentRow 
-                attachments={selectedFiles} 
-                onRemove={removeFile} 
+              <FileAttachmentRow
+                attachments={selectedFiles}
+                onRemove={removeFile}
               />
             </div>
           )}
@@ -429,14 +325,14 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
 
           <textarea
             ref={textareaRef}
-            placeholder={activeMode ? "Ask anything..." : "Ask anything"}
+            placeholder="Ask anything"
             value={inputText}
             onChange={handleTextChange}
             onKeyDown={handleKeyDown}
             disabled={isResuming}
             style={{ paddingLeft: '24px' }}
             className="
-              w-full flex-1 bg-transparent resize-none outline-none 
+              w-full flex-1 bg-transparent resize-none outline-none
               pt-4 pr-6 pb-4 text-md font-family-satoshi
               placeholder-light-text-secondary dark:placeholder-dark-text-secondary
               text-light-text-primary dark:text-white
@@ -453,88 +349,58 @@ const WelcomeInput = ({ onSendMessage, isChatMode = false }: WelcomeInputProps) 
           {/* BOTTOM SECTION: Footer Toolbar */}
           <div className="h-14 w-full flex items-center justify-between px-2.5 shrink-0 z-30 bg-light-input dark:bg-dark-input mb-1">
 
-            {/* Left: Capsule or Plus Button */}
+            {/* Left: Cowork Capsule */}
             <div className="flex items-center gap-2">
-              {isCowork ? (
-                <>
-                  <CoworkCapsule
-                    isDark={isDark}
-                    mode={coworkMode}
-                    onToggleMode={() => setCoworkMode(coworkMode === 'build' ? 'plan' : 'build')}
-                    onTogglePlusMenu={() => setIsCoworkPlusMenuOpen(!isCoworkPlusMenuOpen)}
-                    isPlusMenuOpen={isCoworkPlusMenuOpen}
-                    selectedMcp={selectedMcp}
-                    onRemoveMcp={async () => {
-                      if (selectedMcp) {
-                        try {
-                          await disconnectMCP(selectedMcp);
-                          setSelectedMcp(null);
-                        } catch (err) {
-                          console.error('[WelcomeInput] Failed to disconnect MCP:', err);
-                        }
-                      }
-                    }}
-                  />
-                  
-                  {/* Workspace Folder Button */}
-                  <button 
-                    onClick={handleFolderSelect}
-                    className={`
-                      flex items-center gap-2 px-3 py-2.5 rounded-full cursor-pointer transition-colors duration-200
-                      bg-transparent
-                      hover:bg-[#E6FADE] dark:hover:bg-dark-circle-bg
-                    `}
-                  >
-                    <img 
-                      src={isDark ? WorkspaceWhite : WorkspaceBlack} 
-                      alt="Workspace" 
-                      className="w-4 h-4" 
-                    />
-                    <span className="text-[#016fd6] font-medium text-sm">
-                      {coworkContext?.isInitializing ? 'Connecting...' : selectedFolder ? truncateFolderName(selectedFolder.name) : 'Workspace'}
-                    </span>
-                    
-                    {/* Clear button when folder is selected */}
-                    {selectedFolder && (
-                      <span
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          clearFolder();
-                        }}
-                        className="ml-1 text-[#016fd6] hover:text-red-500 font-bold"
-                      >
-                        ×
-                      </span>
-                    )}
-                  </button>
-                </>
-              ) : activeMode ? (
-                <WebSearchCapsule
-                  isDark={isDark}
-                  isMenuOpen={isPlusMenuOpen}
-                  currentSearchMode={searchMode}
-                  activeMode={activeMode}
-                  onToggleMenu={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
-                  onCloseMode={removeMode}
-                  onToggleSearchMenu={() => setIsSearchMenuOpen(!isSearchMenuOpen)}
+              <CoworkCapsule
+                isDark={isDark}
+                mode={coworkMode}
+                onToggleMode={() => setCoworkMode(coworkMode === 'build' ? 'plan' : 'build')}
+                onTogglePlusMenu={() => setIsCoworkPlusMenuOpen(!isCoworkPlusMenuOpen)}
+                isPlusMenuOpen={isCoworkPlusMenuOpen}
+                selectedMcp={selectedMcp}
+                onRemoveMcp={async () => {
+                  if (selectedMcp) {
+                    try {
+                      await disconnectMCP(selectedMcp);
+                      setSelectedMcp(null);
+                    } catch (err) {
+                      console.error('[WelcomeInput] Failed to disconnect MCP:', err);
+                    }
+                  }
+                }}
+              />
+
+              {/* Workspace Folder Button */}
+              <button
+                onClick={handleFolderSelect}
+                className={`
+                  flex items-center gap-2 px-3 py-2.5 rounded-full cursor-pointer transition-colors duration-200
+                  bg-transparent
+                  hover:bg-[#E6FADE] dark:hover:bg-dark-circle-bg
+                `}
+              >
+                <img
+                  src={isDark ? WorkspaceWhite : WorkspaceBlack}
+                  alt="Workspace"
+                  className="w-4 h-4"
                 />
-              ) : (
-                <button
-                  onClick={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
-                  className={`
-                    w-10 h-10 rounded-full flex items-center justify-center
-                    transition-all duration-200 cursor-pointer
-                    hover:bg-[#E6FADE] dark:hover:bg-dark-circle-bg
-                    ${isPlusMenuOpen ? (isDark ? 'bg-dark-circle-bg' : 'bg-[#E6FADE]') : ''}
-                  `}
-                >
-                  <img
-                    src={plusIcon}
-                    alt="Add"
-                    className={`w-5 h-5 transition-transform duration-200 ${isPlusMenuOpen ? 'rotate-45' : ''}`}
-                  />
-                </button>
-              )}
+                <span className="text-[#016fd6] font-medium text-sm">
+                  {coworkContext?.isInitializing ? 'Connecting...' : selectedFolder ? truncateFolderName(selectedFolder.name) : 'Workspace'}
+                </span>
+
+                {/* Clear button when folder is selected */}
+                {selectedFolder && (
+                  <span
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      clearFolder();
+                    }}
+                    className="ml-1 text-[#016fd6] hover:text-red-500 font-bold"
+                  >
+                    ×
+                  </span>
+                )}
+              </button>
             </div>
 
             {/* Right: Tools & Send */}

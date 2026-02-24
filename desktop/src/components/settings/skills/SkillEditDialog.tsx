@@ -118,7 +118,7 @@ const SkillEditDialog = ({ skillId, onClose, onSaved }: SkillEditDialogProps) =>
               className="w-5 h-5"
             />
           </div>
-          <h2 className="text-lg font-bold text-light-text-primary dark:text-white font-family-satoshi">
+          <h2 className="text-lg font-bold text-light-text-primary dark:text-white font-family-satoshi uppercase">
             {displayName || skillId}
           </h2>
         </div>

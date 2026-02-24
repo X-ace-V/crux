@@ -1,49 +1,31 @@
-import { useEffect, useRef } from 'react'; 
-import { useLocation } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
-import CruxEnvironment from '../components/computer/CruxEnvironment';
 import CoworkEnvironment from '../components/cowork/CoworkEnvironment';
 import ThoughtSidebar from '../components/chat/ThoughtSidebar';
-import CitationsSidebar from '../components/chat/citations/CitationsSidebar';
 import { useEnvironment } from '../context/EnvironmentContext';
-import { useSessionLoader } from '../hooks/useSessionLoader';
 import { useCowork } from '../context/CoworkContext';
 
 const ChatPage = () => {
   const { isOpen, panelView, openEnvironment } = useEnvironment();
 
-  // Detect Cowork Mode
-  const location = useLocation();
-  const isCoworkMode = location.pathname.includes('/cowork');
+  const coworkContext = useCowork();
 
-  // Use cowork context when in cowork mode, otherwise use session loader
-  const coworkContext = isCoworkMode ? useCowork() : null;
-  const sessionLoader = useSessionLoader(isCoworkMode);
-
-  // Select the right messages/loading state based on mode
-  const messages = isCoworkMode && coworkContext ? coworkContext.messages : sessionLoader.messages;
-  const isLoading = isCoworkMode && coworkContext ? coworkContext.isLoading : sessionLoader.isLoading;
-  const sendMessage = isCoworkMode ? undefined : sessionLoader.sendMessage;
+  const messages = coworkContext.messages;
+  const isLoading = coworkContext.isLoading;
 
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen && panelView === 'computer';
-  const isOverlayOpen = isOpen && (panelView === 'thoughts' || panelView === 'citations');
+  const isOverlayOpen = isOpen && panelView === 'thoughts';
 
-  const panelWidthClass = isSplitScreen 
-    ? (isCoworkMode ? 'w-[50%] opacity-100' : 'w-[60%] opacity-100') 
+  const panelWidthClass = isSplitScreen
+    ? 'w-[50%] opacity-100'
     : 'w-0 opacity-0';
-  
+
   const hasAutoOpenedRef = useRef(false);
 
   // Auto-open computer panel ONCE when first tool event arrives
   useEffect(() => {
-    // Only run in cowork mode with active context
-    if (!isCoworkMode || !coworkContext) {
-      hasAutoOpenedRef.current = false;
-      return;
-    }
-
     const hasToolEvents = coworkContext.toolEvents.length > 0;
 
     // Open panel when first tool event arrives
@@ -56,12 +38,12 @@ const ChatPage = () => {
     if (!hasToolEvents) {
       hasAutoOpenedRef.current = false;
     }
-  }, [isCoworkMode, coworkContext?.toolEvents.length, openEnvironment]);
+  }, [coworkContext.toolEvents.length, coworkContext.isAgentWorking, openEnvironment]);
 
   // Reset auto-open flag when session changes
   useEffect(() => {
     hasAutoOpenedRef.current = false;
-  }, [coworkContext?.sessionId]);
+  }, [coworkContext.sessionId]);
 
   return (
     <div className="w-full h-full flex overflow-hidden bg-light-bg dark:bg-dark-bg relative">
@@ -89,7 +71,6 @@ const ChatPage = () => {
           ${isChatMode ? 'bottom-0 pb-4' : 'top-1/2 -translate-y-1/2 -mt-10'}
         `}>
           <WelcomeInput
-            onSendMessage={sendMessage}
             isChatMode={isChatMode}
           />
         </div>
@@ -100,7 +81,7 @@ const ChatPage = () => {
         h-full transition-all duration-300 ease-in-out overflow-hidden shrink-0
         ${panelWidthClass}
       `}>
-        {isCoworkMode ? <CoworkEnvironment /> : <CruxEnvironment />}
+        <CoworkEnvironment />
       </div>
 
       {/* 3. SIDEBAR PANEL */}
@@ -112,7 +93,6 @@ const ChatPage = () => {
       `}>
         <div className="w-full h-full min-w-[320px]">
           {panelView === 'thoughts' && <ThoughtSidebar />}
-          {panelView === 'citations' && <CitationsSidebar />}
         </div>
       </div>
 

@@ -15,32 +15,25 @@ function App() {
           <Routes>
             <Route path="/" element={<MainLayout />}>
 
-              {/* Default Path: Chat Interface */}
-              <Route index element={<ChatPage />} />
-
-              {/* Chat Session with ID */}
-              <Route path="c/:sessionId" element={<ChatPage />} />
-
-              <Route path="cowork" element={
-                  <CoworkProvider>
-                    <ChatPage />
-                  </CoworkProvider>
-                }
-              />
+              {/* Default Path: Cowork Mode */}
+              <Route index element={
+                <CoworkProvider>
+                  <ChatPage />
+                </CoworkProvider>
+              } />
 
               {/* Cowork Session with ID */}
-              <Route path="cowork/:sessionId" element={
-                  <CoworkProvider>
-                    <ChatPage />
-                  </CoworkProvider>
-                }
-              />
-              
+              <Route path="c/:sessionId" element={
+                <CoworkProvider>
+                  <ChatPage />
+                </CoworkProvider>
+              } />
+
               <Route path="search" element={<SearchPage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
-              
-            </Route>            
+
+            </Route>
           </Routes>
         </BrowserRouter>
       </EnvironmentProvider>

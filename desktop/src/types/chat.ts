@@ -18,32 +18,16 @@ export interface ThinkingStep {
   isCoworkMode?: boolean;
 }
 
-export type SearchMode = 'instant' | 'deep' | 'finance' | 'academic';
-
 export interface Message {
   role: 'user' | 'agent';
   content: string;
   isStreaming?: boolean;
   thinkingSteps?: ThinkingStep[];
-  isWebSearch?: boolean;
-  mode?: SearchMode;   
-  isAgentMode?: boolean;        
-  planId?: string;              
+  isAgentMode?: boolean;
+  planId?: string;
   artifacts?: ArtifactFile[];
-  fullThinkingHistory?: ThinkingStep[];    
+  fullThinkingHistory?: ThinkingStep[];
   attachments?: Attachment[];
-}
-
-export interface ChatResponse {
-  response: string;
-  status: string;
-}
-
-export interface SearchLog {
-  step: string;
-  content: string;
-  query?: string;
-  sources?: Array<{ title: string; url: string }>;
 }
 
 export interface ArtifactFile {
