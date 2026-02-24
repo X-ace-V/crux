@@ -5,8 +5,9 @@ import BillingSettings from "../components/settings/BillingSettings";
 import UsageSettings from "../components/settings/UsageSettings";
 import ModalsSettings from "../components/settings/ModalsSettings";
 import ConnectorsSettings from "../components/settings/ConnectorsSettings";
+import SkillsSettings from "../components/settings/skills/SkillsSettings";
 
-type TabKey = "general" | "appearance" | "billing" | "usage" | "models" | "connectors";
+type TabKey = "general" | "appearance" | "billing" | "usage" | "models" | "connectors" | "skills";
 
 interface Tab {
   key: TabKey;
@@ -21,6 +22,7 @@ const tabs: Tab[] = [
   { key: "usage", label: "Usage", component: UsageSettings },
   { key: "models", label: "Models", component: ModalsSettings },
   { key: "connectors", label: "Connectors", component: ConnectorsSettings },
+  { key: "skills", label: "Skills", component: SkillsSettings },
 ];
 
 const SettingsPage = () => {

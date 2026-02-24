@@ -399,3 +399,161 @@ export const deleteCustomMCPApi = async (mcpId: string): Promise<void> => {
   }
 };
 
+// --- Skills APIs ---
+
+export interface SkillInfo {
+  name: string;
+  description: string;
+  isCustom: boolean;
+  scope?: 'global' | 'project';
+  projects?: string[];
+  id?: string;
+}
+
+/**
+ * Fetch all skills (built-in + custom)
+ */
+export const fetchAllSkills = async (): Promise<SkillInfo[]> => {
+  const response = await fetch(`${COWORK_API_URL}/skills/all`);
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch skills');
+  }
+
+  const data = await response.json();
+  return data.skills;
+};
+
+/**
+ * Fetch a single skill's SKILL.md content by folder name
+ */
+export const fetchSkillContent = async (
+  skillName: string
+): Promise<{ name: string; description: string; content: string }> => {
+  const response = await fetch(`${COWORK_API_URL}/skills/${encodeURIComponent(skillName)}/content`);
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to fetch skill content' }));
+    throw new Error(error.error || `Failed to fetch content for ${skillName}`);
+  }
+
+  return response.json();
+};
+
+// --- Custom Skills APIs ---
+
+export interface CustomSkillInfo {
+  id: string;
+  name: string;
+  description: string;
+  scope: 'global' | 'project';
+  projects: string[];
+  hasScripts: boolean;
+  addedAt: string;
+}
+
+export interface RegisteredProject {
+  path: string;
+  name: string;
+  lastConnectedAt: string;
+}
+
+/**
+ * Fetch all custom skills
+ */
+export const fetchCustomSkills = async (): Promise<CustomSkillInfo[]> => {
+  const response = await fetch(`${COWORK_API_URL}/skills/custom`);
+  if (!response.ok) throw new Error('Failed to fetch custom skills');
+  const data = await response.json();
+  return data.skills;
+};
+
+/**
+ * Upload a new custom skill (SKILL.md or .zip)
+ */
+export const addCustomSkillApi = async (
+  file: File,
+  scope: 'global' | 'project',
+  projects: string[]
+): Promise<CustomSkillInfo> => {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('scope', scope);
+  formData.append('projects', JSON.stringify(projects));
+
+  const response = await fetch(`${COWORK_API_URL}/skills/custom`, {
+    method: 'POST',
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to add skill' }));
+    throw new Error(error.error || 'Failed to add custom skill');
+  }
+
+  const result = await response.json();
+  return result.skill;
+};
+
+/**
+ * Delete a custom skill
+ */
+export const deleteCustomSkillApi = async (skillId: string): Promise<void> => {
+  const response = await fetch(`${COWORK_API_URL}/skills/custom/${skillId}`, {
+    method: 'DELETE',
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to delete skill' }));
+    throw new Error(error.error || 'Failed to delete custom skill');
+  }
+};
+
+/**
+ * Fetch a custom skill's config and SKILL.md content
+ */
+export const fetchCustomSkillContent = async (
+  skillId: string
+): Promise<{ skill: CustomSkillInfo; content: string }> => {
+  const response = await fetch(`${COWORK_API_URL}/skills/custom/${skillId}`);
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to fetch skill' }));
+    throw new Error(error.error || 'Failed to fetch custom skill content');
+  }
+
+  return response.json();
+};
+
+/**
+ * Update SKILL.md content for a custom skill
+ */
+export const updateSkillContentApi = async (
+  skillId: string,
+  content: string
+): Promise<CustomSkillInfo> => {
+  const response = await fetch(`${COWORK_API_URL}/skills/custom/${skillId}/content`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to update skill' }));
+    throw new Error(error.error || 'Failed to update skill content');
+  }
+
+  const result = await response.json();
+  return result.skill;
+};
+
+/**
+ * Fetch registered project folders (for project picker)
+ */
+export const fetchSkillProjects = async (): Promise<RegisteredProject[]> => {
+  const response = await fetch(`${COWORK_API_URL}/skills/projects`);
+  if (!response.ok) throw new Error('Failed to fetch projects');
+  const data = await response.json();
+  return data.projects;
+};
+
