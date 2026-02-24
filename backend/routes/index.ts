@@ -29,6 +29,17 @@ import {
   updateCustomMCPRoute,
   deleteCustomMCPRoute,
 } from './mcp.js';
+import {
+  getAllSkillsRoute,
+  getSkillContentRoute,
+  getSkillProjectsRoute,
+  getCustomSkillsRoute,
+  addCustomSkillRoute,
+  getCustomSkillRoute,
+  updateCustomSkillRoute,
+  updateSkillContentRoute,
+  deleteCustomSkillRoute,
+} from './skills.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/events', eventsRoute);
@@ -65,5 +76,16 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   // Connect/disconnect (plus menu — actually loads/unloads tools, one at a time)
   fastify.post('/api/mcp/:id/connect', connectMCPRoute);      // Connect MCP (triggers OAuth if needed)
   fastify.post('/api/mcp/:id/disconnect', disconnectMCPRoute); // Disconnect MCP
+
+  // --- Skills Routes ---
+  fastify.get('/api/skills/all', getAllSkillsRoute);                // All skills (built-in + custom)
+  fastify.get('/api/skills/projects', getSkillProjectsRoute);      // Registered project folders
+  fastify.get('/api/skills/custom', getCustomSkillsRoute);         // List custom skills
+  fastify.post('/api/skills/custom', addCustomSkillRoute);         // Upload custom skill
+  fastify.get('/api/skills/custom/:id', getCustomSkillRoute);      // Get single custom skill
+  fastify.put('/api/skills/custom/:id', updateCustomSkillRoute);   // Update custom skill metadata
+  fastify.put('/api/skills/custom/:id/content', updateSkillContentRoute); // Update SKILL.md content
+  fastify.delete('/api/skills/custom/:id', deleteCustomSkillRoute); // Delete custom skill
+  fastify.get('/api/skills/:name/content', getSkillContentRoute);  // Get skill content by name (wildcard last)
 
 };

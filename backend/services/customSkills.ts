@@ -1,0 +1,346 @@
+// services/customSkills.ts
+// Core service for custom skill management
+
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const DATA_DIR = path.join(__dirname, '..', 'data');
+export const SKILLS_STORE_DIR = path.join(DATA_DIR, 'skills-store');
+const CUSTOM_SKILLS_FILE = path.join(DATA_DIR, 'custom-skills.json');
+
+export interface CustomSkillConfig {
+  id: string;
+  name: string;
+  description: string;
+  scope: 'global' | 'project';
+  projects: string[];
+  hasScripts: boolean;
+  addedAt: string;
+}
+
+// ============================================
+// Registry persistence
+// ============================================
+
+const ensureDataDir = (): void => {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+};
+
+const ensureSkillsStoreDir = (): void => {
+  ensureDataDir();
+  if (!fs.existsSync(SKILLS_STORE_DIR)) {
+    fs.mkdirSync(SKILLS_STORE_DIR, { recursive: true });
+  }
+};
+
+export const loadCustomSkillsRegistry = (): Record<string, CustomSkillConfig> => {
+  ensureDataDir();
+  if (!fs.existsSync(CUSTOM_SKILLS_FILE)) {
+    return {};
+  }
+  try {
+    const data = fs.readFileSync(CUSTOM_SKILLS_FILE, 'utf-8');
+    return JSON.parse(data);
+  } catch (err) {
+    console.error('[CustomSkills] Failed to load registry:', err);
+    return {};
+  }
+};
+
+export const saveCustomSkillsRegistry = (data: Record<string, CustomSkillConfig>): void => {
+  ensureDataDir();
+  try {
+    fs.writeFileSync(CUSTOM_SKILLS_FILE, JSON.stringify(data, null, 2));
+  } catch (err) {
+    console.error('[CustomSkills] Failed to save registry:', err);
+  }
+};
+
+// ============================================
+// Validation
+// ============================================
+
+/** Slugify a name into a valid skill ID */
+const slugify = (name: string): string =>
+  name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+/**
+ * Parse and validate SKILL.md frontmatter.
+ * Returns { valid, name, description, error? }
+ */
+export const validateSkillMd = (
+  content: string
+): { valid: boolean; name: string; description: string; error?: string } => {
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!match) {
+    return { valid: false, name: '', description: '', error: 'SKILL.md must start with YAML frontmatter (---\\n...\\n---)' };
+  }
+
+  const frontmatter = match[1];
+  const nameMatch = frontmatter.match(/^name:\s*(.+)$/m);
+  const descMatch = frontmatter.match(/^description:\s*(.+)$/m);
+
+  const name = nameMatch?.[1]?.trim() || '';
+  const description = descMatch?.[1]?.trim() || '';
+
+  if (!name) {
+    return { valid: false, name, description, error: 'SKILL.md frontmatter must include a "name" field' };
+  }
+  if (!description) {
+    return { valid: false, name, description, error: 'SKILL.md frontmatter must include a "description" field' };
+  }
+
+  return { valid: true, name, description };
+};
+
+// ============================================
+// CRUD operations
+// ============================================
+
+/**
+ * Add a custom skill.
+ * `files` is a map of relative paths → Buffer content (e.g. { "SKILL.md": Buffer, "scripts/helper.cjs": Buffer }).
+ */
+export const addCustomSkill = (opts: {
+  name?: string;
+  scope: 'global' | 'project';
+  projects?: string[];
+  files: Record<string, Buffer>;
+}): CustomSkillConfig => {
+  ensureSkillsStoreDir();
+
+  // Read SKILL.md from files and derive name
+  const skillMdKey = Object.keys(opts.files).find((k) => k.endsWith('SKILL.md'));
+  if (!skillMdKey) {
+    throw new Error('No SKILL.md found in uploaded files');
+  }
+
+  const skillMdContent = opts.files[skillMdKey].toString('utf-8');
+  const validation = validateSkillMd(skillMdContent);
+  if (!validation.valid) {
+    throw new Error(validation.error);
+  }
+
+  // Derive ID from SKILL.md frontmatter name (or optional override)
+  const id = slugify(opts.name || validation.name);
+
+  // Check for duplicate ID
+  const registry = loadCustomSkillsRegistry();
+  if (registry[id]) {
+    throw new Error(`A skill with id "${id}" already exists`);
+  }
+
+  // Create skill directory and write files
+  const skillDir = path.join(SKILLS_STORE_DIR, id);
+  if (!fs.existsSync(skillDir)) {
+    fs.mkdirSync(skillDir, { recursive: true });
+  }
+
+  let hasScripts = false;
+  for (const [relativePath, buffer] of Object.entries(opts.files)) {
+    const filePath = path.join(skillDir, relativePath);
+    const fileDir = path.dirname(filePath);
+    if (!fs.existsSync(fileDir)) {
+      fs.mkdirSync(fileDir, { recursive: true });
+    }
+    fs.writeFileSync(filePath, buffer);
+    if (!relativePath.endsWith('SKILL.md')) {
+      hasScripts = true;
+    }
+  }
+
+  const config: CustomSkillConfig = {
+    id,
+    name: validation.name,
+    description: validation.description,
+    scope: opts.scope,
+    projects: opts.projects?.map((p) => p.replaceAll('\\', '/')) || [],
+    hasScripts,
+    addedAt: new Date().toISOString(),
+  };
+
+  registry[id] = config;
+  saveCustomSkillsRegistry(registry);
+
+  console.log(`[CustomSkills] Added skill: ${id} (scope: ${config.scope})`);
+  return config;
+};
+
+/**
+ * Remove a custom skill from store and registry.
+ */
+export const removeCustomSkill = (id: string): boolean => {
+  const registry = loadCustomSkillsRegistry();
+  if (!registry[id]) return false;
+
+  // Remove from skills-store
+  const skillDir = path.join(SKILLS_STORE_DIR, id);
+  if (fs.existsSync(skillDir)) {
+    fs.rmSync(skillDir, { recursive: true, force: true });
+  }
+
+  // Remove from registry
+  delete registry[id];
+  saveCustomSkillsRegistry(registry);
+
+  console.log(`[CustomSkills] Removed skill: ${id}`);
+  return true;
+};
+
+/**
+ * Update skill metadata (scope, projects). Does NOT re-upload files.
+ */
+export const updateCustomSkill = (
+  id: string,
+  updates: { name?: string; scope?: 'global' | 'project'; projects?: string[] }
+): CustomSkillConfig | null => {
+  const registry = loadCustomSkillsRegistry();
+  if (!registry[id]) return null;
+
+  const existing = registry[id];
+  if (updates.name !== undefined) existing.name = updates.name;
+  if (updates.scope !== undefined) existing.scope = updates.scope;
+  if (updates.projects !== undefined) existing.projects = updates.projects.map((p) => p.replaceAll('\\', '/'));
+
+  registry[id] = existing;
+  saveCustomSkillsRegistry(registry);
+
+  console.log(`[CustomSkills] Updated skill: ${id}`);
+  return existing;
+};
+
+/**
+ * Update SKILL.md content for a custom skill. Validates frontmatter and updates registry name/description.
+ */
+export const updateSkillContent = (
+  id: string,
+  content: string
+): CustomSkillConfig => {
+  const registry = loadCustomSkillsRegistry();
+  if (!registry[id]) {
+    throw new Error(`Custom skill not found: ${id}`);
+  }
+
+  // Validate new content
+  const validation = validateSkillMd(content);
+  if (!validation.valid) {
+    throw new Error(validation.error);
+  }
+
+  // Write updated SKILL.md
+  const skillMdPath = path.join(SKILLS_STORE_DIR, id, 'SKILL.md');
+  fs.writeFileSync(skillMdPath, content, 'utf-8');
+
+  // Update registry with new name/description from frontmatter
+  const existing = registry[id];
+  existing.name = validation.name;
+  existing.description = validation.description;
+  registry[id] = existing;
+  saveCustomSkillsRegistry(registry);
+
+  console.log(`[CustomSkills] Updated content for skill: ${id}`);
+  return existing;
+};
+
+/**
+ * Get all custom skill configs as array.
+ */
+export const getCustomSkills = (): CustomSkillConfig[] => {
+  const registry = loadCustomSkillsRegistry();
+  return Object.values(registry);
+};
+
+/**
+ * Get a single custom skill config by id.
+ */
+export const getCustomSkill = (id: string): CustomSkillConfig | null => {
+  const registry = loadCustomSkillsRegistry();
+  return registry[id] || null;
+};
+
+// ============================================
+// Deployment
+// ============================================
+
+/**
+ * Copy a directory recursively.
+ */
+const copyDirRecursive = (src: string, dest: string): void => {
+  if (!fs.existsSync(dest)) {
+    fs.mkdirSync(dest, { recursive: true });
+  }
+  const entries = fs.readdirSync(src, { withFileTypes: true });
+  for (const entry of entries) {
+    const srcPath = path.join(src, entry.name);
+    const destPath = path.join(dest, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(srcPath, destPath);
+    } else {
+      fs.copyFileSync(srcPath, destPath);
+    }
+  }
+};
+
+/**
+ * Deploy matching custom skills to a project's .opencode/skills/ directory.
+ * Called during POST /api/init before OpenCode spawns.
+ */
+export const deploySkillsToProject = async (projectPath: string): Promise<void> => {
+  const registry = loadCustomSkillsRegistry();
+  const skills = Object.values(registry);
+  if (skills.length === 0) return;
+
+  const normalizedProject = projectPath.replaceAll('\\', '/');
+  const targetDir = path.join(projectPath, '.opencode', 'skills');
+
+  let deployedCount = 0;
+
+  for (const skill of skills) {
+    const shouldDeploy =
+      skill.scope === 'global' ||
+      (skill.scope === 'project' && skill.projects.includes(normalizedProject));
+
+    if (!shouldDeploy) continue;
+
+    const srcDir = path.join(SKILLS_STORE_DIR, skill.id);
+    if (!fs.existsSync(srcDir)) {
+      console.warn(`[CustomSkills] Skill store dir missing for ${skill.id}, skipping`);
+      continue;
+    }
+
+    const destDir = path.join(targetDir, skill.id);
+    copyDirRecursive(srcDir, destDir);
+    deployedCount++;
+  }
+
+  if (deployedCount > 0) {
+    console.log(`[CustomSkills] Deployed ${deployedCount} skill(s) to ${normalizedProject}/.opencode/skills/`);
+  }
+};
+
+/**
+ * Remove deployed copies of a skill from all its assigned project paths.
+ * Called when deleting a skill.
+ */
+export const removeSkillFromProjects = (id: string): void => {
+  const registry = loadCustomSkillsRegistry();
+  const skill = registry[id];
+  if (!skill) return;
+
+  // For global skills we can't know all project paths, so we only clean project-specific ones
+  const projectPaths = skill.scope === 'project' ? skill.projects : [];
+
+  for (const projectPath of projectPaths) {
+    const deployedDir = path.join(projectPath, '.opencode', 'skills', id);
+    if (fs.existsSync(deployedDir)) {
+      fs.rmSync(deployedDir, { recursive: true, force: true });
+      console.log(`[CustomSkills] Removed deployed skill ${id} from ${projectPath}`);
+    }
+  }
+};

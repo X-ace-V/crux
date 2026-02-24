@@ -2,6 +2,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { loadCustomSkillsRegistry, SKILLS_STORE_DIR } from './customSkills.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -13,13 +14,14 @@ export interface Skill {
   name: string;
   description: string;
   content: string;
+  isCustom?: boolean;
 }
 
 /**
  * Parse YAML frontmatter from SKILL.md
  */
 const parseFrontmatter = (content: string): { name: string; description: string; body: string } => {
-  const match = content.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
   
   if (!match) {
     return { name: '', description: '', body: content };
@@ -39,54 +41,92 @@ const parseFrontmatter = (content: string): { name: string; description: string;
 };
 
 /**
- * Load a single skill by name
+ * Load a single skill by name (checks built-in first, then custom)
  */
 export const loadSkill = (skillName: string): Skill | null => {
-  const skillDir = path.join(SKILLS_DIR, skillName);
-  const skillPath = path.join(skillDir, 'SKILL.md');
+  // Check built-in skills first
+  const builtInDir = path.join(SKILLS_DIR, skillName);
+  const builtInPath = path.join(builtInDir, 'SKILL.md');
 
-  if (!fs.existsSync(skillPath)) {
-    console.warn(`[SKILLS] Skill not found: ${skillName}`);
-    return null;
-  }
-
-  try {
-    const content = fs.readFileSync(skillPath, 'utf-8');
-    const { name, description, body } = parseFrontmatter(content);
-
-    // Replace {{SKILL_DIR}} with actual absolute path
-    const resolvedBody = body.replaceAll('{{SKILL_DIR}}', skillDir.replaceAll('\\', '/'));
-
-    return {
-      name: name || skillName,
-      description,
-      content: resolvedBody,
-    };
-  } catch (error) {
-    console.error(`[SKILLS] Failed to load ${skillName}:`, error);
-    return null;
-  }
-};
-
-/**
- * Load all bundled skills
- */
-export const loadAllSkills = (): Skill[] => {
-  if (!fs.existsSync(SKILLS_DIR)) {
-    console.warn(`[SKILLS] Skills directory not found: ${SKILLS_DIR}`);
-    return [];
-  }
-
-  const skills: Skill[] = [];
-  const dirs = fs.readdirSync(SKILLS_DIR);
-
-  for (const dir of dirs) {
-    const skill = loadSkill(dir);
-    if (skill) {
-      skills.push(skill);
+  if (fs.existsSync(builtInPath)) {
+    try {
+      const content = fs.readFileSync(builtInPath, 'utf-8');
+      const { name, description, body } = parseFrontmatter(content);
+      const resolvedBody = body.replaceAll('{{SKILL_DIR}}', builtInDir.replaceAll('\\', '/'));
+      return { name: name || skillName, description, content: resolvedBody };
+    } catch (error) {
+      console.error(`[SKILLS] Failed to load built-in ${skillName}:`, error);
+      return null;
     }
   }
 
-  console.log(`[SKILLS] Loaded ${skills.length} skills`);
+  // Check custom skills store
+  const customDir = path.join(SKILLS_STORE_DIR, skillName);
+  const customPath = path.join(customDir, 'SKILL.md');
+
+  if (fs.existsSync(customPath)) {
+    try {
+      const content = fs.readFileSync(customPath, 'utf-8');
+      const { name, description, body } = parseFrontmatter(content);
+      const resolvedBody = body.replaceAll('{{SKILL_DIR}}', customDir.replaceAll('\\', '/'));
+      return { name: name || skillName, description, content: resolvedBody, isCustom: true };
+    } catch (error) {
+      console.error(`[SKILLS] Failed to load custom ${skillName}:`, error);
+      return null;
+    }
+  }
+
+  console.warn(`[SKILLS] Skill not found: ${skillName}`);
+  return null;
+};
+
+/**
+ * Load all skills (built-in + custom from skills-store)
+ */
+export const loadAllSkills = (): Skill[] => {
+  const skills: Skill[] = [];
+
+  // Load built-in skills
+  if (fs.existsSync(SKILLS_DIR)) {
+    const dirs = fs.readdirSync(SKILLS_DIR);
+    for (const dir of dirs) {
+      const skillDir = path.join(SKILLS_DIR, dir);
+      const skillPath = path.join(skillDir, 'SKILL.md');
+      if (!fs.existsSync(skillPath)) continue;
+
+      try {
+        const content = fs.readFileSync(skillPath, 'utf-8');
+        const { name, description, body } = parseFrontmatter(content);
+        const resolvedBody = body.replaceAll('{{SKILL_DIR}}', skillDir.replaceAll('\\', '/'));
+        skills.push({ name: name || dir, description, content: resolvedBody });
+      } catch (error) {
+        console.error(`[SKILLS] Failed to load built-in ${dir}:`, error);
+      }
+    }
+  }
+
+  // Load custom skills from skills-store
+  const registry = loadCustomSkillsRegistry();
+  for (const [id, config] of Object.entries(registry)) {
+    const customDir = path.join(SKILLS_STORE_DIR, id);
+    const customPath = path.join(customDir, 'SKILL.md');
+    if (!fs.existsSync(customPath)) continue;
+
+    try {
+      const content = fs.readFileSync(customPath, 'utf-8');
+      const { name, description, body } = parseFrontmatter(content);
+      const resolvedBody = body.replaceAll('{{SKILL_DIR}}', customDir.replaceAll('\\', '/'));
+      skills.push({
+        name: name || config.name,
+        description: description || config.description,
+        content: resolvedBody,
+        isCustom: true,
+      });
+    } catch (error) {
+      console.error(`[SKILLS] Failed to load custom ${id}:`, error);
+    }
+  }
+
+  console.log(`[SKILLS] Loaded ${skills.length} skills (${Object.keys(registry).length} custom)`);
   return skills;
 };

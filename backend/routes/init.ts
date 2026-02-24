@@ -14,6 +14,8 @@ import { clearAllPendingMessages } from '../utils/messageStateHelpers.js';
 import { createSession as createDbSession } from '../services/database.js';
 import { generateSystemPrompt } from '../services/systemPrompt.js';
 import { ulid } from 'ulid';
+import { registerProject } from '../services/projectRegistry.js';
+import { deploySkillsToProject } from '../services/customSkills.js';
 
 interface InitBody {
   folderPath: string;
@@ -41,6 +43,12 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
     resetMessageTracking();
     clearAllPendingMessages();
     console.log('[INIT] Cleared previous session state');
+
+    // Register project folder in the project registry
+    registerProject(folderPath);
+
+    // Deploy matching custom skills to .opencode/skills/ before OpenCode spawns
+    await deploySkillsToProject(folderPath);
 
     // Start CLI server with user's folder
     const serverUrl = await startOpencodeServer(folderPath);

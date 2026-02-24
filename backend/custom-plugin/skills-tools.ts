@@ -3,6 +3,7 @@
 
 import { z } from 'zod';
 import { loadAllSkills, loadSkill } from '../services/skills.js';
+import { loadCustomSkillsRegistry } from '../services/customSkills.js';
 
 /**
  * Skills tools for OpenCode plugin
@@ -21,8 +22,19 @@ After finding a skill, use the use_skill tool to load its full instructions.`,
           return 'No skills available.';
         }
 
+        // Build a lookup for custom skill scope tags
+        const registry = loadCustomSkillsRegistry();
+        const customScopeMap = new Map<string, string>();
+        for (const config of Object.values(registry)) {
+          const tag = config.scope === 'global' ? '[Custom · Global]' : '[Custom · Project]';
+          customScopeMap.set(config.name, tag);
+        }
+
         const skillsList = skills
-          .map((s, i) => `${i + 1}. ${s.name}\n   ${s.description}`)
+          .map((s, i) => {
+            const tag = s.isCustom ? ` ${customScopeMap.get(s.name) || '[Custom]'}` : '';
+            return `${i + 1}. ${s.name}${tag}\n   ${s.description}`;
+          })
           .join('\n\n');
 
         return `Available Skills (${skills.length}):\n\n${skillsList}\n\nUse the use_skill tool with a skill name to load its full instructions.`;
