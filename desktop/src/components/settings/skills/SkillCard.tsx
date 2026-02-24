@@ -56,7 +56,7 @@ const SkillCard = ({ name, description, onClick, isCustom, onEdit, onDelete, isD
         <div className="flex gap-2 mt-3 opacity-0 group-hover:opacity-100 transition-opacity">
           <button
             onClick={(e) => { e.stopPropagation(); onEdit?.(); }}
-            className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors font-family-satoshi"
+            className="flex-1 py-1.5 rounded-lg text-xs font-medium border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-white/10 cursor-pointer transition-colors font-family-satoshi"
           >
             Edit
           </button>

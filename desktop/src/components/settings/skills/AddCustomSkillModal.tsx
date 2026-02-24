@@ -1,6 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useTheme } from "../../../context/ThemeContext";
 import { addCustomSkillApi, fetchSkillProjects } from "../../../api/coworkApi";
 import type { RegisteredProject } from "../../../api/coworkApi";
+import ChevronDown from "../../../assets/chevron-down.svg";
+import ChevronDownWhite from "../../../assets/chevron-down-white.svg";
 
 interface AddCustomSkillModalProps {
   isOpen: boolean;
@@ -9,7 +12,11 @@ interface AddCustomSkillModalProps {
 }
 
 const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalProps) => {
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
+
   const [scope, setScope] = useState<"global" | "project">("global");
+  const [scopeOpen, setScopeOpen] = useState(false);
   const [selectedProjects, setSelectedProjects] = useState<string[]>([]);
   const [availableProjects, setAvailableProjects] = useState<RegisteredProject[]>([]);
   const [projectsOpen, setProjectsOpen] = useState(false);
@@ -23,12 +30,12 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
   useEffect(() => {
     if (isOpen) {
       setScope("global");
+      setScopeOpen(false);
       setSelectedProjects([]);
       setFile(null);
       setIsDragOver(false);
       setError(null);
       setProjectsOpen(false);
-      // Fetch projects
       fetchSkillProjects()
         .then(setAvailableProjects)
         .catch(() => setAvailableProjects([]));
@@ -102,6 +109,8 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
     );
   };
 
+  const chevronIcon = isDark ? ChevronDownWhite : ChevronDown;
+
   if (!isOpen) return null;
 
   return (
@@ -133,25 +142,57 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
 
         {/* Form */}
         <div className="space-y-4">
-          {/* Scope dropdown */}
+          {/* Scope dropdown — custom, not native select */}
           <div>
             <label className="block text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi mb-1.5">
               Scope
             </label>
-            <select
-              value={scope}
-              onChange={(e) => {
-                setScope(e.target.value as "global" | "project");
-                if (e.target.value === "global") {
-                  setSelectedProjects([]);
-                  setProjectsOpen(false);
-                }
-              }}
-              className="w-full px-4 py-3 rounded-xl border border-light-sidebar-stroke dark:border-dark-sidebar-stroke bg-white dark:bg-[#2a2a2a] text-sm text-light-text-primary dark:text-white font-family-satoshi focus:outline-none focus:ring-1 focus:ring-light-sidebar-stroke dark:focus:ring-dark-sidebar-stroke appearance-none cursor-pointer"
-            >
-              <option value="global">Global</option>
-              <option value="project">Projects</option>
-            </select>
+            <div className="relative">
+              <button
+                onClick={() => { setScopeOpen(!scopeOpen); setProjectsOpen(false); }}
+                className="w-full px-4 py-3 rounded-xl border border-light-sidebar-stroke dark:border-dark-sidebar-stroke bg-white dark:bg-[#2a2a2a] text-sm text-left text-light-text-primary dark:text-white font-family-satoshi focus:outline-none cursor-pointer flex items-center justify-between"
+              >
+                <span>{scope === "global" ? "Global" : "Projects"}</span>
+                <img
+                  src={chevronIcon}
+                  alt=""
+                  className={`w-4 h-4 transition-transform ${scopeOpen ? "rotate-180" : ""}`}
+                />
+              </button>
+
+              {scopeOpen && (
+                <div className="absolute top-full left-0 right-0 mt-1 z-10 rounded-xl border border-light-sidebar-stroke dark:border-dark-sidebar-stroke bg-white dark:bg-[#2a2a2a] shadow-lg overflow-hidden">
+                  <button
+                    onClick={() => {
+                      setScope("global");
+                      setSelectedProjects([]);
+                      setProjectsOpen(false);
+                      setScopeOpen(false);
+                    }}
+                    className={`w-full px-4 py-2.5 text-sm text-left font-family-satoshi cursor-pointer transition-colors ${
+                      scope === "global"
+                        ? "text-light-text-primary dark:text-white font-medium bg-gray-50 dark:bg-[#333333]"
+                        : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-gray-50 dark:hover:bg-[#333333]"
+                    }`}
+                  >
+                    Global
+                  </button>
+                  <button
+                    onClick={() => {
+                      setScope("project");
+                      setScopeOpen(false);
+                    }}
+                    className={`w-full px-4 py-2.5 text-sm text-left font-family-satoshi cursor-pointer transition-colors ${
+                      scope === "project"
+                        ? "text-light-text-primary dark:text-white font-medium bg-gray-50 dark:bg-[#333333]"
+                        : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-gray-50 dark:hover:bg-[#333333]"
+                    }`}
+                  >
+                    Projects
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Project picker (when scope = project) */}
@@ -162,7 +203,7 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
               </label>
               <div className="relative">
                 <button
-                  onClick={() => setProjectsOpen(!projectsOpen)}
+                  onClick={() => { setProjectsOpen(!projectsOpen); setScopeOpen(false); }}
                   className="w-full px-4 py-3 rounded-xl border border-light-sidebar-stroke dark:border-dark-sidebar-stroke bg-white dark:bg-[#2a2a2a] text-sm text-left text-light-text-primary dark:text-white font-family-satoshi focus:outline-none cursor-pointer flex items-center justify-between"
                 >
                   <span className={selectedProjects.length === 0 ? "text-light-text-secondary dark:text-dark-text-secondary" : ""}>
@@ -170,15 +211,11 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
                       ? "Choose projects..."
                       : `${selectedProjects.length} project${selectedProjects.length > 1 ? "s" : ""} selected`}
                   </span>
-                  <svg
+                  <img
+                    src={chevronIcon}
+                    alt=""
                     className={`w-4 h-4 transition-transform ${projectsOpen ? "rotate-180" : ""}`}
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                  </svg>
+                  />
                 </button>
 
                 {projectsOpen && (
@@ -222,49 +259,65 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
             <label className="block text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi mb-1.5">
               Upload
             </label>
-            <div
-              onDragOver={handleDragOver}
-              onDragEnter={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
-              onClick={() => fileInputRef.current?.click()}
-              className={`
-                w-full py-8 rounded-xl border-2 border-dashed cursor-pointer transition-colors flex flex-col items-center justify-center gap-2
-                ${isDragOver
-                  ? "border-red-400 bg-red-50 dark:bg-red-900/10"
-                  : file
-                    ? "border-green-400 bg-green-50 dark:bg-green-900/10"
-                    : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke hover:border-gray-400 dark:hover:border-gray-500"
-                }
-              `}
-            >
-              {/* Cloud upload icon */}
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" className="text-light-text-secondary dark:text-dark-text-secondary">
-                <path d="M12 16V8m0 0l-3 3m3-3l3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M20 16.7428C21.2215 15.734 22 14.2195 22 12.5C22 9.46243 19.5376 7 16.5 7C16.2815 7 16.0771 6.886 15.9661 6.69774C14.6621 4.48484 12.2544 3 9.5 3C5.35786 3 2 6.35786 2 10.5C2 12.5661 2.83545 14.4371 4.18695 15.7935" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-
-              {file ? (
-                <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi">
+            {file ? (
+              /* File selected state — show filename with remove button */
+              <div
+                className={`
+                  w-full px-4 py-3 rounded-xl border flex items-center justify-between
+                  ${isDark ? "border-[#2a2a2a] bg-[#2a2a2a]" : "border-green-300 bg-green-50"}
+                `}
+              >
+                <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi truncate">
                   {file.name}
                 </span>
-              ) : (
-                <>
-                  <span className="text-sm text-light-text-primary dark:text-white font-family-satoshi font-medium">
-                    Drop your SKILL.md or .zip here
-                  </span>
-                  <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
-                    or click to browse
-                  </span>
-                </>
-              )}
-            </div>
+                <button
+                  onClick={() => setFile(null)}
+                  className={`
+                    ml-2 flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-full cursor-pointer transition-colors
+                    ${isDark ? "text-white/60 hover:text-white hover:bg-white/10" : "text-black/40 hover:text-black hover:bg-black/5"}
+                  `}
+                >
+                  <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+                    <path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </div>
+            ) : (
+              /* Drop zone */
+              <div
+                onDragOver={handleDragOver}
+                onDragEnter={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                onClick={() => fileInputRef.current?.click()}
+                className={`
+                  w-full py-8 rounded-xl border-2 border-dashed cursor-pointer transition-colors flex flex-col items-center justify-center gap-2
+                  ${isDragOver
+                    ? "border-red-400 bg-red-50 dark:bg-red-900/10"
+                    : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke hover:border-gray-400 dark:hover:border-gray-500"
+                  }
+                `}
+              >
+                {/* Cloud upload icon */}
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" className="text-light-text-secondary dark:text-dark-text-secondary">
+                  <path d="M12 16V8m0 0l-3 3m3-3l3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M20 16.7428C21.2215 15.734 22 14.2195 22 12.5C22 9.46243 19.5376 7 16.5 7C16.2815 7 16.0771 6.886 15.9661 6.69774C14.6621 4.48484 12.2544 3 9.5 3C5.35786 3 2 6.35786 2 10.5C2 12.5661 2.83545 14.4371 4.18695 15.7935" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+
+                <span className="text-sm text-light-text-primary dark:text-white font-family-satoshi font-medium">
+                  Drop your SKILL.md or .zip here
+                </span>
+                <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
+                  or click to browse
+                </span>
+              </div>
+            )}
 
             <input
               type="file"
               ref={fileInputRef}
               onChange={handleInputChange}
-              accept=".md,.zip"
+              accept=".md,.zip,application/zip,application/x-zip-compressed"
               className="hidden"
             />
           </div>
