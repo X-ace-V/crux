@@ -1,6 +1,6 @@
 ---
 name: docx
-description: "Create, edit, and format Word documents (.docx). Use when user asks for reports, memos, letters, resumes, proposals, contracts, templates, or any professional document as a Word file. Also use for reading, extracting, or modifying existing .docx files."
+description: "Create and edit Word documents (.docx). Use when user asks for reports, memos, letters, resumes, proposals, contracts, templates, or any professional document as a Word file. Also use for reading, extracting, or modifying existing .docx files."
 tags:
   - word
   - document
@@ -11,7 +11,7 @@ tags:
 
 # Word Document Creation
 
-Create professional Word documents (.docx) using python-docx.
+Create professional Word documents (.docx) using the helper libraries in this skill.
 
 **Pre-installed packages** (do NOT install these):
 - `python-docx` — for creating and editing Word documents
@@ -20,521 +20,739 @@ Create professional Word documents (.docx) using python-docx.
 
 ---
 
-## Document Structure
+## CRITICAL: How to Build Documents
 
-A Word document has this hierarchy:
+**You MUST use the helper libraries provided in this skill.** There are two approaches, in order of preference:
 
-```
-Document
-├── Sections (page layout, headers/footers)
-│   ├── Header
-│   ├── Footer
-│   └── Body content
-├── Paragraphs (block-level content)
-│   └── Runs (text with consistent formatting)
-└── Tables
-    └── Rows → Cells → Paragraphs
+### Approach 1: JSON Spec Builder (RECOMMENDED)
+
+Write a JSON spec file and run `docx_builder.py`. This is the safest and most reliable method — it handles all styling, formatting, and advanced features automatically with zero python-docx errors.
+
+**IMPORTANT:** Always use the `--verify` flag to validate the output document after building.
+
+```bash
+python3 {{SKILL_DIR}}/scripts/docx_builder.py spec.json output.docx --verify
 ```
 
-**Key concept:** A "run" is a contiguous sequence of text with the same formatting. To have different formatting within one paragraph, you need multiple runs.
+### Approach 2: Python with docx_helpers
 
----
-
-## Quick Start
+Import and use the helper functions from `docx_helpers.py`. This gives you programmatic control while still avoiding python-docx pitfalls.
 
 ```python
+import sys
+sys.path.insert(0, '{{SKILL_DIR}}/scripts')
+from docx_helpers import (
+    set_document_style, create_cover_page, add_table_of_contents,
+    add_page_number_footer, add_page_x_of_y_footer, add_text_watermark,
+    add_styled_table, add_horizontal_rule, add_hyperlink,
+    add_bookmark, add_cross_reference, add_field_code, add_caption,
+    add_footnote, add_content_control, add_text_box, add_shape,
+    add_math_equation, add_drop_cap, add_section_break, add_custom_style,
+    add_tab_stops, edit_document
+)
 from docx import Document
-from docx.shared import Pt, Inches, RGBColor
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.enum.style import WD_STYLE_TYPE
 
-# Create new document
 doc = Document()
-
-# Add content
-doc.add_heading('Document Title', level=0)  # level 0 = Title style
-doc.add_paragraph('This is body text.')
-doc.add_heading('Section Heading', level=1)
-doc.add_paragraph('More content here.')
-
-# Save
+set_document_style(doc, font_name='Calibri', font_size=11)
+# ... use helper functions for all content ...
 doc.save('output.docx')
 ```
 
+### NEVER Do This
+
+Do NOT write standalone Python scripts using raw python-docx without importing `docx_helpers`. The following patterns cause errors and produce inferior documents:
+
+| Forbidden Pattern | What Happens | Use Instead |
+|---|---|---|
+| `style.font.name = ...` on built-in styles | LSP errors, `BaseStyle` has no `.font` in type stubs | `set_document_style(doc, font_name=...)` |
+| Manually building watermark XML or using header text as watermark | Broken/invisible watermarks | `add_text_watermark(doc, text='DRAFT')` |
+| Writing `[ ]` or `[x]` as text for checkboxes | Not real checkboxes in Word | `add_content_control(doc, 'checkbox', ...)` |
+| Superscript numbers as footnote references | Not real footnotes | `add_footnote(doc, paragraph, text)` |
+| Literal "Page X of Y" text | Static, doesn't update | `add_page_x_of_y_footer(doc)` |
+| Raw XML for page numbers, TOC, fields | Error-prone, namespace issues | `add_field_code()`, `add_table_of_contents()` |
+| Manual table cell shading via XML | Namespace errors | `add_styled_table()` or `set_cell_shading()` |
+| Building VML/DrawingML shapes from scratch | Complex, easy to break | `add_shape()`, `add_text_box()` |
+
 ---
 
-## Adding Content
+## Method 1: JSON Spec Builder — Full Reference
 
-### Headings
+The JSON spec builder (`docx_builder.py`) converts a JSON specification into a complete Word document. This is the recommended approach for all document types.
 
-```python
-doc.add_heading('Title', level=0)      # Title style
-doc.add_heading('Heading 1', level=1)  # Main section
-doc.add_heading('Heading 2', level=2)  # Subsection
-doc.add_heading('Heading 3', level=3)  # Sub-subsection
+### Usage
+
+```bash
+# Create new document (always use --verify)
+python3 docx_builder.py spec.json output.docx --verify
+
+# With overrides
+python3 docx_builder.py spec.json output.docx --verify --font="Arial" --page-size=a4 --watermark="DRAFT" --margins=1.25
+
+# Edit existing document
+python3 docx_builder.py edits.json modified.docx --edit original.docx
 ```
 
-### Paragraphs
+### JSON Spec Structure
+
+```json
+{
+    "style": {
+        "font": "Calibri",
+        "heading_font": "Calibri",
+        "font_size": 11,
+        "font_color": "333333",
+        "heading_color": "1F3864",
+        "page_size": "letter",
+        "margins": 1.0,
+        "line_spacing": 1.15
+    },
+    "cover": {
+        "title": "Document Title",
+        "subtitle": "Subtitle",
+        "author": "Author Name",
+        "date": "February 2026",
+        "logo": "path/to/logo.png",
+        "title_color": "1F3864"
+    },
+    "toc": true,
+    "watermark": "DRAFT",
+    "header": "Company Name",
+    "footer": "page_x_of_y",
+    "content": [ ... ]
+}
+```
+
+**Top-level keys:**
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `style` | object | Document-wide font, color, margin, spacing settings |
+| `cover` | object | Cover page with title, subtitle, author, date, logo |
+| `toc` | boolean | Auto-generates Table of Contents |
+| `watermark` | string | Diagonal watermark text (e.g., "DRAFT", "CONFIDENTIAL") |
+| `header` | string | Header text on every page |
+| `footer` | string | `"page_number"` or `"page_x_of_y"` |
+| `content` | array | Ordered list of content blocks |
+
+### Content Block Types
+
+Every item in the `content` array is an object with a `"type"` key. Here are all supported types:
+
+#### Text Content
+
+```json
+{"type": "heading", "level": 1, "text": "Section Title", "align": "center"}
+{"type": "paragraph", "text": "Body text with **bold** and *italic* support."}
+{"type": "paragraph", "text": "Indented paragraph.", "indent": 0.5}
+{"type": "list", "style": "bullet", "items": ["Item 1", "Item 2", "Item 3"]}
+{"type": "list", "style": "number", "items": ["Step 1", "Step 2", "Step 3"]}
+```
+
+#### Structure
+
+```json
+{"type": "page_break"}
+{"type": "horizontal_rule"}
+{"type": "section_break", "break": "continuous", "cols": 2}
+{"type": "section_break", "break": "new_page", "orientation": "landscape"}
+```
+
+Break types: `new_page`, `continuous`, `even_page`, `odd_page`.
+
+#### Tables
+
+```json
+{"type": "table", "headers": ["Name", "Role", "Salary"], "rows": [["Alice", "Engineer", "$95k"], ["Bob", "Designer", "$85k"]]}
+```
+
+#### Images
+
+```json
+{"type": "image", "path": "chart.png", "width": 4}
+```
+
+#### Bookmarks & Cross-References
+
+```json
+{"type": "bookmark", "name": "intro", "text": "Introduction"}
+{"type": "cross_reference", "bookmark": "intro", "display": "Introduction"}
+```
+
+#### Field Codes
+
+```json
+{"type": "field", "instruction": " DATE \\@ \"yyyy-MM-dd\" "}
+{"type": "field", "instruction": " PAGE "}
+```
+
+#### Captions
+
+```json
+{"type": "caption", "label": "Figure", "text": "Architecture diagram"}
+{"type": "caption", "label": "Table", "text": "Revenue summary", "format": "Roman"}
+```
+
+#### Footnotes
+
+```json
+{"type": "footnote", "text": "See appendix A for details.", "attach_to_previous": true}
+```
+
+When `attach_to_previous` is true, the footnote reference is added to the last paragraph.
+
+#### Content Controls (Forms)
+
+```json
+{"type": "checkbox", "label": "I agree to the terms", "checked": false, "tag": "agree"}
+{"type": "dropdown", "label": "Department:", "options": ["Engineering", "Sales", "HR"], "tag": "dept"}
+{"type": "text_input", "label": "Full name:", "placeholder": "Enter name...", "tag": "name"}
+{"type": "date_picker", "label": "Start date:", "format": "M/d/yyyy", "tag": "start"}
+```
+
+#### Text Boxes
+
+```json
+{"type": "text_box", "text": "Sidebar content", "width": 3, "height": 2, "fill": "E8F0FE"}
+```
+
+#### Math Equations
+
+```json
+{"type": "math", "equation": "fraction", "numerator": "a+b", "denominator": "c"}
+{"type": "math", "equation": "superscript", "base": "x", "superscript": "2"}
+{"type": "math", "equation": "subscript", "base": "a", "subscript": "n"}
+{"type": "math", "equation": "radical", "radicand": "x+1"}
+{"type": "math", "equation": "radical", "radicand": "x", "degree": "3"}
+{"type": "math", "equation": "matrix", "rows": [["a","b"],["c","d"]]}
+```
+
+#### Shapes
+
+```json
+{"type": "shape", "preset": "rect", "width": 2, "height": 1.5, "fill": "4472C4", "text": "Step 1"}
+```
+
+Presets: `rect`, `round_rect`, `ellipse`, `triangle`, `diamond`, `pentagon`, `hexagon`, `arrow_right`, `arrow_left`, `arrow_up`, `arrow_down`, `star5`, `star4`, `heart`, `lightning`, `callout_rect`, `callout_round`, `line`, `bracket_pair`, `brace_pair`, `cloud`, `plus`, `minus`.
+
+#### Drop Caps
+
+```json
+{"type": "drop_cap", "letter": "O", "text": "nce upon a time...", "lines": 3}
+```
+
+#### Custom Styles
+
+```json
+{"type": "custom_style", "name": "Callout", "font": "Georgia", "size": 12, "italic": true, "color": "2B579A"}
+```
+
+#### Tab Lines
+
+```json
+{"type": "tab_line", "items": ["Coffee", "$4.50"], "tabs": [{"position": 5, "alignment": "right", "leader": "dot"}]}
+```
+
+### Complete Example: Professional Report
+
+```json
+{
+    "style": {"font": "Calibri", "heading_font": "Calibri", "font_size": 11, "heading_color": "1F3864", "margins": 1.0},
+    "cover": {"title": "Q4 2025 Annual Review", "subtitle": "Performance & Growth Analysis", "author": "Operations Team", "date": "February 2026"},
+    "toc": true,
+    "watermark": "CONFIDENTIAL",
+    "header": "Acme Corporation",
+    "footer": "page_x_of_y",
+    "content": [
+        {"type": "heading", "level": 1, "text": "Executive Summary"},
+        {"type": "paragraph", "text": "This report provides a comprehensive overview of Q4 performance metrics, key achievements, and strategic recommendations for the coming fiscal year."},
+
+        {"type": "heading", "level": 1, "text": "Key Performance Indicators"},
+        {"type": "table", "headers": ["Metric", "Target", "Actual", "Status"], "rows": [
+            ["Revenue", "$10M", "$11.2M", "Exceeded"],
+            ["Customer Retention", "85%", "91%", "Exceeded"],
+            ["NPS Score", "45", "52", "Exceeded"]
+        ]},
+        {"type": "caption", "label": "Table", "text": "Q4 KPI Summary"},
+        {"type": "footnote", "text": "All figures are preliminary and subject to audit.", "attach_to_previous": true},
+
+        {"type": "heading", "level": 1, "text": "Financial Overview"},
+        {"type": "heading", "level": 2, "text": "Revenue Breakdown"},
+        {"type": "paragraph", "text": "Revenue exceeded targets by **12%**, driven primarily by enterprise segment growth."},
+        {"type": "list", "style": "bullet", "items": [
+            "Enterprise: $6.8M (+18% YoY)",
+            "SMB: $3.1M (+5% YoY)",
+            "Consumer: $1.3M (-2% YoY)"
+        ]},
+
+        {"type": "heading", "level": 1, "text": "Recommendations"},
+        {"type": "list", "style": "number", "items": [
+            "Increase enterprise sales team headcount by 20%",
+            "Launch SMB self-service portal by Q2",
+            "Restructure consumer pricing tiers"
+        ]},
+
+        {"type": "section_break", "break": "new_page"},
+        {"type": "heading", "level": 1, "text": "Appendix"},
+        {"type": "bookmark", "name": "appendix_a", "text": "Appendix A: Detailed Financial Tables"},
+        {"type": "paragraph", "text": "Detailed breakdowns available upon request."}
+    ]
+}
+```
+
+### Complete Example: Contract
+
+```json
+{
+    "style": {"font": "Times New Roman", "font_size": 11, "line_spacing": 1.15, "margins": 1.25},
+    "header": "CONFIDENTIAL",
+    "footer": "page_x_of_y",
+    "content": [
+        {"type": "heading", "level": 1, "text": "SERVICE AGREEMENT", "align": "center"},
+        {"type": "paragraph", "text": "This Agreement is entered into as of:"},
+        {"type": "date_picker", "label": "Effective Date:", "format": "MMMM d, yyyy", "tag": "effective_date"},
+        {"type": "paragraph", "text": "by and between:"},
+        {"type": "text_input", "label": "Party A (Provider):", "placeholder": "Enter company name...", "tag": "party_a"},
+        {"type": "text_input", "label": "Party B (Client):", "placeholder": "Enter company name...", "tag": "party_b"},
+        {"type": "horizontal_rule"},
+        {"type": "heading", "level": 2, "text": "1. Scope of Services"},
+        {"type": "paragraph", "text": "The Provider agrees to deliver the following services..."},
+        {"type": "heading", "level": 2, "text": "2. Compensation"},
+        {"type": "tab_line", "items": ["Base Fee", "$50,000.00"], "tabs": [{"position": 5, "alignment": "right", "leader": "dot"}]},
+        {"type": "tab_line", "items": ["Monthly Retainer", "$5,000.00"], "tabs": [{"position": 5, "alignment": "right", "leader": "dot"}]},
+        {"type": "heading", "level": 2, "text": "3. Acceptance"},
+        {"type": "checkbox", "label": "I have read and agree to the terms above", "checked": false, "tag": "accept_terms"},
+        {"type": "checkbox", "label": "I authorize electronic signature", "checked": false, "tag": "accept_esign"},
+        {"type": "section_break", "break": "new_page"},
+        {"type": "heading", "level": 2, "text": "Signatures"},
+        {"type": "paragraph", "text": "Provider: ________________________________  Date: ______________"},
+        {"type": "paragraph", "text": "Client:   ________________________________  Date: ______________"}
+    ]
+}
+```
+
+### Complete Example: Form
+
+```json
+{
+    "style": {"font": "Calibri", "font_size": 11, "margins": 1.0},
+    "content": [
+        {"type": "heading", "level": 1, "text": "Employee Onboarding Form"},
+        {"type": "heading", "level": 2, "text": "Personal Information"},
+        {"type": "text_input", "label": "Full Name:", "placeholder": "First and last name", "tag": "full_name"},
+        {"type": "text_input", "label": "Email:", "placeholder": "name@company.com", "tag": "email"},
+        {"type": "date_picker", "label": "Date of Birth:", "format": "M/d/yyyy", "tag": "dob"},
+        {"type": "dropdown", "label": "Department:", "options": ["Engineering", "Marketing", "Sales", "HR", "Finance"], "tag": "department"},
+        {"type": "heading", "level": 2, "text": "Acknowledgements"},
+        {"type": "checkbox", "label": "I have received the employee handbook", "tag": "handbook"},
+        {"type": "checkbox", "label": "I have completed safety training", "tag": "safety"},
+        {"type": "checkbox", "label": "I agree to the code of conduct", "tag": "conduct"},
+        {"type": "heading", "level": 2, "text": "Signature"},
+        {"type": "text_input", "label": "Employee Signature:", "placeholder": "Type full name as signature", "tag": "signature"},
+        {"type": "date_picker", "label": "Date Signed:", "format": "MMMM d, yyyy", "tag": "sign_date"}
+    ]
+}
+```
+
+### Complete Example: Academic Paper
+
+```json
+{
+    "style": {"font": "Times New Roman", "font_size": 12, "line_spacing": 2.0, "margins": 1.0},
+    "toc": true,
+    "footer": "page_x_of_y",
+    "content": [
+        {"type": "heading", "level": 1, "text": "Introduction"},
+        {"type": "paragraph", "text": "This paper examines the effects of..."},
+        {"type": "footnote", "text": "Smith et al., 2024, Journal of Examples.", "attach_to_previous": true},
+        {"type": "heading", "level": 1, "text": "Methodology"},
+        {"type": "paragraph", "text": "The following equation models the relationship:"},
+        {"type": "math", "equation": "fraction", "numerator": "sum(x_i)", "denominator": "n"},
+        {"type": "caption", "label": "Equation", "text": "Sample mean formula"},
+        {"type": "heading", "level": 1, "text": "Results"},
+        {"type": "table", "headers": ["Variable", "Mean", "SD", "p-value"], "rows": [["Age", "34.2", "5.1", "0.003"], ["Score", "78.5", "12.3", "0.041"]]},
+        {"type": "caption", "label": "Table", "text": "Descriptive statistics"},
+        {"type": "heading", "level": 1, "text": "Conclusion"},
+        {"type": "paragraph", "text": "Our findings suggest..."},
+        {"type": "bookmark", "name": "references", "text": "References"},
+        {"type": "paragraph", "text": "1. Smith, J. (2024). Example Study. Journal of Examples, 1(1), 1-10."}
+    ]
+}
+```
+
+### Edit Mode
+
+Edit existing .docx files:
+
+```bash
+python3 docx_builder.py edits.json modified.docx --edit original.docx
+```
+
+**Edit spec format:**
+```json
+{
+    "edits": [
+        {"type": "replace_text", "old_text": "2025", "new_text": "2026"},
+        {"type": "add_paragraph", "after": "Summary", "text": "Additional findings."},
+        {"type": "delete_paragraph", "search_text": "PLACEHOLDER"},
+        {"type": "update_styles", "changes": {"Normal": {"font": "Arial", "size": 12}}}
+    ]
+}
+```
+
+| Operation | Description | Keys |
+|-----------|-------------|------|
+| `replace_text` | Find and replace text | `old_text`, `new_text` |
+| `add_paragraph` | Insert paragraph after search text | `after`, `text`, `style` |
+| `delete_paragraph` | Remove paragraphs containing text | `search_text` |
+| `update_styles` | Modify document styles | `changes` (dict of style name → properties) |
+
+---
+
+## Method 2: Python Helper Functions — Full Reference
+
+When you need programmatic logic (loops, conditionals, dynamic data), use `docx_helpers.py` functions. Always import from the skill's scripts directory.
+
+### Setup
 
 ```python
-# Simple paragraph
-doc.add_paragraph('Plain text paragraph.')
+import sys
+sys.path.insert(0, '{{SKILL_DIR}}/scripts')
+from docx import Document
+from docx.shared import Pt, Inches, RGBColor
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+```
 
-# Paragraph with style
+### Document Setup & Styling
+
+```python
+from docx_helpers import set_document_style, create_cover_page, add_table_of_contents
+
+doc = Document()
+
+# Apply consistent styling to entire document (fonts, margins, page size)
+set_document_style(doc,
+    font_name='Calibri',       # Body font
+    font_size=11,              # Body size in pt
+    font_color='333333',       # Body color (hex)
+    heading_font='Calibri',    # Heading font (defaults to body font)
+    heading_color='1F3864',    # Heading color (hex)
+    margins=1.0,               # Margins in inches (or dict: {top, bottom, left, right})
+    page_size='letter',        # 'letter' or 'a4'
+    line_spacing=1.15          # Line spacing multiplier
+)
+
+# Cover page
+create_cover_page(doc,
+    title='Document Title',
+    subtitle='Subtitle',
+    author='Author Name',
+    date='February 2026',
+    logo_path='logo.png',      # Optional
+    title_color='1F3864'
+)
+
+# Table of contents
+add_table_of_contents(doc, title='Table of Contents', max_level=3)
+```
+
+### Headers, Footers, Watermarks
+
+```python
+from docx_helpers import add_page_number_footer, add_page_x_of_y_footer, add_text_watermark
+
+# Simple page numbers
+add_page_number_footer(doc, align='center', font_size=9)
+
+# "Page X of Y" footer
+add_page_x_of_y_footer(doc, align='center', font_size=9)
+
+# Watermark
+add_text_watermark(doc, text='DRAFT', color='C0C0C0', font_size=72)
+```
+
+For custom header text, use basic python-docx:
+```python
+section = doc.sections[0]
+header = section.header
+header.paragraphs[0].text = 'Company Name'
+header.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+```
+
+### Content (Basic python-docx)
+
+For headings, paragraphs, and lists, use basic python-docx directly:
+
+```python
+# Headings
+doc.add_heading('Title', level=0)       # Title style
+doc.add_heading('Section', level=1)     # Heading 1
+doc.add_heading('Subsection', level=2)  # Heading 2
+
+# Paragraphs
+doc.add_paragraph('Plain text.')
 doc.add_paragraph('Bullet item', style='List Bullet')
 doc.add_paragraph('Numbered item', style='List Number')
-doc.add_paragraph('Quote text', style='Quote')
-```
+doc.add_paragraph('Sub-bullet', style='List Bullet 2')
 
-### Lists
+# Formatted text (use runs)
+para = doc.add_paragraph()
+run = para.add_run('Bold text ')
+run.bold = True
+run2 = para.add_run('colored text')
+run2.font.color.rgb = RGBColor(0, 0, 255)
+run2.font.size = Pt(14)
 
-```python
-# Bullet list
-doc.add_paragraph('First item', style='List Bullet')
-doc.add_paragraph('Second item', style='List Bullet')
-doc.add_paragraph('Third item', style='List Bullet')
-
-# Numbered list
-doc.add_paragraph('Step one', style='List Number')
-doc.add_paragraph('Step two', style='List Number')
-doc.add_paragraph('Step three', style='List Number')
-
-# Nested list (use List Bullet 2, List Bullet 3, etc.)
-doc.add_paragraph('Main item', style='List Bullet')
-doc.add_paragraph('Sub-item', style='List Bullet 2')
-doc.add_paragraph('Sub-sub-item', style='List Bullet 3')
-```
-
-### Page Breaks
-
-```python
+# Page break
 doc.add_page_break()
 ```
 
----
-
-## Text Formatting
-
-Formatting is applied at the **run** level, not paragraph level.
-
-### Basic Formatting
+### Tables
 
 ```python
-paragraph = doc.add_paragraph()
+from docx_helpers import add_styled_table, set_cell_shading
 
-# Add formatted runs
-run1 = paragraph.add_run('Bold text ')
-run1.bold = True
+# Professional styled table (recommended)
+add_styled_table(doc,
+    headers=['Name', 'Department', 'Salary'],
+    rows=[['Alice', 'Engineering', '$85k'], ['Bob', 'Marketing', '$72k']],
+    header_bg='2B579A',    # Header background color
+    header_fg='FFFFFF',    # Header text color
+    stripe_bg='F2F2F2',   # Alternating row background
+    col_widths=[2, 2.5, 1.5],  # Column widths in inches
+    alignment='left'
+)
 
-run2 = paragraph.add_run('Italic text ')
-run2.italic = True
-
-run3 = paragraph.add_run('Underlined ')
-run3.underline = True
-
-run4 = paragraph.add_run('Bold and italic')
-run4.bold = True
-run4.italic = True
-```
-
-### Font Properties
-
-```python
-from docx.shared import Pt, RGBColor
-
-paragraph = doc.add_paragraph()
-run = paragraph.add_run('Styled text')
-
-run.font.name = 'Arial'
-run.font.size = Pt(14)
-run.font.color.rgb = RGBColor(0, 0, 255)  # Blue
-run.font.bold = True
-run.font.italic = True
-run.font.underline = True
-run.font.all_caps = True
-```
-
-### Common Font Colors
-
-```python
-RGBColor(0, 0, 0)        # Black
-RGBColor(255, 0, 0)      # Red
-RGBColor(0, 128, 0)      # Green
-RGBColor(0, 0, 255)      # Blue
-RGBColor(128, 128, 128)  # Gray
-RGBColor(0, 51, 102)     # Dark blue (professional)
-```
-
----
-
-## Paragraph Formatting
-
-```python
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.shared import Pt, Inches
-
-paragraph = doc.add_paragraph('Formatted paragraph')
-fmt = paragraph.paragraph_format
-
-# Alignment
-fmt.alignment = WD_ALIGN_PARAGRAPH.LEFT      # Left (default)
-fmt.alignment = WD_ALIGN_PARAGRAPH.CENTER    # Center
-fmt.alignment = WD_ALIGN_PARAGRAPH.RIGHT     # Right
-fmt.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY   # Justify
-
-# Indentation
-fmt.left_indent = Inches(0.5)
-fmt.right_indent = Inches(0.5)
-fmt.first_line_indent = Inches(0.5)   # Positive = indent
-fmt.first_line_indent = Inches(-0.5)  # Negative = hanging indent
-
-# Spacing
-fmt.space_before = Pt(12)  # Space before paragraph
-fmt.space_after = Pt(12)   # Space after paragraph
-fmt.line_spacing = 1.5     # Line spacing multiplier
-```
-
----
-
-## Tables
-
-### Create Table
-
-```python
-# Create table with 3 rows, 4 columns
-table = doc.add_table(rows=3, cols=4)
-table.style = 'Table Grid'  # Adds borders
-
-# Access cells by row/column index
-cell = table.cell(0, 0)  # First row, first column
-cell.text = 'Header 1'
-
-# Or access via rows
-row = table.rows[0]
-row.cells[0].text = 'Header 1'
-row.cells[1].text = 'Header 2'
-row.cells[2].text = 'Header 3'
-row.cells[3].text = 'Header 4'
-```
-
-### Populate Table from Data
-
-```python
-# Data as list of lists
-data = [
-    ['Name', 'Department', 'Salary'],
-    ['Alice', 'Engineering', '$85,000'],
-    ['Bob', 'Marketing', '$72,000'],
-    ['Carol', 'Finance', '$78,000'],
-]
-
-table = doc.add_table(rows=len(data), cols=len(data[0]))
+# Or basic python-docx table
+table = doc.add_table(rows=3, cols=3)
 table.style = 'Table Grid'
-
-for i, row_data in enumerate(data):
-    row = table.rows[i]
-    for j, cell_text in enumerate(row_data):
-        row.cells[j].text = str(cell_text)
+table.cell(0, 0).text = 'Header 1'
 ```
 
-### Table Styles
+### Horizontal Rules
 
 ```python
-# Common built-in styles
-table.style = 'Table Grid'        # Simple borders
-table.style = 'Light Shading'     # Alternating rows
-table.style = 'Light Grid'        # Light grid lines
-table.style = 'Medium Shading 1'  # Header emphasis
+from docx_helpers import add_horizontal_rule
+
+add_horizontal_rule(doc, color='999999', width=0.5)
 ```
 
-### Set Column Widths
+### Hyperlinks
 
 ```python
-from docx.shared import Inches
+from docx_helpers import add_hyperlink
 
-table = doc.add_table(rows=2, cols=3)
-table.style = 'Table Grid'
-
-# Set column widths
-table.columns[0].width = Inches(1.5)
-table.columns[1].width = Inches(3.0)
-table.columns[2].width = Inches(1.5)
+para = doc.add_paragraph('Visit our website: ')
+add_hyperlink(para, 'Click here', 'https://example.com', color='0563C1')
 ```
 
-### Format Table Cells
+### Bookmarks & Cross-References
 
 ```python
-from docx.enum.table import WD_TABLE_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx_helpers import add_bookmark, add_cross_reference
 
-cell = table.cell(0, 0)
+# Create bookmark
+para = doc.add_paragraph('Important section: ')
+add_bookmark(para, 'intro_section', 'Introduction')
 
-# Add formatted text to cell
-cell.text = ''  # Clear default paragraph
-paragraph = cell.paragraphs[0]
-run = paragraph.add_run('Bold Header')
-run.bold = True
-paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+# Reference it elsewhere
+ref_para = doc.add_paragraph('See ')
+add_cross_reference(ref_para, 'intro_section', 'Introduction')
 ```
 
----
-
-## Images
+### Field Codes
 
 ```python
-from docx.shared import Inches
+from docx_helpers import add_field_code, add_seq_field, add_date_field
 
-# Add image with specific width (height scales proportionally)
-doc.add_picture('image.png', width=Inches(4))
+# Page number field
+para = doc.add_paragraph('Page: ')
+add_field_code(para, ' PAGE ')
 
-# Add image with specific height
-doc.add_picture('image.png', height=Inches(3))
+# Auto-numbering sequence
+seq_para = doc.add_paragraph('Figure ')
+add_seq_field(seq_para, 'Figure')
 
-# Add image with both dimensions
-doc.add_picture('image.png', width=Inches(4), height=Inches(3))
+# Date field
+date_para = doc.add_paragraph('Date: ')
+add_date_field(date_para, 'us_long')  # "February 23, 2026"
 ```
 
-**Note:** Images are inline only. Python-docx does not support floating/wrapped images.
+Available date formats: `us_short`, `us_long`, `eu_short`, `eu_long`, `iso`, `month_year`, `day_month`, `time_12h`, `time_24h`, `datetime_us`, `datetime_iso`.
 
----
-
-## Headers and Footers
+### Captions
 
 ```python
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx_helpers import add_caption
 
-section = doc.sections[0]
-
-# Header
-header = section.header
-header_para = header.paragraphs[0]
-header_para.text = 'Company Name'
-header_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
-
-# Footer
-footer = section.footer
-footer_para = footer.paragraphs[0]
-footer_para.text = 'Page '
-# Note: Dynamic page numbers require more complex XML manipulation
+doc.add_picture('diagram.png', width=Inches(4))
+add_caption(doc, 'Figure', 'System architecture overview')
+# Produces: "Figure 1: System architecture overview"
 ```
 
-### Different First Page Header
+### Footnotes
 
 ```python
-section = doc.sections[0]
-section.different_first_page_header_footer = True
+from docx_helpers import add_footnote
 
-# First page header
-first_header = section.first_page_header
-first_header.paragraphs[0].text = 'First Page Only'
-
-# Subsequent pages header
-header = section.header
-header.paragraphs[0].text = 'All Other Pages'
+para = doc.add_paragraph('Einstein proposed the theory of relativity')
+add_footnote(doc, para, 'Albert Einstein, "On the Electrodynamics of Moving Bodies", 1905.')
 ```
 
----
-
-## Page Setup
+### Content Controls (Forms)
 
 ```python
-from docx.shared import Inches
-from docx.enum.section import WD_ORIENT
+from docx_helpers import add_content_control
 
-section = doc.sections[0]
+# Checkbox
+add_content_control(doc, 'checkbox', tag='agree', checked=False)
 
-# Page size - US Letter (default)
-section.page_width = Inches(8.5)
-section.page_height = Inches(11)
+# Dropdown
+add_content_control(doc, 'dropdown', tag='color', options=['Red', 'Green', 'Blue'])
 
-# Page size - A4
-section.page_width = Inches(8.27)
-section.page_height = Inches(11.69)
+# Text input
+add_content_control(doc, 'text_input', tag='name', placeholder='Enter your name...')
 
-# Margins
-section.top_margin = Inches(1)
-section.bottom_margin = Inches(1)
-section.left_margin = Inches(1)
-section.right_margin = Inches(1)
-
-# Orientation
-section.orientation = WD_ORIENT.PORTRAIT   # Default
-section.orientation = WD_ORIENT.LANDSCAPE  # Swap width/height too!
-
-# For landscape, also swap dimensions:
-section.page_width = Inches(11)
-section.page_height = Inches(8.5)
-section.orientation = WD_ORIENT.LANDSCAPE
+# Date picker
+add_content_control(doc, 'date_picker', tag='start_date', fmt='yyyy-MM-dd')
 ```
 
----
-
-## Reading Existing Documents
+### Text Boxes
 
 ```python
-# Open existing document
+from docx_helpers import add_text_box
+
+para = doc.add_paragraph()
+add_text_box(para, text='Important notice!', width=4, height=1.5,
+             fill='FFF3CD', border_color='856404')
+```
+
+### Math Equations
+
+```python
+from docx_helpers import add_math_equation
+
+# Fraction
+para = doc.add_paragraph()
+add_math_equation(para, 'fraction', numerator='x + 1', denominator='2')
+
+# Superscript
+para2 = doc.add_paragraph()
+add_math_equation(para2, 'superscript', base='e', superscript='i*pi')
+
+# Subscript, radical, matrix
+add_math_equation(para3, 'subscript', base='a', subscript='n')
+add_math_equation(para4, 'radical', radicand='x^2 + y^2')
+add_math_equation(para5, 'radical', radicand='x', degree='3')
+add_math_equation(para6, 'matrix', rows=[['1', '0'], ['0', '1']])
+```
+
+### Shapes
+
+```python
+from docx_helpers import add_shape
+
+para = doc.add_paragraph()
+add_shape(para, preset='ellipse', width=2, height=2, fill='4472C4', text='Step 1')
+```
+
+Presets: `rect`, `round_rect`, `ellipse`, `triangle`, `diamond`, `pentagon`, `hexagon`, `arrow_right`, `arrow_left`, `arrow_up`, `arrow_down`, `star5`, `star4`, `heart`, `lightning`, `callout_rect`, `callout_round`, `line`, `bracket_pair`, `brace_pair`, `cloud`, `plus`, `minus`.
+
+### Drop Caps
+
+```python
+from docx_helpers import add_drop_cap
+
+add_drop_cap(doc, 'O', 'nce upon a time, in a land far away...', lines=3)
+```
+
+### Section Breaks & Multi-Column
+
+```python
+from docx_helpers import add_section_break
+
+# Continuous break with 2 columns
+add_section_break(doc, break_type='continuous', cols=2)
+
+# New page with landscape orientation
+add_section_break(doc, break_type='new_page', orientation='landscape')
+```
+
+Break types: `new_page`, `continuous`, `even_page`, `odd_page`.
+
+### Custom Styles
+
+```python
+from docx_helpers import add_custom_style
+
+add_custom_style(doc, 'Highlight', font='Arial', size=14,
+                 bold=True, color='C00000', alignment='center')
+doc.add_paragraph('Highlighted text', style='Highlight')
+```
+
+### Tab Stops
+
+```python
+from docx_helpers import add_tab_stops
+
+para = doc.add_paragraph()
+add_tab_stops(para, [
+    {'position': 1.0, 'alignment': 'LEFT'},
+    {'position': 4.0, 'alignment': 'CENTER'},
+    {'position': 6.5, 'alignment': 'RIGHT', 'leader': 'DOTS'},
+])
+para.add_run('Name\tTitle\t$100.00')
+```
+
+### Editing Existing Documents
+
+```python
+from docx_helpers import edit_document
+
+result = edit_document(
+    input_path='original.docx',
+    output_path='modified.docx',
+    edits=[
+        {'type': 'replace_text', 'old_text': 'DRAFT', 'new_text': 'FINAL'},
+        {'type': 'add_paragraph', 'after': 'Introduction', 'text': 'New content.'},
+        {'type': 'delete_paragraph', 'search_text': 'Remove this'},
+        {'type': 'update_styles', 'changes': {
+            'Normal': {'font': 'Arial', 'size': 12},
+            'Heading 1': {'color': '1F3864', 'bold': True},
+        }},
+    ],
+)
+print(f'Applied {result["edits_applied"]} edits')
+```
+
+### Reading Existing Documents
+
+```python
 doc = Document('existing.docx')
-
-# Read all paragraphs
 for para in doc.paragraphs:
-    print(para.text)
-    print(f'  Style: {para.style.name}')
-
-# Read all tables
+    print(f'{para.style.name}: {para.text}')
 for table in doc.tables:
     for row in table.rows:
         for cell in row.cells:
             print(cell.text)
-
-# Modify and save
-doc.paragraphs[0].text = 'New first paragraph text'
-doc.save('modified.docx')
 ```
 
 ---
 
-## Professional Document Standards
+## Professional Standards
 
 ### Page Setup
-- **Page size:** US Letter (8.5 × 11 inches) for US documents, A4 for international
-- **Margins:** 1 inch all sides (standard), or 0.75 inch for more content
+- **Page size:** US Letter (8.5 x 11 in) for US, A4 for international
+- **Margins:** 1 inch all sides (standard), 0.75 inch for more content
 
 ### Typography
-- **Body font:** Arial, Calibri, or Times New Roman
-- **Body size:** 11-12pt
+- **Body font:** Arial, Calibri, or Times New Roman at 11-12pt
 - **Heading sizes:** Title 24-28pt, H1 16-18pt, H2 14pt, H3 12pt bold
 - **Line spacing:** 1.15 or 1.5 for readability
 
 ### Structure
-- Use heading styles (Heading 1, 2, 3) for hierarchy
+- Use heading styles (Heading 1, 2, 3) for proper hierarchy
+- Don't skip heading levels (H1 -> H3 without H2)
 - Consistent spacing: 12pt before headings, 6pt after
-- Don't skip heading levels (H1 → H3 without H2)
-
----
-
-## Common Document Patterns
-
-### Professional Report
-
-```python
-from docx import Document
-from docx.shared import Pt, Inches
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-
-doc = Document()
-
-# Page setup
-section = doc.sections[0]
-section.page_width = Inches(8.5)
-section.page_height = Inches(11)
-section.top_margin = Inches(1)
-section.bottom_margin = Inches(1)
-section.left_margin = Inches(1)
-section.right_margin = Inches(1)
-
-# Title
-title = doc.add_heading('Quarterly Report', level=0)
-title.alignment = WD_ALIGN_PARAGRAPH.CENTER
-
-# Subtitle/date
-subtitle = doc.add_paragraph('Q4 2025')
-subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
-
-doc.add_paragraph()  # Spacer
-
-# Executive Summary
-doc.add_heading('Executive Summary', level=1)
-doc.add_paragraph('Brief overview of the report findings...')
-
-# Sections
-doc.add_heading('Key Findings', level=1)
-doc.add_paragraph('Finding 1: Description here.', style='List Bullet')
-doc.add_paragraph('Finding 2: Description here.', style='List Bullet')
-
-doc.add_heading('Detailed Analysis', level=1)
-doc.add_paragraph('In-depth analysis content...')
-
-doc.add_heading('Recommendations', level=1)
-doc.add_paragraph('Recommendation 1', style='List Number')
-doc.add_paragraph('Recommendation 2', style='List Number')
-
-doc.save('quarterly_report.docx')
-```
-
-### Business Memo
-
-```python
-from docx import Document
-from docx.shared import Pt
-
-doc = Document()
-
-# Memo header block
-doc.add_paragraph().add_run('MEMORANDUM').bold = True
-
-table = doc.add_table(rows=4, cols=2)
-table.cell(0, 0).text = 'TO:'
-table.cell(0, 1).text = 'All Staff'
-table.cell(1, 0).text = 'FROM:'
-table.cell(1, 1).text = 'Management'
-table.cell(2, 0).text = 'DATE:'
-table.cell(2, 1).text = 'February 7, 2026'
-table.cell(3, 0).text = 'RE:'
-table.cell(3, 1).text = 'Policy Update'
-
-doc.add_paragraph()  # Spacer
-doc.add_paragraph('_' * 50)  # Horizontal line
-doc.add_paragraph()
-
-# Body
-doc.add_paragraph('This memo is to inform all staff of the following updates...')
-
-doc.save('memo.docx')
-```
-
-### Business Letter
-
-```python
-from docx import Document
-from docx.shared import Inches
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-
-doc = Document()
-
-# Sender info (right-aligned)
-sender = doc.add_paragraph('Your Company Name\n123 Business St\nCity, State 12345')
-sender.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-
-doc.add_paragraph()  # Spacer
-
-# Date
-doc.add_paragraph('February 7, 2026')
-
-doc.add_paragraph()  # Spacer
-
-# Recipient
-doc.add_paragraph('Recipient Name\nCompany Name\n456 Other St\nCity, State 67890')
-
-doc.add_paragraph()  # Spacer
-
-# Salutation
-doc.add_paragraph('Dear Mr./Ms. Last Name,')
-
-# Body paragraphs
-doc.add_paragraph('Opening paragraph stating the purpose of the letter...')
-doc.add_paragraph('Body paragraph with main content and details...')
-doc.add_paragraph('Closing paragraph with call to action or next steps...')
-
-doc.add_paragraph()  # Spacer
-
-# Closing
-doc.add_paragraph('Sincerely,')
-doc.add_paragraph()
-doc.add_paragraph()
-doc.add_paragraph('Your Name\nYour Title')
-
-doc.save('business_letter.docx')
-```
 
 ---
 
@@ -545,9 +763,66 @@ doc.save('business_letter.docx')
 | Forgetting units | Always use `Pt()`, `Inches()`, or `Cm()` for measurements |
 | Formatting paragraph instead of run | Apply bold, italic, font to runs, not paragraphs |
 | Using `.doc` format | Only `.docx` is supported |
-| Expecting `paragraph.text` to include table content | Tables are separate; iterate `doc.tables` |
-| Setting landscape without swapping dimensions | Must swap `page_width` and `page_height` too |
-| Modifying built-in styles globally | Create custom styles or format individual elements |
+| Setting landscape without swapping dimensions | Use `add_section_break(orientation='landscape')` which handles this |
+| Trying to style built-in styles with `.font` | Use `set_document_style()` which handles style access correctly |
+| Writing literal "Page X of Y" text | Use `add_page_x_of_y_footer()` for real dynamic page numbers |
+| Using `[ ]` text as checkboxes | Use `add_content_control(doc, 'checkbox')` for real Word checkboxes |
+| Using superscript numbers as footnotes | Use `add_footnote()` for real Word footnotes |
+| Building raw XML for watermarks | Use `add_text_watermark()` which handles VML correctly |
+
+---
+
+## Document Verification & Post-Processing
+
+After building a document, you can validate its structure and optionally update fields / export PDF using the `--verify` and `--pdf` flags.
+
+### Usage
+
+```bash
+# Validate structural integrity (always works, no external dependencies)
+python3 {{SKILL_DIR}}/scripts/docx_builder.py spec.json output.docx --verify
+
+# Validate + update TOC/SEQ/PAGE fields + export PDF (requires LibreOffice)
+python3 {{SKILL_DIR}}/scripts/docx_builder.py spec.json output.docx --verify --pdf
+
+# Standalone verification (without building)
+python3 {{SKILL_DIR}}/scripts/verify.py output.docx
+python3 {{SKILL_DIR}}/scripts/verify.py output.docx --update-fields
+python3 {{SKILL_DIR}}/scripts/verify.py output.docx --pdf
+```
+
+### What Verification Checks
+
+| Check | Details |
+|-------|---------|
+| Valid ZIP archive | Ensures the file is a proper .docx (OOXML) package |
+| Required parts | `[Content_Types].xml`, `word/document.xml`, `word/styles.xml`, `_rels/.rels` |
+| Well-formed XML | Every `.xml` and `.rels` file parses without errors |
+| Relationship targets | All internal relationship targets resolve to existing parts |
+| Document stats | Reports paragraph count, table count, section count |
+
+### LibreOffice Integration (Optional)
+
+When LibreOffice is installed, additional capabilities are available:
+
+- **Field update**: Opens the docx in LibreOffice headless, resolves all fields (TOC, SEQ, PAGE), and re-saves. This populates the Table of Contents, updates caption numbering, and fills in page numbers.
+- **PDF export**: Converts the docx to PDF for preview.
+
+Without LibreOffice, these steps are skipped gracefully — validation still runs.
+
+### Example Output
+
+```
+Created: output.docx
+  NOTE: LibreOffice not found — field update skipped
+Verified: Valid | 42 paragraphs | 3 tables | 2 sections
+```
+
+With LibreOffice:
+```
+Created: output.docx
+Verified: Valid | 42 paragraphs | 3 tables | 2 sections | Fields updated | PDF exported: output.pdf
+```
 
 ---
 
@@ -555,11 +830,13 @@ doc.save('business_letter.docx')
 
 Before delivering the document:
 
+- [ ] Used `set_document_style()` or JSON `style` block for consistent formatting
 - [ ] Consistent fonts and sizes throughout
 - [ ] Proper heading hierarchy (don't skip levels)
-- [ ] Adequate margins (at least 0.75 inch)
-- [ ] Tables have appropriate styles and readable widths
-- [ ] No orphaned headings at page bottoms
-- [ ] Spell check content (agent responsibility)
-- [ ] Appropriate spacing between sections
+- [ ] Tables use `add_styled_table()` or JSON table blocks
+- [ ] Dynamic page numbers via helper (not literal text)
+- [ ] Real checkboxes via content controls (not `[ ]` text)
+- [ ] Real footnotes via `add_footnote()` (not superscript text)
+- [ ] Watermark via `add_text_watermark()` (not header text)
 - [ ] Headers/footers present if required
+- [ ] Run with `--verify` to confirm structural validity
