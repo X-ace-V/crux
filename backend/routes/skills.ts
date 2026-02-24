@@ -69,25 +69,30 @@ export const addCustomSkillRoute = async (
         // Normalize entry name: strip leading directory if SKILL.md is one level deep
         let entryName = entry.entryName.replace(/\\/g, '/');
 
-        // Check if SKILL.md is at root or one level deep
+        // Check if SKILL.md (case-insensitive) is at root or one level deep
         const segments = entryName.split('/').filter(Boolean);
+        const fileName = segments[segments.length - 1];
+        const isSkillMd = fileName.toLowerCase() === 'skill.md';
+
         if (segments.length === 1) {
-          // Root-level file
-          skillFiles[entryName] = entry.getData();
+          // Root-level file — normalize skill.md to SKILL.md
+          const key = isSkillMd ? 'SKILL.md' : entryName;
+          skillFiles[key] = entry.getData();
         } else if (segments.length >= 2) {
           // One-level-deep or deeper — strip first directory prefix
           const relativePath = segments.slice(1).join('/');
-          skillFiles[relativePath] = entry.getData();
+          const key = isSkillMd ? relativePath.replace(/skill\.md$/i, 'SKILL.md') : relativePath;
+          skillFiles[key] = entry.getData();
         }
 
-        if (entryName.endsWith('SKILL.md')) {
+        if (isSkillMd) {
           skillMdFound = true;
         }
       }
 
       if (!skillMdFound) {
         return reply.code(400).send({
-          error: 'ZIP must contain a SKILL.md file at the root or one level deep',
+          error: 'ZIP must contain a skill.md file at the root or one level deep',
         });
       }
     } else if (uploadedFileName.endsWith('.md')) {
@@ -99,8 +104,8 @@ export const addCustomSkillRoute = async (
       });
     }
 
-    // Validate SKILL.md frontmatter
-    const skillMdKey = Object.keys(skillFiles).find((k) => k.endsWith('SKILL.md'));
+    // Validate SKILL.md frontmatter (case-insensitive search)
+    const skillMdKey = Object.keys(skillFiles).find((k) => k.toLowerCase().endsWith('skill.md'));
     if (!skillMdKey) {
       return reply.code(400).send({ error: 'No SKILL.md found in uploaded files' });
     }
@@ -301,10 +306,10 @@ export const getAllSkillsRoute = async (
   req: FastifyRequest,
   reply: FastifyReply
 ) => {
-  const builtIn = loadAllSkills().map((s) => ({
+  const allSkills = loadAllSkills().map((s) => ({
     name: s.name,
     description: s.description,
-    isCustom: false as const,
+    isCustom: s.isCustom ?? false,
   }));
 
   const custom = getCustomSkills().map((s) => ({
@@ -316,7 +321,9 @@ export const getAllSkillsRoute = async (
     id: s.id,
   }));
 
-  return { skills: [...builtIn, ...custom] };
+  // Built-in only from loadAllSkills, custom with full metadata separately
+  const builtInOnly = allSkills.filter((s) => !s.isCustom);
+  return { skills: [...builtInOnly, ...custom] };
 };
 
 // ============================================

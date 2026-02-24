@@ -115,8 +115,8 @@ export const addCustomSkill = (opts: {
 }): CustomSkillConfig => {
   ensureSkillsStoreDir();
 
-  // Read SKILL.md from files and derive name
-  const skillMdKey = Object.keys(opts.files).find((k) => k.endsWith('SKILL.md'));
+  // Read SKILL.md from files and derive name (case-insensitive)
+  const skillMdKey = Object.keys(opts.files).find((k) => k.toLowerCase().endsWith('skill.md'));
   if (!skillMdKey) {
     throw new Error('No SKILL.md found in uploaded files');
   }
@@ -150,7 +150,7 @@ export const addCustomSkill = (opts: {
       fs.mkdirSync(fileDir, { recursive: true });
     }
     fs.writeFileSync(filePath, buffer);
-    if (!relativePath.endsWith('SKILL.md')) {
+    if (!relativePath.toLowerCase().endsWith('skill.md')) {
       hasScripts = true;
     }
   }
