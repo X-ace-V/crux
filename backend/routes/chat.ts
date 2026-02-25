@@ -121,6 +121,9 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
     // Update current session ID in state for event handlers
     state.currentSessionId = sessionId;
+    // Track current model/provider for usage recording
+    state.currentModel = model;
+    state.currentProvider = provider;
 
     // Store user message (with image references)
     const userMessageId = `user-${Date.now()}`;

@@ -18,6 +18,7 @@ import {
   hasMessageIdMapping,
 } from '../utils/messageStateHelpers.js';
 import { processQueuedDiffs } from './sessionHandlers.js';
+import { recordUsage } from '../services/usage/usage.js';
 
 // Track message roles by messageID
 const messageRoles = new Map<string, string>();
@@ -337,6 +338,27 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties): void
     console.log(`[MESSAGE COMPLETE]: ${info.id}`);
 
     markMessageComplete(info.id);
+
+    // Record usage analytics
+    if (state.currentSessionId && (info.cost !== undefined || info.tokens !== undefined)) {
+      const dbMessageId = getDbMessageId(info.id) || info.id;
+      const t = info.tokens as any;
+      const input = t?.input || 0;
+      const output = t?.output || 0;
+      const reasoning = t?.reasoning || 0;
+      const cacheRead = t?.cache?.read || 0;
+      const cacheWrite = t?.cache?.write || 0;
+      const total = t?.total || (input + output + reasoning);
+
+      recordUsage(
+        state.currentSessionId,
+        dbMessageId,
+        state.currentModel,
+        state.currentProvider,
+        info.cost || 0,
+        { total, input, output, reasoning, cache: { read: cacheRead, write: cacheWrite } }
+      );
+    }
 
     // Send completion event (but DON'T save to DB yet - wait for session.idle)
     sendSSE('message_complete', {

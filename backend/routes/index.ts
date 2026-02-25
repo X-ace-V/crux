@@ -40,6 +40,12 @@ import {
   updateSkillContentRoute,
   deleteCustomSkillRoute,
 } from './skills.js';
+import {
+  getUsageSummaryRoute,
+  getSessionUsageRoute,
+  getModelUsageRoute,
+  clearUsageRoute,
+} from './usage/usage.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/events', eventsRoute);
@@ -87,5 +93,11 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.put('/api/skills/custom/:id/content', updateSkillContentRoute); // Update SKILL.md content
   fastify.delete('/api/skills/custom/:id', deleteCustomSkillRoute); // Delete custom skill
   fastify.get('/api/skills/:name/content', getSkillContentRoute);  // Get skill content by name (wildcard last)
+
+  // --- Usage Routes ---
+  fastify.get('/api/usage', getUsageSummaryRoute);                         // Overall usage summary
+  fastify.get('/api/usage/sessions/:sessionId', getSessionUsageRoute);     // Usage for a session
+  fastify.get('/api/usage/models/:model', getModelUsageRoute);             // Usage for a model
+  fastify.delete('/api/usage', clearUsageRoute);                           // Clear all usage data
 
 };

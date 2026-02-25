@@ -70,6 +70,8 @@ export const resumeSessionRoute = async (
     state.currentSessionId = sessionId;
     state.isSandboxMode = isSandbox;
     state.currentFolderPath = folderPath;
+    state.currentModel = model;
+    state.currentProvider = provider;
 
     // Try to resume existing OpenCode session if we have one stored
     const storedOpencodeSessionId = dbSession.opencodeSessionId;

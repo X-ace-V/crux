@@ -84,6 +84,8 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
     state.currentSessionId = newSessionId;
     state.isSandboxMode = false;
     state.currentFolderPath = folderPath;
+    state.currentModel = model;
+    state.currentProvider = provider;
 
     // Inject full system prompt (with file operation permissions)
     const systemPrompt = generateSystemPrompt(folderPath, model, provider);
