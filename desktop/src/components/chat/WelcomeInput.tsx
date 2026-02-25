@@ -1,11 +1,13 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import MicWhite from '../../assets/mic-white.svg';
-import MicBlack from '../../assets/mic-black.svg';
+import ModelWhite from '../../assets/model-white.svg';
+import ModelBlack from '../../assets/model-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
 import CoworkCapsule from '../cowork/CoworkCapsule';
 import CoworkPlusMenu from '../cowork/CoworkPlusMenu';
+import ModelSelectMenu, { MODEL_PROVIDERS } from './ModelSelectMenu';
+import type { SelectedModel } from './ModelSelectMenu';
 import type { Attachment } from '../../types/chat';
 import FileAttachmentRow from '../uploads/FileAttachmentRow';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
@@ -43,11 +45,14 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
   const [availableMcps, setAvailableMcps] = useState<MCPInfo[]>([]);
   const [selectedMcp, setSelectedMcp] = useState<string | null>(null);
   const [isCoworkPlusMenuOpen, setIsCoworkPlusMenuOpen] = useState(false);
+  const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
+  const [selectedModel, setSelectedModel] = useState<SelectedModel | null>(null);
 
   // Use context folder state if available
   const selectedFolder = coworkContext?.folderPath
     ? { path: coworkContext.folderPath, name: coworkContext.folderName || 'Workspace' }
     : localSelectedFolder;
+
 
 
   const hasUploadingFiles = selectedFiles.some(f => f.uploading);
@@ -85,7 +90,7 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
 
 
   // --- ICONS LOGIC ---
-  const micIcon = isDark ? MicWhite : MicBlack;
+  const modelIcon = isDark ? ModelWhite : ModelBlack;
 
   let currentArrowIcon;
   if (isDark) {
@@ -292,6 +297,13 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
           availableMcps={availableMcps}
         />
 
+        <ModelSelectMenu
+          isOpen={isModelMenuOpen}
+          onClose={() => setIsModelMenuOpen(false)}
+          onSelectModel={(selection) => setSelectedModel(selection)}
+          selectedModel={selectedModel}
+        />
+
         {/* Hidden File Input */}
         <input
           type="file"
@@ -406,14 +418,39 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
             {/* Right: Tools & Send */}
             <div className="flex items-center gap-1.25">
 
-              <button
-                className="
-                w-10 h-10 rounded-full flex items-center justify-center
-                transition-colors duration-200 cursor-pointer
-                hover:bg-[#E6FADE] dark:hover:bg-dark-circle-bg"
-              >
-                <img src={micIcon} alt="Mic" className="w-5 h-5" />
-              </button>
+              {selectedModel ? (
+                <button
+                  onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
+                  className={`
+                    flex items-center gap-2 px-3 py-2 rounded-full cursor-pointer transition-colors duration-200
+                    ${isDark ? 'bg-dark-circle-bg' : 'bg-[#E6FADE]'}
+                  `}
+                >
+                  <img
+                    src={isDark
+                      ? MODEL_PROVIDERS.find(p => p.id === selectedModel.providerId)?.darkIcon
+                      : MODEL_PROVIDERS.find(p => p.id === selectedModel.providerId)?.lightIcon
+                    }
+                    alt={selectedModel.providerId}
+                    className="w-5 h-5"
+                  />
+                  <span className="text-[#016fd6] font-medium text-sm whitespace-nowrap">
+                    {selectedModel.modelName.length > 16
+                      ? selectedModel.modelName.slice(0, 16) + '...'
+                      : selectedModel.modelName}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
+                  className="
+                  w-10 h-10 rounded-full flex items-center justify-center
+                  transition-colors duration-200 cursor-pointer
+                  hover:bg-[#E6FADE] dark:hover:bg-dark-circle-bg"
+                >
+                  <img src={modelIcon} alt="Model" className="w-5 h-5" />
+                </button>
+              )}
 
               <button
                 onClick={handleSend}
@@ -431,6 +468,7 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
 
         </div>
       </div>
+
     </div>
   );
 };

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import PinWhite from '../../assets/pin-white.svg';
 import PinBlack from '../../assets/pin-black.svg';
@@ -39,6 +40,20 @@ const CoworkPlusMenu = ({
 }: CoworkPlusMenuProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        onClose();
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -67,11 +82,7 @@ const CoworkPlusMenu = ({
   };
 
   return (
-    <>
-      {/* Backdrop */}
-      <div className="fixed inset-0 z-40" onClick={onClose} />
-
-      <div className={`
+      <div ref={menuRef} className={`
         absolute bottom-15 left-2.5 w-50 z-50 rounded-xl overflow-hidden
         flex flex-col shadow-lg border-[0.5px]
         ${containerBg} ${borderColor}
@@ -109,7 +120,6 @@ const CoworkPlusMenu = ({
         })}
 
       </div>
-    </>
   );
 };
 

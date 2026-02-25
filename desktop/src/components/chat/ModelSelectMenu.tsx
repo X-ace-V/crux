@@ -1,0 +1,201 @@
+import { useState, useEffect, useRef } from 'react';
+import { useTheme } from '../../context/ThemeContext';
+
+import OpenAIWhite from '../../assets/openai-white.svg';
+import OpenAIBlack from '../../assets/openai-black.svg';
+import Claude from '../../assets/claude.svg';
+import Gemini from '../../assets/gemini.svg';
+import Deepseek from '../../assets/deepseek.svg';
+import MoonshotWhite from '../../assets/moonshot-white.svg';
+import MoonshotBlack from '../../assets/moonshot-black.svg';
+import ZaiWhite from '../../assets/zai-white.svg';
+import ZaiBlack from '../../assets/zai-black.svg';
+import Minimax from '../../assets/minimax.svg';
+import GrokWhite from '../../assets/grok-white.svg';
+import GrokBlack from '../../assets/grok-black.svg';
+import Qwen from '../../assets/qwen.svg';
+
+export interface ModelProvider {
+  id: string;
+  name: string;
+  darkIcon: string;
+  lightIcon: string;
+  models?: string[];
+}
+
+export const MODEL_PROVIDERS: ModelProvider[] = [
+  {
+    id: 'openai', name: 'Open AI', darkIcon: OpenAIWhite, lightIcon: OpenAIBlack,
+    models: [
+      'gpt-5.3-codex', 'gpt-5.2', 'gpt-5.2-pro', 'gpt-5.2-codex',
+      'gpt-5.1', 'gpt-5.1-codex', 'gpt-5.1-codex-max', 'gpt-5.1-codex-mini',
+      'gpt-5', 'gpt-5-codex', 'gpt-5-pro',
+    ],
+  },
+  {
+    id: 'anthropic', name: 'Anthropic', darkIcon: Claude, lightIcon: Claude,
+    models: [
+      'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-opus-4.5',
+      'claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-1',
+      'claude-opus-4', 'claude-sonnet-4',
+    ],
+  },
+  {
+    id: 'google', name: 'Google', darkIcon: Gemini, lightIcon: Gemini,
+    models: [
+      'gemini-3.1-pro-preview', 'gemini-3-pro-preview', 'gemini-3-flash-preview',
+      'gemini-2.5-pro', 'gemini-2.5-flash',
+    ],
+  },
+  {
+    id: 'deepseek', name: 'Deepseek', darkIcon: Deepseek, lightIcon: Deepseek,
+    models: ['deepseek-chat', 'deepseek-reasoner'],
+  },
+  {
+    id: 'moonshot', name: 'Moonshot AI', darkIcon: MoonshotWhite, lightIcon: MoonshotBlack,
+    models: ['kimi-k2.5', 'kimi-k2-thinking'],
+  },
+  {
+    id: 'zai', name: 'Z.AI', darkIcon: ZaiWhite, lightIcon: ZaiBlack,
+    models: ['glm-5', 'glm-4.7-flash', 'glm-4.7', 'glm-4.6'],
+  },
+  {
+    id: 'minimax', name: 'Minimax', darkIcon: Minimax, lightIcon: Minimax,
+    models: ['minimax-m2.5', 'minimax-m2.1', 'minimax-m2'],
+  },
+  {
+    id: 'grok', name: 'Grok', darkIcon: GrokWhite, lightIcon: GrokBlack,
+    models: ['grok-4', 'grok-code-fast-1', 'grok-4-fast', 'grok-4.1-fast'],
+  },
+  {
+    id: 'qwen', name: 'Qwen', darkIcon: Qwen, lightIcon: Qwen,
+    models: ['qwen3.5-397b-a17b', 'qwen3-max-thinking'],
+  },
+];
+
+export interface SelectedModel {
+  providerId: string;
+  modelName: string;
+}
+
+interface ModelSelectMenuProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSelectModel: (selection: SelectedModel) => void;
+  selectedModel?: SelectedModel | null;
+}
+
+const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel }: ModelSelectMenuProps) => {
+  const { theme } = useTheme();
+  const isDark = theme === 'dark';
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [hoveredProvider, setHoveredProvider] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        onClose();
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) setHoveredProvider(null);
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const containerBg = isDark ? 'bg-[#212121]' : 'bg-[#ffffff]';
+  const borderColor = isDark ? 'border-[#3E3939]/10' : 'border-[#C0B6B6]/10';
+  const textColor = isDark ? 'text-white' : 'text-[#3D3D3A]';
+  const hoverColor = isDark ? 'hover:bg-[#3B3B3B]' : 'hover:bg-[#E6FADE]';
+  const hoverBg = isDark ? 'bg-[#3B3B3B]' : 'bg-[#E6FADE]';
+  const providerCount = MODEL_PROVIDERS.length;
+
+  return (
+    <div ref={menuRef} className={`
+      absolute bottom-15 right-12 w-44 z-50 rounded-xl overflow-visible
+      flex flex-col shadow-lg border-[0.5px]
+      ${containerBg} ${borderColor}
+    `}>
+      {MODEL_PROVIDERS.map((provider, index) => {
+        const icon = isDark ? provider.darkIcon : provider.lightIcon;
+        const hasModels = provider.models && provider.models.length > 0;
+        const isHovered = hoveredProvider === provider.id;
+        const isFirst = index === 0;
+        const isLast = index === providerCount - 1;
+        const roundingClass = isFirst ? 'rounded-t-xl' : isLast ? 'rounded-b-xl' : '';
+
+        return (
+          <div
+            key={provider.id}
+            className="relative"
+            onMouseEnter={() => setHoveredProvider(provider.id)}
+            onMouseLeave={() => setHoveredProvider(null)}
+          >
+            <button
+              onClick={() => {
+                if (!hasModels) {
+                  onSelectModel({ providerId: provider.id, modelName: provider.name });
+                  onClose();
+                }
+              }}
+              className={`
+                w-full px-3 py-1.5 flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
+                ${textColor} ${hoverColor} cursor-pointer ${roundingClass}
+              `}
+            >
+              <img src={icon} alt={provider.name} className="w-4 h-4" />
+              <span className="flex-1 text-left">{provider.name}</span>
+              {hasModels && (
+                <svg className="w-3 h-3 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+              )}
+            </button>
+
+            {/* Sub-menu for models - appears on the RIGHT with padding bridge */}
+            {hasModels && isHovered && (
+              <div className={`absolute left-full top-0 w-48 pl-1`}>
+                <div className={`
+                  rounded-xl overflow-hidden flex flex-col shadow-lg border-[0.5px]
+                  ${containerBg} ${borderColor}
+                `}>
+                  {provider.models!.map((model, mIndex) => {
+                    const isSelected = selectedModel?.providerId === provider.id && selectedModel?.modelName === model;
+                    const mFirst = mIndex === 0;
+                    const mLast = mIndex === provider.models!.length - 1;
+                    const mRounding = mFirst ? 'rounded-t-xl' : mLast ? 'rounded-b-xl' : '';
+
+                    return (
+                      <button
+                        key={model}
+                        onClick={() => {
+                          onSelectModel({ providerId: provider.id, modelName: model });
+                          onClose();
+                        }}
+                        className={`
+                          w-full px-3 py-1.5 text-left text-xs font-family-satoshi transition-colors cursor-pointer
+                          ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor} ${mRounding}
+                        `}
+                      >
+                        {model}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+export default ModelSelectMenu;

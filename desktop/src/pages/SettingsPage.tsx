@@ -3,7 +3,7 @@ import GeneralSettings from "../components/settings/GeneralSettings";
 import AppearanceSettings from "../components/settings/AppearanceSettings";
 import BillingSettings from "../components/settings/BillingSettings";
 import UsageSettings from "../components/settings/UsageSettings";
-import ModalsSettings from "../components/settings/ModalsSettings";
+import ModelsSettings from "../components/settings/ModelsSettings";
 import ConnectorsSettings from "../components/settings/ConnectorsSettings";
 import SkillsSettings from "../components/settings/skills/SkillsSettings";
 
@@ -20,7 +20,7 @@ const tabs: Tab[] = [
   { key: "appearance", label: "Appearance", component: AppearanceSettings },
   { key: "billing", label: "Billing", component: BillingSettings },
   { key: "usage", label: "Usage", component: UsageSettings },
-  { key: "models", label: "Models", component: ModalsSettings },
+  { key: "models", label: "Models", component: ModelsSettings },
   { key: "connectors", label: "Connectors", component: ConnectorsSettings },
   { key: "skills", label: "Skills", component: SkillsSettings },
 ];

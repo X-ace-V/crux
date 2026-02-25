@@ -109,7 +109,7 @@ const ConnectorsSettings = () => {
           return (
             <div key={mcp.id} className="flex items-center justify-between py-3">
               <div className="flex items-center gap-4">
-                <div className="w-10 h-10 rounded-full flex items-center justify-center bg-light-sidebar-stroke/30 dark:bg-dark-circle-bg">
+                <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-white dark:bg-dark-input">
                   <img src={icon} alt={mcp.name} className="w-6 h-6" />
                 </div>
                 <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
