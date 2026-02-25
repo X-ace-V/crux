@@ -17,6 +17,7 @@
     "@fastify/multipart": "^9.4.0",
     "@langchain/core": "^1.1.18",
     "@langchain/google-genai": "^2.1.14",
+    "@modelcontextprotocol/sdk": "^1.27.0",
     "@opencode-ai/plugin": "^1.1.49",
     "@opencode-ai/sdk": "^1.1.26",
     "@tavily/core": "^0.7.1",
@@ -24,7 +25,9 @@
     "cheerio": "^1.2.0",
     "dotenv": "^17.2.3",
     "fastify": "^5.7.1",
+    "googleapis": "^171.4.0",
     "lowdb": "^7.0.1",
+    "nodemailer": "^8.0.1",
     "pptxgenjs": "^4.0.1",
     "ulid": "^3.0.2",
     "zod": "^4.3.6"
@@ -32,6 +35,7 @@
   "devDependencies": {
     "@types/adm-zip": "^0.5.7",
     "@types/node": "^25.0.10",
+    "@types/nodemailer": "^7.0.11",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3"
   }

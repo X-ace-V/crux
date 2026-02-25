@@ -19,6 +19,11 @@ export interface ConnectorInfo {
   connected: boolean;
   connectedAt?: string;
   accountEmail?: string;
+  // Inline credential storage (e.g. Google Workspace OAuth keys + tokens)
+  authData?: {
+    oauthKeys?: Record<string, unknown>;
+    credentials?: Record<string, unknown>;
+  };
 }
 
 export interface ConnectorsData {
@@ -53,6 +58,11 @@ const DEFAULT_CONNECTORS: ConnectorsData = {
       id: 'browsermcp',
       name: 'Browser',
       connected: true,
+    },
+    gmail: { 
+      id: 'gmail',        
+      name: 'Google Workspace',          
+      connected: false,
     },
   },
 };
@@ -162,6 +172,50 @@ export const markConnectorConnected = (
 };
 
 /**
+ * Save auth data (credentials) for a connector inline in connectors.json
+ */
+export const saveConnectorAuthData = (
+  id: string,
+  authData: { oauthKeys?: Record<string, unknown>; credentials?: Record<string, unknown> }
+): void => {
+  const data = loadConnectors();
+
+  if (!data.connectors[id]) {
+    data.connectors[id] = {
+      id,
+      name: id.charAt(0).toUpperCase() + id.slice(1),
+      connected: false,
+    };
+  }
+
+  data.connectors[id].authData = {
+    ...data.connectors[id].authData,
+    ...authData,
+  };
+
+  saveConnectors(data);
+  console.log(`[Connectors] Saved auth data for ${id}`);
+};
+
+/**
+ * Get auth data for a connector
+ */
+export const getConnectorAuthData = (
+  id: string
+): { oauthKeys?: Record<string, unknown>; credentials?: Record<string, unknown> } | undefined => {
+  const connector = getConnector(id);
+  return connector?.authData;
+};
+
+/**
+ * Check if a connector has auth data stored
+ */
+export const hasConnectorAuthData = (id: string): boolean => {
+  const authData = getConnectorAuthData(id);
+  return !!(authData?.oauthKeys && authData?.credentials);
+};
+
+/**
  * Disconnect a connector
  */
 export const disconnectConnector = (id: string): boolean => {
@@ -176,6 +230,7 @@ export const disconnectConnector = (id: string): boolean => {
     connected: false,
     connectedAt: undefined,
     accountEmail: undefined,
+    authData: undefined,
   };
 
   saveConnectors(data);

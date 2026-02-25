@@ -4,7 +4,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { state } from '../state.js';
 import { getConnectedMCPList, getAllMCPList } from '../services/mcp.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected } from '../services/connectors.js';
-import { getMCPAuthConfig, requiresAuth, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP } from '../services/mcpAuth.js';
+import { getMCPAuthConfig, requiresAuth, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP, generateCustomOAuthUrl, exchangeCodeForToken, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, saveGoogleCredentials } from '../services/mcpAuth.js';
 
 /**
  * GET /api/mcp/available
@@ -81,6 +81,15 @@ export const connectMCPRoute = async (
     return reply.code(404).send({ error: `Unknown MCP: ${id}` });
   }
 
+  // Local MCPs with custom_oauth need credentials on disk before spawning
+  if (config.type === 'local' && config.authType === 'custom_oauth' && !hasGoogleWorkspaceCredentials()) {
+    return reply.code(400).send({
+      error: 'auth_required',
+      authUrl: `/api/mcp/${id}/oauth/start`,
+      message: 'OAuth authentication required. Redirect the user to the authUrl.',
+    });
+  }
+
   try {
     // Disconnect only the previously active MCP (if any and different from requested)
     if (state.activeMcpId && state.activeMcpId !== id) {
@@ -95,9 +104,10 @@ export const connectMCPRoute = async (
 
     // Only trigger auth if MCP requires it AND is not already connected
     // Skip auth for already authenticated MCPs (faster reconnection)
+    // Skip mcp.auth.authenticate() for local MCPs — they handle auth via env vars
     const alreadyConnected = isConnectorConnected(id);
 
-    if (requiresAuth(id) && !alreadyConnected) {
+    if (requiresAuth(id) && !alreadyConnected && config.type !== 'local') {
       console.log(`[MCP] ${id} requires auth and not connected, calling mcp.auth.authenticate()...`);
       try {
         const authResult = await state.client.mcp.auth.authenticate({
@@ -110,6 +120,30 @@ export const connectMCPRoute = async (
       }
     } else if (alreadyConnected) {
       console.log(`[MCP] ${id} already authenticated, skipping auth`);
+    }
+
+    // For Gmail, dynamically re-register with env vars so the MCP process gets credential paths
+    if (id === 'gmail') {
+      const paths = getGoogleWorkspaceCredentialPaths();
+      try {
+        await state.client.mcp.add({
+          body: {
+            name: 'gmail',
+            config: {
+              type: 'local',
+              command: ['npx', 'tsx', 'google-workspace/index.ts'],
+              enabled: false,
+              environment: {
+                GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,
+                GOOGLE_WORKSPACE_CREDENTIALS_PATH: paths.credentialsPath,
+              },
+            },
+          },
+        });
+        console.log(`[MCP] Registered Gmail MCP with credential paths`);
+      } catch (err) {
+        console.warn(`[MCP] Gmail MCP re-register (may already exist):`, err);
+      }
     }
 
     // Connect the MCP
@@ -175,6 +209,116 @@ export const disconnectMCPRoute = async (
   } catch (err) {
     console.error(`[MCP] Disconnect error for ${id}:`, err);
     return reply.code(500).send({ error: `Failed to disconnect MCP: ${id}` });
+  }
+};
+
+// ============================================
+// Unified MCP OAuth Routes (custom_oauth flow)
+// ============================================
+
+/**
+ * GET /api/mcp/:id/oauth/start
+ * Redirects user to the OAuth provider consent screen for the given MCP
+ */
+export const mcpOAuthStartRoute = async (
+  req: FastifyRequest<{ Params: MCPParams }>,
+  reply: FastifyReply,
+) => {
+  const { id } = req.params;
+  const config = getMCPAuthConfig(id);
+
+  if (!config || config.authType !== 'custom_oauth') {
+    return reply.code(404).send({ error: `MCP ${id} does not use custom OAuth` });
+  }
+
+  const callbackUrl = `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/mcp/oauth/callback`;
+  const url = generateCustomOAuthUrl(id, callbackUrl);
+
+  if (!url) {
+    return reply.code(500).send({ error: 'Failed to generate OAuth URL' });
+  }
+
+  return reply.redirect(url);
+};
+
+/**
+ * GET /api/mcp/oauth/callback
+ * Universal OAuth callback — decodes MCP ID from `state` param,
+ * exchanges code for tokens, saves credentials for local MCPs
+ */
+export const mcpOAuthCallbackRoute = async (
+  req: FastifyRequest<{ Querystring: { code?: string; state?: string; error?: string } }>,
+  reply: FastifyReply,
+) => {
+  const { code, state: stateParam, error } = req.query;
+
+  if (error) {
+    console.error('[MCP OAuth] Auth error:', error);
+    return reply.type('text/html').send(`
+      <html><body>
+        <h2>Authentication failed</h2>
+        <p>${error}</p>
+        <script>setTimeout(() => window.close(), 3000);</script>
+      </body></html>
+    `);
+  }
+
+  if (!code || !stateParam) {
+    return reply.code(400).send({ error: 'Missing authorization code or state' });
+  }
+
+  // Decode MCP ID from state
+  let mcpId: string;
+  try {
+    const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
+    mcpId = decoded.mcp;
+  } catch {
+    return reply.code(400).send({ error: 'Invalid state parameter' });
+  }
+
+  const config = getMCPAuthConfig(mcpId);
+  if (!config) {
+    return reply.code(404).send({ error: `Unknown MCP: ${mcpId}` });
+  }
+
+  const callbackUrl = `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/mcp/oauth/callback`;
+
+  try {
+    const tokens = await exchangeCodeForToken(mcpId, code, callbackUrl);
+    if (!tokens) {
+      throw new Error('Token exchange returned null');
+    }
+
+    // For local MCPs, save tokens to disk so the MCP process can read them
+    if (config.type === 'local') {
+      saveGoogleCredentials({
+        access_token: tokens.accessToken,
+        refresh_token: tokens.refreshToken || '',
+        scope: tokens.scope || '',
+        token_type: tokens.tokenType || 'Bearer',
+        expiry_date: tokens.expiresIn ? Date.now() + tokens.expiresIn * 1000 : Date.now() + 3600 * 1000,
+      });
+    }
+
+    markConnectorConnected(mcpId);
+    console.log(`[MCP OAuth] ${mcpId} connected successfully`);
+
+    return reply.type('text/html').send(`
+      <html><body>
+        <h2>${config.name} connected successfully!</h2>
+        <p>You can close this window.</p>
+        <script>setTimeout(() => window.close(), 1500);</script>
+      </body></html>
+    `);
+  } catch (err) {
+    console.error(`[MCP OAuth] Token exchange failed for ${mcpId}:`, err);
+    return reply.type('text/html').send(`
+      <html><body>
+        <h2>Authentication failed</h2>
+        <p>Could not exchange authorization code for tokens.</p>
+        <script>setTimeout(() => window.close(), 3000);</script>
+      </body></html>
+    `);
   }
 };
 

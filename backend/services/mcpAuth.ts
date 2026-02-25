@@ -2,9 +2,11 @@
 // Handles different MCP authentication mechanisms
 
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { state } from '../state.js';
+import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } from './connectors.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -32,6 +34,10 @@ export interface MCPAuthConfig {
   authorizationUrl?: string;
   tokenUrl?: string;
   scopes?: string[];
+  // Extra query params for authorization URL (e.g. Google needs access_type, prompt, response_type)
+  extraAuthParams?: Record<string, string>;
+  // Token endpoint content type — Google requires 'form' (application/x-www-form-urlencoded)
+  tokenContentType?: 'json' | 'form';
 }
 
 // Custom MCP config stored in data/custom-mcps.json
@@ -87,6 +93,31 @@ export const MCP_AUTH_CONFIGS: Record<string, MCPAuthConfig> = {
     requiresExtension: true,
     setupInstructions: 'Install the BrowserMCP extension from browsermcp.io/install, then click the extension icon and connect a tab.',
   },
+  gmail: {
+    id: 'gmail',
+    name: 'Gmail',
+    authType: 'custom_oauth',
+    type: 'local',
+    command: ['npx', 'tsx', 'google-workspace/index.ts'],
+    clientId: process.env.GOOGLE_CLIENT_ID,
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+    authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+    tokenUrl: 'https://oauth2.googleapis.com/token',
+    scopes: [
+      'https://www.googleapis.com/auth/gmail.modify',
+      'https://www.googleapis.com/auth/gmail.send',
+      'https://www.googleapis.com/auth/gmail.compose',
+      'https://www.googleapis.com/auth/gmail.settings.basic',
+      'https://www.googleapis.com/auth/calendar.readonly',
+      'https://www.googleapis.com/auth/calendar.events',
+      'https://www.googleapis.com/auth/spreadsheets',
+      'https://www.googleapis.com/auth/drive',
+      'https://www.googleapis.com/auth/presentations',
+    ],
+    extraAuthParams: { access_type: 'offline', prompt: 'consent', response_type: 'code' },
+    tokenContentType: 'form',
+    setupInstructions: 'Click Connect to authenticate with your Google account.',
+  },
 };
 
 // Get auth config for an MCP
@@ -136,6 +167,13 @@ export const generateCustomOAuthUrl = (mcpId: string, callbackUrl: string): stri
     url.searchParams.set('scope', config.scopes.join(' '));
   }
 
+  // Append extra auth params (e.g. access_type, prompt for Google)
+  if (config.extraAuthParams) {
+    for (const [key, value] of Object.entries(config.extraAuthParams)) {
+      url.searchParams.set(key, value);
+    }
+  }
+
   console.log(`[MCPAuth] Generated OAuth URL for ${mcpId}`);
   return url.toString();
 };
@@ -147,7 +185,7 @@ export const exchangeCodeForToken = async (
   mcpId: string,
   code: string,
   callbackUrl: string
-): Promise<{ accessToken: string; tokenType?: string; scope?: string } | null> => {
+): Promise<{ accessToken: string; refreshToken?: string; tokenType?: string; scope?: string; expiresIn?: number } | null> => {
   const config = MCP_AUTH_CONFIGS[mcpId];
 
   if (!config || config.authType !== 'custom_oauth') {
@@ -160,24 +198,33 @@ export const exchangeCodeForToken = async (
   }
 
   try {
+    const params: Record<string, string> = {
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+      code,
+      redirect_uri: callbackUrl,
+      grant_type: 'authorization_code',
+    };
+
+    const useForm = config.tokenContentType === 'form';
+
     const response = await fetch(config.tokenUrl, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
+        'Content-Type': useForm ? 'application/x-www-form-urlencoded' : 'application/json',
         'Accept': 'application/json',
       },
-      body: JSON.stringify({
-        client_id: config.clientId,
-        client_secret: config.clientSecret,
-        code,
-        redirect_uri: callbackUrl,
-      }),
+      body: useForm
+        ? new URLSearchParams(params).toString()
+        : JSON.stringify(params),
     });
 
     const data = await response.json() as {
       access_token?: string;
+      refresh_token?: string;
       token_type?: string;
       scope?: string;
+      expires_in?: number;
       error?: string;
       error_description?: string;
     };
@@ -190,8 +237,10 @@ export const exchangeCodeForToken = async (
     console.log(`[MCPAuth] Token exchange successful for ${mcpId}`);
     return {
       accessToken: data.access_token,
+      refreshToken: data.refresh_token,
       tokenType: data.token_type,
       scope: data.scope,
+      expiresIn: data.expires_in,
     };
   } catch (err) {
     console.error(`[MCPAuth] Token exchange error for ${mcpId}:`, err);
@@ -225,6 +274,68 @@ export const authenticateViaOpenCode = async (mcpId: string): Promise<boolean> =
     console.error(`[MCPAuth] OpenCode OAuth error for ${mcpId}:`, err);
     return false;
   }
+};
+
+// ============================================
+// Google Workspace Credential Storage
+// Credentials are stored inline in connectors.json.
+// When the MCP process is spawned, temp files are written
+// (the MCP reads credentials from file paths via env vars).
+// ============================================
+
+const GOOGLE_CONNECTOR_ID = 'gmail';
+
+/**
+ * Save Google credentials into connectors.json under the gmail connector's authData
+ */
+export const saveGoogleCredentials = (tokens: {
+  access_token: string;
+  refresh_token: string;
+  scope: string;
+  token_type: string;
+  expiry_date: number;
+}): void => {
+  const oauthKeys = {
+    installed: {
+      client_id: process.env.GOOGLE_CLIENT_ID || '',
+      client_secret: process.env.GOOGLE_CLIENT_SECRET || '',
+      redirect_uris: ['http://localhost'],
+    },
+  };
+
+  saveConnectorAuthData(GOOGLE_CONNECTOR_ID, {
+    oauthKeys,
+    credentials: tokens,
+  });
+
+  console.log('[MCPAuth] Saved Google credentials to connectors.json');
+};
+
+/** Check if Google credentials exist in connectors.json */
+export const hasGoogleWorkspaceCredentials = (): boolean => {
+  return hasConnectorAuthData(GOOGLE_CONNECTOR_ID);
+};
+
+/**
+ * Write Google credentials from connectors.json to temp files and return paths.
+ * The MCP process reads credentials from file paths via env vars.
+ */
+export const getGoogleWorkspaceCredentialPaths = (): { oauthKeysPath: string; credentialsPath: string } => {
+  const authData = getConnectorAuthData(GOOGLE_CONNECTOR_ID);
+  const tmpDir = path.join(os.tmpdir(), 'opencode-gw');
+  if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+
+  const oauthKeysPath = path.join(tmpDir, 'gcp-oauth.keys.json');
+  const credentialsPath = path.join(tmpDir, 'credentials.json');
+
+  if (authData?.oauthKeys) {
+    fs.writeFileSync(oauthKeysPath, JSON.stringify(authData.oauthKeys, null, 2));
+  }
+  if (authData?.credentials) {
+    fs.writeFileSync(credentialsPath, JSON.stringify(authData.credentials, null, 2));
+  }
+
+  return { oauthKeysPath, credentialsPath };
 };
 
 // ============================================

@@ -24,6 +24,8 @@ import {
   getMCPStatusRoute,
   connectMCPRoute,
   disconnectMCPRoute,
+  mcpOAuthStartRoute,
+  mcpOAuthCallbackRoute,
   addCustomMCPRoute,
   getCustomMCPsRoute,
   updateCustomMCPRoute,
@@ -78,6 +80,10 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.post('/api/mcp/custom', addCustomMCPRoute);          // Add custom MCP
   fastify.put('/api/mcp/custom/:id', updateCustomMCPRoute);    // Update custom MCP
   fastify.delete('/api/mcp/custom/:id', deleteCustomMCPRoute); // Delete custom MCP
+
+  // Unified MCP OAuth routes (must be before :id wildcard routes)
+  fastify.get('/api/mcp/oauth/callback', mcpOAuthCallbackRoute); // OAuth callback (no :id — decoded from state)
+  fastify.get('/api/mcp/:id/oauth/start', mcpOAuthStartRoute);   // Start OAuth for a specific MCP
 
   // Connect/disconnect (plus menu — actually loads/unloads tools, one at a time)
   fastify.post('/api/mcp/:id/connect', connectMCPRoute);      // Connect MCP (triggers OAuth if needed)

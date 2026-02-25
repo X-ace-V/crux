@@ -1,12 +1,13 @@
 // services/mcp.ts
 import { isConnectorConnected } from './connectors.js';
-import { MCP_AUTH_CONFIGS, initCustomMCPs, isCustomMCP } from './mcpAuth.js';
+import { MCP_AUTH_CONFIGS, initCustomMCPs, isCustomMCP, getGoogleWorkspaceCredentialPaths, hasGoogleWorkspaceCredentials } from './mcpAuth.js';
 
 export interface MCPServerConfig {
   type: 'remote' | 'local';
   url?: string;
   command?: string[];
   enabled: boolean;
+  environment?: Record<string, string>;
   oauth?: {
     clientId: string;
     clientSecret: string;
@@ -39,13 +40,24 @@ export const buildMCPConfig = (): MCPConfig => {
   const config: MCPConfig = {};
 
   for (const [mcpId, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
-    // Local MCPs (stdio transport, e.g. BrowserMCP)
+    // Local MCPs (stdio transport, e.g. BrowserMCP, Gmail)
     if (authConfig.type === 'local') {
-      config[mcpId] = {
+      const localConfig: MCPServerConfig = {
         type: 'local',
         command: authConfig.command,
         enabled: false,
       };
+
+      // Inject Gmail credential paths as env vars
+      if (mcpId === 'gmail' && hasGoogleWorkspaceCredentials()) {
+        const paths = getGoogleWorkspaceCredentialPaths();
+        localConfig.environment = {
+          GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,
+          GOOGLE_WORKSPACE_CREDENTIALS_PATH: paths.credentialsPath,
+        };
+      }
+
+      config[mcpId] = localConfig;
       console.log(`[MCP] ${mcpId} configured as local MCP`);
       continue;
     }
