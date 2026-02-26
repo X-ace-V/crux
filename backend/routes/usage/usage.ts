@@ -4,6 +4,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import {
   getTotalUsage,
+  getStoredTotalUsage,
   getSessionUsage,
   getModelUsage,
   getSessionUsageRecords,
@@ -21,6 +22,20 @@ export const getUsageSummaryRoute = async (
   } catch (error) {
     console.error('[USAGE] Summary error:', error);
     return _reply.code(500).send({ error: 'Failed to get usage summary' });
+  }
+};
+
+// GET /api/usage/total — stored total usage (fast O(1) read from total-usage.json)
+export const getTotalUsageRoute = async (
+  _req: FastifyRequest,
+  _reply: FastifyReply
+) => {
+  try {
+    const totals = getStoredTotalUsage();
+    return { usage: totals };
+  } catch (error) {
+    console.error('[USAGE] Total usage error:', error);
+    return _reply.code(500).send({ error: 'Failed to get total usage' });
   }
 };
 

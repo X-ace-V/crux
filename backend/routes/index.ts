@@ -46,6 +46,7 @@ import {
   getUsageSummaryRoute,
   getSessionUsageRoute,
   getModelUsageRoute,
+  getTotalUsageRoute,
   clearUsageRoute,
 } from './usage/usage.js';
 
@@ -102,6 +103,7 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
 
   // --- Usage Routes ---
   fastify.get('/api/usage', getUsageSummaryRoute);                         // Overall usage summary
+  fastify.get('/api/usage/total', getTotalUsageRoute);                     // Stored total usage (fast read)
   fastify.get('/api/usage/sessions/:sessionId', getSessionUsageRoute);     // Usage for a session
   fastify.get('/api/usage/models/:model', getModelUsageRoute);             // Usage for a model
   fastify.delete('/api/usage', clearUsageRoute);                           // Clear all usage data

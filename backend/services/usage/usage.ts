@@ -7,8 +7,10 @@ import {
   getAllUsageRecords,
   getUsageRecordsBySession,
   getUsageRecordsByModel,
+  loadTotalUsage,
   type UsageRecord,
   type TokenBreakdown,
+  type TotalUsageData,
 } from './usageDatabase.js';
 
 // ============================================
@@ -143,6 +145,13 @@ const aggregateRecords = (records: UsageRecord[]): UsageSummary => {
 export const getTotalUsage = (): UsageSummary => {
   const records = getAllUsageRecords();
   return aggregateRecords(records);
+};
+
+/**
+ * Get stored total usage directly from total-usage.json (O(1) read, no re-aggregation)
+ */
+export const getStoredTotalUsage = (): TotalUsageData => {
+  return loadTotalUsage();
 };
 
 /**
