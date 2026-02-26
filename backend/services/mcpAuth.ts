@@ -95,10 +95,10 @@ export const MCP_AUTH_CONFIGS: Record<string, MCPAuthConfig> = {
   },
   gmail: {
     id: 'gmail',
-    name: 'Gmail',
+    name: 'Google Workspace',
     authType: 'custom_oauth',
     type: 'local',
-    command: ['npx', 'tsx', 'google-workspace/index.ts'],
+    command: ['npx', 'tsx', path.resolve(__dirname, '..', 'google-workspace', 'index.ts')],
     clientId: process.env.GOOGLE_CLIENT_ID,
     clientSecret: process.env.GOOGLE_CLIENT_SECRET,
     authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',

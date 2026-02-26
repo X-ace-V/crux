@@ -1,10 +1,15 @@
 // routes/mcp.ts
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { state } from '../state.js';
 import { getConnectedMCPList, getAllMCPList } from '../services/mcp.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected } from '../services/connectors.js';
 import { getMCPAuthConfig, requiresAuth, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP, generateCustomOAuthUrl, exchangeCodeForToken, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, saveGoogleCredentials } from '../services/mcpAuth.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 /**
  * GET /api/mcp/available
@@ -131,7 +136,7 @@ export const connectMCPRoute = async (
             name: 'gmail',
             config: {
               type: 'local',
-              command: ['npx', 'tsx', 'google-workspace/index.ts'],
+              command: ['npx', 'tsx', path.resolve(__dirname, '..', 'google-workspace', 'index.ts')],
               enabled: false,
               environment: {
                 GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,
