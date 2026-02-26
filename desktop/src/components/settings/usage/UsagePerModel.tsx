@@ -21,9 +21,9 @@ const PROVIDER_COLORS: Record<string, string> = {
 const FALLBACK_COLOR = "#6b7280";
 
 const LEGEND = [
-  { label: "Input", color: "#a0c2fa" },
+  { label: "Input", color: "#4285f4" },
   { label: "Output", color: "#71a3f7" },
-  { label: "Reasoning", color: "#4285f4" },
+  { label: "Reasoning", color: "#a0c2fa" },
 ];
 
 interface ProviderAggregation {
@@ -223,9 +223,9 @@ const UsagePerModel = () => {
             color={PROVIDER_COLORS[p.id] || FALLBACK_COLOR}
             cost={p.totalCost}
             segments={[
-              { value: p.inputTokens, color: "#a0c2fa" },
-              { value: p.outputTokens, color: "#71a3f7" },
-              { value: p.reasoningTokens, color: "#4285f4" },
+              { value: p.inputTokens, color: "#4285f4" },
+              { value: p.outputTokens, color: "#71a3f7", minPct: 10 },
+              { value: p.reasoningTokens, color: "#a0c2fa", minPct: 5 },
             ]}
           />
         ))}

@@ -4,9 +4,9 @@ import UsageTokenBar from "./UsageTokenBar";
 import { fetchTotalUsage, type TotalUsageData } from "../../../api/coworkApi";
 
 const COLORS = {
-  input: "#a0c2fa",
+  input: "#4285f4",
   output: "#71a3f7",
-  reasoning: "#4285f4",
+  reasoning: "#a0c2fa",
 };
 
 const formatCost = (cost: number): string => {
@@ -97,6 +97,7 @@ const UsageTotal = () => {
           total={totalTokens}
           color={COLORS.output}
           cost={outputCost}
+          minPercent={20}
         />
         <UsageTokenBar
           label="Reasoning"
@@ -104,6 +105,7 @@ const UsageTotal = () => {
           total={totalTokens}
           color={COLORS.reasoning}
           cost={reasoningCost}
+          minPercent={10}
         />
       </div>
     </div>

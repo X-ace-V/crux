@@ -29,9 +29,52 @@ const MODEL_PIE_COLORS = [
 ];
 
 const TOKEN_TYPE_COLORS: Record<string, string> = {
-  Input: "#a0c2fa",
+  Input: "#4285f4",
   Output: "#71a3f7",
-  Reasoning: "#4285f4",
+  Reasoning: "#a0c2fa",
+};
+
+const MIN_SLICE_RATIOS: Record<string, number> = {
+  Input: 0.05,
+  Output: 0.10,
+  Reasoning: 0.05,
+};
+
+const DEFAULT_MIN_SLICE = 0.05;
+
+/** Ensure every non-zero slice gets at least its minimum ratio visibility */
+const balancePieData = (
+  data: any[]
+): any[] => {
+  const active = data.filter((d) => d.value > 0);
+  if (active.length === 0) return [];
+
+  const total = active.reduce((s: number, d: any) => s + d.value, 0);
+
+  const getMinRatio = (name: string) => MIN_SLICE_RATIOS[name] ?? DEFAULT_MIN_SLICE;
+
+  const belowMin = active.filter((d) => d.value / total < getMinRatio(d.name));
+  const aboveMin = active.filter((d) => d.value / total >= getMinRatio(d.name));
+
+  if (belowMin.length === 0) {
+    return active.map((d) => ({ ...d, _real: d.value }));
+  }
+
+  const reserved = belowMin.reduce((s: number, d: any) => s + total * getMinRatio(d.name), 0);
+  const aboveTotal = aboveMin.reduce((s: number, d: any) => s + d.value, 0);
+  const remainingSpace = total - reserved;
+
+  return active.map((d) => {
+    const minRatio = getMinRatio(d.name);
+    if (d.value / total < minRatio) {
+      return { ...d, _real: d.value, value: total * minRatio };
+    }
+    return {
+      ...d,
+      _real: d.value,
+      value: aboveTotal > 0 ? (d.value / aboveTotal) * remainingSpace : d.value,
+    };
+  });
 };
 
 const formatTokens = (value: number): string => {
@@ -46,7 +89,7 @@ const formatCost = (cost: number): string => {
   return `$${cost.toFixed(6)}`;
 };
 
-// Level 1 tooltip — shows full model breakdown
+// Level 1 tooltip — shows full model breakdown (uses original values, not balanced)
 const ProviderTooltip = ({ active, payload }: any) => {
   if (!active || !payload?.[0]) return null;
   const d = payload[0].payload;
@@ -55,13 +98,13 @@ const ProviderTooltip = ({ active, payload }: any) => {
       <p className="text-black dark:text-white text-sm font-bold mb-1 font-family-satoshi">
         {d.name}
       </p>
-      <p className="text-xs font-family-satoshi text-[#a0c2fa]">
+      <p className="text-xs font-family-satoshi text-[#4285f4]">
         Input: {formatTokens(d.inputTokens)}
       </p>
       <p className="text-xs font-family-satoshi text-[#71a3f7]">
         Output: {formatTokens(d.outputTokens)}
       </p>
-      <p className="text-xs font-family-satoshi text-[#4285f4]">
+      <p className="text-xs font-family-satoshi text-[#a0c2fa]">
         Reasoning: {formatTokens(d.reasoningTokens)}
       </p>
       <p className="text-xs font-family-satoshi text-light-text-secondary dark:text-dark-text-secondary mt-1">
@@ -71,21 +114,22 @@ const ProviderTooltip = ({ active, payload }: any) => {
   );
 };
 
-// Level 2 tooltip — single token type or cost
+// Level 2 tooltip — single token type or cost (uses _real for accurate display)
 const ModelTooltip = ({
   active,
   payload,
   viewMode,
 }: any) => {
   if (!active || !payload?.[0]) return null;
-  const { name, value } = payload[0];
+  const d = payload[0].payload;
+  const real = d._real ?? payload[0].value;
   return (
     <div className="bg-white dark:bg-[#1a1a1a] border border-[#e0e0e0] dark:border-[#333] rounded-lg px-3 py-2 shadow-lg">
       <p
         className="text-sm font-medium font-family-satoshi"
-        style={{ color: TOKEN_TYPE_COLORS[name] || "#999" }}
+        style={{ color: TOKEN_TYPE_COLORS[d.name] || "#999" }}
       >
-        {name}: {viewMode === "token" ? formatTokens(value) : formatCost(value)}
+        {d.name}: {viewMode === "token" ? formatTokens(real) : formatCost(real)}
       </p>
     </div>
   );
@@ -149,7 +193,8 @@ const UsageProviderDetail = ({
     pieColors = MODEL_PIE_COLORS;
   }
 
-  const isEmpty = pieData.length === 0;
+  const balancedPieData = balancePieData(pieData);
+  const isEmpty = balancedPieData.length === 0;
 
   return (
     <div className="flex flex-col">
@@ -205,7 +250,7 @@ const UsageProviderDetail = ({
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
-                  data={pieData}
+                  data={balancedPieData}
                   cx="50%"
                   cy="50%"
                   innerRadius={0}
@@ -213,7 +258,7 @@ const UsageProviderDetail = ({
                   dataKey="value"
                   stroke="none"
                 >
-                  {pieData.map((_, i) => (
+                  {balancedPieData.map((_, i) => (
                     <Cell
                       key={i}
                       fill={pieColors[i % pieColors.length]}

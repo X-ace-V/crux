@@ -1,6 +1,8 @@
-interface Segment {
+export interface Segment {
   value: number;
   color: string;
+  /** Minimum % this segment should occupy when balancing (default 5) */
+  minPct?: number;
 }
 
 interface UsageTokenBarProps {
@@ -12,6 +14,8 @@ interface UsageTokenBarProps {
   icon?: string;
   /** When provided, renders stacked colored segments instead of a single fill */
   segments?: Segment[];
+  /** Minimum bar width % for non-zero values (default 10) */
+  minPercent?: number;
 }
 
 const formatTokens = (value: number): string => {
@@ -26,8 +30,38 @@ const formatCost = (cost: number): string => {
   return `$${cost.toFixed(6)}`;
 };
 
-const UsageTokenBar = ({ label, value, total, color, cost, icon, segments }: UsageTokenBarProps) => {
-  const percentage = total > 0 ? Math.max((value / total) * 100, 2) : 0;
+const DEFAULT_MIN_SEGMENT_PCT = 5;
+
+/** Ensure every non-zero segment gets at least its minPct visibility */
+const balanceSegments = (segs: Segment[], total: number): { color: string; pct: number }[] => {
+  const active = segs.filter((s) => s.value > 0);
+  if (active.length === 0) return [];
+
+  const raw = active.map((s) => ({
+    color: s.color,
+    pct: total > 0 ? (s.value / total) * 100 : 0,
+    minPct: s.minPct ?? DEFAULT_MIN_SEGMENT_PCT,
+  }));
+
+  const belowMin = raw.filter((s) => s.pct < s.minPct);
+  const aboveMin = raw.filter((s) => s.pct >= s.minPct);
+
+  if (belowMin.length === 0) return raw;
+
+  const reserved = belowMin.reduce((sum, s) => sum + s.minPct, 0);
+  const remainingSpace = 100 - reserved;
+  const aboveTotal = aboveMin.reduce((sum, s) => sum + s.pct, 0);
+
+  return raw.map((s) => {
+    if (s.pct < s.minPct) {
+      return { color: s.color, pct: s.minPct };
+    }
+    return { color: s.color, pct: aboveTotal > 0 ? (s.pct / aboveTotal) * remainingSpace : s.pct };
+  });
+};
+
+const UsageTokenBar = ({ label, value, total, color, cost, icon, segments, minPercent = 10 }: UsageTokenBarProps) => {
+  const percentage = total > 0 ? Math.max((value / total) * 100, value > 0 ? minPercent : 0) : 0;
 
   return (
     <div className="flex items-center gap-4">
@@ -42,7 +76,7 @@ const UsageTokenBar = ({ label, value, total, color, cost, icon, segments }: Usa
       {/* Pill container — outlined, numbers inside */}
       <div className="flex-1 relative h-10 rounded-full border border-[#d0d0d0] dark:border-[#3a3a3a] bg-transparent p-0.75">
         {segments && value > 0 ? (
-          /* Stacked segments */
+          /* Stacked segments with minimum visibility */
           <div
             className="absolute top-0.75 bottom-0.75 left-0.75 rounded-full overflow-hidden flex transition-all duration-500 ease-out"
             style={{
@@ -51,20 +85,16 @@ const UsageTokenBar = ({ label, value, total, color, cost, icon, segments }: Usa
               maxWidth: "calc(100% - 6px)",
             }}
           >
-            {segments.map((seg, i) => {
-              const segPct = value > 0 ? (seg.value / value) * 100 : 0;
-              if (segPct <= 0) return null;
-              return (
-                <div
-                  key={i}
-                  style={{
-                    width: `${segPct}%`,
-                    backgroundColor: seg.color,
-                  }}
-                  className="h-full shrink-0"
-                />
-              );
-            })}
+            {balanceSegments(segments, value).map((seg, i) => (
+              <div
+                key={i}
+                style={{
+                  width: `${seg.pct}%`,
+                  backgroundColor: seg.color,
+                }}
+                className="h-full shrink-0"
+              />
+            ))}
           </div>
         ) : (
           /* Single color fill */

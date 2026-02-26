@@ -2,7 +2,7 @@ import { useState } from "react";
 import UsageTotal from "./usage/UsageTotal";
 import UsagePerModel from "./usage/UsagePerModel";
 
-type UsageTab = "total" | "per-model";
+type UsageTab = "total" | "per-provider";
 
 const UsageSettings = () => {
   const [activeTab, setActiveTab] = useState<UsageTab>("total");
@@ -25,17 +25,17 @@ const UsageSettings = () => {
           Total
         </button>
         <button
-          onClick={() => setActiveTab("per-model")}
+          onClick={() => setActiveTab("per-provider")}
           className={`
             text-sm font-semibold font-family-satoshi pb-1 cursor-pointer transition-colors
             ${
-              activeTab === "per-model"
+              activeTab === "per-provider"
                 ? "text-light-text-primary dark:text-white border-b-2 border-light-text-primary dark:border-white"
                 : "text-light-text-secondary dark:text-dark-text-secondary hover:text-light-text-primary dark:hover:text-white"
             }
           `}
         >
-          Per Model
+          Per Provider
         </button>
       </div>
 
@@ -45,7 +45,7 @@ const UsageSettings = () => {
 
       {/* Tab Content */}
       {activeTab === "total" && <UsageTotal />}
-      {activeTab === "per-model" && <UsagePerModel />}
+      {activeTab === "per-provider" && <UsagePerModel />}
     </div>
   );
 };

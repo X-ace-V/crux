@@ -24,9 +24,59 @@ interface UsageHistogramProps {
 }
 
 const COLORS = {
-  input: "#a0c2fa",
+  input: "#4285f4",
   output: "#71a3f7",
-  reasoning: "#4285f4",
+  reasoning: "#a0c2fa",
+};
+
+const MIN_RATIOS: Record<string, number> = {
+  input: 0.05,
+  output: 0.10,
+  reasoning: 0.05,
+};
+
+/** Create display values that guarantee minimum visibility for non-zero segments */
+const balanceBarData = (data: HistogramEntry[]) => {
+  return data.map((entry) => {
+    const { input, output, reasoning, total } = entry;
+    if (total <= 0) return { ...entry, _input: 0, _output: 0, _reasoning: 0 };
+
+    const segments = [
+      { key: "input", value: input, minRatio: MIN_RATIOS.input },
+      { key: "output", value: output, minRatio: MIN_RATIOS.output },
+      { key: "reasoning", value: reasoning, minRatio: MIN_RATIOS.reasoning },
+    ];
+
+    const active = segments.filter((s) => s.value > 0);
+    const belowMin = active.filter((s) => s.value / total < s.minRatio);
+    const aboveMin = active.filter((s) => s.value / total >= s.minRatio);
+
+    if (belowMin.length === 0) {
+      return { ...entry, _input: input, _output: output, _reasoning: reasoning };
+    }
+
+    const reserved = belowMin.reduce((sum, s) => sum + total * s.minRatio, 0);
+    const aboveTotal = aboveMin.reduce((sum, s) => sum + s.value, 0);
+    const remainingSpace = total - reserved;
+
+    const result: Record<string, number> = {};
+    for (const s of segments) {
+      if (s.value <= 0) {
+        result[s.key] = 0;
+      } else if (s.value / total < s.minRatio) {
+        result[s.key] = total * s.minRatio;
+      } else {
+        result[s.key] = aboveTotal > 0 ? (s.value / aboveTotal) * remainingSpace : s.value;
+      }
+    }
+
+    return {
+      ...entry,
+      _input: result.input,
+      _output: result.output,
+      _reasoning: result.reasoning,
+    };
+  });
 };
 
 const formatTokens = (value: number): string => {
@@ -35,23 +85,32 @@ const formatTokens = (value: number): string => {
   return value.toString();
 };
 
+/** Tooltip shows real values, not balanced display values */
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (!active || !payload?.length) return null;
+  const entry = payload[0]?.payload;
+  if (!entry) return null;
+
   return (
     <div className="bg-white dark:bg-[#1a1a1a] border border-[#e0e0e0] dark:border-[#333] rounded-lg px-3 py-2 shadow-lg">
       <p className="text-black dark:text-white text-sm font-bold mb-1 font-family-satoshi">
         {label}
       </p>
-      {payload.map((entry: any) => (
-        <p
-          key={entry.dataKey}
-          className="text-sm font-family-satoshi"
-          style={{ color: entry.fill }}
-        >
-          {entry.dataKey.charAt(0).toUpperCase() + entry.dataKey.slice(1)}:{" "}
-          {formatTokens(entry.value)}
+      {entry.input > 0 && (
+        <p className="text-sm font-family-satoshi" style={{ color: COLORS.input }}>
+          Input: {formatTokens(entry.input)}
         </p>
-      ))}
+      )}
+      {entry.output > 0 && (
+        <p className="text-sm font-family-satoshi" style={{ color: COLORS.output }}>
+          Output: {formatTokens(entry.output)}
+        </p>
+      )}
+      {entry.reasoning > 0 && (
+        <p className="text-sm font-family-satoshi" style={{ color: COLORS.reasoning }}>
+          Reasoning: {formatTokens(entry.reasoning)}
+        </p>
+      )}
     </div>
   );
 };
@@ -61,6 +120,8 @@ const UsageHistogram = ({
   selectedProvider,
   onBarClick,
 }: UsageHistogramProps) => {
+  const balanced = balanceBarData(data);
+
   const handleClick = (entry: any) => {
     if (entry?.id) onBarClick(entry.id);
   };
@@ -98,7 +159,7 @@ const UsageHistogram = ({
 
   return (
     <ResponsiveContainer width="100%" height={280}>
-      <BarChart data={data} barCategoryGap="30%" maxBarSize={64}>
+      <BarChart data={balanced} barCategoryGap="30%" maxBarSize={64}>
         <XAxis
           dataKey="name"
           tick={renderTick}
@@ -113,21 +174,21 @@ const UsageHistogram = ({
           cursor={{ fill: "rgba(128,128,128,0.08)" }}
         />
         <Bar
-          dataKey="input"
+          dataKey="_input"
           stackId="stack"
           fill={COLORS.input}
           onClick={handleClick}
           cursor="pointer"
         />
         <Bar
-          dataKey="output"
+          dataKey="_output"
           stackId="stack"
           fill={COLORS.output}
           onClick={handleClick}
           cursor="pointer"
         />
         <Bar
-          dataKey="reasoning"
+          dataKey="_reasoning"
           stackId="stack"
           fill={COLORS.reasoning}
           onClick={handleClick}

@@ -7,9 +7,9 @@ interface UsagePieChartProps {
 }
 
 const COLORS = {
-  input: "#a0c2fa",
+  input: "#4285f4",
   output: "#71a3f7",
-  reasoning: "#4285f4",
+  reasoning: "#a0c2fa",
 };
 
 const LABELS: Record<string, string> = {
@@ -18,31 +18,76 @@ const LABELS: Record<string, string> = {
   reasoning: "Reasoning",
 };
 
+const MIN_SLICE_RATIOS: Record<string, number> = {
+  input: 0.05,
+  output: 0.10,
+  reasoning: 0.05,
+};
+
+const DEFAULT_MIN_SLICE = 0.05;
+
 const formatTokens = (value: number): string => {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
   if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
   return value.toString();
 };
 
+/** Tooltip always shows real values */
 const CustomTooltip = ({ active, payload }: any) => {
   if (!active || !payload?.[0]) return null;
-  const { name, value } = payload[0];
+  const { payload: d } = payload[0];
   return (
     <div className="bg-white dark:bg-[#1a1a1a] border border-[#e0e0e0] dark:border-[#333] rounded-lg px-3 py-2 shadow-lg">
       <p className="text-black dark:text-white text-sm font-medium">
-        {LABELS[name] || name}: {formatTokens(value)}
+        {LABELS[d.name] || d.name}: {formatTokens(d.real)}
       </p>
     </div>
   );
 };
 
+/** Ensure every non-zero slice gets at least its minimum ratio of the pie */
+const balancePieData = (
+  data: { name: string; value: number }[]
+): { name: string; value: number; real: number }[] => {
+  const active = data.filter((d) => d.value > 0);
+  if (active.length === 0) return [];
+
+  const total = active.reduce((s, d) => s + d.value, 0);
+
+  const getMinRatio = (name: string) => MIN_SLICE_RATIOS[name] ?? DEFAULT_MIN_SLICE;
+
+  const belowMin = active.filter((d) => d.value / total < getMinRatio(d.name));
+  const aboveMin = active.filter((d) => d.value / total >= getMinRatio(d.name));
+
+  if (belowMin.length === 0) {
+    return active.map((d) => ({ ...d, real: d.value }));
+  }
+
+  const reserved = belowMin.reduce((s, d) => s + total * getMinRatio(d.name), 0);
+  const aboveTotal = aboveMin.reduce((s, d) => s + d.value, 0);
+  const remainingSpace = total - reserved;
+
+  return active.map((d) => {
+    const minRatio = getMinRatio(d.name);
+    if (d.value / total < minRatio) {
+      return { name: d.name, value: total * minRatio, real: d.value };
+    }
+    return {
+      name: d.name,
+      value: aboveTotal > 0 ? (d.value / aboveTotal) * remainingSpace : d.value,
+      real: d.value,
+    };
+  });
+};
+
 const UsagePieChart = ({ input, output, reasoning }: UsagePieChartProps) => {
-  const data = [
+  const raw = [
     { name: "input", value: input },
     { name: "output", value: output },
     { name: "reasoning", value: reasoning },
-  ].filter((d) => d.value > 0);
+  ];
 
+  const data = balancePieData(raw);
   const isEmpty = data.length === 0;
 
   return (
