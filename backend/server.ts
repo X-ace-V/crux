@@ -13,6 +13,8 @@ import { startOpencodeServer, createClient, authenticate, createSession } from '
 import { startEventListener } from './listeners/index.js';
 import { state } from './state.js';
 import { generateSandboxSystemPrompt } from './services/systemPrompt.js';
+import { getAllProviderKeys } from './services/apiKeys.js';
+import { getDefaultModelForProvider } from './config/modelConfig.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -81,27 +83,48 @@ const startSandboxMode = async () => {
     const serverUrl = await startOpencodeServer(SANDBOX_PATH, true);
     console.log(`[SERVER] OpenCode sandbox server spawned at ${serverUrl}`);
 
-    // Create client and authenticate (with retry for server startup)
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      console.error('[SERVER] GEMINI_API_KEY not set - sandbox mode will not work properly');
-      return;
-    }
-
     createClient(serverUrl);
 
-    // Retry authentication until server is ready
-    await retryWithBackoff(async () => {
-      await authenticate('google', apiKey);
-    }, 10, 500);
+    // Authenticate all stored provider keys
+    const storedKeys = getAllProviderKeys();
 
-    // Create sandbox session
-    const session = await createSession('Sandbox Session');
+    // Fallback: if no stored keys, try GEMINI_API_KEY env var for backward compatibility
+    if (storedKeys.length === 0 && process.env.GEMINI_API_KEY) {
+      storedKeys.push({ id: 'google', apiKey: process.env.GEMINI_API_KEY });
+      console.log('[SERVER] No stored keys, using GEMINI_API_KEY env var as fallback');
+    }
+
+    if (storedKeys.length === 0) {
+      console.warn('[SERVER] No API keys configured - user must add keys via Settings > Models');
+    }
+
+    // Authenticate each provider (with retry for server startup)
+    let firstAuthProvider: string | null = null;
+    for (const { id, apiKey } of storedKeys) {
+      try {
+        await retryWithBackoff(async () => {
+          await authenticate(id, apiKey);
+        }, 10, 500);
+        if (!firstAuthProvider) firstAuthProvider = id;
+        console.log(`[SERVER] Authenticated provider: ${id}`);
+      } catch (err) {
+        console.error(`[SERVER] Failed to authenticate provider ${id}:`, err);
+      }
+    }
+
+    // Determine default model for sandbox prompt
+    const defaultProvider = firstAuthProvider || 'google';
+    const defaultModel = getDefaultModelForProvider(defaultProvider) || 'gemini-2.5-flash';
+
+    // Create sandbox session (with retry — server may still be starting)
+    const session = await retryWithBackoff(async () => {
+      return await createSession('Sandbox Session');
+    }, 10, 500);
     console.log(`[SERVER] Sandbox session created: ${session.id}`);
 
     // Inject sandbox system prompt
     if (state.client) {
-      const sandboxPrompt = generateSandboxSystemPrompt('gemini-2.5-flash', 'google');
+      const sandboxPrompt = generateSandboxSystemPrompt(defaultModel, defaultProvider);
       await state.client.session.prompt({
         path: { id: session.id },
         body: {

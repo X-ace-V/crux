@@ -49,6 +49,11 @@ import {
   getTotalUsageRoute,
   clearUsageRoute,
 } from './usage/usage.js';
+import {
+  getProvidersRoute,
+  saveProviderKeyRoute,
+  deleteProviderKeyRoute,
+} from './models.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/events', eventsRoute);
@@ -107,5 +112,10 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/usage/sessions/:sessionId', getSessionUsageRoute);     // Usage for a session
   fastify.get('/api/usage/models/:model', getModelUsageRoute);             // Usage for a model
   fastify.delete('/api/usage', clearUsageRoute);                           // Clear all usage data
+
+  // --- Model Provider Routes ---
+  fastify.get('/api/models/providers', getProvidersRoute);
+  fastify.post('/api/models/providers/:id/key', saveProviderKeyRoute);
+  fastify.delete('/api/models/providers/:id/key', deleteProviderKeyRoute);
 
 };

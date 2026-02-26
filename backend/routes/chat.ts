@@ -11,6 +11,8 @@ import {
 } from '../services/database.js';
 import { generateTitle } from '../services/titleGenerator.js';
 import { getImageAsBase64 } from './upload.js';
+import { hasProviderKey, getProviderKey } from '../services/apiKeys.js';
+import { authenticate } from '../services/opencode.js';
 
 interface ChatImage {
   id: string;        // Upload ID from /api/upload/image
@@ -97,6 +99,23 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     return reply.code(400).send({ error: 'Message is required' });
   }
 
+  if (!hasProviderKey(provider)) {
+    return reply.code(400).send({
+      error: `No API key configured for "${provider}". Add one in Settings > Models.`,
+    });
+  }
+
+  // Ensure provider is authenticated before sending prompt
+  // (handles case where key was saved after server/session startup)
+  const providerKey = getProviderKey(provider);
+  if (providerKey && state.client) {
+    try {
+      await authenticate(provider, providerKey);
+    } catch (err) {
+      console.error(`[CHAT] Failed to authenticate ${provider}:`, err);
+    }
+  }
+
   try {
     // Get our session and check if first message
     let session = await getSession(sessionId);
@@ -146,7 +165,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       parts: [],
     });
 
-    console.log(`[CHAT] Sending prompt to ${state.session.id} with agent: ${agent}, images: ${images?.length || 0}`);
+    console.log(`[CHAT] Sending prompt to ${state.session.id} with model: ${provider}/${model}, agent: ${agent}, images: ${images?.length || 0}`);
 
     // Generate title async if first message
     if (isFirstMessage) {

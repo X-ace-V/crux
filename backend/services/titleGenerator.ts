@@ -1,5 +1,6 @@
 // services/titleGenerator.ts
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
+import { getProviderKey } from './apiKeys.js';
 
 const TITLE_PROMPT = `You are a title generator. You output ONLY a thread title. Nothing else.
 
@@ -48,14 +49,17 @@ Your output must be:
 User message:`;
 
 let titleModel: ChatGoogleGenerativeAI | null = null;
+let titleModelKey: string | null = null;
 
 const getTitleModel = (): ChatGoogleGenerativeAI => {
-  if (titleModel) return titleModel;
-
-  const apiKey = process.env.GEMINI_API_KEY;
+  // Use stored Google key, fallback to env var
+  const apiKey = getProviderKey('google') || process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    throw new Error('GEMINI_API_KEY not set');
+    throw new Error('No Google API key configured. Add one in Settings > Models.');
   }
+
+  // Recreate model if key changed (e.g. user updated key in Settings)
+  if (titleModel && titleModelKey === apiKey) return titleModel;
 
   titleModel = new ChatGoogleGenerativeAI({
     model: 'gemini-2.0-flash-lite', // Cheap & fast model for titles
@@ -63,6 +67,7 @@ const getTitleModel = (): ChatGoogleGenerativeAI => {
     temperature: 0.5,
     maxOutputTokens: 60,
   });
+  titleModelKey = apiKey;
 
   return titleModel;
 };

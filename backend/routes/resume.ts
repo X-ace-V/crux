@@ -15,6 +15,7 @@ import { clearAllPendingMessages } from '../utils/messageStateHelpers.js';
 import { getSession, updateSession } from '../services/database.js';
 import { SANDBOX_PATH } from '../config.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../services/systemPrompt.js';
+import { getProviderKey, getAllProviderKeys } from '../services/apiKeys.js';
 
 interface ResumeParams {
   id: string;
@@ -31,10 +32,12 @@ export const resumeSessionRoute = async (
 ) => {
   const { id: sessionId } = req.params;
   const { provider = 'google', model = 'gemini-2.5-flash' } = req.body || {};
-  const apiKey = process.env.GEMINI_API_KEY;
 
+  const apiKey = getProviderKey(provider);
   if (!apiKey) {
-    return reply.code(500).send({ error: 'GEMINI_API_KEY not set in .env file' });
+    return reply.code(400).send({
+      error: `No API key configured for "${provider}". Add one in Settings > Models.`,
+    });
   }
 
   try {
@@ -62,9 +65,17 @@ export const resumeSessionRoute = async (
     const serverUrl = await startOpencodeServer(targetFolder, isSandbox);
     console.log(`[RESUME] OpenCode server running at ${serverUrl}`);
 
-    // Create client and authenticate
+    // Create client and authenticate all stored providers
     createClient(serverUrl);
-    await authenticate(provider, apiKey);
+    const allKeys = getAllProviderKeys();
+    for (const { id, apiKey: key } of allKeys) {
+      try {
+        await authenticate(id, key);
+        console.log(`[RESUME] Authenticated provider: ${id}`);
+      } catch (err) {
+        console.error(`[RESUME] Failed to authenticate provider ${id}:`, err);
+      }
+    }
 
     // Set current session ID for event handlers
     state.currentSessionId = sessionId;
