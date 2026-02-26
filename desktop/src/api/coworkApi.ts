@@ -562,3 +562,37 @@ export const fetchSkillProjects = async (): Promise<RegisteredProject[]> => {
   return data.projects;
 };
 
+// --- Usage APIs ---
+
+export interface ModelTotalUsage {
+  provider: string;
+  totalCost: number;
+  totalTokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  requestCount: number;
+}
+
+export interface TotalUsageData {
+  totalCost: number;
+  totalTokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  requestCount: number;
+  byModel: Record<string, ModelTotalUsage>;
+}
+
+/**
+ * Fetch total usage (fast O(1) read from pre-aggregated data)
+ */
+export const fetchTotalUsage = async (): Promise<TotalUsageData> => {
+  const response = await fetch(`${COWORK_API_URL}/usage/total`);
+  if (!response.ok) throw new Error('Failed to fetch usage');
+  const data = await response.json();
+  return data.usage;
+};
+
