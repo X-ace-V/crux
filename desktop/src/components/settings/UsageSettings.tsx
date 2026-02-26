@@ -1,5 +1,6 @@
 import { useState } from "react";
 import UsageTotal from "./usage/UsageTotal";
+import UsagePerModel from "./usage/UsagePerModel";
 
 type UsageTab = "total" | "per-model";
 
@@ -44,13 +45,7 @@ const UsageSettings = () => {
 
       {/* Tab Content */}
       {activeTab === "total" && <UsageTotal />}
-      {activeTab === "per-model" && (
-        <div className="flex items-center justify-center py-20">
-          <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
-            Per model usage coming soon
-          </p>
-        </div>
-      )}
+      {activeTab === "per-model" && <UsagePerModel />}
     </div>
   );
 };
