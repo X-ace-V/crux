@@ -6,6 +6,7 @@ import GithubIcon from "../../assets/github.svg";
 import GithubDarkIcon from "../../assets/github-dark.svg";
 import Context7 from "../../assets/context7.svg";
 import CanvaIcon from "../../assets/canva.svg";
+import GoogleIcon from "../../assets/google.svg";
 import WebWhite from "../../assets/web-white.svg";
 import WebBlack from "../../assets/web-black.svg";
 import { fetchAllMCPs, connectMCP, disconnectMCP } from "../../api/coworkApi";
@@ -20,6 +21,7 @@ const MCP_ICONS: Record<string, { icon: string; iconDark?: string }> = {
   notion: { icon: NotionDarkIcon, iconDark: NotionIcon },
   context7: { icon: Context7 },
   canva: { icon: CanvaIcon },
+  gmail: { icon: GoogleIcon },
 };
 
 const ConnectorsSettings = () => {
@@ -67,7 +69,13 @@ const ConnectorsSettings = () => {
       if (mcp.connected) {
         await disconnectMCP(mcp.id);
       } else {
-        await connectMCP(mcp.id);
+        const result = await connectMCP(mcp.id);
+        if (result.authUrl) {
+          // OAuth required — open the auth flow in a new tab
+          window.open(`http://localhost:3000${result.authUrl}`, '_blank');
+          setConnectingId(null);
+          return;
+        }
       }
       await loadMCPs();
     } catch (err: any) {

@@ -303,15 +303,20 @@ export const getMCPStatus = async (): Promise<MCPStatusResponse> => {
 /**
  * Connect an MCP to the OpenCode session
  */
-export const connectMCP = async (mcpId: string): Promise<void> => {
+export const connectMCP = async (mcpId: string): Promise<{ authUrl?: string }> => {
   const response = await fetch(`${COWORK_API_URL}/mcp/${mcpId}/connect`, {
     method: 'POST',
   });
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: 'Failed to connect MCP' }));
+    if (error.error === 'auth_required' && error.authUrl) {
+      return { authUrl: error.authUrl };
+    }
     throw new Error(error.error || `Failed to connect ${mcpId}`);
   }
+
+  return {};
 };
 
 /**

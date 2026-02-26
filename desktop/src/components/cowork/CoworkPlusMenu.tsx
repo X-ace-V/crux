@@ -8,6 +8,7 @@ import NotionIcon from '../../assets/notion-white.svg';
 import NotionDarkIcon from '../../assets/notion-black.svg';
 import Context7 from '../../assets/context7.svg';
 import CanvaIcon from '../../assets/canva.svg';
+import GoogleIcon from '../../assets/google.svg';
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
 import type { MCPInfo } from '../../types/cowork';
@@ -29,6 +30,7 @@ const MCP_ICONS: Record<string, { light: string; dark: string }> = {
   context7: { light: Context7, dark: Context7 },
   canva: { light: CanvaIcon, dark: CanvaIcon },
   browsermcp: { light: BrowserBlack, dark: BrowserWhite },
+  gmail: { light: GoogleIcon, dark: GoogleIcon },
 };
 
 const CoworkPlusMenu = ({

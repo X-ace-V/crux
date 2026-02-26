@@ -9,6 +9,7 @@ import CalendarIcon from '../../assets/calendar.svg';
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
 import CanvaIcon from '../../assets/canva.svg';
+import GoogleIcon from '../../assets/google.svg';
 import BrowserWhite from '../../assets/browser-white.svg';
 import BrowserBlack from '../../assets/browser-black.svg';
 
@@ -30,6 +31,7 @@ export const MCP_ICONS: Record<string, { light: string; dark: string }> = {
   context7: { light: WebBlack, dark: WebWhite },
   canva: { light: CanvaIcon, dark: CanvaIcon },
   browsermcp: { light: BrowserBlack, dark: BrowserWhite },
+  gmail: { light: GoogleIcon, dark: GoogleIcon },
 };
 
 const CoworkCapsule = ({
