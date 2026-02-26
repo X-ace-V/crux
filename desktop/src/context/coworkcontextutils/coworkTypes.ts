@@ -1,6 +1,6 @@
 // context/coworkTypes.ts
 
-import type { ToolEvent, FileDiff, ChatImage } from '../../types/cowork';
+import type { ToolEvent, FileDiff, ChatImage, SelectedModel, ProviderStatus } from '../../types/cowork';
 import type { Message, ThinkingStep, Attachment } from '../../types/chat';
 
 // --- Context Types ---
@@ -41,6 +41,12 @@ export interface CoworkContextType {
   sendMessage: (text: string, images?: ChatImage[], attachments?: Attachment[]) => Promise<void>;
   clearToolEvents: () => void;
   clearFileDiffs: () => void;
+
+  // Model Selection
+  selectedModel: SelectedModel | null;
+  setSelectedModel: (model: SelectedModel | null) => void;
+  availableProviders: ProviderStatus[];
+  refreshProviders: () => Promise<void>;
 
   // Error
   error: string | null;

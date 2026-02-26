@@ -17,6 +17,7 @@ import type {
   CustomMCPConfig,
   AddCustomMCPRequest,
   UpdateCustomMCPRequest,
+  ProviderStatus,
 } from '../types/cowork';
 
 const COWORK_API_URL = 'http://localhost:3000/api';
@@ -119,12 +120,13 @@ export const deleteSessionApi = async (sessionId: string): Promise<boolean> => {
  */
 export const initCoworkSession = async (
   folderPath: string,
-  provider: string = 'google'
+  provider: string = 'google',
+  model: string = 'gemini-2.5-flash'
 ): Promise<InitResponse> => {
   const response = await fetch(`${COWORK_API_URL}/init`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ folderPath, provider }),
+    body: JSON.stringify({ folderPath, provider, model }),
   });
 
   if (!response.ok) {
@@ -560,6 +562,57 @@ export const fetchSkillProjects = async (): Promise<RegisteredProject[]> => {
   if (!response.ok) throw new Error('Failed to fetch projects');
   const data = await response.json();
   return data.projects;
+};
+
+// --- Model Provider APIs ---
+
+/**
+ * Fetch all model providers with key status
+ */
+export const fetchProviders = async (): Promise<ProviderStatus[]> => {
+  const response = await fetch(`${COWORK_API_URL}/models/providers`);
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch providers');
+  }
+
+  const data = await response.json();
+  return data.providers;
+};
+
+/**
+ * Save an API key for a provider (validates on backend)
+ */
+export const saveProviderKeyApi = async (
+  providerId: string,
+  apiKey: string
+): Promise<{ success: boolean; provider: ProviderStatus }> => {
+  const response = await fetch(`${COWORK_API_URL}/models/providers/${providerId}/key`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to save key' }));
+    throw new Error(error.error || `Failed to save key for ${providerId}`);
+  }
+
+  return response.json();
+};
+
+/**
+ * Delete an API key for a provider
+ */
+export const deleteProviderKeyApi = async (providerId: string): Promise<void> => {
+  const response = await fetch(`${COWORK_API_URL}/models/providers/${providerId}/key`, {
+    method: 'DELETE',
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to delete key' }));
+    throw new Error(error.error || `Failed to delete key for ${providerId}`);
+  }
 };
 
 // --- Usage APIs ---

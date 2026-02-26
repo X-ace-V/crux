@@ -31,6 +31,7 @@ interface SSEDeps {
   setToolEventsState: (events: ToolEvent[]) => void;
   setFileDiffsState: (diffs: FileDiff[]) => void;
   setThinkingStepsState: (steps: ThinkingStep[]) => void;
+  getSelectedModel?: () => { providerId: string; modelName: string } | null;
 }
 
 export const useCoworkSession = (sse: SSEDeps) => {
@@ -292,7 +293,12 @@ export const useCoworkSession = (sse: SSEDeps) => {
         // Resume backend session (for opencode: spawns server + injects history, for simple: sets state)
         try {
           setIsResuming(true);
-          await resumeSessionApi(id);
+          const model = sse.getSelectedModel?.();
+          await resumeSessionApi(
+            id,
+            model?.providerId || 'google',
+            model?.modelName || 'gemini-2.5-flash'
+          );
           console.log('[Cowork] Backend session resumed for:', id);
         } catch (resumeErr) {
           console.error('[Cowork] Failed to resume backend session:', resumeErr);

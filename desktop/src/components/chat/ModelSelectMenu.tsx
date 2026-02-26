@@ -73,19 +73,17 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
   },
 ];
 
-export interface SelectedModel {
-  providerId: string;
-  modelName: string;
-}
+import type { SelectedModel } from '../../types/cowork';
 
 interface ModelSelectMenuProps {
   isOpen: boolean;
   onClose: () => void;
   onSelectModel: (selection: SelectedModel) => void;
   selectedModel?: SelectedModel | null;
+  availableProviderIds?: string[];
 }
 
-const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel }: ModelSelectMenuProps) => {
+const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availableProviderIds }: ModelSelectMenuProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const menuRef = useRef<HTMLDivElement>(null);
@@ -115,7 +113,27 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel }: Mode
   const textColor = isDark ? 'text-white' : 'text-[#3D3D3A]';
   const hoverColor = isDark ? 'hover:bg-[#3B3B3B]' : 'hover:bg-[#E6FADE]';
   const hoverBg = isDark ? 'bg-[#3B3B3B]' : 'bg-[#E6FADE]';
-  const providerCount = MODEL_PROVIDERS.length;
+
+  // Filter to only providers that have a key configured
+  const filteredProviders = availableProviderIds
+    ? MODEL_PROVIDERS.filter((p) => availableProviderIds.includes(p.id))
+    : MODEL_PROVIDERS;
+
+  if (filteredProviders.length === 0) {
+    return (
+      <div ref={menuRef} className={`
+        absolute bottom-15 right-12 w-52 z-50 rounded-xl overflow-visible
+        flex flex-col shadow-lg border-[0.5px] p-4
+        ${containerBg} ${borderColor}
+      `}>
+        <p className={`text-xs font-family-satoshi text-center ${textColor} opacity-60`}>
+          Add an API key in Settings to select a model
+        </p>
+      </div>
+    );
+  }
+
+  const providerCount = filteredProviders.length;
 
   return (
     <div ref={menuRef} className={`
@@ -123,7 +141,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel }: Mode
       flex flex-col shadow-lg border-[0.5px]
       ${containerBg} ${borderColor}
     `}>
-      {MODEL_PROVIDERS.map((provider, index) => {
+      {filteredProviders.map((provider, index) => {
         const icon = isDark ? provider.darkIcon : provider.lightIcon;
         const hasModels = provider.models && provider.models.length > 0;
         const isHovered = hoveredProvider === provider.id;

@@ -321,3 +321,17 @@ export interface MCPStatusItem {
 export interface MCPStatusResponse {
   status: Record<string, MCPStatusItem>;
 }
+
+// --- Model Selection Types ---
+
+export interface SelectedModel {
+  providerId: string;
+  modelName: string;
+}
+
+export interface ProviderStatus {
+  id: string;
+  name: string;
+  hasKey: boolean;
+  savedAt?: string;
+}

@@ -7,7 +7,7 @@ import UpArrowBlack from '../../assets/uparrow-black.svg';
 import CoworkCapsule from '../cowork/CoworkCapsule';
 import CoworkPlusMenu from '../cowork/CoworkPlusMenu';
 import ModelSelectMenu, { MODEL_PROVIDERS } from './ModelSelectMenu';
-import type { SelectedModel } from './ModelSelectMenu';
+import type { SelectedModel } from '../../types/cowork';
 import type { Attachment } from '../../types/chat';
 import FileAttachmentRow from '../uploads/FileAttachmentRow';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
@@ -46,7 +46,15 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
   const [selectedMcp, setSelectedMcp] = useState<string | null>(null);
   const [isCoworkPlusMenuOpen, setIsCoworkPlusMenuOpen] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
-  const [selectedModel, setSelectedModel] = useState<SelectedModel | null>(null);
+
+  // Use context for selectedModel (persisted + shared across components)
+  const selectedModel = coworkContext?.selectedModel ?? null;
+  const setSelectedModel = coworkContext?.setSelectedModel ?? (() => {});
+
+  // Compute available provider IDs (only providers with saved keys)
+  const availableProviderIds = coworkContext?.availableProviders
+    ?.filter((p) => p.hasKey)
+    .map((p) => p.id);
 
   // Use context folder state if available
   const selectedFolder = coworkContext?.folderPath
@@ -302,6 +310,7 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
           onClose={() => setIsModelMenuOpen(false)}
           onSelectModel={(selection) => setSelectedModel(selection)}
           selectedModel={selectedModel}
+          availableProviderIds={availableProviderIds}
         />
 
         {/* Hidden File Input */}

@@ -6,16 +6,18 @@ import {
   useState,
   useCallback,
   useEffect,
+  useRef,
   type ReactNode,
 } from 'react';
 import { useCoworkSSE } from '../hooks/useCoworkSSE';
 import {
   initCoworkSession,
   sendAgentMessage,
+  fetchProviders,
 } from '../api/coworkApi';
 import { useCoworkSession } from './coworkcontextutils/useCoworkSession';
 import type { CoworkContextType } from './coworkcontextutils/coworkTypes';
-import type { ChatImage } from '../types/cowork';
+import type { ChatImage, SelectedModel, ProviderStatus } from '../types/cowork';
 import type { Message, Attachment } from '../types/chat';
 
 const CoworkContext = createContext<CoworkContextType | null>(null);
@@ -48,6 +50,18 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setThinkingStepsState,
   } = useCoworkSSE(true);
 
+  // Ref for selectedModel (so session hook can read it)
+  const selectedModelRef = useRef<SelectedModel | null>(
+    (() => {
+      try {
+        const stored = localStorage.getItem('cowork_selected_model');
+        return stored ? JSON.parse(stored) : null;
+      } catch {
+        return null;
+      }
+    })()
+  );
+
   // Session Hook (encapsulates session state, loading, URL sync, etc.)
   const session = useCoworkSession({
     sessionUpdates,
@@ -59,10 +73,48 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setToolEventsState,
     setFileDiffsState,
     setThinkingStepsState,
+    getSelectedModel: () => selectedModelRef.current as SelectedModel | null,
   });
 
   // Cowork Mode
   const [coworkMode, setCoworkMode] = useState<'build' | 'plan'>('build');
+
+  // Model Selection - persist to localStorage
+  const [selectedModel, setSelectedModelState] = useState<SelectedModel | null>(() => {
+    try {
+      const stored = localStorage.getItem('cowork_selected_model');
+      return stored ? JSON.parse(stored) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const setSelectedModel = useCallback((model: SelectedModel | null) => {
+    setSelectedModelState(model);
+    selectedModelRef.current = model;
+    if (model) {
+      localStorage.setItem('cowork_selected_model', JSON.stringify(model));
+    } else {
+      localStorage.removeItem('cowork_selected_model');
+    }
+  }, []);
+
+  // Available Providers
+  const [availableProviders, setAvailableProviders] = useState<ProviderStatus[]>([]);
+
+  const refreshProviders = useCallback(async () => {
+    try {
+      const providers = await fetchProviders();
+      setAvailableProviders(providers);
+    } catch (err) {
+      console.error('[Cowork] Failed to fetch providers:', err);
+    }
+  }, []);
+
+  // Fetch providers on mount
+  useEffect(() => {
+    refreshProviders();
+  }, [refreshProviders]);
 
   // --- Sync SSE thinking steps to messages ---
   useEffect(() => {
@@ -186,7 +238,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
       try {
         // Backend creates new session and returns the new sessionId
-        const response = await initCoworkSession(path);
+        const response = await initCoworkSession(
+          path,
+          selectedModel?.providerId || 'google',
+          selectedModel?.modelName || 'gemini-2.5-flash'
+        );
 
         if (response.success && response.sessionId) {
           // Clear previous state
@@ -258,7 +314,14 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
       try {
         // Always use sendAgentMessage - OpenCode is always running (sandbox or folder mode)
-        await sendAgentMessage(text, currentSessionId, coworkMode, 'gemini-2.5-flash', 'google', images);
+        await sendAgentMessage(
+          text,
+          currentSessionId,
+          coworkMode,
+          selectedModel?.modelName || 'gemini-2.5-flash',
+          selectedModel?.providerId || 'google',
+          images
+        );
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to send message';
         session.setError(message);
@@ -274,7 +337,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         ]);
       }
     },
-    [session.sessionId, coworkMode, session.navigate]
+    [session.sessionId, coworkMode, selectedModel, session.navigate]
   );
 
   const clearError = useCallback(() => {
@@ -305,6 +368,10 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     isResuming: session.isResuming,
     coworkMode,
     setCoworkMode,
+    selectedModel,
+    setSelectedModel,
+    availableProviders,
+    refreshProviders,
     connectFolder,
     disconnectFolder,
     sendMessage,
