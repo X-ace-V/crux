@@ -136,23 +136,13 @@ const UsageHistogram = ({
         {entry?.icon && (
           <image
             href={entry.icon}
-            x={-8}
+            x={-10}
             y={6}
-            width={16}
-            height={16}
+            width={20}
+            height={20}
+            style={{ opacity: isSelected ? 1 : 0.7 }}
           />
         )}
-        <text
-          x={0}
-          y={0}
-          dy={32}
-          textAnchor="middle"
-          fontSize={11}
-          fontWeight={isSelected ? 700 : 500}
-          fill={isSelected ? "#4285f4" : "#999"}
-        >
-          {payload.value}
-        </text>
       </g>
     );
   };
@@ -166,7 +156,7 @@ const UsageHistogram = ({
           tickLine={false}
           axisLine={false}
           interval={0}
-          height={50}
+          height={35}
         />
         <YAxis hide />
         <Tooltip
