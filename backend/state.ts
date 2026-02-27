@@ -89,6 +89,8 @@ export interface State {
   currentFolderPath: string | null;
   // Currently active MCP (tools loaded in agent context)
   activeMcpId: string | null;
+  // Chrome process launched with CDP for browser-use MCP
+  browserProcess: ChildProcess | null;
   // Current model/provider (for usage tracking)
   currentModel: string;
   currentProvider: string;
@@ -108,6 +110,8 @@ export const state: State = {
   currentFolderPath: null,
   // No MCP tools loaded initially
   activeMcpId: null,
+  // No browser process initially
+  browserProcess: null,
   // Default model/provider
   currentModel: 'gemini-2.5-flash',
   currentProvider: 'google',

@@ -603,7 +603,7 @@ Open the page in the browser and verify it works:
    - Does the component render correctly?
    - Are Tailwind styles applied (not unstyled HTML)?
    - Are interactive elements working (hover states, transitions)?
-5. If using BrowserMCP, use the browser tools to navigate and screenshot
+5. If browser tools are available, use them to navigate and screenshot
 
 ### Step 4 — Fix Any Issues Found
 If the page shows:

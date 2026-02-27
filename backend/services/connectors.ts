@@ -54,10 +54,10 @@ const DEFAULT_CONNECTORS: ConnectorsData = {
       name: 'Canva',
       connected: false,
     },
-    browsermcp: {
-      id: 'browsermcp',
+    browseruse: {
+      id: 'browseruse',
       name: 'Browser',
-      connected: true,
+      connected: false,
     },
     gmail: { 
       id: 'gmail',        

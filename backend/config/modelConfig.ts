@@ -19,7 +19,7 @@ export interface ModelConfig {
 // Model configurations map
 const MODEL_CONFIGS: Record<string, ModelConfig> = {
   // --- Google Gemini ---
-  'gemini-2.5-flash': { options: { thinkingBudget: 8192 } },
+  'gemini-2.5-flash': { options: { thinkingBudget: 0 } },
   'gemini-2.5-pro': { options: { thinkingBudget: 16384 } },
   'gemini-3-flash-preview': { options: { thinkingLevel: 'medium' } },
   'gemini-3-pro-preview': { options: { thinkingLevel: 'medium' } },

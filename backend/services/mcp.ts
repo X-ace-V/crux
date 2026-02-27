@@ -1,6 +1,7 @@
 // services/mcp.ts
 import { isConnectorConnected } from './connectors.js';
 import { MCP_AUTH_CONFIGS, initCustomMCPs, isCustomMCP, getGoogleWorkspaceCredentialPaths, hasGoogleWorkspaceCredentials } from './mcpAuth.js';
+import { CDP_PORT } from '../config.js';
 
 export interface MCPServerConfig {
   type: 'remote' | 'local';
@@ -23,8 +24,6 @@ export interface MCPInfo {
   name: string;
   connected: boolean;
   requiresAuth: boolean;
-  requiresExtension?: boolean;
-  setupInstructions?: string;
   isCustom?: boolean;
 }
 
@@ -40,7 +39,7 @@ export const buildMCPConfig = (): MCPConfig => {
   const config: MCPConfig = {};
 
   for (const [mcpId, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
-    // Local MCPs (stdio transport, e.g. BrowserMCP, Gmail)
+    // Local MCPs (stdio transport, e.g. browser-use, Gmail)
     if (authConfig.type === 'local') {
       const localConfig: MCPServerConfig = {
         type: 'local',
@@ -54,6 +53,13 @@ export const buildMCPConfig = (): MCPConfig => {
         localConfig.environment = {
           GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,
           GOOGLE_WORKSPACE_CREDENTIALS_PATH: paths.credentialsPath,
+        };
+      }
+
+      // Inject CDP URL for browser-use MCP
+      if (mcpId === 'browseruse') {
+        localConfig.environment = {
+          BROWSER_CDP_URL: `http://localhost:${CDP_PORT}`,
         };
       }
 
@@ -109,8 +115,6 @@ export const getConnectedMCPList = (): MCPInfo[] => {
       name: authConfig.name,
       connected: true,
       requiresAuth: authConfig.authType !== 'none',
-      requiresExtension: authConfig.requiresExtension,
-      setupInstructions: authConfig.setupInstructions,
     };
     if (isCustomMCP(id)) info.isCustom = true;
     connectedMCPs.push(info);
@@ -133,8 +137,6 @@ export const getAllMCPList = (): MCPInfo[] => {
       name: authConfig.name,
       connected: isConnectorConnected(id),
       requiresAuth: authConfig.authType !== 'none',
-      requiresExtension: authConfig.requiresExtension,
-      setupInstructions: authConfig.setupInstructions,
     };
     if (isCustomMCP(id)) info.isCustom = true;
     allMCPs.push(info);

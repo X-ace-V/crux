@@ -7,6 +7,8 @@ import { state } from '../state.js';
 import { getConnectedMCPList, getAllMCPList } from '../services/mcp.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected } from '../services/connectors.js';
 import { getMCPAuthConfig, requiresAuth, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP, generateCustomOAuthUrl, exchangeCodeForToken, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, saveGoogleCredentials } from '../services/mcpAuth.js';
+import { CDP_PORT, BROWSER_USE_SERVER } from '../config.js';
+import { launchBrowserWithCDP, closeBrowser } from '../services/browserLauncher.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -127,6 +129,36 @@ export const connectMCPRoute = async (
       console.log(`[MCP] ${id} already authenticated, skipping auth`);
     }
 
+    // For browser-use, launch Chrome with CDP before connecting MCP
+    if (id === 'browseruse') {
+      try {
+        console.log(`[MCP] Launching browser with CDP on port ${CDP_PORT}...`);
+        const browserProc = await launchBrowserWithCDP(CDP_PORT);
+        if (browserProc) state.browserProcess = browserProc;
+
+        // Dynamically re-register MCP with CDP URL env var
+        await state.client.mcp.add({
+          body: {
+            name: 'browseruse',
+            config: {
+              type: 'local',
+              command: ['python', BROWSER_USE_SERVER],
+              enabled: false,
+              environment: {
+                BROWSER_CDP_URL: `http://localhost:${CDP_PORT}`,
+              },
+            },
+          },
+        });
+        console.log(`[MCP] Registered browseruse MCP with CDP URL`);
+      } catch (err: any) {
+        console.error(`[MCP] Browser launch error:`, err?.message || err);
+        return reply.code(500).send({
+          error: `Failed to launch browser: ${err?.message || 'Unknown error'}`,
+        });
+      }
+    }
+
     // For Gmail, dynamically re-register with env vars so the MCP process gets credential paths
     if (id === 'gmail') {
       const paths = getGoogleWorkspaceCredentialPaths();
@@ -204,6 +236,12 @@ export const disconnectMCPRoute = async (
     // Clear active tracking if this was the active MCP
     if (state.activeMcpId === id) {
       state.activeMcpId = null;
+    }
+
+    // For browser-use: Chrome stays open for user, only MCP tools are disconnected
+    if (id === 'browseruse' && state.browserProcess) {
+      // Don't close Chrome — user may want to keep using it
+      state.browserProcess = null;
     }
 
     // Mark as disconnected in our connector tracking

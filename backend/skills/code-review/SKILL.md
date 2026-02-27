@@ -1,10 +1,10 @@
 ---
-name: code-reviewer
+name: code-review
 description:
   Use this skill to review code. It supports both local changes (staged or working tree)and remote Pull Requests (by ID or URL). It focuses on correctness, maintainability,and adherence to project standards.
 ---
 
-# Code Reviewer
+# Code Review
 
 This skill guides the agent in conducting professional and thorough code reviews for both local development and remote Pull Requests.
 

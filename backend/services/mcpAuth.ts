@@ -7,6 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { state } from '../state.js';
 import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } from './connectors.js';
+import { BROWSER_USE_SERVER } from '../config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,8 +27,6 @@ export interface MCPAuthConfig {
   type?: 'local' | 'remote';
   // For local MCPs (stdio transport)
   command?: string[];
-  requiresExtension?: boolean;
-  setupInstructions?: string;
   // For custom_oauth (MCPs that don't support DCR like GitHub)
   clientId?: string;
   clientSecret?: string;
@@ -84,14 +83,12 @@ export const MCP_AUTH_CONFIGS: Record<string, MCPAuthConfig> = {
     url: 'https://mcp.canva.com/mcp',
     authType: 'opencode_oauth', // Canva supports DCR, OpenCode handles it
   },
-  browsermcp: {
-    id: 'browsermcp',
+  browseruse: {
+    id: 'browseruse',
     name: 'Browser',
     authType: 'none',
     type: 'local',
-    command: ['npx', '@browsermcp/mcp@latest'],
-    requiresExtension: true,
-    setupInstructions: 'Install the BrowserMCP extension from browsermcp.io/install, then click the extension icon and connect a tab.',
+    command: ['python', BROWSER_USE_SERVER],
   },
   gmail: {
     id: 'gmail',
@@ -116,7 +113,6 @@ export const MCP_AUTH_CONFIGS: Record<string, MCPAuthConfig> = {
     ],
     extraAuthParams: { access_type: 'offline', prompt: 'consent', response_type: 'code' },
     tokenContentType: 'form',
-    setupInstructions: 'Click Connect to authenticate with your Google account.',
   },
 };
 

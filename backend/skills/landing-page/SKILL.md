@@ -776,7 +776,7 @@ Open the page in the browser and verify it works:
    - Are section backgrounds alternating (white / gray)?
    - Is the hero text large and prominent?
 5. **Scroll the entire page** to verify all sections render
-6. If using BrowserMCP, use the browser tools to navigate and screenshot
+6. If browser tools are available, use them to navigate and screenshot
 
 ### Step 4 — Fix Any Issues Found
 If the page shows:

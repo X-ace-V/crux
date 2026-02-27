@@ -1029,7 +1029,7 @@ Open the page in the browser and verify it works:
    - Does the sidebar collapse toggle work?
    - Is the page scrollable with all widgets visible?
 5. **Click interactive elements** — sort columns, collapse sidebar, check filters
-6. If using BrowserMCP, use the browser tools to navigate and screenshot
+6. If browser tools are available, use them to navigate and screenshot
 
 ### Step 4 — Fix Any Issues Found
 If the page shows:
