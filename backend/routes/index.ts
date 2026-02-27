@@ -54,8 +54,11 @@ import {
   saveProviderKeyRoute,
   deleteProviderKeyRoute,
 } from './models.js';
+import { registerAuthRoutes } from './auth/auth.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
+  // Auth routes (must be registered before other routes so /api/auth/* is matched)
+  registerAuthRoutes(fastify);
   fastify.get('/api/events', eventsRoute);
   fastify.post('/api/init', initRoute);
   fastify.post('/api/chat', chatRoute);

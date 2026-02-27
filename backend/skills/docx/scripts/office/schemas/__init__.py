@@ -2,6 +2,7 @@
 office.schemas — Schema loading, caching, and quick validation API.
 """
 
+from typing import Optional
 from office.schemas.registry import SchemaRegistry, ValidationResult, ValidationError, ValidationWarning
 
 _registry = None
@@ -15,7 +16,7 @@ def get_registry() -> SchemaRegistry:
     return _registry
 
 
-def validate(xml_string: str, schema: str = None) -> ValidationResult:
+def validate(xml_string: str, schema: Optional[str] = None) -> ValidationResult:
     """Quick validation of an XML string.
 
     Args:
