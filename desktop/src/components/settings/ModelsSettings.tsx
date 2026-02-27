@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useTheme } from "../../context/ThemeContext";
 import { useCowork } from "../../context/CoworkContext";
 import { fetchProviders, saveProviderKeyApi, deleteProviderKeyApi } from "../../api/coworkApi";
@@ -42,6 +42,13 @@ const MODEL_PROVIDERS: ModelProvider[] = [
   { id: "qwen", name: "Qwen", darkIcon: Qwen, lightIcon: Qwen },
 ];
 
+type BorderState = 'success' | 'error' | null;
+
+interface Toast {
+  type: 'success' | 'error';
+  message: string;
+}
+
 const ModelsSettings = () => {
   const { theme } = useTheme();
   const isDark = theme === "dark";
@@ -61,7 +68,12 @@ const ModelsSettings = () => {
     Object.fromEntries(MODEL_PROVIDERS.map((p) => [p.id, false]))
   );
   const [saving, setSaving] = useState<Record<string, boolean>>({});
-  const [feedback, setFeedback] = useState<Record<string, { type: 'success' | 'error'; message: string }>>({});
+  const [borderStates, setBorderStates] = useState<Record<string, BorderState>>({});
+  const [toast, setToast] = useState<Toast | null>(null);
+  // Track which providers the user is actively editing (typed into)
+  const [editing, setEditing] = useState<Record<string, boolean>>({});
+  const borderTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadProviders = useCallback(async () => {
     try {
@@ -80,14 +92,36 @@ const ModelsSettings = () => {
     loadProviders();
   }, [loadProviders]);
 
+  // Cleanup timers on unmount
+  useEffect(() => {
+    return () => {
+      Object.values(borderTimers.current).forEach(clearTimeout);
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    };
+  }, []);
+
+  const showFeedback = (id: string, type: 'success' | 'error', message: string) => {
+    // Set border ring color
+    setBorderStates((prev) => ({ ...prev, [id]: type }));
+    // Auto-clear border after 1.5s
+    if (borderTimers.current[id]) clearTimeout(borderTimers.current[id]);
+    borderTimers.current[id] = setTimeout(() => {
+      setBorderStates((prev) => ({ ...prev, [id]: null }));
+    }, 1500);
+
+    // Show toast
+    setToast({ type, message });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => {
+      setToast(null);
+    }, 1500);
+  };
+
   const handleKeyChange = (id: string, value: string) => {
     setApiKeys((prev) => ({ ...prev, [id]: value }));
-    // Clear feedback when user types
-    setFeedback((prev) => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
+    setEditing((prev) => ({ ...prev, [id]: true }));
+    // Clear border state when user types
+    setBorderStates((prev) => ({ ...prev, [id]: null }));
   };
 
   const toggleVisibility = (id: string) => {
@@ -99,22 +133,20 @@ const ModelsSettings = () => {
     if (!key.trim()) return;
 
     setSaving((prev) => ({ ...prev, [id]: true }));
-    setFeedback((prev) => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
 
     try {
       await saveProviderKeyApi(id, key.trim());
-      setFeedback((prev) => ({ ...prev, [id]: { type: 'success', message: 'Key saved' } }));
+      showFeedback(id, 'success', 'Connected');
       setApiKeys((prev) => ({ ...prev, [id]: "" }));
       setVisibleKeys((prev) => ({ ...prev, [id]: false }));
+      setEditing((prev) => ({ ...prev, [id]: false }));
       await loadProviders();
       coworkContext?.refreshProviders();
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to save key';
-      setFeedback((prev) => ({ ...prev, [id]: { type: 'error', message } }));
+      // Show simplified message for invalid keys
+      const isInvalidKey = message.toLowerCase().includes('invalid api key') || message.toLowerCase().includes('invalid') ;
+      showFeedback(id, 'error', isInvalidKey ? 'Invalid API key' : message);
     } finally {
       setSaving((prev) => ({ ...prev, [id]: false }));
     }
@@ -125,20 +157,57 @@ const ModelsSettings = () => {
       await deleteProviderKeyApi(id);
       setApiKeys((prev) => ({ ...prev, [id]: "" }));
       setVisibleKeys((prev) => ({ ...prev, [id]: false }));
-      setFeedback((prev) => ({ ...prev, [id]: { type: 'success', message: 'Key deleted' } }));
+      setEditing((prev) => ({ ...prev, [id]: false }));
+      showFeedback(id, 'success', 'Key deleted');
       await loadProviders();
       coworkContext?.refreshProviders();
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to delete key';
-      setFeedback((prev) => ({ ...prev, [id]: { type: 'error', message } }));
+      showFeedback(id, 'error', message);
+    }
+  };
+
+  const handleInputFocus = (id: string) => {
+    // When user focuses the input on a connected provider, mark as editing
+    // so the masked key clears and they can type fresh
+    const status = providerStatuses[id];
+    if (status?.hasKey && !apiKeys[id]) {
+      setEditing((prev) => ({ ...prev, [id]: true }));
+    }
+  };
+
+  const handleInputBlur = (id: string) => {
+    // If the user leaves without typing anything, revert to showing masked key
+    if (!apiKeys[id]) {
+      setEditing((prev) => ({ ...prev, [id]: false }));
     }
   };
 
   const eyeClosedIcon = isDark ? ClosedEyeWhite : ClosedEye;
   const eyeOpenIcon = isDark ? OpenEyeWhite : OpenEye;
 
+  const getBorderClass = (id: string): string => {
+    const state = borderStates[id];
+    if (state === 'success') return 'border-green-500';
+    if (state === 'error') return 'border-red-500';
+    return 'border-transparent focus:border-[#b9e0a6] dark:focus:border-dark-circle-bg';
+  };
+
   return (
-    <div>
+    <div className="relative">
+      {/* Toast popup */}
+      {toast && (
+        <div
+          className={`fixed top-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg text-xs font-medium font-family-satoshi shadow-lg transition-all animate-fade-in ${
+            toast.type === 'success'
+              ? 'bg-green-500 text-white'
+              : 'bg-red-500 text-white'
+          }`}
+        >
+          {toast.message}
+        </div>
+      )}
+
       {/* Header */}
       <h2 className="text-md font-semibold text-black dark:text-white font-family-satoshi mb-2">
         Models
@@ -155,7 +224,11 @@ const ModelsSettings = () => {
           const status = providerStatuses[provider.id];
           const hasKey = status?.hasKey ?? false;
           const isSaving = saving[provider.id] ?? false;
-          const fb = feedback[provider.id];
+          const isEditing = editing[provider.id] ?? false;
+
+          // Show masked placeholder when provider has a key and user isn't actively typing
+          const showMasked = hasKey && !isEditing && !apiKeys[provider.id];
+          const inputValue = showMasked ? '••••••••••••••••••••' : apiKeys[provider.id];
 
           return (
             <div key={provider.id}>
@@ -181,14 +254,17 @@ const ModelsSettings = () => {
                 {/* API Key Input */}
                 <div className="flex-1 relative">
                   <input
-                    type={isVisible ? "text" : "password"}
-                    value={apiKeys[provider.id]}
+                    type={showMasked || isVisible ? "text" : "password"}
+                    value={inputValue}
                     onChange={(e) => handleKeyChange(provider.id, e.target.value)}
-                    placeholder={hasKey ? "Key saved — enter new key to replace" : "Enter Your API Key"}
-                    className="w-full px-4 py-2.5 pr-10 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border border-transparent focus:border-[#b9e0a6] dark:focus:border-dark-circle-bg outline-none transition-colors"
+                    onFocus={() => handleInputFocus(provider.id)}
+                    onBlur={() => handleInputBlur(provider.id)}
+                    placeholder={hasKey ? "Enter new key to replace" : "Enter Your API Key"}
+                    readOnly={showMasked}
+                    className={`w-full px-4 py-1.5 pr-10 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border ${getBorderClass(provider.id)} outline-none transition-colors ${showMasked ? 'cursor-pointer opacity-70' : ''}`}
                   />
-                  {/* Eye Toggle - only show when input has value */}
-                  {apiKeys[provider.id] && (
+                  {/* Eye Toggle - only show when user is typing a new key */}
+                  {apiKeys[provider.id] && !showMasked && (
                     <button
                       onClick={() => toggleVisibility(provider.id)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer"
@@ -220,15 +296,6 @@ const ModelsSettings = () => {
                   Delete
                 </button>
               </div>
-
-              {/* Inline feedback */}
-              {fb && (
-                <div className={`ml-[136px] mt-1 text-xs font-family-satoshi ${
-                  fb.type === 'success' ? 'text-green-600 dark:text-green-400' : 'text-red-500'
-                }`}>
-                  {fb.message}
-                </div>
-              )}
             </div>
           );
         })}

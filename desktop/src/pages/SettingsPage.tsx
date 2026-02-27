@@ -31,36 +31,47 @@ const SettingsPage = () => {
   const ActiveComponent = tabs.find((tab) => tab.key === activeTab)?.component || GeneralSettings;
 
   return (
-    <div className="h-full w-full bg-light-bg dark:bg-dark-bg overflow-auto flex justify-center">
-      <div className="w-full max-w-4xl pt-20">
-        {/* Settings Title */}
-        <h1 className="text-2xl font-bold text-light-text-primary dark:text-white mb-8 font-family-satoshi pl-4">
-          Settings
-        </h1>
+    <div className="h-full w-full bg-light-bg dark:bg-dark-bg overflow-hidden flex flex-col">
+      {/* Fixed title */}
+      <div className="shrink-0 flex justify-center">
+        <div className="w-full max-w-4xl pt-20">
+          <h1 className="text-2xl font-bold text-light-text-primary dark:text-white mb-8 font-family-satoshi pl-4">
+            Settings
+          </h1>
+        </div>
+      </div>
 
-        <div className="flex gap-16">
-          {/* Left Sidebar - Tabs */}
-          <nav className="flex flex-col w-48 shrink-0 gap-1">
-            {tabs.map((tab) => (
-              <button
-                key={tab.key}
-                onClick={() => setActiveTab(tab.key)}
-                className={`
-                  text-left px-4 py-2 rounded-md text-sm font-medium transition-colors duration-150 font-family-satoshi cursor-pointer
-                  ${
-                    activeTab === tab.key
-                      ? "bg-[#b9e0a6] dark:bg-dark-circle-bg text-light-text-primary dark:text-white"
-                      : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-[#ddf6d2] dark:hover:bg-dark-input"
-                  }
-                `}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </nav>
+      {/* Body row — fills remaining height */}
+      <div className="flex-1 min-h-0 flex">
+        {/* Left spacer — pushes sidebar to match centered max-w-4xl position */}
+        <div className="shrink-0" style={{ width: 'calc(50% - 28rem)' }} />
 
-          {/* Right Content Area */}
-          <div className="flex-1 min-h-100">
+        {/* Sidebar — fixed, never scrolls */}
+        <nav className="flex flex-col w-48 shrink-0 gap-1">
+          {tabs.map((tab) => (
+            <button
+              key={tab.key}
+              onClick={() => setActiveTab(tab.key)}
+              className={`
+                text-left px-4 py-2 rounded-md text-sm font-medium transition-colors duration-150 font-family-satoshi cursor-pointer
+                ${
+                  activeTab === tab.key
+                    ? "bg-[#b9e0a6] dark:bg-dark-circle-bg text-light-text-primary dark:text-white"
+                    : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-[#ddf6d2] dark:hover:bg-dark-input"
+                }
+              `}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
+
+        {/* Gap between sidebar and content */}
+        <div className="w-16 shrink-0" />
+
+        {/* Scroll container — extends to right edge, scrollbar at far right */}
+        <div className="flex-1 overflow-y-auto">
+          <div className="max-w-[40rem] pb-8">
             <ActiveComponent />
           </div>
         </div>
