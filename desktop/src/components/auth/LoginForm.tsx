@@ -1,24 +1,30 @@
 import { useState } from 'react';
 import { signIn, googleSignIn } from '../../api/authApi';
 import googleIcon from '../../assets/google.svg';
+import openEye from '../../assets/open-eye.svg';
+import closedEye from '../../assets/closed-eye.svg';
 
 interface LoginFormProps {
   onSwitch: () => void;
   onSuccess: () => void;
+  onFail?: () => void;
+  onFieldFocus?: (isPassword: boolean) => void;
+  onFieldBlur?: () => void;
+  onInputChange?: (charCount: number) => void;
+  onPasswordVisibilityChange?: (visible: boolean) => void;
 }
 
-type ErrorField = 'email' | 'password' | 'both' | null;
-
-const LoginForm = ({ onSwitch, onSuccess }: LoginFormProps) => {
+const LoginForm = ({ onSwitch, onSuccess, onFail, onFieldFocus, onFieldBlur, onInputChange, onPasswordVisibilityChange }: LoginFormProps) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
-  const [errorField, setErrorField] = useState<ErrorField>(null);
+  const [hasError, setHasError] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const clearError = () => {
     setError('');
-    setErrorField(null);
+    setHasError(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -30,31 +36,23 @@ const LoginForm = ({ onSwitch, onSuccess }: LoginFormProps) => {
       await signIn(email, password);
       onSuccess();
     } catch (err: any) {
-      const code = err.code || '';
-      if (code === 'USER_NOT_FOUND') {
-        setError("User doesn't exist");
-        setErrorField('email');
-      } else if (code === 'INVALID_PASSWORD') {
-        setError('Incorrect password');
-        setErrorField('password');
-      } else if (code === 'INVALID_EMAIL') {
-        setError('Please enter a valid email');
-        setErrorField('email');
-      } else {
-        setError(err.message || 'Invalid email or password');
-        setErrorField('both');
-      }
+      setError(err.message || 'Invalid email or password');
+      setHasError(true);
+      onFail?.();
     } finally {
       setLoading(false);
     }
   };
 
+  const handleTogglePassword = () => {
+    const next = !showPassword;
+    setShowPassword(next);
+    onPasswordVisibilityChange?.(next);
+  };
+
   const inputBase = "w-full px-4 py-3 rounded-[15px] bg-[#FAF9F5] text-sm text-black font-family-satoshi placeholder:text-[#b2acac] outline-none shadow-[0px_4px_4px_0px_rgba(0,0,0,0.15)] transition-colors";
   const inputNormal = `${inputBase} border border-transparent focus:border-[#d4d4d4]`;
   const inputError = `${inputBase} border border-red-400 ring-1 ring-red-400`;
-
-  const isEmailError = errorField === 'email' || errorField === 'both';
-  const isPasswordError = errorField === 'password' || errorField === 'both';
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4 w-full">
@@ -67,13 +65,12 @@ const LoginForm = ({ onSwitch, onSuccess }: LoginFormProps) => {
           type="email"
           placeholder="example@gmail.com"
           value={email}
-          onChange={(e) => { setEmail(e.target.value); clearError(); }}
+          onChange={(e) => { setEmail(e.target.value); clearError(); onInputChange?.(e.target.value.length); }}
+          onFocus={() => onFieldFocus?.(false)}
+          onBlur={() => onFieldBlur?.()}
           required
-          className={isEmailError ? inputError : inputNormal}
+          className={hasError ? inputError : inputNormal}
         />
-        {isEmailError && !isPasswordError && (
-          <p className="text-red-500 text-xs font-family-satoshi mt-0.5">{error}</p>
-        )}
       </div>
 
       {/* Password */}
@@ -81,21 +78,31 @@ const LoginForm = ({ onSwitch, onSuccess }: LoginFormProps) => {
         <label className="text-sm font-normal text-black font-family-satoshi">
           Password
         </label>
-        <input
-          type="password"
-          placeholder="••••••••"
-          value={password}
-          onChange={(e) => { setPassword(e.target.value); clearError(); }}
-          required
-          className={isPasswordError ? inputError : inputNormal}
-        />
-        {isPasswordError && !isEmailError && (
-          <p className="text-red-500 text-xs font-family-satoshi mt-0.5">{error}</p>
-        )}
+        <div className="relative">
+          <input
+            type={showPassword ? 'text' : 'password'}
+            placeholder="••••••••"
+            value={password}
+            onChange={(e) => { setPassword(e.target.value); clearError(); }}
+            onFocus={() => onFieldFocus?.(true)}
+            onBlur={() => onFieldBlur?.()}
+            required
+            className={`${hasError ? inputError : inputNormal} pr-11`}
+          />
+          {password.length > 0 && (
+            <button
+              type="button"
+              onClick={handleTogglePassword}
+              className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer opacity-60 hover:opacity-100 transition-opacity"
+            >
+              <img src={showPassword ? openEye : closedEye} alt="Toggle password" className="w-5 h-5" />
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* General error (when both fields are wrong) */}
-      {errorField === 'both' && (
+      {/* Error message */}
+      {hasError && (
         <p className="text-red-500 text-xs font-family-satoshi -mt-1">{error}</p>
       )}
 

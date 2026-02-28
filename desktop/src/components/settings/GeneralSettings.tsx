@@ -1,4 +1,6 @@
 import { useState, useRef, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { signOut } from "../../api/authApi";
 import CatAvatar from "../../assets/cat-avatar.svg";
 
 const workFunctions = [
@@ -17,12 +19,24 @@ const workFunctions = [
 ];
 
 const GeneralSettings = () => {
+  const navigate = useNavigate();
   const [fullName, setFullName] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [workFunction, setWorkFunction] = useState("Select your work function");
   const [preferences, setPreferences] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await signOut();
+      navigate("/auth/login", { replace: true });
+    } catch {
+      setLoggingOut(false);
+    }
+  };
 
   // Auto-resize textarea based on content
   useEffect(() => {
@@ -151,6 +165,27 @@ const GeneralSettings = () => {
               style={{ minHeight: "80px", maxHeight: "500px" }}
             />
           </div>
+        </div>
+      </div>
+
+      {/* Log Out */}
+      <div className="mt-8 pt-6 border-t border-[#e0e0e0] dark:border-dark-sidebar-stroke">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi">
+              Log out
+            </h3>
+            <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mt-0.5">
+              Sign out of your account on this device
+            </p>
+          </div>
+          <button
+            onClick={handleLogout}
+            disabled={loggingOut}
+            className="w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
+          >
+            {loggingOut ? "..." : "Log out"}
+          </button>
         </div>
       </div>
     </div>

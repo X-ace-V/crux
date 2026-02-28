@@ -39,24 +39,15 @@ const parseAuthError = async (response: Response, fallback: string): Promise<Aut
     const code = data?.code || data?.error?.code || '';
     const message = data?.message || data?.error?.message || '';
 
-    // Map known better-auth error codes to user-friendly messages
-    if (code === 'USER_NOT_FOUND' || message.toLowerCase().includes('user not found')) {
-      return { code: 'USER_NOT_FOUND', message: "User doesn't exist" };
-    }
-    if (code === 'INVALID_PASSWORD' || message.toLowerCase().includes('invalid password')) {
-      return { code: 'INVALID_PASSWORD', message: 'Incorrect password' };
-    }
     if (code === 'INVALID_EMAIL_OR_PASSWORD' || message.toLowerCase().includes('invalid email or password')) {
       return { code: 'INVALID_EMAIL_OR_PASSWORD', message: 'Invalid email or password' };
     }
     if (code === 'USER_ALREADY_EXISTS' || message.toLowerCase().includes('already exists')) {
       return { code: 'USER_ALREADY_EXISTS', message: 'An account with this email already exists' };
     }
-    if (code === 'INVALID_EMAIL' || message.toLowerCase().includes('invalid email')) {
-      return { code: 'INVALID_EMAIL', message: 'Please enter a valid email' };
-    }
-    if (message.toLowerCase().includes('password') && message.toLowerCase().includes('length')) {
-      return { code: 'WEAK_PASSWORD', message: 'Password must be at least 8 characters' };
+    // Password strength errors from our custom backend validation
+    if (message.toLowerCase().includes('password must contain') || message.toLowerCase().includes('password must be at least')) {
+      return { code: 'WEAK_PASSWORD', message };
     }
 
     return { code: code || 'UNKNOWN', message: message || fallback };
