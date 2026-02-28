@@ -3,15 +3,24 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { state } from '../state.js';
+import { globalState } from '../state.js';
 import { getConnectedMCPList, getAllMCPList } from '../services/mcp.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected } from '../services/connectors.js';
 import { getMCPAuthConfig, requiresAuth, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP, generateCustomOAuthUrl, exchangeCodeForToken, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, saveGoogleCredentials } from '../services/mcpAuth.js';
 import { CDP_PORT, BROWSER_USE_SERVER } from '../config.js';
 import { launchBrowserWithCDP, closeBrowser } from '../services/browserLauncher.js';
+import { getSession as smGetSession, getActiveSession } from '../services/sessionManager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+/**
+ * Get the client from the active session (or null)
+ */
+const getActiveClient = () => {
+  const active = getActiveSession();
+  return active?.client ?? null;
+};
 
 /**
  * GET /api/mcp/available
@@ -45,12 +54,13 @@ export const getMCPStatusRoute = async (
   req: FastifyRequest,
   reply: FastifyReply
 ) => {
-  if (!state.client) {
+  const client = getActiveClient();
+  if (!client) {
     return reply.code(400).send({ error: 'OpenCode client not initialized' });
   }
 
   try {
-    const status = await state.client.mcp.status();
+    const status = await client.mcp.status();
     return { status: status.data };
   } catch (err) {
     console.error('[MCP] Status error:', err);
@@ -65,13 +75,6 @@ interface MCPParams {
 /**
  * POST /api/mcp/:id/connect
  * Connect an MCP server (enable its tools)
- *
- * For MCPs that require auth, this triggers OpenCode's OAuth flow.
- * OpenCode uses the clientId/clientSecret we configured for custom OAuth MCPs (like GitHub)
- * or DCR for standard OAuth MCPs (like Notion).
- *
- * Only one MCP's tools are loaded at a time. If another MCP is currently active,
- * it gets disconnected first before connecting the new one.
  */
 export const connectMCPRoute = async (
   req: FastifyRequest<{ Params: MCPParams }>,
@@ -79,7 +82,9 @@ export const connectMCPRoute = async (
 ) => {
   const { id } = req.params;
 
-  if (!state.client) {
+  const activeSession = getActiveSession();
+  const client = activeSession?.client;
+  if (!client) {
     return reply.code(400).send({ error: 'OpenCode client not initialized' });
   }
 
@@ -99,31 +104,27 @@ export const connectMCPRoute = async (
 
   try {
     // Disconnect only the previously active MCP (if any and different from requested)
-    if (state.activeMcpId && state.activeMcpId !== id) {
+    if (activeSession.activeMcpId && activeSession.activeMcpId !== id) {
       try {
-        await state.client.mcp.disconnect({ path: { name: state.activeMcpId } });
-        console.log(`[MCP] Disconnected previous active: ${state.activeMcpId}`);
+        await client.mcp.disconnect({ path: { name: activeSession.activeMcpId } });
+        console.log(`[MCP] Disconnected previous active: ${activeSession.activeMcpId}`);
       } catch {
         // Ignore — may not be connected
       }
-      state.activeMcpId = null;
+      activeSession.activeMcpId = null;
     }
 
-    // Only trigger auth if MCP requires it AND is not already connected
-    // Skip auth for already authenticated MCPs (faster reconnection)
-    // Skip mcp.auth.authenticate() for local MCPs — they handle auth via env vars
     const alreadyConnected = isConnectorConnected(id);
 
     if (requiresAuth(id) && !alreadyConnected && config.type !== 'local') {
       console.log(`[MCP] ${id} requires auth and not connected, calling mcp.auth.authenticate()...`);
       try {
-        const authResult = await state.client.mcp.auth.authenticate({
+        const authResult = await client.mcp.auth.authenticate({
           path: { name: id },
         });
         console.log(`[MCP] ${id} auth result:`, authResult.data);
       } catch (authErr: any) {
         console.error(`[MCP] ${id} auth error:`, authErr?.message || authErr);
-        // Don't fail yet - auth might have actually worked
       }
     } else if (alreadyConnected) {
       console.log(`[MCP] ${id} already authenticated, skipping auth`);
@@ -134,10 +135,9 @@ export const connectMCPRoute = async (
       try {
         console.log(`[MCP] Launching browser with CDP on port ${CDP_PORT}...`);
         const browserProc = await launchBrowserWithCDP(CDP_PORT);
-        if (browserProc) state.browserProcess = browserProc;
+        if (browserProc) activeSession.browserProcess = browserProc;
 
-        // Dynamically re-register MCP with CDP URL env var
-        await state.client.mcp.add({
+        await client.mcp.add({
           body: {
             name: 'browseruse',
             config: {
@@ -159,11 +159,11 @@ export const connectMCPRoute = async (
       }
     }
 
-    // For Gmail, dynamically re-register with env vars so the MCP process gets credential paths
+    // For Gmail, dynamically re-register with env vars
     if (id === 'gmail') {
       const paths = getGoogleWorkspaceCredentialPaths();
       try {
-        await state.client.mcp.add({
+        await client.mcp.add({
           body: {
             name: 'gmail',
             config: {
@@ -185,12 +185,12 @@ export const connectMCPRoute = async (
 
     // Connect the MCP
     console.log(`[MCP] Connecting ${id}...`);
-    const result = await state.client.mcp.connect({
+    const result = await client.mcp.connect({
       path: { name: id },
     });
 
     // Track as active and mark connected
-    state.activeMcpId = id;
+    activeSession.activeMcpId = id;
     markConnectorConnected(id);
 
     console.log(`[MCP] Connected: ${id} (active MCP)`);
@@ -198,7 +198,6 @@ export const connectMCPRoute = async (
   } catch (err: any) {
     console.error(`[MCP] Connect error for ${id}:`, err?.message || err);
 
-    // Graceful auth error for custom MCPs without credentials
     if (isCustomMCP(id)) {
       const authConfig = getMCPAuthConfig(id);
       if (!authConfig?.clientId || !authConfig?.clientSecret) {
@@ -224,27 +223,25 @@ export const disconnectMCPRoute = async (
 ) => {
   const { id } = req.params;
 
-  if (!state.client) {
+  const activeSession = getActiveSession();
+  const client = activeSession?.client;
+  if (!client) {
     return reply.code(400).send({ error: 'OpenCode client not initialized' });
   }
 
   try {
-    const result = await state.client.mcp.disconnect({
+    const result = await client.mcp.disconnect({
       path: { name: id },
     });
 
-    // Clear active tracking if this was the active MCP
-    if (state.activeMcpId === id) {
-      state.activeMcpId = null;
+    if (activeSession.activeMcpId === id) {
+      activeSession.activeMcpId = null;
     }
 
-    // For browser-use: Chrome stays open for user, only MCP tools are disconnected
-    if (id === 'browseruse' && state.browserProcess) {
-      // Don't close Chrome — user may want to keep using it
-      state.browserProcess = null;
+    if (id === 'browseruse' && activeSession.browserProcess) {
+      activeSession.browserProcess = null;
     }
 
-    // Mark as disconnected in our connector tracking
     disconnectConnector(id);
 
     console.log(`[MCP] Disconnected: ${id}`);
@@ -261,7 +258,6 @@ export const disconnectMCPRoute = async (
 
 /**
  * GET /api/mcp/:id/oauth/start
- * Redirects user to the OAuth provider consent screen for the given MCP
  */
 export const mcpOAuthStartRoute = async (
   req: FastifyRequest<{ Params: MCPParams }>,
@@ -286,8 +282,6 @@ export const mcpOAuthStartRoute = async (
 
 /**
  * GET /api/mcp/oauth/callback
- * Universal OAuth callback — decodes MCP ID from `state` param,
- * exchanges code for tokens, saves credentials for local MCPs
  */
 export const mcpOAuthCallbackRoute = async (
   req: FastifyRequest<{ Querystring: { code?: string; state?: string; error?: string } }>,
@@ -310,7 +304,6 @@ export const mcpOAuthCallbackRoute = async (
     return reply.code(400).send({ error: 'Missing authorization code or state' });
   }
 
-  // Decode MCP ID from state
   let mcpId: string;
   try {
     const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
@@ -332,7 +325,6 @@ export const mcpOAuthCallbackRoute = async (
       throw new Error('Token exchange returned null');
     }
 
-    // For local MCPs, save tokens to disk so the MCP process can read them
     if (config.type === 'local') {
       saveGoogleCredentials({
         access_token: tokens.accessToken,
@@ -383,10 +375,6 @@ interface UpdateCustomMCPBody {
   clientSecret?: string;
 }
 
-/**
- * POST /api/mcp/custom
- * Add a new custom MCP server
- */
 export const addCustomMCPRoute = async (
   req: FastifyRequest<{ Body: AddCustomMCPBody }>,
   reply: FastifyReply
@@ -397,7 +385,6 @@ export const addCustomMCPRoute = async (
     return reply.code(400).send({ error: 'name and url are required' });
   }
 
-  // Generate slug ID and check for collision
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   if (MCP_AUTH_CONFIGS[id]) {
     return reply.code(409).send({ error: `An MCP with id "${id}" already exists` });
@@ -405,14 +392,13 @@ export const addCustomMCPRoute = async (
 
   try {
     const config = addCustomMCP({ name, url, clientId, clientSecret });
-
-    // Mark as connected so it appears in the plus menu immediately
     markConnectorConnected(id);
 
-    // Register dynamically with OpenCode if client is running
-    if (state.client) {
+    // Register dynamically with OpenCode on the active session
+    const client = getActiveClient();
+    if (client) {
       try {
-        await state.client.mcp.add({
+        await client.mcp.add({
           body: {
             name: id,
             config: {
@@ -425,7 +411,7 @@ export const addCustomMCPRoute = async (
         });
         console.log(`[MCP] Dynamically registered custom MCP: ${id}`);
       } catch (err) {
-        console.warn(`[MCP] Failed to dynamically register ${id} (will be included on next restart):`, err);
+        console.warn(`[MCP] Failed to dynamically register ${id}:`, err);
       }
     }
 
@@ -436,10 +422,6 @@ export const addCustomMCPRoute = async (
   }
 };
 
-/**
- * GET /api/mcp/custom
- * List all custom MCPs
- */
 export const getCustomMCPsRoute = async (
   req: FastifyRequest,
   reply: FastifyReply
@@ -448,10 +430,6 @@ export const getCustomMCPsRoute = async (
   return { mcps };
 };
 
-/**
- * PUT /api/mcp/custom/:id
- * Update a custom MCP server
- */
 export const updateCustomMCPRoute = async (
   req: FastifyRequest<{ Params: MCPParams; Body: UpdateCustomMCPBody }>,
   reply: FastifyReply
@@ -471,10 +449,6 @@ export const updateCustomMCPRoute = async (
   return { success: true, mcp: updated };
 };
 
-/**
- * DELETE /api/mcp/custom/:id
- * Remove a custom MCP server
- */
 export const deleteCustomMCPRoute = async (
   req: FastifyRequest<{ Params: MCPParams }>,
   reply: FastifyReply
@@ -485,19 +459,17 @@ export const deleteCustomMCPRoute = async (
     return reply.code(400).send({ error: `Cannot delete: "${id}" is not a custom MCP` });
   }
 
-  // Disconnect if connected
-  if (state.client) {
+  // Disconnect on active session if connected
+  const client = getActiveClient();
+  if (client) {
     try {
-      await state.client.mcp.disconnect({ path: { name: id } });
+      await client.mcp.disconnect({ path: { name: id } });
     } catch {
-      // Ignore — may not be connected
+      // Ignore
     }
   }
 
-  // Remove from persistence and in-memory config
   removeCustomMCP(id);
-
-  // Remove from connector tracking
   disconnectConnector(id);
 
   console.log(`[MCP] Deleted custom MCP: ${id}`);

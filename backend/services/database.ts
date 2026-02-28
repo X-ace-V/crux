@@ -1,11 +1,8 @@
 // services/database.ts
 import { Low } from 'lowdb';
 import { JSONFile } from 'lowdb/node';
-import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { DB_PATH } from '../config.js';
+import { ensureParentDir } from './storage.js';
 
 // Types
 export interface ToolCall {
@@ -104,17 +101,24 @@ export interface StoredFileDiffPart {
 export type StoredMessagePart = | StoredReasoningPart | StoredTextPart | StoredToolCallPart | StoredFileDiffPart;
 
 // Database instance
-const dbPath = path.join(__dirname, '..', 'data', 'db.json');
-const adapter = new JSONFile<DatabaseSchema>(dbPath);
+const adapter = new JSONFile<DatabaseSchema>(DB_PATH);
 const defaultData: DatabaseSchema = { sessions: [] };
 const db = new Low<DatabaseSchema>(adapter, defaultData);
 
-// Initialize database
+// Initialize database with corruption recovery
 export const initDatabase = async (): Promise<void> => {
-  await db.read();
-  db.data ||= defaultData;
-  await db.write();
-  console.log('[DATABASE] Initialized at', dbPath);
+  ensureParentDir(DB_PATH);
+  try {
+    await db.read();
+    if (!db.data || !Array.isArray(db.data.sessions)) {
+      throw new Error('Invalid DB structure');
+    }
+  } catch (err) {
+    console.warn('[DB] Database corrupted or missing, reinitializing...', err);
+    db.data = { sessions: [] };
+    await db.write();
+  }
+  console.log('[DATABASE] Initialized at', DB_PATH);
 };
 
 /**

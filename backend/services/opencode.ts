@@ -2,10 +2,10 @@
 import { spawn } from 'child_process';
 import { createOpencodeClient } from '@opencode-ai/sdk';
 import type { Session } from '@opencode-ai/sdk';
-import { OPENCODE_CMD, OPENCODE_PORT } from '../config.js';
-import { state, OpencodeClient } from '../state.js';
+import { OPENCODE_CMD } from '../config.js';
+import { SessionState, OpencodeClient } from '../state.js';
 import { sendSSE } from './sse.js';
-import path from 'path';                              
+import path from 'path';
 import { fileURLToPath } from 'url';
 import { buildMCPConfig } from './mcp.js';
 import { buildProviderModelConfig } from '../config/modelConfig.js';
@@ -29,23 +29,23 @@ const buildFullModeConfig = () => ({
   provider: buildProviderModelConfig(),
 });
 
-// OpenCode config for SANDBOX mode (no folder connected)
-// Denies all file operation tools at the system level
+// OpenCode config for SANDBOX mode
+// Full file permissions within the sandbox directory + containment via external_directory: deny
 const buildSandboxModeConfig = () => ({
   permission: {
     question: 'deny',
-    websearch: 'allow',  // Web search works in sandbox
-    webfetch: 'allow',   // Web fetch works in sandbox
-    // Block all file/system operations in sandbox mode
-    read: 'deny',
-    write: 'deny',
-    edit: 'deny',
-    bash: 'deny',
-    glob: 'deny',
-    grep: 'deny',
-    list: 'deny',
-    patch: 'deny',
-    notebook_edit: 'deny',
+    websearch: 'allow',
+    webfetch: 'allow',
+    read: 'allow',
+    write: 'allow',
+    edit: 'allow',
+    bash: 'allow',
+    glob: 'allow',
+    grep: 'allow',
+    list: 'allow',
+    patch: 'allow',
+    notebook_edit: 'allow',
+    external_directory: 'deny',  // Prevents escape from CWD
   },
   // Load custom plugin with tools (web_search, skills still work)
   plugin: [
@@ -57,14 +57,18 @@ const buildSandboxModeConfig = () => ({
   provider: buildProviderModelConfig(),
 });
 
-export const startOpencodeServer = (cwd: string, sandboxMode: boolean = false): Promise<string> => {
+/**
+ * Start OpenCode server for a specific session
+ */
+export const startOpencodeServer = (sessionState: SessionState, cwd: string, sandboxMode: boolean = false): Promise<string> => {
   return new Promise((resolve, reject) => {
-    console.log(`[SERVER] Spawning ${OPENCODE_CMD}... (${sandboxMode ? 'SANDBOX' : 'FULL'} mode)`);
+    const port = sessionState.port;
+    console.log(`[SERVER] Spawning ${OPENCODE_CMD} on port ${port}... (${sandboxMode ? 'SANDBOX' : 'FULL'} mode)`);
 
     // Use different config based on mode
     const config = sandboxMode ? buildSandboxModeConfig() : buildFullModeConfig();
 
-    const proc = spawn(OPENCODE_CMD, ['serve', '--port', OPENCODE_PORT.toString()], {
+    const proc = spawn(OPENCODE_CMD, ['serve', '--port', port.toString()], {
       cwd,
       shell: true,
       stdio: 'pipe',
@@ -74,26 +78,26 @@ export const startOpencodeServer = (cwd: string, sandboxMode: boolean = false): 
       },
     });
 
-    state.serverProcess = proc;
+    sessionState.serverProcess = proc;
     let resolved = false;
 
     proc.stdout?.on('data', (data: Buffer) => {
       const msg = data.toString();
-      sendSSE('log', { type: 'CLI_OUTPUT', message: msg });
+      sendSSE('log', { type: 'CLI_OUTPUT', message: msg, sessionId: sessionState.sessionId });
       if (msg.includes('http://') && !resolved) {
         resolved = true;
-        resolve(`http://127.0.0.1:${OPENCODE_PORT}`);
+        resolve(`http://127.0.0.1:${port}`);
       }
     });
 
     proc.stderr?.on('data', (data: Buffer) => {
-      console.error(`[CLI ERROR]: ${data}`);
-      sendSSE('log', { type: 'CLI_ERROR', message: data.toString() });
+      console.error(`[CLI ERROR] (session ${sessionState.sessionId}): ${data}`);
+      sendSSE('log', { type: 'CLI_ERROR', message: data.toString(), sessionId: sessionState.sessionId });
     });
 
     proc.on('close', (code: number | null) => {
-      console.log(`[CLI] Process exited with code ${code}`);
-      sendSSE('system', { message: `CLI exited with code ${code}` });
+      console.log(`[CLI] Process for session ${sessionState.sessionId} exited with code ${code}`);
+      sendSSE('system', { message: `CLI exited with code ${code}`, sessionId: sessionState.sessionId });
       if (!resolved && code !== 0) {
         resolved = true;
         reject(new Error(`OpenCode server exited with code ${code}`));
@@ -104,18 +108,21 @@ export const startOpencodeServer = (cwd: string, sandboxMode: boolean = false): 
     setTimeout(() => {
       if (!resolved) {
         resolved = true;
-        resolve(`http://127.0.0.1:${OPENCODE_PORT}`);
+        resolve(`http://127.0.0.1:${port}`);
       }
     }, 5000);
   });
 };
 
-export const createClient = (serverUrl: string): OpencodeClient => {
+/**
+ * Create an OpenCode SDK client for a session
+ */
+export const createClient = (sessionState: SessionState, serverUrl: string): OpencodeClient => {
   const password = process.env.OPENCODE_SERVER_PASSWORD;
   const username = process.env.OPENCODE_SERVER_USERNAME || 'opencode';
-  
+
   const clientConfig: any = { baseUrl: serverUrl };
-  
+
   // If server password is set, add Basic Auth headers
   if (password) {
     const credentials = Buffer.from(`${username}:${password}`).toString('base64');
@@ -124,43 +131,51 @@ export const createClient = (serverUrl: string): OpencodeClient => {
     };
     console.log('[CLIENT] Using Basic Auth for OpenCode server');
   }
-  
-  state.client = createOpencodeClient(clientConfig);
-  return state.client;
+
+  sessionState.client = createOpencodeClient(clientConfig);
+  return sessionState.client;
 };
 
-export const authenticate = async (providerId: string, apiKey: string): Promise<void> => {
-  if (!state.client) throw new Error('Client not initialized');
-  
-  await state.client.auth.set({
+/**
+ * Authenticate a provider on a specific session
+ */
+export const authenticate = async (sessionState: SessionState, providerId: string, apiKey: string): Promise<void> => {
+  if (!sessionState.client) throw new Error('Client not initialized');
+
+  await sessionState.client.auth.set({
     path: { id: providerId },
     body: { type: 'api', key: apiKey },
   });
 };
 
-export const createSession = async (title: string = 'OpenWork Session'): Promise<Session> => {
-  if (!state.client) throw new Error('Client not initialized');
+/**
+ * Create an OpenCode session within a session's server
+ */
+export const createSession = async (sessionState: SessionState, title: string = 'OpenWork Session'): Promise<Session> => {
+  if (!sessionState.client) throw new Error('Client not initialized');
 
-  const res: any = await state.client.session.create({
+  const res: any = await sessionState.client.session.create({
     body: { title },
   });
 
-  state.session = res.data || res;
-  
-  if (!state.session!.id && (state.session as any).name) {
-    (state.session as any).id = (state.session as any).name;
+  sessionState.opencodeSession = res.data || res;
+
+  if (!sessionState.opencodeSession!.id && (sessionState.opencodeSession as any).name) {
+    (sessionState.opencodeSession as any).id = (sessionState.opencodeSession as any).name;
   }
 
-  return state.session!;
+  return sessionState.opencodeSession!;
 };
 
-export const killServer = async (): Promise<void> => {
-  if (state.serverProcess) {
-    const pid = state.serverProcess.pid;
+/**
+ * Kill the OpenCode server process for a specific session
+ */
+export const killSessionServer = async (sessionState: SessionState): Promise<void> => {
+  if (sessionState.serverProcess) {
+    const pid = sessionState.serverProcess.pid;
     try {
       if (pid) {
         // On Windows, we need to kill the entire process tree
-        // because shell: true spawns cmd.exe which spawns the actual process
         if (process.platform === 'win32') {
           await new Promise<void>((resolve) => {
             const killProc = spawn('taskkill', ['/F', '/T', '/PID', pid.toString()], {
@@ -168,7 +183,6 @@ export const killServer = async (): Promise<void> => {
               stdio: 'ignore',
             });
             killProc.on('close', () => resolve());
-            // Timeout in case taskkill hangs
             setTimeout(resolve, 2000);
           });
         } else {
@@ -182,7 +196,7 @@ export const killServer = async (): Promise<void> => {
     } catch (e) {
       // Already dead
     }
-    state.serverProcess = null;
+    sessionState.serverProcess = null;
     // Give OS time to release the port
     await new Promise(resolve => setTimeout(resolve, 500));
   }
@@ -192,11 +206,11 @@ export const killServer = async (): Promise<void> => {
  * Get an existing OpenCode session by ID
  * Returns the session if found, null if not found
  */
-export const getSession = async (sessionId: string): Promise<Session | null> => {
-  if (!state.client) throw new Error('Client not initialized');
+export const getSession = async (sessionState: SessionState, sessionId: string): Promise<Session | null> => {
+  if (!sessionState.client) throw new Error('Client not initialized');
 
   try {
-    const res: any = await state.client.session.get({
+    const res: any = await sessionState.client.session.get({
       path: { id: sessionId },
     });
     return res.data || res;

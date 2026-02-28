@@ -1,15 +1,7 @@
 // services/connectors.ts
 
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-// Storage location
-const DATA_DIR = path.join(__dirname, '..', 'data');
-const CONNECTORS_FILE = path.join(DATA_DIR, 'connectors.json');
+import { CONNECTORS_PATH } from '../config.js';
+import { safeReadJSON, safeWriteJSON } from './storage.js';
 
 // --- Types ---
 
@@ -69,52 +61,32 @@ const DEFAULT_CONNECTORS: ConnectorsData = {
 
 // --- Storage Functions ---
 
-const ensureDataDir = (): void => {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-};
-
 const loadConnectors = (): ConnectorsData => {
-  ensureDataDir();
+  const parsed = safeReadJSON<ConnectorsData>(CONNECTORS_PATH, DEFAULT_CONNECTORS);
 
-  if (!fs.existsSync(CONNECTORS_FILE)) {
-    saveConnectors(DEFAULT_CONNECTORS);
+  // Ensure connectors object exists
+  if (!parsed.connectors) {
     return DEFAULT_CONNECTORS;
   }
 
-  try {
-    const data = fs.readFileSync(CONNECTORS_FILE, 'utf-8');
-    const parsed: ConnectorsData = JSON.parse(data);
-
-    // Merge any new connectors from defaults that don't exist in saved file
-    let updated = false;
-    for (const [id, connector] of Object.entries(DEFAULT_CONNECTORS.connectors)) {
-      if (!parsed.connectors[id]) {
-        parsed.connectors[id] = connector;
-        updated = true;
-        console.log(`[Connectors] Added new connector: ${id}`);
-      }
+  // Merge any new connectors from defaults that don't exist in saved file
+  let updated = false;
+  for (const [id, connector] of Object.entries(DEFAULT_CONNECTORS.connectors)) {
+    if (!parsed.connectors[id]) {
+      parsed.connectors[id] = connector;
+      updated = true;
+      console.log(`[Connectors] Added new connector: ${id}`);
     }
-    if (updated) {
-      saveConnectors(parsed);
-    }
-
-    return parsed;
-  } catch (err) {
-    console.error('[Connectors] Failed to load:', err);
-    return DEFAULT_CONNECTORS;
   }
+  if (updated) {
+    saveConnectors(parsed);
+  }
+
+  return parsed;
 };
 
 const saveConnectors = (data: ConnectorsData): void => {
-  ensureDataDir();
-
-  try {
-    fs.writeFileSync(CONNECTORS_FILE, JSON.stringify(data, null, 2));
-  } catch (err) {
-    console.error('[Connectors] Failed to save:', err);
-  }
+  safeWriteJSON(CONNECTORS_PATH, data);
 };
 
 // --- Public API ---

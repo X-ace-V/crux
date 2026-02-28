@@ -8,7 +8,7 @@ import {
   deleteProviderKey,
 } from '../services/apiKeys.js';
 import { authenticate } from '../services/opencode.js';
-import { state } from '../state.js';
+import { globalState } from '../state.js';
 
 const PROVIDER_NAMES: Record<string, string> = {
   openai: 'Open AI',
@@ -75,7 +75,6 @@ const PROVIDER_VALIDATION: Record<string, {
 async function validateProviderKey(providerId: string, apiKey: string): Promise<string | null> {
   const config = PROVIDER_VALIDATION[providerId];
   if (!config) {
-    // No validation config for this provider — skip validation
     return null;
   }
 
@@ -86,18 +85,17 @@ async function validateProviderKey(providerId: string, apiKey: string): Promise<
     const res = await fetch(url, {
       method: 'GET',
       headers,
-      signal: AbortSignal.timeout(10000), // 10s timeout
+      signal: AbortSignal.timeout(10000),
     });
 
     if (res.ok) {
-      return null; // valid
+      return null;
     }
 
     if (res.status === 401 || res.status === 403) {
       return `Invalid API key for ${PROVIDER_NAMES[providerId] || providerId}`;
     }
 
-    // Some other error (rate limit, server error, etc.)
     const body = await res.text().catch(() => '');
     return `${PROVIDER_NAMES[providerId] || providerId} returned ${res.status}: ${body.slice(0, 200)}`;
   } catch (err) {
@@ -143,14 +141,17 @@ export const saveProviderKeyRoute = async (
     return reply.code(400).send({ error: validationError });
   }
 
-  // Key is valid — save it and register with OpenCode
+  // Key is valid — save it and register with OpenCode on ALL running sessions
   saveProviderKey(id, apiKey.trim());
 
-  if (state.client) {
-    try {
-      await authenticate(id, apiKey.trim());
-    } catch (err) {
-      console.error(`[Models] authenticate() failed after validation for ${id}:`, err);
+  for (const [, ss] of globalState.sessions) {
+    if (ss.client) {
+      try {
+        await authenticate(ss, id, apiKey.trim());
+        console.log(`[Models] Authenticated ${id} on session ${ss.sessionId}`);
+      } catch (err) {
+        console.error(`[Models] authenticate() failed for ${id} on session ${ss.sessionId}:`, err);
+      }
     }
   }
 

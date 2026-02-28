@@ -1,14 +1,7 @@
 // services/apiKeys.ts
 
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const DATA_DIR = path.join(__dirname, '..', 'data');
-const MODELS_FILE = path.join(DATA_DIR, 'models.json');
+import { MODELS_PATH } from '../config.js';
+import { safeReadJSON, safeWriteJSON } from './storage.js';
 
 const VALID_PROVIDERS = [
   'openai', 'anthropic', 'google', 'deepseek',
@@ -24,37 +17,12 @@ interface StoredKey {
 
 type ModelsData = Record<string, StoredKey>;
 
-const ensureDataDir = (): void => {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-};
-
 const loadModels = (): ModelsData => {
-  ensureDataDir();
-
-  if (!fs.existsSync(MODELS_FILE)) {
-    saveModels({});
-    return {};
-  }
-
-  try {
-    const data = fs.readFileSync(MODELS_FILE, 'utf-8');
-    return JSON.parse(data);
-  } catch (err) {
-    console.error('[ApiKeys] Failed to load:', err);
-    return {};
-  }
+  return safeReadJSON<ModelsData>(MODELS_PATH, {});
 };
 
 const saveModels = (data: ModelsData): void => {
-  ensureDataDir();
-
-  try {
-    fs.writeFileSync(MODELS_FILE, JSON.stringify(data, null, 2));
-  } catch (err) {
-    console.error('[ApiKeys] Failed to save:', err);
-  }
+  safeWriteJSON(MODELS_PATH, data);
 };
 
 export const isValidProvider = (id: string): id is ProviderId => {

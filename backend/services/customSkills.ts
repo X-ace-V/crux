@@ -3,14 +3,10 @@
 
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { CUSTOM_SKILLS_PATH, SKILLS_STORE_PATH, CRUX_DATA_DIR } from '../config.js';
+import { safeReadJSON, safeWriteJSON } from './storage.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const DATA_DIR = path.join(__dirname, '..', 'data');
-export const SKILLS_STORE_DIR = path.join(DATA_DIR, 'skills-store');
-const CUSTOM_SKILLS_FILE = path.join(DATA_DIR, 'custom-skills.json');
+export const SKILLS_STORE_DIR = SKILLS_STORE_PATH;
 
 export interface CustomSkillConfig {
   id: string;
@@ -27,8 +23,8 @@ export interface CustomSkillConfig {
 // ============================================
 
 const ensureDataDir = (): void => {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (!fs.existsSync(CRUX_DATA_DIR)) {
+    fs.mkdirSync(CRUX_DATA_DIR, { recursive: true });
   }
 };
 
@@ -40,26 +36,11 @@ const ensureSkillsStoreDir = (): void => {
 };
 
 export const loadCustomSkillsRegistry = (): Record<string, CustomSkillConfig> => {
-  ensureDataDir();
-  if (!fs.existsSync(CUSTOM_SKILLS_FILE)) {
-    return {};
-  }
-  try {
-    const data = fs.readFileSync(CUSTOM_SKILLS_FILE, 'utf-8');
-    return JSON.parse(data);
-  } catch (err) {
-    console.error('[CustomSkills] Failed to load registry:', err);
-    return {};
-  }
+  return safeReadJSON<Record<string, CustomSkillConfig>>(CUSTOM_SKILLS_PATH, {});
 };
 
 export const saveCustomSkillsRegistry = (data: Record<string, CustomSkillConfig>): void => {
-  ensureDataDir();
-  try {
-    fs.writeFileSync(CUSTOM_SKILLS_FILE, JSON.stringify(data, null, 2));
-  } catch (err) {
-    console.error('[CustomSkills] Failed to save registry:', err);
-  }
+  safeWriteJSON(CUSTOM_SKILLS_PATH, data);
 };
 
 // ============================================

@@ -1,5 +1,5 @@
 // listeners/index.ts
-import { state } from '../state.js';
+import { SessionState, globalState } from '../state.js';
 import { sendSSE, sendError } from '../services/sse.js';
 import { handleMessagePartUpdated, handleMessageUpdated, resetMessageTracking } from './messageHandlers.js';
 import { handleSessionStatus, handleSessionIdle, handleSessionDiff } from './sessionHandlers.js';
@@ -29,38 +29,56 @@ interface FileEditedProperties {
   file?: string;
 }
 
-export const startEventListener = async (): Promise<void> => {
-  if (!state.client) throw new Error('Client not initialized');
+/**
+ * Start event listener for a specific session.
+ * Uses the session's client and stores the abort controller on the session.
+ */
+export const startEventListener = async (sessionState: SessionState): Promise<void> => {
+  if (!sessionState.client) throw new Error('Client not initialized');
+
+  // Abort any previous listener for this session
+  if (sessionState.eventAbortController) {
+    sessionState.eventAbortController.abort();
+  }
+
+  const abortController = new AbortController();
+  sessionState.eventAbortController = abortController;
 
   try {
-    const events = await state.client.event.subscribe();
-    console.log('[LISTENER] Subscribed.');
+    const events = await sessionState.client.event.subscribe();
+    console.log(`[LISTENER] Subscribed for session ${sessionState.sessionId}.`);
 
     for await (const event of events.stream as AsyncIterable<Event>) {
+      // Check if aborted
+      if (abortController.signal.aborted) {
+        console.log(`[LISTENER] Aborted for session ${sessionState.sessionId}`);
+        break;
+      }
+
       const { type, properties } = event;
 
       switch (type) {
         case 'message.part.updated':
-          handleMessagePartUpdated(properties);
+          handleMessagePartUpdated(properties, sessionState);
           break;
 
         case 'message.updated':
-          handleMessageUpdated(properties);
+          handleMessageUpdated(properties, sessionState);
           break;
 
         case 'session.status':
-          handleSessionStatus(properties);
+          handleSessionStatus(properties, sessionState);
           break;
 
         case 'session.idle':
-          handleSessionIdle().catch((err) => {
+          handleSessionIdle(sessionState).catch((err) => {
             console.error('[SESSION IDLE ERROR]', err);
             sendError(err.message);
           });
           break;
 
         case 'session.diff':
-          handleSessionDiff(properties);
+          handleSessionDiff(properties, sessionState);
           break;
 
         case 'todo.updated':
@@ -72,8 +90,8 @@ export const startEventListener = async (): Promise<void> => {
           break;
 
         case 'server.connected':
-          resetMessageTracking();
-          sendSSE('system', { message: 'OpenCode server connected' });
+          resetMessageTracking(sessionState);
+          sendSSE('system', { message: 'OpenCode server connected', sessionId: sessionState.sessionId });
           break;
 
         case 'server.heartbeat':
@@ -87,7 +105,12 @@ export const startEventListener = async (): Promise<void> => {
       }
     }
   } catch (err) {
-    console.error('[LISTENER CRASH]', err);
+    // Don't log abort errors as crashes
+    if (abortController.signal.aborted) {
+      console.log(`[LISTENER] Cleanly stopped for session ${sessionState.sessionId}`);
+      return;
+    }
+    console.error(`[LISTENER CRASH] Session ${sessionState.sessionId}:`, err);
     sendError((err as Error).message);
   }
 };

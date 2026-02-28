@@ -3,18 +3,29 @@ import 'dotenv/config';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
-import { PORT, SANDBOX_PATH } from './config.js';
-import { registerRoutes } from './routes/index.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import {
+  PORT,
+  CRUX_DATA_DIR,
+  LEGACY_DATA_DIR,
+  DB_PATH,
+} from './config.js';
+import { registerRoutes } from './routes/index.js';
 import { initDatabase } from './services/database.js';
-import { startOpencodeServer, createClient, authenticate, createSession } from './services/opencode.js';
-import { startEventListener } from './listeners/index.js';
-import { state } from './state.js';
+import { globalState } from './state.js';
 import { generateSandboxSystemPrompt } from './services/systemPrompt.js';
 import { getAllProviderKeys } from './services/apiKeys.js';
 import { getDefaultModelForProvider } from './config/modelConfig.js';
+import { ensureCruxDataDir } from './services/storage.js';
+import { requireAuth } from './auth/authMiddleware.js';
+import {
+  createSession as smCreateSession,
+  stopAllSessions,
+} from './services/sessionManager.js';
+import { startEventListener } from './listeners/index.js';
+import { ulid } from 'ulid';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -33,101 +44,132 @@ await fastify.register(multipart, {
   },
 });
 
+// ============================================
+// Auth Middleware — gate all /api/ routes behind auth
+// (except /api/auth/* which handles sign-up, sign-in, OAuth callbacks)
+// ============================================
+fastify.addHook('onRequest', async (req, reply) => {
+  if (req.url.startsWith('/api/auth/')) return;  // Skip auth routes
+  if (!req.url.startsWith('/api/')) return;       // Skip non-API routes
+  await requireAuth(req, reply);                  // Gate everything else
+});
+
+// Register routes
 registerRoutes(fastify);
 
-// Ensure data directory exists
-const dataDir = path.join(__dirname, 'data');
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
-  console.log('[SERVER] Created data directory');
-}
+// ============================================
+// Data Directory Setup + Migration
+// ============================================
+
+// Ensure Crux data directory and subdirectories exist
+ensureCruxDataDir();
+console.log(`[SERVER] Crux data directory: ${CRUX_DATA_DIR}`);
+
+// One-time migration from old backend/data/ to CRUX_DATA_DIR
+const migrateFromLegacyData = () => {
+  // Only migrate if CRUX_DATA_DIR has no db.json but old data/ does
+  if (fs.existsSync(DB_PATH)) {
+    console.log('[MIGRATION] Crux data already exists, skipping migration');
+    return;
+  }
+
+  if (!fs.existsSync(LEGACY_DATA_DIR)) {
+    console.log('[MIGRATION] No legacy data/ directory found, nothing to migrate');
+    return;
+  }
+
+  console.log(`[MIGRATION] Migrating data from ${LEGACY_DATA_DIR} to ${CRUX_DATA_DIR}...`);
+
+  // Files to copy
+  const filesToCopy = [
+    'db.json',
+    'models.json',
+    'connectors.json',
+    'custom-mcps.json',
+    'custom-skills.json',
+    'usage.json',
+    'total-usage.json',
+    'registered-projects.json',
+  ];
+
+  for (const fileName of filesToCopy) {
+    const src = path.join(LEGACY_DATA_DIR, fileName);
+    const dest = path.join(CRUX_DATA_DIR, fileName);
+    if (fs.existsSync(src)) {
+      try {
+        fs.copyFileSync(src, dest);
+        console.log(`[MIGRATION] Copied ${fileName}`);
+      } catch (err) {
+        console.error(`[MIGRATION] Failed to copy ${fileName}:`, err);
+      }
+    }
+  }
+
+  // Directories to copy recursively
+  const dirsToCopy = ['skills-store', 'uploads'];
+  for (const dirName of dirsToCopy) {
+    const src = path.join(LEGACY_DATA_DIR, dirName);
+    const dest = path.join(CRUX_DATA_DIR, dirName);
+    if (fs.existsSync(src)) {
+      try {
+        copyDirRecursive(src, dest);
+        console.log(`[MIGRATION] Copied ${dirName}/`);
+      } catch (err) {
+        console.error(`[MIGRATION] Failed to copy ${dirName}/:`, err);
+      }
+    }
+  }
+
+  console.log('[MIGRATION] Data migration complete. Old data/ directory preserved.');
+};
+
+const copyDirRecursive = (src: string, dest: string): void => {
+  if (!fs.existsSync(dest)) {
+    fs.mkdirSync(dest, { recursive: true });
+  }
+  const entries = fs.readdirSync(src, { withFileTypes: true });
+  for (const entry of entries) {
+    const srcPath = path.join(src, entry.name);
+    const destPath = path.join(dest, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(srcPath, destPath);
+    } else {
+      fs.copyFileSync(srcPath, destPath);
+    }
+  }
+};
+
+migrateFromLegacyData();
 
 // Initialize database
 await initDatabase();
 
 // ============================================
-// Auto-start OpenCode with Sandbox
-// This ensures MCPs are always available
+// Auto-start Sandbox Session
 // ============================================
-
-// Helper: Retry a function with exponential backoff
-const retryWithBackoff = async <T>(
-  fn: () => Promise<T>,
-  maxRetries: number = 10,
-  initialDelayMs: number = 500
-): Promise<T> => {
-  let lastError: Error | null = null;
-
-  for (let i = 0; i < maxRetries; i++) {
-    try {
-      return await fn();
-    } catch (err) {
-      lastError = err as Error;
-      const delay = initialDelayMs * Math.pow(1.5, i);
-      console.log(`[SERVER] Retry ${i + 1}/${maxRetries} in ${Math.round(delay)}ms...`);
-      await new Promise(resolve => setTimeout(resolve, delay));
-    }
-  }
-
-  throw lastError || new Error('Max retries exceeded');
-};
 
 const startSandboxMode = async () => {
   try {
-    // Ensure sandbox directory exists
-    if (!fs.existsSync(SANDBOX_PATH)) {
-      fs.mkdirSync(SANDBOX_PATH, { recursive: true });
-      console.log('[SERVER] Created sandbox directory:', SANDBOX_PATH);
-    }
+    const sandboxSessionId = ulid();
 
-    // Start OpenCode server with sandbox folder (sandbox mode = true)
-    const serverUrl = await startOpencodeServer(SANDBOX_PATH, true);
-    console.log(`[SERVER] OpenCode sandbox server spawned at ${serverUrl}`);
+    // Create session via SessionManager
+    const sessionState = await smCreateSession({
+      sessionId: sandboxSessionId,
+      sandboxMode: true,
+    });
 
-    createClient(serverUrl);
+    console.log(`[SERVER] Sandbox session created: ${sandboxSessionId}`);
 
-    // Authenticate all stored provider keys
+    // Determine default model
     const storedKeys = getAllProviderKeys();
-
-    // Fallback: if no stored keys, try GEMINI_API_KEY env var for backward compatibility
-    if (storedKeys.length === 0 && process.env.GEMINI_API_KEY) {
-      storedKeys.push({ id: 'google', apiKey: process.env.GEMINI_API_KEY });
-      console.log('[SERVER] No stored keys, using GEMINI_API_KEY env var as fallback');
-    }
-
-    if (storedKeys.length === 0) {
-      console.warn('[SERVER] No API keys configured - user must add keys via Settings > Models');
-    }
-
-    // Authenticate each provider (with retry for server startup)
-    let firstAuthProvider: string | null = null;
-    for (const { id, apiKey } of storedKeys) {
-      try {
-        await retryWithBackoff(async () => {
-          await authenticate(id, apiKey);
-        }, 10, 500);
-        if (!firstAuthProvider) firstAuthProvider = id;
-        console.log(`[SERVER] Authenticated provider: ${id}`);
-      } catch (err) {
-        console.error(`[SERVER] Failed to authenticate provider ${id}:`, err);
-      }
-    }
-
-    // Determine default model for sandbox prompt
-    const defaultProvider = firstAuthProvider || 'google';
-    const defaultModel = getDefaultModelForProvider(defaultProvider) || 'gemini-2.5-flash';
-
-    // Create sandbox session (with retry — server may still be starting)
-    const session = await retryWithBackoff(async () => {
-      return await createSession('Sandbox Session');
-    }, 10, 500);
-    console.log(`[SERVER] Sandbox session created: ${session.id}`);
+    const firstProvider = storedKeys.length > 0 ? storedKeys[0].id : 'google';
+    const defaultModel = getDefaultModelForProvider(firstProvider) || 'gemini-2.5-flash';
 
     // Inject sandbox system prompt
-    if (state.client) {
-      const sandboxPrompt = generateSandboxSystemPrompt(defaultModel, defaultProvider);
-      await state.client.session.prompt({
-        path: { id: session.id },
+    if (sessionState.client && sessionState.opencodeSession) {
+      const sandboxPrompt = generateSandboxSystemPrompt(defaultModel, firstProvider);
+      await sessionState.client.session.prompt({
+        path: { id: sessionState.opencodeSession.id },
         body: {
           noReply: true,
           parts: [{ type: 'text', text: sandboxPrompt }],
@@ -136,19 +178,36 @@ const startSandboxMode = async () => {
       console.log('[SERVER] Sandbox system prompt injected');
     }
 
-    // Set sandbox mode state
-    state.isSandboxMode = true;
-    state.currentFolderPath = null;
+    // Set as active session
+    globalState.activeSessionId = sandboxSessionId;
 
     // Start listening to events
-    startEventListener();
-    console.log('[SERVER] OpenCode sandbox mode active - MCPs available');
+    startEventListener(sessionState);
+    console.log('[SERVER] OpenCode sandbox mode active');
   } catch (error) {
     console.error('[SERVER] Failed to start sandbox mode:', error);
   }
 };
 
 await startSandboxMode();
+
+// ============================================
+// Graceful Shutdown
+// ============================================
+
+const gracefulShutdown = async (signal: string) => {
+  console.log(`[SERVER] Received ${signal}, shutting down...`);
+  await stopAllSessions();
+  await fastify.close();
+  process.exit(0);
+};
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+
+// ============================================
+// Start Server
+// ============================================
 
 try {
   await fastify.listen({ port: PORT });

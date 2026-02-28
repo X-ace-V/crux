@@ -2,13 +2,10 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { randomUUID } from 'crypto';
+import { UPLOADS_PATH } from '../config.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-export const UPLOAD_DIR = path.join(__dirname, '..', 'data', 'uploads');
+export const UPLOAD_DIR = UPLOADS_PATH;
 
 const ALLOWED_MIME_TYPES: Record<string, string> = {
   'image/png': '.png',

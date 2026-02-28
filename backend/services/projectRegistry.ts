@@ -3,13 +3,8 @@
 
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const DATA_DIR = path.join(__dirname, '..', 'data');
-const REGISTERED_PROJECTS_FILE = path.join(DATA_DIR, 'registered-projects.json');
+import { REGISTERED_PROJECTS_PATH } from '../config.js';
+import { safeReadJSON, safeWriteJSON } from './storage.js';
 
 export interface RegisteredProject {
   path: string;
@@ -21,33 +16,12 @@ interface RegisteredProjectsData {
   projects: RegisteredProject[];
 }
 
-const ensureDataDir = (): void => {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-};
-
 const loadRegistry = (): RegisteredProjectsData => {
-  ensureDataDir();
-  if (!fs.existsSync(REGISTERED_PROJECTS_FILE)) {
-    return { projects: [] };
-  }
-  try {
-    const data = fs.readFileSync(REGISTERED_PROJECTS_FILE, 'utf-8');
-    return JSON.parse(data);
-  } catch (err) {
-    console.error('[ProjectRegistry] Failed to load registry:', err);
-    return { projects: [] };
-  }
+  return safeReadJSON<RegisteredProjectsData>(REGISTERED_PROJECTS_PATH, { projects: [] });
 };
 
 const saveRegistry = (data: RegisteredProjectsData): void => {
-  ensureDataDir();
-  try {
-    fs.writeFileSync(REGISTERED_PROJECTS_FILE, JSON.stringify(data, null, 2));
-  } catch (err) {
-    console.error('[ProjectRegistry] Failed to save registry:', err);
-  }
+  safeWriteJSON(REGISTERED_PROJECTS_PATH, data);
 };
 
 /**

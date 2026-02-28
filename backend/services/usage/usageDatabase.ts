@@ -1,16 +1,8 @@
 // services/usage/usageDatabase.ts
 // Standalone JSON file storage for usage analytics (like projectRegistry, custom MCPs)
 
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const DATA_DIR = path.join(__dirname, '..', '..', 'data');
-const USAGE_FILE = path.join(DATA_DIR, 'usage.json');
-const TOTAL_USAGE_FILE = path.join(DATA_DIR, 'total-usage.json');
+import { USAGE_PATH, TOTAL_USAGE_PATH } from '../../config.js';
+import { safeReadJSON, safeWriteJSON } from '../storage.js';
 
 // ============================================
 // Types
@@ -65,33 +57,12 @@ export interface TotalUsageData {
 // File I/O
 // ============================================
 
-const ensureDataDir = (): void => {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-};
-
 const loadUsageData = (): UsageData => {
-  ensureDataDir();
-  if (!fs.existsSync(USAGE_FILE)) {
-    return { records: [] };
-  }
-  try {
-    const data = fs.readFileSync(USAGE_FILE, 'utf-8');
-    return JSON.parse(data);
-  } catch (err) {
-    console.error('[UsageDB] Failed to load usage data:', err);
-    return { records: [] };
-  }
+  return safeReadJSON<UsageData>(USAGE_PATH, { records: [] });
 };
 
 const saveUsageData = (data: UsageData): void => {
-  ensureDataDir();
-  try {
-    fs.writeFileSync(USAGE_FILE, JSON.stringify(data, null, 2));
-  } catch (err) {
-    console.error('[UsageDB] Failed to save usage data:', err);
-  }
+  safeWriteJSON(USAGE_PATH, data);
 };
 
 // ============================================
@@ -109,26 +80,11 @@ const defaultTotalUsage = (): TotalUsageData => ({
 });
 
 export const loadTotalUsage = (): TotalUsageData => {
-  ensureDataDir();
-  if (!fs.existsSync(TOTAL_USAGE_FILE)) {
-    return defaultTotalUsage();
-  }
-  try {
-    const data = fs.readFileSync(TOTAL_USAGE_FILE, 'utf-8');
-    return JSON.parse(data);
-  } catch (err) {
-    console.error('[UsageDB] Failed to load total usage:', err);
-    return defaultTotalUsage();
-  }
+  return safeReadJSON<TotalUsageData>(TOTAL_USAGE_PATH, defaultTotalUsage());
 };
 
 const saveTotalUsage = (data: TotalUsageData): void => {
-  ensureDataDir();
-  try {
-    fs.writeFileSync(TOTAL_USAGE_FILE, JSON.stringify(data, null, 2));
-  } catch (err) {
-    console.error('[UsageDB] Failed to save total usage:', err);
-  }
+  safeWriteJSON(TOTAL_USAGE_PATH, data);
 };
 
 const updateTotalUsage = (record: UsageRecord): void => {

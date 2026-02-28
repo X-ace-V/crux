@@ -1,5 +1,7 @@
 // routes/sessions.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
+import fs from 'fs';
+import path from 'path';
 import {
   createSession,
   getSession,
@@ -8,6 +10,8 @@ import {
   deleteSession,
   getMessages,
 } from '../services/database.js';
+import { stopSession as smStopSession, getSession as smGetSession } from '../services/sessionManager.js';
+import { SANDBOXES_DIR } from '../config.js';
 
 // GET /api/sessions - List all sessions
 export const listSessionsRoute = async (
@@ -129,6 +133,20 @@ export const deleteSessionRoute = async (
   const { id } = req.params;
 
   try {
+    // Stop the OpenCode server if running
+    const sessionState = smGetSession(id);
+    if (sessionState) {
+      await smStopSession(id);
+      console.log(`[SESSIONS] Stopped running session: ${id}`);
+    }
+
+    // Clean up sandbox directory if it exists
+    const sandboxPath = path.join(SANDBOXES_DIR, id);
+    if (fs.existsSync(sandboxPath)) {
+      fs.rmSync(sandboxPath, { recursive: true, force: true });
+      console.log(`[SESSIONS] Cleaned up sandbox dir: ${sandboxPath}`);
+    }
+
     const deleted = await deleteSession(id);
 
     if (!deleted) {

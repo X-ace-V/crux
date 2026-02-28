@@ -1,6 +1,6 @@
 // routes/chat.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { state } from '../state.js';
+import { globalState } from '../state.js';
 import { sendSSE } from '../services/sse.js';
 import {
   getSession,
@@ -13,6 +13,8 @@ import { generateTitle } from '../services/titleGenerator.js';
 import { getImageAsBase64 } from './upload.js';
 import { hasProviderKey, getProviderKey } from '../services/apiKeys.js';
 import { authenticate } from '../services/opencode.js';
+import { getSession as smGetSession } from '../services/sessionManager.js';
+import fs from 'fs';
 
 interface ChatImage {
   id: string;        // Upload ID from /api/upload/image
@@ -41,16 +43,15 @@ async function buildPromptParts(
   if (hasImages) {
     for (const img of images) {
       const imageData = await getImageAsBase64(img.id);
-      
+
       if (imageData) {
-        // OpenCode SDK format for images - uses 'file' type with data URL
         parts.push({
           type: 'file',
           url: `data:${imageData.mimeType};base64,${imageData.data}`,
           name: img.name || `image-${img.id}`,
           mime: imageData.mimeType,
         });
-        
+
         console.log(`[CHAT] Added image: ${img.id} (${imageData.mimeType})`);
       } else {
         console.warn(`[CHAT] Failed to load image: ${img.id}`);
@@ -59,16 +60,15 @@ async function buildPromptParts(
   }
 
   // Add text message with context about inline images
-  // This tells the model NOT to use analyze_image tool for attached images
   if (hasImages) {
     const imageCount = images!.length;
-    const imageText = imageCount === 1 
+    const imageText = imageCount === 1
       ? "I've attached an image above that you can see directly in this message."
       : `I've attached ${imageCount} images above that you can see directly in this message.`;
-    
-    parts.push({ 
-      type: 'text', 
-      text: `${imageText} Please analyze the image(s) directly - do NOT use the analyze_image tool since the image is already visible to you.\n\nUser message: ${message}` 
+
+    parts.push({
+      type: 'text',
+      text: `${imageText} Please analyze the image(s) directly - do NOT use the analyze_image tool since the image is already visible to you.\n\nUser message: ${message}`
     });
   } else {
     parts.push({ type: 'text', text: message });
@@ -87,7 +87,13 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     provider = 'google',
   } = req.body;
 
-  if (!state.client || !state.session?.id) {
+  // Look up session state from SessionManager
+  const sessionState = smGetSession(sessionId);
+
+  // If no running session for this sessionId, check if there's an active session
+  const activeState = sessionState || (globalState.activeSessionId ? smGetSession(globalState.activeSessionId) : undefined);
+
+  if (!activeState || !activeState.client || !activeState.opencodeSession?.id) {
     return reply.code(503).send({ error: 'OpenCode server is starting up. Please try again in a moment.' });
   }
 
@@ -106,11 +112,10 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
   }
 
   // Ensure provider is authenticated before sending prompt
-  // (handles case where key was saved after server/session startup)
   const providerKey = getProviderKey(provider);
-  if (providerKey && state.client) {
+  if (providerKey && activeState.client) {
     try {
-      await authenticate(provider, providerKey);
+      await authenticate(activeState, provider, providerKey);
     } catch (err) {
       console.error(`[CHAT] Failed to authenticate ${provider}:`, err);
     }
@@ -123,26 +128,29 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
     // Create session if it doesn't exist (sandbox mode)
     if (!session) {
-      const mode = state.isSandboxMode ? 'sandbox' : 'opencode';
-      session = await createSession(sessionId, mode, state.currentFolderPath);
+      const mode = activeState.isSandboxMode ? 'sandbox' : 'opencode';
+      session = await createSession(sessionId, mode, activeState.folderPath);
       console.log(`[CHAT] Created new ${mode} session: ${sessionId}`);
 
       // Store OpenCode session ID and projectID for resumption
-      if (state.session) {
-        const opencodeProjectId = (state.session as any).projectID || null;
+      if (activeState.opencodeSession) {
+        const opencodeProjectId = (activeState.opencodeSession as any).projectID || null;
         await updateSession(sessionId, {
-          opencodeSessionId: state.session.id,
+          opencodeSessionId: activeState.opencodeSession.id,
           opencodeProjectId,
         });
-        console.log(`[CHAT] Linked to OpenCode session: ${state.session.id}, projectId: ${opencodeProjectId}`);
+        console.log(`[CHAT] Linked to OpenCode session: ${activeState.opencodeSession.id}, projectId: ${opencodeProjectId}`);
       }
     }
 
-    // Update current session ID in state for event handlers
-    state.currentSessionId = sessionId;
+    // Ensure sandbox directory exists if sandbox mode
+    if (activeState.isSandboxMode && activeState.sandboxPath) {
+      fs.mkdirSync(activeState.sandboxPath, { recursive: true });
+    }
+
     // Track current model/provider for usage recording
-    state.currentModel = model;
-    state.currentProvider = provider;
+    activeState.currentModel = model;
+    activeState.currentProvider = provider;
 
     // Store user message (with image references)
     const userMessageId = `user-${Date.now()}`;
@@ -150,9 +158,8 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       id: userMessageId,
       role: 'user',
       content: message,
-      // Store image IDs for history/display purposes
-      ...(images && images.length > 0 && { 
-        images: images.map(img => img.id) 
+      ...(images && images.length > 0 && {
+        images: images.map(img => img.id)
       }),
     });
 
@@ -165,7 +172,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       parts: [],
     });
 
-    console.log(`[CHAT] Sending prompt to ${state.session.id} with model: ${provider}/${model}, agent: ${agent}, images: ${images?.length || 0}`);
+    console.log(`[CHAT] Sending prompt to ${activeState.opencodeSession.id} with model: ${provider}/${model}, agent: ${agent}, images: ${images?.length || 0}`);
 
     // Generate title async if first message
     if (isFirstMessage) {
@@ -179,9 +186,9 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     const parts = await buildPromptParts(message, images);
 
     // Don't await - let it run in background, events will stream
-    state.client.session
+    activeState.client!.session
       .prompt({
-        path: { id: state.session.id },
+        path: { id: activeState.opencodeSession.id },
         body: {
           parts,
           model: {
@@ -194,8 +201,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       .then((response: any) => {
         console.log('[PROMPT RESPONSE]:', JSON.stringify(response).substring(0, 500));
 
-        // If events didn't stream it, send the final response
-        // Note: This is a fallback - normally events handle this
         if (response?.parts) {
           let finalText = '';
           for (const part of response.parts) {

@@ -1,8 +1,8 @@
 // listeners/messageHandlers.ts
-import { state } from '../state.js';
+import { SessionState, globalState } from '../state.js';
 import { sendSSE } from '../services/sse.js';
 import { parseToolData } from '../utils/toolParser.js';
-import { 
+import {
   appendMessagePart,
   getLastEmptyAssistantMessageId,
 } from '../services/database.js';
@@ -19,15 +19,6 @@ import {
 } from '../utils/messageStateHelpers.js';
 import { processQueuedDiffs } from './sessionHandlers.js';
 import { recordUsage } from '../services/usage/usage.js';
-
-// Track message roles by messageID
-const messageRoles = new Map<string, string>();
-
-// Track the current assistant message ID for file diffs
-let currentAssistantMessageId: string | null = null;
-
-// Track which SDK messageIds we've already tried to map (to avoid repeated DB lookups)
-const mappingAttempted = new Set<string>();
 
 export interface MessagePartProperties {
   part?: any;
@@ -52,26 +43,25 @@ export interface MessageUpdatedProperties {
  * Ensure SDK messageId is mapped to DB messageId
  * Call this before any database operations
  */
-const ensureMessageIdMapping = async (sdkMessageId: string, sessionId: string): Promise<string | null> => {
+const ensureMessageIdMapping = async (sdkMessageId: string, sessionId: string, sessionState: SessionState): Promise<string | null> => {
   // Already mapped?
-  if (hasMessageIdMapping(sdkMessageId)) {
-    return getDbMessageId(sdkMessageId);
+  if (hasMessageIdMapping(sdkMessageId, sessionState)) {
+    return getDbMessageId(sdkMessageId, sessionState);
   }
 
   // Already attempted mapping for this ID?
-  if (mappingAttempted.has(sdkMessageId)) {
-    // Return the SDK ID as fallback (mapping failed previously)
+  if (sessionState.mappingAttempted.has(sdkMessageId)) {
     return null;
   }
 
   // Mark as attempted
-  mappingAttempted.add(sdkMessageId);
+  sessionState.mappingAttempted.add(sdkMessageId);
 
   // Look up the DB messageId
   const dbMessageId = await getLastEmptyAssistantMessageId(sessionId);
 
   if (dbMessageId) {
-    registerMessageIdMapping(sdkMessageId, dbMessageId);
+    registerMessageIdMapping(sdkMessageId, dbMessageId, sessionState);
     console.log(`[MAPPING] SDK: ${sdkMessageId} -> DB: ${dbMessageId}`);
     return dbMessageId;
   }
@@ -86,14 +76,15 @@ const ensureMessageIdMapping = async (sdkMessageId: string, sessionId: string): 
 const savePartToDatabase = async (
   sessionId: string,
   sdkMessageId: string,
-  part: any
+  part: any,
+  sessionState: SessionState,
 ): Promise<boolean> => {
   // Get or create mapping
-  let dbMessageId = getDbMessageId(sdkMessageId);
-  
+  let dbMessageId = getDbMessageId(sdkMessageId, sessionState);
+
   // If no mapping exists yet, try to create one
-  if (dbMessageId === sdkMessageId && !hasMessageIdMapping(sdkMessageId)) {
-    const mappedId = await ensureMessageIdMapping(sdkMessageId, sessionId);
+  if (dbMessageId === sdkMessageId && !hasMessageIdMapping(sdkMessageId, sessionState)) {
+    const mappedId = await ensureMessageIdMapping(sdkMessageId, sessionId, sessionState);
     if (mappedId) {
       dbMessageId = mappedId;
     } else {
@@ -119,35 +110,35 @@ const savePartToDatabase = async (
  * - Stores parts incrementally to state AND database
  * - Sends SSE events for frontend real-time updates
  */
-export const handleMessagePartUpdated = async (properties: MessagePartProperties): Promise<void> => {
+export const handleMessagePartUpdated = async (properties: MessagePartProperties, sessionState: SessionState): Promise<void> => {
   const part = properties.part;
   if (!part) return;
 
   const messageId: string = part.messageID;
   const partId: string = part.id;
-  const sessionId = state.currentSessionId;
+  const sessionId = sessionState.sessionId;
 
   // Skip user messages
-  if (messageRoles.get(messageId) === 'user') {
+  if (sessionState.messageRoles.get(messageId) === 'user') {
     return;
   }
 
   // Track assistant message ID and process queued diffs
-  const isNewAssistantMessage = currentAssistantMessageId !== messageId;
-  currentAssistantMessageId = messageId;
+  const isNewAssistantMessage = sessionState.currentAssistantMessageId !== messageId;
+  sessionState.currentAssistantMessageId = messageId;
 
   // Get or create message state (using SDK messageId for in-memory tracking)
-  const msgState = getMessageState(messageId, sessionId || undefined);
+  const msgState = getMessageState(messageId, sessionId, sessionState);
 
   // Register SDK->DB mapping on first encounter
   if (isNewAssistantMessage && sessionId) {
     console.log(`[MESSAGE] New assistant message detected: ${messageId}`);
-    
+
     // Ensure mapping exists before any DB operations
-    await ensureMessageIdMapping(messageId, sessionId);
-    
+    await ensureMessageIdMapping(messageId, sessionId, sessionState);
+
     // Process any diffs that arrived before we had a messageId
-    processQueuedDiffs(messageId, sessionId);
+    processQueuedDiffs(messageId, sessionId, sessionState);
   }
 
   // Check if this part already exists (for detecting new vs update)
@@ -157,7 +148,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
 
   // REASONING
   if (part.type === 'reasoning' && part.text) {
-    const reasoningPart = addReasoningPart(messageId, partId, part.text);
+    const reasoningPart = addReasoningPart(messageId, partId, part.text, sessionState);
 
     console.log(`[REASONING]: ${part.text.substring(0, 50)}...`);
 
@@ -169,7 +160,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
         text: reasoningPart.text,
         timestamp: reasoningPart.timestamp,
         order: reasoningPart.order,
-      });
+      }, sessionState);
     }
 
     // Send SSE - frontend should APPEND to thinking panel
@@ -182,13 +173,13 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
       isNew: isNewPart,
       contentType: 'reasoning',
       streamStatus: isNewPart ? 'start' : 'streaming',
-      textStarted: hasTextStarted(messageId),
+      textStarted: hasTextStarted(messageId, sessionState),
     });
   }
 
   // TEXT (final response)
   else if (part.type === 'text' && part.text) {
-    const textPart = addTextPart(messageId, partId, part.text);
+    const textPart = addTextPart(messageId, partId, part.text, sessionState);
     const textJustStarted = msgState.textParts.size === 1 && isNewPart;
 
     console.log(`[TEXT]: ${part.text.substring(0, 50)}...`);
@@ -201,7 +192,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
         text: textPart.text,
         timestamp: textPart.timestamp,
         order: textPart.order,
-      });
+      }, sessionState);
     }
 
     // Send SSE
@@ -247,12 +238,11 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
       input,
       output,
       parsed.data,
-      title
+      title,
+      sessionState,
     );
 
-    // Save ALL tool states, not just completed
-    // This ensures we have complete history
-    // The DB will update existing entries by part ID
+    // Save ALL tool states to DB
     if (sessionId) {
       const toolPartForDb = {
         id: toolPart.id,
@@ -268,8 +258,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
         order: toolPart.order,
       };
 
-      // Save all states - DB will merge/update
-      savePartToDatabase(sessionId, messageId, toolPartForDb);
+      savePartToDatabase(sessionId, messageId, toolPartForDb, sessionState);
 
       if (status === 'completed' || status === 'error') {
         console.log(`[TOOL COMPLETE] ${toolName}: output size = ${
@@ -324,24 +313,25 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
  * - Tracks message roles
  * - Marks messages as complete (but doesn't save - that happens on session.idle)
  */
-export const handleMessageUpdated = (properties: MessageUpdatedProperties): void => {
+export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessionState: SessionState): void => {
   const info = properties.info;
   if (!info) return;
 
   // Track message role
   if (info.id && info.role) {
-    messageRoles.set(info.id, info.role);
+    sessionState.messageRoles.set(info.id, info.role);
   }
 
   // Mark assistant messages as complete when done
   if (info.role === 'assistant' && info.time?.completed && info.id) {
     console.log(`[MESSAGE COMPLETE]: ${info.id}`);
 
-    markMessageComplete(info.id);
+    markMessageComplete(info.id, sessionState);
 
     // Record usage analytics
-    if (state.currentSessionId && (info.cost !== undefined || info.tokens !== undefined)) {
-      const dbMessageId = getDbMessageId(info.id) || info.id;
+    const sessionId = sessionState.sessionId;
+    if (sessionId && (info.cost !== undefined || info.tokens !== undefined)) {
+      const dbMessageId = getDbMessageId(info.id, sessionState) || info.id;
       const t = info.tokens as any;
       const input = t?.input || 0;
       const output = t?.output || 0;
@@ -351,10 +341,10 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties): void
       const total = t?.total || (input + output + reasoning);
 
       recordUsage(
-        state.currentSessionId,
+        sessionId,
         dbMessageId,
-        state.currentModel,
-        state.currentProvider,
+        sessionState.currentModel,
+        sessionState.currentProvider,
         info.cost || 0,
         { total, input, output, reasoning, cache: { read: cacheRead, write: cacheWrite } }
       );
@@ -363,7 +353,7 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties): void
     // Send completion event (but DON'T save to DB yet - wait for session.idle)
     sendSSE('message_complete', {
       id: info.id,
-      sessionId: state.currentSessionId,
+      sessionId: sessionState.sessionId,
       sessionID: info.sessionID,
       role: info.role,
       cost: info.cost,
@@ -378,24 +368,24 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties): void
 /**
  * Get current assistant message ID (for file diffs from sessionHandlers)
  */
-export const getCurrentAssistantMessageId = (): string | null => {
-  return currentAssistantMessageId;
+export const getCurrentAssistantMessageId = (sessionState: SessionState): string | null => {
+  return sessionState.currentAssistantMessageId;
 };
 
 /**
  * Reset message tracking (call on new session)
  */
-export const resetMessageTracking = (): void => {
-  messageRoles.clear();
-  currentAssistantMessageId = null;
-  mappingAttempted.clear();
-  console.log('[MESSAGE] Message tracking reset');
+export const resetMessageTracking = (sessionState: SessionState): void => {
+  sessionState.messageRoles.clear();
+  sessionState.currentAssistantMessageId = null;
+  sessionState.mappingAttempted.clear();
+  console.log(`[MESSAGE] Message tracking reset for session ${sessionState.sessionId}`);
 };
 
 /**
  * Set current assistant message ID manually (for cases where parts haven't arrived yet)
  */
-export const setCurrentAssistantMessageId = (messageId: string): void => {
-  currentAssistantMessageId = messageId;
+export const setCurrentAssistantMessageId = (messageId: string, sessionState: SessionState): void => {
+  sessionState.currentAssistantMessageId = messageId;
   console.log(`[MESSAGE] Assistant message ID set manually: ${messageId}`);
 };

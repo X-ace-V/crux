@@ -7,15 +7,57 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export const PORT = 3000;
-export const OPENCODE_PORT = 3999;
 export const PLATFORM = os.platform();
 export const IS_WINDOWS = PLATFORM === 'win32';
 export const OPENCODE_CMD = IS_WINDOWS ? 'opencode.cmd' : 'opencode';
+
+// Multi-session port config
+export const OPENCODE_BASE_PORT = 4000;
+export const MAX_CONCURRENT_SESSIONS = 10;
 
 // Browser-use MCP (CDP) configuration
 export const CDP_PORT = 9222;
 export const BROWSER_USE_MCP_DIR = path.join(__dirname, 'browser-use-mcp');
 export const BROWSER_USE_SERVER = path.join(BROWSER_USE_MCP_DIR, 'server.py');
 
-// Sandbox folder path - used when no user folder is connected
-export const SANDBOX_PATH = path.join(__dirname, 'data', 'sandbox');
+// ============================================
+// Platform-aware Crux data directory
+// ============================================
+
+/**
+ * Returns the platform-specific Crux data directory:
+ * - Windows: %LOCALAPPDATA%\Crux
+ * - macOS: ~/Library/Application Support/Crux
+ * - Linux: ~/.local/share/crux
+ */
+export const getCruxDataDir = (): string => {
+  switch (PLATFORM) {
+    case 'win32': {
+      const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+      return path.join(localAppData, 'Crux');
+    }
+    case 'darwin':
+      return path.join(os.homedir(), 'Library', 'Application Support', 'Crux');
+    default:
+      // Linux and others
+      return path.join(os.homedir(), '.local', 'share', 'crux');
+  }
+};
+
+export const CRUX_DATA_DIR = getCruxDataDir();
+
+// Derived paths from CRUX_DATA_DIR
+export const DB_PATH = path.join(CRUX_DATA_DIR, 'db.json');
+export const MODELS_PATH = path.join(CRUX_DATA_DIR, 'models.json');
+export const CONNECTORS_PATH = path.join(CRUX_DATA_DIR, 'connectors.json');
+export const CUSTOM_MCPS_PATH = path.join(CRUX_DATA_DIR, 'custom-mcps.json');
+export const CUSTOM_SKILLS_PATH = path.join(CRUX_DATA_DIR, 'custom-skills.json');
+export const SKILLS_STORE_PATH = path.join(CRUX_DATA_DIR, 'skills-store');
+export const UPLOADS_PATH = path.join(CRUX_DATA_DIR, 'uploads');
+export const USAGE_PATH = path.join(CRUX_DATA_DIR, 'usage.json');
+export const TOTAL_USAGE_PATH = path.join(CRUX_DATA_DIR, 'total-usage.json');
+export const REGISTERED_PROJECTS_PATH = path.join(CRUX_DATA_DIR, 'registered-projects.json');
+export const SANDBOXES_DIR = path.join(CRUX_DATA_DIR, 'sandboxes');
+
+// Legacy path for migration detection
+export const LEGACY_DATA_DIR = path.join(__dirname, 'data');

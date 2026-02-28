@@ -7,13 +7,11 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { state } from '../state.js';
 import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } from './connectors.js';
-import { BROWSER_USE_SERVER } from '../config.js';
+import { BROWSER_USE_SERVER, CUSTOM_MCPS_PATH, CRUX_DATA_DIR } from '../config.js';
+import { safeReadJSON, safeWriteJSON } from './storage.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-const DATA_DIR = path.join(__dirname, '..', 'data');
-const CUSTOM_MCPS_FILE = path.join(DATA_DIR, 'custom-mcps.json');
 
 // Auth types for different MCPs
 export type MCPAuthType = 'opencode_oauth' | 'custom_oauth' | 'none';
@@ -338,35 +336,14 @@ export const getGoogleWorkspaceCredentialPaths = (): { oauthKeysPath: string; cr
 // Custom MCP Persistence
 // ============================================
 
-const ensureDataDir = (): void => {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-};
-
 /** Load custom MCPs from disk. Returns empty object if file doesn't exist. */
 const loadCustomMCPs = (): Record<string, CustomMCPConfig> => {
-  ensureDataDir();
-  if (!fs.existsSync(CUSTOM_MCPS_FILE)) {
-    return {};
-  }
-  try {
-    const data = fs.readFileSync(CUSTOM_MCPS_FILE, 'utf-8');
-    return JSON.parse(data);
-  } catch (err) {
-    console.error('[MCPAuth] Failed to load custom MCPs:', err);
-    return {};
-  }
+  return safeReadJSON<Record<string, CustomMCPConfig>>(CUSTOM_MCPS_PATH, {});
 };
 
 /** Save custom MCPs to disk. */
 const saveCustomMCPs = (data: Record<string, CustomMCPConfig>): void => {
-  ensureDataDir();
-  try {
-    fs.writeFileSync(CUSTOM_MCPS_FILE, JSON.stringify(data, null, 2));
-  } catch (err) {
-    console.error('[MCPAuth] Failed to save custom MCPs:', err);
-  }
+  safeWriteJSON(CUSTOM_MCPS_PATH, data);
 };
 
 let _customMCPsInitialized = false;

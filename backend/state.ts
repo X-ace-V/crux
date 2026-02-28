@@ -72,7 +72,92 @@ export interface MessageState {
 }
 
 // ============================================
-// Global State
+// Per-Session State (replaces single global State)
+// ============================================
+
+export interface SessionState {
+  sessionId: string;
+  client: OpencodeClient | null;
+  opencodeSession: Session | null;
+  serverProcess: ChildProcess | null;
+  port: number;
+  isSandboxMode: boolean;
+  folderPath: string | null;
+  sandboxPath: string | null;
+  activeMcpId: string | null;
+  browserProcess: ChildProcess | null;
+  currentModel: string;
+  currentProvider: string;
+  // Per-session message state
+  messageStates: Map<string, MessageState>;
+  pendingMessageIds: Set<string>;
+  sdkToDbMessageId: Map<string, string>;
+  // Per-session message tracking (moved from messageHandlers module scope)
+  messageRoles: Map<string, string>;
+  currentAssistantMessageId: string | null;
+  mappingAttempted: Set<string>;
+  // Per-session pending diffs (moved from sessionHandlers module scope)
+  pendingDiffs: Array<{ path: string; diffString: string | undefined; timestamp: number }>;
+  // Event listener abort controller
+  eventAbortController: AbortController | null;
+}
+
+// ============================================
+// Global State (shared across sessions)
+// ============================================
+
+export interface GlobalState {
+  sseResponse: ServerResponse | null;
+  sessions: Map<string, SessionState>;
+  usedPorts: Set<number>;
+  activeSessionId: string | null;
+}
+
+/**
+ * Create a new empty SessionState
+ */
+export const createSessionState = (
+  sessionId: string,
+  port: number,
+  sandboxMode: boolean = true,
+  folderPath: string | null = null,
+  sandboxPath: string | null = null,
+): SessionState => ({
+  sessionId,
+  client: null,
+  opencodeSession: null,
+  serverProcess: null,
+  port,
+  isSandboxMode: sandboxMode,
+  folderPath,
+  sandboxPath,
+  activeMcpId: null,
+  browserProcess: null,
+  currentModel: 'gemini-2.5-flash',
+  currentProvider: 'google',
+  messageStates: new Map(),
+  pendingMessageIds: new Set(),
+  sdkToDbMessageId: new Map(),
+  messageRoles: new Map(),
+  currentAssistantMessageId: null,
+  mappingAttempted: new Set(),
+  pendingDiffs: [],
+  eventAbortController: null,
+});
+
+// Global state singleton
+export const globalState: GlobalState = {
+  sseResponse: null,
+  sessions: new Map(),
+  usedPorts: new Set(),
+  activeSessionId: null,
+};
+
+// ============================================
+// Legacy compatibility — `state` export
+// This is a facade that delegates to the active session.
+// Kept so that files not yet refactored can still import `state`.
+// Will be removed once all consumers are migrated.
 // ============================================
 
 export interface State {
@@ -84,35 +169,56 @@ export interface State {
   messageStates: Map<string, MessageState>;
   pendingMessageIds: Set<string>;
   sdkToDbMessageId: Map<string, string>;
-  // Sandbox mode tracking
   isSandboxMode: boolean;
   currentFolderPath: string | null;
-  // Currently active MCP (tools loaded in agent context)
   activeMcpId: string | null;
-  // Chrome process launched with CDP for browser-use MCP
   browserProcess: ChildProcess | null;
-  // Current model/provider (for usage tracking)
   currentModel: string;
   currentProvider: string;
 }
 
-export const state: State = {
-  client: null,
-  session: null,
-  serverProcess: null,
-  sseResponse: null,
-  currentSessionId: null,
-  messageStates: new Map(),
-  pendingMessageIds: new Set(),
-  sdkToDbMessageId: new Map(),
-  // Sandbox mode - true when no user folder is connected
-  isSandboxMode: true,
-  currentFolderPath: null,
-  // No MCP tools loaded initially
-  activeMcpId: null,
-  // No browser process initially
-  browserProcess: null,
-  // Default model/provider
-  currentModel: 'gemini-2.5-flash',
-  currentProvider: 'google',
+const getActiveSession = (): SessionState | undefined => {
+  if (!globalState.activeSessionId) return undefined;
+  return globalState.sessions.get(globalState.activeSessionId);
 };
+
+export const state: State = new Proxy({} as State, {
+  get(_target, prop: string) {
+    const active = getActiveSession();
+    switch (prop) {
+      case 'client': return active?.client ?? null;
+      case 'session': return active?.opencodeSession ?? null;
+      case 'serverProcess': return active?.serverProcess ?? null;
+      case 'sseResponse': return globalState.sseResponse;
+      case 'currentSessionId': return globalState.activeSessionId;
+      case 'messageStates': return active?.messageStates ?? new Map();
+      case 'pendingMessageIds': return active?.pendingMessageIds ?? new Set();
+      case 'sdkToDbMessageId': return active?.sdkToDbMessageId ?? new Map();
+      case 'isSandboxMode': return active?.isSandboxMode ?? true;
+      case 'currentFolderPath': return active?.folderPath ?? null;
+      case 'activeMcpId': return active?.activeMcpId ?? null;
+      case 'browserProcess': return active?.browserProcess ?? null;
+      case 'currentModel': return active?.currentModel ?? 'gemini-2.5-flash';
+      case 'currentProvider': return active?.currentProvider ?? 'google';
+      default: return undefined;
+    }
+  },
+  set(_target, prop: string, value) {
+    const active = getActiveSession();
+    switch (prop) {
+      case 'client': if (active) active.client = value; break;
+      case 'session': if (active) active.opencodeSession = value; break;
+      case 'serverProcess': if (active) active.serverProcess = value; break;
+      case 'sseResponse': globalState.sseResponse = value; break;
+      case 'currentSessionId': globalState.activeSessionId = value; break;
+      case 'isSandboxMode': if (active) active.isSandboxMode = value; break;
+      case 'currentFolderPath': if (active) active.folderPath = value; break;
+      case 'activeMcpId': if (active) active.activeMcpId = value; break;
+      case 'browserProcess': if (active) active.browserProcess = value; break;
+      case 'currentModel': if (active) active.currentModel = value; break;
+      case 'currentProvider': if (active) active.currentProvider = value; break;
+      default: break;
+    }
+    return true;
+  },
+});

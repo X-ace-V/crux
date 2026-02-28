@@ -1,0 +1,224 @@
+// services/sessionManager.ts
+// Core orchestrator for multi-session OpenCode server management
+
+import net from 'net';
+import fs from 'fs';
+import path from 'path';
+import {
+  OPENCODE_BASE_PORT,
+  MAX_CONCURRENT_SESSIONS,
+  SANDBOXES_DIR,
+} from '../config.js';
+import {
+  globalState,
+  createSessionState,
+  SessionState,
+} from '../state.js';
+import {
+  startOpencodeServer,
+  createClient,
+  authenticate,
+  createSession as createOpencodeSession,
+  killSessionServer,
+} from './opencode.js';
+import { getAllProviderKeys } from './apiKeys.js';
+import { getDefaultModelForProvider } from '../config/modelConfig.js';
+
+/**
+ * Test if a TCP port is available
+ */
+const isPortAvailable = (port: number): Promise<boolean> => {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once('error', () => resolve(false));
+    server.once('listening', () => {
+      server.close(() => resolve(true));
+    });
+    server.listen(port, '127.0.0.1');
+  });
+};
+
+/**
+ * Allocate a free port from the range [OPENCODE_BASE_PORT, OPENCODE_BASE_PORT + MAX_CONCURRENT_SESSIONS)
+ */
+const allocatePort = async (): Promise<number> => {
+  for (let offset = 0; offset < MAX_CONCURRENT_SESSIONS; offset++) {
+    const port = OPENCODE_BASE_PORT + offset;
+    if (globalState.usedPorts.has(port)) continue;
+    if (await isPortAvailable(port)) {
+      globalState.usedPorts.add(port);
+      return port;
+    }
+  }
+  throw new Error('No available ports for new OpenCode session');
+};
+
+/**
+ * Release a port back to the pool
+ */
+const releasePort = (port: number): void => {
+  globalState.usedPorts.delete(port);
+};
+
+/**
+ * Create a new session with its own OpenCode server process
+ */
+export const createSession = async (opts: {
+  sessionId: string;
+  folderPath?: string | null;
+  sandboxMode: boolean;
+  provider?: string;
+  model?: string;
+}): Promise<SessionState> => {
+  const { sessionId, folderPath = null, sandboxMode, provider = 'google', model = 'gemini-2.5-flash' } = opts;
+
+  // Allocate a unique port
+  const port = await allocatePort();
+
+  // Determine sandbox path if sandbox mode
+  let sandboxPath: string | null = null;
+  if (sandboxMode) {
+    sandboxPath = path.join(SANDBOXES_DIR, sessionId);
+    fs.mkdirSync(sandboxPath, { recursive: true });
+  }
+
+  // Create session state
+  const sessionState = createSessionState(
+    sessionId,
+    port,
+    sandboxMode,
+    folderPath,
+    sandboxPath,
+  );
+  sessionState.currentModel = model;
+  sessionState.currentProvider = provider;
+
+  // Determine working directory
+  const cwd = sandboxMode ? sandboxPath! : folderPath!;
+
+  // Spawn OpenCode server on the allocated port
+  const serverUrl = await startOpencodeServer(sessionState, cwd, sandboxMode);
+  console.log(`[SESSION_MGR] OpenCode server for ${sessionId} at ${serverUrl} (port ${port})`);
+
+  // Create SDK client
+  createClient(sessionState, serverUrl);
+
+  // Authenticate all stored provider keys
+  const storedKeys = getAllProviderKeys();
+
+  // Fallback: if no stored keys, try GEMINI_API_KEY env var
+  if (storedKeys.length === 0 && process.env.GEMINI_API_KEY) {
+    storedKeys.push({ id: 'google', apiKey: process.env.GEMINI_API_KEY });
+    console.log('[SESSION_MGR] No stored keys, using GEMINI_API_KEY env var as fallback');
+  }
+
+  for (const { id, apiKey } of storedKeys) {
+    try {
+      // Retry authentication with backoff since server may still be starting
+      await retryWithBackoff(async () => {
+        await authenticate(sessionState, id, apiKey);
+      }, 10, 500);
+      console.log(`[SESSION_MGR] Authenticated provider: ${id} for session ${sessionId}`);
+    } catch (err) {
+      console.error(`[SESSION_MGR] Failed to authenticate provider ${id}:`, err);
+    }
+  }
+
+  // Create OpenCode session
+  const opcodeSession = await retryWithBackoff(async () => {
+    return await createOpencodeSession(sessionState, 'Session');
+  }, 10, 500);
+  console.log(`[SESSION_MGR] OpenCode session created: ${opcodeSession.id} for ${sessionId}`);
+
+  // Register in global state
+  globalState.sessions.set(sessionId, sessionState);
+
+  return sessionState;
+};
+
+/**
+ * Get a session by ID
+ */
+export const getSession = (sessionId: string): SessionState | undefined => {
+  return globalState.sessions.get(sessionId);
+};
+
+/**
+ * Get the active session
+ */
+export const getActiveSession = (): SessionState | undefined => {
+  if (!globalState.activeSessionId) return undefined;
+  return globalState.sessions.get(globalState.activeSessionId);
+};
+
+/**
+ * Stop a session: kill its OpenCode process, release port, remove from map
+ */
+export const stopSession = async (sessionId: string): Promise<void> => {
+  const sessionState = globalState.sessions.get(sessionId);
+  if (!sessionState) return;
+
+  // Abort event listener
+  if (sessionState.eventAbortController) {
+    sessionState.eventAbortController.abort();
+    sessionState.eventAbortController = null;
+  }
+
+  // Kill OpenCode server
+  await killSessionServer(sessionState);
+
+  // Release port
+  releasePort(sessionState.port);
+
+  // Remove from global sessions
+  globalState.sessions.delete(sessionId);
+
+  // Clear active if this was the active session
+  if (globalState.activeSessionId === sessionId) {
+    globalState.activeSessionId = null;
+  }
+
+  console.log(`[SESSION_MGR] Stopped session: ${sessionId}`);
+};
+
+/**
+ * Stop all sessions (for graceful shutdown)
+ */
+export const stopAllSessions = async (): Promise<void> => {
+  const sessionIds = Array.from(globalState.sessions.keys());
+  for (const sessionId of sessionIds) {
+    await stopSession(sessionId);
+  }
+  console.log(`[SESSION_MGR] All sessions stopped`);
+};
+
+/**
+ * Check if we can create a new session
+ */
+export const canCreateNewSession = (): boolean => {
+  return globalState.sessions.size < MAX_CONCURRENT_SESSIONS;
+};
+
+/**
+ * Retry a function with exponential backoff
+ */
+const retryWithBackoff = async <T>(
+  fn: () => Promise<T>,
+  maxRetries: number = 10,
+  initialDelayMs: number = 500,
+): Promise<T> => {
+  let lastError: Error | null = null;
+
+  for (let i = 0; i < maxRetries; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err as Error;
+      const delay = initialDelayMs * Math.pow(1.5, i);
+      console.log(`[SESSION_MGR] Retry ${i + 1}/${maxRetries} in ${Math.round(delay)}ms...`);
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+
+  throw lastError || new Error('Max retries exceeded');
+};

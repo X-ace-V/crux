@@ -1,9 +1,9 @@
 // listeners/sessionHandlers.ts
 import { ulid } from 'ulid';
-import { state } from '../state.js';
+import { SessionState } from '../state.js';
 import { sendSSE } from '../services/sse.js';
 import { parseDiff } from '../utils/diffParser.js';
-import { 
+import {
   updateLastEmptyAssistantMessage,
   appendMessagePart,
 } from '../services/database.js';
@@ -30,64 +30,54 @@ export interface SessionDiffProperties {
   diff?: string;
 }
 
-// Queue for diffs that arrive before messageId is set
-interface PendingDiff {
-  path: string;
-  diffString: string | undefined;
-  timestamp: number;
-}
-
-let pendingDiffs: PendingDiff[] = [];
-
 // Helper to get the current or most recent message ID
-const getMessageIdForDiff = (): string | null => {
-  const currentId = getCurrentAssistantMessageId();
+const getMessageIdForDiff = (sessionState: SessionState): string | null => {
+  const currentId = getCurrentAssistantMessageId(sessionState);
   if (currentId) return currentId;
-  
+
   // Fallback: get from pending message IDs
-  const pendingIds = getPendingMessageIds();
+  const pendingIds = getPendingMessageIds(sessionState);
   if (pendingIds.length > 0) {
     return pendingIds[pendingIds.length - 1];
   }
-  
+
   return null;
 };
 
-export const handleSessionStatus = (properties: SessionStatusProperties): void => {
+export const handleSessionStatus = (properties: SessionStatusProperties, sessionState: SessionState): void => {
   const status = properties.status || properties;
-  console.log(`[SESSION STATUS]: ${JSON.stringify(status)}`);
-  
+  console.log(`[SESSION STATUS] (${sessionState.sessionId}): ${JSON.stringify(status)}`);
+
   // Clear pending diffs on session start
   if (status === 'started' || status?.state === 'started') {
-    pendingDiffs = [];
+    sessionState.pendingDiffs = [];
   }
-  
-  sendSSE('session_status', { status });
+
+  sendSSE('session_status', { status, sessionId: sessionState.sessionId });
 };
 
 /**
  * Handle session.idle - THIS is when we save everything to DB
  * All parts have arrived, safe to finalize
  */
-export const handleSessionIdle = async (): Promise<void> => {
-  console.log(`[SESSION IDLE]`);
+export const handleSessionIdle = async (sessionState: SessionState): Promise<void> => {
+  const sessionId = sessionState.sessionId;
+  console.log(`[SESSION IDLE] (${sessionId})`);
 
-  const sessionId = state.currentSessionId;
-  
   if (sessionId) {
-    const pendingMessageIds = getPendingMessageIds();
-    
+    const pendingMessageIds = getPendingMessageIds(sessionState);
+
     console.log(`[SESSION IDLE] Saving ${pendingMessageIds.length} pending messages`);
 
     for (const sdkMessageId of pendingMessageIds) {
       try {
         // Process any queued diffs first
-        processQueuedDiffs(sdkMessageId, sessionId);
+        processQueuedDiffs(sdkMessageId, sessionId, sessionState);
 
         // Get accumulated data for this message (using SDK messageId for state lookup)
-        const finalText = getFinalText(sdkMessageId);
-        const finalReasoning = getFinalReasoning(sdkMessageId);
-        const allParts = getAllParts(sdkMessageId);
+        const finalText = getFinalText(sdkMessageId, sessionState);
+        const finalReasoning = getFinalReasoning(sdkMessageId, sessionState);
+        const allParts = getAllParts(sdkMessageId, sessionState);
 
         console.log(
           `[SAVING] Message: ${sdkMessageId}\n` +
@@ -117,17 +107,17 @@ export const handleSessionIdle = async (): Promise<void> => {
     }
 
     // Clear all pending messages from memory
-    clearAllPendingMessages();
-    
+    clearAllPendingMessages(sessionState);
+
     // Clear SDK->DB mappings for next batch
-    clearAllMessageIdMappings();
-    
+    clearAllMessageIdMappings(sessionState);
+
     // Clear any remaining queued diffs
-    pendingDiffs = [];
+    sessionState.pendingDiffs = [];
   }
 
   // Notify frontend that session is idle (all work complete)
-  sendSSE('session_idle', { 
+  sendSSE('session_idle', {
     idle: true,
     sessionId: sessionId,
   });
@@ -136,7 +126,7 @@ export const handleSessionIdle = async (): Promise<void> => {
 /**
  * Handle file diffs - associate with current assistant message
  */
-export const handleSessionDiff = (properties: SessionDiffProperties): void => {
+export const handleSessionDiff = (properties: SessionDiffProperties, sessionState: SessionState): void => {
   const filePath = properties.path;
   const diffString = properties.diff;
 
@@ -147,18 +137,18 @@ export const handleSessionDiff = (properties: SessionDiffProperties): void => {
     return;
   }
 
-  const sessionId = state.currentSessionId;
-  const messageId = getMessageIdForDiff();
+  const sessionId = sessionState.sessionId;
+  const messageId = getMessageIdForDiff(sessionState);
 
   // If no messageId yet, queue the diff
   if (!messageId) {
     console.warn(`[FILE CHANGE] No messageId available, queuing diff for: ${filePath}`);
-    pendingDiffs.push({
+    sessionState.pendingDiffs.push({
       path: filePath,
       diffString,
       timestamp: Date.now(),
     });
-    
+
     // Still send SSE for live updates
     const parsedDiff = parseDiff(diffString, filePath);
     sendSSE('file_change', {
@@ -172,7 +162,7 @@ export const handleSessionDiff = (properties: SessionDiffProperties): void => {
   }
 
   // Process this diff
-  processDiff(filePath, diffString, messageId, sessionId);
+  processDiff(filePath, diffString, messageId, sessionId, sessionState);
 };
 
 /**
@@ -182,7 +172,8 @@ const processDiff = (
   filePath: string,
   diffString: string | undefined,
   sdkMessageId: string,
-  sessionId: string | null
+  sessionId: string | null,
+  sessionState: SessionState,
 ): void => {
   const parsedDiff = parseDiff(diffString, filePath);
   // Use ULID for part ID to ensure proper chronological sorting
@@ -204,20 +195,17 @@ const processDiff = (
       parsedDiff.operation,
       parsedDiff.summary,
       parsedDiff.hunks,
-      diffString
+      diffString,
+      sessionState,
     );
 
     console.log(`[FILE CHANGE] Added diff part: ${fileDiffPart.id}, order: ${fileDiffPart.order}`);
 
-    // ============================================
     // Store to DB incrementally using mapped DB messageId
-    // ============================================
     if (sessionId) {
-      // Get the mapped DB messageId
-      const dbMessageId = getDbMessageId(sdkMessageId);
-      
-      // Only save if we have a proper mapping (not just the SDK ID echoed back)
-      if (hasMessageIdMapping(sdkMessageId)) {
+      const dbMessageId = getDbMessageId(sdkMessageId, sessionState);
+
+      if (hasMessageIdMapping(sdkMessageId, sessionState)) {
         appendMessagePart(sessionId, dbMessageId, {
           id: fileDiffPart.id,
           type: 'file_diff',
@@ -248,25 +236,25 @@ const processDiff = (
 /**
  * Process any queued diffs (call this when messageId becomes available)
  */
-export const processQueuedDiffs = (sdkMessageId: string, sessionId: string | null): void => {
-  if (pendingDiffs.length === 0) return;
+export const processQueuedDiffs = (sdkMessageId: string, sessionId: string | null, sessionState: SessionState): void => {
+  if (sessionState.pendingDiffs.length === 0) return;
 
-  console.log(`[FILE CHANGE] Processing ${pendingDiffs.length} queued diffs for message: ${sdkMessageId}`);
+  console.log(`[FILE CHANGE] Processing ${sessionState.pendingDiffs.length} queued diffs for message: ${sdkMessageId}`);
 
-  for (const pending of pendingDiffs) {
-    processDiff(pending.path, pending.diffString, sdkMessageId, sessionId);
+  for (const pending of sessionState.pendingDiffs) {
+    processDiff(pending.path, pending.diffString, sdkMessageId, sessionId, sessionState);
   }
 
   // Clear the queue
-  pendingDiffs = [];
+  sessionState.pendingDiffs = [];
 };
 
 /**
  * Reset session tracking (call on new session start)
  */
-export const resetSessionTracking = (): void => {
-  pendingDiffs = [];
-  clearAllMessageIdMappings();
-  resetMessageTracking();
-  console.log('[SESSION] Session tracking reset');
+export const resetSessionTracking = (sessionState: SessionState): void => {
+  sessionState.pendingDiffs = [];
+  clearAllMessageIdMappings(sessionState);
+  resetMessageTracking(sessionState);
+  console.log(`[SESSION] Session tracking reset for ${sessionState.sessionId}`);
 };

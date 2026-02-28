@@ -1,21 +1,22 @@
 // routes/resume.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import {
-  startOpencodeServer,
-  createClient,
-  authenticate,
-  createSession as createOpencodeSession,
   getSession as getOpencodeSession,
-  killServer,
+  createSession as createOpencodeSession,
+  authenticate,
 } from '../services/opencode.js';
 import { startEventListener } from '../listeners/index.js';
-import { state } from '../state.js';
-import { resetMessageTracking } from '../listeners/messageHandlers.js';
-import { clearAllPendingMessages } from '../utils/messageStateHelpers.js';
+import { globalState, SessionState } from '../state.js';
 import { getSession, updateSession } from '../services/database.js';
-import { SANDBOX_PATH } from '../config.js';
+import { SANDBOXES_DIR } from '../config.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../services/systemPrompt.js';
 import { getProviderKey, getAllProviderKeys } from '../services/apiKeys.js';
+import {
+  createSession as smCreateSession,
+  getSession as smGetSession,
+  canCreateNewSession,
+} from '../services/sessionManager.js';
+import path from 'path';
 
 interface ResumeParams {
   id: string;
@@ -48,41 +49,46 @@ export const resumeSessionRoute = async (
     }
 
     const { folderPath, mode } = dbSession;
-
-    // Kill existing server before resuming
-    await killServer();
-
-    // Clear stale state from any previous session
-    resetMessageTracking();
-    clearAllPendingMessages();
-    console.log(`[RESUME] Cleared previous session state`);
-
-    // Determine which folder to use
-    const targetFolder = folderPath || SANDBOX_PATH;
     const isSandbox = !folderPath;
 
-    // Start CLI server with the appropriate folder and mode
-    const serverUrl = await startOpencodeServer(targetFolder, isSandbox);
-    console.log(`[RESUME] OpenCode server running at ${serverUrl}`);
+    // Check if this session already has a running SessionState
+    let sessionState = smGetSession(sessionId);
 
-    // Create client and authenticate all stored providers
-    createClient(serverUrl);
-    const allKeys = getAllProviderKeys();
-    for (const { id, apiKey: key } of allKeys) {
-      try {
-        await authenticate(id, key);
-        console.log(`[RESUME] Authenticated provider: ${id}`);
-      } catch (err) {
-        console.error(`[RESUME] Failed to authenticate provider ${id}:`, err);
-      }
+    if (sessionState && sessionState.client && sessionState.opencodeSession) {
+      // Session is already running — just set it active and return (no restart)
+      globalState.activeSessionId = sessionId;
+      sessionState.currentModel = model;
+      sessionState.currentProvider = provider;
+
+      console.log(`[RESUME] Session ${sessionId} already running, set as active`);
+      return {
+        success: true,
+        sessionId,
+        opencodeSessionId: sessionState.opencodeSession.id,
+        opencodeProjectId: (sessionState.opencodeSession as any).projectID || null,
+        mode: isSandbox ? 'sandbox' : 'opencode',
+        folderPath: folderPath || null,
+        resumed: true,
+        message: 'Session already running, set as active',
+      };
     }
 
-    // Set current session ID for event handlers
-    state.currentSessionId = sessionId;
-    state.isSandboxMode = isSandbox;
-    state.currentFolderPath = folderPath;
-    state.currentModel = model;
-    state.currentProvider = provider;
+    // Not running — check capacity
+    if (!canCreateNewSession()) {
+      return reply.code(429).send({ error: 'Maximum concurrent sessions reached. Close a session first.' });
+    }
+
+    // Create new session via SessionManager
+    sessionState = await smCreateSession({
+      sessionId,
+      folderPath: isSandbox ? null : folderPath,
+      sandboxMode: isSandbox,
+      provider,
+      model,
+    });
+
+    // Set as active
+    globalState.activeSessionId = sessionId;
 
     // Try to resume existing OpenCode session if we have one stored
     const storedOpencodeSessionId = dbSession.opencodeSessionId;
@@ -96,29 +102,28 @@ export const resumeSessionRoute = async (
     if (storedOpencodeSessionId) {
       console.log(`[RESUME] Attempting to resume OpenCode session: ${storedOpencodeSessionId}`);
 
-      const existingSession = await getOpencodeSession(storedOpencodeSessionId);
+      const existingSession = await getOpencodeSession(sessionState, storedOpencodeSessionId);
 
       if (existingSession) {
-        // Session exists in OpenCode - use it directly (full context preserved)
         opencodeSessionId = existingSession.id;
         opencodeProjectId = (existingSession as any).projectID || storedProjectId;
         isResumedSession = true;
-        state.session = existingSession;
-        console.log(`[RESUME] Successfully resumed OpenCode session: ${opencodeSessionId} (projectId: ${opencodeProjectId})`);
+        sessionState.opencodeSession = existingSession;
+        console.log(`[RESUME] Successfully resumed OpenCode session: ${opencodeSessionId}`);
       } else {
-        // Session not found in OpenCode - create fresh session
-        console.log(`[RESUME] OpenCode session not found (stored projectId: ${storedProjectId}), creating fresh session`);
-        const newSession = await createOpencodeSession();
+        // Session not found — create fresh
+        console.log(`[RESUME] OpenCode session not found, creating fresh session`);
+        const newSession = await createOpencodeSession(sessionState);
         opencodeSessionId = newSession.id;
         opencodeProjectId = (newSession as any).projectID || null;
 
-        // Inject appropriate system prompt for fresh session
-        if (state.client) {
+        // Inject system prompt
+        if (sessionState.client) {
           const systemPrompt = isSandbox
             ? generateSandboxSystemPrompt(model, provider)
             : generateSystemPrompt(folderPath!, model, provider);
 
-          await state.client.session.prompt({
+          await sessionState.client.session.prompt({
             path: { id: opencodeSessionId },
             body: {
               noReply: true,
@@ -128,27 +133,23 @@ export const resumeSessionRoute = async (
           console.log(`[RESUME] System prompt injected (${isSandbox ? 'sandbox' : 'full'} mode)`);
         }
 
-        // Update DB with new OpenCode session ID and projectId
-        await updateSession(sessionId, {
-          opencodeSessionId,
-          opencodeProjectId,
-        });
-        console.log(`[RESUME] Updated DB with new OpenCode session: ${opencodeSessionId}, projectId: ${opencodeProjectId}`);
+        await updateSession(sessionId, { opencodeSessionId, opencodeProjectId });
+        console.log(`[RESUME] Updated DB with new OpenCode session: ${opencodeSessionId}`);
       }
     } else {
-      // No stored session - create new
+      // No stored session — create new
       console.log(`[RESUME] No stored OpenCode session, creating new`);
-      const newSession = await createOpencodeSession();
+      const newSession = await createOpencodeSession(sessionState);
       opencodeSessionId = newSession.id;
       opencodeProjectId = (newSession as any).projectID || null;
 
-      // Inject appropriate system prompt
-      if (state.client) {
+      // Inject system prompt
+      if (sessionState.client) {
         const systemPrompt = isSandbox
           ? generateSandboxSystemPrompt(model, provider)
           : generateSystemPrompt(folderPath!, model, provider);
 
-        await state.client.session.prompt({
+        await sessionState.client.session.prompt({
           path: { id: opencodeSessionId },
           body: {
             noReply: true,
@@ -158,16 +159,12 @@ export const resumeSessionRoute = async (
         console.log(`[RESUME] System prompt injected (${isSandbox ? 'sandbox' : 'full'} mode)`);
       }
 
-      // Update DB with new OpenCode session ID and projectId
-      await updateSession(sessionId, {
-        opencodeSessionId,
-        opencodeProjectId,
-      });
-      console.log(`[RESUME] Stored new OpenCode session: ${opencodeSessionId}, projectId: ${opencodeProjectId}`);
+      await updateSession(sessionId, { opencodeSessionId, opencodeProjectId });
+      console.log(`[RESUME] Stored new OpenCode session: ${opencodeSessionId}`);
     }
 
     // Start listening to events
-    startEventListener();
+    startEventListener(sessionState);
 
     console.log(`[RESUME] Session ${sessionId} resumed (${isSandbox ? 'sandbox' : 'folder'} mode)`);
 

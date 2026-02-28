@@ -1,6 +1,7 @@
 // utils/messageStateHelpers.ts
 import {
   state,
+  SessionState,
   MessageState,
   ReasoningPart,
   TextPart,
@@ -8,13 +9,26 @@ import {
   FileDiffPart,
 } from '../state.js';
 
+// ============================================
+// Helper to get the session state to operate on.
+// If an explicit sessionState is passed, use it.
+// Otherwise fall back to the legacy global `state` proxy.
+// ============================================
+
+const getTarget = (sessionState?: SessionState) => {
+  if (sessionState) return sessionState;
+  // Legacy fallback — uses the proxy which delegates to the active session
+  return state as unknown as Pick<SessionState, 'messageStates' | 'pendingMessageIds' | 'sdkToDbMessageId'>;
+};
+
 // SDK to DB MessageId Mapping Functions
 
 /**
  * Register a mapping from SDK messageId to DB messageId
  */
-export const registerMessageIdMapping = (sdkMessageId: string, dbMessageId: string): void => {
-  state.sdkToDbMessageId.set(sdkMessageId, dbMessageId);
+export const registerMessageIdMapping = (sdkMessageId: string, dbMessageId: string, sessionState?: SessionState): void => {
+  const target = getTarget(sessionState);
+  target.sdkToDbMessageId.set(sdkMessageId, dbMessageId);
   console.log(`[STATE] Registered messageId mapping: ${sdkMessageId} -> ${dbMessageId}`);
 };
 
@@ -22,8 +36,9 @@ export const registerMessageIdMapping = (sdkMessageId: string, dbMessageId: stri
  * Get the DB messageId for a given SDK messageId
  * Returns the original ID if no mapping exists
  */
-export const getDbMessageId = (sdkMessageId: string): string => {
-  const dbId = state.sdkToDbMessageId.get(sdkMessageId);
+export const getDbMessageId = (sdkMessageId: string, sessionState?: SessionState): string => {
+  const target = getTarget(sessionState);
+  const dbId = target.sdkToDbMessageId.get(sdkMessageId);
   if (dbId) {
     return dbId;
   }
@@ -34,29 +49,33 @@ export const getDbMessageId = (sdkMessageId: string): string => {
 /**
  * Check if we have a mapping for this SDK messageId
  */
-export const hasMessageIdMapping = (sdkMessageId: string): boolean => {
-  return state.sdkToDbMessageId.has(sdkMessageId);
+export const hasMessageIdMapping = (sdkMessageId: string, sessionState?: SessionState): boolean => {
+  const target = getTarget(sessionState);
+  return target.sdkToDbMessageId.has(sdkMessageId);
 };
 
 /**
  * Get all current mappings (for debugging)
  */
-export const getAllMessageIdMappings = (): Map<string, string> => {
-  return new Map(state.sdkToDbMessageId);
+export const getAllMessageIdMappings = (sessionState?: SessionState): Map<string, string> => {
+  const target = getTarget(sessionState);
+  return new Map(target.sdkToDbMessageId);
 };
 
 /**
  * Clear a specific mapping
  */
-export const clearMessageIdMapping = (sdkMessageId: string): void => {
-  state.sdkToDbMessageId.delete(sdkMessageId);
+export const clearMessageIdMapping = (sdkMessageId: string, sessionState?: SessionState): void => {
+  const target = getTarget(sessionState);
+  target.sdkToDbMessageId.delete(sdkMessageId);
 };
 
 /**
  * Clear all mappings (call on session reset)
  */
-export const clearAllMessageIdMappings = (): void => {
-  state.sdkToDbMessageId.clear();
+export const clearAllMessageIdMappings = (sessionState?: SessionState): void => {
+  const target = getTarget(sessionState);
+  target.sdkToDbMessageId.clear();
   console.log(`[STATE] Cleared all messageId mappings`);
 };
 
@@ -81,16 +100,17 @@ const createEmptyMessageState = (messageId: string, sessionId: string): MessageS
  * Get or create message state for a specific messageId
  * Uses SDK messageId for state management (consistent across the session)
  */
-export const getMessageState = (messageId: string, sessionId?: string): MessageState => {
-  let msgState = state.messageStates.get(messageId);
+export const getMessageState = (messageId: string, sessionId?: string, sessionState?: SessionState): MessageState => {
+  const target = getTarget(sessionState);
+  let msgState = target.messageStates.get(messageId);
 
   if (!msgState) {
     msgState = createEmptyMessageState(
       messageId,
-      sessionId || state.currentSessionId || ''
+      sessionId || ''
     );
-    state.messageStates.set(messageId, msgState);
-    state.pendingMessageIds.add(messageId);
+    target.messageStates.set(messageId, msgState);
+    target.pendingMessageIds.add(messageId);
     console.log(`[STATE] Created new message state for: ${messageId}`);
   }
 
@@ -105,9 +125,10 @@ export const getMessageState = (messageId: string, sessionId?: string): MessageS
 export const addReasoningPart = (
   messageId: string,
   partId: string,
-  text: string
+  text: string,
+  sessionState?: SessionState,
 ): ReasoningPart => {
-  const msgState = getMessageState(messageId);
+  const msgState = getMessageState(messageId, undefined, sessionState);
 
   let part = msgState.reasoningParts.get(partId);
 
@@ -139,9 +160,10 @@ export const addReasoningPart = (
 export const addTextPart = (
   messageId: string,
   partId: string,
-  text: string
+  text: string,
+  sessionState?: SessionState,
 ): TextPart => {
-  const msgState = getMessageState(messageId);
+  const msgState = getMessageState(messageId, undefined, sessionState);
 
   // Mark that text has started (signals "done thinking")
   if (!msgState.hasTextStarted) {
@@ -184,9 +206,10 @@ export const addToolCallPart = (
   input: Record<string, any>,
   output: Record<string, any>,
   parsedData: Record<string, any>,
-  title?: string
+  title?: string,
+  sessionState?: SessionState,
 ): ToolCallPart => {
-  const msgState = getMessageState(messageId);
+  const msgState = getMessageState(messageId, undefined, sessionState);
 
   let part = msgState.toolCalls.get(partId);
 
@@ -217,7 +240,7 @@ export const addToolCallPart = (
       timestamp: Date.now(),
       order: 0, // Placeholder - actual order derived from ULID sorting
     };
-    
+
     msgState.toolCalls.set(partId, part);
     msgState.parts.push(part);
 
@@ -235,18 +258,19 @@ export const addToolCallPart = (
 export const addFileDiffPart = (
   messageId: string,
   partId: string,
-  path: string,
+  filePath: string,
   operation: FileDiffPart['operation'],
   summary: { added: number; removed: number },
   hunks: any[],
-  raw?: string
+  raw?: string,
+  sessionState?: SessionState,
 ): FileDiffPart => {
-  const msgState = getMessageState(messageId);
+  const msgState = getMessageState(messageId, undefined, sessionState);
 
   console.log(`[STATE] addFileDiffPart:`, {
     messageId,
     partId,
-    path,
+    path: filePath,
     operation,
     summary,
     hunksCount: hunks?.length || 0,
@@ -257,7 +281,7 @@ export const addFileDiffPart = (
   let existingPartId: string | undefined;
 
   for (const [key, diff] of msgState.fileDiffs.entries()) {
-    if (diff.path === path) {
+    if (diff.path === filePath) {
       existingByPath = diff;
       existingPartId = key;
       break;
@@ -271,8 +295,8 @@ export const addFileDiffPart = (
       added: (existingByPath.summary?.added || 0) + (summary?.added || 0),
       removed: (existingByPath.summary?.removed || 0) + (summary?.removed || 0),
     };
-    const mergedRaw = existingByPath.raw && raw 
-      ? `${existingByPath.raw}\n\n${raw}` 
+    const mergedRaw = existingByPath.raw && raw
+      ? `${existingByPath.raw}\n\n${raw}`
       : (raw || existingByPath.raw);
 
     existingByPath.operation = operation;
@@ -281,7 +305,7 @@ export const addFileDiffPart = (
     existingByPath.raw = mergedRaw;
     existingByPath.timestamp = Date.now();
 
-    console.log(`[STATE] Updated existing diff for: ${path}, hunks: ${mergedHunks.length}`);
+    console.log(`[STATE] Updated existing diff for: ${filePath}, hunks: ${mergedHunks.length}`);
     return existingByPath;
   }
 
@@ -289,7 +313,7 @@ export const addFileDiffPart = (
   const part: FileDiffPart = {
     id: partId,
     type: 'file_diff',
-    path,
+    path: filePath,
     operation,
     summary: summary || { added: 0, removed: 0 },
     hunks: hunks || [],
@@ -301,7 +325,7 @@ export const addFileDiffPart = (
   msgState.fileDiffs.set(partId, part);
   msgState.parts.push(part);
 
-  console.log(`[STATE] Added new diff: ${path}`);
+  console.log(`[STATE] Added new diff: ${filePath}`);
   return part;
 };
 
@@ -310,16 +334,18 @@ export const addFileDiffPart = (
 /**
  * Check if text streaming has started for a message
  */
-export const hasTextStarted = (messageId: string): boolean => {
-  const msgState = state.messageStates.get(messageId);
+export const hasTextStarted = (messageId: string, sessionState?: SessionState): boolean => {
+  const target = getTarget(sessionState);
+  const msgState = target.messageStates.get(messageId);
   return msgState?.hasTextStarted || false;
 };
 
 /**
  * Mark a message as complete
  */
-export const markMessageComplete = (messageId: string): void => {
-  const msgState = state.messageStates.get(messageId);
+export const markMessageComplete = (messageId: string, sessionState?: SessionState): void => {
+  const target = getTarget(sessionState);
+  const msgState = target.messageStates.get(messageId);
   if (msgState) {
     msgState.isComplete = true;
   }
@@ -328,8 +354,9 @@ export const markMessageComplete = (messageId: string): void => {
 /**
  * Get combined text from all text parts (returns latest)
  */
-export const getFinalText = (messageId: string): string => {
-  const msgState = state.messageStates.get(messageId);
+export const getFinalText = (messageId: string, sessionState?: SessionState): string => {
+  const target = getTarget(sessionState);
+  const msgState = target.messageStates.get(messageId);
   if (!msgState) return '';
 
   const textParts = Array.from(msgState.textParts.values());
@@ -342,8 +369,9 @@ export const getFinalText = (messageId: string): string => {
 /**
  * Get combined reasoning from all reasoning parts
  */
-export const getFinalReasoning = (messageId: string): string => {
-  const msgState = state.messageStates.get(messageId);
+export const getFinalReasoning = (messageId: string, sessionState?: SessionState): string => {
+  const target = getTarget(sessionState);
+  const msgState = target.messageStates.get(messageId);
   if (!msgState) return '';
 
   return Array.from(msgState.reasoningParts.values())
@@ -356,9 +384,10 @@ export const getFinalReasoning = (messageId: string): string => {
  * Get all parts for a message (sorted by order)
  * Returns ALL parts including pending tools (for complete history)
  */
-export const getAllParts = (messageId: string): Array<ReasoningPart | TextPart | ToolCallPart | FileDiffPart> => {
-  const msgState = state.messageStates.get(messageId);
-  
+export const getAllParts = (messageId: string, sessionState?: SessionState): Array<ReasoningPart | TextPart | ToolCallPart | FileDiffPart> => {
+  const target = getTarget(sessionState);
+  const msgState = target.messageStates.get(messageId);
+
   if (!msgState) {
     console.log(`[STATE] getAllParts: No message state found for ${messageId}`);
     return [];
@@ -397,42 +426,32 @@ export const getAllParts = (messageId: string): Array<ReasoningPart | TextPart |
 /**
  * Clear state for a specific message (after saving to DB)
  */
-export const clearMessageState = (messageId: string): void => {
-  state.messageStates.delete(messageId);
-  state.pendingMessageIds.delete(messageId);
+export const clearMessageState = (messageId: string, sessionState?: SessionState): void => {
+  const target = getTarget(sessionState);
+  target.messageStates.delete(messageId);
+  target.pendingMessageIds.delete(messageId);
 };
 
 /**
  * Clear all pending messages (called after session.idle saves everything)
  * Also clears the SDK->DB mappings for those messages
  */
-export const clearAllPendingMessages = (): void => {
-  console.log(`[STATE] Clearing ${state.pendingMessageIds.size} pending messages`);
-  
-  for (const messageId of state.pendingMessageIds) {
-    state.messageStates.delete(messageId);
+export const clearAllPendingMessages = (sessionState?: SessionState): void => {
+  const target = getTarget(sessionState);
+  console.log(`[STATE] Clearing ${target.pendingMessageIds.size} pending messages`);
+
+  for (const messageId of target.pendingMessageIds) {
+    target.messageStates.delete(messageId);
     // Also clear mapping if this was an SDK messageId
-    state.sdkToDbMessageId.delete(messageId);
+    target.sdkToDbMessageId.delete(messageId);
   }
-  state.pendingMessageIds.clear();
+  target.pendingMessageIds.clear();
 };
 
 /**
  * Get all pending message IDs
  */
-export const getPendingMessageIds = (): string[] => {
-  return Array.from(state.pendingMessageIds);
-};
-
-/**
- * Reset entire state (for server restart, etc.)
- */
-export const resetState = (): void => {
-  state.client = null;
-  state.session = null;
-  state.currentSessionId = null;
-  state.messageStates.clear();
-  state.pendingMessageIds.clear();
-  state.sdkToDbMessageId.clear();
-  console.log(`[STATE] Full state reset completed`);
+export const getPendingMessageIds = (sessionState?: SessionState): string[] => {
+  const target = getTarget(sessionState);
+  return Array.from(target.pendingMessageIds);
 };
