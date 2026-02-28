@@ -45,7 +45,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
     try {
       setIsLoading(true);
 
-      const coworkRes = await fetch(`${COWORK_API_URL}/sessions`);
+      const coworkRes = await fetch(`${COWORK_API_URL}/sessions`, { credentials: 'include' });
 
       const allSessions: ChatSession[] = [];
 

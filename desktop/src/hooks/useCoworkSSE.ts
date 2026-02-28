@@ -90,7 +90,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
     }
 
     console.log('[SSE] Connecting to', SSE_URL);
-    const eventSource = new EventSource(SSE_URL);
+    const eventSource = new EventSource(SSE_URL, { withCredentials: true });
     eventSourceRef.current = eventSource;
 
     eventSource.onopen = () => {
