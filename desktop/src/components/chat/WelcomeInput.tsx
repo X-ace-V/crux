@@ -4,6 +4,7 @@ import ModelWhite from '../../assets/model-white.svg';
 import ModelBlack from '../../assets/model-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
+import SquareIcon from '../../assets/square.svg';
 import CoworkCapsule from '../cowork/CoworkCapsule';
 import CoworkPlusMenu from '../cowork/CoworkPlusMenu';
 import ModelSelectMenu, { MODEL_PROVIDERS } from './ModelSelectMenu';
@@ -36,6 +37,8 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
   const coworkMode = coworkContext?.coworkMode ?? localCoworkMode;
   const setCoworkMode = coworkContext?.setCoworkMode ?? setLocalCoworkMode;
   const isResuming = coworkContext?.isResuming ?? false;
+  const isAgentWorking = coworkContext?.isAgentWorking ?? false;
+  const isCancelling = coworkContext?.isCancelling ?? false;
 
   // File/Folder upload
   const [selectedFiles, setSelectedFiles] = useState<Attachment[]>([]);
@@ -235,10 +238,15 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
     }
   };
 
+  const handleStop = () => {
+    console.log('[WelcomeInput] Stop clicked, isAgentWorking:', isAgentWorking, 'isCancelling:', isCancelling);
+    coworkContext?.cancelGeneration();
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      handleSend();
+      if (!isAgentWorking) handleSend();
     }
   };
 
@@ -461,15 +469,31 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
                 </button>
               )}
 
-              <button
-                onClick={handleSend}
-                className={`
-                w-10 h-10 rounded-full flex items-center justify-center
-                transition-colors duration-200 active:scale-95
-                ${sendButtonBg}
-              `}>
-                <img src={currentArrowIcon} alt="Send" className="w-5 h-5" />
-              </button>
+              {isAgentWorking ? (
+                <button
+                  onClick={handleStop}
+                  disabled={isCancelling}
+                  className={`
+                    w-10 h-10 rounded-full flex items-center justify-center
+                    transition-colors duration-200 active:scale-95
+                    ${isCancelling ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+                    ${isDark ? 'bg-white' : 'bg-light-stroke'}
+                  `}
+                >
+                  <img src={SquareIcon} alt="Stop" className="w-3 h-3" />
+                </button>
+              ) : (
+                <button
+                  onClick={handleSend}
+                  className={`
+                    w-10 h-10 rounded-full flex items-center justify-center
+                    transition-colors duration-200 active:scale-95
+                    ${sendButtonBg}
+                  `}
+                >
+                  <img src={currentArrowIcon} alt="Send" className="w-5 h-5" />
+                </button>
+              )}
 
             </div>
 

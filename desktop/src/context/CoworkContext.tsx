@@ -13,6 +13,7 @@ import { useCoworkSSE } from '../hooks/useCoworkSSE';
 import {
   initCoworkSession,
   sendAgentMessage,
+  cancelGeneration as cancelGenerationApi,
   fetchProviders,
 } from '../api/coworkApi';
 import { useCoworkSession } from './coworkcontextutils/useCoworkSession';
@@ -78,6 +79,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
   // Cowork Mode
   const [coworkMode, setCoworkMode] = useState<'build' | 'plan'>('build');
+
+  // Cancel state
+  const [isCancelling, setIsCancelling] = useState(false);
 
   // Model Selection - persist to localStorage
   const [selectedModel, setSelectedModelState] = useState<SelectedModel | null>(() => {
@@ -340,6 +344,21 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     [session.sessionId, coworkMode, selectedModel, session.navigate]
   );
 
+  const cancelGeneration = useCallback(async () => {
+    console.log('[Cowork] cancelGeneration called, guards:', { isAgentWorking, sessionId: session.sessionId, isCancelling });
+    if (!isAgentWorking || !session.sessionId || isCancelling) return;
+
+    setIsCancelling(true);
+    try {
+      await cancelGenerationApi(session.sessionId);
+      console.log('[Cowork] Cancel API call succeeded');
+    } catch (err) {
+      console.error('[Cowork] Cancel generation error:', err);
+    } finally {
+      setIsCancelling(false);
+    }
+  }, [isAgentWorking, session.sessionId, isCancelling]);
+
   const clearError = useCallback(() => {
     session.setError(null);
   }, []);
@@ -358,6 +377,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     isConnected,
     isFolderConnected: session.isFolderConnected,
     isAgentWorking,
+    isCancelling,
     streamingText,
     currentMessageId,
     toolEvents,
@@ -375,6 +395,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     connectFolder,
     disconnectFolder,
     sendMessage,
+    cancelGeneration,
     clearToolEvents,
     clearFileDiffs,
     error: combinedError,

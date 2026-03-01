@@ -18,6 +18,7 @@ export interface CoworkContextType {
 
   // Agent State
   isAgentWorking: boolean;
+  isCancelling: boolean;
   streamingText: string;
   currentMessageId: string | null;
 
@@ -39,6 +40,7 @@ export interface CoworkContextType {
   connectFolder: (path: string, name: string) => Promise<void>;
   disconnectFolder: () => void;
   sendMessage: (text: string, images?: ChatImage[], attachments?: Attachment[]) => Promise<void>;
+  cancelGeneration: () => Promise<void>;
   clearToolEvents: () => void;
   clearFileDiffs: () => void;
 

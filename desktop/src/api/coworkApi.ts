@@ -216,6 +216,24 @@ export const resumeSessionApi = async (
   return response.json();
 };
 
+/**
+ * Cancel an in-progress AI generation
+ */
+export const cancelGeneration = async (sessionId: string): Promise<{ success: boolean }> => {
+  const response = await apiFetch(`${COWORK_API_URL}/chat/cancel`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Failed to cancel' }));
+    throw new Error(error.error || 'Failed to cancel generation');
+  }
+
+  return response.json();
+};
+
 // --- Connector APIs ---
 
 /**
