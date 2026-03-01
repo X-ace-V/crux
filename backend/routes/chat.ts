@@ -77,6 +77,34 @@ async function buildPromptParts(
   return parts;
 }
 
+interface CancelBody {
+  sessionId: string;
+}
+
+export const cancelRoute = async (req: FastifyRequest<{ Body: CancelBody }>, reply: FastifyReply) => {
+  const { sessionId } = req.body;
+
+  if (!sessionId) {
+    return reply.code(400).send({ error: 'Session ID is required' });
+  }
+
+  const sessionState = smGetSession(sessionId);
+  if (!sessionState || !sessionState.client || !sessionState.opencodeSession?.id) {
+    return reply.code(404).send({ error: 'No active session found' });
+  }
+
+  try {
+    await sessionState.client.session.abort({
+      path: { id: sessionState.opencodeSession.id },
+    });
+    console.log(`[CHAT] Cancelled generation for session: ${sessionId}`);
+    return { success: true };
+  } catch (error) {
+    console.error('[CHAT] Cancel error:', error);
+    return reply.code(500).send({ error: (error as Error).message });
+  }
+};
+
 export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: FastifyReply) => {
   const {
     message,

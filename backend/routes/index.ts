@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { eventsRoute } from './events.js';
 import { initRoute } from './init.js';
-import { chatRoute } from './chat.js';
+import { chatRoute, cancelRoute } from './chat.js';
 import {
   listSessionsRoute,
   createSessionRoute,
@@ -62,6 +62,7 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/events', eventsRoute);
   fastify.post('/api/init', initRoute);
   fastify.post('/api/chat', chatRoute);
+  fastify.post('/api/chat/cancel', cancelRoute);
 
   // Session routes
   fastify.get('/api/sessions', listSessionsRoute);
