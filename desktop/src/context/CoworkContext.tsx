@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useCoworkSSE } from '../hooks/useCoworkSSE';
+import { useSessionCache } from '../hooks/useSessionCache';
 import {
   initCoworkSession,
   sendAgentMessage,
@@ -30,7 +31,15 @@ interface CoworkProviderProps {
 }
 
 export const CoworkProvider = ({ children }: CoworkProviderProps) => {
-  // SSE Hook
+  // Session cache for instant switching between active sessions
+  const cache = useSessionCache();
+
+  // We need sessionId early for SSE filtering — track it via ref
+  // (will be synced from the session hook below)
+  const activeSessionIdRef = useRef<string | null>(null);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+
+  // SSE Hook (with session filtering)
   const {
     isConnected,
     toolEvents,
@@ -49,7 +58,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setToolEventsState,
     setFileDiffsState,
     setThinkingStepsState,
-  } = useCoworkSSE(true);
+  } = useCoworkSSE({
+    enabled: true,
+    activeSessionId,
+    onIdleWhileAway: cache.markIdleWhileAway,
+  });
 
   // Ref for selectedModel (so session hook can read it)
   const selectedModelRef = useRef<SelectedModel | null>(
@@ -75,7 +88,27 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setFileDiffsState,
     setThinkingStepsState,
     getSelectedModel: () => selectedModelRef.current as SelectedModel | null,
+    // Current SSE state for snapshotting
+    toolEvents,
+    fileDiffs,
+    thinkingSteps,
+    // Session cache
+    cache: {
+      saveSnapshot: cache.saveSnapshot,
+      getSnapshot: cache.getSnapshot,
+      hasSnapshot: cache.hasSnapshot,
+      wasIdleWhileAway: cache.wasIdleWhileAway,
+      clearIdleWhileAway: cache.clearIdleWhileAway,
+    },
   });
+
+  // Keep activeSessionId in sync with session hook's sessionId
+  useEffect(() => {
+    if (session.sessionId !== activeSessionIdRef.current) {
+      activeSessionIdRef.current = session.sessionId;
+      setActiveSessionId(session.sessionId);
+    }
+  }, [session.sessionId]);
 
   // Cowork Mode
   const [coworkMode, setCoworkMode] = useState<'build' | 'plan'>('build');

@@ -51,6 +51,7 @@ export interface FileDiff {
 export interface SSEAgentStreamEvent {
   id: string;
   messageId?: string;
+  sessionId?: string;
   text: string;
   delta?: string;
   isNew?: boolean;
@@ -63,6 +64,7 @@ export interface SSEAgentStreamEvent {
 export interface SSEAgentToolEvent {
   id: string;
   messageId: string;
+  sessionId?: string;
   callId?: string;
   tool: string;
   status: ToolStatus;
@@ -73,6 +75,7 @@ export interface SSEAgentToolEvent {
 
 export interface SSEFileChangeEvent {
   path: string;
+  sessionId?: string;
   raw?: string;
   operation?: Operation;
   summary?: DiffSummary;
@@ -98,6 +101,7 @@ export interface SSESystemEvent {
 
 export interface SSEErrorEvent {
   message: string;
+  sessionId?: string;
 }
 
 // --- Cowork Session State ---
@@ -153,6 +157,7 @@ export interface ChatSessionSummary {
   createdAt: string;
   updatedAt: string;
   messageCount: number;
+  isActive?: boolean;
 }
 
 export interface StoredMessage {

@@ -18,6 +18,12 @@ const SSE_URL = 'http://localhost:3000/api/events';
 
 // --- Interface ---
 
+interface UseCoworkSSEOptions {
+  enabled?: boolean;
+  activeSessionId?: string | null;
+  onIdleWhileAway?: (sessionId: string) => void;
+}
+
 interface UseCoworkSSEReturn {
   isConnected: boolean;
   toolEvents: ToolEvent[];
@@ -41,7 +47,9 @@ interface UseCoworkSSEReturn {
 
 // --- Hook ---
 
-export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
+export const useCoworkSSE = (options: UseCoworkSSEOptions = {}): UseCoworkSSEReturn => {
+  const { enabled = true, activeSessionId = null, onIdleWhileAway } = options;
+
   const [isConnected, setIsConnected] = useState(false);
   const [toolEvents, setToolEvents] = useState<ToolEvent[]>([]);
   const [fileDiffs, setFileDiffs] = useState<FileDiff[]>([]);
@@ -55,6 +63,23 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
 
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Refs for values accessed inside event listeners (avoids stale closures)
+  const activeSessionIdRef = useRef<string | null>(activeSessionId);
+  const onIdleWhileAwayRef = useRef(onIdleWhileAway);
+
+  // Keep refs in sync
+  useEffect(() => { activeSessionIdRef.current = activeSessionId; }, [activeSessionId]);
+  useEffect(() => { onIdleWhileAwayRef.current = onIdleWhileAway; }, [onIdleWhileAway]);
+
+  // Helper: check if an event belongs to the active session
+  const isActiveSession = (eventSessionId?: string): boolean => {
+    // No active session yet (fresh state) — accept all events
+    if (!activeSessionIdRef.current) return true;
+    // No sessionId on event — accept (system events, etc.)
+    if (!eventSessionId) return true;
+    return eventSessionId === activeSessionIdRef.current;
+  };
 
   // Event handlers (extracted to separate hook)
   const {
@@ -114,7 +139,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
       }, 3000);
     };
 
-    // --- Event Listeners ---
+    // --- Event Listeners (with session filtering) ---
 
     eventSource.addEventListener('system', (e) => {
       const data = JSON.parse(e.data);
@@ -123,47 +148,65 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
 
     eventSource.addEventListener('agent_stream', (e) => {
       const data: SSEAgentStreamEvent = JSON.parse(e.data);
+      if (!isActiveSession(data.sessionId)) return;
       handleAgentStream(data);
     });
 
     eventSource.addEventListener('agent_tool', (e) => {
       const data: SSEAgentToolEvent = JSON.parse(e.data);
+      if (!isActiveSession(data.sessionId)) return;
       handleAgentTool(data);
     });
 
     eventSource.addEventListener('agent_reasoning', (e) => {
       const data = JSON.parse(e.data);
+      if (!isActiveSession(data.sessionId)) return;
       console.log('[SSE] Reasoning:', data.text?.substring(0, 50));
       handleAgentReasoning(data);
     });
 
     eventSource.addEventListener('thinking_complete', (e) => {
       const data = JSON.parse(e.data);
+      if (!isActiveSession(data.sessionId)) return;
       handleThinkingComplete(data);
     });
 
     eventSource.addEventListener('file_change', (e) => {
       const data: SSEFileChangeEvent = JSON.parse(e.data);
+      if (!isActiveSession(data.sessionId)) return;
       handleFileChange(data);
     });
 
     eventSource.addEventListener('message_complete', (e) => {
       const data: SSEMessageCompleteEvent = JSON.parse(e.data);
+      if (!isActiveSession(data.sessionId)) return;
       handleMessageComplete(data);
     });
 
-    eventSource.addEventListener('session_idle', () => {
-      handleSessionIdle();
+    eventSource.addEventListener('session_idle', (e) => {
+      const data = JSON.parse(e.data);
+      const eventSessionId = data.sessionId;
+
+      if (isActiveSession(eventSessionId)) {
+        // Active session went idle — process normally
+        handleSessionIdle();
+      } else if (eventSessionId) {
+        // Background session went idle — notify cache for deferred refresh
+        console.log('[SSE] Background session idle:', eventSessionId);
+        onIdleWhileAwayRef.current?.(eventSessionId);
+      }
     });
 
     eventSource.addEventListener('session_status', (e) => {
       const data = JSON.parse(e.data);
+      if (!isActiveSession(data.sessionId)) return;
       console.log('[SSE] Session status:', data.status);
     });
 
     eventSource.addEventListener('error', (e) => {
       try {
         const data: SSEErrorEvent = JSON.parse((e as MessageEvent).data);
+        if (!isActiveSession(data.sessionId)) return;
         handleError(data);
       } catch {
         // Native SSE error
@@ -180,6 +223,7 @@ export const useCoworkSSE = (enabled: boolean = true): UseCoworkSSEReturn => {
       console.log('[SSE] File edited:', data.path);
     });
 
+    // session_updated is GLOBAL — always process (for sidebar title updates)
     eventSource.addEventListener('session_updated', (e) => {
       const data: SSESessionUpdatedEvent = JSON.parse(e.data);
       handleSessionUpdated(data);
