@@ -50,6 +50,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     isAgentWorking,
     error: sseError,
     sessionUpdates,
+    streamingForSessionId,
     clearToolEvents,
     clearFileDiffs,
     clearThinkingSteps,
@@ -58,10 +59,12 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setToolEventsState,
     setFileDiffsState,
     setThinkingStepsState,
+    setActiveSessionIdImmediate,
   } = useCoworkSSE({
     enabled: true,
     activeSessionId,
     onIdleWhileAway: cache.markIdleWhileAway,
+    bufferBackgroundText: cache.bufferBackgroundText,
   });
 
   // Ref for selectedModel (so session hook can read it)
@@ -87,6 +90,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setToolEventsState,
     setFileDiffsState,
     setThinkingStepsState,
+    setActiveSessionIdImmediate,
     getSelectedModel: () => selectedModelRef.current as SelectedModel | null,
     // Current SSE state for snapshotting
     toolEvents,
@@ -156,6 +160,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   // --- Sync SSE thinking steps to messages ---
   useEffect(() => {
     if (thinkingSteps.length === 0) return;
+    // Guard: reject if streaming data is for a different session, or if we have
+    // no active session (new chat view) but SSE data is tagged to some session.
+    if (streamingForSessionId && streamingForSessionId !== session.sessionId) return;
 
     session.setMessages((prev) => {
       const lastMsg = prev[prev.length - 1];
@@ -212,6 +219,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   // --- Sync SSE streaming text to messages ---
   useEffect(() => {
     if (!streamingText) return;
+    // Guard: reject if streaming data is for a different session, or if we have
+    // no active session (new chat view) but SSE data is tagged to some session.
+    if (streamingForSessionId && streamingForSessionId !== session.sessionId) return;
 
     session.setMessages((prev) => {
       const lastMsg = prev[prev.length - 1];

@@ -32,6 +32,8 @@ interface SSEDeps {
   setToolEventsState: (events: ToolEvent[]) => void;
   setFileDiffsState: (diffs: FileDiff[]) => void;
   setThinkingStepsState: (steps: ThinkingStep[]) => void;
+  /** Immediately update SSE session filter ref (synchronous, bypasses React state) */
+  setActiveSessionIdImmediate: (id: string | null) => void;
   getSelectedModel?: () => { providerId: string; modelName: string } | null;
   // Current SSE state (for snapshotting when navigating away)
   toolEvents: ToolEvent[];
@@ -78,6 +80,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
   // --- Reset all state helper ---
   const resetAllState = useCallback(() => {
     console.log('[Cowork] Resetting all state');
+    sse.setActiveSessionIdImmediate(null);
     setSessionId(null);
     setOpencodeSessionId(null);
     setSessionTitle(null);
@@ -91,7 +94,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
     sse.clearThinkingSteps();
     sse.resetState();
     lastLoadedSessionRef.current = null;
-  }, [sse.clearToolEvents, sse.clearFileDiffs, sse.clearThinkingSteps, sse.resetState]);
+  }, [sse.clearToolEvents, sse.clearFileDiffs, sse.clearThinkingSteps, sse.resetState, sse.setActiveSessionIdImmediate]);
 
   // --- Load session from API ---
   const loadSession = useCallback(async (id: string) => {
@@ -108,6 +111,11 @@ export const useCoworkSession = (sse: SSEDeps) => {
 
     console.log('[Cowork] Loading session:', id);
     isCurrentlyLoadingRef.current = true;
+
+    // Immediately update SSE filter BEFORE resetting state, so any in-flight
+    // events from the old session are rejected synchronously.
+    sse.setActiveSessionIdImmediate(id);
+
     setIsLoading(true);
     setMessages([]);
     // Reset ALL SSE state (including streamingText, isAgentWorking, etc.)
@@ -346,8 +354,13 @@ export const useCoworkSession = (sse: SSEDeps) => {
   }, [sessionId, messages, sse.toolEvents, sse.fileDiffs, sse.thinkingSteps, sse.cache]);
 
   // --- Restore session from snapshot (instant, no DB fetch) ---
+  // NOTE: wasIdleWhileAway sessions are now handled upstream (full DB reload),
+  //       so this function only handles live cache restores.
   const restoreFromSnapshot = useCallback((id: string, snapshot: SessionSnapshot) => {
     console.log('[Cowork] Restoring from snapshot:', id, `(${snapshot.messages.length} messages)`);
+
+    // Immediately update SSE filter BEFORE resetting state
+    sse.setActiveSessionIdImmediate(id);
 
     // Reset ALL SSE transient state first (streamingText, isAgentWorking, etc.)
     sse.resetState();
@@ -358,57 +371,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
     sse.setFileDiffsState(snapshot.fileDiffs);
     sse.setThinkingStepsState(snapshot.thinkingSteps);
     lastLoadedSessionRef.current = id;
-
-    // If this session went idle while we were away, mark last streaming message as complete
-    if (sse.cache.wasIdleWhileAway(id)) {
-      console.log('[Cowork] Session went idle while away, finalizing messages');
-      sse.cache.clearIdleWhileAway(id);
-
-      setMessages((prev) => {
-        const lastMsg = prev[prev.length - 1];
-        if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
-          const updated = [...prev];
-          updated[updated.length - 1] = { ...lastMsg, isStreaming: false };
-          return updated;
-        }
-        return prev;
-      });
-
-      // Background refresh from DB to pick up any final text we missed
-      fetchSession(id).then((session) => {
-        if (!session) return;
-        // Only update if we're still viewing this session
-        if (lastLoadedSessionRef.current !== id) return;
-
-        const lastDbMsg = session.messages[session.messages.length - 1];
-        if (lastDbMsg && lastDbMsg.role === 'assistant') {
-          const textParts = (lastDbMsg.parts || [])
-            .filter((p: StoredMessagePart) => p.type === 'text')
-            .sort((a: StoredMessagePart, b: StoredMessagePart) => a.id.localeCompare(b.id))
-            .map((p: StoredMessagePart) => p.text || '')
-            .filter(Boolean);
-
-          const finalContent = textParts.length > 0
-            ? textParts.join('\n\n')
-            : (lastDbMsg.finalText || lastDbMsg.content || '');
-
-          if (finalContent) {
-            setMessages((prev) => {
-              const lastMsg = prev[prev.length - 1];
-              if (lastMsg && lastMsg.role === 'agent' && lastMsg.content !== finalContent) {
-                const updated = [...prev];
-                updated[updated.length - 1] = { ...lastMsg, content: finalContent, isStreaming: false };
-                return updated;
-              }
-              return prev;
-            });
-          }
-        }
-      }).catch((err) => {
-        console.warn('[Cowork] Background refresh failed:', err);
-      });
-    }
-  }, [sse.resetState, sse.setToolEventsState, sse.setFileDiffsState, sse.setThinkingStepsState, sse.cache]);
+  }, [sse.resetState, sse.setToolEventsState, sse.setFileDiffsState, sse.setThinkingStepsState]);
 
   // --- MAIN URL SYNC EFFECT ---
   // This is the ONLY effect that should react to URL changes
@@ -428,14 +391,23 @@ export const useCoworkSession = (sse: SSEDeps) => {
         // Save snapshot of current session before switching
         saveCurrentSnapshot();
 
-        // Check if target session has a cached snapshot
-        const snapshot = sse.cache.getSnapshot(urlSessionId);
-        if (snapshot) {
-          // Instant restore from cache — no DB fetch, no skeleton
-          restoreFromSnapshot(urlSessionId, snapshot);
-        } else {
-          // No cache — load from DB (show skeleton)
+        // If this session finished while we were away, skip snapshot and
+        // do a full DB reload so we pick up the complete assistant response
+        // (the snapshot may be missing the agent message entirely).
+        if (sse.cache.wasIdleWhileAway(urlSessionId)) {
+          console.log('[Cowork] Session went idle while away — full DB reload:', urlSessionId);
+          sse.cache.clearIdleWhileAway(urlSessionId);
           loadSession(urlSessionId);
+        } else {
+          // Check if target session has a cached snapshot
+          const snapshot = sse.cache.getSnapshot(urlSessionId);
+          if (snapshot) {
+            // Instant restore from cache — no DB fetch, no skeleton
+            restoreFromSnapshot(urlSessionId, snapshot);
+          } else {
+            // No cache — load from DB (show skeleton)
+            loadSession(urlSessionId);
+          }
         }
       }
     } else {
