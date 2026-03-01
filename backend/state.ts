@@ -107,7 +107,7 @@ export interface SessionState {
 // ============================================
 
 export interface GlobalState {
-  sseResponse: ServerResponse | null;
+  sseClients: Set<ServerResponse>;
   sessions: Map<string, SessionState>;
   usedPorts: Set<number>;
   activeSessionId: string | null;
@@ -147,7 +147,7 @@ export const createSessionState = (
 
 // Global state singleton
 export const globalState: GlobalState = {
-  sseResponse: null,
+  sseClients: new Set(),
   sessions: new Map(),
   usedPorts: new Set(),
   activeSessionId: null,
@@ -164,7 +164,7 @@ export interface State {
   client: OpencodeClient | null;
   session: Session | null;
   serverProcess: ChildProcess | null;
-  sseResponse: ServerResponse | null;
+  sseClients: Set<ServerResponse>;
   currentSessionId: string | null;
   messageStates: Map<string, MessageState>;
   pendingMessageIds: Set<string>;
@@ -189,7 +189,7 @@ export const state: State = new Proxy({} as State, {
       case 'client': return active?.client ?? null;
       case 'session': return active?.opencodeSession ?? null;
       case 'serverProcess': return active?.serverProcess ?? null;
-      case 'sseResponse': return globalState.sseResponse;
+      case 'sseResponse': return globalState.sseClients;
       case 'currentSessionId': return globalState.activeSessionId;
       case 'messageStates': return active?.messageStates ?? new Map();
       case 'pendingMessageIds': return active?.pendingMessageIds ?? new Set();
@@ -209,7 +209,7 @@ export const state: State = new Proxy({} as State, {
       case 'client': if (active) active.client = value; break;
       case 'session': if (active) active.opencodeSession = value; break;
       case 'serverProcess': if (active) active.serverProcess = value; break;
-      case 'sseResponse': globalState.sseResponse = value; break;
+      case 'sseResponse': break; // No-op — use globalState.sseClients directly
       case 'currentSessionId': globalState.activeSessionId = value; break;
       case 'isSandboxMode': if (active) active.isSandboxMode = value; break;
       case 'currentFolderPath': if (active) active.folderPath = value; break;

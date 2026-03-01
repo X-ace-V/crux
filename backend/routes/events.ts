@@ -18,14 +18,13 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
     'Access-Control-Allow-Credentials': 'true',
   });
 
-  globalState.sseResponse = raw;
+  // Add to the set of active SSE clients (supports multiple browser windows)
+  globalState.sseClients.add(raw);
+  console.log(`[SSE] Client connected (${globalState.sseClients.size} active)`);
   sendSystem('Backend Connected');
 
   req.raw.on('close', () => {
-    console.log('[SSE] Client disconnected');
-    // Only clear if this is the current connection
-    if (globalState.sseResponse === raw) {
-      globalState.sseResponse = null;
-    }
+    globalState.sseClients.delete(raw);
+    console.log(`[SSE] Client disconnected (${globalState.sseClients.size} active)`);
   });
 };

@@ -11,10 +11,19 @@ import {
 } from '../services/database.js';
 import { generateTitle } from '../services/titleGenerator.js';
 import { getImageAsBase64 } from './upload.js';
-import { hasProviderKey, getProviderKey } from '../services/apiKeys.js';
+import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../services/apiKeys.js';
 import { authenticate } from '../services/opencode.js';
-import { getSession as smGetSession } from '../services/sessionManager.js';
+import {
+  getSession as smGetSession,
+  reassignSessionId,
+  createSession as smCreateSession,
+  canCreateNewSession,
+} from '../services/sessionManager.js';
+import { startEventListener } from '../listeners/index.js';
+import { generateSandboxSystemPrompt } from '../services/systemPrompt.js';
+import { getDefaultModelForProvider } from '../config/modelConfig.js';
 import fs from 'fs';
+import path from 'path';
 
 interface ChatImage {
   id: string;        // Upload ID from /api/upload/image
@@ -115,16 +124,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     provider = 'google',
   } = req.body;
 
-  // Look up session state from SessionManager
-  const sessionState = smGetSession(sessionId);
-
-  // If no running session for this sessionId, check if there's an active session
-  const activeState = sessionState || (globalState.activeSessionId ? smGetSession(globalState.activeSessionId) : undefined);
-
-  if (!activeState || !activeState.client || !activeState.opencodeSession?.id) {
-    return reply.code(503).send({ error: 'OpenCode server is starting up. Please try again in a moment.' });
-  }
-
   if (!sessionId) {
     return reply.code(400).send({ error: 'Session ID is required' });
   }
@@ -137,6 +136,71 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     return reply.code(400).send({
       error: `No API key configured for "${provider}". Add one in Settings > Models.`,
     });
+  }
+
+  // --- Resolve which OpenCode server handles this session ---
+  let activeState = smGetSession(sessionId);
+
+  if (!activeState) {
+    // No running server for this sessionId. Two cases:
+    // 1) Unadopted auto-started sandbox (no DB record) → adopt it
+    // 2) All servers are already adopted → spawn a new one
+
+    const fallback = globalState.activeSessionId
+      ? smGetSession(globalState.activeSessionId)
+      : undefined;
+
+    if (fallback) {
+      const fallbackHasDb = await getSession(fallback.sessionId);
+
+      if (!fallbackHasDb) {
+        // Case 1: Virgin sandbox — adopt it with this session's UUID
+        reassignSessionId(fallback.sessionId, sessionId);
+        activeState = smGetSession(sessionId)!;
+        console.log(`[CHAT] Adopted sandbox as session: ${sessionId}`);
+      }
+    }
+
+    // Case 2: Need a new server
+    if (!activeState) {
+      if (!canCreateNewSession()) {
+        return reply.code(503).send({ error: 'Maximum concurrent sessions reached. Close a session first.' });
+      }
+
+      console.log(`[CHAT] Spawning new OpenCode server for session: ${sessionId}`);
+      try {
+        const newState = await smCreateSession({
+          sessionId,
+          sandboxMode: true,
+          provider,
+          model,
+        });
+
+        // Inject sandbox system prompt
+        if (newState.client && newState.opencodeSession) {
+          const storedKeys = getAllProviderKeys();
+          const firstProvider = storedKeys.length > 0 ? storedKeys[0].id : provider;
+          const defaultModel = getDefaultModelForProvider(firstProvider) || model;
+          const sandboxPrompt = generateSandboxSystemPrompt(defaultModel, firstProvider);
+          await newState.client.session.prompt({
+            path: { id: newState.opencodeSession.id },
+            body: { noReply: true, parts: [{ type: 'text', text: sandboxPrompt }] },
+          });
+          console.log(`[CHAT] System prompt injected for new session: ${sessionId}`);
+        }
+
+        // Start event listener
+        startEventListener(newState);
+        activeState = newState;
+      } catch (err) {
+        console.error(`[CHAT] Failed to spawn server for ${sessionId}:`, err);
+        return reply.code(503).send({ error: 'Failed to start OpenCode server. Please try again.' });
+      }
+    }
+  }
+
+  if (!activeState || !activeState.client || !activeState.opencodeSession?.id) {
+    return reply.code(503).send({ error: 'OpenCode server is starting up. Please try again in a moment.' });
   }
 
   // Ensure provider is authenticated before sending prompt
@@ -154,11 +218,11 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     let session = await getSession(sessionId);
     const isFirstMessage = !session || session.messages.length === 0;
 
-    // Create session if it doesn't exist (sandbox mode)
+    // Create DB session if it doesn't exist
     if (!session) {
       const mode = activeState.isSandboxMode ? 'sandbox' : 'opencode';
       session = await createSession(sessionId, mode, activeState.folderPath);
-      console.log(`[CHAT] Created new ${mode} session: ${sessionId}`);
+      console.log(`[CHAT] Created new ${mode} DB session: ${sessionId}`);
 
       // Store OpenCode session ID and projectID for resumption
       if (activeState.opencodeSession) {
@@ -212,6 +276,19 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
     // Build prompt parts with images
     const parts = await buildPromptParts(message, images);
+
+    // Write model config so custom plugins (e.g. analyze_image) use the user's selected model
+    const cwd = activeState.sandboxPath || activeState.folderPath;
+    if (cwd) {
+      try {
+        fs.writeFileSync(
+          path.join(cwd, '.crux-model-config.json'),
+          JSON.stringify({ model, provider }),
+        );
+      } catch (err) {
+        console.warn('[CHAT] Failed to write model config:', err);
+      }
+    }
 
     // Don't await - let it run in background, events will stream
     activeState.client!.session

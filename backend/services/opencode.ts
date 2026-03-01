@@ -9,6 +9,33 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { buildMCPConfig } from './mcp.js';
 import { buildProviderModelConfig } from '../config/modelConfig.js';
+import { getAllProviderKeys } from './apiKeys.js';
+
+// Map provider IDs to standard environment variable names
+const PROVIDER_ENV_MAP: Record<string, string> = {
+  google: 'GEMINI_API_KEY',
+  openai: 'OPENAI_API_KEY',
+  anthropic: 'ANTHROPIC_API_KEY',
+  deepseek: 'DEEPSEEK_API_KEY',
+  grok: 'GROK_API_KEY',
+  qwen: 'QWEN_API_KEY',
+  moonshot: 'MOONSHOT_API_KEY',
+  minimax: 'MINIMAX_API_KEY',
+};
+
+/**
+ * Build env vars from stored API keys so custom plugins can access them
+ */
+const buildApiKeyEnvVars = (): Record<string, string> => {
+  const vars: Record<string, string> = {};
+  for (const { id, apiKey } of getAllProviderKeys()) {
+    const envName = PROVIDER_ENV_MAP[id];
+    if (envName) {
+      vars[envName] = apiKey;
+    }
+  }
+  return vars;
+};
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -74,7 +101,10 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
       stdio: 'pipe',
       env: {
         ...process.env,
+        ...buildApiKeyEnvVars(),
         OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
+        CRUX_SELECTED_MODEL: sessionState.currentModel || '',
+        CRUX_SELECTED_PROVIDER: sessionState.currentProvider || '',
       },
     });
 

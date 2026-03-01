@@ -30,6 +30,7 @@ export const listSessionsRoute = async (
       createdAt: s.createdAt,
       updatedAt: s.updatedAt,
       messageCount: s.messages.length,
+      isActive: !!smGetSession(s.id),
     }));
 
     return { sessions: sessionList };

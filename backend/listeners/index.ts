@@ -86,7 +86,7 @@ export const startEventListener = async (sessionState: SessionState): Promise<vo
           break;
 
         case 'file.edited':
-          handleFileEdited(properties);
+          handleFileEdited(properties, sessionState);
           break;
 
         case 'server.connected':
@@ -132,11 +132,12 @@ function handleTodoUpdated(properties: TodoUpdatedProperties): void {
 }
 
 // --- File Edited Handler ---
-function handleFileEdited(properties: FileEditedProperties): void {
+function handleFileEdited(properties: FileEditedProperties, sessionState: SessionState): void {
   const filePath = properties.file;
   console.log(`[FILE EDITED]: ${filePath}`);
 
   sendSSE('file_edited', {
     path: filePath,
+    sessionId: sessionState.sessionId,
   });
 }

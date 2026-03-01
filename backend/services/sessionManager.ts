@@ -152,6 +152,34 @@ export const getActiveSession = (): SessionState | undefined => {
 };
 
 /**
+ * Reassign a session from one ID to another (e.g., ULID → UUID on sandbox adoption).
+ * Moves the session in the global Map, updates internal sessionId, and renames sandbox dir.
+ */
+export const reassignSessionId = (oldId: string, newId: string): boolean => {
+  const session = globalState.sessions.get(oldId);
+  if (!session) return false;
+
+  // Update session's own ID
+  session.sessionId = newId;
+
+  // Move in Map
+  globalState.sessions.delete(oldId);
+  globalState.sessions.set(newId, session);
+
+  // Update activeSessionId if it pointed to old ID
+  if (globalState.activeSessionId === oldId) {
+    globalState.activeSessionId = newId;
+  }
+
+  // Note: sandbox directory is NOT renamed — the OpenCode server holds a lock
+  // on the CWD (EBUSY on Windows). The sandbox path stays at the original ULID
+  // path, which is fine since sessionState.sandboxPath tracks it regardless.
+
+  console.log(`[SESSION_MGR] Reassigned session ID: ${oldId} -> ${newId}`);
+  return true;
+};
+
+/**
  * Stop a session: kill its OpenCode process, release port, remove from map
  */
 export const stopSession = async (sessionId: string): Promise<void> => {
