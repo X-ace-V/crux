@@ -105,6 +105,18 @@ const adapter = new JSONFile<DatabaseSchema>(DB_PATH);
 const defaultData: DatabaseSchema = { sessions: [] };
 const db = new Low<DatabaseSchema>(adapter, defaultData);
 
+// --- Write queue: serializes all db.read/write cycles to prevent race conditions ---
+// Without this, concurrent sessions' operations can interleave:
+//   Session A: db.read() → modify → db.write()
+//   Session B: db.read() (overwrites A's in-memory changes) → modify → db.write() (overwrites A's disk write)
+let dbQueue: Promise<any> = Promise.resolve();
+
+const withDbLock = <T>(fn: () => Promise<T>): Promise<T> => {
+  const next = dbQueue.then(fn, fn); // run fn after previous completes (even if it failed)
+  dbQueue = next.then(() => {}, () => {}); // swallow errors so chain never breaks
+  return next;
+};
+
 // Initialize database with corruption recovery
 export const initDatabase = async (): Promise<void> => {
   ensureParentDir(DB_PATH);
@@ -168,7 +180,7 @@ export const createSession = async (
   id: string,
   mode: 'sandbox' | 'opencode',
   folderPath: string | null = null
-): Promise<ChatSession> => {
+): Promise<ChatSession> => withDbLock(async () => {
   await db.read();
 
   const session: ChatSession = {
@@ -188,23 +200,23 @@ export const createSession = async (
 
   console.log(`[DATABASE] Created session: ${id}`);
   return session;
-};
+});
 
-export const getSession = async (id: string): Promise<ChatSession | null> => {
+export const getSession = async (id: string): Promise<ChatSession | null> => withDbLock(async () => {
   await db.read();
   const session = db.data!.sessions.find((s) => s.id === id) || null;
   return session ? enrichSessionMessages(session) : null;
-};
+});
 
-export const getAllSessions = async (): Promise<ChatSession[]> => {
+export const getAllSessions = async (): Promise<ChatSession[]> => withDbLock(async () => {
   await db.read();
   return db.data!.sessions;
-};
+});
 
 export const updateSession = async (
   id: string,
   updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'opencodeProjectId' | 'folderPath' | 'mode'>>
-): Promise<ChatSession | null> => {
+): Promise<ChatSession | null> => withDbLock(async () => {
   await db.read();
 
   const session = db.data!.sessions.find((s) => s.id === id);
@@ -215,9 +227,9 @@ export const updateSession = async (
 
   console.log(`[DATABASE] Updated session: ${id}`);
   return session;
-};
+});
 
-export const deleteSession = async (id: string): Promise<boolean> => {
+export const deleteSession = async (id: string): Promise<boolean> => withDbLock(async () => {
   await db.read();
 
   const index = db.data!.sessions.findIndex((s) => s.id === id);
@@ -228,13 +240,13 @@ export const deleteSession = async (id: string): Promise<boolean> => {
 
   console.log(`[DATABASE] Deleted session: ${id}`);
   return true;
-};
+});
 
 // Message operations
 export const addMessage = async (
   sessionId: string,
   message: Omit<Message, 'timestamp'>
-): Promise<Message | null> => {
+): Promise<Message | null> => withDbLock(async () => {
   await db.read();
 
   const session = db.data!.sessions.find((s) => s.id === sessionId);
@@ -262,22 +274,22 @@ export const addMessage = async (
 
   console.log(`[DATABASE] Added ${message.role} message: ${message.id}`);
   return fullMessage;
-};
+});
 
-export const getMessages = async (sessionId: string): Promise<Message[]> => {
+export const getMessages = async (sessionId: string): Promise<Message[]> => withDbLock(async () => {
   await db.read();
 
   const session = db.data!.sessions.find((s) => s.id === sessionId);
   if (!session) return [];
   return session.messages.map(enrichMessageFromParts);
-};
+});
 
 // Update assistant message with final text (fallback for simple chat / prompt response)
 export const updateAssistantMessage = async (
   sessionId: string,
   messageId: string,
   finalText: string
-): Promise<Message | null> => {
+): Promise<Message | null> => withDbLock(async () => {
   console.log(`[DATABASE] updateAssistantMessage:`, {
     sessionId,
     messageId,
@@ -305,14 +317,14 @@ export const updateAssistantMessage = async (
 
   console.log(`[DATABASE] Message ${messageId} updated successfully`);
   return message;
-};
+});
 
 // Append a single part to an assistant message (for real-time incremental storage)
 export const appendMessagePart = async (
   sessionId: string,
   messageId: string,
   part: StoredMessagePart
-): Promise<boolean> => {
+): Promise<boolean> => withDbLock(async () => {
   // Validate input
   if (!sessionId || !messageId || !part) {
     console.error(`[DATABASE] appendMessagePart invalid input:`, { sessionId, messageId, partId: part?.id });
@@ -333,7 +345,7 @@ export const appendMessagePart = async (
     // because we received an SDK messageId. Log but don't error.
     // The mapping should have been done before calling this.
     console.warn(`[DATABASE] appendMessagePart: Message not found: ${messageId}`);
-    console.warn(`[DATABASE] This may be an unmapped SDK messageId. Available IDs:`, 
+    console.warn(`[DATABASE] This may be an unmapped SDK messageId. Available IDs:`,
       session.messages.map(m => m.id));
     return false;
   }
@@ -359,7 +371,7 @@ export const appendMessagePart = async (
 
   await db.write();
   return true;
-};
+});
 
 // Update final computed values without touching parts
 export const updateMessageFinals = async (
@@ -367,7 +379,7 @@ export const updateMessageFinals = async (
   messageId: string,
   finalText: string,
   finalReasoning?: string
-): Promise<boolean> => {
+): Promise<boolean> => withDbLock(async () => {
   await db.read();
 
   const session = db.data!.sessions.find((s) => s.id === sessionId);
@@ -385,13 +397,13 @@ export const updateMessageFinals = async (
   await db.write();
 
   return true;
-};
+});
 
 // Get the DB messageId of the last empty assistant message
 // This is used to map SDK messageIds to DB messageIds
 export const getLastEmptyAssistantMessageId = async (
   sessionId: string
-): Promise<string | null> => {
+): Promise<string | null> => withDbLock(async () => {
   await db.read();
 
   const session = db.data!.sessions.find((s) => s.id === sessionId);
@@ -403,8 +415,8 @@ export const getLastEmptyAssistantMessageId = async (
   // Find the last assistant message with empty finalText
   for (let i = session.messages.length - 1; i >= 0; i--) {
     const msg = session.messages[i];
-    const isEmptyAssistant = msg.role === 'assistant' && 
-      (!msg.finalText || msg.finalText === '') && 
+    const isEmptyAssistant = msg.role === 'assistant' &&
+      (!msg.finalText || msg.finalText === '') &&
       (!msg.content || msg.content === '');
 
     if (isEmptyAssistant) {
@@ -415,20 +427,20 @@ export const getLastEmptyAssistantMessageId = async (
 
   console.log(`[DATABASE] No empty assistant message found in session: ${sessionId}`);
   return null;
-};
+});
 
 // Get message by ID (for verification)
 export const getMessageById = async (
   sessionId: string,
   messageId: string
-): Promise<Message | null> => {
+): Promise<Message | null> => withDbLock(async () => {
   await db.read();
 
   const session = db.data!.sessions.find((s) => s.id === sessionId);
   if (!session) return null;
 
   return session.messages.find((m) => m.id === messageId) || null;
-};
+});
 
 // Update the last empty assistant message in a session (for OpenCode streaming)
 // Sets finalText/finalReasoning and merges any parts that weren't saved incrementally
@@ -437,7 +449,7 @@ export const updateLastEmptyAssistantMessage = async (
   finalText: string,
   finalReasoning?: string,
   parts?: StoredMessagePart[]
-): Promise<Message | null> => {
+): Promise<Message | null> => withDbLock(async () => {
   console.log(`[DATABASE] updateLastEmptyAssistantMessage called:`, {
     sessionId,
     finalTextLength: finalText?.length || 0,
@@ -509,4 +521,4 @@ export const updateLastEmptyAssistantMessage = async (
 
   console.warn(`[DATABASE] No empty assistant message found in session: ${sessionId}`);
   return null;
-};
+});

@@ -23,7 +23,6 @@ import { startEventListener } from '../listeners/index.js';
 import { generateSandboxSystemPrompt } from '../services/systemPrompt.js';
 import { getDefaultModelForProvider } from '../config/modelConfig.js';
 import fs from 'fs';
-import path from 'path';
 
 interface ChatImage {
   id: string;        // Upload ID from /api/upload/image
@@ -276,19 +275,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
     // Build prompt parts with images
     const parts = await buildPromptParts(message, images);
-
-    // Write model config so custom plugins (e.g. analyze_image) use the user's selected model
-    const cwd = activeState.sandboxPath || activeState.folderPath;
-    if (cwd) {
-      try {
-        fs.writeFileSync(
-          path.join(cwd, '.crux-model-config.json'),
-          JSON.stringify({ model, provider }),
-        );
-      } catch (err) {
-        console.warn('[CHAT] Failed to write model config:', err);
-      }
-    }
 
     // Don't await - let it run in background, events will stream
     activeState.client!.session
