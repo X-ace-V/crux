@@ -94,7 +94,19 @@ async function buildPromptParts(
       ? "I've attached an image above that you can see directly in this message."
       : `I've attached ${imageCount} images above that you can see directly in this message.`;
 
-    textMessage = `${imageText} Please analyze the image(s) directly - do NOT use the analyze_image tool since the image is already visible to you.\n\nUser message: ${message}`;
+    // Build file path info for each uploaded image so the agent can access them on disk
+    const imagePathLines: string[] = [];
+    for (const img of imageUploads) {
+      const uploaded = getUploadedImage(img.id);
+      if (uploaded) {
+        imagePathLines.push(`The uploaded image file is available at: ${uploaded.path} (original name: ${uploaded.originalName})`);
+      }
+    }
+    const imagePathInfo = imagePathLines.length > 0
+      ? `\n\n${imagePathLines.join('\n')}\nIf you need to use this file (e.g., embed in a document, copy, convert), use the absolute path above.`
+      : '';
+
+    textMessage = `${imageText} Please analyze the image(s) directly - do NOT use the analyze_image tool since the image is already visible to you.${imagePathInfo}\n\nUser message: ${message}`;
   }
 
   // Add context about non-image files uploaded to sandbox
@@ -270,9 +282,13 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         if (uploaded && !uploaded.sandboxFilePath) {
           const sandboxFilePath = path.join(activeState.sandboxPath, uploaded.originalName);
           fs.copyFileSync(uploaded.path, sandboxFilePath);
+          // Remove the temp file from uploads dir since it now lives in sandbox
+          const uploadsPath = uploaded.path;
           uploaded.sandboxFilePath = sandboxFilePath;
+          uploaded.path = sandboxFilePath;
           uploaded.isImage = !!uploaded.mimeType.startsWith('image/');
-          console.log(`[CHAT] Deferred sandbox copy: ${sandboxFilePath}`);
+          try { fs.unlinkSync(uploadsPath); } catch (_) { /* ignore if already gone */ }
+          console.log(`[CHAT] Deferred sandbox move: ${sandboxFilePath}`);
         }
       }
     }

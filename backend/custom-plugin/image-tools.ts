@@ -112,6 +112,18 @@ export const imageMessageHook = async (
   input: { sessionID: string },
   output: { message: any; parts: any[] }
 ) => {
+  // Skip auto-injection if images were already provided as file parts (e.g., UI uploads).
+  // The backend injects uploaded images as base64 file parts AND includes the file path in text.
+  // Without this check, the plugin would re-read that path and inject the same image a second time,
+  // causing oversized prompts and model errors.
+  const hasExistingImages = output.parts.some(
+    (p: any) => p.type === 'file' && (p.mime?.startsWith('image/') || p.url?.startsWith('data:image/'))
+  );
+  if (hasExistingImages) {
+    console.log('[IMAGE] Skipping auto-injection — images already present in prompt');
+    return;
+  }
+
   // Find all text parts in the message
   const textParts = output.parts.filter((p: any) => p.type === 'text' && p.text);
   if (textParts.length === 0) return;

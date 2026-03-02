@@ -74,18 +74,22 @@ export const uploadImageRoute = async (
     const id = randomUUID();
     const ext = ALLOWED_MIME_TYPES[data.mimetype] || path.extname(data.filename) || '';
     const uniqueName = `${id}${ext}`;
-    const filePath = path.join(UPLOAD_DIR, uniqueName);
-
     const buffer = await data.toBuffer();
-    fs.writeFileSync(filePath, buffer);
 
-    // In sandbox mode, also copy to sandbox directory with original filename
+    let filePath: string;
     let sandboxFilePath: string | null = null;
+
     if (isSandbox && sessionState?.sandboxPath) {
+      // Sandbox mode: write directly to sandbox directory only
       fs.mkdirSync(sessionState.sandboxPath, { recursive: true });
       sandboxFilePath = path.join(sessionState.sandboxPath, data.filename);
       fs.writeFileSync(sandboxFilePath, buffer);
-      console.log(`[UPLOAD] Copied to sandbox: ${sandboxFilePath}`);
+      filePath = sandboxFilePath;
+      console.log(`[UPLOAD] Saved to sandbox: ${sandboxFilePath}`);
+    } else {
+      // Folder mode: write to uploads directory
+      filePath = path.join(UPLOAD_DIR, uniqueName);
+      fs.writeFileSync(filePath, buffer);
     }
 
     const uploadedImage: UploadedImage = {
