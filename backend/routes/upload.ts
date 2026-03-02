@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { UPLOADS_PATH } from '../config.js';
+import { getSession as smGetSession } from '../services/sessionManager.js';
 
 export const UPLOAD_DIR = UPLOADS_PATH;
 
@@ -27,6 +28,8 @@ export interface UploadedImage {
   mimeType: string;
   path: string;
   size: number;
+  isImage: boolean;
+  sandboxFilePath?: string | null;
 }
 
 // In-memory store for upload metadata (could move to database if needed)
@@ -47,19 +50,43 @@ export const uploadImageRoute = async (
       return reply.code(400).send({ error: 'No file uploaded' });
     }
 
-    if (!ALLOWED_MIME_TYPES[data.mimetype]) {
-      return reply.code(400).send({ 
-        error: `Invalid file type. Allowed: ${Object.keys(ALLOWED_MIME_TYPES).join(', ')}` 
+    // Check if this is a sandbox session (allows all file types)
+    const sessionIdField = data.fields?.sessionId;
+    const sessionId = sessionIdField && 'value' in sessionIdField
+      ? (sessionIdField as any).value as string
+      : undefined;
+    const sessionState = sessionId ? smGetSession(sessionId) : undefined;
+    // If no sessionId (new chat) or session is sandbox mode → allow all file types
+    // New chats always start in sandbox mode, so default to permissive
+    const isSandbox = sessionId
+      ? !!(sessionState?.isSandboxMode && sessionState?.sandboxPath)
+      : true;
+
+    const isImage = !!ALLOWED_MIME_TYPES[data.mimetype];
+
+    // Only restrict MIME type in folder mode (non-sandbox)
+    if (!isSandbox && !isImage) {
+      return reply.code(400).send({
+        error: `Invalid file type. Allowed: ${Object.keys(ALLOWED_MIME_TYPES).join(', ')}`
       });
     }
 
     const id = randomUUID();
-    const ext = ALLOWED_MIME_TYPES[data.mimetype];
+    const ext = ALLOWED_MIME_TYPES[data.mimetype] || path.extname(data.filename) || '';
     const uniqueName = `${id}${ext}`;
     const filePath = path.join(UPLOAD_DIR, uniqueName);
 
     const buffer = await data.toBuffer();
     fs.writeFileSync(filePath, buffer);
+
+    // In sandbox mode, also copy to sandbox directory with original filename
+    let sandboxFilePath: string | null = null;
+    if (isSandbox && sessionState?.sandboxPath) {
+      fs.mkdirSync(sessionState.sandboxPath, { recursive: true });
+      sandboxFilePath = path.join(sessionState.sandboxPath, data.filename);
+      fs.writeFileSync(sandboxFilePath, buffer);
+      console.log(`[UPLOAD] Copied to sandbox: ${sandboxFilePath}`);
+    }
 
     const uploadedImage: UploadedImage = {
       id,
@@ -68,12 +95,14 @@ export const uploadImageRoute = async (
       mimeType: data.mimetype,
       path: filePath,
       size: buffer.length,
+      isImage,
+      sandboxFilePath,
     };
 
     // Store metadata for later retrieval
     uploadedImages.set(id, uploadedImage);
 
-    console.log(`[UPLOAD] Saved: ${uniqueName} (${data.mimetype}, ${buffer.length} bytes)`);
+    console.log(`[UPLOAD] Saved: ${uniqueName} (${data.mimetype}, ${buffer.length} bytes, image: ${isImage})`);
 
     return {
       success: true,

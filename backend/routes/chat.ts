@@ -10,7 +10,7 @@ import {
   updateSession,
 } from '../services/database.js';
 import { generateTitle } from '../services/titleGenerator.js';
-import { getImageAsBase64 } from './upload.js';
+import { getImageAsBase64, getUploadedImage } from './upload.js';
 import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../services/apiKeys.js';
 import { authenticate } from '../services/opencode.js';
 import {
@@ -23,6 +23,7 @@ import { startEventListener } from '../listeners/index.js';
 import { generateSandboxSystemPrompt } from '../services/systemPrompt.js';
 import { getDefaultModelForProvider } from '../config/modelConfig.js';
 import fs from 'fs';
+import path from 'path';
 
 interface ChatImage {
   id: string;        // Upload ID from /api/upload/image
@@ -45,11 +46,27 @@ async function buildPromptParts(
 ): Promise<Array<{ type: 'text'; text: string } | { type: 'file'; url: string; mime: string; name?: string }>> {
   const parts: Array<{ type: 'text'; text: string } | { type: 'file'; url: string; mime: string; name?: string }> = [];
 
-  const hasImages = images && images.length > 0;
+  // Separate image uploads from non-image file uploads
+  const imageUploads: ChatImage[] = [];
+  const fileUploads: { name: string; sandboxPath: string }[] = [];
+
+  if (images && images.length > 0) {
+    for (const img of images) {
+      const uploaded = getUploadedImage(img.id);
+      if (uploaded && !uploaded.isImage && uploaded.sandboxFilePath) {
+        // Non-image file already in sandbox — agent can access it directly
+        fileUploads.push({ name: uploaded.originalName, sandboxPath: uploaded.sandboxFilePath });
+      } else {
+        imageUploads.push(img);
+      }
+    }
+  }
+
+  const hasImages = imageUploads.length > 0;
 
   // Add images first (if any)
   if (hasImages) {
-    for (const img of images) {
+    for (const img of imageUploads) {
       const imageData = await getImageAsBase64(img.id);
 
       if (imageData) {
@@ -67,20 +84,26 @@ async function buildPromptParts(
     }
   }
 
-  // Add text message with context about inline images
+  // Build text message
+  let textMessage = message;
+
+  // Add context about inline images
   if (hasImages) {
-    const imageCount = images!.length;
+    const imageCount = imageUploads.length;
     const imageText = imageCount === 1
       ? "I've attached an image above that you can see directly in this message."
       : `I've attached ${imageCount} images above that you can see directly in this message.`;
 
-    parts.push({
-      type: 'text',
-      text: `${imageText} Please analyze the image(s) directly - do NOT use the analyze_image tool since the image is already visible to you.\n\nUser message: ${message}`
-    });
-  } else {
-    parts.push({ type: 'text', text: message });
+    textMessage = `${imageText} Please analyze the image(s) directly - do NOT use the analyze_image tool since the image is already visible to you.\n\nUser message: ${message}`;
   }
+
+  // Add context about non-image files uploaded to sandbox
+  if (fileUploads.length > 0) {
+    const fileList = fileUploads.map(f => `- ${f.name} (at ${f.sandboxPath})`).join('\n');
+    textMessage += `\n\nThe following files have been uploaded to your working directory:\n${fileList}\nYou can read and work with these files directly.`;
+  }
+
+  parts.push({ type: 'text', text: textMessage });
 
   return parts;
 }
@@ -237,6 +260,21 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     // Ensure sandbox directory exists if sandbox mode
     if (activeState.isSandboxMode && activeState.sandboxPath) {
       fs.mkdirSync(activeState.sandboxPath, { recursive: true });
+    }
+
+    // Copy uploaded files to sandbox if they weren't copied during upload
+    // (happens when files are uploaded before session exists, e.g., new chat)
+    if (activeState.isSandboxMode && activeState.sandboxPath && images && images.length > 0) {
+      for (const img of images) {
+        const uploaded = getUploadedImage(img.id);
+        if (uploaded && !uploaded.sandboxFilePath) {
+          const sandboxFilePath = path.join(activeState.sandboxPath, uploaded.originalName);
+          fs.copyFileSync(uploaded.path, sandboxFilePath);
+          uploaded.sandboxFilePath = sandboxFilePath;
+          uploaded.isImage = !!uploaded.mimeType.startsWith('image/');
+          console.log(`[CHAT] Deferred sandbox copy: ${sandboxFilePath}`);
+        }
+      }
     }
 
     // Track current model/provider for usage recording
