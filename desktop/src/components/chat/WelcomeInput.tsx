@@ -8,7 +8,6 @@ import SquareIcon from '../../assets/square.svg';
 import CoworkCapsule from '../cowork/CoworkCapsule';
 import CoworkPlusMenu from '../cowork/CoworkPlusMenu';
 import ModelSelectMenu, { MODEL_PROVIDERS } from './ModelSelectMenu';
-import type { SelectedModel } from '../../types/cowork';
 import type { Attachment } from '../../types/chat';
 import FileAttachmentRow from '../uploads/FileAttachmentRow';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
@@ -122,6 +121,9 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
     setInputText(e.target.value);
   };
 
+  // Sandbox mode = no folder connected
+  const isSandboxMode = !coworkContext?.folderPath;
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files) return;
 
@@ -133,8 +135,9 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
     for (const file of files) {
       const attachmentId = Math.random().toString(36).substring(7);
 
-      if (!file.type.startsWith('image/')) {
-        console.warn('[Upload] Skipping non-image file:', file.name);
+      // In folder mode, only allow images
+      if (!isSandboxMode && !file.type.startsWith('image/')) {
+        console.warn('[Upload] Skipping non-image file (folder mode):', file.name);
         continue;
       }
 
@@ -145,9 +148,9 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
         uploading: true,
       }]);
 
-      // Upload to backend
+      // Upload to backend (pass sessionId for sandbox mode)
       try {
-        const result = await uploadImage(file);
+        const result = await uploadImage(file, coworkContext?.sessionId || undefined);
 
         // Update with uploadedId
         setSelectedFiles(prev => prev.map(att =>
@@ -327,7 +330,7 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
           multiple
           ref={fileInputRef}
           onChange={handleFileUpload}
-          accept="image/*"
+          accept={isSandboxMode ? undefined : 'image/*'}
           className="hidden"
         />
 

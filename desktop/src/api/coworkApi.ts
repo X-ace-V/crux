@@ -175,11 +175,16 @@ export const sendAgentMessage = async (
 };
 
 /**
- * Upload an image for use in chat
+ * Upload a file for use in chat.
+ * In sandbox mode (sessionId provided), all file types are accepted.
+ * In folder mode (no sessionId), only images are accepted.
  */
-export const uploadImage = async (file: File): Promise<UploadResponse> => {
+export const uploadImage = async (file: File, sessionId?: string): Promise<UploadResponse> => {
   const formData = new FormData();
   formData.append('file', file);
+  if (sessionId) {
+    formData.append('sessionId', sessionId);
+  }
 
   const response = await apiFetch(`${COWORK_API_URL}/upload/image`, {
     method: 'POST',
@@ -188,7 +193,7 @@ export const uploadImage = async (file: File): Promise<UploadResponse> => {
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: 'Upload failed' }));
-    throw new Error(error.error || 'Failed to upload image');
+    throw new Error(error.error || 'Failed to upload file');
   }
 
   return response.json();

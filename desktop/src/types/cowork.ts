@@ -232,6 +232,8 @@ export interface UploadResponse {
   mimeType: string;
   path: string;
   size: number;
+  isImage?: boolean;
+  sandboxFilePath?: string | null;
 }
 
 export interface ChatImage {
