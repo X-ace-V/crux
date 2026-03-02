@@ -1,0 +1,312 @@
+import { useState, useRef, useCallback } from 'react';
+import { useTheme } from '../../context/ThemeContext';
+import { useCowork } from '../../context/CoworkContext';
+import { useDraggable } from '../../hooks/useDraggable';
+import { MODEL_PROVIDERS } from '../chat/ModelSelectMenu';
+import { uploadImage } from '../../api/coworkApi';
+import type { ChatImage } from '../../types/cowork';
+import type { Attachment } from '../../types/chat';
+
+import PlusWhite from '../../assets/plus-white.svg';
+import PlusBlack from '../../assets/plus-black.svg';
+import UpArrowWhite from '../../assets/uparrow-white.svg';
+import UpArrowBlack from '../../assets/uparrow-black.svg';
+import SquareIcon from '../../assets/square.svg';
+
+import OverlayPlusMenu from './OverlayPlusMenu';
+import OverlayModelMenu from './OverlayModelMenu';
+
+interface OverlayInputBoxProps {
+  onHoverChange: (hovered: boolean) => void;
+}
+
+const OverlayInputBox = ({ onHoverChange }: OverlayInputBoxProps) => {
+  const { theme } = useTheme();
+  const isDark = theme === 'dark';
+
+  const {
+    isAgentWorking,
+    isCancelling,
+    thinkingSteps,
+    toolEvents,
+    sendMessage,
+    cancelGeneration,
+    selectedModel,
+    setSelectedModel,
+    availableProviders,
+    sessionId,
+  } = useCowork();
+
+  const [inputText, setInputText] = useState('');
+  const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
+  const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const plusBtnRef = useRef<HTMLButtonElement>(null);
+  const modelBtnRef = useRef<HTMLButtonElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [selectedFiles, setSelectedFiles] = useState<Attachment[]>([]);
+
+  const { position, onMouseDown, elementRef } = useDraggable({
+    initialPosition: {
+      x: Math.max(8, window.innerWidth / 2 - 200),
+      y: Math.max(8, window.innerHeight - 120),
+    },
+  });
+
+  // Derive visual state
+  const hasRunningToolEvents = toolEvents.some(e => e.status === 'running');
+  const hasThinkingSteps = thinkingSteps.length > 0;
+  const isIdle = !isAgentWorking;
+  const isWaiting = isAgentWorking && !hasThinkingSteps && !hasRunningToolEvents;
+  const isActive = isAgentWorking && (hasThinkingSteps || hasRunningToolEvents);
+
+  // Status text for active state
+  let statusText = '';
+  if (isActive) {
+    const runningTool = [...toolEvents].reverse().find(e => e.status === 'running');
+    if (runningTool) {
+      statusText = `Using Tool : ${runningTool.tool}`;
+    } else if (hasThinkingSteps) {
+      const lastStep = thinkingSteps[thinkingSteps.length - 1];
+      statusText = `Reasoning : ${lastStep.title || 'Thinking...'}`;
+    }
+  }
+
+  // Provider icon for selected model
+  const providerData = selectedModel
+    ? MODEL_PROVIDERS.find(p => p.id === selectedModel.providerId)
+    : null;
+  const providerIcon = providerData
+    ? (isDark ? providerData.darkIcon : providerData.lightIcon)
+    : null;
+
+  const availableProviderIds = availableProviders?.filter(p => p.hasKey).map(p => p.id);
+
+  const canSend = inputText.trim().length > 0 && !isAgentWorking;
+
+  const handleSend = useCallback(() => {
+    if (!canSend) return;
+
+    const images: ChatImage[] = selectedFiles
+      .filter(att => att.uploadedId && !att.uploading && !att.error)
+      .map(att => ({ id: att.uploadedId!, name: att.file.name }));
+
+    const attachments = selectedFiles.filter(att => att.uploadedId && !att.uploading && !att.error);
+
+    sendMessage(
+      inputText,
+      images.length > 0 ? images : undefined,
+      attachments.length > 0 ? attachments : undefined
+    );
+    setInputText('');
+    setSelectedFiles([]);
+  }, [canSend, inputText, selectedFiles, sendMessage]);
+
+  const handleStop = () => {
+    cancelGeneration();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (!isAgentWorking) handleSend();
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files) return;
+    const files = Array.from(e.target.files);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+
+    for (const file of files) {
+      const attachmentId = Math.random().toString(36).substring(7);
+      setSelectedFiles(prev => [...prev, { id: attachmentId, file, uploading: true }]);
+
+      try {
+        const result = await uploadImage(file, sessionId || undefined);
+        setSelectedFiles(prev => prev.map(att =>
+          att.id === attachmentId ? { ...att, uploading: false, uploadedId: result.id } : att
+        ));
+      } catch {
+        setSelectedFiles(prev => prev.map(att =>
+          att.id === attachmentId ? { ...att, uploading: false, error: 'Upload failed' } : att
+        ));
+      }
+    }
+  };
+
+  // Dynamic border/ring class
+  let ringClass = '';
+  if (isWaiting) ringClass = 'overlay-glow-pulse';
+  if (isActive) ringClass = '';
+
+  const plusIcon = isDark ? PlusWhite : PlusBlack;
+
+  return (
+    <div
+      ref={elementRef}
+      onMouseDown={onMouseDown}
+      onMouseEnter={() => onHoverChange(true)}
+      onMouseLeave={() => onHoverChange(false)}
+      style={{
+        position: 'fixed',
+        left: position.x,
+        top: position.y,
+        zIndex: 9999,
+        width: 420,
+      }}
+      className="cursor-move flex flex-col items-center"
+    >
+      {/* Rainbow ring wrapper (active state) */}
+      {isActive && (
+        <div className="absolute -inset-[2px] rounded-[28px] overlay-rainbow-ring opacity-60" />
+      )}
+
+      {/* Main input pill */}
+      <div
+        className={`
+          relative w-full rounded-[26px] flex flex-col overflow-hidden
+          backdrop-blur-xl bg-white/10 dark:bg-[#1a1a1a]/70
+          border border-white/15 dark:border-white/10
+          shadow-2xl
+          ${ringClass}
+        `}
+      >
+        {/* File attachments */}
+        {selectedFiles.length > 0 && (
+          <div className="px-3 pt-2 flex gap-2 flex-wrap">
+            {selectedFiles.map(att => (
+              <span key={att.id} className="text-xs px-2 py-1 rounded-full bg-white/10 text-white/70 font-family-satoshi flex items-center gap-1">
+                {att.file.name.slice(0, 15)}{att.file.name.length > 15 ? '...' : ''}
+                {att.uploading && <span className="opacity-50">...</span>}
+                {att.error && <span className="text-red-400">!</span>}
+                <button
+                  onClick={() => setSelectedFiles(prev => prev.filter(f => f.id !== att.id))}
+                  className="ml-0.5 opacity-50 hover:opacity-100 cursor-pointer"
+                >
+                  x
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Input row */}
+        <div className="flex items-center gap-2 px-3 py-2.5">
+          {/* Plus button (idle only) */}
+          {isIdle && (
+            <button
+              ref={plusBtnRef}
+              onClick={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
+              className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0
+                hover:bg-white/15 dark:hover:bg-white/10 transition-colors"
+            >
+              <img src={plusIcon} alt="Plus" className="w-4 h-4" />
+            </button>
+          )}
+
+          {/* Textarea / Status text */}
+          {isIdle ? (
+            <textarea
+              ref={textareaRef}
+              placeholder="Ask anything..."
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              onKeyDown={handleKeyDown}
+              rows={1}
+              className="
+                flex-1 bg-transparent resize-none outline-none
+                text-sm font-family-satoshi
+                placeholder-white/40 dark:placeholder-white/30
+                text-light-text-primary dark:text-white
+                no-scrollbar overflow-hidden
+                min-h-[28px] max-h-[80px]
+              "
+              style={{ lineHeight: '28px' }}
+            />
+          ) : isWaiting ? (
+            <div className="flex-1" />
+          ) : (
+            <div className="flex-1 text-xs font-family-satoshi text-white/70 truncate px-1">
+              {statusText}
+            </div>
+          )}
+
+          {/* Provider icon */}
+          {(isIdle || isActive) && providerIcon && (
+            <button
+              ref={modelBtnRef}
+              onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
+              className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0
+                hover:bg-white/15 dark:hover:bg-white/10 transition-colors"
+            >
+              <img src={providerIcon} alt="Model" className="w-5 h-5" />
+            </button>
+          )}
+
+          {/* Send / Stop button */}
+          {isIdle ? (
+            <button
+              onClick={handleSend}
+              className={`
+                w-8 h-8 rounded-full flex items-center justify-center shrink-0
+                transition-colors duration-200 cursor-pointer
+                ${canSend
+                  ? (isDark ? 'bg-white' : 'bg-light-stroke')
+                  : 'bg-white/10 dark:bg-white/5'
+                }
+              `}
+            >
+              <img
+                src={canSend ? UpArrowBlack : (isDark ? UpArrowWhite : UpArrowBlack)}
+                alt="Send"
+                className="w-4 h-4"
+              />
+            </button>
+          ) : (
+            <button
+              onClick={handleStop}
+              disabled={isCancelling}
+              className={`
+                w-8 h-8 rounded-full flex items-center justify-center shrink-0
+                transition-colors duration-200
+                ${isCancelling ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+                ${isDark ? 'bg-white' : 'bg-light-stroke'}
+              `}
+            >
+              <img src={SquareIcon} alt="Stop" className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Hidden file input */}
+      <input
+        type="file"
+        multiple
+        ref={fileInputRef}
+        onChange={handleFileUpload}
+        className="hidden"
+      />
+
+      {/* Menus (portaled) */}
+      <OverlayPlusMenu
+        isOpen={isPlusMenuOpen}
+        onClose={() => setIsPlusMenuOpen(false)}
+        onUpload={() => fileInputRef.current?.click()}
+        anchorRect={plusBtnRef.current?.getBoundingClientRect() ?? null}
+      />
+
+      <OverlayModelMenu
+        isOpen={isModelMenuOpen}
+        onClose={() => setIsModelMenuOpen(false)}
+        onSelectModel={(selection) => setSelectedModel(selection)}
+        selectedModel={selectedModel}
+        availableProviderIds={availableProviderIds}
+        anchorRect={modelBtnRef.current?.getBoundingClientRect() ?? null}
+      />
+    </div>
+  );
+};
+
+export default OverlayInputBox;

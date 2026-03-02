@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, ipcMain, dialog, shell } from 'electron';
+import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -9,11 +9,15 @@ const isDev = !app.isPackaged;
 
 Menu.setApplicationMenu(null);
 
+let mainWindow = null;
+
 function createWindow() {
-  const mainWindow = new BrowserWindow({
+  mainWindow = new BrowserWindow({
     width: 1300,
     height: 800,
     frame: false,
+    transparent: true,
+    backgroundColor: '#141414',
     icon: path.join(__dirname, '../build/icon-24.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -119,6 +123,54 @@ ipcMain.handle('open-oauth-window', async (_, url) => {
       resolve({ success: false, reason: 'closed' });
     });
   });
+});
+
+// --- Overlay mouse forwarding ---
+ipcMain.on('set-ignore-mouse', (_, ignore, opts) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.setIgnoreMouseEvents(ignore, opts || {});
+});
+
+// --- Overlay Mode ---
+// Stores the window bounds before entering overlay so we can restore them
+let preOverlayBounds = null;
+
+ipcMain.on('set-overlay-mode', (_, enabled) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+
+  if (enabled) {
+    // Save current bounds to restore later
+    preOverlayBounds = mainWindow.getBounds();
+
+    // Get the display the window is on
+    const display = screen.getDisplayMatching(preOverlayBounds);
+    const { width, height } = display.workAreaSize;
+
+    // Make the window cover the full screen, always on top, transparent
+    mainWindow.setAlwaysOnTop(true, 'screen-saver');
+    mainWindow.setBounds({ x: display.workArea.x, y: display.workArea.y, width, height });
+    mainWindow.setIgnoreMouseEvents(true, { forward: true });
+    mainWindow.setBackgroundColor('#00000000');
+    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    mainWindow.setSkipTaskbar(true);
+
+    // Tell renderer to enable transparent hit-test forwarding
+    mainWindow.webContents.send('overlay-mode-changed', true);
+  } else {
+    // Restore normal window
+    mainWindow.setAlwaysOnTop(false);
+    mainWindow.setIgnoreMouseEvents(false);
+    mainWindow.setBackgroundColor('#141414');
+    mainWindow.setVisibleOnAllWorkspaces(false);
+    mainWindow.setSkipTaskbar(false);
+
+    if (preOverlayBounds) {
+      mainWindow.setBounds(preOverlayBounds);
+      preOverlayBounds = null;
+    }
+
+    mainWindow.webContents.send('overlay-mode-changed', false);
+  }
 });
 
 app.whenReady().then(createWindow);

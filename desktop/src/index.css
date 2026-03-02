@@ -283,3 +283,45 @@ body {
 .animate-fade-in {
   animation: fade-in 0.2s ease-out;
 }
+
+/* --- Overlay Mode Animations --- */
+
+@property --overlay-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes overlay-glow {
+  0%, 100% { box-shadow: 0 0 15px 2px rgba(180, 220, 160, 0.4); }
+  50% { box-shadow: 0 0 25px 6px rgba(180, 220, 160, 0.7); }
+}
+
+@keyframes overlay-rainbow-rotate {
+  from { --overlay-angle: 0deg; }
+  to { --overlay-angle: 360deg; }
+}
+
+.overlay-glow-pulse {
+  animation: overlay-glow 2s ease-in-out infinite;
+}
+
+.overlay-rainbow-ring {
+  animation: overlay-rainbow-rotate 3s linear infinite;
+  background: conic-gradient(from var(--overlay-angle), #a8edea, #fed6e3, #d4fc79, #96e6a1, #a8edea);
+}
+
+@keyframes overlay-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.overlay-animate-in {
+  animation: overlay-fade-in 0.2s ease-out;
+}

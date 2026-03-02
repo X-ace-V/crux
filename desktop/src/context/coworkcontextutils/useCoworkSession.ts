@@ -6,7 +6,6 @@ import {
   useEffect,
   useRef,
 } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
   fetchSession,
   resumeSessionApi,
@@ -47,13 +46,16 @@ interface SSEDeps {
     wasIdleWhileAway: (sessionId: string) => boolean;
     clearIdleWhileAway: (sessionId: string) => void;
   };
+  // Injected route params (decoupled from react-router)
+  urlSessionId?: string;
+  navigate: (path: string, options?: { replace?: boolean }) => void;
+  locationPathname: string;
+  isOverlayMode: boolean;
 }
 
 export const useCoworkSession = (sse: SSEDeps) => {
-  // Router hooks
-  const { sessionId: urlSessionId } = useParams<{ sessionId: string }>();
-  const navigate = useNavigate();
-  const location = useLocation();
+  // Injected route params (decoupled from react-router)
+  const { urlSessionId, navigate, locationPathname, isOverlayMode } = sse;
 
   // Session State
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -375,7 +377,10 @@ export const useCoworkSession = (sse: SSEDeps) => {
 
   // --- MAIN URL SYNC EFFECT ---
   // This is the ONLY effect that should react to URL changes
+  // In overlay mode, skip URL sync entirely (no router navigation)
   useEffect(() => {
+    if (isOverlayMode) return;
+
     // Skip if we just created a session (prevents reload after sendMessage creates one)
     if (skipNextUrlEffectRef.current) {
       skipNextUrlEffectRef.current = false;
@@ -418,7 +423,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [urlSessionId, location.pathname]); // Include location.pathname to catch all navigation
+  }, [urlSessionId, locationPathname, isOverlayMode]); // Include locationPathname to catch all navigation
 
   // --- Handle session title updates from SSE ---
   useEffect(() => {

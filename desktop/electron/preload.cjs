@@ -13,4 +13,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // OAuth - open in Electron popup window
   openOAuthWindow: (url) => ipcRenderer.invoke('open-oauth-window', url),
+
+  // Overlay mode - true OS-level always-on-top overlay
+  setOverlayMode: (enabled) => ipcRenderer.send('set-overlay-mode', enabled),
+  onOverlayModeChanged: (callback) => {
+    const handler = (_, enabled) => callback(enabled);
+    ipcRenderer.on('overlay-mode-changed', handler);
+    return () => ipcRenderer.removeListener('overlay-mode-changed', handler);
+  },
+
+  // Mouse forwarding for overlay click-through
+  setIgnoreMouseEvents: (ignore, opts) => ipcRenderer.send('set-ignore-mouse', ignore, opts),
 });

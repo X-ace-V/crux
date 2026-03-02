@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import type { ThinkingStep } from '../types/chat';
 import type { ArtifactFile } from '../types/chat';
@@ -17,6 +17,8 @@ interface EnvironmentContextType {
   openComputerWithArtifacts: (artifacts: ArtifactFile[]) => void;
   isSidebarExpanded: boolean;
   setSidebarExpanded: (expanded: boolean) => void;
+  isOverlayMode: boolean;
+  setOverlayMode: (v: boolean) => void;
 }
 
 const EnvironmentContext = createContext<EnvironmentContextType | undefined>(undefined);
@@ -27,6 +29,21 @@ export const EnvironmentProvider = ({ children }: { children: ReactNode }) => {
   const [thoughtLogs, setThoughtLogs] = useState<ThinkingStep[] | null>(null);
   const [artifacts, setArtifacts] = useState<ArtifactFile[] | null>(null);
   const [isSidebarExpanded, setSidebarExpanded] = useState(false);
+  const [isOverlayMode, setOverlayModeState] = useState(false);
+
+  // Wrapper that also tells Electron to change OS window state
+  const setOverlayMode = useCallback((enabled: boolean) => {
+    setOverlayModeState(enabled);
+    window.electronAPI?.setOverlayMode?.(enabled);
+  }, []);
+
+  // Listen for Electron main process pushing overlay mode changes
+  useEffect(() => {
+    const cleanup = window.electronAPI?.onOverlayModeChanged?.((enabled) => {
+      setOverlayModeState(enabled);
+    });
+    return () => { cleanup?.(); };
+  }, []);
 
   const toggleEnvironment = useCallback(() => {
     if (isOpen && panelView === 'thoughts') {
@@ -73,7 +90,9 @@ export const EnvironmentProvider = ({ children }: { children: ReactNode }) => {
       artifacts,
       openComputerWithArtifacts,
       isSidebarExpanded,
-      setSidebarExpanded
+      setSidebarExpanded,
+      isOverlayMode,
+      setOverlayMode
     }}>
       {children}
     </EnvironmentContext.Provider>

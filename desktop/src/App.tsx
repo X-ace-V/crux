@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { EnvironmentProvider } from './context/EnvironmentContext';
 import MainLayout from './layouts/MainLayout';
@@ -7,8 +7,12 @@ import SearchPage from './pages/SearchPage';
 import SettingsPage from './pages/SettingsPage';
 import AuthPage from './pages/AuthPage';
 import { CoworkProvider } from './context/CoworkContext';
-import { useEffect, useState } from 'react';
+import RouteSync from './components/RouteSync';
+import OverlayRoot from './components/overlay/OverlayRoot';
+import { useEnvironment } from './context/EnvironmentContext';
+import { useCallback, useEffect, useState } from 'react';
 import { getSession } from './api/authApi';
+import { useOverlayShortcut } from './hooks/useOverlayShortcut';
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
   const [checking, setChecking] = useState(true);
@@ -26,6 +30,31 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function AppShell() {
+  const { isOverlayMode, setOverlayMode } = useEnvironment();
+
+  const toggleOverlay = useCallback(() => {
+    setOverlayMode(!isOverlayMode);
+  }, [isOverlayMode, setOverlayMode]);
+
+  useOverlayShortcut(toggleOverlay);
+
+  return (
+    <CoworkProvider>
+      {/* Always render Outlet so RouteSync can mount even in overlay mode */}
+      {isOverlayMode ? (
+        <>
+          {/* Hidden container keeps route children (RouteSync) mounted */}
+          <div style={{ display: 'none' }}><Outlet /></div>
+          <OverlayRoot />
+        </>
+      ) : (
+        <MainLayout />
+      )}
+    </CoworkProvider>
+  );
+}
+
 function App() {
   return (
     <ThemeProvider>
@@ -39,19 +68,21 @@ function App() {
             {/* Protected routes */}
             <Route path="/" element={
               <AuthGuard>
-                <MainLayout />
+                <AppShell />
               </AuthGuard>
             }>
               <Route index element={
-                <CoworkProvider>
+                <>
+                  <RouteSync />
                   <ChatPage />
-                </CoworkProvider>
+                </>
               } />
 
               <Route path="c/:sessionId" element={
-                <CoworkProvider>
+                <>
+                  <RouteSync />
                   <ChatPage />
-                </CoworkProvider>
+                </>
               } />
 
               <Route path="search" element={<SearchPage />} />

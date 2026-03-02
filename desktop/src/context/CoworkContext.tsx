@@ -18,11 +18,32 @@ import {
   fetchProviders,
 } from '../api/coworkApi';
 import { useCoworkSession } from './coworkcontextutils/useCoworkSession';
+import { useEnvironment } from './EnvironmentContext';
 import type { CoworkContextType } from './coworkcontextutils/coworkTypes';
 import type { ChatImage, SelectedModel, ProviderStatus } from '../types/cowork';
 import type { Message, Attachment } from '../types/chat';
 
 const CoworkContext = createContext<CoworkContextType | null>(null);
+
+// --- Route Info Context (for RouteSync bridge) ---
+
+export interface RouteInfo {
+  urlSessionId?: string;
+  navigate: (path: string, options?: { replace?: boolean }) => void;
+  locationPathname: string;
+}
+
+type SetRouteInfo = (info: RouteInfo) => void;
+
+const RouteInfoContext = createContext<SetRouteInfo | null>(null);
+
+export const useRouteInfo = (): SetRouteInfo => {
+  const ctx = useContext(RouteInfoContext);
+  if (!ctx) {
+    throw new Error('useRouteInfo must be used within a CoworkProvider');
+  }
+  return ctx;
+};
 
 // --- Provider ---
 
@@ -30,7 +51,28 @@ interface CoworkProviderProps {
   children: ReactNode;
 }
 
+const noopNavigate = (_path: string, _options?: { replace?: boolean }) => {};
+
 export const CoworkProvider = ({ children }: CoworkProviderProps) => {
+  const { isOverlayMode } = useEnvironment();
+
+  // Route info from RouteSync bridge
+  const routeInfoRef = useRef<RouteInfo>({
+    urlSessionId: undefined,
+    navigate: noopNavigate,
+    locationPathname: '/',
+  });
+  const [routeInfo, setRouteInfoState] = useState<RouteInfo>({
+    urlSessionId: undefined,
+    navigate: noopNavigate,
+    locationPathname: '/',
+  });
+
+  const setRouteInfo = useCallback((info: RouteInfo) => {
+    routeInfoRef.current = info;
+    setRouteInfoState(info);
+  }, []);
+
   // Session cache for instant switching between active sessions
   const cache = useSessionCache();
 
@@ -104,6 +146,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       wasIdleWhileAway: cache.wasIdleWhileAway,
       clearIdleWhileAway: cache.clearIdleWhileAway,
     },
+    // Injected route params
+    urlSessionId: routeInfo.urlSessionId,
+    navigate: routeInfo.navigate,
+    locationPathname: routeInfo.locationPathname,
+    isOverlayMode,
   });
 
   // Keep activeSessionId in sync with session hook's sessionId
@@ -304,10 +351,12 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           session.setFolderPath(path);
           session.setFolderName(name);
 
-          // Navigate to new session
+          // Navigate to new session (skip in overlay mode)
           session.lastLoadedSessionRef.current = response.sessionId;
           session.skipNextUrlEffectRef.current = true;
-          session.navigate(`/c/${response.sessionId}`, { replace: true });
+          if (!isOverlayMode) {
+            session.navigate(`/c/${response.sessionId}`, { replace: true });
+          }
 
           console.log('[Cowork] Folder connected:', name, 'New session:', response.sessionId);
         } else {
@@ -321,7 +370,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         session.setIsInitializing(false);
       }
     },
-    [session.navigate, clearToolEvents, clearFileDiffs, clearThinkingSteps]
+    [session.navigate, clearToolEvents, clearFileDiffs, clearThinkingSteps, isOverlayMode]
   );
 
   const disconnectFolder = useCallback(() => {
@@ -343,7 +392,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         session.setSessionId(currentSessionId);
         session.lastLoadedSessionRef.current = currentSessionId;
         session.skipNextUrlEffectRef.current = true; // Prevent URL effect from reloading
-        session.navigate(`/c/${currentSessionId}`, { replace: true });
+        if (!isOverlayMode) {
+          session.navigate(`/c/${currentSessionId}`, { replace: true });
+        }
       }
 
       const userMessage: Message = {
@@ -384,7 +435,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         ]);
       }
     },
-    [session.sessionId, coworkMode, selectedModel, session.navigate]
+    [session.sessionId, coworkMode, selectedModel, session.navigate, isOverlayMode]
   );
 
   const cancelGeneration = useCallback(async () => {
@@ -445,7 +496,13 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     clearError,
   };
 
-  return <CoworkContext.Provider value={value}>{children}</CoworkContext.Provider>;
+  return (
+    <CoworkContext.Provider value={value}>
+      <RouteInfoContext.Provider value={setRouteInfo}>
+        {children}
+      </RouteInfoContext.Provider>
+    </CoworkContext.Provider>
+  );
 };
 
 // --- Hook ---
