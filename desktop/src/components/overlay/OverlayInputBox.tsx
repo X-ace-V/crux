@@ -56,8 +56,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
   const { position, onMouseDown, elementRef } = useDraggable({
     initialPosition: {
-      x: Math.max(8, window.innerWidth / 2 - 260),
-      y: Math.max(8, window.innerHeight - 130),
+      x: Math.max(8, (window.screen.availWidth || window.innerWidth) / 2 - 260),
+      y: 50,
     },
   });
 
@@ -97,6 +97,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const availableProviderIds = availableProviders?.filter(p => p.hasKey).map(p => p.id);
 
   const canSend = inputText.trim().length > 0 && !isAgentWorking;
+
+  // --- Auto-focus textarea on mount ---
+  useEffect(() => {
+    textareaRef.current?.focus();
+  }, []);
 
   // --- Auto-resize textarea ---
   useEffect(() => {
