@@ -11,6 +11,7 @@ import DesktopWhite from '../../assets/desktop-white.svg';
 import DesktopBlack from '../../assets/desktop-black.svg';
 import SearchWhite from '../../assets/search-white.svg';
 import SearchBlack from '../../assets/search-black.svg';
+import WorkspaceWhite from '../../assets/workspace-white.svg';
 import BuildIcon from '../../assets/build.svg';
 import PlanIcon from '../../assets/plan.svg';
 import OverlayConfirmDialog from './OverlayConfirmDialog';
@@ -20,6 +21,7 @@ interface OverlaySettingsBarProps {
   showResponseBox: boolean;
   onToggleResponseBox: () => void;
   onSwitchToDesktop: () => void;
+  onFolderStatus?: (status: string | null) => void;
 }
 
 const OverlaySettingsBar = ({
@@ -27,10 +29,11 @@ const OverlaySettingsBar = ({
   showResponseBox,
   onToggleResponseBox,
   onSwitchToDesktop,
+  onFolderStatus,
 }: OverlaySettingsBarProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
-  const { coworkMode, setCoworkMode } = useCowork();
+  const { coworkMode, setCoworkMode, isFolderConnected, connectFolder, disconnectFolder } = useCowork();
   const [showConfirm, setShowConfirm] = useState(false);
 
   const newChatIcon = isDark ? NewChatWhite : NewChatBlack;
@@ -51,6 +54,25 @@ const OverlaySettingsBar = ({
   const handleConfirmDesktop = () => {
     setShowConfirm(false);
     onSwitchToDesktop();
+  };
+
+  const handleWorkspaceClick = async () => {
+    if (isFolderConnected) {
+      onFolderStatus?.('Disconnecting...');
+      disconnectFolder();
+      // Start a new chat so the agent loses old folder context
+      window.dispatchEvent(new CustomEvent('cowork-new-chat'));
+      setTimeout(() => onFolderStatus?.(null), 800);
+    } else {
+      if (window.electronAPI?.selectFolder) {
+        const folder = await window.electronAPI.selectFolder();
+        if (folder) {
+          onFolderStatus?.('Connecting...');
+          await connectFolder(folder.path, folder.name);
+          onFolderStatus?.(null);
+        }
+      }
+    }
   };
 
   const iconBtnClass = `
@@ -89,22 +111,42 @@ const OverlaySettingsBar = ({
           <img src={searchIcon} alt="Search" className="w-4 h-4" />
         </button>
 
+        {/* Workspace / Folder connect */}
+        <button onClick={handleWorkspaceClick} className={iconBtnClass} title={isFolderConnected ? 'Disconnect folder' : 'Connect folder'}>
+          <img
+            src={WorkspaceWhite}
+            alt="Workspace"
+            className="w-4 h-4"
+            style={isFolderConnected ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : undefined}
+          />
+        </button>
+
         {/* Build Mode */}
         <button
           onClick={() => setCoworkMode('build')}
-          className={`${iconBtnClass} ${coworkMode === 'build' ? 'bg-white/20 dark:bg-white/10' : 'opacity-50'}`}
+          className={iconBtnClass}
           title="Build mode"
         >
-          <img src={BuildIcon} alt="Build" className="w-4 h-4" />
+          <img
+            src={BuildIcon}
+            alt="Build"
+            className="w-4 h-4"
+            style={coworkMode === 'build' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
+          />
         </button>
 
         {/* Plan Mode */}
         <button
           onClick={() => setCoworkMode('plan')}
-          className={`${iconBtnClass} ${coworkMode === 'plan' ? 'bg-white/20 dark:bg-white/10' : 'opacity-50'}`}
+          className={iconBtnClass}
           title="Plan mode"
         >
-          <img src={PlanIcon} alt="Plan" className="w-4 h-4" />
+          <img
+            src={PlanIcon}
+            alt="Plan"
+            className="w-4 h-4"
+            style={coworkMode === 'plan' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
+          />
         </button>
       </div>
 

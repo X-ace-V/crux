@@ -13,8 +13,8 @@ const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
 
   const { position, onMouseDown, elementRef } = useDraggable({
     initialPosition: {
-      x: Math.max(8, window.innerWidth / 2 - 260),
-      y: Math.max(8, window.innerHeight / 2 - 200),
+      x: Math.max(8, (window.screen.availWidth || window.innerWidth) / 2 - 260),
+      y: 140,
     },
   });
 
@@ -47,13 +47,6 @@ const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
         flex flex-col overflow-hidden
       "
     >
-      {/* Header */}
-      <div className="px-4 py-2 border-b border-white/10 dark:border-white/5 shrink-0">
-        <span className="text-xs font-family-satoshi text-light-text-secondary dark:text-dark-text-secondary">
-          Response
-        </span>
-      </div>
-
       {/* Messages */}
       <div
         ref={scrollRef}

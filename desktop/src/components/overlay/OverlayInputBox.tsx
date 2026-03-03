@@ -12,6 +12,7 @@ import PlusBlack from '../../assets/plus-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
 import SquareIcon from '../../assets/square.svg';
+import EnterIcon from '../../assets/enter.svg';
 
 import OverlayPlusMenu from './OverlayPlusMenu';
 import OverlayModelMenu from './OverlayModelMenu';
@@ -54,6 +55,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedFiles, setSelectedFiles] = useState<Attachment[]>([]);
   const [isSending, setIsSending] = useState(false);
+  const [folderStatus, setFolderStatus] = useState<string | null>(null);
 
   const { position, onMouseDown, elementRef } = useDraggable({
     initialPosition: {
@@ -119,10 +121,9 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     textarea.style.height = prevHeight;
     textarea.style.alignSelf = prevAlignSelf;
 
-    const FILE_ROW_H = selectedFiles.length > 0 ? 36 : 0;
-    const needed = Math.max(MIN_BOX_H, Math.min(scrollH + 20 + FILE_ROW_H, MAX_BOX_H));
+    const needed = Math.max(MIN_BOX_H, Math.min(scrollH + 20, MAX_BOX_H));
     setBoxHeight(needed);
-  }, [inputText, selectedFiles]);
+  }, [inputText]);
 
   const handleSend = useCallback(() => {
     if (!canSend) return;
@@ -228,7 +229,18 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             showResponseBox={showResponseBox}
             onToggleResponseBox={onToggleResponseBox}
             onSwitchToDesktop={onSwitchToDesktop}
+            onFolderStatus={setFolderStatus}
           />
+        </div>
+      )}
+
+      {/* File attachment indicator (above pill) */}
+      {selectedFiles.length > 0 && isIdle && (
+        <div className="flex items-center gap-1.5 px-3 mb-1 self-start">
+          <img src={EnterIcon} alt="" className="w-3.5 h-3.5" style={{ filter: 'brightness(0) saturate(100%) invert(55%)' }} />
+          <span className="text-xs font-family-satoshi" style={{ color: '#808080' }}>
+            {selectedFiles.length} {selectedFiles.length === 1 ? 'file' : 'files'} attached
+          </span>
         </div>
       )}
 
@@ -249,25 +261,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             transition-[height] duration-100 ease-out
           `}
         >
-          {/* File attachments */}
-          {selectedFiles.length > 0 && isIdle && (
-            <div className="px-3 pt-2 flex gap-2 flex-wrap shrink-0">
-              {selectedFiles.map(att => (
-                <span key={att.id} className="text-xs px-2 py-1 rounded-full bg-white/10 text-white/70 font-family-satoshi flex items-center gap-1">
-                  {att.file.name.slice(0, 15)}{att.file.name.length > 15 ? '...' : ''}
-                  {att.uploading && <span className="opacity-50">...</span>}
-                  {att.error && <span className="text-red-400">!</span>}
-                  <button
-                    onClick={() => setSelectedFiles(prev => prev.filter(f => f.id !== att.id))}
-                    className="ml-0.5 opacity-50 hover:opacity-100 cursor-pointer"
-                  >
-                    x
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-
           {/* Input row */}
           <div className="flex items-stretch gap-2 px-2 py-2 flex-1 min-h-0">
             {/* Plus button (idle only) */}
@@ -283,10 +276,14 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             )}
 
             {/* Textarea / Status text */}
-            {isIdle ? (
+            {folderStatus ? (
+              <div className="flex-1 text-xs font-family-satoshi text-white/70 truncate px-1 leading-7">
+                {folderStatus}
+              </div>
+            ) : isIdle ? (
               <textarea
                 ref={textareaRef}
-                placeholder="Ask anything..."
+                placeholder="Ask anything"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
                 onKeyDown={handleKeyDown}
@@ -372,6 +369,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             showResponseBox={showResponseBox}
             onToggleResponseBox={onToggleResponseBox}
             onSwitchToDesktop={onSwitchToDesktop}
+            onFolderStatus={setFolderStatus}
           />
         </div>
       )}
