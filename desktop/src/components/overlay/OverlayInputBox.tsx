@@ -27,6 +27,33 @@ interface OverlayInputBoxProps {
 const MIN_BOX_H = 48;
 const MAX_BOX_H = 200;
 
+// Provider brand colors for the revolving arc
+const PROVIDER_ARC_COLORS: Record<string, string | string[]> = {
+  openai: '#FFFFFF',
+  anthropic: '#D97757',
+  google: ['#F14336', '#FBBB00', '#28B446', '#518EF8'],
+  deepseek: '#4D6BFE',
+  minimax: '#EB3568',
+  grok: '#736CD3',
+  qwen: '#5849E2',
+  moonshot: '#219EFF',
+  zai: '#1C7FF8',
+};
+
+function getArcBackground(providerId: string | undefined): string {
+  const colors = providerId ? PROVIDER_ARC_COLORS[providerId] : undefined;
+  if (!colors) {
+    // Fallback: white
+    return `conic-gradient(from var(--arc-angle), transparent 0deg, transparent 260deg, rgba(255,255,255,0) 280deg, rgba(255,255,255,0.7) 310deg, rgba(255,255,255,0.9) 330deg, rgba(255,255,255,0.7) 350deg, transparent 360deg)`;
+  }
+  if (Array.isArray(colors)) {
+    // Google: 4-color segments in the arc
+    return `conic-gradient(from var(--arc-angle), transparent 0deg, transparent 260deg, ${colors[0]} 280deg, ${colors[1]} 300deg, ${colors[2]} 320deg, ${colors[3]} 340deg, transparent 360deg)`;
+  }
+  // Single color with opacity fade
+  return `conic-gradient(from var(--arc-angle), transparent 0deg, transparent 260deg, ${colors}00 280deg, ${colors}B3 310deg, ${colors}E6 330deg, ${colors}B3 350deg, transparent 360deg)`;
+}
+
 const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop }: OverlayInputBoxProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
@@ -248,7 +275,10 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       <div className="relative w-full">
         {/* Revolving arc track (waiting + active states) */}
         {showArc && (
-          <div className="absolute -inset-[1.5px] rounded-[27.5px] overlay-arc-track" />
+          <div
+            className={`absolute -inset-[1.5px] rounded-[27.5px] overlay-arc-track ${selectedModel?.providerId === 'google' ? 'google' : ''}`}
+            style={{ background: getArcBackground(selectedModel?.providerId) }}
+          />
         )}
 
         {/* Main input pill */}

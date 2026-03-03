@@ -295,35 +295,25 @@ html, body {
   inherits: false;
 }
 
-@property --arc-hue {
-  syntax: "<number>";
-  initial-value: 200;
-  inherits: false;
-}
-
 @keyframes overlay-arc-revolve {
   from { --arc-angle: 0deg; }
   to { --arc-angle: 360deg; }
 }
 
-@keyframes overlay-arc-hue {
-  from { --arc-hue: 200; }
-  to { --arc-hue: 560; }
+/* Google 4-color hue rotation */
+@property --g-hue {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes overlay-google-hue {
+  from { --g-hue: 0deg; }
+  to { --g-hue: 360deg; }
 }
 
 .overlay-arc-track {
-  animation:
-    overlay-arc-revolve 2s linear infinite,
-    overlay-arc-hue 6s linear infinite;
-  background: conic-gradient(
-    from var(--arc-angle),
-    transparent 0deg,
-    transparent 260deg,
-    hsla(var(--arc-hue), 70%, 70%, 0.7) 310deg,
-    hsla(var(--arc-hue), 70%, 70%, 0.9) 330deg,
-    hsla(var(--arc-hue), 70%, 70%, 0.7) 350deg,
-    transparent 360deg
-  );
+  animation: overlay-arc-revolve 2s linear infinite;
   -webkit-mask:
     linear-gradient(#fff, #fff) content-box,
     linear-gradient(#fff, #fff);
@@ -331,6 +321,12 @@ html, body {
   mask-composite: exclude;
   padding: 1.5px;
   pointer-events: none;
+}
+
+.overlay-arc-track.google {
+  animation:
+    overlay-arc-revolve 2s linear infinite,
+    overlay-google-hue 4s linear infinite;
 }
 
 @keyframes overlay-fade-in {
