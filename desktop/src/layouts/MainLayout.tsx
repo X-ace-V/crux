@@ -8,6 +8,7 @@ import DesktopBlack from '../assets/desktop-black.svg';
 import OverlayWhite from '../assets/overlay-white.svg';
 import OverlayBlack from '../assets/overlay-black.svg';
 import TitleBar from '../components/TitleBar';
+import WindowResizeHandles from '../components/WindowResizeHandles';
 
 const MainLayout = () => {
   const { toggleEnvironment, isOpen, panelView, setOverlayMode } = useEnvironment();
@@ -18,7 +19,10 @@ const MainLayout = () => {
   const showDesktopToggle = !(isOpen && (panelView === 'thoughts' || panelView === 'citations'));
 
   return (
-    <div className="flex flex-col h-screen overflow-hidden">
+    <div className="flex flex-col h-screen overflow-hidden rounded-lg bg-light-bg dark:bg-dark-bg">
+
+      {/* Custom resize handles (transparent windows lose native resize on Windows) */}
+      <WindowResizeHandles />
 
       {/* Custom Title Bar */}
       <TitleBar />

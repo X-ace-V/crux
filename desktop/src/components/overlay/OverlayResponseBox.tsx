@@ -13,7 +13,7 @@ const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
 
   const { position, onMouseDown, elementRef } = useDraggable({
     initialPosition: {
-      x: Math.max(8, window.innerWidth / 2 - 200),
+      x: Math.max(8, window.innerWidth / 2 - 260),
       y: Math.max(8, window.innerHeight / 2 - 200),
     },
   });
@@ -36,14 +36,14 @@ const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
         left: position.x,
         top: position.y,
         zIndex: 9999,
-        width: 400,
+        width: 520,
         maxHeight: 400,
       }}
       className="
         overlay-animate-in cursor-move
         backdrop-blur-xl bg-white/10 dark:bg-[#1a1a1a]/70
         border border-white/15 dark:border-white/10
-        shadow-2xl rounded-2xl
+        rounded-2xl
         flex flex-col overflow-hidden
       "
     >

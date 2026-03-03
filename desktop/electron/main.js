@@ -17,13 +17,17 @@ function createWindow() {
     height: 800,
     frame: false,
     transparent: true,
-    backgroundColor: '#141414',
+    show: false,
     icon: path.join(__dirname, '../build/icon-24.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show();
   });
 
   mainWindow.webContents.on('before-input-event', (event, input) => {
@@ -123,6 +127,17 @@ ipcMain.handle('open-oauth-window', async (_, url) => {
       resolve({ success: false, reason: 'closed' });
     });
   });
+});
+
+// --- Window bounds for custom resize ---
+ipcMain.handle('get-window-bounds', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return null;
+  return mainWindow.getBounds();
+});
+
+ipcMain.on('set-window-bounds', (_, bounds) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.setBounds(bounds);
 });
 
 // --- Overlay mouse forwarding ---

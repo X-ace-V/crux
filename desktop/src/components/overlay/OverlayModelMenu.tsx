@@ -1,5 +1,4 @@
 import { useState, useRef, useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { MODEL_PROVIDERS } from '../chat/ModelSelectMenu';
 import type { SelectedModel } from '../../types/cowork';
@@ -11,6 +10,7 @@ interface OverlayModelMenuProps {
   selectedModel?: SelectedModel | null;
   availableProviderIds?: string[];
   anchorRect: DOMRect | null;
+  direction: 'above' | 'below';
 }
 
 const OverlayModelMenu = ({
@@ -20,6 +20,7 @@ const OverlayModelMenu = ({
   selectedModel,
   availableProviderIds,
   anchorRect,
+  direction,
 }: OverlayModelMenuProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
@@ -44,36 +45,39 @@ const OverlayModelMenu = ({
     ? MODEL_PROVIDERS.filter((p) => availableProviderIds.includes(p.id))
     : MODEL_PROVIDERS;
 
-  // Position above anchor
   const menuStyle: React.CSSProperties = {
     position: 'fixed',
-    bottom: window.innerHeight - anchorRect.top + 8,
     left: anchorRect.left,
     zIndex: 10002,
   };
+
+  if (direction === 'above') {
+    menuStyle.bottom = window.innerHeight - anchorRect.top + 8;
+  } else {
+    menuStyle.top = anchorRect.bottom + 8;
+  }
 
   const textColor = isDark ? 'text-white' : 'text-[#3D3D3A]';
   const hoverColor = isDark ? 'hover:bg-white/10' : 'hover:bg-white/30';
   const hoverBg = isDark ? 'bg-white/10' : 'bg-white/30';
 
   if (filteredProviders.length === 0) {
-    return createPortal(
-      <div ref={menuRef} style={menuStyle} className="
-        w-52 rounded-xl overflow-visible overlay-animate-in
+    return (
+      <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
+        w-52 rounded-xl overflow-visible overlay-animate-in pointer-events-auto
         backdrop-blur-2xl bg-white/15 dark:bg-[#1a1a1a]/80
         border border-white/20 dark:border-white/10 shadow-2xl p-4
       ">
         <p className={`text-xs font-family-satoshi text-center ${textColor} opacity-60`}>
           Add an API key in Settings to select a model
         </p>
-      </div>,
-      document.body
+      </div>
     );
   }
 
-  return createPortal(
-    <div ref={menuRef} style={menuStyle} className="
-      w-44 rounded-xl overflow-visible overlay-animate-in
+  return (
+    <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
+      w-44 rounded-xl overflow-visible overlay-animate-in pointer-events-auto
       backdrop-blur-2xl bg-white/15 dark:bg-[#1a1a1a]/80
       border border-white/20 dark:border-white/10 shadow-2xl
       flex flex-col
@@ -149,8 +153,7 @@ const OverlayModelMenu = ({
           </div>
         );
       })}
-    </div>,
-    document.body
+    </div>
   );
 };
 

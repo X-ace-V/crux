@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import { useCowork } from '../../context/CoworkContext';
 import { useDraggable } from '../../hooks/useDraggable';
@@ -15,12 +15,18 @@ import SquareIcon from '../../assets/square.svg';
 
 import OverlayPlusMenu from './OverlayPlusMenu';
 import OverlayModelMenu from './OverlayModelMenu';
+import OverlaySettingsBar from './OverlaySettingsBar';
 
 interface OverlayInputBoxProps {
-  onHoverChange: (hovered: boolean) => void;
+  showResponseBox: boolean;
+  onToggleResponseBox: () => void;
+  onSwitchToDesktop: () => void;
 }
 
-const OverlayInputBox = ({ onHoverChange }: OverlayInputBoxProps) => {
+const MIN_BOX_H = 48;
+const MAX_BOX_H = 200;
+
+const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop }: OverlayInputBoxProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
@@ -40,6 +46,8 @@ const OverlayInputBox = ({ onHoverChange }: OverlayInputBoxProps) => {
   const [inputText, setInputText] = useState('');
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [boxHeight, setBoxHeight] = useState(MIN_BOX_H);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const plusBtnRef = useRef<HTMLButtonElement>(null);
   const modelBtnRef = useRef<HTMLButtonElement>(null);
@@ -48,10 +56,16 @@ const OverlayInputBox = ({ onHoverChange }: OverlayInputBoxProps) => {
 
   const { position, onMouseDown, elementRef } = useDraggable({
     initialPosition: {
-      x: Math.max(8, window.innerWidth / 2 - 200),
-      y: Math.max(8, window.innerHeight - 120),
+      x: Math.max(8, window.innerWidth / 2 - 260),
+      y: Math.max(8, window.innerHeight - 130),
     },
   });
+
+  // Is the input box in the top half of the screen?
+  const isTopHalf = position.y < window.innerHeight / 2;
+
+  // Menus open downward when box is in top half, upward when in bottom half
+  const menuDirection: 'above' | 'below' = isTopHalf ? 'below' : 'above';
 
   // Derive visual state
   const hasRunningToolEvents = toolEvents.some(e => e.status === 'running');
@@ -84,6 +98,26 @@ const OverlayInputBox = ({ onHoverChange }: OverlayInputBoxProps) => {
 
   const canSend = inputText.trim().length > 0 && !isAgentWorking;
 
+  // --- Auto-resize textarea ---
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+
+    // Temporarily collapse to measure true content height
+    // (items-stretch makes scrollHeight report container height otherwise)
+    const prevHeight = textarea.style.height;
+    const prevAlignSelf = textarea.style.alignSelf;
+    textarea.style.height = 'auto';
+    textarea.style.alignSelf = 'start';
+    const scrollH = textarea.scrollHeight;
+    textarea.style.height = prevHeight;
+    textarea.style.alignSelf = prevAlignSelf;
+
+    const FILE_ROW_H = selectedFiles.length > 0 ? 36 : 0;
+    const needed = Math.max(MIN_BOX_H, Math.min(scrollH + 20 + FILE_ROW_H, MAX_BOX_H));
+    setBoxHeight(needed);
+  }, [inputText, selectedFiles]);
+
   const handleSend = useCallback(() => {
     if (!canSend) return;
 
@@ -100,6 +134,7 @@ const OverlayInputBox = ({ onHoverChange }: OverlayInputBoxProps) => {
     );
     setInputText('');
     setSelectedFiles([]);
+    setBoxHeight(MIN_BOX_H);
   }, [canSend, inputText, selectedFiles, sendMessage]);
 
   const handleStop = () => {
@@ -135,150 +170,198 @@ const OverlayInputBox = ({ onHoverChange }: OverlayInputBoxProps) => {
     }
   };
 
-  // Dynamic border/ring class
   let ringClass = '';
   if (isWaiting) ringClass = 'overlay-glow-pulse';
-  if (isActive) ringClass = '';
 
   const plusIcon = isDark ? PlusWhite : PlusBlack;
+
+  // Compute top position: if in bottom half, the box grows upward (anchor bottom edge)
+  // if in top half, grows downward (anchor top edge, normal flow)
+  const containerStyle: React.CSSProperties = {
+    position: 'fixed',
+    left: position.x,
+    zIndex: 9999,
+    width: 520,
+  };
+
+  if (isTopHalf) {
+    // Anchor to top edge, grow downward
+    containerStyle.top = position.y;
+  } else {
+    // Anchor to bottom edge, grow upward
+    // position.y is the "top" from drag. Pin the bottom of the MIN_BOX_H pill.
+    // When box grows taller, it should grow upward.
+    containerStyle.top = position.y - (boxHeight - MIN_BOX_H);
+  }
 
   return (
     <div
       ref={elementRef}
       onMouseDown={onMouseDown}
-      onMouseEnter={() => onHoverChange(true)}
-      onMouseLeave={() => onHoverChange(false)}
-      style={{
-        position: 'fixed',
-        left: position.x,
-        top: position.y,
-        zIndex: 9999,
-        width: 420,
-      }}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      style={containerStyle}
       className="cursor-move flex flex-col items-center"
     >
-      {/* Rainbow ring wrapper (active state) */}
-      {isActive && (
-        <div className="absolute -inset-[2px] rounded-[28px] overlay-rainbow-ring opacity-60" />
+      {/* Settings bar — ABOVE input when in bottom half */}
+      {!isTopHalf && (
+        <div className={`
+          w-full flex justify-center mb-1
+          transition-all duration-200
+          ${isHovered ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'}
+        `}>
+          <OverlaySettingsBar
+            isVisible={true}
+            showResponseBox={showResponseBox}
+            onToggleResponseBox={onToggleResponseBox}
+            onSwitchToDesktop={onSwitchToDesktop}
+          />
+        </div>
       )}
 
-      {/* Main input pill */}
-      <div
-        className={`
-          relative w-full rounded-[26px] flex flex-col overflow-hidden
-          backdrop-blur-xl bg-white/10 dark:bg-[#1a1a1a]/70
-          border border-white/15 dark:border-white/10
-          shadow-2xl
-          ${ringClass}
-        `}
-      >
-        {/* File attachments */}
-        {selectedFiles.length > 0 && (
-          <div className="px-3 pt-2 flex gap-2 flex-wrap">
-            {selectedFiles.map(att => (
-              <span key={att.id} className="text-xs px-2 py-1 rounded-full bg-white/10 text-white/70 font-family-satoshi flex items-center gap-1">
-                {att.file.name.slice(0, 15)}{att.file.name.length > 15 ? '...' : ''}
-                {att.uploading && <span className="opacity-50">...</span>}
-                {att.error && <span className="text-red-400">!</span>}
-                <button
-                  onClick={() => setSelectedFiles(prev => prev.filter(f => f.id !== att.id))}
-                  className="ml-0.5 opacity-50 hover:opacity-100 cursor-pointer"
-                >
-                  x
-                </button>
-              </span>
-            ))}
-          </div>
+      {/* Rainbow ring wrapper (active state) */}
+      <div className="relative w-full">
+        {isActive && (
+          <div className="absolute -inset-[2px] rounded-[28px] overlay-rainbow-ring opacity-60" />
         )}
 
-        {/* Input row */}
-        <div className="flex items-center gap-2 px-3 py-2.5">
-          {/* Plus button (idle only) */}
-          {isIdle && (
-            <button
-              ref={plusBtnRef}
-              onClick={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
-              className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0
-                hover:bg-white/15 dark:hover:bg-white/10 transition-colors"
-            >
-              <img src={plusIcon} alt="Plus" className="w-4 h-4" />
-            </button>
-          )}
-
-          {/* Textarea / Status text */}
-          {isIdle ? (
-            <textarea
-              ref={textareaRef}
-              placeholder="Ask anything..."
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              onKeyDown={handleKeyDown}
-              rows={1}
-              className="
-                flex-1 bg-transparent resize-none outline-none
-                text-sm font-family-satoshi
-                placeholder-white/40 dark:placeholder-white/30
-                text-light-text-primary dark:text-white
-                no-scrollbar overflow-hidden
-                min-h-[28px] max-h-[80px]
-              "
-              style={{ lineHeight: '28px' }}
-            />
-          ) : isWaiting ? (
-            <div className="flex-1" />
-          ) : (
-            <div className="flex-1 text-xs font-family-satoshi text-white/70 truncate px-1">
-              {statusText}
+        {/* Main input pill */}
+        <div
+          style={{ height: isIdle ? boxHeight : MIN_BOX_H }}
+          className={`
+            relative w-full rounded-[26px] flex flex-col overflow-hidden
+            backdrop-blur-xl bg-white/10 dark:bg-[#1a1a1a]/70
+            border border-white/15 dark:border-white/10
+            transition-[height] duration-100 ease-out
+            ${ringClass}
+          `}
+        >
+          {/* File attachments */}
+          {selectedFiles.length > 0 && isIdle && (
+            <div className="px-3 pt-2 flex gap-2 flex-wrap shrink-0">
+              {selectedFiles.map(att => (
+                <span key={att.id} className="text-xs px-2 py-1 rounded-full bg-white/10 text-white/70 font-family-satoshi flex items-center gap-1">
+                  {att.file.name.slice(0, 15)}{att.file.name.length > 15 ? '...' : ''}
+                  {att.uploading && <span className="opacity-50">...</span>}
+                  {att.error && <span className="text-red-400">!</span>}
+                  <button
+                    onClick={() => setSelectedFiles(prev => prev.filter(f => f.id !== att.id))}
+                    className="ml-0.5 opacity-50 hover:opacity-100 cursor-pointer"
+                  >
+                    x
+                  </button>
+                </span>
+              ))}
             </div>
           )}
 
-          {/* Provider icon */}
-          {(isIdle || isActive) && providerIcon && (
-            <button
-              ref={modelBtnRef}
-              onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
-              className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0
-                hover:bg-white/15 dark:hover:bg-white/10 transition-colors"
-            >
-              <img src={providerIcon} alt="Model" className="w-5 h-5" />
-            </button>
-          )}
+          {/* Input row */}
+          <div className="flex items-stretch gap-2 px-2 py-2 flex-1 min-h-0">
+            {/* Plus button (idle only) */}
+            {isIdle && (
+              <button
+                ref={plusBtnRef}
+                onClick={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
+                className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0 mt-0.5 self-start
+                  hover:bg-white/15 dark:hover:bg-white/10 transition-colors"
+              >
+                <img src={plusIcon} alt="Plus" className="w-4 h-4" />
+              </button>
+            )}
 
-          {/* Send / Stop button */}
-          {isIdle ? (
-            <button
-              onClick={handleSend}
-              className={`
-                w-8 h-8 rounded-full flex items-center justify-center shrink-0
-                transition-colors duration-200 cursor-pointer
-                ${canSend
-                  ? (isDark ? 'bg-white' : 'bg-light-stroke')
-                  : 'bg-white/10 dark:bg-white/5'
-                }
-              `}
-            >
-              <img
-                src={canSend ? UpArrowBlack : (isDark ? UpArrowWhite : UpArrowBlack)}
-                alt="Send"
-                className="w-4 h-4"
+            {/* Textarea / Status text */}
+            {isIdle ? (
+              <textarea
+                ref={textareaRef}
+                placeholder="Ask anything..."
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                onKeyDown={handleKeyDown}
+                rows={1}
+                className="
+                  flex-1 bg-transparent resize-none outline-none
+                  text-sm font-family-satoshi
+                  placeholder-white/40 dark:placeholder-white/30
+                  text-light-text-primary dark:text-white
+                  no-scrollbar
+                "
+                style={{
+                  lineHeight: '28px',
+                  overflowY: boxHeight >= MAX_BOX_H ? 'auto' : 'hidden',
+                }}
               />
-            </button>
-          ) : (
-            <button
-              onClick={handleStop}
-              disabled={isCancelling}
-              className={`
-                w-8 h-8 rounded-full flex items-center justify-center shrink-0
-                transition-colors duration-200
-                ${isCancelling ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
-                ${isDark ? 'bg-white' : 'bg-light-stroke'}
-              `}
-            >
-              <img src={SquareIcon} alt="Stop" className="w-3 h-3" />
-            </button>
-          )}
+            ) : isWaiting ? (
+              <div className="flex-1 h-7" />
+            ) : (
+              <div className="flex-1 text-xs font-family-satoshi text-white/70 truncate px-1 leading-7">
+                {statusText}
+              </div>
+            )}
+
+            {/* Provider icon */}
+            {(isIdle || isActive) && providerIcon && (
+              <button
+                ref={modelBtnRef}
+                onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
+                className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0 mt-0.5 self-start
+                  hover:bg-white/15 dark:hover:bg-white/10 transition-colors"
+              >
+                <img src={providerIcon} alt="Model" className="w-5 h-5" />
+              </button>
+            )}
+
+            {/* Send / Stop button */}
+            {isIdle ? (
+              <button
+                onClick={handleSend}
+                className={`
+                  w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start
+                  transition-colors duration-200 cursor-pointer
+                  ${canSend
+                    ? (isDark ? 'bg-white' : 'bg-light-stroke')
+                    : 'bg-white/10 dark:bg-white/5'
+                  }
+                `}
+              >
+                <img
+                  src={canSend ? UpArrowBlack : (isDark ? UpArrowWhite : UpArrowBlack)}
+                  alt="Send"
+                  className="w-4 h-4"
+                />
+              </button>
+            ) : (
+              <button
+                onClick={handleStop}
+                disabled={isCancelling}
+                className={`
+                  w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start
+                  transition-colors duration-200
+                  ${isCancelling ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+                  ${isDark ? 'bg-white' : 'bg-light-stroke'}
+                `}
+              >
+                <img src={SquareIcon} alt="Stop" className="w-3 h-3" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
+
+      {/* Settings bar — BELOW input when in top half */}
+      {isTopHalf && (
+        <div className={`
+          w-full flex justify-center mt-1
+          transition-all duration-200
+          ${isHovered ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2 pointer-events-none'}
+        `}>
+          <OverlaySettingsBar
+            isVisible={true}
+            showResponseBox={showResponseBox}
+            onToggleResponseBox={onToggleResponseBox}
+            onSwitchToDesktop={onSwitchToDesktop}
+          />
+        </div>
+      )}
 
       {/* Hidden file input */}
       <input
@@ -289,12 +372,13 @@ const OverlayInputBox = ({ onHoverChange }: OverlayInputBoxProps) => {
         className="hidden"
       />
 
-      {/* Menus (portaled) */}
+      {/* Menus — rendered inline (no portal) so Electron mouse capture works */}
       <OverlayPlusMenu
         isOpen={isPlusMenuOpen}
         onClose={() => setIsPlusMenuOpen(false)}
         onUpload={() => fileInputRef.current?.click()}
         anchorRect={plusBtnRef.current?.getBoundingClientRect() ?? null}
+        direction={menuDirection}
       />
 
       <OverlayModelMenu
@@ -304,6 +388,7 @@ const OverlayInputBox = ({ onHoverChange }: OverlayInputBoxProps) => {
         selectedModel={selectedModel}
         availableProviderIds={availableProviderIds}
         anchorRect={modelBtnRef.current?.getBoundingClientRect() ?? null}
+        direction={menuDirection}
       />
     </div>
   );

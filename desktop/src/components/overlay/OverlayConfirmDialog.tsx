@@ -1,5 +1,3 @@
-import { createPortal } from 'react-dom';
-
 interface OverlayConfirmDialogProps {
   isOpen: boolean;
   onConfirm: () => void;
@@ -9,8 +7,8 @@ interface OverlayConfirmDialogProps {
 const OverlayConfirmDialog = ({ isOpen, onConfirm, onCancel }: OverlayConfirmDialogProps) => {
   if (!isOpen) return null;
 
-  return createPortal(
-    <div className="fixed inset-0 z-[10001] flex items-center justify-center">
+  return (
+    <div className="fixed inset-0 z-10001 flex items-center justify-center pointer-events-auto" data-overlay-interactive>
       {/* Backdrop */}
       <div className="absolute inset-0 bg-black/30" onClick={onCancel} />
 
@@ -20,7 +18,7 @@ const OverlayConfirmDialog = ({ isOpen, onConfirm, onCancel }: OverlayConfirmDia
         backdrop-blur-2xl bg-white/15 dark:bg-[#1a1a1a]/80
         border border-white/20 dark:border-white/10
         shadow-2xl rounded-2xl px-6 py-5
-        min-w-[260px] max-w-[320px]
+        min-w-65 max-w-[320px]
         font-family-satoshi
       ">
         <p className="text-sm text-light-text-primary dark:text-white mb-4 text-center">
@@ -53,8 +51,7 @@ const OverlayConfirmDialog = ({ isOpen, onConfirm, onCancel }: OverlayConfirmDia
           </button>
         </div>
       </div>
-    </div>,
-    document.body
+    </div>
   );
 };
 

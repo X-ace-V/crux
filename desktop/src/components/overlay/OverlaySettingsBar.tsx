@@ -67,7 +67,7 @@ const OverlaySettingsBar = ({
         overlay-animate-in mt-2 flex items-center gap-1 px-2 py-1
         backdrop-blur-xl bg-white/10 dark:bg-[#1a1a1a]/70
         border border-white/15 dark:border-white/10
-        shadow-2xl rounded-full
+        rounded-full
       ">
         {/* New Chat */}
         <button onClick={handleNewChat} className={iconBtnClass} title="New chat">

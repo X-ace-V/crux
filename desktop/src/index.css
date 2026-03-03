@@ -88,13 +88,14 @@
 }
 
 /* 3. Global Reset */
-body {
+html, body {
   margin: 0;
   padding: 0;
   width: 100%;
   height: 100vh;
   overflow: hidden;
-  @apply bg-light-bg dark:bg-dark-bg text-light-text-primary dark:text-white transition-colors duration-200;
+  background: transparent;
+  @apply text-light-text-primary dark:text-white transition-colors duration-200;
 }
 
 /* Utility to hide scrollbar for Chrome, Safari and Opera */
@@ -324,4 +325,34 @@ body {
 
 .overlay-animate-in {
   animation: overlay-fade-in 0.2s ease-out;
+}
+
+/* Compact markdown inside overlay response bubbles */
+.overlay-markdown .prose {
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+.overlay-markdown .prose p {
+  margin-top: 0.35em;
+  margin-bottom: 0.35em;
+}
+.overlay-markdown .prose ul,
+.overlay-markdown .prose ol {
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+  padding-left: 1.25em;
+}
+.overlay-markdown .prose li {
+  margin-top: 0.1em;
+  margin-bottom: 0.1em;
+}
+.overlay-markdown .prose h1,
+.overlay-markdown .prose h2,
+.overlay-markdown .prose h3 {
+  margin-top: 0.5em;
+  margin-bottom: 0.25em;
+}
+.overlay-markdown .prose pre {
+  margin-top: 0.5em;
+  margin-bottom: 0.5em;
 }

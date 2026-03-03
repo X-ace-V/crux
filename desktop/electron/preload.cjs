@@ -14,6 +14,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // OAuth - open in Electron popup window
   openOAuthWindow: (url) => ipcRenderer.invoke('open-oauth-window', url),
 
+  // Window bounds for custom resize (transparent windows lose native resize on Windows)
+  getWindowBounds: () => ipcRenderer.invoke('get-window-bounds'),
+  setWindowBounds: (bounds) => ipcRenderer.send('set-window-bounds', bounds),
+
   // Overlay mode - true OS-level always-on-top overlay
   setOverlayMode: (enabled) => ipcRenderer.send('set-overlay-mode', enabled),
   onOverlayModeChanged: (callback) => {

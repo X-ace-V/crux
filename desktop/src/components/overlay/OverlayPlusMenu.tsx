@@ -1,5 +1,4 @@
 import { useRef, useEffect, useCallback, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
 import PinWhite from '../../assets/pin-white.svg';
 import PinBlack from '../../assets/pin-black.svg';
@@ -31,9 +30,10 @@ interface OverlayPlusMenuProps {
   onClose: () => void;
   onUpload: () => void;
   anchorRect: DOMRect | null;
+  direction: 'above' | 'below';
 }
 
-const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect }: OverlayPlusMenuProps) => {
+const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect, direction }: OverlayPlusMenuProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const menuRef = useRef<HTMLDivElement>(null);
@@ -86,17 +86,22 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect }: OverlayPlusM
 
   const menuStyle: React.CSSProperties = {
     position: 'fixed',
-    bottom: window.innerHeight - anchorRect.top + 8,
     left: anchorRect.left,
     zIndex: 10002,
   };
 
-  return createPortal(
-    <div ref={menuRef} style={menuStyle} className="
+  if (direction === 'above') {
+    menuStyle.bottom = window.innerHeight - anchorRect.top + 8;
+  } else {
+    menuStyle.top = anchorRect.bottom + 8;
+  }
+
+  return (
+    <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
       w-50 rounded-xl overflow-hidden overlay-animate-in
       backdrop-blur-2xl bg-white/15 dark:bg-[#1a1a1a]/80
       border border-white/20 dark:border-white/10 shadow-2xl
-      flex flex-col
+      flex flex-col pointer-events-auto
     ">
       <button
         onClick={() => { onUpload(); onClose(); }}
@@ -125,8 +130,7 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect }: OverlayPlusM
           </button>
         );
       })}
-    </div>,
-    document.body
+    </div>
   );
 };
 
