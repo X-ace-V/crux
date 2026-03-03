@@ -53,6 +53,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const modelBtnRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedFiles, setSelectedFiles] = useState<Attachment[]>([]);
+  const [isSending, setIsSending] = useState(false);
 
   const { position, onMouseDown, elementRef } = useDraggable({
     initialPosition: {
@@ -132,6 +133,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
     const attachments = selectedFiles.filter(att => att.uploadedId && !att.uploading && !att.error);
 
+    setIsSending(true);
     sendMessage(
       inputText,
       images.length > 0 ? images : undefined,
@@ -175,8 +177,14 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     }
   };
 
-  let ringClass = '';
-  if (isWaiting) ringClass = 'overlay-glow-pulse';
+  // Clear local isSending once backend state takes over or agent finishes
+  useEffect(() => {
+    if (isAgentWorking || !isSending) {
+      setIsSending(false);
+    }
+  }, [isAgentWorking]);
+
+  const showArc = isSending || isWaiting || isActive;
 
   const plusIcon = isDark ? PlusWhite : PlusBlack;
 
@@ -224,10 +232,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         </div>
       )}
 
-      {/* Rainbow ring wrapper (active state) */}
+      {/* Input pill wrapper */}
       <div className="relative w-full">
-        {isActive && (
-          <div className="absolute -inset-[2px] rounded-[28px] overlay-rainbow-ring opacity-60" />
+        {/* Revolving arc track (waiting + active states) */}
+        {showArc && (
+          <div className="absolute -inset-[1.5px] rounded-[27.5px] overlay-arc-track" />
         )}
 
         {/* Main input pill */}
@@ -238,7 +247,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             backdrop-blur-xl bg-white/10 dark:bg-[#1a1a1a]/70
             border border-white/15 dark:border-white/10
             transition-[height] duration-100 ease-out
-            ${ringClass}
           `}
         >
           {/* File attachments */}
