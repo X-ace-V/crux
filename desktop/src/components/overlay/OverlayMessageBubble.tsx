@@ -28,7 +28,7 @@ const OverlayMessageBubble = ({ message }: OverlayMessageBubbleProps) => {
             max-w-[85%] px-3 py-2 rounded-2xl text-sm font-family-satoshi leading-relaxed
             bg-white/20 dark:bg-white/10 text-light-text-primary dark:text-white
           `}>
-            <p className="whitespace-pre-wrap break-words">{content}</p>
+            <p className="whitespace-pre-wrap wrap-break-word">{content}</p>
           </div>
         </div>
       </div>

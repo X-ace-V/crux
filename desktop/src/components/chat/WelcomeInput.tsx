@@ -18,9 +18,11 @@ import type { ChatImage, MCPInfo } from '../../types/cowork';
 
 interface WelcomeInputProps {
   isChatMode?: boolean;
+  externalFiles?: File[] | null;
+  onExternalFilesProcessed?: () => void;
 }
 
-const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
+const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProcessed }: WelcomeInputProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -124,14 +126,7 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
   // Sandbox mode = no folder connected
   const isSandboxMode = !coworkContext?.folderPath;
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!e.target.files) return;
-
-    const files = Array.from(e.target.files);
-
-    // Reset input so same file can be selected again
-    if (fileInputRef.current) fileInputRef.current.value = '';
-
+  const processFiles = useCallback(async (files: File[]) => {
     for (const file of files) {
       const attachmentId = Math.random().toString(36).substring(7);
 
@@ -169,7 +164,23 @@ const WelcomeInput = ({ isChatMode = false }: WelcomeInputProps) => {
         console.error('[Upload] Failed:', file.name, err);
       }
     }
+  }, [isSandboxMode, coworkContext?.sessionId]);
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files) return;
+    const files = Array.from(e.target.files);
+    // Reset input so same file can be selected again
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    processFiles(files);
   };
+
+  // Process externally dropped files (from ChatPage drag-and-drop)
+  useEffect(() => {
+    if (externalFiles && externalFiles.length > 0) {
+      processFiles(externalFiles);
+      onExternalFilesProcessed?.();
+    }
+  }, [externalFiles, processFiles, onExternalFilesProcessed]);
 
   const removeFile = (id: string) => {
     setSelectedFiles(prev => prev.filter(f => f.id !== id));

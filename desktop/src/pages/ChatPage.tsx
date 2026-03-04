@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
 import CoworkEnvironment from '../components/cowork/CoworkEnvironment';
 import ThoughtSidebar from '../components/chat/ThoughtSidebar';
+import DropOverlay from '../components/uploads/DropOverlay';
 import { useEnvironment } from '../context/EnvironmentContext';
 import { useCowork } from '../context/CoworkContext';
 
@@ -21,6 +22,50 @@ const ChatPage = () => {
   const panelWidthClass = isSplitScreen
     ? 'w-[50%] opacity-100'
     : 'w-0 opacity-0';
+
+  // Drag-and-drop state
+  const [isDragging, setIsDragging] = useState(false);
+  const [droppedFiles, setDroppedFiles] = useState<File[] | null>(null);
+  const dragCounter = useRef(0);
+
+  const handleDragEnter = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounter.current++;
+    if (e.dataTransfer.types.includes('Files')) {
+      setIsDragging(true);
+    }
+  }, []);
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+  }, []);
+
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounter.current--;
+    if (dragCounter.current === 0) {
+      setIsDragging(false);
+    }
+  }, []);
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounter.current = 0;
+    setIsDragging(false);
+
+    const files = Array.from(e.dataTransfer.files);
+    if (files.length > 0) {
+      setDroppedFiles(files);
+    }
+  }, []);
+
+  const clearDroppedFiles = useCallback(() => {
+    setDroppedFiles(null);
+  }, []);
 
   const hasAutoOpenedRef = useRef(false);
 
@@ -46,7 +91,14 @@ const ChatPage = () => {
   }, [coworkContext.sessionId]);
 
   return (
-    <div className="w-full h-full flex overflow-hidden bg-light-bg dark:bg-dark-bg relative">
+    <div
+      className="w-full h-full flex overflow-hidden bg-light-bg dark:bg-dark-bg relative"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      <DropOverlay visible={isDragging} />
 
       {/* 1. CHAT AREA */}
       <div className={`
@@ -72,6 +124,8 @@ const ChatPage = () => {
         `}>
           <WelcomeInput
             isChatMode={isChatMode}
+            externalFiles={droppedFiles}
+            onExternalFilesProcessed={clearDroppedFiles}
           />
         </div>
       </div>
