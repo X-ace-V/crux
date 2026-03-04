@@ -16,6 +16,7 @@ import EnterIcon from '../../assets/enter.svg';
 
 import OverlayPlusMenu from './OverlayPlusMenu';
 import OverlayModelMenu from './OverlayModelMenu';
+import OverlayFileMenu from './OverlayFileMenu';
 import OverlaySettingsBar from './OverlaySettingsBar';
 
 interface OverlayInputBoxProps {
@@ -81,6 +82,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const modelBtnRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedFiles, setSelectedFiles] = useState<Attachment[]>([]);
+  const [isFileMenuOpen, setIsFileMenuOpen] = useState(false);
+  const fileIndicatorRef = useRef<HTMLDivElement>(null);
   const [isSending, setIsSending] = useState(false);
   const [folderStatus, setFolderStatus] = useState<string | null>(null);
 
@@ -205,6 +208,14 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     }
   };
 
+  const removeFile = (id: string) => {
+    setSelectedFiles(prev => {
+      const updated = prev.filter(f => f.id !== id);
+      if (updated.length === 0) setIsFileMenuOpen(false);
+      return updated;
+    });
+  };
+
   // Clear local isSending once backend state takes over or agent finishes
   useEffect(() => {
     if (isAgentWorking || !isSending) {
@@ -263,11 +274,33 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
       {/* File attachment indicator (above pill) */}
       {selectedFiles.length > 0 && isIdle && (
-        <div className="flex items-center gap-1.5 px-3 mb-1 self-start">
+        <div ref={fileIndicatorRef} className="flex items-center gap-1.5 px-3 mb-1 self-start group">
           <img src={EnterIcon} alt="" className="w-3.5 h-3.5" style={{ filter: 'brightness(0) saturate(100%) invert(55%)' }} />
-          <span className="text-xs font-family-satoshi" style={{ color: '#808080' }}>
-            {selectedFiles.length} {selectedFiles.length === 1 ? 'file' : 'files'} attached
-          </span>
+
+          {selectedFiles.length === 1 ? (
+            /* Single file: show name + X on hover */
+            <>
+              <span className="text-xs font-family-satoshi" style={{ color: '#808080' }}>
+                1 file attached
+              </span>
+              <button
+                onClick={() => removeFile(selectedFiles[0].id)}
+                className="w-4 h-4 flex items-center justify-center rounded-full cursor-pointer
+                  opacity-0 group-hover:opacity-70 hover:opacity-100! transition-opacity"
+              >
+                <img src={isDark ? PlusWhite : PlusBlack} alt="Remove" className="w-2.5 h-2.5 rotate-45" />
+              </button>
+            </>
+          ) : (
+            /* Multiple files: clickable to open file menu */
+            <button
+              onClick={() => setIsFileMenuOpen(!isFileMenuOpen)}
+              className="text-xs font-family-satoshi cursor-pointer hover:underline transition-colors"
+              style={{ color: '#808080' }}
+            >
+              {selectedFiles.length} files attached
+            </button>
+          )}
         </div>
       )}
 
@@ -429,6 +462,15 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         selectedModel={selectedModel}
         availableProviderIds={availableProviderIds}
         anchorRect={modelBtnRef.current?.getBoundingClientRect() ?? null}
+        direction={menuDirection}
+      />
+
+      <OverlayFileMenu
+        isOpen={isFileMenuOpen}
+        onClose={() => setIsFileMenuOpen(false)}
+        attachments={selectedFiles}
+        onRemove={removeFile}
+        anchorRect={fileIndicatorRef.current?.getBoundingClientRect() ?? null}
         direction={menuDirection}
       />
     </div>
