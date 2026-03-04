@@ -18,23 +18,23 @@ interface EnvironmentContextType {
   isSidebarExpanded: boolean;
   setSidebarExpanded: (expanded: boolean) => void;
   isOverlayMode: boolean;
-  setOverlayMode: (v: boolean) => void;
+  setOverlayMode: (enabled: boolean, payload?: { sessionId?: string | null }) => void;
 }
 
 const EnvironmentContext = createContext<EnvironmentContextType | undefined>(undefined);
 
-export const EnvironmentProvider = ({ children }: { children: ReactNode }) => {
+export const EnvironmentProvider = ({ children, initialOverlay = false }: { children: ReactNode; initialOverlay?: boolean }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [panelView, setPanelView] = useState<PanelView>('computer');
   const [thoughtLogs, setThoughtLogs] = useState<ThinkingStep[] | null>(null);
   const [artifacts, setArtifacts] = useState<ArtifactFile[] | null>(null);
   const [isSidebarExpanded, setSidebarExpanded] = useState(false);
-  const [isOverlayMode, setOverlayModeState] = useState(false);
+  const [isOverlayMode, setOverlayModeState] = useState(initialOverlay);
 
   // Wrapper that also tells Electron to change OS window state
-  const setOverlayMode = useCallback((enabled: boolean) => {
+  const setOverlayMode = useCallback((enabled: boolean, payload?: { sessionId?: string | null }) => {
     setOverlayModeState(enabled);
-    window.electronAPI?.setOverlayMode?.(enabled);
+    window.electronAPI?.setOverlayMode?.(enabled, payload);
   }, []);
 
   // Listen for Electron main process pushing overlay mode changes

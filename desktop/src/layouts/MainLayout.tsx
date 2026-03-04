@@ -2,16 +2,17 @@ import { Outlet } from 'react-router-dom';
 import Sidebar from '../components/sidebar/Sidebar';
 import ThemeToggle from '../components/ThemeToggle';
 import { useEnvironment } from '../context/EnvironmentContext';
+import { useCowork } from '../context/CoworkContext';
 import { useTheme } from '../context/ThemeContext';
 import DesktopWhite from '../assets/desktop-white.svg';
 import DesktopBlack from '../assets/desktop-black.svg';
 import OverlayWhite from '../assets/overlay-white.svg';
 import OverlayBlack from '../assets/overlay-black.svg';
 import TitleBar from '../components/TitleBar';
-import WindowResizeHandles from '../components/WindowResizeHandles';
 
 const MainLayout = () => {
   const { toggleEnvironment, isOpen, panelView, setOverlayMode } = useEnvironment();
+  const { sessionId } = useCowork();
   const { theme } = useTheme();
 
   const desktopIcon = theme === 'dark' ? DesktopWhite : DesktopBlack;
@@ -20,9 +21,6 @@ const MainLayout = () => {
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-light-bg dark:bg-dark-bg">
-
-      {/* Custom resize handles (transparent windows lose native resize on Windows) */}
-      <WindowResizeHandles />
 
       {/* Custom Title Bar */}
       <TitleBar />
@@ -43,7 +41,7 @@ const MainLayout = () => {
 
             {/* Overlay Mode Toggle */}
             <button
-              onClick={() => setOverlayMode(true)}
+              onClick={() => setOverlayMode(true, { sessionId })}
               className="w-5 h-5 flex items-center justify-center cursor-pointer opacity-40 hover:opacity-100 transition-all duration-200"
               title="Overlay mode (Ctrl+Space)"
             >

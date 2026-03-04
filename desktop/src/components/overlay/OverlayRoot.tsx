@@ -1,33 +1,24 @@
 import { useState, useCallback, useEffect } from 'react';
 import { useEnvironment } from '../../context/EnvironmentContext';
+import { useCowork } from '../../context/CoworkContext';
+import { useOverlayShortcut } from '../../hooks/useOverlayShortcut';
 import OverlayInputBox from './OverlayInputBox';
 import OverlayResponseBox from './OverlayResponseBox';
 
 const OverlayRoot = () => {
   const { setOverlayMode } = useEnvironment();
+  const { sessionId } = useCowork();
   const [showResponseBox, setShowResponseBox] = useState(true);
 
   // Make the document body transparent so the Electron window shows through
   useEffect(() => {
-    const body = document.body;
-    const html = document.documentElement;
-    body.style.background = 'transparent';
-    html.style.background = 'transparent';
-
+    document.body.style.background = 'transparent';
+    document.documentElement.style.background = 'transparent';
     const appRoot = document.getElementById('root');
     if (appRoot) {
       appRoot.style.background = 'transparent';
-      appRoot.classList.add('overlay-mode');
     }
-
-    return () => {
-      body.style.background = 'transparent';
-      html.style.background = 'transparent';
-      if (appRoot) {
-        appRoot.style.background = '';
-        appRoot.classList.remove('overlay-mode');
-      }
-    };
+    // No cleanup needed — overlay window is destroyed, not reused
   }, []);
 
   // Electron mouse forwarding — use a global approach with MutationObserver
@@ -69,14 +60,16 @@ const OverlayRoot = () => {
     return () => {
       observer.disconnect();
       getAll().forEach(detachListeners);
-      // Ensure mouse events are re-enabled when leaving overlay mode
       window.electronAPI?.setIgnoreMouseEvents?.(false);
     };
   }, []);
 
   const handleSwitchToDesktop = useCallback(() => {
-    setOverlayMode(false);
-  }, [setOverlayMode]);
+    setOverlayMode(false, { sessionId });
+  }, [setOverlayMode, sessionId]);
+
+  // Ctrl+Space to close overlay
+  useOverlayShortcut(handleSwitchToDesktop);
 
   return (
     <div id="overlay-root" className="fixed inset-0 z-9999 pointer-events-none" style={{ background: 'transparent' }}>

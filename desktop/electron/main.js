@@ -1,6 +1,6 @@
 import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen } from 'electron';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -10,14 +10,15 @@ const isDev = !app.isPackaged;
 Menu.setApplicationMenu(null);
 
 let mainWindow = null;
+let overlayWindow = null;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1300,
     height: 800,
     frame: false,
-    transparent: true,
-    backgroundColor: '#00000000',
+    transparent: false,
+    backgroundColor: '#141414',
     show: false,
     icon: path.join(__dirname, '../build/icon-24.png'),
     webPreferences: {
@@ -29,14 +30,6 @@ function createWindow() {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
-  });
-
-  // Forward maximize state to renderer
-  mainWindow.on('maximize', () => {
-    mainWindow.webContents.send('maximize-changed', true);
-  });
-  mainWindow.on('unmaximize', () => {
-    mainWindow.webContents.send('maximize-changed', false);
   });
 
   mainWindow.webContents.on('before-input-event', (event, input) => {
@@ -52,19 +45,78 @@ function createWindow() {
   }
 }
 
+function createOverlayWindow(sessionId) {
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.focus();
+    return;
+  }
+
+  // Get the display the desktop window is on
+  const mainBounds = mainWindow.getBounds();
+  const display = screen.getDisplayMatching(mainBounds);
+  const { x, y, width, height } = display.workArea;
+
+  overlayWindow = new BrowserWindow({
+    x,
+    y,
+    width,
+    height,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  overlayWindow.setIgnoreMouseEvents(true, { forward: true });
+  overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+
+  const params = new URLSearchParams({ overlay: 'true' });
+  if (sessionId) params.set('sessionId', sessionId);
+
+  if (isDev) {
+    overlayWindow.loadURL(`http://localhost:5173?${params.toString()}`);
+  } else {
+    const indexPath = path.join(__dirname, '../dist/index.html');
+    const fileUrl = pathToFileURL(indexPath).href;
+    overlayWindow.loadURL(`${fileUrl}?${params.toString()}`);
+  }
+
+  overlayWindow.once('ready-to-show', () => {
+    overlayWindow.show();
+  });
+
+  overlayWindow.on('closed', () => {
+    overlayWindow = null;
+  });
+
+  // DevTools for overlay
+  overlayWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.control && input.shift && input.key.toLowerCase() === 'i') {
+      overlayWindow.webContents.toggleDevTools();
+    }
+  });
+}
+
 // Handle folder selection
 ipcMain.handle('select-folder', async () => {
   const result = await dialog.showOpenDialog({
     properties: ['openDirectory']
   });
-  
+
   if (result.canceled || result.filePaths.length === 0) {
     return null;
   }
-  
+
   const folderPath = result.filePaths[0];
   const folderName = path.basename(folderPath);
-  
+
   return {
     path: folderPath,
     name: folderName
@@ -137,66 +189,38 @@ ipcMain.handle('open-oauth-window', async (_, url) => {
   });
 });
 
-// --- Window bounds for custom resize ---
-ipcMain.handle('get-window-bounds', () => {
-  if (!mainWindow || mainWindow.isDestroyed()) return null;
-  return mainWindow.getBounds();
-});
-
-ipcMain.on('set-window-bounds', (_, bounds) => {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.setBounds(bounds);
-});
-
-// --- Overlay mouse forwarding ---
+// --- Overlay mouse forwarding (retargeted to overlayWindow) ---
 ipcMain.on('set-ignore-mouse', (_, ignore, opts) => {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.setIgnoreMouseEvents(ignore, opts || {});
+  if (!overlayWindow || overlayWindow.isDestroyed()) return;
+  overlayWindow.setIgnoreMouseEvents(ignore, opts || {});
 });
 
 // --- Overlay Mode ---
-// Stores the window bounds before entering overlay so we can restore them
-let preOverlayBounds = null;
-
-ipcMain.on('set-overlay-mode', (_, enabled) => {
+ipcMain.on('set-overlay-mode', (_, enabled, payload) => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
 
   if (enabled) {
-    // Save current bounds to restore later
-    preOverlayBounds = mainWindow.getBounds();
-
-    // Get the display the window is on
-    const display = screen.getDisplayMatching(preOverlayBounds);
-    const { width, height } = display.workAreaSize;
-
-    // Make the window cover the full screen, always on top, transparent
-    mainWindow.setAlwaysOnTop(true, 'screen-saver');
-    mainWindow.setBounds({ x: display.workArea.x, y: display.workArea.y, width, height });
-    mainWindow.setIgnoreMouseEvents(true, { forward: true });
-    mainWindow.setBackgroundColor('#00000000');
-    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    mainWindow.setSkipTaskbar(true);
-
-    // Tell renderer to enable transparent hit-test forwarding
+    const sessionId = payload?.sessionId || null;
+    createOverlayWindow(sessionId);
+    mainWindow.hide();
     mainWindow.webContents.send('overlay-mode-changed', true);
   } else {
-    // Restore normal window
-    mainWindow.setAlwaysOnTop(false);
-    mainWindow.setIgnoreMouseEvents(false);
-    mainWindow.setBackgroundColor('#00000000');
-    mainWindow.setVisibleOnAllWorkspaces(false);
-    mainWindow.setSkipTaskbar(false);
-    mainWindow.setResizable(true);
-    mainWindow.setMinimizable(true);
-    mainWindow.setMaximizable(true);
-
-    if (preOverlayBounds) {
-      mainWindow.setBounds(preOverlayBounds);
-      preOverlayBounds = null;
+    const sessionId = payload?.sessionId || null;
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.close();
     }
-
+    mainWindow.show();
+    mainWindow.focus();
     mainWindow.webContents.send('overlay-mode-changed', false);
+    if (sessionId) {
+      mainWindow.webContents.send('overlay-session-update', sessionId);
+    }
   }
+});
+
+// --- Overlay session update forwarding ---
+ipcMain.on('overlay-session-update', (_, sessionId) => {
+  mainWindow?.webContents.send('overlay-session-update', sessionId);
 });
 
 app.whenReady().then(createWindow);

@@ -14,12 +14,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // OAuth - open in Electron popup window
   openOAuthWindow: (url) => ipcRenderer.invoke('open-oauth-window', url),
 
-  // Window bounds for custom resize (transparent windows lose native resize on Windows)
-  getWindowBounds: () => ipcRenderer.invoke('get-window-bounds'),
-  setWindowBounds: (bounds) => ipcRenderer.send('set-window-bounds', bounds),
-
-  // Overlay mode - true OS-level always-on-top overlay
-  setOverlayMode: (enabled) => ipcRenderer.send('set-overlay-mode', enabled),
+  // Overlay mode - two-window architecture
+  setOverlayMode: (enabled, payload) => ipcRenderer.send('set-overlay-mode', enabled, payload),
   onOverlayModeChanged: (callback) => {
     const handler = (_, enabled) => callback(enabled);
     ipcRenderer.on('overlay-mode-changed', handler);
@@ -29,10 +25,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Mouse forwarding for overlay click-through
   setIgnoreMouseEvents: (ignore, opts) => ipcRenderer.send('set-ignore-mouse', ignore, opts),
 
-  // Window maximize state
-  onMaximizeChanged: (callback) => {
-    const handler = (_, maximized) => callback(maximized);
-    ipcRenderer.on('maximize-changed', handler);
-    return () => ipcRenderer.removeListener('maximize-changed', handler);
+  // Overlay session sync — desktop listens for session update from overlay
+  onOverlaySessionUpdate: (callback) => {
+    const handler = (_, sessionId) => callback(sessionId);
+    ipcRenderer.on('overlay-session-update', handler);
+    return () => ipcRenderer.removeListener('overlay-session-update', handler);
   },
+
+  // Overlay sends its sessionId to desktop via main process
+  sendOverlaySessionUpdate: (sessionId) => ipcRenderer.send('overlay-session-update', sessionId),
 });

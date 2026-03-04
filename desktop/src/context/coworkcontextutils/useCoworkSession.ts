@@ -477,6 +477,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
 
     // Actions
     resetAllState,
+    loadSession,
 
     // Router
     navigate,

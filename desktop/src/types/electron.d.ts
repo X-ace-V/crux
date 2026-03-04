@@ -5,12 +5,11 @@ interface ElectronAPI {
   maximizeWindow: () => void;
   closeWindow: () => void;
   openOAuthWindow: (url: string) => Promise<{ success: boolean; url?: string; reason?: string }>;
-  getWindowBounds?: () => Promise<{ x: number; y: number; width: number; height: number } | null>;
-  setWindowBounds?: (bounds: { x: number; y: number; width: number; height: number }) => void;
-  setOverlayMode?: (enabled: boolean) => void;
+  setOverlayMode?: (enabled: boolean, payload?: { sessionId?: string | null }) => void;
   onOverlayModeChanged?: (callback: (enabled: boolean) => void) => () => void;
   setIgnoreMouseEvents?: (ignore: boolean, opts?: { forward?: boolean }) => void;
-  onMaximizeChanged?: (callback: (maximized: boolean) => void) => () => void;
+  onOverlaySessionUpdate?: (callback: (sessionId: string) => void) => () => void;
+  sendOverlaySessionUpdate?: (sessionId: string) => void;
 }
 
 declare global {

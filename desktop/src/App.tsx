@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { EnvironmentProvider } from './context/EnvironmentContext';
 import MainLayout from './layouts/MainLayout';
@@ -8,8 +8,8 @@ import SettingsPage from './pages/SettingsPage';
 import AuthPage from './pages/AuthPage';
 import { CoworkProvider } from './context/CoworkContext';
 import RouteSync from './components/RouteSync';
-import OverlayRoot from './components/overlay/OverlayRoot';
 import { useEnvironment } from './context/EnvironmentContext';
+import { useCowork } from './context/CoworkContext';
 import { useCallback, useEffect, useState } from 'react';
 import { getSession } from './api/authApi';
 import { useOverlayShortcut } from './hooks/useOverlayShortcut';
@@ -31,58 +31,45 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 }
 
 function AppShell() {
-  const { isOverlayMode, setOverlayMode } = useEnvironment();
+  const { setOverlayMode } = useEnvironment();
+  const { sessionId } = useCowork();
+  const navigate = useNavigate();
 
-  const toggleOverlay = useCallback(() => {
-    setOverlayMode(!isOverlayMode);
-  }, [isOverlayMode, setOverlayMode]);
+  // Ctrl+Space -> enter overlay
+  const enterOverlay = useCallback(() => {
+    setOverlayMode(true, { sessionId });
+  }, [sessionId, setOverlayMode]);
+  useOverlayShortcut(enterOverlay);
 
-  useOverlayShortcut(toggleOverlay);
-
-  return (
-    <CoworkProvider>
-      {/* Always render Outlet so RouteSync can mount even in overlay mode */}
-      {isOverlayMode ? (
-        <>
-          {/* Hidden container keeps route children (RouteSync) mounted */}
-          <div style={{ display: 'none' }}><Outlet /></div>
-          <OverlayRoot />
-        </>
-      ) : (
-        <MainLayout />
-      )}
-    </CoworkProvider>
-  );
-}
-
-function useMaximizeState() {
+  // Listen for overlay session sync — when overlay closes, navigate to its session
   useEffect(() => {
-    const cleanup = window.electronAPI?.onMaximizeChanged?.((maximized) => {
-      const root = document.getElementById('root');
-      if (root) {
-        root.classList.toggle('maximized', maximized);
+    const cleanup = window.electronAPI?.onOverlaySessionUpdate?.((returnedSessionId) => {
+      if (returnedSessionId) {
+        navigate(`/c/${returnedSessionId}`, { replace: true });
       }
     });
     return () => cleanup?.();
-  }, []);
+  }, [navigate]);
+
+  return <MainLayout />;
 }
 
 function App() {
-  useMaximizeState();
-
   return (
     <ThemeProvider>
       <EnvironmentProvider>
         <BrowserRouter>
           <Routes>
-            {/* Auth pages — no layout, no guard */}
+            {/* Auth pages -- no layout, no guard */}
             <Route path="/auth/login" element={<AuthPage mode="login" />} />
             <Route path="/auth/signup" element={<AuthPage mode="signup" />} />
 
             {/* Protected routes */}
             <Route path="/" element={
               <AuthGuard>
-                <AppShell />
+                <CoworkProvider>
+                  <AppShell />
+                </CoworkProvider>
               </AuthGuard>
             }>
               <Route index element={
