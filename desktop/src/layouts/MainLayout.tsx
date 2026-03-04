@@ -17,7 +17,7 @@ const MainLayout = () => {
 
   const desktopIcon = theme === 'dark' ? DesktopWhite : DesktopBlack;
   const overlayIcon = theme === 'dark' ? OverlayWhite : OverlayBlack;
-  const showDesktopToggle = !(isOpen && (panelView === 'thoughts' || panelView === 'citations'));
+  const showDesktopToggle = !(isOpen && panelView === 'thoughts');
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-light-bg dark:bg-dark-bg">
@@ -43,7 +43,7 @@ const MainLayout = () => {
             <button
               onClick={() => setOverlayMode(true, { sessionId })}
               className="w-5 h-5 flex items-center justify-center cursor-pointer opacity-40 hover:opacity-100 transition-all duration-200"
-              title="Overlay mode (Ctrl+Space)"
+              title="Overlay mode (Ctrl+Shift+O)"
             >
               <img src={overlayIcon} alt="Overlay" className="w-full h-full" />
             </button>

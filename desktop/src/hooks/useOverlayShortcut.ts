@@ -1,16 +1,13 @@
 import { useEffect } from 'react';
 
+const isMac = typeof navigator !== 'undefined' && navigator.platform.toUpperCase().includes('MAC');
+
 export const useOverlayShortcut = (onToggle: () => void) => {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key === ' ') {
-        // Skip when focus is in input/textarea/contentEditable
-        const active = document.activeElement;
-        if (active) {
-          const tag = active.tagName.toLowerCase();
-          if (tag === 'input' || tag === 'textarea') return;
-          if ((active as HTMLElement).isContentEditable) return;
-        }
+      // Cmd+Shift+O on macOS, Ctrl+Shift+O on Windows/Linux
+      const modPressed = isMac ? e.metaKey : e.ctrlKey;
+      if (modPressed && e.shiftKey && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         onToggle();
       }

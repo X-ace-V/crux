@@ -35,7 +35,7 @@ function AppShell() {
   const { sessionId } = useCowork();
   const navigate = useNavigate();
 
-  // Ctrl+Space -> enter overlay
+  // Ctrl+Shift+O (Cmd+Shift+O on macOS) -> enter overlay
   const enterOverlay = useCallback(() => {
     setOverlayMode(true, { sessionId });
   }, [sessionId, setOverlayMode]);

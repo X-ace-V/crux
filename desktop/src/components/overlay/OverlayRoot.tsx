@@ -68,7 +68,7 @@ const OverlayRoot = () => {
     setOverlayMode(false, { sessionId });
   }, [setOverlayMode, sessionId]);
 
-  // Ctrl+Space to close overlay
+  // Ctrl+Shift+O (Cmd+Shift+O on macOS) to close overlay
   useOverlayShortcut(handleSwitchToDesktop);
 
   return (
