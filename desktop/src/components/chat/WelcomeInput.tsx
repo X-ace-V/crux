@@ -39,7 +39,9 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const setCoworkMode = coworkContext?.setCoworkMode ?? setLocalCoworkMode;
   const isResuming = coworkContext?.isResuming ?? false;
   const isAgentWorking = coworkContext?.isAgentWorking ?? false;
+  const isLoading = coworkContext?.isLoading ?? false;
   const isCancelling = coworkContext?.isCancelling ?? false;
+  const isBusy = isAgentWorking || isLoading;
 
   // File/Folder upload
   const [selectedFiles, setSelectedFiles] = useState<Attachment[]>([]);
@@ -260,7 +262,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (!isAgentWorking) handleSend();
+      if (!isBusy) handleSend();
     }
   };
 
@@ -483,7 +485,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                 </button>
               )}
 
-              {isAgentWorking ? (
+              {isBusy ? (
                 <button
                   onClick={handleStop}
                   disabled={isCancelling}

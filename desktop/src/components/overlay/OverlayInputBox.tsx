@@ -61,6 +61,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
   const {
     isAgentWorking,
+    isLoading,
     isCancelling,
     thinkingSteps,
     toolEvents,
@@ -103,9 +104,10 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   // Derive visual state
   const hasRunningToolEvents = toolEvents.some(e => e.status === 'running');
   const hasThinkingSteps = thinkingSteps.length > 0;
-  const isIdle = !isAgentWorking;
-  const isWaiting = isAgentWorking && !hasThinkingSteps && !hasRunningToolEvents;
-  const isActive = isAgentWorking && (hasThinkingSteps || hasRunningToolEvents);
+  const isBusy = isAgentWorking || isLoading;
+  const isIdle = !isBusy;
+  const isWaiting = isBusy && !hasThinkingSteps && !hasRunningToolEvents;
+  const isActive = isBusy && (hasThinkingSteps || hasRunningToolEvents);
 
   // Status text for active state
   let statusText = '';
@@ -129,7 +131,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
   const availableProviderIds = availableProviders?.filter(p => p.hasKey).map(p => p.id);
 
-  const canSend = inputText.trim().length > 0 && !isAgentWorking;
+  const canSend = inputText.trim().length > 0 && !isBusy;
 
   // --- Auto-focus textarea on mount ---
   useEffect(() => {

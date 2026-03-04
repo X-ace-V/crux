@@ -1,4 +1,11 @@
+import { useNavigate } from 'react-router-dom';
+import backwardIcon from '../assets/backward.svg';
+import forwardIcon from '../assets/forward.svg';
+
+const isMac = window.electronAPI?.platform === 'darwin';
+
 const TitleBar = () => {
+  const navigate = useNavigate();
   const handleMinimize = () => window.electronAPI?.minimizeWindow();
   const handleMaximize = () => window.electronAPI?.maximizeWindow();
   const handleClose = () => window.electronAPI?.closeWindow();
@@ -8,47 +15,76 @@ const TitleBar = () => {
       className="h-8 bg-[#1a1a1a] flex items-center justify-between select-none relative"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
-      {/* Left: Title */}
-      <div className="pl-4 text-white text-sm">
-        Crux
-      </div>
-
-      {/* Right: Window Controls */}
-      <div 
-        className="flex h-full"
-        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      {/* Left: Navigation (macOS gets extra padding for native traffic lights) */}
+      <div
+        className="flex items-center gap-2"
+        style={{
+          WebkitAppRegion: 'no-drag',
+          paddingLeft: isMac ? 78 : 16,
+        } as React.CSSProperties}
       >
-        {/* Minimize */}
+        {!isMac && (
+          <span className="text-white text-sm mr-1" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+            Crux
+          </span>
+        )}
         <button
-          onClick={handleMinimize}
-          className="w-12 h-full flex items-center justify-center hover:bg-white/10 transition-colors"
+          onClick={() => navigate(-1)}
+          className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-60 hover:opacity-100"
+          title="Back"
         >
-          <svg width="12" height="12" viewBox="0 0 12 12">
-            <rect fill="#ffffff" y="5" width="12" height="1" />
-          </svg>
+          <img src={backwardIcon} alt="Back" className="w-3.5 h-3.5" />
         </button>
-
-        {/* Maximize */}
         <button
-          onClick={handleMaximize}
-          className="w-12 h-full flex items-center justify-center hover:bg-white/10 transition-colors"
+          onClick={() => navigate(1)}
+          className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-60 hover:opacity-100"
+          title="Forward"
         >
-          <svg width="12" height="12" viewBox="0 0 12 12">
-            <rect fill="none" stroke="#ffffff" x="0.5" y="0.5" width="11" height="11" />
-          </svg>
-        </button>
-
-        {/* Close */}
-        <button
-          onClick={handleClose}
-          className="w-12 h-full flex items-center justify-center hover:bg-red-500 transition-colors"
-        >
-          <svg width="12" height="12" viewBox="0 0 12 12">
-            <line stroke="#ffffff" x1="0" y1="0" x2="12" y2="12" />
-            <line stroke="#ffffff" x1="12" y1="0" x2="0" y2="12" />
-          </svg>
+          <img src={forwardIcon} alt="Forward" className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      {/* Right side */}
+      {isMac ? (
+        /* macOS: just show title on the right (traffic lights handle window controls) */
+        <div className="pr-4 text-white text-sm">
+          Crux
+        </div>
+      ) : (
+        /* Windows/Linux: custom window controls */
+        <div
+          className="flex h-full"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        >
+          <button
+            onClick={handleMinimize}
+            className="w-12 h-full flex items-center justify-center hover:bg-white/10 transition-colors"
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12">
+              <rect fill="#ffffff" y="5" width="12" height="1" />
+            </svg>
+          </button>
+
+          <button
+            onClick={handleMaximize}
+            className="w-12 h-full flex items-center justify-center hover:bg-white/10 transition-colors"
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12">
+              <rect fill="none" stroke="#ffffff" x="0.5" y="0.5" width="11" height="11" />
+            </svg>
+          </button>
+
+          <button
+            onClick={handleClose}
+            className="w-12 h-full flex items-center justify-center hover:bg-red-500 transition-colors"
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12">
+              <line stroke="#ffffff" x1="0" y1="0" x2="12" y2="12" />
+              <line stroke="#ffffff" x1="12" y1="0" x2="0" y2="12" />
+            </svg>
+          </button>
+        </div>
+      )}
     </div>
   );
 };

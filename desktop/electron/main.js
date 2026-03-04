@@ -15,10 +15,14 @@ let overlayReady = false;
 let pendingActivation = null; // { sessionId: string | null } | null
 
 function createWindow() {
+  const isMac = process.platform === 'darwin';
+
   mainWindow = new BrowserWindow({
     width: 1300,
     height: 800,
-    frame: false,
+    ...(isMac
+      ? { titleBarStyle: 'hiddenInset' }
+      : { frame: false }),
     transparent: false,
     backgroundColor: '#141414',
     show: false,
