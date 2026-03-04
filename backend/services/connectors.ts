@@ -51,9 +51,14 @@ const DEFAULT_CONNECTORS: ConnectorsData = {
       name: 'Browser',
       connected: false,
     },
-    gmail: { 
-      id: 'gmail',        
-      name: 'Google Workspace',          
+    gmail: {
+      id: 'gmail',
+      name: 'Google Workspace',
+      connected: false,
+    },
+    excalidraw: {
+      id: 'excalidraw',
+      name: 'Excalidraw',
       connected: false,
     },
   },

@@ -1,7 +1,7 @@
 // utils/toolParser.ts
 
 export type ToolStatus = 'pending' | 'running' | 'completed' | 'error' | string;
-export type DisplayType = 'terminal' | 'file' | 'diff' | 'patch' | 'list' | 'search' | 'web' | 'todo' | 'raw' | 'default';
+export type DisplayType = 'terminal' | 'file' | 'diff' | 'patch' | 'list' | 'search' | 'web' | 'todo' | 'mcp_app' | 'raw' | 'default';
 
 export interface ParsedTool {
   tool: string;
@@ -23,6 +23,17 @@ export const parseToolData = (
     displayType: 'default',
     data: {},
   };
+
+  // Detect Excalidraw MCP tool responses (elements JSON in input)
+  if (toolName.includes('create_view') && input?.elements) {
+    parsed.displayType = 'mcp_app';
+    parsed.data = {
+      elements: typeof input.elements === 'string' ? input.elements : JSON.stringify(input.elements),
+      toolName: toolName,
+      textContent: typeof output === 'string' ? output : '',
+    };
+    return parsed;
+  }
 
   switch (toolName) {
     case 'bash':

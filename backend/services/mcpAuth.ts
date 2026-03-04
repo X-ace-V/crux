@@ -88,6 +88,12 @@ export const MCP_AUTH_CONFIGS: Record<string, MCPAuthConfig> = {
     type: 'local',
     command: ['python', BROWSER_USE_SERVER],
   },
+  excalidraw: {
+    id: 'excalidraw',
+    name: 'Excalidraw',
+    url: 'https://mcp.excalidraw.com/mcp',
+    authType: 'none',
+  },
   gmail: {
     id: 'gmail',
     name: 'Google Workspace',
