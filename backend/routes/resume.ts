@@ -16,6 +16,7 @@ import {
   getSession as smGetSession,
   canCreateNewSession,
 } from '../services/sessionManager.js';
+import { generateSessionSummary } from '../services/dailySummary.js';
 import path from 'path';
 
 interface ResumeParams {
@@ -42,6 +43,21 @@ export const resumeSessionRoute = async (
   }
 
   try {
+    // Trigger summary for the outgoing session (fire-and-forget)
+    const outgoingSessionId = globalState.activeSessionId;
+    if (outgoingSessionId && outgoingSessionId !== sessionId) {
+      const outgoingState = smGetSession(outgoingSessionId);
+      const outgoingDb = await getSession(outgoingSessionId).catch(() => null);
+      if (outgoingDb?.needsSummary && outgoingState) {
+        generateSessionSummary(
+          outgoingSessionId,
+          outgoingState.currentProvider,
+          outgoingState.currentModel,
+          outgoingState.userId,
+        ).catch(err => console.error(`[RESUME] Summary failed for outgoing session:`, err));
+      }
+    }
+
     // Fetch session from database
     const dbSession = await getSession(sessionId);
     if (!dbSession) {
@@ -51,12 +67,16 @@ export const resumeSessionRoute = async (
     const { folderPath, mode } = dbSession;
     const isSandbox = !folderPath;
 
+    // Extract authenticated user ID
+    const userId = (req as any).authUser?.id || null;
+
     // Check if this session already has a running SessionState
     let sessionState = smGetSession(sessionId);
 
     if (sessionState && sessionState.client && sessionState.opencodeSession) {
       // Session is already running — just set it active and return (no restart)
       globalState.activeSessionId = sessionId;
+      sessionState.userId = userId;
       sessionState.currentModel = model;
       sessionState.currentProvider = provider;
 
@@ -81,6 +101,7 @@ export const resumeSessionRoute = async (
     // Create new session via SessionManager
     sessionState = await smCreateSession({
       sessionId,
+      userId,
       folderPath: isSandbox ? null : folderPath,
       sandboxMode: isSandbox,
       provider,

@@ -4,6 +4,7 @@
 import type { Plugin } from '@opencode-ai/plugin';
 import { imageMessageHook } from './image-tools.js';
 import { skillsTools } from './skills-tools.js';
+import { sessionHistoryTools } from './session-history-tools.js';
 
 export const CustomToolsPlugin: Plugin = async () => {
   console.log('[Custom PLUGIN] Image vision: enabled (auto-injects via chat.message hook)');
@@ -12,6 +13,8 @@ export const CustomToolsPlugin: Plugin = async () => {
     tool: {
       // Skills management tools (find_skills, use_skill)
       ...skillsTools,
+      // Session history recall (reads daily summary files)
+      ...sessionHistoryTools,
     },
 
     // Auto-detect image file paths/URLs in user messages and inject them

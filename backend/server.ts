@@ -26,6 +26,7 @@ import {
 } from './services/sessionManager.js';
 import { startEventListener } from './listeners/index.js';
 import { ulid } from 'ulid';
+import { catchUpPendingSummaries, markAllSessionsDirty } from './services/dailySummary.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -144,6 +145,9 @@ migrateFromLegacyData();
 // Initialize database
 await initDatabase();
 
+// Catch up any sessions that were never summarized (e.g., after crash)
+catchUpPendingSummaries().catch(err => console.error('[SERVER] Catch-up failed:', err));
+
 // ============================================
 // Auto-start Sandbox Session
 // ============================================
@@ -197,6 +201,8 @@ await startSandboxMode();
 
 const gracefulShutdown = async (signal: string) => {
   console.log(`[SERVER] Received ${signal}, shutting down...`);
+  const activeIds = Array.from(globalState.sessions.keys());
+  await markAllSessionsDirty(activeIds);
   await stopAllSessions();
   await fastify.close();
   process.exit(0);

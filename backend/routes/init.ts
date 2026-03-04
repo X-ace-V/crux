@@ -47,9 +47,13 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
     // Create NEW database session for this folder
     const newSessionId = ulid();
 
+    // Extract authenticated user ID
+    const userId = (req as any).authUser?.id || null;
+
     // Create session via SessionManager (spawns OpenCode, authenticates, etc.)
     const sessionState = await smCreateSession({
       sessionId: newSessionId,
+      userId,
       folderPath,
       sandboxMode: false,
       provider,

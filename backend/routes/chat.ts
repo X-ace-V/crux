@@ -133,6 +133,8 @@ export const cancelRoute = async (req: FastifyRequest<{ Body: CancelBody }>, rep
 
   const sessionState = smGetSession(sessionId);
   if (!sessionState || !sessionState.client || !sessionState.opencodeSession?.id) {
+    console.warn(`[CANCEL] 404 — sessionId=${sessionId}, found=${!!sessionState}, client=${!!sessionState?.client}, opcSession=${!!sessionState?.opencodeSession}, opcId=${sessionState?.opencodeSession?.id || 'null'}`);
+    console.warn(`[CANCEL] Active sessions: [${Array.from(globalState.sessions.keys()).join(', ')}]`);
     return reply.code(404).send({ error: 'No active session found' });
   }
 
@@ -294,8 +296,12 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     }
 
     // Track current model/provider for usage recording
+    activeState.userId = (req as any).authUser?.id || activeState.userId;
     activeState.currentModel = model;
     activeState.currentProvider = provider;
+    updateSession(sessionId, { needsSummary: true }).catch(err => {
+      console.error(`[CHAT] Failed to set needsSummary:`, err);
+    });
 
     // Store user message (with image references)
     const userMessageId = `user-${Date.now()}`;

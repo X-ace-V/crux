@@ -23,6 +23,8 @@ import {
 } from './opencode.js';
 import { getAllProviderKeys } from './apiKeys.js';
 import { getDefaultModelForProvider } from '../config/modelConfig.js';
+import { generateSessionSummary } from './dailySummary.js';
+import { getSession as getDbSession } from './database.js';
 
 /**
  * Test if a TCP port is available
@@ -65,12 +67,13 @@ const releasePort = (port: number): void => {
  */
 export const createSession = async (opts: {
   sessionId: string;
+  userId?: string | null;
   folderPath?: string | null;
   sandboxMode: boolean;
   provider?: string;
   model?: string;
 }): Promise<SessionState> => {
-  const { sessionId, folderPath = null, sandboxMode, provider = 'google', model = 'gemini-2.5-flash' } = opts;
+  const { sessionId, userId = null, folderPath = null, sandboxMode, provider = 'google', model = 'gemini-2.5-flash' } = opts;
 
   // Allocate a unique port
   const port = await allocatePort();
@@ -90,6 +93,7 @@ export const createSession = async (opts: {
     folderPath,
     sandboxPath,
   );
+  sessionState.userId = userId;
   sessionState.currentModel = model;
   sessionState.currentProvider = provider;
 
@@ -185,6 +189,17 @@ export const reassignSessionId = (oldId: string, newId: string): boolean => {
 export const stopSession = async (sessionId: string): Promise<void> => {
   const sessionState = globalState.sessions.get(sessionId);
   if (!sessionState) return;
+
+  // Fire-and-forget summary generation before cleanup
+  const dbSession = await getDbSession(sessionId).catch(() => null);
+  if (dbSession?.needsSummary) {
+    generateSessionSummary(
+      sessionId,
+      sessionState.currentProvider,
+      sessionState.currentModel,
+      sessionState.userId,
+    ).catch(err => console.error(`[SESSION_MGR] Summary failed:`, err));
+  }
 
   // Abort event listener
   if (sessionState.eventAbortController) {

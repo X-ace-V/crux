@@ -77,6 +77,7 @@ export interface MessageState {
 
 export interface SessionState {
   sessionId: string;
+  userId: string | null;
   client: OpencodeClient | null;
   opencodeSession: Session | null;
   serverProcess: ChildProcess | null;
@@ -124,6 +125,7 @@ export const createSessionState = (
   sandboxPath: string | null = null,
 ): SessionState => ({
   sessionId,
+  userId: null,
   client: null,
   opencodeSession: null,
   serverProcess: null,

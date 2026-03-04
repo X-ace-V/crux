@@ -94,8 +94,9 @@ export const startEventListener = async (sessionState: SessionState): Promise<vo
           sendSSE('system', { message: 'OpenCode server connected', sessionId: sessionState.sessionId });
           break;
 
+        case 'message.part.delta':
         case 'server.heartbeat':
-          // Ignore
+          // Ignore — deltas are handled via message.part.updated which has the full accumulated text
           break;
 
         default:

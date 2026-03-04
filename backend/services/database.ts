@@ -50,6 +50,7 @@ export interface ChatSession {
   createdAt: string;
   updatedAt: string;
   messages: Message[];
+  needsSummary?: boolean;
 }
 
 interface DatabaseSchema {
@@ -215,7 +216,7 @@ export const getAllSessions = async (): Promise<ChatSession[]> => withDbLock(asy
 
 export const updateSession = async (
   id: string,
-  updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'opencodeProjectId' | 'folderPath' | 'mode'>>
+  updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'opencodeProjectId' | 'folderPath' | 'mode' | 'needsSummary'>>
 ): Promise<ChatSession | null> => withDbLock(async () => {
   await db.read();
 
@@ -521,4 +522,9 @@ export const updateLastEmptyAssistantMessage = async (
 
   console.warn(`[DATABASE] No empty assistant message found in session: ${sessionId}`);
   return null;
+});
+
+export const getSessionsNeedingSummary = async (): Promise<ChatSession[]> => withDbLock(async () => {
+  await db.read();
+  return db.data!.sessions.filter(s => s.needsSummary === true);
 });

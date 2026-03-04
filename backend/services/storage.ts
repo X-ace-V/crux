@@ -8,6 +8,7 @@ import {
   SANDBOXES_DIR,
   UPLOADS_PATH,
   SKILLS_STORE_PATH,
+  DAILY_SUMMARIES_DIR,
 } from '../config.js';
 
 /**
@@ -31,6 +32,7 @@ export const ensureCruxDataDir = (): void => {
     SANDBOXES_DIR,
     UPLOADS_PATH,
     SKILLS_STORE_PATH,
+    DAILY_SUMMARIES_DIR,
   ];
 
   for (const dir of dirs) {
