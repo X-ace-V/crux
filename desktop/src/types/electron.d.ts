@@ -10,6 +10,7 @@ interface ElectronAPI {
   setIgnoreMouseEvents?: (ignore: boolean, opts?: { forward?: boolean }) => void;
   onOverlaySessionUpdate?: (callback: (sessionId: string) => void) => () => void;
   sendOverlaySessionUpdate?: (sessionId: string) => void;
+  onOverlayActivate?: (callback: (sessionId: string | null) => void) => () => void;
 }
 
 declare global {

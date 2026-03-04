@@ -28,9 +28,6 @@ const CoworkContext = createContext<CoworkContextType | null>(null);
 // Detect overlay window via URL params (constant, never changes)
 const isOverlayWindow = typeof window !== 'undefined'
   && new URLSearchParams(window.location.search).get('overlay') === 'true';
-const overlaySessionId = isOverlayWindow
-  ? new URLSearchParams(window.location.search).get('sessionId')
-  : null;
 
 // --- Route Info Context (for RouteSync bridge) ---
 
@@ -168,12 +165,18 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     }
   }, [session.sessionId]);
 
-  // Load session in overlay window on mount
+  // Overlay activation — listen for IPC with sessionId each time overlay is shown
   useEffect(() => {
-    if (!isOverlayWindow || !overlaySessionId) return;
-    session.loadSession(overlaySessionId);
+    if (!isOverlayWindow) return;
+    const cleanup = window.electronAPI?.onOverlayActivate?.((sessionId) => {
+      session.resetAllState(); // Clear previous session state
+      if (sessionId) {
+        session.loadSession(sessionId);
+      }
+    });
+    return () => cleanup?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // Run once on mount
+  }, []); // Stable IPC listener — session methods are ref-stable
 
   // Cowork Mode
   const [coworkMode, setCoworkMode] = useState<'build' | 'plan'>('build');

@@ -11,6 +11,8 @@ Menu.setApplicationMenu(null);
 
 let mainWindow = null;
 let overlayWindow = null;
+let overlayReady = false;
+let pendingActivation = null; // { sessionId: string | null } | null
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -30,11 +32,22 @@ function createWindow() {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
+    // Pre-create overlay in background after main window is visible
+    createOverlayWindow();
   });
 
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (input.control && input.shift && input.key.toLowerCase() === 'i') {
         mainWindow.webContents.toggleDevTools();
+    }
+  });
+
+  // When main window closes, destroy overlay and quit
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.destroy();
+      overlayWindow = null;
     }
   });
 
@@ -45,16 +58,12 @@ function createWindow() {
   }
 }
 
-function createOverlayWindow(sessionId) {
-  if (overlayWindow && !overlayWindow.isDestroyed()) {
-    overlayWindow.focus();
-    return;
-  }
+// Pre-create overlay window (hidden) so activation is instant
+function createOverlayWindow() {
+  if (overlayWindow && !overlayWindow.isDestroyed()) return;
 
-  // Get the display the desktop window is on
-  const mainBounds = mainWindow.getBounds();
-  const display = screen.getDisplayMatching(mainBounds);
-  const { x, y, width, height } = display.workArea;
+  const primaryDisplay = screen.getPrimaryDisplay();
+  const { x, y, width, height } = primaryDisplay.workArea;
 
   overlayWindow = new BrowserWindow({
     x,
@@ -77,23 +86,29 @@ function createOverlayWindow(sessionId) {
   overlayWindow.setIgnoreMouseEvents(true, { forward: true });
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
 
-  const params = new URLSearchParams({ overlay: 'true' });
-  if (sessionId) params.set('sessionId', sessionId);
-
   if (isDev) {
-    overlayWindow.loadURL(`http://localhost:5173?${params.toString()}`);
+    overlayWindow.loadURL('http://localhost:5173?overlay=true');
   } else {
     const indexPath = path.join(__dirname, '../dist/index.html');
     const fileUrl = pathToFileURL(indexPath).href;
-    overlayWindow.loadURL(`${fileUrl}?${params.toString()}`);
+    overlayWindow.loadURL(`${fileUrl}?overlay=true`);
   }
 
-  overlayWindow.once('ready-to-show', () => {
-    overlayWindow.show();
+  overlayWindow.webContents.on('did-finish-load', () => {
+    overlayReady = true;
+    // If activation was requested before overlay was ready, do it now
+    if (pendingActivation) {
+      activateOverlay(pendingActivation.sessionId);
+      pendingActivation = null;
+    }
   });
 
-  overlayWindow.on('closed', () => {
-    overlayWindow = null;
+  // Hide instead of close — keeps it warm for instant reuse
+  overlayWindow.on('close', (e) => {
+    if (!app.isQuitting) {
+      e.preventDefault();
+      overlayWindow.hide();
+    }
   });
 
   // DevTools for overlay
@@ -103,6 +118,37 @@ function createOverlayWindow(sessionId) {
     }
   });
 }
+
+function activateOverlay(sessionId) {
+  if (!overlayWindow || overlayWindow.isDestroyed()) {
+    // Overlay was destroyed unexpectedly, recreate
+    createOverlayWindow();
+    pendingActivation = { sessionId };
+    return;
+  }
+
+  if (!overlayReady) {
+    // Still loading, queue activation
+    pendingActivation = { sessionId };
+    return;
+  }
+
+  // Reposition to the display the desktop window is on
+  const mainBounds = mainWindow.getBounds();
+  const display = screen.getDisplayMatching(mainBounds);
+  const { x, y, width, height } = display.workArea;
+  overlayWindow.setBounds({ x, y, width, height });
+
+  // Send session data to overlay React app
+  overlayWindow.webContents.send('overlay-activate', sessionId || null);
+
+  overlayWindow.show();
+}
+
+// Handle app quitting — let overlay close naturally
+app.on('before-quit', () => {
+  app.isQuitting = true;
+});
 
 // Handle folder selection
 ipcMain.handle('select-folder', async () => {
@@ -160,17 +206,15 @@ ipcMain.handle('open-oauth-window', async (_, url) => {
     // Listen for redirect to callback URL
     authWindow.webContents.on('will-redirect', (event, redirectUrl) => {
       if (redirectUrl.includes('/api/oauth/callback')) {
-        // Let it load the callback page, then close after delay
         setTimeout(() => {
           if (!authWindow.isDestroyed()) {
             authWindow.close();
           }
           resolve({ success: true, url: redirectUrl });
-        }, 2000); // Show "Connected!" for 2 seconds
+        }, 2000);
       }
     });
 
-    // Also check on page load (for some OAuth flows)
     authWindow.webContents.on('did-navigate', (event, navigatedUrl) => {
       if (navigatedUrl.includes('/api/oauth/callback')) {
         setTimeout(() => {
@@ -182,7 +226,6 @@ ipcMain.handle('open-oauth-window', async (_, url) => {
       }
     });
 
-    // Handle window closed by user
     authWindow.on('closed', () => {
       resolve({ success: false, reason: 'closed' });
     });
@@ -201,13 +244,13 @@ ipcMain.on('set-overlay-mode', (_, enabled, payload) => {
 
   if (enabled) {
     const sessionId = payload?.sessionId || null;
-    createOverlayWindow(sessionId);
+    activateOverlay(sessionId);
     mainWindow.hide();
     mainWindow.webContents.send('overlay-mode-changed', true);
   } else {
     const sessionId = payload?.sessionId || null;
     if (overlayWindow && !overlayWindow.isDestroyed()) {
-      overlayWindow.close();
+      overlayWindow.hide();
     }
     mainWindow.show();
     mainWindow.focus();

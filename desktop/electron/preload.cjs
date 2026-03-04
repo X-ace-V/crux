@@ -34,4 +34,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Overlay sends its sessionId to desktop via main process
   sendOverlaySessionUpdate: (sessionId) => ipcRenderer.send('overlay-session-update', sessionId),
+
+  // Overlay activation — receives sessionId from main when overlay is shown
+  onOverlayActivate: (callback) => {
+    const handler = (_, sessionId) => callback(sessionId);
+    ipcRenderer.on('overlay-activate', handler);
+    return () => ipcRenderer.removeListener('overlay-activate', handler);
+  },
 });
