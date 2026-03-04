@@ -18,6 +18,13 @@ export interface ThinkingStep {
   isCoworkMode?: boolean;
 }
 
+export interface McpAppData {
+  id: string;
+  elements: string;   // JSON string of Excalidraw elements
+  toolName: string;
+  textContent?: string;
+}
+
 export interface Message {
   role: 'user' | 'agent';
   content: string;
@@ -28,6 +35,7 @@ export interface Message {
   artifacts?: ArtifactFile[];
   fullThinkingHistory?: ThinkingStep[];
   attachments?: Attachment[];
+  mcpApps?: McpAppData[];
 }
 
 export interface ArtifactFile {

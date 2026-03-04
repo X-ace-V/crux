@@ -16,7 +16,7 @@ import {
   convertFileDiff,
 } from './coworkUtils';
 import type { ToolEvent, FileDiff, StoredMessage, StoredMessagePart } from '../../types/cowork';
-import type { Message, ThinkingStep } from '../../types/chat';
+import type { Message, ThinkingStep, McpAppData } from '../../types/chat';
 import type { SessionSnapshot } from '../../hooks/useSessionCache';
 
 // --- SSE Dependencies ---
@@ -286,12 +286,29 @@ export const useCoworkSession = (sse: SSEDeps) => {
             }
           }
 
+          // Extract MCP App data from tool parts
+          let mcpApps: McpAppData[] | undefined;
+          if (msg.role === 'assistant' && msg.parts) {
+            const mcpAppParts = msg.parts.filter(
+              (p: StoredMessagePart) => p.type === 'tool' && p.displayType === 'mcp_app'
+            );
+            if (mcpAppParts.length > 0) {
+              mcpApps = mcpAppParts.map((p: StoredMessagePart) => ({
+                id: p.id,
+                elements: (p as any).parsedData?.elements || '',
+                toolName: p.tool || '',
+                textContent: (p as any).parsedData?.textContent || '',
+              }));
+            }
+          }
+
           return {
             role: msg.role === 'assistant' ? 'agent' : 'user',
             content: messageContent,
             isStreaming: false,
             isAgentMode: true, // Always agent mode - OpenCode is always running (sandbox or folder)
             thinkingSteps: thinkingSteps,
+            mcpApps,
           };
         });
 

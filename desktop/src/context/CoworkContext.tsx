@@ -317,6 +317,40 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     });
   }, [streamingText]);
 
+  // --- Sync MCP App tool events to messages ---
+  useEffect(() => {
+    const mcpAppEvents = toolEvents.filter(
+      (t) => t.displayType === 'mcp_app' && t.status === 'completed'
+    );
+    if (mcpAppEvents.length === 0) return;
+    if (streamingForSessionId && streamingForSessionId !== session.sessionId) return;
+
+    session.setMessages((prev) => {
+      if (prev.length === 0) return prev;
+
+      // Find the last agent message (streaming or completed)
+      const lastIdx = prev.length - 1;
+      const lastMsg = prev[lastIdx];
+      if (lastMsg.role !== 'agent') return prev;
+
+      const mcpApps = mcpAppEvents.map((e) => ({
+        id: e.id,
+        elements: e.data.elements || '',
+        toolName: e.data.toolName || e.tool,
+        textContent: e.data.textContent || '',
+      }));
+
+      // Skip update if identical
+      const existingIds = (lastMsg.mcpApps || []).map((a) => a.id).join(',');
+      const newIds = mcpApps.map((a) => a.id).join(',');
+      if (existingIds === newIds) return prev;
+
+      const updated = [...prev];
+      updated[lastIdx] = { ...lastMsg, mcpApps };
+      return updated;
+    });
+  }, [toolEvents, session.messages.length]);
+
   // --- Mark message complete when agent stops working (session.idle) ---
   useEffect(() => {
     if (isAgentWorking) return; // Only run when agent STOPS working

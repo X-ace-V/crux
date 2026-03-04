@@ -2,7 +2,7 @@
 
 // --- Tool Status & Display Types ---
 export type ToolStatus = 'pending' | 'running' | 'completed' | 'error';
-export type DisplayType = 'terminal' | 'file' | 'diff' | 'list' | 'search' | 'web' | 'todo' | 'raw' | 'default';
+export type DisplayType = 'terminal' | 'file' | 'diff' | 'list' | 'search' | 'web' | 'todo' | 'mcp_app' | 'raw' | 'default';
 
 // --- Tool Event (from SSE) ---
 export interface ToolEvent {

@@ -2,6 +2,7 @@ import type { Message } from '../../types/chat';
 import MarkdownRenderer from './MarkdownRenderer';
 import CopyButton from '../common/CopyButton';
 import ThinkingProcess from './ThinkingProcess';
+import McpAppCard from './McpAppCard';
 import { useEnvironment } from '../../context/EnvironmentContext';
 import FileAttachmentGrid from '../uploads/FileAttachmentGrid';
 
@@ -52,6 +53,15 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
               openThoughts(message.fullThinkingHistory || message.thinkingSteps || []);
             }}
           />
+        )}
+
+        {/* Render MCP App cards (Excalidraw, etc.) inline */}
+        {message.mcpApps && message.mcpApps.length > 0 && (
+          <div className="my-3 flex flex-col gap-3">
+            {message.mcpApps.map((app) => (
+              <McpAppCard key={app.id} app={app} />
+            ))}
+          </div>
         )}
 
         {/* Render Content */}

@@ -5,4 +5,7 @@ export default defineConfig({
   plugins: [
     tailwindcss(),
   ],
+  define: {
+    'process.env.IS_PREACT': JSON.stringify('false'),
+  },
 })
