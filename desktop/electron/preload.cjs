@@ -28,4 +28,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Mouse forwarding for overlay click-through
   setIgnoreMouseEvents: (ignore, opts) => ipcRenderer.send('set-ignore-mouse', ignore, opts),
+
+  // Window maximize state
+  onMaximizeChanged: (callback) => {
+    const handler = (_, maximized) => callback(maximized);
+    ipcRenderer.on('maximize-changed', handler);
+    return () => ipcRenderer.removeListener('maximize-changed', handler);
+  },
 });

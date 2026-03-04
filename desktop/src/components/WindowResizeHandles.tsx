@@ -1,4 +1,4 @@
-import { useCallback, useRef, useEffect } from 'react';
+import { useCallback, useRef, useEffect, useState } from 'react';
 
 type Direction = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
@@ -95,8 +95,17 @@ const WindowResizeHandles = () => {
     };
   }, []);
 
-  // Only render in Electron
-  if (!window.electronAPI) return null;
+  const [maximized, setMaximized] = useState(false);
+
+  useEffect(() => {
+    const cleanup = window.electronAPI?.onMaximizeChanged?.((isMaximized) => {
+      setMaximized(isMaximized);
+    });
+    return () => cleanup?.();
+  }, []);
+
+  // Only render in Electron, and not when maximized
+  if (!window.electronAPI || maximized) return null;
 
   return (
     <>

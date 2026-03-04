@@ -10,6 +10,7 @@ interface ElectronAPI {
   setOverlayMode?: (enabled: boolean) => void;
   onOverlayModeChanged?: (callback: (enabled: boolean) => void) => () => void;
   setIgnoreMouseEvents?: (ignore: boolean, opts?: { forward?: boolean }) => void;
+  onMaximizeChanged?: (callback: (maximized: boolean) => void) => () => void;
 }
 
 declare global {

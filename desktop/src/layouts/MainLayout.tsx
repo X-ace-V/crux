@@ -19,7 +19,7 @@ const MainLayout = () => {
   const showDesktopToggle = !(isOpen && (panelView === 'thoughts' || panelView === 'citations'));
 
   return (
-    <div className="flex flex-col h-screen overflow-hidden rounded-lg bg-light-bg dark:bg-dark-bg">
+    <div className="flex flex-col h-screen overflow-hidden bg-light-bg dark:bg-dark-bg">
 
       {/* Custom resize handles (transparent windows lose native resize on Windows) */}
       <WindowResizeHandles />

@@ -4,10 +4,16 @@ const TitleBar = () => {
   const handleClose = () => window.electronAPI?.closeWindow();
 
   return (
-    <div 
-      className="h-8 bg-[#1a1a1a] flex items-center justify-between select-none"
+    <div
+      className="h-8 bg-[#1a1a1a] flex items-center justify-between select-none relative"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
+      {/* Top resize strip — allows the north resize handle to work through the drag region */}
+      <div
+        className="absolute top-0 left-0 right-0 h-[6px]"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      />
+
       {/* Left: Title */}
       <div className="pl-4 text-white text-sm">
         Crux

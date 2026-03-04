@@ -55,7 +55,21 @@ function AppShell() {
   );
 }
 
+function useMaximizeState() {
+  useEffect(() => {
+    const cleanup = window.electronAPI?.onMaximizeChanged?.((maximized) => {
+      const root = document.getElementById('root');
+      if (root) {
+        root.classList.toggle('maximized', maximized);
+      }
+    });
+    return () => cleanup?.();
+  }, []);
+}
+
 function App() {
+  useMaximizeState();
+
   return (
     <ThemeProvider>
       <EnvironmentProvider>

@@ -15,12 +15,18 @@ const OverlayRoot = () => {
     html.style.background = 'transparent';
 
     const appRoot = document.getElementById('root');
-    if (appRoot) appRoot.style.background = 'transparent';
+    if (appRoot) {
+      appRoot.style.background = 'transparent';
+      appRoot.classList.add('overlay-mode');
+    }
 
     return () => {
-      body.style.background = '';
-      html.style.background = '';
-      if (appRoot) appRoot.style.background = '';
+      body.style.background = 'transparent';
+      html.style.background = 'transparent';
+      if (appRoot) {
+        appRoot.style.background = '';
+        appRoot.classList.remove('overlay-mode');
+      }
     };
   }, []);
 
@@ -63,6 +69,8 @@ const OverlayRoot = () => {
     return () => {
       observer.disconnect();
       getAll().forEach(detachListeners);
+      // Ensure mouse events are re-enabled when leaving overlay mode
+      window.electronAPI?.setIgnoreMouseEvents?.(false);
     };
   }, []);
 

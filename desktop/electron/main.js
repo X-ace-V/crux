@@ -17,6 +17,7 @@ function createWindow() {
     height: 800,
     frame: false,
     transparent: true,
+    backgroundColor: '#00000000',
     show: false,
     icon: path.join(__dirname, '../build/icon-24.png'),
     webPreferences: {
@@ -28,6 +29,14 @@ function createWindow() {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
+  });
+
+  // Forward maximize state to renderer
+  mainWindow.on('maximize', () => {
+    mainWindow.webContents.send('maximize-changed', true);
+  });
+  mainWindow.on('unmaximize', () => {
+    mainWindow.webContents.send('maximize-changed', false);
   });
 
   mainWindow.webContents.on('before-input-event', (event, input) => {
@@ -62,22 +71,21 @@ ipcMain.handle('select-folder', async () => {
   };
 });
 
-// Title bar window controls
+// Title bar window controls — use mainWindow directly (getFocusedWindow returns null after overlay mode)
 ipcMain.on('window-minimize', () => {
-  BrowserWindow.getFocusedWindow()?.minimize();
+  mainWindow?.minimize();
 });
 
 ipcMain.on('window-maximize', () => {
-  const win = BrowserWindow.getFocusedWindow();
-  if (win?.isMaximized()) {
-    win.unmaximize();
+  if (mainWindow?.isMaximized()) {
+    mainWindow.unmaximize();
   } else {
-    win?.maximize();
+    mainWindow?.maximize();
   }
 });
 
 ipcMain.on('window-close', () => {
-  BrowserWindow.getFocusedWindow()?.close();
+  mainWindow?.close();
 });
 
 // Open OAuth in a popup window (returns when auth completes or window closes)
@@ -175,9 +183,12 @@ ipcMain.on('set-overlay-mode', (_, enabled) => {
     // Restore normal window
     mainWindow.setAlwaysOnTop(false);
     mainWindow.setIgnoreMouseEvents(false);
-    mainWindow.setBackgroundColor('#141414');
+    mainWindow.setBackgroundColor('#00000000');
     mainWindow.setVisibleOnAllWorkspaces(false);
     mainWindow.setSkipTaskbar(false);
+    mainWindow.setResizable(true);
+    mainWindow.setMinimizable(true);
+    mainWindow.setMaximizable(true);
 
     if (preOverlayBounds) {
       mainWindow.setBounds(preOverlayBounds);
