@@ -348,6 +348,10 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         viewUrl: e.data.viewUrl || '',
         thumbnailUrl: e.data.thumbnailUrl || '',
         candidates: e.data.candidates || undefined,
+        // Stitch-specific
+        imageUrl: e.data.imageUrl || '',
+        screens: e.data.screens || undefined,
+        code: e.data.code || '',
       }));
 
       // Skip update if identical

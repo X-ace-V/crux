@@ -24,9 +24,16 @@ export interface CanvaCandidate {
   thumbnailUrl: string;
 }
 
+export interface StitchScreen {
+  id: string;
+  name: string;
+  imageUrl?: string;
+  codeUrl?: string;
+}
+
 export interface McpAppData {
   id: string;
-  appType?: 'excalidraw' | 'canva';
+  appType?: 'excalidraw' | 'canva' | 'stitch';
   elements: string;   // JSON string of Excalidraw elements
   toolName: string;
   textContent?: string;
@@ -37,6 +44,10 @@ export interface McpAppData {
   viewUrl?: string;
   thumbnailUrl?: string;
   candidates?: CanvaCandidate[];
+  // Stitch-specific fields
+  imageUrl?: string;
+  screens?: StitchScreen[];
+  code?: string;
 }
 
 export interface Message {

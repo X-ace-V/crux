@@ -8,6 +8,7 @@ import Context7 from "../../assets/context7.svg";
 import CanvaIcon from "../../assets/canva.svg";
 import GoogleIcon from "../../assets/google.svg";
 import ExcalidrawIcon from "../../assets/Excalidraw.svg";
+import StitchIcon from "../../assets/stitch.svg";
 import WebWhite from "../../assets/web-white.svg";
 import WebBlack from "../../assets/web-black.svg";
 import { fetchAllMCPs, connectMCP, disconnectMCP } from "../../api/coworkApi";
@@ -17,13 +18,14 @@ import EditCustomMCPModal from "./EditCustomMCPModal";
 import CustomMCPRow from "./CustomMCPRow";
 
 // Icon config for built-in MCPs
-const MCP_ICONS: Record<string, { icon: string; iconDark?: string }> = {
+const MCP_ICONS: Record<string, { icon: string; iconDark?: string; bg?: string }> = {
   github: { icon: GithubIcon, iconDark: GithubDarkIcon },
   notion: { icon: NotionDarkIcon, iconDark: NotionIcon },
   context7: { icon: Context7 },
   canva: { icon: CanvaIcon },
   gmail: { icon: GoogleIcon },
   excalidraw: { icon: ExcalidrawIcon },
+  stitch: { icon: StitchIcon, bg: '#ffb4f6' },
 };
 
 const ConnectorsSettings = () => {
@@ -39,6 +41,10 @@ const ConnectorsSettings = () => {
   // Modal state
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingMcp, setEditingMcp] = useState<MCPFullInfo | null>(null);
+
+  // API key modal state
+  const [apiKeyMcp, setApiKeyMcp] = useState<MCPFullInfo | null>(null);
+  const [apiKeyInput, setApiKeyInput] = useState("");
 
   // --- Fetch MCPs on mount ---
   const loadMCPs = useCallback(async () => {
@@ -64,17 +70,27 @@ const ConnectorsSettings = () => {
   };
 
   // --- Connect / Disconnect a built-in MCP ---
-  const handleToggleConnect = async (mcp: MCPFullInfo) => {
+  const handleToggleConnect = async (mcp: MCPFullInfo, apiKey?: string) => {
     try {
       setConnectingId(mcp.id);
       setError(null);
       if (mcp.connected) {
         await disconnectMCP(mcp.id);
       } else {
-        const result = await connectMCP(mcp.id);
+        // For api_key MCPs, show key input first (unless key already provided)
+        if (mcp.authType === 'api_key' && !apiKey) {
+          setApiKeyMcp(mcp);
+          setConnectingId(null);
+          return;
+        }
+        const result = await connectMCP(mcp.id, apiKey);
         if (result.authUrl) {
-          // OAuth required — open the auth flow in a new tab
           window.open(`http://localhost:3000${result.authUrl}`, '_blank');
+          setConnectingId(null);
+          return;
+        }
+        if (result.apiKeyRequired) {
+          setApiKeyMcp(mcp);
           setConnectingId(null);
           return;
         }
@@ -85,6 +101,15 @@ const ConnectorsSettings = () => {
     } finally {
       setConnectingId(null);
     }
+  };
+
+  // --- Submit API key and connect ---
+  const handleApiKeySubmit = async () => {
+    if (!apiKeyMcp || !apiKeyInput.trim()) return;
+    setApiKeyMcp(null);
+    const key = apiKeyInput.trim();
+    setApiKeyInput("");
+    await handleToggleConnect(apiKeyMcp, key);
   };
 
   // Split MCPs
@@ -114,12 +139,16 @@ const ConnectorsSettings = () => {
       <div className="flex flex-col">
         {builtInMcps.map((mcp) => {
           const icon = getIcon(mcp.id);
+          const iconConfig = MCP_ICONS[mcp.id];
           const isBusy = connectingId === mcp.id;
 
           return (
             <div key={mcp.id} className="flex items-center justify-between py-3">
               <div className="flex items-center gap-4">
-                <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-white dark:bg-dark-input">
+                <div
+                  className="w-10 h-10 rounded-lg flex items-center justify-center"
+                  style={{ backgroundColor: iconConfig?.bg || (isDark ? '#1e1e1e' : '#ffffff') }}
+                >
                   <img src={icon} alt={mcp.name} className="w-6 h-6" />
                 </div>
                 <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
@@ -182,6 +211,51 @@ const ConnectorsSettings = () => {
         onClose={() => setEditingMcp(null)}
         onUpdated={loadMCPs}
       />
+
+      {/* API Key Modal */}
+      {apiKeyMcp && (
+        <>
+          <div className="fixed inset-0 bg-black/50 z-50" onClick={() => { setApiKeyMcp(null); setApiKeyInput(""); }} />
+          <div className={`fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-96 rounded-xl p-6 shadow-xl border ${
+            isDark ? 'bg-dark-bg border-[#333]' : 'bg-white border-[#e0e0e0]'
+          }`}>
+            <h3 className="text-sm font-semibold font-family-satoshi text-light-text-primary dark:text-white mb-1">
+              Connect {apiKeyMcp.name}
+            </h3>
+            <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mb-4">
+              Enter your API key to connect. You can get one from stitch.withgoogle.com
+            </p>
+            <input
+              type="password"
+              value={apiKeyInput}
+              onChange={(e) => setApiKeyInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') handleApiKeySubmit(); }}
+              placeholder="Paste your API key"
+              className={`w-full px-3 py-2 rounded-lg text-sm font-family-satoshi border outline-none mb-4 ${
+                isDark
+                  ? 'bg-dark-input border-[#333] text-white placeholder:text-gray-500'
+                  : 'bg-[#f5f5f5] border-[#e0e0e0] text-light-text-primary placeholder:text-gray-400'
+              }`}
+              autoFocus
+            />
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => { setApiKeyMcp(null); setApiKeyInput(""); }}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white cursor-pointer hover:bg-gray-50 dark:hover:bg-[#2a2a2a]"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleApiKeySubmit}
+                disabled={!apiKeyInput.trim()}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi bg-white dark:bg-dark-input text-light-text-primary dark:text-white border border-light-sidebar-stroke dark:border-dark-sidebar-stroke cursor-pointer hover:bg-gray-50 dark:hover:bg-[#2a2a2a] disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Connect
+              </button>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 };

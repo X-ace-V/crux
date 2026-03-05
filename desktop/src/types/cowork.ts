@@ -269,7 +269,7 @@ export interface MCPInfo {
 }
 
 // MCP full info (from /api/mcp/all)
-export type MCPAuthType = 'custom_oauth' | 'opencode_oauth' | 'none';
+export type MCPAuthType = 'custom_oauth' | 'opencode_oauth' | 'api_key' | 'none';
 
 export interface MCPFullInfo {
   id: string;

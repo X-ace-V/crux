@@ -306,6 +306,10 @@ export const useCoworkSession = (sse: SSEDeps) => {
                 viewUrl: (p as any).parsedData?.viewUrl || '',
                 thumbnailUrl: (p as any).parsedData?.thumbnailUrl || '',
                 candidates: (p as any).parsedData?.candidates || undefined,
+                // Stitch-specific
+                imageUrl: (p as any).parsedData?.imageUrl || '',
+                screens: (p as any).parsedData?.screens || undefined,
+                code: (p as any).parsedData?.code || '',
               }));
             }
           }
