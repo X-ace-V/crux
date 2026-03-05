@@ -1,5 +1,9 @@
 // utils/toolParser.ts
 
+const tryParseJSON = (str: string): any => {
+  try { return JSON.parse(str); } catch { return null; }
+};
+
 export type ToolStatus = 'pending' | 'running' | 'completed' | 'error' | string;
 export type DisplayType = 'terminal' | 'file' | 'diff' | 'patch' | 'list' | 'search' | 'web' | 'todo' | 'mcp_app' | 'raw' | 'default';
 
@@ -28,11 +32,59 @@ export const parseToolData = (
   if (toolName.includes('create_view') && input?.elements) {
     parsed.displayType = 'mcp_app';
     parsed.data = {
+      appType: 'excalidraw',
       elements: typeof input.elements === 'string' ? input.elements : JSON.stringify(input.elements),
       toolName: toolName,
       textContent: typeof output === 'string' ? output : '',
     };
     return parsed;
+  }
+
+  // Detect Canva MCP tool responses
+  if (toolName.includes('canva') || toolName.startsWith('generate-design') || toolName.startsWith('get-design')) {
+    const outputData = typeof output === 'string' ? tryParseJSON(output) : output;
+    if (outputData) {
+      // Shape 1: generate-design → { job: { result: { generated_designs: [{ candidate_id, url, thumbnails }] } } }
+      const candidates = outputData?.job?.result?.generated_designs;
+      if (Array.isArray(candidates) && candidates.length > 0) {
+        parsed.displayType = 'mcp_app';
+        parsed.data = {
+          appType: 'canva',
+          toolName: toolName,
+          // Pass all candidates so frontend can show multiple previews
+          candidates: candidates.map((c: any) => ({
+            candidateId: c.candidate_id || '',
+            url: c.url || '',
+            thumbnailUrl: c.thumbnails?.[0]?.url || '',
+          })),
+          // Also set top-level fields from first candidate for simple rendering
+          designId: candidates[0].candidate_id || '',
+          title: 'Canva',
+          editUrl: candidates[0].url || '',
+          viewUrl: candidates[0].url || '',
+          thumbnailUrl: candidates[0].thumbnails?.[0]?.url || '',
+          textContent: typeof output === 'string' ? output : '',
+        };
+        return parsed;
+      }
+
+      // Shape 2: get-design / create-design → { design: { id, urls: { edit_url, view_url }, thumbnail: { url } } }
+      const design = outputData?.design || outputData;
+      if (design && (design.urls || design.id || design.thumbnail)) {
+        parsed.displayType = 'mcp_app';
+        parsed.data = {
+          appType: 'canva',
+          toolName: toolName,
+          designId: design.id || '',
+          title: 'Canva',
+          editUrl: design.urls?.edit_url || '',
+          viewUrl: design.urls?.view_url || '',
+          thumbnailUrl: design.thumbnail?.url || '',
+          textContent: typeof output === 'string' ? output : '',
+        };
+        return parsed;
+      }
+    }
   }
 
   switch (toolName) {

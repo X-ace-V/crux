@@ -228,7 +228,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
     console.log(`[TOOL]: ${toolName} - ${status}`);
 
     // Debug logging for MCP App responses (Excalidraw, etc.)
-    if (toolName.includes('excalidraw') || toolName === 'create_view' || toolName === 'read_me') {
+    if (toolName.includes('excalidraw') || toolName === 'create_view' || toolName === 'read_me' || toolName.includes('canva') || toolName.includes('design')) {
       console.log('[MCP APP DEBUG] Full part.state:', JSON.stringify(part.state, null, 2));
     }
 
