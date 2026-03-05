@@ -135,8 +135,8 @@ export const createSessionState = (
   sandboxPath,
   activeMcpId: null,
   browserProcess: null,
-  currentModel: 'gemini-2.5-flash',
-  currentProvider: 'google',
+  currentModel: '',
+  currentProvider: '',
   messageStates: new Map(),
   pendingMessageIds: new Set(),
   sdkToDbMessageId: new Map(),
@@ -200,8 +200,8 @@ export const state: State = new Proxy({} as State, {
       case 'currentFolderPath': return active?.folderPath ?? null;
       case 'activeMcpId': return active?.activeMcpId ?? null;
       case 'browserProcess': return active?.browserProcess ?? null;
-      case 'currentModel': return active?.currentModel ?? 'gemini-2.5-flash';
-      case 'currentProvider': return active?.currentProvider ?? 'google';
+      case 'currentModel': return active?.currentModel ?? '';
+      case 'currentProvider': return active?.currentProvider ?? '';
       default: return undefined;
     }
   },

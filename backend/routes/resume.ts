@@ -10,7 +10,7 @@ import { globalState, SessionState } from '../state.js';
 import { getSession, updateSession } from '../services/database.js';
 import { SANDBOXES_DIR } from '../config.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../services/systemPrompt.js';
-import { getProviderKey, getAllProviderKeys } from '../services/apiKeys.js';
+import { getProviderKey } from '../services/apiKeys.js';
 import {
   createSession as smCreateSession,
   getSession as smGetSession,
@@ -33,7 +33,11 @@ export const resumeSessionRoute = async (
   reply: FastifyReply
 ) => {
   const { id: sessionId } = req.params;
-  const { provider = 'google', model = 'gemini-2.5-flash' } = req.body || {};
+  const { provider, model } = req.body || {};
+
+  if (!provider || !model) {
+    return reply.code(400).send({ error: 'provider and model are required' });
+  }
 
   const apiKey = getProviderKey(provider);
   if (!apiKey) {

@@ -20,7 +20,7 @@ import {
   canCreateNewSession,
 } from '../services/sessionManager.js';
 import { startEventListener } from '../listeners/index.js';
-import { generateSandboxSystemPrompt } from '../services/systemPrompt.js';
+import { generateSandboxSystemPrompt, generateSystemPrompt } from '../services/systemPrompt.js';
 import { getDefaultModelForProvider } from '../config/modelConfig.js';
 import fs from 'fs';
 import path from 'path';
@@ -156,8 +156,8 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     images,
     sessionId,
     agent = 'build',
-    model = 'gemini-2.5-flash',
-    provider = 'google',
+    model,
+    provider,
   } = req.body;
 
   if (!sessionId) {
@@ -166,6 +166,10 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
   if (!message || message.trim() === '') {
     return reply.code(400).send({ error: 'Message is required' });
+  }
+
+  if (!provider || !model) {
+    return reply.code(400).send({ error: 'provider and model are required' });
   }
 
   if (!hasProviderKey(provider)) {
@@ -295,10 +299,23 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       }
     }
 
-    // Track current model/provider for usage recording
+    // Track current model/provider and re-inject system prompt if model changed
     activeState.userId = (req as any).authUser?.id || activeState.userId;
+    const modelChanged = activeState.currentModel !== model || activeState.currentProvider !== provider;
     activeState.currentModel = model;
     activeState.currentProvider = provider;
+
+    if (modelChanged && activeState.client && activeState.opencodeSession) {
+      const updatedPrompt = activeState.isSandboxMode
+        ? generateSandboxSystemPrompt(model, provider)
+        : generateSystemPrompt(activeState.folderPath!, model, provider);
+
+      await activeState.client.session.prompt({
+        path: { id: activeState.opencodeSession.id },
+        body: { noReply: true, parts: [{ type: 'text', text: updatedPrompt }] },
+      });
+      console.log(`[CHAT] System prompt re-injected for model change: ${provider}/${model}`);
+    }
     updateSession(sessionId, { needsSummary: true }).catch(err => {
       console.error(`[CHAT] Failed to set needsSummary:`, err);
     });

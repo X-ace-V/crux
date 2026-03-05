@@ -8,8 +8,8 @@
  * @returns The sandbox system prompt string
  */
 export const generateSandboxSystemPrompt = (
-  model: string = 'Gemini-2.5-flash',
-  provider: string = 'google'
+  model: string,
+  provider: string
 ): string => {
   const today = new Date();
   const formattedDate = today.toLocaleDateString('en-US', {
@@ -113,14 +113,14 @@ You are Crux - capable and helpful even without file access. Your MCP tools and 
 /**
  * Generates the system prompt for the Crux AI agent
  * @param folderPath - The working directory path
- * @param model - The current model being used (e.g., "Gemini-2.5-flash")
+ * @param model - The current model being used (e.g., "claude-sonnet-4-6")
  * @param provider - The provider name (e.g., "google", "anthropic")
  * @returns The complete system prompt string
  */
 export const generateSystemPrompt = (
   folderPath: string,
-  model: string = 'Gemini-2.5-flash',
-  provider: string = 'google'
+  model: string,
+  provider: string
 ): string => {
   const today = new Date();
   const formattedDate = today.toLocaleDateString('en-US', {

@@ -17,7 +17,7 @@ import { initDatabase } from './services/database.js';
 import { globalState } from './state.js';
 import { generateSandboxSystemPrompt } from './services/systemPrompt.js';
 import { getAllProviderKeys } from './services/apiKeys.js';
-import { getDefaultModelForProvider } from './config/modelConfig.js';
+import { getDynamicDefaults } from './config/modelConfig.js';
 import { ensureCruxDataDir } from './services/storage.js';
 import { requireAuth } from './auth/authMiddleware.js';
 import {
@@ -164,13 +164,14 @@ const startSandboxMode = async () => {
 
     console.log(`[SERVER] Sandbox session created: ${sandboxSessionId}`);
 
-    // Determine default model
+    // Determine default model from configured keys
     const storedKeys = getAllProviderKeys();
-    const firstProvider = storedKeys.length > 0 ? storedKeys[0].id : 'google';
-    const defaultModel = getDefaultModelForProvider(firstProvider) || 'gemini-2.5-flash';
+    const { provider: firstProvider, model: defaultModel } = getDynamicDefaults(() => storedKeys);
 
-    // Inject sandbox system prompt
-    if (sessionState.client && sessionState.opencodeSession) {
+    // Inject sandbox system prompt (only if a provider is configured)
+    if (sessionState.client && sessionState.opencodeSession && firstProvider && defaultModel) {
+      sessionState.currentProvider = firstProvider;
+      sessionState.currentModel = defaultModel;
       const sandboxPrompt = generateSandboxSystemPrompt(defaultModel, firstProvider);
       await sessionState.client.session.prompt({
         path: { id: sessionState.opencodeSession.id },

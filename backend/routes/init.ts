@@ -7,7 +7,7 @@ import { generateSystemPrompt } from '../services/systemPrompt.js';
 import { ulid } from 'ulid';
 import { registerProject } from '../services/projectRegistry.js';
 import { deploySkillsToProject } from '../services/customSkills.js';
-import { getProviderKey, getAllProviderKeys } from '../services/apiKeys.js';
+import { getProviderKey } from '../services/apiKeys.js';
 import {
   createSession as smCreateSession,
   canCreateNewSession,
@@ -20,17 +20,21 @@ interface InitBody {
 }
 
 export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: FastifyReply) => {
-  const { folderPath, provider = 'google', model = 'gemini-2.5-flash' } = req.body;
+  const { folderPath, provider, model } = req.body;
+
+  if (!folderPath) {
+    return reply.code(400).send({ error: 'folderPath is required' });
+  }
+
+  if (!provider || !model) {
+    return reply.code(400).send({ error: 'provider and model are required' });
+  }
 
   const apiKey = getProviderKey(provider);
   if (!apiKey) {
     return reply.code(400).send({
       error: `No API key configured for "${provider}". Add one in Settings > Models.`,
     });
-  }
-
-  if (!folderPath) {
-    return reply.code(400).send({ error: 'folderPath is required' });
   }
 
   if (!canCreateNewSession()) {

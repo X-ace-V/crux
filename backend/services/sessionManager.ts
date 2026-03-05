@@ -73,7 +73,7 @@ export const createSession = async (opts: {
   provider?: string;
   model?: string;
 }): Promise<SessionState> => {
-  const { sessionId, userId = null, folderPath = null, sandboxMode, provider = 'google', model = 'gemini-2.5-flash' } = opts;
+  const { sessionId, userId = null, folderPath = null, sandboxMode, provider, model } = opts;
 
   // Allocate a unique port
   const port = await allocatePort();
@@ -94,8 +94,8 @@ export const createSession = async (opts: {
     sandboxPath,
   );
   sessionState.userId = userId;
-  sessionState.currentModel = model;
-  sessionState.currentProvider = provider;
+  if (model) sessionState.currentModel = model;
+  if (provider) sessionState.currentProvider = provider;
 
   // Determine working directory
   const cwd = sandboxMode ? sandboxPath! : folderPath!;

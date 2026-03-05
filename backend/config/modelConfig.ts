@@ -128,5 +128,20 @@ export const buildProviderModelConfig = () => {
 export const getDefaultModelForProvider = (providerId: string): string | null => {
   const models = PROVIDER_MODEL_MAP[providerId];
   if (!models || models.length === 0) return null;
-  return models[models.length - 1];
+  return models[0];
+};
+
+/**
+ * Resolve default provider + model from the user's configured API keys.
+ * Returns undefined values if no keys are configured — callers must handle that.
+ */
+export const getDynamicDefaults = (
+  getConfiguredProviders: () => { id: string }[],
+): { provider: string | undefined; model: string | undefined } => {
+  const keys = getConfiguredProviders();
+  if (keys.length === 0) return { provider: undefined, model: undefined };
+
+  const provider = keys[0].id;
+  const model = getDefaultModelForProvider(provider) ?? undefined;
+  return { provider, model };
 };
