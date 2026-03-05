@@ -175,7 +175,7 @@ const McpAppCard = ({ app }: McpAppCardProps) => {
           )}
           <span
             className={`text-sm font-medium font-family-satoshi ${
-              isDark ? 'text-white' : 'text-[#3D3D3A]'
+              isDark ? 'text-white' : 'text-light-text-primary'
             }`}
           >
             {meta.label}
@@ -203,12 +203,12 @@ const McpAppCard = ({ app }: McpAppCardProps) => {
     return (
       <>
         <div
-          className="fixed inset-0 bg-black/60 z-[60]"
+          className="fixed inset-0 bg-black/60 z-60"
           style={{ top: '32px' }}
           onClick={() => setExpanded(false)}
         />
-        <div className="fixed left-20 right-20 z-[60] flex items-center justify-center" style={{ top: '72px', bottom: '48px' }}>
-          <div className="w-full h-full max-w-[1200px]">
+        <div className="fixed left-20 right-20 z-60 flex items-center justify-center" style={{ top: '72px', bottom: '48px' }}>
+          <div className="w-full h-full max-w-300">
             {cardContent}
           </div>
         </div>
