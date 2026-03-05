@@ -30,6 +30,7 @@ import {
   getCustomMCPsRoute,
   updateCustomMCPRoute,
   deleteCustomMCPRoute,
+  mcpImageProxyRoute,
 } from './mcp.js';
 import {
   getAllSkillsRoute,
@@ -84,6 +85,9 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/mcp/available', getAvailableMCPsRoute);   // Connected MCPs only
   fastify.get('/api/mcp/all', getAllMCPsRoute);               // All MCPs with status
   fastify.get('/api/mcp/status', getMCPStatusRoute);          // OpenCode MCP status
+
+  // MCP image proxy (must be before :id wildcard routes)
+  fastify.get('/api/mcp/image-proxy', mcpImageProxyRoute);
 
   // Custom MCP management (must be before :id wildcard routes)
   fastify.get('/api/mcp/custom', getCustomMCPsRoute);          // List custom MCPs

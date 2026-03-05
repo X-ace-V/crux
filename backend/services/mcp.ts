@@ -1,5 +1,5 @@
 // services/mcp.ts
-import { isConnectorConnected } from './connectors.js';
+import { isConnectorConnected, getConnectorAuthData } from './connectors.js';
 import { MCP_AUTH_CONFIGS, initCustomMCPs, isCustomMCP, getGoogleWorkspaceCredentialPaths, hasGoogleWorkspaceCredentials } from './mcpAuth.js';
 import { CDP_PORT } from '../config.js';
 
@@ -9,6 +9,7 @@ export interface MCPServerConfig {
   command?: string[];
   enabled: boolean;
   environment?: Record<string, string>;
+  headers?: Record<string, string>;
   oauth?: {
     clientId: string;
     clientSecret: string;
@@ -24,6 +25,7 @@ export interface MCPInfo {
   name: string;
   connected: boolean;
   requiresAuth: boolean;
+  authType?: string;
   isCustom?: boolean;
 }
 
@@ -83,6 +85,15 @@ export const buildMCPConfig = (): MCPConfig => {
         clientSecret: authConfig.clientSecret,
       };
       console.log(`[MCP] ${mcpId} configured with custom OAuth credentials`);
+    } else if (authConfig.authType === 'api_key') {
+      // API key auth — inject as header
+      mcpConfig.oauth = false;
+      const authData = getConnectorAuthData(mcpId);
+      const apiKey = authData?.credentials?.apiKey as string | undefined;
+      if (apiKey) {
+        mcpConfig.headers = { 'X-Goog-Api-Key': apiKey };
+      }
+      console.log(`[MCP] ${mcpId} configured with API key${apiKey ? '' : ' (key not set)'}`);
     } else if (authConfig.authType === 'none') {
       // No OAuth needed
       mcpConfig.oauth = false;
@@ -115,6 +126,7 @@ export const getConnectedMCPList = (): MCPInfo[] => {
       name: authConfig.name,
       connected: true,
       requiresAuth: authConfig.authType !== 'none',
+      authType: authConfig.authType,
     };
     if (isCustomMCP(id)) info.isCustom = true;
     connectedMCPs.push(info);
@@ -137,6 +149,7 @@ export const getAllMCPList = (): MCPInfo[] => {
       name: authConfig.name,
       connected: isConnectorConnected(id),
       requiresAuth: authConfig.authType !== 'none',
+      authType: authConfig.authType,
     };
     if (isCustomMCP(id)) info.isCustom = true;
     allMCPs.push(info);

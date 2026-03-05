@@ -87,6 +87,56 @@ export const parseToolData = (
     }
   }
 
+  // Detect Stitch MCP tool responses (design images, screen code)
+  // Tools: stitch_list_screens, stitch_generate_screen_from_text, stitch_get_screen, etc.
+  if (toolName.includes('stitch') || toolName === 'build_site' || toolName === 'get_screen_code' || toolName === 'get_screen_image') {
+    const outputData = typeof output === 'string' ? tryParseJSON(output) : output;
+    if (outputData) {
+      // Normalize screens from Stitch API — two known shapes:
+      // Shape A (list_screens): { screens: [{ name, title, screenshot: { downloadUrl }, htmlCode: { downloadUrl } }] }
+      // Shape B (generate_screen_from_text): { outputComponents: [{ design: { screens: [...] } }] }
+      const rawScreens = outputData?.screens
+        || outputData?.outputComponents?.[0]?.design?.screens;
+      const normalizedScreens = Array.isArray(rawScreens) ? rawScreens.map((s: any) => ({
+        id: s.id || s.name || '',
+        name: s.title || s.name || '',
+        imageUrl: s.screenshot?.downloadUrl || s.thumbnailScreenshot?.downloadUrl || '',
+        codeUrl: s.htmlCode?.downloadUrl || '',
+      })) : [];
+
+      // Single screen response (get_screen, get_screen_image)
+      const singleImage = outputData?.screenshot?.downloadUrl || outputData?.image_url || outputData?.url || outputData?.imageUrl || outputData?.image;
+      const singleCode = outputData?.htmlCode?.downloadUrl || outputData?.code || outputData?.html || outputData?.css;
+
+      // Also detect project list with thumbnails
+      const rawProjects = outputData?.projects;
+      const projectScreens = Array.isArray(rawProjects) ? rawProjects.filter((p: any) => p.thumbnailScreenshot?.downloadUrl).map((p: any) => ({
+        id: p.name || '',
+        name: p.title || '',
+        imageUrl: p.thumbnailScreenshot?.downloadUrl || '',
+        codeUrl: '',
+      })) : [];
+
+      const allScreens = normalizedScreens.length > 0 ? normalizedScreens : projectScreens;
+      const firstImageUrl = allScreens[0]?.imageUrl || singleImage || '';
+
+      if (firstImageUrl || allScreens.length > 0 || singleCode) {
+        parsed.displayType = 'mcp_app';
+        parsed.data = {
+          appType: 'stitch',
+          toolName: toolName,
+          imageUrl: firstImageUrl,
+          screens: allScreens,
+          code: singleCode || '',
+          title: 'Stitch',
+          textContent: typeof output === 'string' ? output : '',
+        };
+        console.log(`[STITCH PARSER] ${toolName}: screens=${allScreens.length}, imageUrl=${firstImageUrl ? 'YES' : 'NO'}, screen0.imageUrl=${allScreens[0]?.imageUrl ? 'YES' : 'NO'}`);
+        return parsed;
+      }
+    }
+  }
+
   switch (toolName) {
     case 'bash':
       parsed.displayType = 'terminal';

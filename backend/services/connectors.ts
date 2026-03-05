@@ -61,6 +61,11 @@ const DEFAULT_CONNECTORS: ConnectorsData = {
       name: 'Excalidraw',
       connected: false,
     },
+    stitch: {
+      id: 'stitch',
+      name: 'Stitch',
+      connected: false,
+    },
   },
 };
 

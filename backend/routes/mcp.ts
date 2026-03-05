@@ -5,7 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { globalState } from '../state.js';
 import { getConnectedMCPList, getAllMCPList } from '../services/mcp.js';
-import { markConnectorConnected, disconnectConnector, isConnectorConnected } from '../services/connectors.js';
+import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../services/connectors.js';
 import { getMCPAuthConfig, requiresAuth, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP, generateCustomOAuthUrl, exchangeCodeForToken, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, saveGoogleCredentials } from '../services/mcpAuth.js';
 import { CDP_PORT, BROWSER_USE_SERVER } from '../config.js';
 import { launchBrowserWithCDP, closeBrowser } from '../services/browserLauncher.js';
@@ -77,10 +77,11 @@ interface MCPParams {
  * Connect an MCP server (enable its tools)
  */
 export const connectMCPRoute = async (
-  req: FastifyRequest<{ Params: MCPParams }>,
+  req: FastifyRequest<{ Params: MCPParams; Body?: { apiKey?: string } }>,
   reply: FastifyReply
 ) => {
   const { id } = req.params;
+  const { apiKey } = (req.body as any) || {};
 
   const activeSession = getActiveSession();
   const client = activeSession?.client;
@@ -91,6 +92,22 @@ export const connectMCPRoute = async (
   const config = getMCPAuthConfig(id);
   if (!config) {
     return reply.code(404).send({ error: `Unknown MCP: ${id}` });
+  }
+
+  // API key MCPs: store key if provided, or check if one exists
+  if (config.authType === 'api_key') {
+    if (apiKey) {
+      saveConnectorAuthData(id, { credentials: { apiKey } });
+      console.log(`[MCP] Saved API key for ${id}`);
+    } else {
+      const existing = getConnectorAuthData(id);
+      if (!existing?.credentials?.apiKey) {
+        return reply.code(400).send({
+          error: 'api_key_required',
+          message: `API key required for ${config.name}. Provide it in the request body.`,
+        });
+      }
+    }
   }
 
   // Local MCPs with custom_oauth need credentials on disk before spawning
@@ -180,6 +197,31 @@ export const connectMCPRoute = async (
         console.log(`[MCP] Registered Gmail MCP with credential paths`);
       } catch (err) {
         console.warn(`[MCP] Gmail MCP re-register (may already exist):`, err);
+      }
+    }
+
+    // For Stitch, dynamically register with API key header
+    if (id === 'stitch') {
+      const authData = getConnectorAuthData('stitch');
+      const stitchApiKey = authData?.credentials?.apiKey as string | undefined;
+      if (stitchApiKey) {
+        try {
+          await client.mcp.add({
+            body: {
+              name: 'stitch',
+              config: {
+                type: 'remote',
+                url: 'https://stitch.googleapis.com/mcp',
+                enabled: false,
+                headers: { 'X-Goog-Api-Key': stitchApiKey },
+                oauth: false,
+              },
+            },
+          });
+          console.log(`[MCP] Registered Stitch MCP with API key header`);
+        } catch (err) {
+          console.warn(`[MCP] Stitch MCP re-register (may already exist):`, err);
+        }
       }
     }
 
@@ -474,4 +516,53 @@ export const deleteCustomMCPRoute = async (
 
   console.log(`[MCP] Deleted custom MCP: ${id}`);
   return { success: true };
+};
+
+/**
+ * GET /api/mcp/image-proxy?url=...
+ * Proxies image URLs that require auth headers (e.g. Stitch/Google images)
+ */
+export const mcpImageProxyRoute = async (
+  req: FastifyRequest<{ Querystring: { url?: string } }>,
+  reply: FastifyReply,
+) => {
+  const { url } = req.query;
+  if (!url) {
+    return reply.code(400).send({ error: 'url query parameter required' });
+  }
+
+  try {
+    const headers: Record<string, string> = {};
+
+    // For Google/Stitch image URLs, attach the API key
+    if (url.includes('googleapis.com') || url.includes('googleusercontent.com')) {
+      const authData = getConnectorAuthData('stitch');
+      const apiKey = authData?.credentials?.apiKey as string | undefined;
+      if (apiKey) {
+        headers['X-Goog-Api-Key'] = apiKey;
+      }
+    }
+
+    const response = await fetch(url, { headers });
+
+    if (!response.ok) {
+      return reply.code(response.status).send({ error: `Upstream returned ${response.status}` });
+    }
+
+    const contentType = response.headers.get('content-type') || 'image/png';
+    reply.header('Content-Type', contentType);
+    reply.header('Cache-Control', 'public, max-age=3600');
+
+    // Stream the response body to the client
+    if (response.body) {
+      return reply.send(response.body);
+    }
+
+    // Fallback: buffer the response
+    const buffer = Buffer.from(await response.arrayBuffer());
+    return reply.send(buffer);
+  } catch (err: any) {
+    console.error('[MCP] Image proxy error:', err?.message || err);
+    return reply.code(500).send({ error: 'Failed to proxy image' });
+  }
 };

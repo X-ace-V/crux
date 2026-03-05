@@ -14,7 +14,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Auth types for different MCPs
-export type MCPAuthType = 'opencode_oauth' | 'custom_oauth' | 'none';
+export type MCPAuthType = 'opencode_oauth' | 'custom_oauth' | 'api_key' | 'none';
 
 export interface MCPAuthConfig {
   id: string;
@@ -93,6 +93,12 @@ export const MCP_AUTH_CONFIGS: Record<string, MCPAuthConfig> = {
     name: 'Excalidraw',
     url: 'https://mcp.excalidraw.com/mcp',
     authType: 'none',
+  },
+  stitch: {
+    id: 'stitch',
+    name: 'Stitch',
+    url: 'https://stitch.googleapis.com/mcp',
+    authType: 'api_key',
   },
   gmail: {
     id: 'gmail',
