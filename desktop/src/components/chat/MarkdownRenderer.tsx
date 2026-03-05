@@ -4,6 +4,7 @@ import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/pris
 import { useTheme } from '../../context/ThemeContext';
 import CopyButton from '../common/CopyButton';
 import remarkGfm from 'remark-gfm';
+import { openExternalUrl } from '../../utils/openExternal';
 
 interface MarkdownRendererProps {
   content: string;
@@ -66,13 +67,18 @@ const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
         remarkPlugins={[remarkGfm]}
         components={{
 
-          a: ({ node, ...props }) => (
-            <a 
-              {...props} 
-              target="_blank" 
-              rel="noopener noreferrer" 
+          a: ({ node, href, children, ...props }) => (
+            <a
+              {...props}
+              href={href}
+              onClick={(e) => {
+                if (href) {
+                  e.preventDefault();
+                  openExternalUrl(href);
+                }
+              }}
               className="text-[#339cff] hover:underline cursor-pointer wrap-break-word"
-            />
+            >{children}</a>
           ),
           code({ node, inline, className, children, ...props }: any) {
             const match = /language-(\w+)/.exec(className || '');

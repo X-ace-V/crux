@@ -14,6 +14,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // OAuth - open in Electron popup window
   openOAuthWindow: (url) => ipcRenderer.invoke('open-oauth-window', url),
 
+  // Open external URLs in native browser
+  openExternalUrl: (url) => ipcRenderer.send('open-external-url', url),
+
   // Overlay mode - two-window architecture
   setOverlayMode: (enabled, payload) => ipcRenderer.send('set-overlay-mode', enabled, payload),
   onOverlayModeChanged: (callback) => {

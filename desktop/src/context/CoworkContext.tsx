@@ -319,8 +319,10 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
   // --- Sync MCP App tool events to messages ---
   useEffect(() => {
+    // Only attach mcp_app events that belong to the CURRENT streaming message
     const mcpAppEvents = toolEvents.filter(
       (t) => t.displayType === 'mcp_app' && t.status === 'completed'
+        && currentMessageId && t.messageId === currentMessageId
     );
     if (mcpAppEvents.length === 0) return;
     if (streamingForSessionId && streamingForSessionId !== session.sessionId) return;
@@ -335,9 +337,17 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
       const mcpApps = mcpAppEvents.map((e) => ({
         id: e.id,
+        appType: e.data.appType || 'excalidraw',
         elements: e.data.elements || '',
         toolName: e.data.toolName || e.tool,
         textContent: e.data.textContent || '',
+        // Canva-specific
+        designId: e.data.designId || '',
+        title: e.data.title || '',
+        editUrl: e.data.editUrl || '',
+        viewUrl: e.data.viewUrl || '',
+        thumbnailUrl: e.data.thumbnailUrl || '',
+        candidates: e.data.candidates || undefined,
       }));
 
       // Skip update if identical
@@ -349,7 +359,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       updated[lastIdx] = { ...lastMsg, mcpApps };
       return updated;
     });
-  }, [toolEvents, session.messages.length]);
+  }, [toolEvents, session.messages.length, currentMessageId]);
 
   // --- Mark message complete when agent stops working (session.idle) ---
   useEffect(() => {

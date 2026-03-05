@@ -236,6 +236,13 @@ ipcMain.handle('open-oauth-window', async (_, url) => {
   });
 });
 
+// --- Open external URLs in default browser ---
+ipcMain.on('open-external-url', (_, url) => {
+  if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
+    shell.openExternal(url);
+  }
+});
+
 // --- Overlay mouse forwarding (retargeted to overlayWindow) ---
 ipcMain.on('set-ignore-mouse', (_, ignore, opts) => {
   if (!overlayWindow || overlayWindow.isDestroyed()) return;

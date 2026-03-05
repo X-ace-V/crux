@@ -18,11 +18,25 @@ export interface ThinkingStep {
   isCoworkMode?: boolean;
 }
 
+export interface CanvaCandidate {
+  candidateId: string;
+  url: string;
+  thumbnailUrl: string;
+}
+
 export interface McpAppData {
   id: string;
+  appType?: 'excalidraw' | 'canva';
   elements: string;   // JSON string of Excalidraw elements
   toolName: string;
   textContent?: string;
+  // Canva-specific fields
+  designId?: string;
+  title?: string;
+  editUrl?: string;
+  viewUrl?: string;
+  thumbnailUrl?: string;
+  candidates?: CanvaCandidate[];
 }
 
 export interface Message {

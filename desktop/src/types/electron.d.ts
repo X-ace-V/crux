@@ -5,6 +5,7 @@ interface ElectronAPI {
   maximizeWindow: () => void;
   closeWindow: () => void;
   openOAuthWindow: (url: string) => Promise<{ success: boolean; url?: string; reason?: string }>;
+  openExternalUrl: (url: string) => void;
   setOverlayMode?: (enabled: boolean, payload?: { sessionId?: string | null }) => void;
   onOverlayModeChanged?: (callback: (enabled: boolean) => void) => () => void;
   setIgnoreMouseEvents?: (ignore: boolean, opts?: { forward?: boolean }) => void;

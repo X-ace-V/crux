@@ -295,9 +295,17 @@ export const useCoworkSession = (sse: SSEDeps) => {
             if (mcpAppParts.length > 0) {
               mcpApps = mcpAppParts.map((p: StoredMessagePart) => ({
                 id: p.id,
+                appType: (p as any).parsedData?.appType || 'excalidraw',
                 elements: (p as any).parsedData?.elements || '',
                 toolName: p.tool || '',
                 textContent: (p as any).parsedData?.textContent || '',
+                // Canva-specific
+                designId: (p as any).parsedData?.designId || '',
+                title: (p as any).parsedData?.title || '',
+                editUrl: (p as any).parsedData?.editUrl || '',
+                viewUrl: (p as any).parsedData?.viewUrl || '',
+                thumbnailUrl: (p as any).parsedData?.thumbnailUrl || '',
+                candidates: (p as any).parsedData?.candidates || undefined,
               }));
             }
           }
