@@ -13,7 +13,7 @@ import { getProviderKey } from './apiKeys.js';
 // Provider API endpoints & models (kept from v1)
 // ============================================
 
-const PROVIDER_ENDPOINTS: Record<string, string> = {
+export const PROVIDER_ENDPOINTS: Record<string, string> = {
   google: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
   openai: 'https://api.openai.com/v1/chat/completions',
   anthropic: 'https://api.anthropic.com/v1/messages',
@@ -25,7 +25,7 @@ const PROVIDER_ENDPOINTS: Record<string, string> = {
   zai: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
 };
 
-const SUMMARY_MODELS: Record<string, string> = {
+export const SUMMARY_MODELS: Record<string, string> = {
   google: 'gemini-2.5-flash',
   openai: 'gpt-4o-mini',
   anthropic: 'claude-haiku-4-5-20251001',
@@ -120,7 +120,7 @@ const callAnthropic = async (
   }
 };
 
-const callLLM = async (
+export const callLLM = async (
   provider: string,
   sessionModel: string,
   systemPrompt: string,
@@ -205,7 +205,7 @@ const SECTION_MARKERS = {
   interactions: '## Key Interactions',
 };
 
-const parseMdFile = (content: string): ParsedSections => {
+export const parseMdFile = (content: string): ParsedSections => {
   const sections: ParsedSections = {
     header: '',
     sessions: '',
@@ -456,6 +456,16 @@ export const generateSessionSummary = async (
 
     // Merge into day file
     await mergeSummaryIntoDay(date, sessionId, session.title, data);
+
+    // Day-change detection: if this summary is for a past date, that day is complete
+    const today = new Date().toISOString().slice(0, 10);
+    if (date !== today) {
+      import('./personalization.js').then(mod => {
+        mod.checkAndGeneratePersonalization(provider, model).catch((err: unknown) => {
+          console.error('[DAILY_SUMMARY] Personalization generation failed:', err);
+        });
+      });
+    }
 
     // Clear flag
     await updateSession(sessionId, { needsSummary: false }).catch(err => {

@@ -58,6 +58,7 @@ export const USAGE_PATH = path.join(CRUX_DATA_DIR, 'usage.json');
 export const TOTAL_USAGE_PATH = path.join(CRUX_DATA_DIR, 'total-usage.json');
 export const REGISTERED_PROJECTS_PATH = path.join(CRUX_DATA_DIR, 'registered-projects.json');
 export const DAILY_SUMMARIES_DIR = path.join(CRUX_DATA_DIR, 'daily-summaries');
+export const PERSONALIZED_PROFILE_PATH = path.join(CRUX_DATA_DIR, 'personalized.md');
 export const SANDBOXES_DIR = path.join(CRUX_DATA_DIR, 'sandboxes');
 
 // Legacy path for migration detection

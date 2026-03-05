@@ -27,6 +27,7 @@ import {
 import { startEventListener } from './listeners/index.js';
 import { ulid } from 'ulid';
 import { catchUpPendingSummaries, markAllSessionsDirty } from './services/dailySummary.js';
+import { checkAndGeneratePersonalization } from './services/personalization.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -147,6 +148,9 @@ await initDatabase();
 
 // Catch up any sessions that were never summarized (e.g., after crash)
 catchUpPendingSummaries().catch(err => console.error('[SERVER] Catch-up failed:', err));
+
+// Regenerate personalized profile if stale or missing
+checkAndGeneratePersonalization().catch(err => console.error('[SERVER] Personalization check failed:', err));
 
 // ============================================
 // Auto-start Sandbox Session
