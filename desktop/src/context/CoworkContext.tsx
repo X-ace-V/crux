@@ -183,6 +183,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
   // Cancel state
   const [isCancelling, setIsCancelling] = useState(false);
+  const cancelFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Model Selection - persist to localStorage
   const [selectedModel, setSelectedModelState] = useState<SelectedModel | null>(() => {
@@ -388,6 +389,14 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     });
   }, [isAgentWorking, thinkingSteps]);
 
+  // --- Clear cancel fallback timer when agent naturally stops working ---
+  useEffect(() => {
+    if (!isAgentWorking && cancelFallbackRef.current) {
+      clearTimeout(cancelFallbackRef.current);
+      cancelFallbackRef.current = null;
+    }
+  }, [isAgentWorking]);
+
   // --- Actions ---
 
   const connectFolder = useCallback(
@@ -504,19 +513,32 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   );
 
   const cancelGeneration = useCallback(async () => {
-    console.log('[Cowork] cancelGeneration called, guards:', { isAgentWorking, sessionId: session.sessionId, isCancelling });
-    if (!isAgentWorking || !session.sessionId || isCancelling) return;
+    const isBusy = isAgentWorking || session.isLoading;
+    console.log('[Cowork] cancelGeneration called, guards:', { isAgentWorking, isLoading: session.isLoading, sessionId: session.sessionId, isCancelling });
+    if (!isBusy || !session.sessionId || isCancelling) return;
 
     setIsCancelling(true);
     try {
       await cancelGenerationApi(session.sessionId);
       console.log('[Cowork] Cancel API call succeeded');
+      // Safety fallback: if the backend doesn't send a session_idle SSE event
+      // within 3s, force-reset so the user isn't stuck with the stop button.
+      if (cancelFallbackRef.current) clearTimeout(cancelFallbackRef.current);
+      cancelFallbackRef.current = setTimeout(() => {
+        console.warn('[Cowork] Cancel fallback: forcing state reset (no session_idle received)');
+        resetSSEState();
+        session.setIsLoading(false);
+        cancelFallbackRef.current = null;
+      }, 3000);
     } catch (err) {
       console.error('[Cowork] Cancel generation error:', err);
+      // On error, force-reset so user isn't stuck with the stop button
+      resetSSEState();
+      session.setIsLoading(false);
     } finally {
       setIsCancelling(false);
     }
-  }, [isAgentWorking, session.sessionId, isCancelling]);
+  }, [isAgentWorking, session.isLoading, session.sessionId, isCancelling, resetSSEState, session.setIsLoading]);
 
   const clearError = useCallback(() => {
     session.setError(null);
