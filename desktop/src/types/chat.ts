@@ -29,6 +29,8 @@ export interface StitchScreen {
   name: string;
   imageUrl?: string;
   codeUrl?: string;
+  width?: number;
+  height?: number;
 }
 
 export interface McpAppData {
@@ -48,6 +50,8 @@ export interface McpAppData {
   imageUrl?: string;
   screens?: StitchScreen[];
   code?: string;
+  projectUrl?: string;
+  projectId?: string;
 }
 
 export interface Message {
