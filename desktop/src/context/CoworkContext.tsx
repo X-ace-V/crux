@@ -320,10 +320,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
   // --- Sync MCP App tool events to messages ---
   useEffect(() => {
-    // Only attach mcp_app events that belong to the CURRENT streaming message
+    // Collect all completed mcp_app events from the current agent turn.
+    // In multi-step tool chains the tool events and the final text response
+    // have different SDK messageIds, so we cannot restrict to currentMessageId.
     const mcpAppEvents = toolEvents.filter(
       (t) => t.displayType === 'mcp_app' && t.status === 'completed'
-        && currentMessageId && t.messageId === currentMessageId
     );
     if (mcpAppEvents.length === 0) return;
     if (streamingForSessionId && streamingForSessionId !== session.sessionId) return;
@@ -336,7 +337,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       const lastMsg = prev[lastIdx];
       if (lastMsg.role !== 'agent') return prev;
 
-      const mcpApps = mcpAppEvents.map((e) => ({
+      const allMcpApps = mcpAppEvents.map((e) => ({
         id: e.id,
         appType: e.data.appType || 'excalidraw',
         elements: e.data.elements || '',
@@ -355,6 +356,25 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         code: e.data.code || '',
       }));
 
+      // Deduplicate: when multiple tools return the same screen (e.g.
+      // stitch_list_screens then stitch_get_screen), keep the one with
+      // the most data (more screens, or has code). Key by imageUrl for
+      // stitch/canva, by elements hash for excalidraw.
+      const seen = new Map<string, typeof allMcpApps[0]>();
+      for (const app of allMcpApps) {
+        const key = app.imageUrl || app.thumbnailUrl || app.elements || app.id;
+        const existing = seen.get(key);
+        if (!existing) {
+          seen.set(key, app);
+        } else {
+          // Keep the richer entry (more screens or has code)
+          const existingScore = (existing.screens?.length || 0) + (existing.code ? 1 : 0);
+          const newScore = (app.screens?.length || 0) + (app.code ? 1 : 0);
+          if (newScore > existingScore) seen.set(key, app);
+        }
+      }
+      const mcpApps = Array.from(seen.values());
+
       // Skip update if identical
       const existingIds = (lastMsg.mcpApps || []).map((a) => a.id).join(',');
       const newIds = mcpApps.map((a) => a.id).join(',');
@@ -364,7 +384,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       updated[lastIdx] = { ...lastMsg, mcpApps };
       return updated;
     });
-  }, [toolEvents, session.messages.length, currentMessageId]);
+  }, [toolEvents, session.messages.length]);
 
   // --- Mark message complete when agent stops working (session.idle) ---
   useEffect(() => {
@@ -477,8 +497,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         attachments: attachments,
       };
 
-      // Clear previous thinking steps when starting new message
+      // Clear previous thinking steps and tool events when starting new message
       clearThinkingSteps();
+      clearToolEvents();
 
       session.setMessages((prev) => [...prev, userMessage]);
       session.setIsLoading(true);
