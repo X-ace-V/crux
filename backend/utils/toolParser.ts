@@ -136,6 +136,35 @@ export const parseToolData = (
           : singleScreenEntry;
       const firstImageUrl = allScreens[0]?.imageUrl || singleImage || '';
 
+      // Extract numeric project ID for "Open in Stitch" URL
+      // Resource names look like "projects/3677573127824787033/screens/..."
+      // Search multiple fields: screen id/name, raw screen name, outputData.name, outputData.project
+      const candidateNames = [
+        allScreens[0]?.id,
+        outputData?.name,
+        outputData?.project,
+        outputData?.projectName,
+        rawScreens?.[0]?.name,
+        rawScreens?.[0]?.project,
+        outputData?.outputComponents?.[0]?.design?.name,
+        // Stringify entire output as last resort to find project ID pattern
+      ].filter(Boolean);
+
+      let projectId = '';
+      for (const name of candidateNames) {
+        const match = String(name).match(/projects\/(\d+)/);
+        if (match) { projectId = match[1]; break; }
+      }
+
+      // Last resort: search the full raw output string for project ID
+      if (!projectId && typeof output === 'string') {
+        const rawMatch = output.match(/projects\/(\d+)/);
+        if (rawMatch) projectId = rawMatch[1];
+      }
+
+      const projectUrl = projectId ? `https://stitch.withgoogle.com/projects/${projectId}` : '';
+      console.log(`[STITCH PARSER] projectId extraction: candidates=${JSON.stringify(candidateNames).substring(0, 300)}, projectId=${projectId || 'NONE'}`);
+
       if (firstImageUrl || allScreens.length > 0 || singleCode) {
         parsed.displayType = 'mcp_app';
         parsed.data = {
@@ -144,10 +173,12 @@ export const parseToolData = (
           imageUrl: firstImageUrl,
           screens: allScreens,
           code: singleCode || '',
+          projectUrl,
+          projectId,
           title: 'Stitch',
           textContent: typeof output === 'string' ? output : '',
         };
-        console.log(`[STITCH PARSER] ${toolName}: screens=${allScreens.length}, imageUrl=${firstImageUrl ? 'YES' : 'NO'}, screen0.imageUrl=${allScreens[0]?.imageUrl ? 'YES' : 'NO'}`);
+        console.log(`[STITCH PARSER] ${toolName}: screens=${allScreens.length}, imageUrl=${firstImageUrl ? 'YES' : 'NO'}, codeUrl=${allScreens[0]?.codeUrl ? 'YES' : 'NO'}, code=${singleCode ? 'YES' : 'NO'}, projectId=${projectId || 'NONE'}`);
         return parsed;
       }
     }
