@@ -225,8 +225,8 @@ export const addToolCallPart = (
     part.timestamp = Date.now();
 
     // Debug: check if stitch parsedData has normalized screens
-    if (tool.includes('stitch') && parsedData?.screens) {
-      console.log(`[STATE DEBUG] ${tool} parsedData.screens[0]:`, JSON.stringify(parsedData.screens[0]).substring(0, 200));
+    if (tool.includes('stitch') && parsedData?.screens?.length > 0) {
+      console.log(`[STATE DEBUG] ${tool} parsedData.screens[0]:`, JSON.stringify(parsedData.screens[0] ?? null).substring(0, 200));
     }
     console.log(`[STATE] Updated tool: ${tool} (${prevStatus} -> ${status}), hasOutput: ${Object.keys(output).length > 0}`);
   } else {

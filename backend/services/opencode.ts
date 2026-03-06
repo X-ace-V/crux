@@ -54,6 +54,8 @@ const buildFullModeConfig = () => ({
   mcp: buildMCPConfig(),
   // Provider model configs (thinkingBudget, etc.) to prevent empty responses
   provider: buildProviderModelConfig(),
+  // Increase MCP tool timeout for slow generative tools (e.g. Stitch)
+  experimental: { mcp_timeout: 120000 },
 });
 
 // OpenCode config for SANDBOX mode
@@ -82,6 +84,8 @@ const buildSandboxModeConfig = () => ({
   mcp: buildMCPConfig(),
   // Provider model configs (thinkingBudget, etc.) to prevent empty responses
   provider: buildProviderModelConfig(),
+  // Increase MCP tool timeout for slow generative tools (e.g. Stitch)
+  experimental: { mcp_timeout: 120000 },
 });
 
 /**

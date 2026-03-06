@@ -117,7 +117,23 @@ export const parseToolData = (
         codeUrl: '',
       })) : [];
 
-      const allScreens = normalizedScreens.length > 0 ? normalizedScreens : projectScreens;
+      // Single-screen response (stitch_get_screen): synthesize a screen entry
+      const singleScreenEntry = (normalizedScreens.length === 0 && projectScreens.length === 0 && (singleImage || singleCode))
+        ? [{
+            id: outputData?.name || '',
+            name: outputData?.title || '',
+            imageUrl: singleImage || '',
+            codeUrl: outputData?.htmlCode?.downloadUrl || '',
+            width: outputData?.width || '',
+            height: outputData?.height || '',
+          }]
+        : [];
+
+      const allScreens = normalizedScreens.length > 0
+        ? normalizedScreens
+        : projectScreens.length > 0
+          ? projectScreens
+          : singleScreenEntry;
       const firstImageUrl = allScreens[0]?.imageUrl || singleImage || '';
 
       if (firstImageUrl || allScreens.length > 0 || singleCode) {
