@@ -22,6 +22,8 @@ interface OverlaySettingsBarProps {
   onToggleResponseBox: () => void;
   onSwitchToDesktop: () => void;
   onFolderStatus?: (status: string | null) => void;
+  isScreenViewing?: boolean;
+  onToggleScreenViewing?: () => void;
 }
 
 const OverlaySettingsBar = ({
@@ -30,6 +32,8 @@ const OverlaySettingsBar = ({
   onToggleResponseBox,
   onSwitchToDesktop,
   onFolderStatus,
+  isScreenViewing = false,
+  onToggleScreenViewing,
 }: OverlaySettingsBarProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
@@ -109,6 +113,23 @@ const OverlaySettingsBar = ({
         {/* Search (placeholder) */}
         <button className={`${iconBtnClass} opacity-40`} title="Search">
           <img src={searchIcon} alt="Search" className="w-4 h-4" />
+        </button>
+
+        {/* Screen View Mode */}
+        <button
+          onClick={onToggleScreenViewing}
+          className={iconBtnClass}
+          title={isScreenViewing ? 'Stop screen viewing' : 'Start screen viewing'}
+        >
+          <span
+            className="text-[10px] font-bold font-family-satoshi select-none"
+            style={isScreenViewing
+              ? { color: '#4dd0e1', filter: 'drop-shadow(0 0 4px #4dd0e1)' }
+              : { color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(61,61,58,0.5)' }
+            }
+          >
+            Vw
+          </span>
         </button>
 
         {/* Workspace / Folder connect */}

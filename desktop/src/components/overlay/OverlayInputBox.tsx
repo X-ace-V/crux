@@ -7,6 +7,15 @@ import { uploadImage } from '../../api/coworkApi';
 import type { ChatImage } from '../../types/cowork';
 import type { Attachment } from '../../types/chat';
 
+declare global {
+  interface Window {
+    electronAPI?: {
+      captureScreen?: () => Promise<string | null>;
+      [key: string]: unknown;
+    };
+  }
+}
+
 import PlusWhite from '../../assets/plus-white.svg';
 import PlusBlack from '../../assets/plus-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
@@ -87,6 +96,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const fileIndicatorRef = useRef<HTMLDivElement>(null);
   const [isSending, setIsSending] = useState(false);
   const [folderStatus, setFolderStatus] = useState<string | null>(null);
+  const [isScreenViewing, setIsScreenViewing] = useState(false);
 
   const { position, onMouseDown, elementRef } = useDraggable({
     initialPosition: {
@@ -157,7 +167,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     setBoxHeight(needed);
   }, [inputText]);
 
-  const handleSend = useCallback(() => {
+  const handleSend = useCallback(async () => {
     if (!canSend) return;
 
     const images: ChatImage[] = selectedFiles
@@ -165,6 +175,32 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       .map(att => ({ id: att.uploadedId!, name: att.file.name }));
 
     const attachments = selectedFiles.filter(att => att.uploadedId && !att.uploading && !att.error);
+
+    // If screen viewing is active, capture a fresh screenshot and attach it
+    if (isScreenViewing) {
+      try {
+        const dataUrl = await window.electronAPI?.captureScreen?.();
+        if (dataUrl && dataUrl.startsWith('data:image')) {
+          const base64 = dataUrl.split(',')[1];
+          const byteString = atob(base64);
+          const bytes = new Uint8Array(byteString.length);
+          for (let i = 0; i < byteString.length; i++) {
+            bytes[i] = byteString.charCodeAt(i);
+          }
+          const blob = new Blob([bytes], { type: 'image/jpeg' });
+          if (blob.size > 0) {
+            const file = new File([blob], `screen-${Date.now()}.jpg`, { type: 'image/jpeg' });
+            const currentSessionId = sessionId || crypto.randomUUID();
+            const uploadResult = await uploadImage(file, currentSessionId);
+            if (uploadResult?.id) {
+              images.push({ id: uploadResult.id, name: file.name });
+            }
+          }
+        }
+      } catch (err) {
+        console.error('[ScreenView] Capture failed:', err);
+      }
+    }
 
     setIsSending(true);
     sendMessage(
@@ -175,7 +211,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     setInputText('');
     setSelectedFiles([]);
     setBoxHeight(MIN_BOX_H);
-  }, [canSend, inputText, selectedFiles, sendMessage]);
+  }, [canSend, inputText, selectedFiles, sendMessage, isScreenViewing, sessionId]);
 
   const handleStop = () => {
     cancelGeneration();
@@ -225,6 +261,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     }
   }, [isAgentWorking]);
 
+  // --- Screen viewing mode: toggle only, capture happens at send time ---
+  const handleToggleScreenViewing = useCallback(() => {
+    setIsScreenViewing(prev => !prev);
+  }, []);
+
   const showArc = isSending || isWaiting || isActive;
 
   const plusIcon = isDark ? PlusWhite : PlusBlack;
@@ -270,6 +311,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             onToggleResponseBox={onToggleResponseBox}
             onSwitchToDesktop={onSwitchToDesktop}
             onFolderStatus={setFolderStatus}
+            isScreenViewing={isScreenViewing}
+            onToggleScreenViewing={handleToggleScreenViewing}
           />
         </div>
       )}
@@ -435,6 +478,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             onToggleResponseBox={onToggleResponseBox}
             onSwitchToDesktop={onSwitchToDesktop}
             onFolderStatus={setFolderStatus}
+            isScreenViewing={isScreenViewing}
+            onToggleScreenViewing={handleToggleScreenViewing}
           />
         </div>
       )}

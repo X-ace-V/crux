@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen } from 'electron';
+import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen, desktopCapturer } from 'electron';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
@@ -6,8 +6,33 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const isDev = !app.isPackaged;
+const isMac = process.platform === 'darwin';
 
-Menu.setApplicationMenu(null);
+function setupApplicationMenu() {
+  if (isMac) {
+    const template = [
+      { role: 'appMenu' },
+      { role: 'editMenu' },
+    ];
+
+    if (isDev) {
+      template.push({
+        label: 'View',
+        submenu: [
+          { role: 'reload' },
+          { role: 'forceReload' },
+          { role: 'toggleDevTools' },
+        ],
+      });
+    }
+
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+    return;
+  }
+
+  // Preserve previous behavior on Windows/Linux.
+  Menu.setApplicationMenu(null);
+}
 
 let mainWindow = null;
 let overlayWindow = null;
@@ -15,8 +40,6 @@ let overlayReady = false;
 let pendingActivation = null; // { sessionId: string | null } | null
 
 function createWindow() {
-  const isMac = process.platform === 'darwin';
-
   mainWindow = new BrowserWindow({
     width: 1300,
     height: 800,
@@ -154,6 +177,10 @@ app.on('before-quit', () => {
   app.isQuitting = true;
 });
 
+app.whenReady().then(() => {
+  setupApplicationMenu();
+});
+
 // Handle folder selection
 ipcMain.handle('select-folder', async () => {
   const result = await dialog.showOpenDialog({
@@ -240,6 +267,32 @@ ipcMain.handle('open-oauth-window', async (_, url) => {
 ipcMain.on('open-external-url', (_, url) => {
   if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
     shell.openExternal(url);
+  }
+});
+
+// --- Screen capture for screen-viewing mode ---
+ipcMain.handle('capture-screen', async () => {
+  try {
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: 1280, height: 720 },
+    });
+
+    if (sources.length === 0) return null;
+
+    // Use the primary display source
+    const source = sources[0];
+    const thumbnail = source.thumbnail;
+
+    if (thumbnail.isEmpty()) return null;
+
+    // toJPEG returns a proper Node Buffer; convert to base64 data URL
+    const jpegBuffer = thumbnail.toJPEG(70);
+    const base64 = jpegBuffer.toString('base64');
+    return `data:image/jpeg;base64,${base64}`;
+  } catch (err) {
+    console.error('Screen capture failed:', err);
+    return null;
   }
 });
 
