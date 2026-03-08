@@ -354,20 +354,74 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         imageUrl: e.data.imageUrl || '',
         screens: e.data.screens || undefined,
         code: e.data.code || '',
+        // Remotion-specific
+        sourceCode: e.data.sourceCode || '',
+        files: e.data.files || undefined,
+        filePath: e.data.filePath || '',
+        compositionId: e.data.compositionId || '',
+        renderStatus: e.data.renderStatus || '',
+        videoUrl: e.data.videoUrl || '',
+        bundleUrl: e.data.bundleUrl || '',
+        renderId: e.data.renderId || '',
+        durationInFrames: e.data.durationInFrames || 0,
+        fps: e.data.fps || 0,
+        width: e.data.width || 0,
+        height: e.data.height || 0,
       }));
 
-      // Deduplicate: when multiple tools return the same screen (e.g.
-      // stitch_list_screens then stitch_get_screen), keep the one with
-      // the most data (more screens, or has code). Key by imageUrl for
-      // stitch/canva, by elements hash for excalidraw.
-      const seen = new Map<string, typeof allMcpApps[0]>();
-      for (const app of allMcpApps) {
-        const key = app.imageUrl || app.thumbnailUrl || app.elements || app.id;
+      // Remotion: merge ALL create_video events' files into a single card.
+      // Defer until agent is idle so all files/metadata are finalized before rendering.
+      const remotionApps = isAgentWorking
+        ? []
+        : allMcpApps.filter((a) => a.appType === 'remotion');
+      const nonRemotionApps = allMcpApps.filter((a) => a.appType !== 'remotion');
+
+      if (remotionApps.length > 0) {
+        const mergedFiles: Record<string, string> = {};
+        for (const app of remotionApps) {
+          if (app.files && typeof app.files === 'object') {
+            Object.assign(mergedFiles, app.files);
+          }
+        }
+        // Prefer the latest successful event; fall back to last event
+        const successEvents = remotionApps.filter((a) => a.renderStatus !== 'error');
+        const latest = successEvents.length > 0
+          ? successEvents[successEvents.length - 1]
+          : remotionApps[remotionApps.length - 1];
+        // Keep the best (largest non-zero) metadata across all calls
+        let bestDuration = 0;
+        let bestFps = 0;
+        let bestWidth = 0;
+        let bestHeight = 0;
+        for (const app of remotionApps) {
+          if ((app.durationInFrames || 0) > bestDuration) bestDuration = app.durationInFrames || 0;
+          if ((app.fps || 0) > bestFps) bestFps = app.fps || 0;
+          if ((app.width || 0) > bestWidth) bestWidth = app.width || 0;
+          if ((app.height || 0) > bestHeight) bestHeight = app.height || 0;
+        }
+        nonRemotionApps.push({
+          ...latest,
+          files: Object.keys(mergedFiles).length > 0 ? mergedFiles : undefined,
+          sourceCode: Object.keys(mergedFiles).length > 0
+            ? Object.values(mergedFiles).join('\n\n')
+            : latest.sourceCode,
+          durationInFrames: bestDuration || latest.durationInFrames,
+          fps: bestFps || latest.fps,
+          width: bestWidth || latest.width,
+          height: bestHeight || latest.height,
+        });
+      }
+
+      // Deduplicate non-remotion: when multiple tools return the same screen
+      // (e.g. stitch_list_screens then stitch_get_screen), keep the one with
+      // the most data. Key by imageUrl for stitch/canva, by elements hash for excalidraw.
+      const seen = new Map<string, typeof nonRemotionApps[0]>();
+      for (const app of nonRemotionApps) {
+        const key = app.appType === 'remotion' ? 'remotion' : (app.imageUrl || app.thumbnailUrl || app.elements || app.id);
         const existing = seen.get(key);
         if (!existing) {
           seen.set(key, app);
         } else {
-          // Keep the richer entry (more screens or has code)
           const existingScore = (existing.screens?.length || 0) + (existing.code ? 1 : 0);
           const newScore = (app.screens?.length || 0) + (app.code ? 1 : 0);
           if (newScore > existingScore) seen.set(key, app);
@@ -375,16 +429,16 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       }
       const mcpApps = Array.from(seen.values());
 
-      // Skip update if identical
-      const existingIds = (lastMsg.mcpApps || []).map((a) => a.id).join(',');
-      const newIds = mcpApps.map((a) => a.id).join(',');
-      if (existingIds === newIds) return prev;
+      // Skip update if identical (include remotion file count to detect data changes)
+      const existingKey = (lastMsg.mcpApps || []).map((a) => `${a.id}:${a.appType === 'remotion' ? Object.keys(a.files || {}).length : ''}`).join(',');
+      const newKey = mcpApps.map((a) => `${a.id}:${a.appType === 'remotion' ? Object.keys(a.files || {}).length : ''}`).join(',');
+      if (existingKey === newKey) return prev;
 
       const updated = [...prev];
       updated[lastIdx] = { ...lastMsg, mcpApps };
       return updated;
     });
-  }, [toolEvents, session.messages.length]);
+  }, [toolEvents, session.messages.length, isAgentWorking]);
 
   // --- Mark message complete when agent stops working (session.idle) ---
   useEffect(() => {
