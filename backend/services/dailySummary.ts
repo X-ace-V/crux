@@ -44,9 +44,10 @@ const callOpenAICompatible = async (
   model: string,
   systemPrompt: string,
   content: string,
+  maxTokens: number = 1024,
 ): Promise<string | null> => {
   try {
-    console.log(`[DAILY_SUMMARY] Calling: ${endpoint} model=${model}`);
+    console.log(`[DAILY_SUMMARY] Calling: ${endpoint} model=${model} max_tokens=${maxTokens}`);
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
@@ -55,7 +56,7 @@ const callOpenAICompatible = async (
       },
       body: JSON.stringify({
         model,
-        max_tokens: 1024,
+        max_tokens: maxTokens,
         temperature: 0.3,
         messages: [
           { role: 'system', content: systemPrompt },
@@ -87,9 +88,10 @@ const callAnthropic = async (
   model: string,
   systemPrompt: string,
   content: string,
+  maxTokens: number = 1024,
 ): Promise<string | null> => {
   try {
-    console.log(`[DAILY_SUMMARY] Calling Anthropic model=${model}`);
+    console.log(`[DAILY_SUMMARY] Calling Anthropic model=${model} max_tokens=${maxTokens}`);
     const res = await fetch(PROVIDER_ENDPOINTS.anthropic, {
       method: 'POST',
       headers: {
@@ -99,7 +101,7 @@ const callAnthropic = async (
       },
       body: JSON.stringify({
         model,
-        max_tokens: 1024,
+        max_tokens: maxTokens,
         system: systemPrompt,
         messages: [{ role: 'user', content }],
       }),
@@ -125,6 +127,7 @@ export const callLLM = async (
   sessionModel: string,
   systemPrompt: string,
   content: string,
+  maxTokens: number = 1024,
 ): Promise<string | null> => {
   const apiKey = getProviderKey(provider);
   if (!apiKey) {
@@ -138,7 +141,7 @@ export const callLLM = async (
   }
 
   if (provider === 'anthropic') {
-    return callAnthropic(apiKey, model, systemPrompt, content);
+    return callAnthropic(apiKey, model, systemPrompt, content, maxTokens);
   }
 
   const endpoint = PROVIDER_ENDPOINTS[provider];
@@ -146,7 +149,7 @@ export const callLLM = async (
     console.warn(`[DAILY_SUMMARY] Unknown provider "${provider}"`);
     return null;
   }
-  return callOpenAICompatible(endpoint, apiKey, model, systemPrompt, content);
+  return callOpenAICompatible(endpoint, apiKey, model, systemPrompt, content, maxTokens);
 };
 
 // ============================================
@@ -157,14 +160,16 @@ const SESSION_SUMMARY_PROMPT = `You are a session summarizer. Analyze the full u
 
 {
   "chatSummary": ["<one-line summary of each distinct task/topic discussed>"],
-  "userPatterns": ["<observed user behavior patterns: communication style, preferences, domain interests>"],
+  "workstylePatterns": ["<how user interacts: tone, brevity, tool preferences, phrasing style>"],
+  "personalPatterns": ["<stable personal attributes: hobbies, domain interests, routine preferences>"],
   "keyInteractions": ["<notable interactions: breakthroughs, errors resolved, decisions made>"]
 }
 
 Rules:
 - Each array item must be under 150 characters
 - chatSummary: 1-5 items covering the main topics
-- userPatterns: 0-3 items (only if you observe real patterns, otherwise empty array)
+- workstylePatterns: 0-3 items — focus on HOW the user communicates and works with the assistant
+- personalPatterns: 0-2 items — stable personal attributes only (hobbies, domain interests, routine). Exclude life events, family details, travel plans
 - keyInteractions: 0-3 items (only notable ones)
 - Return ONLY valid JSON, no markdown fences, no preamble`;
 
@@ -194,23 +199,29 @@ interface ParsedSections {
   header: string;
   sessions: string;
   chats: string;
-  patterns: string;
+  workstylePatterns: string;
+  personalPatterns: string;
   interactions: string;
 }
 
 const SECTION_MARKERS = {
   sessions: '## Sessions',
   chats: '## Chats',
-  patterns: '## User Patterns',
+  workstylePatterns: '## Workstyle Patterns',
+  personalPatterns: '## Personal Patterns',
   interactions: '## Key Interactions',
 };
+
+// Legacy marker for backward compatibility with old daily summary files
+const LEGACY_PATTERNS_MARKER = '## User Patterns';
 
 export const parseMdFile = (content: string): ParsedSections => {
   const sections: ParsedSections = {
     header: '',
     sessions: '',
     chats: '',
-    patterns: '',
+    workstylePatterns: '',
+    personalPatterns: '',
     interactions: '',
   };
 
@@ -224,8 +235,15 @@ export const parseMdFile = (content: string): ParsedSections => {
     } else if (line.startsWith(SECTION_MARKERS.chats)) {
       currentSection = 'chats';
       continue;
-    } else if (line.startsWith(SECTION_MARKERS.patterns)) {
-      currentSection = 'patterns';
+    } else if (line.startsWith(SECTION_MARKERS.workstylePatterns)) {
+      currentSection = 'workstylePatterns';
+      continue;
+    } else if (line.startsWith(SECTION_MARKERS.personalPatterns)) {
+      currentSection = 'personalPatterns';
+      continue;
+    } else if (line.startsWith(LEGACY_PATTERNS_MARKER)) {
+      // Backward compat: old "## User Patterns" → workstylePatterns
+      currentSection = 'workstylePatterns';
       continue;
     } else if (line.startsWith(SECTION_MARKERS.interactions)) {
       currentSection = 'interactions';
@@ -254,8 +272,11 @@ const buildMdFile = (date: string, sections: ParsedSections): string => {
     SECTION_MARKERS.chats,
     sections.chats,
     '',
-    SECTION_MARKERS.patterns,
-    sections.patterns,
+    SECTION_MARKERS.workstylePatterns,
+    sections.workstylePatterns,
+    '',
+    SECTION_MARKERS.personalPatterns,
+    sections.personalPatterns,
     '',
     SECTION_MARKERS.interactions,
     sections.interactions,
@@ -308,7 +329,8 @@ const buildTranscript = (messages: { role: string; content?: string; finalText?:
 
 interface SummaryData {
   chatSummary: string[];
-  userPatterns: string[];
+  workstylePatterns: string[];
+  personalPatterns: string[];
   keyInteractions: string[];
 }
 
@@ -321,9 +343,18 @@ const parseLLMResponse = (raw: string): SummaryData => {
       cleaned = cleaned.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim();
     }
     const parsed = JSON.parse(cleaned);
+
+    // Backward compat: old LLM responses with userPatterns → workstylePatterns
+    const workstyle = Array.isArray(parsed.workstylePatterns)
+      ? parsed.workstylePatterns
+      : Array.isArray(parsed.userPatterns)
+        ? parsed.userPatterns
+        : [];
+
     return {
       chatSummary: Array.isArray(parsed.chatSummary) ? parsed.chatSummary : [],
-      userPatterns: Array.isArray(parsed.userPatterns) ? parsed.userPatterns : [],
+      workstylePatterns: workstyle,
+      personalPatterns: Array.isArray(parsed.personalPatterns) ? parsed.personalPatterns : [],
       keyInteractions: Array.isArray(parsed.keyInteractions) ? parsed.keyInteractions : [],
     };
   } catch {
@@ -337,7 +368,8 @@ const parseLLMResponse = (raw: string): SummaryData => {
 
     return {
       chatSummary: bullets.length > 0 ? bullets : ['Session summary unavailable'],
-      userPatterns: [],
+      workstylePatterns: [],
+      personalPatterns: [],
       keyInteractions: [],
     };
   }
@@ -362,7 +394,7 @@ const mergeSummaryIntoDay = async (
     const existing = fs.readFileSync(filePath, 'utf-8');
     sections = parseMdFile(existing);
   } else {
-    sections = { header: '', sessions: '', chats: '', patterns: '', interactions: '' };
+    sections = { header: '', sessions: '', chats: '', workstylePatterns: '', personalPatterns: '', interactions: '' };
   }
 
   // Append session entry
@@ -375,9 +407,14 @@ const mergeSummaryIntoDay = async (
     sections.chats += '\n' + data.chatSummary.map(s => `- ${s}`).join('\n');
   }
 
-  // Append user patterns
-  if (data.userPatterns.length > 0) {
-    sections.patterns += '\n' + data.userPatterns.map(p => `- ${p}`).join('\n');
+  // Append workstyle patterns
+  if (data.workstylePatterns.length > 0) {
+    sections.workstylePatterns += '\n' + data.workstylePatterns.map(p => `- ${p}`).join('\n');
+  }
+
+  // Append personal patterns
+  if (data.personalPatterns.length > 0) {
+    sections.personalPatterns += '\n' + data.personalPatterns.map(p => `- ${p}`).join('\n');
   }
 
   // Append key interactions
@@ -445,20 +482,23 @@ export const generateSessionSummary = async (
       const short = firstMsg.length > 80 ? firstMsg.slice(0, 80).trim() + '...' : firstMsg;
       data = {
         chatSummary: [`Session with ${userMessages.length} message(s): ${short}`],
-        userPatterns: [],
+        workstylePatterns: [],
+        personalPatterns: [],
         keyInteractions: [],
       };
       console.log(`[DAILY_SUMMARY] Using fallback summary (LLM returned null)`);
     }
 
-    // Use session's creation date for the file name
-    const date = session.createdAt.slice(0, 10);
+    // Use session's creation date in LOCAL time for the file name
+    const createdLocal = new Date(session.createdAt);
+    const date = `${createdLocal.getFullYear()}-${String(createdLocal.getMonth() + 1).padStart(2, '0')}-${String(createdLocal.getDate()).padStart(2, '0')}`;
 
     // Merge into day file
     await mergeSummaryIntoDay(date, sessionId, session.title, data);
 
     // Day-change detection: if this summary is for a past date, that day is complete
-    const today = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     if (date !== today) {
       import('./personalization.js').then(mod => {
         mod.checkAndGeneratePersonalization(provider, model).catch((err: unknown) => {
@@ -496,6 +536,7 @@ export const catchUpPendingSummaries = async (): Promise<void> => {
 
     console.log(`[DAILY_SUMMARY] Catch-up: ${pending.length} session(s) need summaries`);
 
+    const summaryPromises: Promise<void>[] = [];
     for (const session of pending) {
       // Use a default provider/model — the session's original provider may not matter
       // since we use cheap summary models anyway. Try google first, then any available.
@@ -511,10 +552,16 @@ export const catchUpPendingSummaries = async (): Promise<void> => {
         }
       }
 
-      generateSessionSummary(session.id, provider, model, null).catch(err => {
-        console.error(`[DAILY_SUMMARY] Catch-up failed for ${session.id}:`, err);
-      });
+      summaryPromises.push(
+        generateSessionSummary(session.id, provider, model, null).catch(err => {
+          console.error(`[DAILY_SUMMARY] Catch-up failed for ${session.id}:`, err);
+        })
+      );
     }
+
+    // Wait for all summaries to complete before returning
+    await Promise.all(summaryPromises);
+    console.log(`[DAILY_SUMMARY] Catch-up complete: ${pending.length} session(s) processed`);
   } catch (err) {
     console.error('[DAILY_SUMMARY] Catch-up scan failed:', err);
   }

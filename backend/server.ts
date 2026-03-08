@@ -146,11 +146,11 @@ migrateFromLegacyData();
 // Initialize database
 await initDatabase();
 
-// Catch up any sessions that were never summarized (e.g., after crash)
-catchUpPendingSummaries().catch(err => console.error('[SERVER] Catch-up failed:', err));
-
-// Regenerate personalized profile if stale or missing
-checkAndGeneratePersonalization().catch(err => console.error('[SERVER] Personalization check failed:', err));
+// Catch up any sessions that were never summarized (e.g., after crash),
+// then regenerate personalized profile if stale or missing
+catchUpPendingSummaries()
+  .then(() => checkAndGeneratePersonalization())
+  .catch(err => console.error('[SERVER] Catch-up / personalization failed:', err));
 
 // ============================================
 // Auto-start Sandbox Session

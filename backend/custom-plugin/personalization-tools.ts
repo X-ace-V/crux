@@ -1,54 +1,75 @@
 // opencode-plugin/personalization-tools.ts
-// Agent tool for retrieving the consolidated user personalization profile.
+// Agent tools for retrieving split user personalization profiles.
 
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
 
 /**
- * Resolve the personalized.md path (same logic as config.ts)
+ * Resolve platform-specific Crux data directory (mirrors config.ts logic)
  */
-const getPersonalizedProfilePath = (): string => {
+const getCruxDir = (): string => {
   const platform = os.platform();
-  let cruxDir: string;
   switch (platform) {
     case 'win32': {
       const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-      cruxDir = path.join(localAppData, 'Crux');
-      break;
+      return path.join(localAppData, 'Crux');
     }
     case 'darwin':
-      cruxDir = path.join(os.homedir(), 'Library', 'Application Support', 'Crux');
-      break;
+      return path.join(os.homedir(), 'Library', 'Application Support', 'Crux');
     default:
-      cruxDir = path.join(os.homedir(), '.local', 'share', 'crux');
-      break;
+      return path.join(os.homedir(), '.local', 'share', 'crux');
   }
-  return path.join(cruxDir, 'personalized.md');
 };
 
-const PROFILE_PATH = getPersonalizedProfilePath();
+const CRUX_DIR = getCruxDir();
+const PROFILES_DIR = path.join(CRUX_DIR, 'profiles');
+const WORKSTYLE_PATH = path.join(PROFILES_DIR, 'workstyle.md');
+const PERSONAL_CONTENTS_PATH = path.join(PROFILES_DIR, 'personal-contents.md');
+const LEGACY_PROFILE_PATH = path.join(CRUX_DIR, 'personalized.md');
 
 export const personalizationTools = {
-  get_user_personalization: {
-    description: `Retrieve the user's personalization profile — a consolidated behavioral guide built from observed interaction patterns across all past sessions. Use this tool when you want to adapt your response style, tone, or detail level to match the user's preferences. The profile includes communication style, response preferences, domain interests, interaction patterns, and key guidelines.`,
+  get_workstyle_profile: {
+    description: `Retrieve the user's workstyle profile — a consolidated guide built from observed interaction patterns across all past sessions. Use this tool to adapt your response style, tone, detail level, and communication approach. The profile includes communication style, response preferences, interaction patterns, and key guidelines. Falls back to legacy profile if the new one isn't available yet.`,
     args: {},
     async execute() {
       try {
-        if (!fs.existsSync(PROFILE_PATH)) {
-          return 'No personalization profile available yet. It will be generated after enough session data is collected.';
+        // Try new workstyle profile first
+        if (fs.existsSync(WORKSTYLE_PATH)) {
+          const content = fs.readFileSync(WORKSTYLE_PATH, 'utf-8').trim();
+          if (content) return content;
         }
 
-        const content = fs.readFileSync(PROFILE_PATH, 'utf-8').trim();
-        if (!content) {
-          return 'No personalization profile available yet. It will be generated after enough session data is collected.';
+        // Fallback to legacy personalized.md
+        if (fs.existsSync(LEGACY_PROFILE_PATH)) {
+          const content = fs.readFileSync(LEGACY_PROFILE_PATH, 'utf-8').trim();
+          if (content) return content;
         }
 
-        return content;
+        return 'No workstyle profile available yet. It will be generated after enough session data is collected.';
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
-        console.error('[GET_USER_PERSONALIZATION] Error:', message);
-        return `Failed to retrieve personalization profile: ${message}`;
+        console.error('[GET_WORKSTYLE_PROFILE] Error:', message);
+        return `Failed to retrieve workstyle profile: ${message}`;
+      }
+    },
+  },
+
+  get_personal_profile: {
+    description: `Retrieve the user's personal-contents profile — stable personal attributes like domain interests, hobbies, and routine preferences observed across sessions. Use this tool when you need context about the user's interests or domain expertise to personalize responses.`,
+    args: {},
+    async execute() {
+      try {
+        if (fs.existsSync(PERSONAL_CONTENTS_PATH)) {
+          const content = fs.readFileSync(PERSONAL_CONTENTS_PATH, 'utf-8').trim();
+          if (content) return content;
+        }
+
+        return 'No personal-contents profile available yet. It will be generated after enough session data is collected.';
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unknown error';
+        console.error('[GET_PERSONAL_PROFILE] Error:', message);
+        return `Failed to retrieve personal-contents profile: ${message}`;
       }
     },
   },

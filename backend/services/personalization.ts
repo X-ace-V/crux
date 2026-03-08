@@ -1,46 +1,71 @@
 // services/personalization.ts
-// Generates a consolidated personalization profile from daily summary user patterns.
+// Generates split personalization profiles (workstyle + personal-contents) from daily summary patterns.
 // Triggered on day-change (when a summary is written for a past date) and on startup staleness check.
 
 import fs from 'fs';
 import path from 'path';
-import { DAILY_SUMMARIES_DIR, PERSONALIZED_PROFILE_PATH } from '../config.js';
+import {
+  DAILY_SUMMARIES_DIR,
+  LEGACY_PERSONALIZED_PROFILE_PATH,
+  PROFILES_DIR,
+  WORKSTYLE_PROFILE_PATH,
+  PERSONAL_CONTENTS_PROFILE_PATH,
+} from '../config.js';
 import { callLLM, parseMdFile, SUMMARY_MODELS } from './dailySummary.js';
 import { getProviderKey } from './apiKeys.js';
 
 // ============================================
-// In-flight guard
+// Per-profile in-flight guards
 // ============================================
 
-let generationInFlight = false;
+const inFlight = new Set<string>();
 
 // ============================================
-// LLM consolidation prompt
+// Profile configurations
 // ============================================
 
-// Used when no existing profile exists — bootstrap from all available patterns
-const BOOTSTRAP_PROMPT = `You are a user behavior analyst. Given raw behavioral observations collected over multiple days,
-produce a structured personalization profile. Deduplicate similar observations, weigh by frequency,
+interface ProfileConfig {
+  name: string;
+  filePath: string;
+  sectionKey: 'workstylePatterns' | 'personalPatterns';
+  maxTokens: number;
+  bootstrapThreshold: number; // profile < this many chars → bootstrap mode
+  bootstrapPrompt: string;
+  progressivePrompt: string;
+}
+
+const WORKSTYLE_BOOTSTRAP_PROMPT = `You are a user behavior analyst. Given raw behavioral observations collected over multiple days,
+produce a structured workstyle profile. Deduplicate similar observations, weigh by frequency,
 and produce actionable guidance for an AI assistant.
 
+IMPORTANT — Focus ONLY on how the user interacts with the assistant:
+- Communication style, tone, verbosity preferences
+- How they phrase requests (declarative, questioning, iterative)
+- What domains/technologies they work with
+- How they want responses structured (code-first, explanation-first, visual)
+- Workflow patterns (iterative refinement, one-shot, exploratory)
+- Tool preferences and coding conventions
+
+EXCLUDE all personal life details — do NOT record:
+- Family structure, relationships, personal demographics
+- Food preferences, travel plans, hobbies unrelated to work
+- Any private/sensitive information from conversation content
+
 Output format (Markdown):
-# User Personalization Profile
+# Workstyle Profile
 ## Communication Style
 - How the user communicates (concise vs verbose, formal vs casual, etc.)
 ## Response Preferences
 - How the user wants answers (detail level, code vs explanation, etc.)
-## Domain Interests
-- What the user typically works on
 ## Interaction Patterns
 - How the user interacts with the assistant (iterative, one-shot, etc.)
 ## Key Guidelines
 - Top 3-5 actionable rules for responding to this user`;
 
-// Used when an existing profile exists — progressively refine it with new observations
-const PROGRESSIVE_PROMPT = `You are a user behavior analyst maintaining a living personalization profile.
+const WORKSTYLE_PROGRESSIVE_PROMPT = `You are a user behavior analyst maintaining a living workstyle profile.
 You will receive:
-1. The CURRENT profile — the established understanding of this user
-2. NEW observations — fresh behavioral data from recent sessions
+1. The CURRENT profile — the established understanding of this user's work style
+2. NEW observations — fresh behavioral data from the most recent day
 
 Your job:
 - Compare new observations against the current profile
@@ -50,31 +75,137 @@ Your job:
 - Keep the profile stable — don't rewrite sections that haven't changed
 - Preserve depth and detail from the current profile; never regress to a shallower version
 
+Focus ONLY on work interaction patterns. Exclude personal life details.
+
 Output the UPDATED profile in the same Markdown format:
-# User Personalization Profile
+# Workstyle Profile
 ## Communication Style
 ## Response Preferences
-## Domain Interests
 ## Interaction Patterns
 ## Key Guidelines`;
 
+const PERSONAL_BOOTSTRAP_PROMPT = `You are a user behavior analyst. Given raw observations about a user's personal attributes,
+produce a structured personal-contents profile capturing stable personal characteristics.
+
+Focus on STABLE personal attributes:
+- Domain interests and expertise areas
+- Hobbies and creative pursuits
+- Routine preferences (work hours, environment)
+- Technology preferences and tools
+
+EXCLUDE transient or sensitive details:
+- Life events, family details, travel plans
+- Relationship information, demographics
+- Health or financial information
+
+If the observations contain nothing relevant, output:
+# Personal Contents Profile
+(No stable personal attributes observed yet.)
+
+Output format (Markdown):
+# Personal Contents Profile
+## Domain Interests
+- What the user is interested in or works on
+## Hobbies & Pursuits
+- Non-work interests and activities
+## Routine & Preferences
+- Stable routine patterns and environment preferences`;
+
+const PERSONAL_PROGRESSIVE_PROMPT = `You are a user behavior analyst maintaining a living personal-contents profile.
+You will receive:
+1. The CURRENT profile — the established understanding of this user's personal attributes
+2. NEW observations — fresh data from the most recent day
+
+Your job:
+- Compare new observations against the current profile
+- Add genuinely new stable personal attributes
+- Reinforce attributes that appear again
+- Keep the profile stable — don't rewrite sections that haven't changed
+- If nothing new or relevant is found, return the profile UNCHANGED
+
+Focus ONLY on stable personal attributes (domain interests, hobbies, routine).
+EXCLUDE life events, family details, travel plans, sensitive information.
+
+Output the UPDATED profile in the same Markdown format:
+# Personal Contents Profile
+## Domain Interests
+## Hobbies & Pursuits
+## Routine & Preferences`;
+
+const PROFILES: ProfileConfig[] = [
+  {
+    name: 'workstyle',
+    filePath: WORKSTYLE_PROFILE_PATH,
+    sectionKey: 'workstylePatterns',
+    maxTokens: 3072,
+    bootstrapThreshold: 200,
+    bootstrapPrompt: WORKSTYLE_BOOTSTRAP_PROMPT,
+    progressivePrompt: WORKSTYLE_PROGRESSIVE_PROMPT,
+  },
+  {
+    name: 'personal-contents',
+    filePath: PERSONAL_CONTENTS_PROFILE_PATH,
+    sectionKey: 'personalPatterns',
+    maxTokens: 2048,
+    bootstrapThreshold: 200,
+    bootstrapPrompt: PERSONAL_BOOTSTRAP_PROMPT,
+    progressivePrompt: PERSONAL_PROGRESSIVE_PROMPT,
+  },
+];
+
 // ============================================
-// Core generation
+// Legacy migration
 // ============================================
 
 /**
- * Extract dated pattern blocks from daily summary files.
+ * One-time migration: copy old personalized.md → workstyle.md
+ * Only runs if legacy file exists and workstyle.md does not.
+ */
+const migrateLegacyProfile = (): void => {
+  try {
+    if (
+      fs.existsSync(LEGACY_PERSONALIZED_PROFILE_PATH) &&
+      !fs.existsSync(WORKSTYLE_PROFILE_PATH)
+    ) {
+      // Ensure profiles directory exists
+      if (!fs.existsSync(PROFILES_DIR)) {
+        fs.mkdirSync(PROFILES_DIR, { recursive: true });
+      }
+
+      const legacyContent = fs.readFileSync(LEGACY_PERSONALIZED_PROFILE_PATH, 'utf-8').trim();
+      if (legacyContent.length > 0) {
+        fs.writeFileSync(WORKSTYLE_PROFILE_PATH, legacyContent, 'utf-8');
+        // Remove legacy file so it doesn't sit around as a duplicate
+        fs.renameSync(LEGACY_PERSONALIZED_PROFILE_PATH, LEGACY_PERSONALIZED_PROFILE_PATH + '.bak');
+        console.log('[PERSONALIZATION] Migrated legacy personalized.md → profiles/workstyle.md (old file renamed to .bak)');
+      }
+    }
+  } catch (err) {
+    console.error('[PERSONALIZATION] Legacy migration failed:', err);
+  }
+};
+
+// ============================================
+// Pattern extraction
+// ============================================
+
+/**
+ * Extract dated pattern blocks from daily summary files for a specific section.
  * Returns an array like: ["[2026-03-03]\n- pattern1\n- pattern2", ...]
  */
-const extractPatterns = (files: string[]): string[] => {
+const extractPatternsForSection = (
+  files: string[],
+  sectionKey: 'workstylePatterns' | 'personalPatterns',
+): string[] => {
   const patterns: string[] = [];
   for (const file of files) {
     const content = fs.readFileSync(path.join(DAILY_SUMMARIES_DIR, file), 'utf-8');
     const sections = parseMdFile(content);
 
-    if (sections.patterns.trim()) {
+    const sectionContent = sections[sectionKey].trim();
+    if (sectionContent) {
       const date = file.replace('.md', '');
-      const bullets = sections.patterns
+      const bullets = sectionContent
         .split('\n')
         .map(l => l.trim())
         .filter(l => l.startsWith('- '))
@@ -89,89 +220,101 @@ const extractPatterns = (files: string[]): string[] => {
   return patterns;
 };
 
-export const generatePersonalizedProfile = async (
+// ============================================
+// Single-profile generation
+// ============================================
+
+const generateSingleProfile = async (
+  profile: ProfileConfig,
   provider: string,
   model: string,
 ): Promise<void> => {
-  if (generationInFlight) {
-    console.log('[PERSONALIZATION] Generation already in flight, skipping');
+  // Per-profile in-flight guard
+  if (inFlight.has(profile.name)) {
+    console.log(`[PERSONALIZATION] ${profile.name} generation already in flight, skipping`);
     return;
   }
-  generationInFlight = true;
+  inFlight.add(profile.name);
 
   try {
-    console.log('[PERSONALIZATION] Starting profile generation...');
+    console.log(`[PERSONALIZATION] Starting ${profile.name} profile generation...`);
 
-    // 1. Read all daily summary files
     if (!fs.existsSync(DAILY_SUMMARIES_DIR)) {
-      console.log('[PERSONALIZATION] No daily summaries directory, skipping');
+      console.log(`[PERSONALIZATION] No daily summaries directory, skipping ${profile.name}`);
       return;
     }
 
-    const files = fs.readdirSync(DAILY_SUMMARIES_DIR)
+    const allFiles = fs.readdirSync(DAILY_SUMMARIES_DIR)
       .filter(f => f.endsWith('.md'))
       .sort();
 
-    if (files.length === 0) {
-      console.log('[PERSONALIZATION] No daily summary files found, skipping');
+    if (allFiles.length === 0) {
+      console.log(`[PERSONALIZATION] No daily summary files found, skipping ${profile.name}`);
       return;
     }
 
-    // 2. Check if an existing profile exists — determines bootstrap vs progressive
-    const existingProfile = fs.existsSync(PERSONALIZED_PROFILE_PATH)
-      ? fs.readFileSync(PERSONALIZED_PROFILE_PATH, 'utf-8').trim()
+    // Check existing profile
+    const existingProfile = fs.existsSync(profile.filePath)
+      ? fs.readFileSync(profile.filePath, 'utf-8').trim()
       : '';
 
     let systemPrompt: string;
     let userContent: string;
 
-    if (!existingProfile || existingProfile.length < 100) {
-      // ── Bootstrap mode: no usable profile yet, use ALL patterns ──
-      const allPatterns = extractPatterns(files);
+    if (!existingProfile || existingProfile.length < profile.bootstrapThreshold) {
+      // ── Bootstrap mode: no usable profile, use ALL summaries ──
+      const allPatterns = extractPatternsForSection(allFiles, profile.sectionKey);
 
       if (allPatterns.length === 0) {
-        console.log('[PERSONALIZATION] No user patterns found in any daily summary, skipping');
+        console.log(`[PERSONALIZATION] No ${profile.sectionKey} found in any daily summary, skipping`);
         return;
       }
 
-      console.log(`[PERSONALIZATION] Bootstrap mode — collecting patterns from ${allPatterns.length} day(s)`);
-      systemPrompt = BOOTSTRAP_PROMPT;
-      userContent = `Here are the raw behavioral observations collected over ${allPatterns.length} day(s):\n\n${allPatterns.join('\n\n')}`;
+      console.log(`[PERSONALIZATION] Bootstrap ${profile.name} — patterns from ${allPatterns.length} day(s)`);
+      systemPrompt = profile.bootstrapPrompt;
+      userContent = `Here are the raw observations collected over ${allPatterns.length} day(s):\n\n${allPatterns.join('\n\n')}`;
     } else {
-      // ── Progressive mode: refine existing profile with new patterns ──
-      const allPatterns = extractPatterns(files);
+      // ── Progressive mode: only use LATEST day's summary ──
+      const latestFile = allFiles[allFiles.length - 1];
+      const latestPatterns = extractPatternsForSection([latestFile], profile.sectionKey);
 
-      if (allPatterns.length === 0) {
-        console.log('[PERSONALIZATION] No new user patterns found, skipping');
+      if (latestPatterns.length === 0) {
+        console.log(`[PERSONALIZATION] No new ${profile.sectionKey} in latest day, skipping ${profile.name}`);
         return;
       }
 
-      console.log(`[PERSONALIZATION] Progressive mode — refining profile with patterns from ${allPatterns.length} day(s)`);
-      systemPrompt = PROGRESSIVE_PROMPT;
-      userContent = `## CURRENT PROFILE\n\n${existingProfile}\n\n---\n\n## NEW OBSERVATIONS\n\n${allPatterns.join('\n\n')}`;
+      console.log(`[PERSONALIZATION] Progressive ${profile.name} — comparing latest day against existing profile`);
+      systemPrompt = profile.progressivePrompt;
+      userContent = `## CURRENT PROFILE\n\n${existingProfile}\n\n---\n\n## NEW OBSERVATIONS\n\n${latestPatterns.join('\n\n')}`;
     }
 
-    // 3. Call LLM
-    const result = await callLLM(provider, model, systemPrompt, userContent);
+    // Call LLM
+    const result = await callLLM(provider, model, systemPrompt, userContent, profile.maxTokens);
 
     if (!result) {
-      console.error('[PERSONALIZATION] LLM returned null, profile not updated');
+      console.error(`[PERSONALIZATION] LLM returned null for ${profile.name}, profile not updated`);
       return;
     }
 
-    // 4. Safety: only overwrite if the new profile is at least as substantial
+    // Safety: only overwrite if new profile is at least 50% as long
     if (existingProfile && result.length < existingProfile.length * 0.5) {
-      console.warn(`[PERSONALIZATION] New profile (${result.length} chars) is much shorter than existing (${existingProfile.length} chars), keeping existing`);
+      console.warn(
+        `[PERSONALIZATION] New ${profile.name} (${result.length} chars) much shorter than existing (${existingProfile.length} chars), keeping existing`,
+      );
       return;
     }
 
-    // 5. Write to personalized.md
-    fs.writeFileSync(PERSONALIZED_PROFILE_PATH, result, 'utf-8');
-    console.log(`[PERSONALIZATION] Profile written to ${PERSONALIZED_PROFILE_PATH} (${result.length} chars)`);
+    // Ensure profiles directory exists
+    if (!fs.existsSync(PROFILES_DIR)) {
+      fs.mkdirSync(PROFILES_DIR, { recursive: true });
+    }
+
+    fs.writeFileSync(profile.filePath, result, 'utf-8');
+    console.log(`[PERSONALIZATION] ${profile.name} profile written (${result.length} chars)`);
   } catch (err) {
-    console.error('[PERSONALIZATION] Error generating profile:', err);
+    console.error(`[PERSONALIZATION] Error generating ${profile.name} profile:`, err);
   } finally {
-    generationInFlight = false;
+    inFlight.delete(profile.name);
   }
 };
 
@@ -181,7 +324,6 @@ export const generatePersonalizedProfile = async (
 
 /**
  * Find an available provider/model for LLM calls.
- * Falls back through known providers to find one with a configured API key.
  */
 const findAvailableProvider = (): { provider: string; model: string } | null => {
   const providers = ['google', 'openai', 'anthropic', 'deepseek', 'grok', 'qwen'];
@@ -194,16 +336,19 @@ const findAvailableProvider = (): { provider: string; model: string } | null => 
 };
 
 /**
- * Check if personalized.md is stale (missing or older than latest daily summary)
- * and regenerate if needed. Called from two places:
- *   1. After mergeSummaryIntoDay() — with provider/model from the session
- *   2. On server startup — discovers provider/model automatically
+ * Check if profiles are stale and regenerate if needed.
+ * Called from:
+ *   1. After mergeSummaryIntoDay() for past-date summaries
+ *   2. On server startup
  */
 export const checkAndGeneratePersonalization = async (
   provider?: string,
   model?: string,
 ): Promise<void> => {
   try {
+    // One-time legacy migration
+    migrateLegacyProfile();
+
     // Determine provider/model if not supplied
     let resolvedProvider = provider;
     let resolvedModel = model;
@@ -233,21 +378,22 @@ export const checkAndGeneratePersonalization = async (
     }
 
     const latestFile = path.join(DAILY_SUMMARIES_DIR, files[files.length - 1]);
-    const latestMtime = fs.statSync(latestFile).mtimeMs;
+    const latestSummaryMtime = fs.statSync(latestFile).mtimeMs;
 
-    // Check personalized.md staleness
-    let profileMtime = 0;
-    if (fs.existsSync(PERSONALIZED_PROFILE_PATH)) {
-      profileMtime = fs.statSync(PERSONALIZED_PROFILE_PATH).mtimeMs;
+    // Generate each profile if stale
+    for (const profile of PROFILES) {
+      let profileMtime = 0;
+      if (fs.existsSync(profile.filePath)) {
+        profileMtime = fs.statSync(profile.filePath).mtimeMs;
+      }
+
+      if (profileMtime >= latestSummaryMtime) {
+        console.log(`[PERSONALIZATION] ${profile.name} profile is up to date, skipping`);
+        continue;
+      }
+
+      await generateSingleProfile(profile, resolvedProvider, resolvedModel);
     }
-
-    if (profileMtime >= latestMtime) {
-      console.log('[PERSONALIZATION] Profile is up to date, skipping');
-      return;
-    }
-
-    console.log('[PERSONALIZATION] Profile is stale or missing, regenerating...');
-    await generatePersonalizedProfile(resolvedProvider, resolvedModel);
   } catch (err) {
     console.error('[PERSONALIZATION] Staleness check failed:', err);
   }
