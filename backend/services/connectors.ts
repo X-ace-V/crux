@@ -66,6 +66,11 @@ const DEFAULT_CONNECTORS: ConnectorsData = {
       name: 'Stitch',
       connected: false,
     },
+    remotion: {
+      id: 'remotion',
+      name: 'Remotion Video',
+      connected: false,
+    },
   },
 };
 

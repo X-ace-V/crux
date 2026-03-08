@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Remotion Player</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "react": "https://esm.sh/react@18.3.1",
+      "react/jsx-runtime": "https://esm.sh/react@18.3.1/jsx-runtime",
+      "react/jsx-dev-runtime": "https://esm.sh/react@18.3.1/jsx-dev-runtime",
+      "react-dom": "https://esm.sh/react-dom@18.3.1",
+      "react-dom/client": "https://esm.sh/react-dom@18.3.1/client"
+    }
+  }
+  </script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0a0a; }
+    #root { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+    .loading { color: #888; font-family: system-ui, sans-serif; font-size: 14px; }
+    .error { color: #f44; font-family: system-ui, sans-serif; font-size: 13px; padding: 20px; text-align: center; max-width: 500px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div id="root"><div class="loading">Loading Remotion player...</div></div>
+
+  <script>
+    // Video metadata injected by backend (replaces __REMOTION_META_PLACEHOLDER__)
+    window.__REMOTION_META__ = __REMOTION_META_PLACEHOLDER__;
+
+    window.onerror = function(msg, src, line, col, err) {
+      document.getElementById('root').innerHTML =
+        '<div class="error">Runtime error:<br><br>' + msg + '</div>';
+    };
+    window.onunhandledrejection = function(e) {
+      document.getElementById('root').innerHTML =
+        '<div class="error">Promise error:<br><br>' + (e.reason?.message || e.reason || 'Unknown') + '</div>';
+    };
+  </script>
+
+  <script type="module">
+    const root = document.getElementById('root');
+    const showError = (msg) => { root.innerHTML = '<div class="error">' + msg + '</div>'; };
+
+    // 1. Load React via import map (single instance, pinned version)
+    let React, ReactJsxRuntime, ReactDOM, Remotion, RemotionPlayer;
+    try {
+      // React loaded via import map → guaranteed single instance
+      [React, ReactJsxRuntime, ReactDOM] = await Promise.all([
+        import('react'),
+        import('react/jsx-runtime'),
+        import('react-dom/client'),
+      ]);
+
+      // Remotion with ?external=react,react-dom — forces bare 'react' imports
+      // that the import map resolves to our single React instance above
+      [Remotion, RemotionPlayer] = await Promise.all([
+        import('https://esm.sh/remotion@4?external=react,react-dom'),
+        import('https://esm.sh/@remotion/player@4?external=react,react-dom'),
+      ]);
+    } catch (err) {
+      showError('Failed to load modules:<br><br>' + (err.message || err));
+      throw err;
+    }
+
+    // 2. Shim require() for the IIFE bundle
+    const moduleMap = {
+      'react': React,
+      'react/jsx-runtime': ReactJsxRuntime,
+      'react-dom': { createRoot: ReactDOM.createRoot },
+      'react-dom/client': ReactDOM,
+      'remotion': Remotion,
+      '@remotion/player': RemotionPlayer,
+    };
+    window.require = (name) => {
+      const mod = moduleMap[name];
+      if (!mod) console.warn('[Remotion Player] Unknown require:', name);
+      return mod || {};
+    };
+    window.React = React;
+
+    // 3. Run the compiled IIFE bundle
+    try {
+      <!--BUNDLE_PLACEHOLDER-->
+    } catch (err) {
+      showError('Bundle execution error:<br><br>' + err.message);
+      throw err;
+    }
+
+    // 4. Find the exported component
+    const mod = typeof __REMOTION_BUNDLE__ !== 'undefined' ? __REMOTION_BUNDLE__ : undefined;
+    const Comp = mod?.default
+      || mod?.[Object.keys(mod || {}).find(k => k !== '__esModule' && typeof mod[k] === 'function')]
+      || null;
+
+    if (!Comp) {
+      showError('No Remotion component found.<br>Make sure your code has a default export.');
+    } else {
+      // 5. Render with Remotion Player
+      const Player = RemotionPlayer.Player || RemotionPlayer.default?.Player;
+      if (!Player) {
+        showError('Remotion Player export not found.');
+      } else {
+        try {
+          const meta = window.__REMOTION_META__ || {};
+          const createRoot = ReactDOM.createRoot || ReactDOM.default?.createRoot;
+          root.innerHTML = '';
+          createRoot(root).render(
+            React.createElement(Player, {
+              component: Comp,
+              compositionWidth: meta.width || 1920,
+              compositionHeight: meta.height || 1080,
+              durationInFrames: Comp.durationInFrames || meta.durationInFrames || 150,
+              fps: Comp.fps || meta.fps || 30,
+              controls: true,
+              autoPlay: true,
+              loop: true,
+              style: { width: '100%', height: '100%' },
+            })
+          );
+        } catch (err) {
+          showError('Render error:<br><br>' + err.message);
+        }
+      }
+    }
+  </script>
+</body>
+</html>

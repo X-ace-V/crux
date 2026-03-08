@@ -31,6 +31,7 @@ import {
   updateCustomMCPRoute,
   deleteCustomMCPRoute,
   mcpImageProxyRoute,
+  remotionCompileRoute,
 } from './mcp.js';
 import {
   getAllSkillsRoute,
@@ -88,6 +89,9 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
 
   // MCP image proxy (must be before :id wildcard routes)
   fastify.get('/api/mcp/image-proxy', mcpImageProxyRoute);
+
+  // Remotion compile route (must be before :id wildcard routes)
+  fastify.post('/api/mcp/remotion-compile', remotionCompileRoute);
 
   // Custom MCP management (must be before :id wildcard routes)
   fastify.get('/api/mcp/custom', getCustomMCPsRoute);          // List custom MCPs

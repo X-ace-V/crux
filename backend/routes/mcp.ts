@@ -519,6 +519,36 @@ export const deleteCustomMCPRoute = async (
 };
 
 /**
+ * POST /api/mcp/remotion-compile
+ * Accepts { sourceCode: string }, compiles with esbuild, returns playable HTML.
+ * The frontend POSTs source code and uses the response as iframe srcDoc.
+ */
+export const remotionCompileRoute = async (
+  req: FastifyRequest<{ Body: { sourceCode?: string; files?: Record<string, string>; entryPoint?: string; durationInFrames?: number; fps?: number; width?: number; height?: number } }>,
+  reply: FastifyReply,
+) => {
+  const { sourceCode, files, entryPoint, durationInFrames, fps, width, height } = req.body || {};
+  const hasFiles = files && typeof files === 'object' && Object.keys(files).length > 0;
+
+  if (!sourceCode && !hasFiles) {
+    return reply.code(400).send({ error: 'sourceCode or files is required' });
+  }
+
+  try {
+    const { buildPlayerHTML } = await import('../services/remotionProxy.js');
+    const meta = { durationInFrames, fps, width, height };
+    const html = await buildPlayerHTML(hasFiles ? files! : sourceCode!, entryPoint, meta);
+
+    reply.header('Content-Type', 'text/html; charset=utf-8');
+    reply.header('Cache-Control', 'no-cache');
+    return reply.send(html);
+  } catch (err: any) {
+    console.error('[MCP] Remotion compile error:', err?.message || err);
+    return reply.code(422).send({ error: `Compilation failed: ${err?.message || 'Unknown error'}` });
+  }
+};
+
+/**
  * GET /api/mcp/image-proxy?url=...
  * Proxies image URLs that require auth headers (e.g. Stitch/Google images)
  */

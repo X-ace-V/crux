@@ -100,6 +100,13 @@ export const MCP_AUTH_CONFIGS: Record<string, MCPAuthConfig> = {
     url: 'https://stitch.googleapis.com/mcp',
     authType: 'api_key',
   },
+  remotion: {
+    id: 'remotion',
+    name: 'Remotion',
+    url: process.env.REMOTION_MCP_URL || 'https://still-feather-l5mwy.run.mcp-use.com/mcp',
+    authType: 'none',
+    type: 'remote',
+  },
   gmail: {
     id: 'gmail',
     name: 'Google Workspace',

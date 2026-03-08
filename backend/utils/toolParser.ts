@@ -184,6 +184,63 @@ export const parseToolData = (
     }
   }
 
+  // Detect Remotion MCP tool responses
+  // remotion-mcp-app exposes one tool: `create_video` (may be prefixed as mcp__remotion__create_video)
+  // Only match create_video or remotion_create_video — NOT rule/readme teaching tools
+  const isRemotionMcpTool = toolName === 'create_video' || toolName === 'remotion_create_video'
+    || toolName === 'mcp__remotion__create_video';
+  const isRemotionCodeInWrite = (toolName === 'write' || toolName === 'edit') &&
+    input?.content && typeof input.content === 'string' &&
+    (input.content.includes('useCurrentFrame') || input.content.includes('from \'remotion\'') || input.content.includes('from "remotion"'));
+  if (isRemotionMcpTool || isRemotionCodeInWrite) {
+    const outputData = typeof output === 'string' ? tryParseJSON(output) : output;
+    // For create_video tool, source code is in input.files (object of filename → code)
+    // input.files may be a JSON string — parse it first
+    // For write/edit tools, source code is in input.content
+    const rawFiles = input?.files;
+    const files = typeof rawFiles === 'string' ? (tryParseJSON(rawFiles) || {}) : (rawFiles || {});
+    const sourceCode = input?.content || (typeof files === 'object' ? Object.values(files).join('\n\n') : '') || '';
+    const filePath = input?.path || input?.filePath || Object.keys(files)[0] || '';
+    const compositionId = input?.compositionId || input?.composition_id || 'MainComposition';
+    // Detect errors in output (e.g. "Project error: files must be a valid JSON string")
+    const hasOutputError = status === 'completed' && typeof output === 'string' && /\b(error|failed)\b/i.test(output);
+    const renderStatus = hasOutputError ? 'error' : (outputData?.status || (status === 'completed' ? 'done' : 'pending'));
+    const videoUrl = outputData?.videoUrl || outputData?.video_url || outputData?.outputUrl || '';
+    const renderId = outputData?.renderId || outputData?.render_id || '';
+
+    // Extract video metadata from tool input (remotion-mcp-app sends these as top-level params)
+    let durationInFrames = Number(input?.durationInFrames || input?.duration_in_frames) || 0;
+    const fps = Number(input?.fps) || 30;
+    const width = Number(input?.width) || 1920;
+    const height = Number(input?.height) || 1080;
+
+    // Fallback: parse duration from output text (e.g. "600 frames (~20.0s)")
+    if (!durationInFrames && typeof output === 'string') {
+      const match = output.match(/(\d+)\s*frames/);
+      if (match) durationInFrames = parseInt(match[1]);
+    }
+
+    parsed.displayType = 'mcp_app';
+    parsed.data = {
+      appType: 'remotion',
+      toolName: toolName,
+      sourceCode: sourceCode,
+      files: (typeof files === 'object' && Object.keys(files).length > 0) ? files : undefined,
+      filePath: filePath,
+      compositionId: compositionId,
+      renderStatus: renderStatus,
+      videoUrl: videoUrl,
+      renderId: renderId,
+      durationInFrames: durationInFrames || 150,
+      fps,
+      width,
+      height,
+      bundleUrl: compositionId ? `/api/mcp/remotion-bundle/${encodeURIComponent(compositionId)}` : '',
+      textContent: typeof output === 'string' ? output : '',
+    };
+    return parsed;
+  }
+
   switch (toolName) {
     case 'bash':
       parsed.displayType = 'terminal';
