@@ -427,7 +427,7 @@ function summarizeNode(n) {
   var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _A, _B, _C, _D, _E, _F, _G, _H, _I, _J, _K, _L, _M, _N, _O, _P, _Q, _R, _S, _T, _U, _V, _W, _X, _Y, _Z, __, _$, _aa, _ba, _ca, _da, _ea, _fa, _ga;
   if (!n) return "";
   if (n.type === STEP_TYPES.CLICK || n.type === STEP_TYPES.FILL)
-    return ((_d = (_c = (_b = (_a = n.config) == null ? void 0 : _a.target) == null ? void 0 : _b.candidates) == null ? void 0 : _c[0]) == null ? void 0 : _d.value) || "未配置选择器";
+    return ((_d = (_c = (_b = (_a = n.config) == null ? void 0 : _a.target) == null ? void 0 : _b.candidates) == null ? void 0 : _c[0]) == null ? void 0 : _d.value) || "No selector configured";
   if (n.type === STEP_TYPES.NAVIGATE) return ((_e = n.config) == null ? void 0 : _e.url) || "";
   if (n.type === STEP_TYPES.KEY) return ((_f = n.config) == null ? void 0 : _f.keys) || "";
   if (n.type === STEP_TYPES.DELAY) return `${Number(((_g = n.config) == null ? void 0 : _g.ms) || 0)}ms`;
@@ -453,13 +453,13 @@ function summarizeNode(n) {
   if (n.type === STEP_TYPES.ASSERT) return JSON.stringify(((_L = n.config) == null ? void 0 : _L.assert) || {});
   if (n.type === STEP_TYPES.IF) {
     const cnt = Array.isArray((_M = n.config) == null ? void 0 : _M.branches) ? n.config.branches.length : 0;
-    return `if/else 分支数 ${cnt}${((_N = n.config) == null ? void 0 : _N.else) === false ? "" : " + else"}`;
+    return `if/else branches: ${cnt}${((_N = n.config) == null ? void 0 : _N.else) === false ? "" : " + else"}`;
   }
   if (n.type === STEP_TYPES.SCRIPT) return (((_O = n.config) == null ? void 0 : _O.code) || "").slice(0, 30);
   if (n.type === STEP_TYPES.DRAG) {
     const a = ((_S = (_R = (_Q = (_P = n.config) == null ? void 0 : _P.start) == null ? void 0 : _Q.candidates) == null ? void 0 : _R[0]) == null ? void 0 : _S.value) || "";
     const b = ((_W = (_V = (_U = (_T = n.config) == null ? void 0 : _T.end) == null ? void 0 : _U.candidates) == null ? void 0 : _V[0]) == null ? void 0 : _W.value) || "";
-    return a || b ? `${a} -> ${b}` : "拖拽";
+    return a || b ? `${a} -> ${b}` : "Drag";
   }
   if (n.type === STEP_TYPES.SCROLL) {
     const mode = ((_X = n.config) == null ? void 0 : _X.mode) || "offset";
@@ -486,29 +486,29 @@ function validateNode(n) {
     case STEP_TYPES.DBLCLICK:
     case "fill": {
       const hasCandidate = !!((_b = (_a = c == null ? void 0 : c.target) == null ? void 0 : _a.candidates) == null ? void 0 : _b.length);
-      if (!hasCandidate) errs.push("缺少目标选择器候选");
-      if (n.type === "fill" && (!("value" in c) || c.value === void 0)) errs.push("缺少输入值");
+      if (!hasCandidate) errs.push("Missing target selector candidate");
+      if (n.type === "fill" && (!("value" in c) || c.value === void 0)) errs.push("Missing input value");
       break;
     }
     case STEP_TYPES.WAIT: {
-      if (!(c == null ? void 0 : c.condition)) errs.push("缺少等待条件");
+      if (!(c == null ? void 0 : c.condition)) errs.push("Missing wait condition");
       break;
     }
     case STEP_TYPES.ASSERT: {
-      if (!(c == null ? void 0 : c.assert)) errs.push("缺少断言条件");
+      if (!(c == null ? void 0 : c.assert)) errs.push("Missing assertion condition");
       break;
     }
     case STEP_TYPES.NAVIGATE: {
-      if (!(c == null ? void 0 : c.url)) errs.push("缺少 URL");
+      if (!(c == null ? void 0 : c.url)) errs.push("Missing URL");
       break;
     }
     case STEP_TYPES.HTTP: {
-      if (!(c == null ? void 0 : c.url)) errs.push("HTTP: 缺少 URL");
+      if (!(c == null ? void 0 : c.url)) errs.push("HTTP: Missing URL");
       if ((c == null ? void 0 : c.assign) && typeof c.assign === "object") {
         const pathRe = /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+|\[\d+\])*$/;
         for (const v of Object.values(c.assign)) {
           const s = String(v);
-          if (!pathRe.test(s)) errs.push(`Assign: 路径非法 ${s}`);
+          if (!pathRe.test(s)) errs.push(`Assign: invalid path ${s}`);
         }
       }
       break;
@@ -517,13 +517,13 @@ function validateNode(n) {
       break;
     }
     case STEP_TYPES.EXTRACT: {
-      if (!(c == null ? void 0 : c.saveAs)) errs.push("Extract: 需填写保存变量名");
-      if (!(c == null ? void 0 : c.selector) && !(c == null ? void 0 : c.js)) errs.push("Extract: 需提供 selector 或 js");
+      if (!(c == null ? void 0 : c.saveAs)) errs.push("Extract: save variable name required");
+      if (!(c == null ? void 0 : c.selector) && !(c == null ? void 0 : c.js)) errs.push("Extract: provide selector or js");
       break;
     }
     case STEP_TYPES.SWITCH_TAB: {
       if (!(c == null ? void 0 : c.tabId) && !(c == null ? void 0 : c.urlContains) && !(c == null ? void 0 : c.titleContains))
-        errs.push("SwitchTab: 需提供 tabId 或 URL/标题包含");
+        errs.push("SwitchTab: provide tabId or URL/title contains");
       break;
     }
     case STEP_TYPES.SCREENSHOT: {
@@ -531,34 +531,34 @@ function validateNode(n) {
     }
     case STEP_TYPES.TRIGGER_EVENT: {
       const hasCandidate = !!((_d = (_c = c == null ? void 0 : c.target) == null ? void 0 : _c.candidates) == null ? void 0 : _d.length);
-      if (!hasCandidate) errs.push("缺少目标选择器候选");
-      if (!String((c == null ? void 0 : c.event) || "").trim()) errs.push("需提供事件类型");
+      if (!hasCandidate) errs.push("Missing target selector candidate");
+      if (!String((c == null ? void 0 : c.event) || "").trim()) errs.push("Event type required");
       break;
     }
     case STEP_TYPES.IF: {
       const arr = Array.isArray(c == null ? void 0 : c.branches) ? c.branches : [];
-      if (arr.length === 0) errs.push("需添加至少一个条件分支");
+      if (arr.length === 0) errs.push("Add at least one condition branch");
       for (let i = 0; i < arr.length; i++) {
-        if (!String(((_e = arr[i]) == null ? void 0 : _e.expr) || "").trim()) errs.push(`分支${i + 1}: 需填写条件表达式`);
+        if (!String(((_e = arr[i]) == null ? void 0 : _e.expr) || "").trim()) errs.push(`Branch ${i + 1}: condition expression required`);
       }
       break;
     }
     case STEP_TYPES.SET_ATTRIBUTE: {
       const hasCandidate = !!((_g = (_f = c == null ? void 0 : c.target) == null ? void 0 : _f.candidates) == null ? void 0 : _g.length);
-      if (!hasCandidate) errs.push("缺少目标选择器候选");
-      if (!String((c == null ? void 0 : c.name) || "").trim()) errs.push("需提供属性名");
+      if (!hasCandidate) errs.push("Missing target selector candidate");
+      if (!String((c == null ? void 0 : c.name) || "").trim()) errs.push("Attribute name required");
       break;
     }
     case STEP_TYPES.LOOP_ELEMENTS: {
-      if (!String((c == null ? void 0 : c.selector) || "").trim()) errs.push("需提供元素选择器");
-      if (!String((c == null ? void 0 : c.subflowId) || "").trim()) errs.push("需提供子流 ID");
+      if (!String((c == null ? void 0 : c.selector) || "").trim()) errs.push("Element selector required");
+      if (!String((c == null ? void 0 : c.subflowId) || "").trim()) errs.push("Subflow ID required");
       break;
     }
     case STEP_TYPES.SWITCH_FRAME: {
       break;
     }
     case STEP_TYPES.EXECUTE_FLOW: {
-      if (!String((c == null ? void 0 : c.flowId) || "").trim()) errs.push("需选择要执行的工作流");
+      if (!String((c == null ? void 0 : c.flowId) || "").trim()) errs.push("Select a workflow to execute");
       break;
     }
     case STEP_TYPES.CLOSE_TAB: {
@@ -567,12 +567,12 @@ function validateNode(n) {
     case STEP_TYPES.SCRIPT: {
       const hasAssign = (c == null ? void 0 : c.assign) && Object.keys(c.assign).length > 0;
       if (((c == null ? void 0 : c.saveAs) || hasAssign) && !String((c == null ? void 0 : c.code) || "").trim())
-        errs.push("Script: 配置了保存/映射但缺少代码");
+        errs.push("Script: save/mapping configured but code is missing");
       if (hasAssign) {
         const pathRe = /^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+|\[\d+\])*$/;
         for (const v of Object.values(c.assign || {})) {
           const s = String(v);
-          if (!pathRe.test(s)) errs.push(`Assign: 路径非法 ${s}`);
+          if (!pathRe.test(s)) errs.push(`Assign: invalid path ${s}`);
         }
       }
       break;
@@ -10830,26 +10830,26 @@ function iconComp(t) {
 }
 function getTypeLabel(type) {
   const labels = {
-    trigger: "触发器",
-    click: "点击",
-    fill: "填充",
-    navigate: "导航",
-    wait: "等待",
-    extract: "提取",
+    trigger: "Trigger",
+    click: "Click",
+    fill: "Fill",
+    navigate: "Navigate",
+    wait: "Wait",
+    extract: "Extract",
     http: "HTTP",
-    script: "脚本",
-    if: "条件",
-    foreach: "循环",
-    assert: "断言",
-    key: "键盘",
-    drag: "拖拽",
-    dblclick: "双击",
-    openTab: "打开标签",
-    switchTab: "切换标签",
-    closeTab: "关闭标签",
-    delay: "延迟",
-    scroll: "滚动",
-    while: "循环"
+    script: "Script",
+    if: "Condition",
+    foreach: "For Each",
+    assert: "Assert",
+    key: "Keyboard",
+    drag: "Drag",
+    dblclick: "Double Click",
+    openTab: "Open Tab",
+    switchTab: "Switch Tab",
+    closeTab: "Close Tab",
+    delay: "Delay",
+    scroll: "Scroll",
+    while: "While"
   };
   return labels[String(type || "")] || type || "";
 }
@@ -11064,7 +11064,7 @@ const _sfc_main$g = /* @__PURE__ */ defineComponent({
               key: b.id,
               class: "case-row"
             }, [
-              createBaseVNode("div", _hoisted_8$5, toDisplayString(b.name || `条件${idx + 1}`), 1),
+              createBaseVNode("div", _hoisted_8$5, toDisplayString(b.name || `Condition ${idx + 1}`), 1),
               createVNode(unref(_sfc_main$f$1), {
                 type: "source",
                 position: unref(Position).Right,
@@ -11315,7 +11315,7 @@ const _sfc_main$f = /* @__PURE__ */ defineComponent({
         }
         err.value = "";
       } catch (e) {
-        err.value = "表达式解析错误";
+        err.value = "Expression parse error";
       }
       emit("update:modelValue", v);
     }
@@ -11393,12 +11393,12 @@ const _sfc_main$e = /* @__PURE__ */ defineComponent({
           err.value = "";
           const tabs = yield chrome.tabs.query({ active: true, currentWindow: true });
           const tabId = (_a2 = tabs == null ? void 0 : tabs[0]) == null ? void 0 : _a2.id;
-          if (!tabId) throw new Error("未找到活动页签");
+          if (!tabId) throw new Error("Active tab not found");
           yield ensurePickerInjected(tabId);
           const res = yield chrome.tabs.sendMessage(tabId, { action: "rr_picker_start" });
           if (!res || !res.success) {
             if (res == null ? void 0 : res.cancelled) return;
-            throw new Error((res == null ? void 0 : res.error) || "拾取失败");
+            throw new Error((res == null ? void 0 : res.error) || "Pick failed");
           }
           const candidates = Array.isArray(res.candidates) ? res.candidates : [];
           const prefer = ["css", "attr", "aria", "text"];
@@ -11415,7 +11415,7 @@ const _sfc_main$e = /* @__PURE__ */ defineComponent({
             text.value = sel;
             emit("update:modelValue", sel);
           } else {
-            err.value = "未生成有效选择器，请手动输入";
+            err.value = "No valid selector generated, please enter manually";
           }
         } catch (e) {
           err.value = (e == null ? void 0 : e.message) || String(e);
@@ -11434,11 +11434,11 @@ const _sfc_main$e = /* @__PURE__ */ defineComponent({
           createBaseVNode("button", {
             class: "btn-mini",
             type: "button",
-            title: "从页面拾取",
+            title: "Pick from page",
             onClick: onPick
-          }, "拾取")
+          }, "Pick")
         ]),
-        _cache[0] || (_cache[0] = createBaseVNode("div", { class: "help" }, "可输入 CSS 选择器，或点击“拾取”在页面中选择元素", -1)),
+        _cache[0] || (_cache[0] = createBaseVNode("div", { class: "help" }, “Enter a CSS selector, or click \”Pick\” to select an element from the page”, -1)),
         err.value ? (openBlock(), createElementBlock("div", _hoisted_4$9, toDisplayString(err.value), 1)) : createCommentVNode("", true)
       ]);
     };
@@ -11559,7 +11559,7 @@ const _sfc_main$b = /* @__PURE__ */ defineComponent({
     const props = __props;
     const emit = __emit;
     const text = ref((_a = props.modelValue) != null ? _a : "");
-    const placeholder = ((_b = props.field) == null ? void 0 : _b.placeholder) || "Backspace Enter 或 cmd+a";
+    const placeholder = ((_b = props.field) == null ? void 0 : _b.placeholder) || "Backspace Enter or cmd+a";
     function onInput(ev) {
       var _a2, _b2;
       const v = String((_b2 = (_a2 = ev == null ? void 0 : ev.target) == null ? void 0 : _a2.value) != null ? _b2 : "");
@@ -11578,7 +11578,7 @@ const _sfc_main$b = /* @__PURE__ */ defineComponent({
           value: text.value,
           onInput
         }, null, 40, _hoisted_2$8),
-        _cache[0] || (_cache[0] = createBaseVNode("div", { class: "help" }, "示例：Backspace Enter 或 cmd+a", -1))
+        _cache[0] || (_cache[0] = createBaseVNode("div", { class: "help" }, "Example: Backspace Enter or cmd+a", -1))
       ]);
     };
   }
@@ -11920,7 +11920,7 @@ const _sfc_main$8 = /* @__PURE__ */ defineComponent({
       const cfg = ((_a = props.node) == null ? void 0 : _a.config) || {};
       const out = [];
       for (const f of schema.value)
-        if (f.required && (cfg[f.key] === void 0 || cfg[f.key] === "")) out.push(`${f.label} 必填`);
+        if (f.required && (cfg[f.key] === void 0 || cfg[f.key] === "")) out.push(`${f.label} is required`);
       try {
         const more = ((_c = (_b = spec.value) == null ? void 0 : _b.validate) == null ? void 0 : _c.call(_b, cfg)) || [];
         out.push(...more);
@@ -12053,14 +12053,14 @@ const _sfc_main$8 = /* @__PURE__ */ defineComponent({
             err.value = "";
             emit("update:modelValue", v);
           } catch (e) {
-            err.value = "JSON 格式错误";
+            err.value = "Invalid JSON format";
           }
         });
         return () => h("div", null, [
           h("textarea", {
             class: "form-input",
             rows: 6,
-            placeholder: "输入 JSON",
+            placeholder: "Enter JSON",
             value: text.value,
             onInput: (e) => {
               var _a, _b;
@@ -12163,16 +12163,16 @@ const _sfc_main$8 = /* @__PURE__ */ defineComponent({
                 },
                 variables: props2.variables || []
               }),
-              h("button", { class: "btn-mini", type: "button", onClick: () => remove2(i) }, "删除")
+              h("button", { class: "btn-mini", type: "button", onClick: () => remove2(i) }, "Delete")
             ])
           ),
-          h("button", { class: "btn", type: "button", onClick: add }, "新增")
+          h("button", { class: "btn", type: "button", onClick: add }, "Add")
         ]);
       }
     });
     return (_ctx, _cache) => {
       return openBlock(), createElementBlock("div", _hoisted_1$8, [
-        _cache[1] || (_cache[1] = createBaseVNode("div", { class: "section-title" }, "配置", -1)),
+        _cache[1] || (_cache[1] = createBaseVNode("div", { class: "section-title" }, "Configuration", -1)),
         (openBlock(true), createElementBlock(Fragment, null, renderList(schema.value, (field) => {
           return openBlock(), createElementBlock("div", {
             key: field.key,
@@ -12190,7 +12190,7 @@ const _sfc_main$8 = /* @__PURE__ */ defineComponent({
           ], 8, _hoisted_2$6);
         }), 128)),
         errors.value.length ? (openBlock(), createElementBlock("div", _hoisted_5$5, [
-          _cache[0] || (_cache[0] = createBaseVNode("div", { class: "error-title" }, "⚠️ 配置错误", -1)),
+          _cache[0] || (_cache[0] = createBaseVNode("div", { class: "error-title" }, "⚠️ Configuration Error", -1)),
           (openBlock(true), createElementBlock(Fragment, null, renderList(errors.value, (e) => {
             return openBlock(), createElementBlock("div", {
               key: e,
@@ -12225,8 +12225,8 @@ const _sfc_main$7 = /* @__PURE__ */ defineComponent({
         node: __props.node,
         variables: __props.variables
       }, null, 8, ["node", "variables"])) : (openBlock(), createElementBlock("div", _hoisted_1$7, [..._cache[0] || (_cache[0] = [
-        createBaseVNode("div", { class: "section-title" }, "未找到节点规范", -1),
-        createBaseVNode("div", { class: "help" }, "该节点尚未提供 NodeSpec，已回退到默认属性面板。", -1)
+        createBaseVNode("div", { class: "section-title" }, "Node spec not found", -1),
+        createBaseVNode("div", { class: "help" }, "This node does not have a NodeSpec yet, using default property panel.", -1)
       ])]));
     };
   }
@@ -12486,7 +12486,7 @@ function useBuilderStore(initial) {
   }
   function onConnect(sourceId, targetId, label = "default") {
     if (sourceId === targetId) {
-      toast("不能连接到自身", "warn");
+      toast("Cannot connect to itself", "warn");
       return;
     }
     try {
@@ -12497,13 +12497,13 @@ function useBuilderStore(initial) {
       const dstIo = getIoConstraint(dst.type);
       const incoming = edges.filter((e) => e.to === targetId).length;
       if (dstIo.inputs !== "any" && incoming >= dstIo.inputs) {
-        toast(`该节点最多允许 ${dstIo.inputs} 条入边`, "warn");
+        toast(`This node allows at most ${dstIo.inputs} incoming edges`, "warn");
         return;
       }
       if (srcIo.outputs !== "any") {
         const outgoing = edges.filter((e) => e.from === sourceId).length;
         if (outgoing >= srcIo.outputs) {
-          toast(`该节点最多允许 ${srcIo.outputs} 条出边`, "warn");
+          toast(`This node allows at most ${srcIo.outputs} outgoing edges`, "warn");
           return;
         }
       }
@@ -12744,7 +12744,7 @@ function useBuilderStore(initial) {
       } catch (e) {
         try {
           layoutFallback();
-          toast("ELK 自动布局不可用，已使用备用布局", "warn");
+          toast("ELK auto layout unavailable, using fallback layout", "warn");
         } catch (e2) {
         }
       }
@@ -13466,8 +13466,8 @@ const _sfc_main$3 = /* @__PURE__ */ defineComponent({
       const n = props.node;
       if (!n || n.type !== "extract") return [];
       const errs = [];
-      if (!((_a = n.config) == null ? void 0 : _a.saveAs)) errs.push("需填写保存变量名");
-      if (!((_b = n.config) == null ? void 0 : _b.selector) && !((_c = n.config) == null ? void 0 : _c.js)) errs.push("需提供 selector 或 js");
+      if (!((_a = n.config) == null ? void 0 : _a.saveAs)) errs.push("Save variable name required");
+      if (!((_b = n.config) == null ? void 0 : _b.selector) && !((_c = n.config) == null ? void 0 : _c.js)) errs.push("Provide selector or js");
       return errs;
     });
     computed(() => {
@@ -13619,13 +13619,13 @@ const _sfc_main$3 = /* @__PURE__ */ defineComponent({
         __props.node ? (openBlock(), createElementBlock("div", _hoisted_2$3, [
           createBaseVNode("div", _hoisted_3$3, [
             createBaseVNode("div", null, [
-              _cache[3] || (_cache[3] = createBaseVNode("div", { class: "header-title" }, "节点属性", -1)),
+              _cache[3] || (_cache[3] = createBaseVNode("div", { class: "header-title" }, "Node Properties", -1)),
               createBaseVNode("div", _hoisted_4$3, toDisplayString(__props.node.id), 1)
             ]),
             createBaseVNode("button", {
               class: "btn-delete",
               type: "button",
-              title: "删除节点",
+              title: "Delete node",
               onClick: withModifiers(onRemove2, ["stop"])
             }, [..._cache[4] || (_cache[4] = [
               createBaseVNode("svg", {
@@ -13645,11 +13645,11 @@ const _sfc_main$3 = /* @__PURE__ */ defineComponent({
           ]),
           createBaseVNode("div", _hoisted_5$3, [
             createBaseVNode("div", _hoisted_6$3, [
-              _cache[5] || (_cache[5] = createBaseVNode("label", { class: "form-label" }, "节点名称", -1)),
+              _cache[5] || (_cache[5] = createBaseVNode("label", { class: "form-label" }, "Node Name", -1)),
               withDirectives(createBaseVNode("input", {
                 class: "form-input",
                 "onUpdate:modelValue": _cache[0] || (_cache[0] = ($event) => __props.node.name = $event),
-                placeholder: "输入节点名称"
+                placeholder: "Enter node name"
               }, null, 512), [
                 [vModelText, __props.node.name]
               ])
@@ -13663,15 +13663,15 @@ const _sfc_main$3 = /* @__PURE__ */ defineComponent({
           }, null, 8, ["node", "variables"])) : createCommentVNode("", true),
           _cache[11] || (_cache[11] = createBaseVNode("div", { class: "divider" }, null, -1)),
           createBaseVNode("div", _hoisted_7$3, [
-            _cache[8] || (_cache[8] = createBaseVNode("div", { class: "section-title" }, "通用设置", -1)),
+            _cache[8] || (_cache[8] = createBaseVNode("div", { class: "section-title" }, "General Settings", -1)),
             createBaseVNode("div", _hoisted_8$3, [
-              _cache[6] || (_cache[6] = createBaseVNode("label", { class: "form-label" }, "超时 (ms)", -1)),
+              _cache[6] || (_cache[6] = createBaseVNode("label", { class: "form-label" }, "Timeout (ms)", -1)),
               withDirectives(createBaseVNode("input", {
                 class: "form-input",
                 type: "number",
                 "onUpdate:modelValue": _cache[1] || (_cache[1] = ($event) => __props.node.config.timeoutMs = $event),
                 min: "0",
-                placeholder: "默认使用全局超时"
+                placeholder: "Use global timeout by default"
               }, null, 512), [
                 [
                   vModelText,
@@ -13689,12 +13689,12 @@ const _sfc_main$3 = /* @__PURE__ */ defineComponent({
                 }, null, 512), [
                   [vModelCheckbox, __props.node.config.screenshotOnFail]
                 ]),
-                _cache[7] || (_cache[7] = createBaseVNode("span", null, "失败时截图", -1))
+                _cache[7] || (_cache[7] = createBaseVNode("span", null, "Screenshot on failure", -1))
               ])
             ])
           ]),
           nodeErrors.value.length > 0 ? (openBlock(), createElementBlock("div", _hoisted_11$3, [
-            _cache[9] || (_cache[9] = createBaseVNode("div", { class: "error-title" }, "⚠️ 配置错误", -1)),
+            _cache[9] || (_cache[9] = createBaseVNode("div", { class: "error-title" }, "⚠️ Configuration Error", -1)),
             (openBlock(true), createElementBlock(Fragment, null, renderList(nodeErrors.value, (e) => {
               return openBlock(), createElementBlock("div", {
                 key: e,
@@ -13729,9 +13729,9 @@ const _sfc_main$3 = /* @__PURE__ */ defineComponent({
             })
           ], -1),
           createBaseVNode("div", { class: "empty-text" }, [
-            createTextVNode("选择一个节点"),
+            createTextVNode("Select a node"),
             createBaseVNode("br"),
-            createTextVNode("查看和编辑属性")
+            createTextVNode("to view and edit properties")
           ], -1)
         ])]))
       ]);
@@ -13821,7 +13821,7 @@ const _sfc_main$2 = /* @__PURE__ */ defineComponent({
             createBaseVNode("button", {
               class: "btn-delete",
               type: "button",
-              title: "删除边",
+              title: "Delete edge",
               onClick: withModifiers(onRemove2, ["stop"])
             }, [..._cache[1] || (_cache[1] = [
               createBaseVNode("svg", {
@@ -13867,7 +13867,7 @@ const _sfc_main$2 = /* @__PURE__ */ defineComponent({
             }, " Inspect connection only. Editing of branch/handles will be supported in a later pass. ")
           ], -1))
         ])) : (openBlock(), createElementBlock("div", _hoisted_13$2, [..._cache[8] || (_cache[8] = [
-          createBaseVNode("div", { class: "empty-text" }, "未选择边", -1)
+          createBaseVNode("div", { class: "empty-text" }, "No edge selected", -1)
         ])]))
       ]);
     };
@@ -14483,7 +14483,7 @@ const _hoisted_6 = { class: "text-[var(--rr-text)]" };
 const _hoisted_7 = { class: "right" };
 const _hoisted_8 = {
   class: "top-btn import",
-  title: "导入 JSON"
+  title: "Import JSON"
 };
 const _hoisted_9 = ["disabled"];
 const _hoisted_10 = ["data-state"];
@@ -14502,7 +14502,7 @@ const _hoisted_19 = { class: "row" };
 const _sfc_main = /* @__PURE__ */ defineComponent({
   __name: "App",
   setup(__props) {
-    const title = ref("工作流编辑器");
+    const title = ref("Workflow Editor");
     const theme = ref(
       localStorage.getItem("rr-theme") || (matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
     );
@@ -14551,7 +14551,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
               const { flow: flowV2, warnings } = flowV3ToV2ForBuilder(flowV3);
               warnings.forEach((w) => pushToast(w, "warn"));
               store.initFromFlow(flowV2);
-              title.value = `编辑：${flowV2.name || flowV2.id}`;
+              title.value = `Edit: ${flowV2.name || flowV2.id}`;
               if (q.focus) {
                 setTimeout(() => {
                   try {
@@ -14563,11 +14563,11 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                 }, 0);
               }
             } else {
-              pushToast(`工作流 "${q.flowId}" 未找到，已创建新工作流`, "warn");
+              pushToast(`Workflow "${q.flowId}" not found, created new workflow`, "warn");
               initEmptyFlow();
             }
           } catch (e) {
-            pushToast(`加载工作流失败：${e instanceof Error ? e.message : String(e)}`, "error");
+            pushToast(`Failed to load workflow: ${e instanceof Error ? e.message : String(e)}`, "error");
             initEmptyFlow();
           }
         } else if (q.new === "1") {
@@ -14579,7 +14579,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
       const now2 = Date.now();
       const empty2 = {
         id: `flow_${now2}`,
-        name: "新建工作流",
+        name: "New Workflow",
         version: 1,
         steps: [],
         variables: [],
@@ -14589,7 +14589,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
         }
       };
       store.initFromFlow(empty2);
-      title.value = "新建工作流";
+      title.value = "New Workflow";
     }
     const selectedId = computed(() => {
       var _a, _b;
@@ -14657,7 +14657,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
           }
           return saved;
         } catch (e) {
-          pushToast(`保存失败：${e instanceof Error ? e.message : String(e)}`, "error");
+          pushToast(`Save failed: ${e instanceof Error ? e.message : String(e)}`, "error");
           return null;
         }
       });
@@ -14747,12 +14747,12 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                 const scheduleType = String((s == null ? void 0 : s.type) || "unknown");
                 if (scheduleType === "once") {
                   pushToast(
-                    `节点 ${n.id} 的定时 #${i + 1}: V3 暂不支持一次性定时（once），已跳过`,
+                    `Node ${n.id} schedule #${i + 1}: V3 does not support one-time schedule (once), skipped`,
                     "warn"
                   );
                 } else {
                   pushToast(
-                    `节点 ${n.id} 的定时 #${i + 1}: 无法转换为 cron（type=${scheduleType}），已跳过`,
+                    `Node ${n.id} schedule #${i + 1}: cannot convert to cron (type=${scheduleType}), skipped`,
                     "warn"
                   );
                 }
@@ -14809,7 +14809,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
           });
           URL.revokeObjectURL(url);
         } catch (e) {
-          pushToast(`导出失败：${e instanceof Error ? e.message : String(e)}`, "error");
+          pushToast(`Export failed: ${e instanceof Error ? e.message : String(e)}`, "error");
         }
       });
     }
@@ -14824,7 +14824,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
           const parsed = JSON.parse(txt);
           const candidates = extractFlowCandidates(parsed);
           if (!candidates.length) {
-            pushToast("导入失败：未找到工作流数据", "error");
+            pushToast("Import failed: no workflow data found", "error");
             return;
           }
           const first = candidates[0];
@@ -14836,7 +14836,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
             const { flow: flowV2, warnings } = flowV3ToV2ForBuilder(saved);
             warnings.forEach((w) => pushToast(w, "warn"));
             store.initFromFlow(flowV2);
-            title.value = `编辑：${flowV2.name || flowV2.id}`;
+            title.value = `Edit: ${flowV2.name || flowV2.id}`;
             try {
               yield syncTriggersAndSchedules(flowV2.id, flowV2.nodes || []);
             } catch (e2) {
@@ -14846,11 +14846,11 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
             if (Array.isArray(first == null ? void 0 : first.steps) && (!Array.isArray(first == null ? void 0 : first.nodes) || first.nodes.length === 0)) {
               store.importFromSteps();
             }
-            title.value = `编辑：${store.flowLocal.name || store.flowLocal.id}`;
+            title.value = `Edit: ${store.flowLocal.name || store.flowLocal.id}`;
             yield save();
           }
         } catch (e2) {
-          pushToast(`导入失败：${e2 instanceof Error ? e2.message : String(e2)}`, "error");
+          pushToast(`Import failed: ${e2 instanceof Error ? e2.message : String(e2)}`, "error");
         } finally {
           input.value = "";
         }
@@ -14870,7 +14870,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
             flowId: saved.id
           }, startNodeId ? { startNodeId } : {}));
         } catch (e) {
-          pushToast(`运行失败：${e instanceof Error ? e.message : String(e)}`, "error");
+          pushToast(`Run failed: ${e instanceof Error ? e.message : String(e)}`, "error");
         }
       });
     }
@@ -14884,7 +14884,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
           yield rpc.ensureConnected();
           yield rpc.request("rr_v3.enqueueRun", { flowId: saved.id });
         } catch (e) {
-          pushToast(`运行失败：${e instanceof Error ? e.message : String(e)}`, "error");
+          pushToast(`Run failed: ${e instanceof Error ? e.message : String(e)}`, "error");
         }
       });
     }
@@ -14922,7 +14922,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
     onUnmounted(() => document.removeEventListener("keydown", onKey));
     const saveState = ref("idle");
     const saveLabel = computed(
-      () => saveState.value === "saving" ? "保存中…" : saveState.value === "saved" ? "已保存" : ""
+      () => saveState.value === "saving" ? "Saving..." : saveState.value === "saved" ? "Saved" : ""
     );
     let saveTimer = null;
     let statusTimer = null;
@@ -14980,11 +14980,11 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
           "data-theme": theme.value
         }, [
           fallbackNotice.value ? (openBlock(), createElementBlock("div", _hoisted_2, [
-            createBaseVNode("span", null, "已应用回退建议：提升 " + toDisplayString(fallbackNotice.value.type) + " 优先级", 1),
+            createBaseVNode("span", null, "Applied fallback suggestion: promoted " + toDisplayString(fallbackNotice.value.type) + " priority", 1),
             createBaseVNode("button", {
               class: "mini",
               onClick: undoFallbackPromotion
-            }, "撤销")
+            }, "Undo")
           ])) : createCommentVNode("", true),
           createBaseVNode("div", _hoisted_3, [
             createVNode(Canvas, {
@@ -15005,13 +15005,13 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
             createBaseVNode("div", _hoisted_4, [
               createBaseVNode("div", _hoisted_5, [
                 createBaseVNode("strong", _hoisted_6, toDisplayString(title.value), 1),
-                _cache[8] || (_cache[8] = createBaseVNode("span", { class: "tip" }, "工作流可视化编排", -1))
+                _cache[8] || (_cache[8] = createBaseVNode("span", { class: "tip" }, "Visual workflow builder", -1))
               ]),
               createBaseVNode("div", _hoisted_7, [
                 createBaseVNode("button", {
                   class: "top-btn",
                   onClick: exportFlow,
-                  title: "导出 JSON"
+                  title: "Export JSON"
                 }, [..._cache[9] || (_cache[9] = [
                   createBaseVNode("svg", {
                     width: "14",
@@ -15023,7 +15023,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                   }, [
                     createBaseVNode("path", { d: "M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" })
                   ], -1),
-                  createTextVNode(" 导出 ", -1)
+                  createTextVNode(" Export ", -1)
                 ])]),
                 createBaseVNode("label", _hoisted_8, [
                   _cache[10] || (_cache[10] = createBaseVNode("svg", {
@@ -15036,7 +15036,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                   }, [
                     createBaseVNode("path", { d: "M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" })
                   ], -1)),
-                  _cache[11] || (_cache[11] = createTextVNode(" 导入 ", -1)),
+                  _cache[11] || (_cache[11] = createTextVNode(" Import ", -1)),
                   createBaseVNode("input", {
                     type: "file",
                     accept: "application/json",
@@ -15046,7 +15046,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                 createBaseVNode("button", {
                   class: "top-btn",
                   onClick: openRename,
-                  title: "重命名工作流"
+                  title: "Rename workflow"
                 }, [..._cache[12] || (_cache[12] = [
                   createBaseVNode("svg", {
                     width: "14",
@@ -15064,7 +15064,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                 createBaseVNode("button", {
                   class: normalizeClass(["top-btn", { active: triggerPanelVisible.value }]),
                   onClick: _cache[0] || (_cache[0] = ($event) => triggerPanelVisible.value = !triggerPanelVisible.value),
-                  title: "管理触发器"
+                  title: "Manage triggers"
                 }, [..._cache[13] || (_cache[13] = [
                   createBaseVNode("svg", {
                     width: "14",
@@ -15083,7 +15083,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                   class: "top-btn",
                   disabled: !selectedId.value,
                   onClick: runFromSelected,
-                  title: "从选中节点回放"
+                  title: "Run from selected node"
                 }, [..._cache[14] || (_cache[14] = [
                   createBaseVNode("svg", {
                     width: "14",
@@ -15095,12 +15095,12 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                   }, [
                     createBaseVNode("polygon", { points: "5 3 19 12 5 21 5 3" })
                   ], -1),
-                  createTextVNode(" 从选中运行 ", -1)
+                  createTextVNode(" Run from selected ", -1)
                 ])], 8, _hoisted_9),
                 createBaseVNode("button", {
                   class: "top-btn primary",
                   onClick: runAll,
-                  title: "从头回放整流"
+                  title: "Run entire workflow"
                 }, [..._cache[15] || (_cache[15] = [
                   createBaseVNode("svg", {
                     width: "14",
@@ -15112,7 +15112,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                   }, [
                     createBaseVNode("polygon", { points: "5 3 19 12 5 21 5 3" })
                   ], -1),
-                  createTextVNode(" 运行 ", -1)
+                  createTextVNode(" Run ", -1)
                 ])]),
                 _cache[18] || (_cache[18] = createBaseVNode("span", { class: "divider-vert" }, null, -1)),
                 createBaseVNode("span", {
@@ -15135,7 +15135,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                     createBaseVNode("polyline", { points: "17 21 17 13 7 13 7 21" }),
                     createBaseVNode("polyline", { points: "7 3 7 8 15 8" })
                   ], -1),
-                  createTextVNode(" 保存 ", -1)
+                  createTextVNode(" Save ", -1)
                 ])])
               ])
             ]),
@@ -15179,7 +15179,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                 class: "toolbar-btn",
                 onClick: _cache[2] || (_cache[2] = //@ts-ignore
                 (...args) => unref(store).undo && unref(store).undo(...args)),
-                title: "撤销 (⌘/Ctrl+Z)"
+                title: "Undo (⌘/Ctrl+Z)"
               }, [..._cache[19] || (_cache[19] = [
                 createBaseVNode("svg", {
                   width: "16",
@@ -15196,7 +15196,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                 class: "toolbar-btn",
                 onClick: _cache[3] || (_cache[3] = //@ts-ignore
                 (...args) => unref(store).redo && unref(store).redo(...args)),
-                title: "重做 (⌘/Ctrl+Shift+Z)"
+                title: "Redo (⌘/Ctrl+Shift+Z)"
               }, [..._cache[20] || (_cache[20] = [
                 createBaseVNode("svg", {
                   width: "16",
@@ -15214,14 +15214,14 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                 class: "toolbar-btn",
                 onClick: _cache[4] || (_cache[4] = //@ts-ignore
                 (...args) => unref(store).layoutAuto && unref(store).layoutAuto(...args)),
-                title: "自动排版"
+                title: "Auto layout"
               }, [..._cache[21] || (_cache[21] = [
                 createStaticVNode('<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" data-v-29470eb2><rect x="3" y="3" width="7" height="7" rx="1" data-v-29470eb2></rect><rect x="14" y="3" width="7" height="7" rx="1" data-v-29470eb2></rect><rect x="14" y="14" width="7" height="7" rx="1" data-v-29470eb2></rect><rect x="3" y="14" width="7" height="7" rx="1" data-v-29470eb2></rect></svg>', 1)
               ])]),
               createBaseVNode("button", {
                 class: "toolbar-btn",
                 onClick: fitAll,
-                title: "自适应视图"
+                title: "Fit to view"
               }, [..._cache[22] || (_cache[22] = [
                 createBaseVNode("svg", {
                   width: "16",
@@ -15249,7 +15249,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
         renameVisible.value ? (openBlock(), createElementBlock("div", _hoisted_14, [
           createBaseVNode("div", _hoisted_15, [
             createBaseVNode("div", _hoisted_16, [
-              _cache[24] || (_cache[24] = createBaseVNode("div", { class: "title" }, "重命名工作流", -1)),
+              _cache[24] || (_cache[24] = createBaseVNode("div", { class: "title" }, "Rename Workflow", -1)),
               createBaseVNode("button", {
                 class: "close",
                 onClick: _cache[5] || (_cache[5] = ($event) => renameVisible.value = false)
@@ -15257,19 +15257,19 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
             ]),
             createBaseVNode("div", _hoisted_17, [
               createBaseVNode("div", _hoisted_18, [
-                _cache[25] || (_cache[25] = createBaseVNode("label", null, "名称", -1)),
+                _cache[25] || (_cache[25] = createBaseVNode("label", null, "Name", -1)),
                 withDirectives(createBaseVNode("input", {
                   "onUpdate:modelValue": _cache[6] || (_cache[6] = ($event) => renameName.value = $event),
-                  placeholder: "工作流名称"
+                  placeholder: "Workflow name"
                 }, null, 512), [
                   [vModelText, renameName.value]
                 ])
               ]),
               createBaseVNode("div", _hoisted_19, [
-                _cache[26] || (_cache[26] = createBaseVNode("label", null, "描述", -1)),
+                _cache[26] || (_cache[26] = createBaseVNode("label", null, "Description", -1)),
                 withDirectives(createBaseVNode("textarea", {
                   "onUpdate:modelValue": _cache[7] || (_cache[7] = ($event) => renameDesc.value = $event),
-                  placeholder: "可选描述"
+                  placeholder: "Optional description"
                 }, null, 512), [
                   [vModelText, renameDesc.value]
                 ])
@@ -15279,7 +15279,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
               createBaseVNode("button", {
                 class: "primary",
                 onClick: applyRename
-              }, "保存")
+              }, "Save")
             ])
           ])
         ])) : createCommentVNode("", true)

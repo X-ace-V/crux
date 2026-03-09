@@ -694,9 +694,7 @@ function useAgentProjects(options) {
         let allowCreate = false;
         if (validation.needsCreation) {
           const confirmed = confirm(
-            `目录 "${validation.absolute}" 不存在，是否创建？
-
-The directory "${validation.absolute}" does not exist. Create it?`
+            `Directory "${validation.absolute}" does not exist. Create it?`
           );
           if (!confirmed) {
             return null;
@@ -880,12 +878,7 @@ The directory "${validation.absolute}" does not exist. Create it?`
         );
         if (existingProject) {
           const shouldSwitch = confirm(
-            `目录 "${validation.absolute}" 已存在对应的项目：${existingProject.name}
-
-是否切换到该项目？
-
-A project already exists for "${validation.absolute}": ${existingProject.name}
-Switch to that project?`
+            `A project already exists for "${validation.absolute}": ${existingProject.name}. Switch to this project?`
           );
           if (shouldSwitch) {
             selectedProjectId.value = existingProject.id;
@@ -898,9 +891,7 @@ Switch to that project?`
         let allowCreate = false;
         if (validation.needsCreation) {
           const confirmed = confirm(
-            `目录 "${validation.absolute}" 不存在，是否创建？
-
-The directory "${validation.absolute}" does not exist. Create it?`
+            `Directory "${validation.absolute}" does not exist. Create it?`
           );
           if (!confirmed) {
             return null;
@@ -17340,7 +17331,7 @@ const Ir = ["id"], $r = ["title"], Sr = /* @__PURE__ */ defineComponent({
     }, [
       createBaseVNode("span", {
         href: t,
-        title: `查看脚注 ${e.node.id}`,
+        title: `View footnote ${e.node.id}`,
         class: "footnote-link cursor-pointer"
       }, "[" + toDisplayString(e.node.id) + "]", 9, $r)
     ], 8, Ir));
@@ -18282,7 +18273,7 @@ const ga = ["href", "title"], wa = /* @__PURE__ */ defineComponent({
     return (s, a) => (openBlock(), createElementBlock("a", {
       class: "footnote-anchor text-sm text-[#0366d6] hover:underline cursor-pointer",
       href: `#fnref-${e.node.id}`,
-      title: `返回引用 ${e.node.id}`,
+      title: `Back to reference ${e.node.id}`,
       onClick: t
     }, " ↩︎ ", 8, ga));
   }
@@ -20764,8 +20755,8 @@ const bi = {
       html_inline: dn,
       reference: ze,
       html_block: Ci
-      // 可以添加更多节点类型
-      // 例如:custom_node: CustomNode,
+      // More node types can be added here
+      // e.g.: custom_node: CustomNode,
     };
     function nn(i) {
       var L;
@@ -22835,52 +22826,52 @@ const _sfc_main$j = /* @__PURE__ */ defineComponent({
   }
 });
 const loadingTexts = [
-  // 必选神梗
-  "本来应该从从容容游刃有余",
-  "现在是匆匆忙忙连滚带爬",
-  "我知道你很急，但是先别急",
-  "在知识的海洋里狗刨",
-  "让子弹再飞一会儿",
-  "正在为您手搓答案",
-  "浪浪山小妖怪集结中",
-  "别催，已经在写了（新建文件夹）",
-  "正在汗流浃背地思考中",
-  "CPU 都要给我干烧了",
-  // 生活气息
-  "村咖慢焙，精华需要时间",
-  "知识煎饼翻面中",
-  "敬自己一杯，马上好",
-  "正在把灵感放入烤箱",
-  "让答案再泡一会儿",
-  "情绪价值拉满中",
-  "正在为您编织语言的毛衣",
-  // 脑洞大开
-  "神经元蹦迪中",
-  "熬夜的猫头鹰在思考",
-  "给答案上色中",
-  "正在疯狂翻阅知识库",
-  "大脑马戏团开演",
-  "正在把 0 和 1 捏在一起",
-  "正在憋个大招",
-  "放大镜有点起雾，擦擦",
-  "试图理解这个离谱的需求",
-  // 玄幻
-  "正在施法，莫打扰",
-  "唤醒硅基朋友",
-  "正在连接赛博空间的智慧",
-  "道友请留步，正在推演",
-  "穿越知识黑洞",
-  "正在反向解析人类意图",
-  "水晶球有点模糊，拍两下",
-  // 职场
-  "代码跑得比记者还快",
-  "主理人已上线，请稍候",
-  "快马加鞭赶来中",
-  "正在光速搬运知识",
-  "拼图最后一块",
-  "答案即将杀青",
-  "发射倒计时",
-  "目标锁定中"
+  // Fun loading messages
+  "Thinking hard...",
+  "Brewing an answer...",
+  "Almost there...",
+  "On it!",
+  "Working on it...",
+  "Crafting a response...",
+  "Summoning knowledge...",
+  "Hold tight, writing away...",
+  "Sweating over this one...",
+  "CPU is running hot...",
+  // Everyday vibes
+  "Good things take time...",
+  "Flipping the knowledge pancake...",
+  "Cheers, almost ready...",
+  "Baking some inspiration...",
+  "Letting the answer steep...",
+  "Maximizing good vibes...",
+  "Weaving words together...",
+  // Wild ideas
+  "Neurons are dancing...",
+  "The night owl is thinking...",
+  "Coloring the answer...",
+  "Frantically flipping through the archives...",
+  "Brain circus in session...",
+  "Squishing 0s and 1s together...",
+  "Charging up a big move...",
+  "Magnifying glass is foggy, wiping it off...",
+  "Trying to parse this wild request...",
+  // Fantasy
+  "Casting a spell, do not disturb...",
+  "Waking up the silicon brain...",
+  "Connecting to the wisdom of cyberspace...",
+  "Hold on, running the simulation...",
+  "Traversing the knowledge black hole...",
+  "Reverse-engineering human intent...",
+  "Crystal ball is a bit fuzzy, give it a tap...",
+  // Hustle mode
+  "Code running faster than breaking news...",
+  "Manager is online, please wait...",
+  "Galloping over at full speed...",
+  "Transporting knowledge at light speed...",
+  "Last piece of the puzzle...",
+  "Answer is about to wrap...",
+  "Countdown to launch...",
+  "Locking on target..."
 ];
 function getRandomLoadingText() {
   return loadingTexts[Math.floor(Math.random() * loadingTexts.length)];
@@ -27795,7 +27786,7 @@ const _sfc_main$3 = /* @__PURE__ */ defineComponent({
           onClick: handleTriggerClick,
           onDblclick: _cache[0] || (_cache[0] = //@ts-ignore
           (...args) => unref(resetToDefault) && unref(resetToDefault)(...args)),
-          title: "切换页面（可拖拽移动，双击重置位置）"
+          title: "Switch page (drag to move, double-click to reset position)"
         }, [..._cache[5] || (_cache[5] = [
           createBaseVNode("svg", {
             class: "navigator-icon",
@@ -27827,7 +27818,7 @@ const _sfc_main$3 = /* @__PURE__ */ defineComponent({
                 }, ["stop"]))
               }, [
                 createBaseVNode("div", { class: "navigator-header" }, [
-                  _cache[7] || (_cache[7] = createBaseVNode("span", { class: "navigator-title" }, "切换页面", -1)),
+                  _cache[7] || (_cache[7] = createBaseVNode("span", { class: "navigator-title" }, "Switch Page", -1)),
                   createBaseVNode("button", {
                     class: "navigator-close",
                     onClick: closeMenu
@@ -27870,8 +27861,8 @@ const _sfc_main$3 = /* @__PURE__ */ defineComponent({
                       ])
                     ], -1)),
                     _cache[10] || (_cache[10] = createBaseVNode("div", { class: "navigator-item-content" }, [
-                      createBaseVNode("span", { class: "navigator-item-title" }, "智能助手"),
-                      createBaseVNode("span", { class: "navigator-item-desc" }, "AI Agent 对话与任务")
+                      createBaseVNode("span", { class: "navigator-item-title" }, "Smart Assistant"),
+                      createBaseVNode("span", { class: "navigator-item-desc" }, "AI Agent chat & tasks")
                     ], -1)),
                     __props.activeTab === "agent-chat" ? (openBlock(), createElementBlock("div", _hoisted_2$3, [..._cache[8] || (_cache[8] = [
                       createBaseVNode("svg", {
@@ -27911,8 +27902,8 @@ const _sfc_main$3 = /* @__PURE__ */ defineComponent({
                       ])
                     ], -1)),
                     _cache[13] || (_cache[13] = createBaseVNode("div", { class: "navigator-item-content" }, [
-                      createBaseVNode("span", { class: "navigator-item-title" }, "工作流管理"),
-                      createBaseVNode("span", { class: "navigator-item-desc" }, "录制与回放自动化流程")
+                      createBaseVNode("span", { class: "navigator-item-title" }, "Workflow Manager"),
+                      createBaseVNode("span", { class: "navigator-item-desc" }, "Record & replay automation flows")
                     ], -1)),
                     __props.activeTab === "workflows" ? (openBlock(), createElementBlock("div", _hoisted_3$3, [..._cache[11] || (_cache[11] = [
                       createBaseVNode("svg", {
@@ -27952,8 +27943,8 @@ const _sfc_main$3 = /* @__PURE__ */ defineComponent({
                       ])
                     ], -1)),
                     _cache[16] || (_cache[16] = createBaseVNode("div", { class: "navigator-item-content" }, [
-                      createBaseVNode("span", { class: "navigator-item-title" }, "元素标注管理"),
-                      createBaseVNode("span", { class: "navigator-item-desc" }, "管理页面元素标注")
+                      createBaseVNode("span", { class: "navigator-item-title" }, "Element Annotations"),
+                      createBaseVNode("span", { class: "navigator-item-desc" }, "Manage page element annotations")
                     ], -1)),
                     __props.activeTab === "element-markers" ? (openBlock(), createElementBlock("div", _hoisted_4$2, [..._cache[14] || (_cache[14] = [
                       createBaseVNode("svg", {
@@ -28400,16 +28391,16 @@ const _sfc_main$1 = /* @__PURE__ */ defineComponent({
     function getRunStatusText(run) {
       if (run.status) {
         const statusMap = {
-          queued: "排队中",
-          running: "运行中",
-          paused: "已暂停",
-          succeeded: "成功",
-          failed: "失败",
-          canceled: "已取消"
+          queued: "Queued",
+          running: "Running",
+          paused: "Paused",
+          succeeded: "Succeeded",
+          failed: "Failed",
+          canceled: "Canceled"
         };
         return statusMap[run.status] || run.status;
       }
-      return run.success ? "成功" : "失败";
+      return run.success ? "Succeeded" : "Failed";
     }
     function formatTime(dateStr) {
       const date = new Date(dateStr);
@@ -28665,8 +28656,8 @@ const _sfc_main$1 = /* @__PURE__ */ defineComponent({
                           __props.openRunId === run.id ? (openBlock(), createElementBlock("div", _hoisted_26$1, [
                             run.entries.length === 0 && run.status ? (openBlock(), createElementBlock("div", _hoisted_27$1, [
                               createBaseVNode("div", _hoisted_28$1, [
-                                createBaseVNode("span", null, "状态: " + toDisplayString(getRunStatusText(run)), 1),
-                                run.finishedAt ? (openBlock(), createElementBlock("span", _hoisted_29$1, "• 耗时: " + toDisplayString(Math.round(
+                                createBaseVNode("span", null, "Status: " + toDisplayString(getRunStatusText(run)), 1),
+                                run.finishedAt ? (openBlock(), createElementBlock("span", _hoisted_29$1, "• Duration: " + toDisplayString(Math.round(
                                   (new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime()) / 1e3
                                 )) + "s", 1)) : createCommentVNode("", true)
                               ])
@@ -29157,8 +29148,8 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
     const groupedMarkers = computed(() => {
       const groups = /* @__PURE__ */ new Map();
       for (const marker of filteredMarkers.value) {
-        const domain = marker.host || "(本地文件)";
-        const fullUrl = marker.url || "(未知URL)";
+        const domain = marker.host || "(Local file)";
+        const fullUrl = marker.url || "(Unknown URL)";
         if (!groups.has(domain)) {
           groups.set(domain, /* @__PURE__ */ new Map());
         }
@@ -29229,10 +29220,10 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
       });
     }
     function createTrigger() {
-      alert("V3 Trigger 管理尚未实现，暂时无法创建触发器");
+      alert("V3 Trigger management is not yet available. Cannot create triggers at this time.");
     }
     function editTrigger(_id) {
-      alert("V3 Trigger 管理尚未实现，暂时无法编辑触发器");
+      alert("V3 Trigger management is not yet available. Cannot edit triggers at this time.");
     }
     function removeTrigger(id) {
       return __async(this, null, function* () {
@@ -29252,15 +29243,15 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
       });
     }
     function edit(id) {
-      alert("V3 Builder 尚未实现，暂时无法编辑工作流");
+      alert("V3 Builder is not yet available. Cannot edit workflows at this time.");
     }
     function createFlow() {
-      alert("V3 Builder 尚未实现，暂时无法创建工作流");
+      alert("V3 Builder is not yet available. Cannot create workflows at this time.");
     }
     function remove(id) {
       return __async(this, null, function* () {
         try {
-          const ok = confirm("确认删除该工作流？此操作不可恢复");
+          const ok = confirm("Are you sure you want to delete this workflow? This action cannot be undone.");
           if (!ok) return;
           yield workflowsV3.deleteFlow(id);
         } catch (e) {
@@ -29365,7 +29356,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
     function deleteMarker(marker) {
       return __async(this, null, function* () {
         try {
-          const confirmed = confirm(`确定要删除标注 "${marker.name}" 吗?`);
+          const confirmed = confirm(`Are you sure you want to delete annotation "${marker.name}"?`);
           if (!confirmed) return;
           const res = yield chrome.runtime.sendMessage({
             type: BACKGROUND_MESSAGE_TYPES.ELEMENT_MARKER_DELETE,
@@ -29536,7 +29527,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                 withDirectives(createBaseVNode("input", {
                   "onUpdate:modelValue": _cache[1] || (_cache[1] = ($event) => markerSearch.value = $event),
                   class: "em-search-input",
-                  placeholder: "搜索标注名称、选择器...",
+                  placeholder: "Search annotations...",
                   type: "text"
                 }, null, 512), [
                   [vModelText, markerSearch.value]
@@ -29562,7 +29553,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
               createBaseVNode("button", {
                 class: "em-add-btn",
                 onClick: _cache[3] || (_cache[3] = ($event) => openMarkerEditor()),
-                title: "新增标注"
+                title: "Add Annotation"
               }, [..._cache[12] || (_cache[12] = [
                 createBaseVNode("svg", {
                   viewBox: "0 0 20 20",
@@ -29583,7 +29574,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
             }, [
               createBaseVNode("div", _hoisted_8, [
                 createBaseVNode("div", _hoisted_9, [
-                  createBaseVNode("h3", _hoisted_10, toDisplayString(editingMarkerId.value ? "编辑标注" : "新增标注"), 1),
+                  createBaseVNode("h3", _hoisted_10, toDisplayString(editingMarkerId.value ? "Edit Annotation" : "Add Annotation"), 1),
                   createBaseVNode("button", {
                     class: "em-modal-close",
                     onClick: closeMarkerEditor
@@ -29606,11 +29597,11 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                 }, [
                   createBaseVNode("div", _hoisted_11, [
                     createBaseVNode("div", _hoisted_12, [
-                      _cache[14] || (_cache[14] = createBaseVNode("label", { class: "em-field-label" }, "名称", -1)),
+                      _cache[14] || (_cache[14] = createBaseVNode("label", { class: "em-field-label" }, "Name", -1)),
                       withDirectives(createBaseVNode("input", {
                         "onUpdate:modelValue": _cache[4] || (_cache[4] = ($event) => markerForm.value.name = $event),
                         class: "em-input",
-                        placeholder: "例如: 登录按钮",
+                        placeholder: "e.g. Login Button",
                         required: ""
                       }, null, 512), [
                         [vModelText, markerForm.value.name]
@@ -29619,7 +29610,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                   ]),
                   createBaseVNode("div", _hoisted_13, [
                     createBaseVNode("div", _hoisted_14, [
-                      _cache[16] || (_cache[16] = createBaseVNode("label", { class: "em-field-label" }, "选择器类型", -1)),
+                      _cache[16] || (_cache[16] = createBaseVNode("label", { class: "em-field-label" }, "Selector Type", -1)),
                       createBaseVNode("div", _hoisted_15, [
                         withDirectives(createBaseVNode("select", {
                           "onUpdate:modelValue": _cache[5] || (_cache[5] = ($event) => markerForm.value.selectorType = $event),
@@ -29633,15 +29624,15 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                       ])
                     ]),
                     createBaseVNode("div", _hoisted_16, [
-                      _cache[18] || (_cache[18] = createBaseVNode("label", { class: "em-field-label" }, "匹配类型", -1)),
+                      _cache[18] || (_cache[18] = createBaseVNode("label", { class: "em-field-label" }, "Match Type", -1)),
                       createBaseVNode("div", _hoisted_17, [
                         withDirectives(createBaseVNode("select", {
                           "onUpdate:modelValue": _cache[6] || (_cache[6] = ($event) => markerForm.value.matchType = $event),
                           class: "em-select"
                         }, [..._cache[17] || (_cache[17] = [
-                          createBaseVNode("option", { value: "prefix" }, "路径前缀", -1),
-                          createBaseVNode("option", { value: "exact" }, "精确匹配", -1),
-                          createBaseVNode("option", { value: "host" }, "域名", -1)
+                          createBaseVNode("option", { value: "prefix" }, "Path Prefix", -1),
+                          createBaseVNode("option", { value: "exact" }, "Exact Match", -1),
+                          createBaseVNode("option", { value: "host" }, "Domain", -1)
                         ])], 512), [
                           [vModelSelect, markerForm.value.matchType]
                         ])
@@ -29650,11 +29641,11 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                   ]),
                   createBaseVNode("div", _hoisted_18, [
                     createBaseVNode("div", _hoisted_19, [
-                      _cache[19] || (_cache[19] = createBaseVNode("label", { class: "em-field-label" }, "选择器", -1)),
+                      _cache[19] || (_cache[19] = createBaseVNode("label", { class: "em-field-label" }, "Selector", -1)),
                       withDirectives(createBaseVNode("textarea", {
                         "onUpdate:modelValue": _cache[7] || (_cache[7] = ($event) => markerForm.value.selector = $event),
                         class: "em-textarea",
-                        placeholder: "CSS 选择器或 XPath",
+                        placeholder: "CSS selector or XPath",
                         rows: "3",
                         required: ""
                       }, null, 512), [
@@ -29667,8 +29658,8 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                       type: "button",
                       class: "em-btn em-btn-ghost",
                       onClick: closeMarkerEditor
-                    }, " 取消 "),
-                    createBaseVNode("button", _hoisted_21, toDisplayString(editingMarkerId.value ? "更新" : "保存"), 1)
+                    }, " Cancel "),
+                    createBaseVNode("button", _hoisted_21, toDisplayString(editingMarkerId.value ? "Update" : "Save"), 1)
                   ])
                 ], 32)
               ])
@@ -29677,15 +29668,15 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
               createBaseVNode("div", _hoisted_23, [
                 createBaseVNode("span", _hoisted_24, [
                   markerSearch.value ? (openBlock(), createElementBlock(Fragment, { key: 0 }, [
-                    _cache[20] || (_cache[20] = createTextVNode(" 筛选出 ", -1)),
+                    _cache[20] || (_cache[20] = createTextVNode(" Filtered ", -1)),
                     createBaseVNode("strong", null, toDisplayString(filteredMarkers.value.length), 1),
-                    createTextVNode(" 个标注 （共 " + toDisplayString(markers.value.length) + " 个，" + toDisplayString(groupedMarkers.value.length) + " 个域名） ", 1)
+                    createTextVNode(" annotations (total " + toDisplayString(markers.value.length) + ", " + toDisplayString(groupedMarkers.value.length) + " domains) ", 1)
                   ], 64)) : (openBlock(), createElementBlock(Fragment, { key: 1 }, [
-                    _cache[21] || (_cache[21] = createTextVNode(" 共 ", -1)),
+                    _cache[21] || (_cache[21] = createTextVNode(" Total ", -1)),
                     createBaseVNode("strong", null, toDisplayString(markers.value.length), 1),
-                    _cache[22] || (_cache[22] = createTextVNode(" 个标注， ", -1)),
+                    _cache[22] || (_cache[22] = createTextVNode(" annotations, ", -1)),
                     createBaseVNode("strong", null, toDisplayString(groupedMarkers.value.length), 1),
-                    _cache[23] || (_cache[23] = createTextVNode(" 个域名 ", -1))
+                    _cache[23] || (_cache[23] = createTextVNode(" domains ", -1))
                   ], 64))
                 ])
               ]),
@@ -29711,7 +29702,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                         }, null, -1)
                       ])], 2)),
                       createBaseVNode("h3", _hoisted_27, toDisplayString(domainGroup.domain), 1),
-                      createBaseVNode("span", _hoisted_28, toDisplayString(domainGroup.count) + " 个标注", 1)
+                      createBaseVNode("span", _hoisted_28, toDisplayString(domainGroup.count) + " annotations", 1)
                     ])
                   ], 8, _hoisted_25),
                   expandedDomains.value.has(domainGroup.domain) ? (openBlock(), createElementBlock("div", _hoisted_29, [
@@ -29747,7 +29738,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                                     createBaseVNode("button", {
                                       class: "em-action-btn em-action-verify",
                                       onClick: ($event) => validateMarker(marker),
-                                      title: "验证"
+                                      title: "Verify"
                                     }, [..._cache[26] || (_cache[26] = [
                                       createBaseVNode("svg", {
                                         viewBox: "0 0 24 24",
@@ -29764,7 +29755,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                                     createBaseVNode("button", {
                                       class: "em-action-btn em-action-edit",
                                       onClick: ($event) => editMarker(marker),
-                                      title: "编辑"
+                                      title: "Edit"
                                     }, [..._cache[27] || (_cache[27] = [
                                       createBaseVNode("svg", {
                                         viewBox: "0 0 24 24",
@@ -29781,7 +29772,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                                     createBaseVNode("button", {
                                       class: "em-action-btn em-action-delete",
                                       onClick: ($event) => deleteMarker(marker),
-                                      title: "删除"
+                                      title: "Delete"
                                     }, [..._cache[28] || (_cache[28] = [
                                       createBaseVNode("svg", {
                                         viewBox: "0 0 24 24",
@@ -29817,17 +29808,17 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                 ]);
               }), 128))
             ])) : markers.value.length > 0 && filteredMarkers.value.length === 0 ? (openBlock(), createElementBlock("div", _hoisted_45, [
-              _cache[29] || (_cache[29] = createBaseVNode("p", null, "未找到匹配的标注", -1)),
+              _cache[29] || (_cache[29] = createBaseVNode("p", null, "No matching annotations found", -1)),
               createBaseVNode("button", {
                 class: "em-btn em-btn-ghost em-empty-btn",
                 onClick: _cache[8] || (_cache[8] = ($event) => markerSearch.value = "")
-              }, " 清除搜索 ")
+              }, " Clear Search ")
             ])) : (openBlock(), createElementBlock("div", _hoisted_46, [
-              _cache[30] || (_cache[30] = createBaseVNode("p", null, "暂无标注元素", -1)),
+              _cache[30] || (_cache[30] = createBaseVNode("p", null, "No annotations yet", -1)),
               createBaseVNode("button", {
                 class: "em-btn em-btn-primary em-empty-btn",
                 onClick: _cache[9] || (_cache[9] = ($event) => openMarkerEditor())
-              }, " 新增标注 ")
+              }, " Add Annotation ")
             ]))
           ])
         ], 512), [

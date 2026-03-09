@@ -37605,7 +37605,7 @@ ${sanitizedStack}` : message2
     validate: (step) => {
       var _a2, _b2;
       const ok2 = !!((_b2 = (_a2 = step.target) == null ? void 0 : _a2.candidates) == null ? void 0 : _b2.length);
-      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["缺少目标选择器候选"] };
+      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["Missing target selector candidate"] };
     },
     run: (ctx, step) => __async(null, null, function* () {
       var _a2, _b2, _c2, _d2, _e2, _f2, _g2, _h2;
@@ -37704,7 +37704,7 @@ ${sanitizedStack}` : message2
     validate: (step) => {
       var _a2, _b2;
       const ok2 = !!((_b2 = (_a2 = step.target) == null ? void 0 : _a2.candidates) == null ? void 0 : _b2.length) && "value" in step;
-      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["缺少目标选择器候选或输入值"] };
+      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["Missing target selector candidate or input value"] };
     },
     run: (ctx, step) => __async(null, null, function* () {
       var _a2, _b2, _c2, _d2, _e2, _f2, _g2;
@@ -38051,7 +38051,7 @@ ${sanitizedStack}` : message2
   const waitNode = {
     validate: (step) => {
       const ok2 = !!step.condition;
-      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["缺少等待条件"] };
+      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["Missing wait condition"] };
     },
     run: (ctx, step) => __async(null, null, function* () {
       var _a2, _b2, _c2;
@@ -38119,9 +38119,9 @@ ${sanitizedStack}` : message2
       if (ok2 && s.assert && "attribute" in s.assert) {
         const a = s.assert.attribute || {};
         if (!a.selector || !a.name)
-          return { ok: false, errors: ["assert.attribute: 需提供 selector 与 name"] };
+          return { ok: false, errors: ["assert.attribute: selector and name required"] };
       }
-      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["缺少断言条件"] };
+      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["Missing assertion condition"] };
     },
     run: (ctx, step) => __async(null, null, function* () {
       var _a2;
@@ -38201,7 +38201,7 @@ ${sanitizedStack}` : message2
   const navigateNode = {
     validate: (step) => {
       const ok2 = !!step.url;
-      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["缺少 URL"] };
+      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["Missing URL"] };
     },
     run: (_ctx, step) => __async(null, null, function* () {
       const url = step.url;
@@ -38215,7 +38215,7 @@ ${sanitizedStack}` : message2
       const s = step;
       const hasBranches = Array.isArray(s.branches) && s.branches.length > 0;
       const ok2 = hasBranches || !!s.condition;
-      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["缺少条件或分支"] };
+      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["Missing condition or branches"] };
     },
     run: (ctx, step) => __async(null, null, function* () {
       const s = step;
@@ -38265,7 +38265,7 @@ ${sanitizedStack}` : message2
     validate: (step) => {
       const s = step;
       const ok2 = typeof s.listVar === "string" && s.listVar && typeof s.subflowId === "string" && s.subflowId;
-      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["foreach: 需提供 listVar 与 subflowId"] };
+      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["foreach: listVar and subflowId required"] };
     },
     run: (_ctx, step) => __async(null, null, function* () {
       var _a2;
@@ -38289,7 +38289,7 @@ ${sanitizedStack}` : message2
     validate: (step) => {
       const s = step;
       const ok2 = !!s.condition && typeof s.subflowId === "string" && s.subflowId;
-      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["while: 需提供 condition 与 subflowId"] };
+      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["while: condition and subflowId required"] };
     },
     run: (_ctx, step) => __async(null, null, function* () {
       var _a2;
@@ -38309,7 +38309,7 @@ ${sanitizedStack}` : message2
     validate: (step) => {
       const s = step;
       const ok2 = typeof s.flowId === "string" && !!s.flowId;
-      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["需提供 flowId"] };
+      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["flowId required"] };
     },
     run: (ctx, step) => __async(null, null, function* () {
       var _a2, _b2, _c2, _d2;
@@ -38431,7 +38431,7 @@ ${sanitizedStack}` : message2
       var _a2, _b2;
       const s = step;
       const ok2 = !!((_b2 = (_a2 = s == null ? void 0 : s.target) == null ? void 0 : _a2.candidates) == null ? void 0 : _b2.length) && typeof (s == null ? void 0 : s.event) === "string" && s.event;
-      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["缺少目标选择器或事件类型"] };
+      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["Missing target selector or event type"] };
     },
     run: (ctx, step) => __async(null, null, function* () {
       var _a2, _b2, _c2;
@@ -38486,7 +38486,7 @@ ${sanitizedStack}` : message2
       var _a2, _b2;
       const s = step;
       const ok2 = !!((_b2 = (_a2 = s == null ? void 0 : s.target) == null ? void 0 : _a2.candidates) == null ? void 0 : _b2.length) && typeof (s == null ? void 0 : s.name) === "string" && s.name;
-      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["需提供目标选择器与属性名"] };
+      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["Target selector and attribute name required"] };
     },
     run: (ctx, step) => __async(null, null, function* () {
       var _a2, _b2, _c2, _d2;
@@ -38573,7 +38573,7 @@ ${sanitizedStack}` : message2
     validate: (step) => {
       const s = step;
       const ok2 = typeof (s == null ? void 0 : s.selector) === "string" && s.selector && typeof (s == null ? void 0 : s.subflowId) === "string" && s.subflowId;
-      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["需提供 selector 与 subflowId"] };
+      return ok2 ? { ok: ok2 } : { ok: ok2, errors: ["selector and subflowId required"] };
     },
     run: (ctx, step) => __async(null, null, function* () {
       var _a2, _b2;
@@ -45723,7 +45723,7 @@ ${sanitizedStack}` : message2
         try {
           yield chrome.contextMenus.create({
             id,
-            title: t.title || "运行工作流",
+            title: t.title || "Run workflow",
             contexts: t.contexts || ["all"]
           });
           rrContextMenuIds.add(id);
@@ -45858,7 +45858,7 @@ ${sanitizedStack}` : message2
         }
         yield chrome.contextMenus.create({
           id: CONTEXT_MENU_ID$1,
-          title: "标注元素",
+          title: "Annotate Element",
           contexts: ["all"]
         });
       } catch (e) {
@@ -46638,7 +46638,7 @@ ${sanitizedStack}` : message2
         }
         yield chrome.contextMenus.create({
           id: CONTEXT_MENU_ID,
-          title: "切换网页编辑模式",
+          title: "Toggle Web Edit Mode",
           contexts: ["all"]
         });
       } catch (error) {
@@ -47234,7 +47234,7 @@ ${sanitizedStack}` : message2
             if (!projectId) {
               return sendResponse({
                 success: false,
-                error: "No Agent project selected. Open Side Panel → 智能助手 and select/create a project first."
+                error: "No Agent project selected. Open Side Panel → AI Assistant and select/create a project first."
               });
             }
             const instruction = buildAgentPrompt(payload);

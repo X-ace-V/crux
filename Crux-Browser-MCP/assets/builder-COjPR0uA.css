@@ -664,7 +664,7 @@
 /* 图标颜色方案 - 参考图片风格 */
 /* Solid color icon backgrounds (no gradients) */
 [data-v-12f5b3ce] .icon-navigate {
-  background: #667eea;
+  background: #B9E0A6;
 }
 [data-v-12f5b3ce] .icon-click {
   background: #f5576c;
@@ -952,7 +952,7 @@
   color: #fff;
 }
 .icon-navigate[data-v-97fbd4bc] {
-  background: #667eea;
+  background: #B9E0A6;
 }
 .icon-click[data-v-97fbd4bc] {
   background: #f5576c;

@@ -989,7 +989,7 @@ const _sfc_main$1 = /* @__PURE__ */ defineComponent({
           createBaseVNode("button", {
             class: "back-button",
             onClick: _cache[0] || (_cache[0] = ($event) => _ctx.$emit("back")),
-            title: "返回首页"
+            title: "Back to Home"
           }, [..._cache[6] || (_cache[6] = [
             createBaseVNode("svg", {
               viewBox: "0 0 24 24",
@@ -1005,9 +1005,9 @@ const _sfc_main$1 = /* @__PURE__ */ defineComponent({
                 d: "M15 19l-7-7 7-7"
               })
             ], -1),
-            createBaseVNode("span", null, "返回", -1)
+            createBaseVNode("span", null, "Back", -1)
           ])]),
-          _cache[7] || (_cache[7] = createBaseVNode("h2", { class: "page-title" }, "本地模型", -1))
+          _cache[7] || (_cache[7] = createBaseVNode("h2", { class: "page-title" }, "Local Models", -1))
         ]),
         createBaseVNode("div", _hoisted_3$1, [
           createBaseVNode("div", _hoisted_4$1, [
@@ -1258,11 +1258,11 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
       }
     }
     const startRecording = () => __async(null, null, function* () {
-      showComingSoonToast("录制回放");
+      showComingSoonToast("Record & Replay");
       return;
     });
     const stopRecording = () => __async(null, null, function* () {
-      showComingSoonToast("录制回放");
+      showComingSoonToast("Record & Replay");
       return;
     });
     const nativeConnectionStatus = ref("unknown");
@@ -1349,7 +1349,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
       });
     }
     function openWorkflowSidepanel() {
-      showComingSoonToast("工作流管理");
+      showComingSoonToast("Workflows");
     }
     function openElementMarkerSidepanel() {
       openSidepanelAndClose("element-markers");
@@ -1362,7 +1362,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
         try {
           yield chrome.runtime.sendMessage({ type: BACKGROUND_MESSAGE_TYPES.WEB_EDITOR_TOGGLE });
         } catch (error) {
-          console.warn("切换网页编辑模式失败:", error);
+          console.warn("Failed to toggle web edit mode:", error);
         }
       });
     }
@@ -1371,7 +1371,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
         try {
           const [tab] = yield chrome.tabs.query({ active: true, currentWindow: true });
           if (!(tab == null ? void 0 : tab.id)) {
-            console.warn("无法获取当前tab");
+            console.warn("Unable to get current tab");
             return;
           }
           yield chrome.runtime.sendMessage({
@@ -1379,7 +1379,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
             tabId: tab.id
           });
         } catch (error) {
-          console.warn("开启元素标注失败:", error);
+          console.warn("Failed to toggle element annotations:", error);
         }
       });
     }
@@ -2035,7 +2035,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
         withDirectives(createBaseVNode("div", _hoisted_2, [
           _cache[12] || (_cache[12] = createBaseVNode("div", { class: "header" }, [
             createBaseVNode("div", { class: "header-content" }, [
-              createBaseVNode("h1", { class: "header-title" }, "Chrome MCP Server")
+              createBaseVNode("h1", { class: "header-title" }, "Crux Browser")
             ])
           ], -1)),
           createBaseVNode("div", _hoisted_3, [
@@ -2094,46 +2094,46 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
               ])
             ]),
             createBaseVNode("div", _hoisted_23, [
-              _cache[3] || (_cache[3] = createBaseVNode("h2", { class: "section-title" }, "快捷工具", -1)),
+              _cache[3] || (_cache[3] = createBaseVNode("h2", { class: "section-title" }, "Quick Tools", -1)),
               createBaseVNode("div", _hoisted_24, [
                 createBaseVNode("button", {
                   class: "rr-icon-btn rr-icon-btn-record rr-icon-btn-coming-soon has-tooltip",
                   onClick: startRecording,
-                  "data-tooltip": "录制功能开发中"
+                  "data-tooltip": "Recording coming soon"
                 }, [
                   createVNode(unref(_sfc_main$8), { recording: false })
                 ]),
                 createBaseVNode("button", {
                   class: "rr-icon-btn rr-icon-btn-stop rr-icon-btn-coming-soon has-tooltip",
                   onClick: stopRecording,
-                  "data-tooltip": "录制功能开发中"
+                  "data-tooltip": "Recording coming soon"
                 }, [
                   createVNode(unref(_sfc_main$7))
                 ]),
                 createBaseVNode("button", {
                   class: "rr-icon-btn rr-icon-btn-edit has-tooltip",
                   onClick: toggleWebEditor,
-                  "data-tooltip": "开启页面编辑模式"
+                  "data-tooltip": "Toggle page edit mode"
                 }, [
                   createVNode(unref(_sfc_main$4))
                 ]),
                 createBaseVNode("button", {
                   class: "rr-icon-btn rr-icon-btn-marker has-tooltip",
                   onClick: toggleElementMarker,
-                  "data-tooltip": "开启元素标注"
+                  "data-tooltip": "Toggle element annotations"
                 }, [
                   createVNode(unref(_sfc_main$3))
                 ])
               ])
             ]),
             createBaseVNode("div", _hoisted_25, [
-              _cache[8] || (_cache[8] = createBaseVNode("h2", { class: "section-title" }, "管理入口", -1)),
+              _cache[8] || (_cache[8] = createBaseVNode("h2", { class: "section-title" }, "Management", -1)),
               createBaseVNode("div", _hoisted_26, [
                 createBaseVNode("button", {
                   class: "entry-item",
                   onClick: openAgentSidepanel
                 }, [..._cache[4] || (_cache[4] = [
-                  createStaticVNode('<div class="entry-icon agent" data-v-df3c7f5b><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" data-v-df3c7f5b><path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" data-v-df3c7f5b></path></svg></div><div class="entry-content" data-v-df3c7f5b><span class="entry-title" data-v-df3c7f5b>智能助手</span><span class="entry-desc" data-v-df3c7f5b>AI Agent 对话与任务</span></div><svg class="entry-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" data-v-df3c7f5b><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" data-v-df3c7f5b></path></svg>', 3)
+                  createStaticVNode('<div class="entry-icon agent" data-v-df3c7f5b><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" data-v-df3c7f5b><path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" data-v-df3c7f5b></path></svg></div><div class="entry-content" data-v-df3c7f5b><span class="entry-title" data-v-df3c7f5b>AI Assistant</span><span class="entry-desc" data-v-df3c7f5b>AI Agent chat & tasks</span></div><svg class="entry-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" data-v-df3c7f5b><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" data-v-df3c7f5b></path></svg>', 3)
                 ])]),
                 createBaseVNode("button", {
                   class: "entry-item entry-item-coming-soon",
@@ -2142,19 +2142,19 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                   createBaseVNode("div", _hoisted_27, [
                     createVNode(unref(_sfc_main$6))
                   ]),
-                  _cache[5] || (_cache[5] = createStaticVNode('<div class="entry-content" data-v-df3c7f5b><span class="entry-title" data-v-df3c7f5b> 工作流管理 <span class="coming-soon-badge" data-v-df3c7f5b>Coming Soon</span></span><span class="entry-desc" data-v-df3c7f5b>录制与回放自动化流程</span></div><svg class="entry-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" data-v-df3c7f5b><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" data-v-df3c7f5b></path></svg>', 2))
+                  _cache[5] || (_cache[5] = createStaticVNode('<div class="entry-content" data-v-df3c7f5b><span class="entry-title" data-v-df3c7f5b> Workflows <span class="coming-soon-badge" data-v-df3c7f5b>Coming Soon</span></span><span class="entry-desc" data-v-df3c7f5b>Record & replay automation</span></div><svg class="entry-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" data-v-df3c7f5b><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" data-v-df3c7f5b></path></svg>', 2))
                 ]),
                 createBaseVNode("button", {
                   class: "entry-item",
                   onClick: openElementMarkerSidepanel
                 }, [..._cache[6] || (_cache[6] = [
-                  createStaticVNode('<div class="entry-icon marker" data-v-df3c7f5b><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" data-v-df3c7f5b><path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" data-v-df3c7f5b></path></svg></div><div class="entry-content" data-v-df3c7f5b><span class="entry-title" data-v-df3c7f5b>元素标注管理</span><span class="entry-desc" data-v-df3c7f5b>管理页面元素标注</span></div><svg class="entry-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" data-v-df3c7f5b><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" data-v-df3c7f5b></path></svg>', 3)
+                  createStaticVNode('<div class="entry-icon marker" data-v-df3c7f5b><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" data-v-df3c7f5b><path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" data-v-df3c7f5b></path></svg></div><div class="entry-content" data-v-df3c7f5b><span class="entry-title" data-v-df3c7f5b>Element Annotations</span><span class="entry-desc" data-v-df3c7f5b>Manage page annotations</span></div><svg class="entry-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" data-v-df3c7f5b><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" data-v-df3c7f5b></path></svg>', 3)
                 ])]),
                 createBaseVNode("button", {
                   class: "entry-item",
                   onClick: _cache[0] || (_cache[0] = ($event) => currentView.value = "local-model")
                 }, [..._cache[7] || (_cache[7] = [
-                  createStaticVNode('<div class="entry-icon model" data-v-df3c7f5b><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" data-v-df3c7f5b><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" data-v-df3c7f5b></path></svg></div><div class="entry-content" data-v-df3c7f5b><span class="entry-title" data-v-df3c7f5b>本地模型</span><span class="entry-desc" data-v-df3c7f5b>语义引擎与模型管理</span></div><svg class="entry-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" data-v-df3c7f5b><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" data-v-df3c7f5b></path></svg>', 3)
+                  createStaticVNode('<div class="entry-icon model" data-v-df3c7f5b><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" data-v-df3c7f5b><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" data-v-df3c7f5b></path></svg></div><div class="entry-content" data-v-df3c7f5b><span class="entry-title" data-v-df3c7f5b>Local Models</span><span class="entry-desc" data-v-df3c7f5b>Semantic engine & models</span></div><svg class="entry-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" data-v-df3c7f5b><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" data-v-df3c7f5b></path></svg>', 3)
                 ])])
               ])
             ])
@@ -2202,7 +2202,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                 createTextVNode(" Docs ", -1)
               ])])
             ]),
-            _cache[11] || (_cache[11] = createBaseVNode("p", { class: "footer-text" }, "chrome mcp server for ai", -1))
+            _cache[11] || (_cache[11] = createBaseVNode("p", { class: "footer-text" }, "Crux Browser for AI", -1))
           ])
         ], 512), [
           [vShow, currentView.value === "home"]
@@ -2274,7 +2274,7 @@ const _sfc_main = /* @__PURE__ */ defineComponent({
                   "stroke-linejoin": "round"
                 })
               ], -1)),
-              createBaseVNode("span", null, toDisplayString(comingSoonToast.value.feature) + " 功能开发中，敬请期待", 1)
+              createBaseVNode("span", null, toDisplayString(comingSoonToast.value.feature) + " Coming soon", 1)
             ])) : createCommentVNode("", true)
           ]),
           _: 1
