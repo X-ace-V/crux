@@ -58,6 +58,7 @@ import {
   saveProviderKeyRoute,
   deleteProviderKeyRoute,
 } from './models.js';
+import { transcribeRoute } from './audio.js';
 import { registerAuthRoutes } from './auth/auth.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
@@ -137,5 +138,8 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/models/providers', getProvidersRoute);
   fastify.post('/api/models/providers/:id/key', saveProviderKeyRoute);
   fastify.delete('/api/models/providers/:id/key', deleteProviderKeyRoute);
+
+  // --- Audio Transcription ---
+  fastify.post('/api/audio/transcribe', transcribeRoute);
 
 };

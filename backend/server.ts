@@ -17,6 +17,7 @@ import { initDatabase } from './services/database.js';
 import { globalState } from './state.js';
 import { generateSandboxSystemPrompt } from './services/systemPrompt.js';
 import { getAllProviderKeys } from './services/apiKeys.js';
+import { warmUpWhisper } from './services/localWhisper.js';
 import { getDynamicDefaults } from './config/modelConfig.js';
 import { ensureCruxDataDir } from './services/storage.js';
 import { requireAuth } from './auth/authMiddleware.js';
@@ -61,6 +62,9 @@ fastify.addHook('onRequest', async (req, reply) => {
 
 // Register routes
 registerRoutes(fastify);
+
+// Pre-load Whisper model in background (so first STT request is fast)
+warmUpWhisper();
 
 // ============================================
 // Data Directory Setup + Migration
