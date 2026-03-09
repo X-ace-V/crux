@@ -41,6 +41,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Screen capture for screen-viewing mode
   captureScreen: () => ipcRenderer.invoke('capture-screen'),
 
+  // Continuous screen stream
+  startScreenStream: () => ipcRenderer.send('start-screen-stream'),
+  stopScreenStream: () => ipcRenderer.send('stop-screen-stream'),
+  onScreenFrame: (callback) => {
+    const handler = (_, dataUrl) => callback(dataUrl);
+    ipcRenderer.on('screen-frame', handler);
+    return () => ipcRenderer.removeListener('screen-frame', handler);
+  },
+
   // Overlay activation — receives sessionId from main when overlay is shown
   onOverlayActivate: (callback) => {
     const handler = (_, sessionId) => callback(sessionId);

@@ -624,15 +624,13 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     try {
       await cancelGenerationApi(session.sessionId);
       console.log('[Cowork] Cancel API call succeeded');
-      // Safety fallback: if the backend doesn't send a session_idle SSE event
-      // within 3s, force-reset so the user isn't stuck with the stop button.
-      if (cancelFallbackRef.current) clearTimeout(cancelFallbackRef.current);
-      cancelFallbackRef.current = setTimeout(() => {
-        console.warn('[Cowork] Cancel fallback: forcing state reset (no session_idle received)');
-        resetSSEState();
-        session.setIsLoading(false);
+      // Immediately reset state — backend is idle now, don't wait for SSE event
+      if (cancelFallbackRef.current) {
+        clearTimeout(cancelFallbackRef.current);
         cancelFallbackRef.current = null;
-      }, 3000);
+      }
+      resetSSEState();
+      session.setIsLoading(false);
     } catch (err) {
       console.error('[Cowork] Cancel generation error:', err);
       // On error, force-reset so user isn't stuck with the stop button

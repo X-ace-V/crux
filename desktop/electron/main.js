@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen, desktopCapturer } from 'electron';
+import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen, desktopCapturer, session, systemPreferences } from 'electron';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
@@ -38,6 +38,7 @@ let mainWindow = null;
 let overlayWindow = null;
 let overlayReady = false;
 let pendingActivation = null; // { sessionId: string | null } | null
+let screenStreamInterval = null; // interval ID for continuous screen capture
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -112,6 +113,7 @@ function createOverlayWindow() {
 
   overlayWindow.setIgnoreMouseEvents(true, { forward: true });
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlayWindow.setContentProtection(true);
 
   if (isDev) {
     overlayWindow.loadURL('http://localhost:5173?overlay=true');
@@ -179,6 +181,22 @@ app.on('before-quit', () => {
 
 app.whenReady().then(() => {
   setupApplicationMenu();
+
+  // Grant microphone permission for STT
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    if (permission === 'media') {
+      callback(true);
+      return;
+    }
+    callback(true);
+  });
+
+  // Request macOS system-level microphone access
+  if (process.platform === 'darwin') {
+    systemPreferences.askForMediaAccess('microphone').then((granted) => {
+      console.log(`[Mic] macOS microphone access: ${granted ? 'granted' : 'denied'}`);
+    });
+  }
 });
 
 // Handle folder selection
@@ -293,6 +311,47 @@ ipcMain.handle('capture-screen', async () => {
   } catch (err) {
     console.error('Screen capture failed:', err);
     return null;
+  }
+});
+
+// --- Continuous screen capture stream ---
+ipcMain.on('start-screen-stream', (event) => {
+  // Prevent duplicate intervals
+  if (screenStreamInterval) return;
+
+  const sender = event.sender;
+
+  screenStreamInterval = setInterval(async () => {
+    try {
+      if (sender.isDestroyed()) {
+        clearInterval(screenStreamInterval);
+        screenStreamInterval = null;
+        return;
+      }
+
+      const sources = await desktopCapturer.getSources({
+        types: ['screen'],
+        thumbnailSize: { width: 1280, height: 720 },
+      });
+
+      if (sources.length === 0) return;
+
+      const thumbnail = sources[0].thumbnail;
+      if (thumbnail.isEmpty()) return;
+
+      const jpegBuffer = thumbnail.toJPEG(70);
+      const base64 = jpegBuffer.toString('base64');
+      sender.send('screen-frame', `data:image/jpeg;base64,${base64}`);
+    } catch (err) {
+      console.error('Screen stream capture failed:', err);
+    }
+  }, 2000);
+});
+
+ipcMain.on('stop-screen-stream', () => {
+  if (screenStreamInterval) {
+    clearInterval(screenStreamInterval);
+    screenStreamInterval = null;
   }
 });
 

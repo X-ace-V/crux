@@ -2,10 +2,24 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import { useCowork } from '../../context/CoworkContext';
 import { useDraggable } from '../../hooks/useDraggable';
+import { useScreenStream } from '../../hooks/useScreenStream';
+import { useSpeechToText } from '../../hooks/useSpeechToText';
 import { MODEL_PROVIDERS } from '../chat/ModelSelectMenu';
 import { uploadImage } from '../../api/coworkApi';
 import type { ChatImage } from '../../types/cowork';
 import type { Attachment } from '../../types/chat';
+
+declare global {
+  interface Window {
+    electronAPI?: {
+      captureScreen?: () => Promise<string | null>;
+      startScreenStream?: () => void;
+      stopScreenStream?: () => void;
+      onScreenFrame?: (callback: (dataUrl: string) => void) => () => void;
+      [key: string]: unknown;
+    };
+  }
+}
 
 import PlusWhite from '../../assets/plus-white.svg';
 import PlusBlack from '../../assets/plus-black.svg';
@@ -13,6 +27,8 @@ import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
 import SquareIcon from '../../assets/square.svg';
 import EnterIcon from '../../assets/enter.svg';
+import MicWhite from '../../assets/mic-white.svg';
+import MicBlack from '../../assets/mic-black.svg';
 
 import OverlayPlusMenu from './OverlayPlusMenu';
 import OverlayModelMenu from './OverlayModelMenu';
@@ -88,6 +104,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const [isSending, setIsSending] = useState(false);
   const [folderStatus, setFolderStatus] = useState<string | null>(null);
   const [isScreenViewing, setIsScreenViewing] = useState(false);
+  const [isMicActive, setIsMicActive] = useState(false);
+  const isMicActiveRef = useRef(false); // sync guard for async voice callbacks
+
+  // Continuous screen stream hook
+  const { latestFrameRef, startStream, stopStream } = useScreenStream();
 
   const { position, onMouseDown, elementRef } = useDraggable({
     initialPosition: {
@@ -109,6 +130,56 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const isIdle = !isBusy;
   const isWaiting = isBusy && !hasThinkingSteps && !hasRunningToolEvents;
   const isActive = isBusy && (hasThinkingSteps || hasRunningToolEvents);
+
+  // Voice auto-send: when user stops speaking for ~1.5s, fire this
+  const handleVoiceSend = useCallback(async (voiceText: string) => {
+    // Ref check: if mic was stopped before this callback fires, discard
+    if (!isMicActiveRef.current) return;
+    if (isBusy || !voiceText.trim()) return;
+
+    const images: ChatImage[] = [];
+
+    // Attach screen if viewing
+    if (isScreenViewing) {
+      try {
+        const dataUrl = latestFrameRef.current || await window.electronAPI?.captureScreen?.();
+        if (dataUrl && dataUrl.startsWith('data:image')) {
+          const base64 = dataUrl.split(',')[1];
+          const byteString = atob(base64);
+          const bytes = new Uint8Array(byteString.length);
+          for (let i = 0; i < byteString.length; i++) {
+            bytes[i] = byteString.charCodeAt(i);
+          }
+          const blob = new Blob([bytes], { type: 'image/jpeg' });
+          if (blob.size > 0) {
+            const file = new File([blob], `screen-${Date.now()}.jpg`, { type: 'image/jpeg' });
+            const currentSessionId = sessionId || crypto.randomUUID();
+            const uploadResult = await uploadImage(file, currentSessionId);
+            if (uploadResult?.id) {
+              images.push({ id: uploadResult.id, name: file.name });
+            }
+          }
+        }
+      } catch (err) {
+        console.error('[ScreenView] Capture failed:', err);
+      }
+    }
+
+    setIsSending(true);
+    sendMessage(
+      voiceText.trim(),
+      images.length > 0 ? images : undefined,
+      undefined
+    );
+    setInputText('');
+    setBoxHeight(MIN_BOX_H);
+  }, [isBusy, isScreenViewing, latestFrameRef, sessionId, sendMessage]);
+
+  // Speech-to-text hook — auto-sends after silence (local Whisper, no provider dependency)
+  const { isListening, transcript, interimText, clearTranscript, startListening, stopListening } = useSpeechToText({
+    onUtteranceEnd: handleVoiceSend,
+    silenceTimeout: 800,
+  });
 
   // Status text for active state
   let statusText = '';
@@ -132,7 +203,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
   const availableProviderIds = availableProviders?.filter(p => p.hasKey).map(p => p.id);
 
-  const canSend = inputText.trim().length > 0 && !isBusy;
+  const hasVoiceContent = isMicActive && transcript.trim().length > 0;
+  const canSend = (inputText.trim().length > 0 || hasVoiceContent) && !isBusy;
 
   // --- Auto-focus textarea on mount ---
   useEffect(() => {
@@ -167,10 +239,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
     const attachments = selectedFiles.filter(att => att.uploadedId && !att.uploading && !att.error);
 
-    // If screen viewing is active, capture a fresh screenshot and attach it
+    // If screen viewing is active, use the latest frame from the continuous stream
     if (isScreenViewing) {
       try {
-        const dataUrl = await window.electronAPI?.captureScreen?.();
+        // Prefer latest frame from continuous stream; fall back to one-shot capture
+        const dataUrl = latestFrameRef.current || await window.electronAPI?.captureScreen?.();
         if (dataUrl && dataUrl.startsWith('data:image')) {
           const base64 = dataUrl.split(',')[1];
           const byteString = atob(base64);
@@ -193,19 +266,37 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       }
     }
 
+    // Build final message text — use voice transcript if no typed text
+    let finalText = inputText;
+    if (isMicActive && transcript.trim()) {
+      if (inputText.trim()) {
+        finalText = `[Voice context]: ${transcript.trim()}\n\n${inputText}`;
+      } else {
+        finalText = transcript.trim();
+      }
+      clearTranscript();
+    }
+
     setIsSending(true);
     sendMessage(
-      inputText,
+      finalText,
       images.length > 0 ? images : undefined,
       attachments.length > 0 ? attachments : undefined
     );
     setInputText('');
     setSelectedFiles([]);
     setBoxHeight(MIN_BOX_H);
-  }, [canSend, inputText, selectedFiles, sendMessage, isScreenViewing, sessionId]);
+  }, [canSend, inputText, selectedFiles, sendMessage, isScreenViewing, sessionId, isMicActive, transcript, clearTranscript, latestFrameRef]);
 
   const handleStop = () => {
     cancelGeneration();
+    // Halt mic and arc so everything stops cleanly
+    if (isMicActive) {
+      isMicActiveRef.current = false; // sync ref immediately — blocks pending voice sends
+      stopListening();
+      setIsMicActive(false);
+    }
+    setIsSending(false);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -245,17 +336,48 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     });
   };
 
-  // Clear local isSending once backend state takes over or agent finishes
+  // Clear local isSending once backend state takes over (isAgentWorking=true)
+  // or when agent finishes (isAgentWorking goes back to false after being true)
   useEffect(() => {
-    if (isAgentWorking || !isSending) {
+    if (isSending) {
       setIsSending(false);
     }
   }, [isAgentWorking]);
 
-  // --- Screen viewing mode: toggle only, capture happens at send time ---
+  // --- Screen viewing mode: start/stop continuous capture ---
   const handleToggleScreenViewing = useCallback(() => {
-    setIsScreenViewing(prev => !prev);
-  }, []);
+    setIsScreenViewing(prev => {
+      const next = !prev;
+      if (next) {
+        startStream();
+      } else {
+        stopStream();
+        // Also stop mic when Vw is turned off
+        if (isMicActive) {
+          isMicActiveRef.current = false; // sync ref immediately
+          stopListening();
+          setIsMicActive(false);
+          setIsSending(false);
+        }
+      }
+      return next;
+    });
+  }, [startStream, stopStream, isMicActive, stopListening]);
+
+  // --- Mic toggle: start/stop speech recognition ---
+  const handleToggleMic = useCallback(() => {
+    setIsMicActive(prev => {
+      const next = !prev;
+      isMicActiveRef.current = next; // sync ref immediately
+      if (next) {
+        startListening();
+      } else {
+        stopListening();
+        setIsSending(false);
+      }
+      return next;
+    });
+  }, [startListening, stopListening]);
 
   const showArc = isSending || isWaiting || isActive;
 
@@ -382,7 +504,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             ) : isIdle ? (
               <textarea
                 ref={textareaRef}
-                placeholder="Ask anything"
+                placeholder={isMicActive ? (interimText || transcript.slice(-60) || '🎙 Listening...') : 'Ask anything'}
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
                 onKeyDown={handleKeyDown}
@@ -419,25 +541,51 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               </button>
             )}
 
-            {/* Send / Stop button */}
+            {/* Send / Mic / Stop button */}
             {isIdle ? (
-              <button
-                onClick={handleSend}
-                className={`
-                  w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start
-                  transition-colors duration-200 cursor-pointer
-                  ${canSend
-                    ? (isDark ? 'bg-white' : 'bg-light-stroke')
-                    : 'bg-white/10 dark:bg-white/5'
-                  }
-                `}
-              >
-                <img
-                  src={canSend ? UpArrowBlack : (isDark ? UpArrowWhite : UpArrowBlack)}
-                  alt="Send"
-                  className="w-4 h-4"
-                />
-              </button>
+              // Show mic button when: Vw is on, input is empty, provider supports STT
+              isScreenViewing && !inputText.trim() ? (
+                <button
+                  onClick={handleToggleMic}
+                  className={`
+                    w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start
+                    transition-colors duration-200 cursor-pointer
+                    ${isMicActive
+                      ? 'bg-[#4dd0e1]/20 animate-pulse'
+                      : 'bg-white/10 dark:bg-white/5 hover:bg-white/20 dark:hover:bg-white/10'
+                    }
+                  `}
+                  title={isMicActive ? 'Stop listening' : 'Start listening'}
+                >
+                  <img
+                    src={isDark ? MicWhite : MicBlack}
+                    alt="Mic"
+                    className="w-4 h-4"
+                    style={isMicActive
+                      ? { filter: 'brightness(0) saturate(100%) invert(73%) sepia(30%) saturate(1000%) hue-rotate(150deg) brightness(105%) drop-shadow(0 0 4px #4dd0e1)' }
+                      : { opacity: 0.6 }
+                    }
+                  />
+                </button>
+              ) : (
+                <button
+                  onClick={handleSend}
+                  className={`
+                    w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start
+                    transition-colors duration-200 cursor-pointer
+                    ${canSend
+                      ? (isDark ? 'bg-white' : 'bg-light-stroke')
+                      : 'bg-white/10 dark:bg-white/5'
+                    }
+                  `}
+                >
+                  <img
+                    src={canSend ? UpArrowBlack : (isDark ? UpArrowWhite : UpArrowBlack)}
+                    alt="Send"
+                    className="w-4 h-4"
+                  />
+                </button>
+              )
             ) : (
               <button
                 onClick={handleStop}

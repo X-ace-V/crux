@@ -675,6 +675,29 @@ export const deleteProviderKeyApi = async (providerId: string): Promise<void> =>
   }
 };
 
+// --- Audio Transcription ---
+
+/**
+ * Send an audio blob to the backend for speech-to-text transcription.
+ * Uses local Whisper on the backend — no API keys or cloud providers needed.
+ */
+export const transcribeAudio = async (audioBlob: Blob): Promise<{ text: string }> => {
+  const formData = new FormData();
+  formData.append('file', audioBlob, 'recording.wav');
+
+  const response = await apiFetch(`${COWORK_API_URL}/audio/transcribe`, {
+    method: 'POST',
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Transcription failed' }));
+    throw new Error(error.error || 'Failed to transcribe audio');
+  }
+
+  return response.json();
+};
+
 // --- Usage APIs ---
 
 export interface ModelTotalUsage {
