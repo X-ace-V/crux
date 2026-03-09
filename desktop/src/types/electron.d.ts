@@ -12,12 +12,9 @@ interface ElectronAPI {
   onOverlaySessionUpdate?: (callback: (sessionId: string) => void) => () => void;
   sendOverlaySessionUpdate?: (sessionId: string) => void;
   onOverlayActivate?: (callback: (sessionId: string | null) => void) => () => void;
+  captureScreen?: () => Promise<string | null>;
 }
 
-declare global {
-  interface Window {
-    electronAPI?: ElectronAPI;
-  }
+interface Window {
+  electronAPI?: ElectronAPI;
 }
-
-export {};

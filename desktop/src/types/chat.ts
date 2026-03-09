@@ -67,6 +67,11 @@ export interface McpAppData {
   height?: number;
 }
 
+export interface ActiveToolCall {
+  name: string;
+  status: 'pending' | 'running' | 'completed' | 'error';
+}
+
 export interface Message {
   role: 'user' | 'agent';
   content: string;
@@ -78,6 +83,7 @@ export interface Message {
   fullThinkingHistory?: ThinkingStep[];
   attachments?: Attachment[];
   mcpApps?: McpAppData[];
+  activeToolCalls?: ActiveToolCall[];
 }
 
 export interface ArtifactFile {

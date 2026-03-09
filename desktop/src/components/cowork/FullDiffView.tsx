@@ -39,13 +39,13 @@ const FullDiffView = ({ diffs }: FullDiffViewProps) => {
       {diffs.map((file) => (
         <div 
           key={file.id} 
-          className="rounded-md bg-black overflow-hidden"
+          className="rounded-md bg-white dark:bg-black overflow-hidden"
         >
           
           {/* File Header */}
           <div className="
-            px-3 py-2 
-            bg-black
+            px-3 py-2
+            bg-white dark:bg-black
             flex items-center justify-between
           ">
             {/* Left: Icon + Filename + Operation Badge */}
@@ -64,7 +64,7 @@ const FullDiffView = ({ diffs }: FullDiffViewProps) => {
                 />
               </svg>
               
-              <span className="text-[#E6EDF3] text-[12px] font-mono">
+              <span className="text-[#1f2328] dark:text-[#E6EDF3] text-[12px] font-mono">
                 {file.filename}
               </span>
 
@@ -72,9 +72,9 @@ const FullDiffView = ({ diffs }: FullDiffViewProps) => {
               {file.operation && file.operation !== 'modified' && (
                 <span className={`
                   text-[9px] px-1.5 py-0.5 rounded font-medium uppercase
-                  ${file.operation === 'created' 
-                    ? 'bg-[rgba(46,160,67,0.2)] text-[#7ee787]' 
-                    : 'bg-[rgba(248,81,73,0.2)] text-[#ff7b72]'
+                  ${file.operation === 'created'
+                    ? 'bg-[rgba(46,160,67,0.15)] text-[#1a7f37] dark:bg-[rgba(46,160,67,0.2)] dark:text-[#7ee787]'
+                    : 'bg-[rgba(248,81,73,0.15)] text-[#cf222e] dark:bg-[rgba(248,81,73,0.2)] dark:text-[#ff7b72]'
                   }
                 `}>
                   {file.operation}

@@ -318,6 +318,35 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     });
   }, [streamingText]);
 
+  // --- Sync tool events to messages as activeToolCalls (for chat indicator) ---
+  useEffect(() => {
+    // Only sync non-mcp_app tools (those are handled separately)
+    const relevantTools = toolEvents.filter((t) => t.displayType !== 'mcp_app');
+    if (relevantTools.length === 0) return;
+    if (streamingForSessionId && streamingForSessionId !== session.sessionId) return;
+
+    const toolCalls = relevantTools.map((t) => ({
+      name: t.tool,
+      status: t.status,
+    }));
+
+    session.setMessages((prev) => {
+      if (prev.length === 0) return prev;
+      const lastIdx = prev.length - 1;
+      const lastMsg = prev[lastIdx];
+      if (lastMsg.role !== 'agent') return prev;
+
+      // Skip if identical
+      const existingKey = (lastMsg.activeToolCalls || []).map((t) => `${t.name}:${t.status}`).join(',');
+      const newKey = toolCalls.map((t) => `${t.name}:${t.status}`).join(',');
+      if (existingKey === newKey) return prev;
+
+      const updated = [...prev];
+      updated[lastIdx] = { ...lastMsg, activeToolCalls: toolCalls };
+      return updated;
+    });
+  }, [toolEvents]);
+
   // --- Sync MCP App tool events to messages ---
   useEffect(() => {
     // Collect all completed mcp_app events from the current agent turn.
@@ -551,9 +580,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         attachments: attachments,
       };
 
-      // Clear previous thinking steps and tool events when starting new message
+      // Clear previous thinking steps for new message (tool events persist)
       clearThinkingSteps();
-      clearToolEvents();
 
       session.setMessages((prev) => [...prev, userMessage]);
       session.setIsLoading(true);

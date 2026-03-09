@@ -44,14 +44,15 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
     <div className="flex flex-col w-full justify-start mb-6 group">
       <div className="w-full font-family-satoshi">
 
-        {/* Render Thinking Process if thinkingSteps exist */}
-        {message.thinkingSteps && message.thinkingSteps.length > 0 && (
+        {/* Render Thinking Process / Tool Activity indicator */}
+        {((message.thinkingSteps && message.thinkingSteps.length > 0) || (message.isStreaming && message.activeToolCalls && message.activeToolCalls.length > 0)) && (
           <ThinkingProcess
-            thinkingSteps={message.thinkingSteps}
+            thinkingSteps={message.thinkingSteps || []}
             isStreaming={!!message.isStreaming}
             onThinkingClick={() => {
               openThoughts(message.fullThinkingHistory || message.thinkingSteps || []);
             }}
+            activeToolCalls={message.activeToolCalls}
           />
         )}
 

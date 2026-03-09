@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useRef, useState, useCallback } from 'react';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
 import CoworkEnvironment from '../components/cowork/CoworkEnvironment';
@@ -8,7 +8,7 @@ import { useEnvironment } from '../context/EnvironmentContext';
 import { useCowork } from '../context/CoworkContext';
 
 const ChatPage = () => {
-  const { isOpen, panelView, openEnvironment } = useEnvironment();
+  const { isOpen, panelView } = useEnvironment();
 
   const coworkContext = useCowork();
 
@@ -67,28 +67,7 @@ const ChatPage = () => {
     setDroppedFiles(null);
   }, []);
 
-  const hasAutoOpenedRef = useRef(false);
-
-  // Auto-open computer panel ONCE when first tool event arrives
-  useEffect(() => {
-    const hasToolEvents = coworkContext.toolEvents.length > 0;
-
-    // Open panel when first tool event arrives
-    if (hasToolEvents && coworkContext.isAgentWorking && !hasAutoOpenedRef.current) {
-      openEnvironment();
-      hasAutoOpenedRef.current = true;
-    }
-
-    // Reset flag when tool events are cleared (new session)
-    if (!hasToolEvents) {
-      hasAutoOpenedRef.current = false;
-    }
-  }, [coworkContext.toolEvents.length, coworkContext.isAgentWorking, openEnvironment]);
-
-  // Reset auto-open flag when session changes
-  useEffect(() => {
-    hasAutoOpenedRef.current = false;
-  }, [coworkContext.sessionId]);
+  // Computer panel is now manual-only — no auto-open on tool events
 
   return (
     <div

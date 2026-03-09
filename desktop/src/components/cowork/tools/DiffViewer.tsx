@@ -41,14 +41,14 @@ const DiffViewer = ({
   // Empty state
   if (isEmpty) {
     return (
-      <div className="w-full rounded-md bg-black p-4 text-center text-[#6e7681] text-xs">
+      <div className="w-full rounded-md bg-white dark:bg-black p-4 text-center text-[#6e7681] text-xs">
         No changes
       </div>
     );
   }
 
   return (
-    <div className="w-full overflow-hidden rounded-md bg-black font-mono text-[11px] leading-normal">
+    <div className="w-full overflow-hidden rounded-md bg-white dark:bg-black font-mono text-[11px] leading-normal">
       {hunks.map((hunk, hunkIndex) => (
         <div key={hunkIndex}>
           {/* Hunk Header */}
@@ -69,7 +69,7 @@ const DiffViewer = ({
 
       {/* Truncation footer - only in full diff view, not preview */}
       {isTooLarge && !truncated && (
-        <div className="px-3 py-2 text-center text-[#f85149] text-xs border-t border-[#30363d]">
+        <div className="px-3 py-2 text-center text-[#f85149] text-xs border-t border-[#d0d7de] dark:border-[#30363d]">
           File is too large
         </div>
       )}
@@ -86,10 +86,10 @@ const HunkHeader = ({ header }: { header: string }) => {
   return (
     <div className="
       px-3 py-1.5
-      bg-[rgba(130,80,223,0.1)]
-      text-[#d2a8ff]
+      bg-[rgba(130,80,223,0.06)] dark:bg-[rgba(130,80,223,0.1)]
+      text-[#8250df] dark:text-[#d2a8ff]
       text-[10px]
-      border-y border-[#30363d]
+      border-y border-[#d0d7de] dark:border-[#30363d]
       select-none
     ">
       {displayHeader}
@@ -109,20 +109,20 @@ const DiffLine = ({
   // Determine styles based on line type
   const styles = {
     added: {
-      bg: 'bg-[rgba(46,160,67,0.15)]',
-      text: 'text-[#7ee787]',
+      bg: 'bg-[rgba(46,160,67,0.08)] dark:bg-[rgba(46,160,67,0.15)]',
+      text: 'text-[#1a7f37] dark:text-[#7ee787]',
       marker: '+',
-      lineNoBg: 'bg-[rgba(46,160,67,0.1)]',
+      lineNoBg: 'bg-[rgba(46,160,67,0.05)] dark:bg-[rgba(46,160,67,0.1)]',
     },
     removed: {
-      bg: 'bg-[rgba(248,81,73,0.15)]',
-      text: 'text-[#ff7b72]',
+      bg: 'bg-[rgba(248,81,73,0.08)] dark:bg-[rgba(248,81,73,0.15)]',
+      text: 'text-[#cf222e] dark:text-[#ff7b72]',
       marker: '-',
-      lineNoBg: 'bg-[rgba(248,81,73,0.1)]',
+      lineNoBg: 'bg-[rgba(248,81,73,0.05)] dark:bg-[rgba(248,81,73,0.1)]',
     },
     context: {
       bg: 'bg-transparent',
-      text: 'text-[#e6edf3]',
+      text: 'text-[#1f2328] dark:text-[#e6edf3]',
       marker: ' ',
       lineNoBg: 'bg-transparent',
     },
@@ -140,7 +140,7 @@ const DiffLine = ({
           text-right 
           text-[#6e7681] 
           select-none
-          border-r border-[#30363d]
+          border-r border-[#d0d7de] dark:border-[#30363d]
           ${style.lineNoBg}
         `}>
           {line.type !== 'removed' ? line.lineNo : ''}

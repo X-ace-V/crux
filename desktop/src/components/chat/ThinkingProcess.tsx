@@ -1,28 +1,26 @@
 import { useTheme } from '../../context/ThemeContext';
 import { useEnvironment } from '../../context/EnvironmentContext';
-import type { ThinkingStep } from '../../types/chat';
-import BrainWhite from '../../assets/brain-white.svg';
-import BrainBlack from '../../assets/brain-black.svg';
+import type { ThinkingStep, ActiveToolCall } from '../../types/chat';
 
 interface ThinkingProcessProps {
   thinkingSteps: ThinkingStep[];
   isStreaming: boolean;
   onThinkingClick?: () => void;
+  activeToolCalls?: ActiveToolCall[];
 }
 
-const ThinkingProcess = ({ thinkingSteps, isStreaming, onThinkingClick }: ThinkingProcessProps) => {
+const ThinkingProcess = ({ thinkingSteps, isStreaming, onThinkingClick, activeToolCalls }: ThinkingProcessProps) => {
   const { theme } = useTheme();
   const { openThoughts } = useEnvironment();
   const isDark = theme === 'dark';
 
-  const brainIcon = isDark ? BrainWhite : BrainBlack;
+  if (thinkingSteps.length === 0 && (!activeToolCalls || activeToolCalls.length === 0)) return null;
 
-  if (thinkingSteps.length === 0) return null;
+  const isComplete = !isStreaming;
+  const hasTools = activeToolCalls && activeToolCalls.length > 0;
 
-  const isThinkingComplete = !isStreaming && thinkingSteps.length > 0;
-
-  // Completed state: clickable "Thinking" text
-  if (isThinkingComplete) {
+  // --- Completed state: clickable "Thinking" text ---
+  if (isComplete) {
     return (
       <div className="flex w-full mb-6">
         <button
@@ -46,34 +44,43 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming, onThinkingClick }: Thinki
     );
   }
 
-  // Streaming state: show brain icon + latest step text
+  // --- Streaming state ---
+
+  // When tools are active, show "Using tool : tool_name" with pulse
+  if (hasTools) {
+    const latestTool = activeToolCalls[activeToolCalls.length - 1];
+
+    return (
+      <div className="flex items-center gap-1.5 w-full mb-6 animate-pulse">
+        <span className={`text-sm font-family-satoshi ${isDark ? 'text-white/40' : 'text-black/40'}`}>
+          Using tool :
+        </span>
+        <span className={`text-sm font-medium font-family-satoshi ${isDark ? 'text-white/70' : 'text-black/70'}`}>
+          {latestTool.name}
+        </span>
+      </div>
+    );
+  }
+
+  // Reasoning active — show "Thinking : header_title" with pulse
   const currentStep = thinkingSteps[thinkingSteps.length - 1];
+  const headerTitle = currentStep?.title && currentStep.title !== 'Thinking'
+    ? currentStep.title
+    : null;
 
   return (
-    <div className="flex flex-col w-full mb-6 animate-pulse">
-      <div className={`text-base font-bold mb-3 font-family-satoshi ${isDark ? 'text-white' : 'text-black'}`}>
+    <div className="flex items-center gap-1.5 w-full mb-6 animate-pulse">
+      <span className={`text-sm font-family-satoshi ${isDark ? 'text-white/40' : 'text-black/40'}`}>
         Thinking
-      </div>
-
-      <div className="flex gap-3 items-start pl-4">
-        <img
-          src={brainIcon}
-          alt="Thinking"
-          className="w-5 h-5 opacity-80 shrink-0 mt-2"
-        />
-
-        <div className="flex flex-col gap-2 flex-1">
-          {currentStep.subEvents.map((subEvent, index) => (
-            <div key={index}>
-              {(subEvent.type === 'status' || subEvent.type === 'log') && (
-                <span className="text-sm font-family-satoshi text-[#808080]">
-                  {subEvent.text || ''}
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
+      </span>
+      {headerTitle && (
+        <>
+          <span className={`text-sm font-family-satoshi ${isDark ? 'text-white/40' : 'text-black/40'}`}>:</span>
+          <span className={`text-sm font-medium font-family-satoshi ${isDark ? 'text-white/70' : 'text-black/70'}`}>
+            {headerTitle}
+          </span>
+        </>
+      )}
     </div>
   );
 };

@@ -1,5 +1,3 @@
-import ToolCard from './ToolCard';
-
 export interface TodoItem {
   id: string;
   text: string;
@@ -12,37 +10,25 @@ interface TodoToolProps {
 
 const TodoTool = ({ tasks }: TodoToolProps) => {
   return (
-    <ToolCard className="flex flex-col gap-2">
-      
-      {/* Header */}
-      <div className="text-[#A0A0A0] italic text-[11px]">
-        Todo
-      </div>
-
-      {/* Task List */}
+    <div className="w-full rounded-xl bg-black text-[#A0A0A0] p-2.5 font-mono text-[11px] flex flex-col gap-2">
+      <div className="text-[#A0A0A0] italic text-[11px]">Todo</div>
       <div className="flex flex-col gap-1.5">
         {tasks.map((task) => (
           <div key={task.id} className="flex items-center gap-2">
-            
-            {/* Indicator Circle */}
             <div className={`
               w-2.5 h-2.5 rounded-full shrink-0
-              ${task.completed 
-                ? 'bg-[#00D100]' // Completed: Solid Green
-                : 'border border-[#666666] bg-transparent' // Pending: Gray Ring
+              ${task.completed
+                ? 'bg-[#00D100]'
+                : 'border border-[#666666] bg-transparent'
               }
             `} />
-
-            {/* Task Text */}
             <span className="text-white text-[11px] leading-tight truncate">
               {task.text}
             </span>
-
           </div>
         ))}
       </div>
-
-    </ToolCard>
+    </div>
   );
 };
 

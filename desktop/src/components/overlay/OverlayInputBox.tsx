@@ -7,15 +7,6 @@ import { uploadImage } from '../../api/coworkApi';
 import type { ChatImage } from '../../types/cowork';
 import type { Attachment } from '../../types/chat';
 
-declare global {
-  interface Window {
-    electronAPI?: {
-      captureScreen?: () => Promise<string | null>;
-      [key: string]: unknown;
-    };
-  }
-}
-
 import PlusWhite from '../../assets/plus-white.svg';
 import PlusBlack from '../../assets/plus-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
