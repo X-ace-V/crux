@@ -32,6 +32,8 @@ import {
   deleteCustomMCPRoute,
   mcpImageProxyRoute,
   remotionCompileRoute,
+  chromeBridgeHealthRoute,
+  registerChromeMcpProxy,
 } from './mcp.js';
 import {
   getAllSkillsRoute,
@@ -92,6 +94,12 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
 
   // Remotion compile route (must be before :id wildcard routes)
   fastify.post('/api/mcp/remotion-compile', remotionCompileRoute);
+
+  // Chrome bridge health route (must be before :id wildcard routes)
+  fastify.get('/api/mcp/chrome-browser/health', chromeBridgeHealthRoute);
+
+  // Chrome bridge MCP proxy (intercepts GET→405 so OpenCode doesn't fail on SSE)
+  registerChromeMcpProxy(fastify);
 
   // Custom MCP management (must be before :id wildcard routes)
   fastify.get('/api/mcp/custom', getCustomMCPsRoute);          // List custom MCPs

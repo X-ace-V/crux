@@ -1,7 +1,6 @@
 // services/mcp.ts
 import { isConnectorConnected, getConnectorAuthData } from './connectors.js';
 import { MCP_AUTH_CONFIGS, initCustomMCPs, isCustomMCP, getGoogleWorkspaceCredentialPaths, hasGoogleWorkspaceCredentials } from './mcpAuth.js';
-import { CDP_PORT } from '../config.js';
 
 export interface MCPServerConfig {
   type: 'remote' | 'local';
@@ -14,6 +13,7 @@ export interface MCPServerConfig {
     clientId: string;
     clientSecret: string;
   } | false;
+  timeout?: number;
 }
 
 export interface MCPConfig {
@@ -41,7 +41,7 @@ export const buildMCPConfig = (): MCPConfig => {
   const config: MCPConfig = {};
 
   for (const [mcpId, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
-    // Local MCPs (stdio transport, e.g. browser-use, Gmail)
+    // Local MCPs (stdio transport, e.g. Gmail)
     if (authConfig.type === 'local') {
       const localConfig: MCPServerConfig = {
         type: 'local',
@@ -55,13 +55,6 @@ export const buildMCPConfig = (): MCPConfig => {
         localConfig.environment = {
           GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,
           GOOGLE_WORKSPACE_CREDENTIALS_PATH: paths.credentialsPath,
-        };
-      }
-
-      // Inject CDP URL for browser-use MCP
-      if (mcpId === 'browseruse') {
-        localConfig.environment = {
-          BROWSER_CDP_URL: `http://localhost:${CDP_PORT}`,
         };
       }
 
@@ -97,6 +90,10 @@ export const buildMCPConfig = (): MCPConfig => {
     } else if (authConfig.authType === 'none') {
       // No OAuth needed
       mcpConfig.oauth = false;
+      // Chrome bridge tools/list contacts the extension which can take time
+      if (mcpId === 'chrome-browser') {
+        mcpConfig.timeout = 30000;
+      }
       console.log(`[MCP] ${mcpId} configured (no auth required)`);
     } else {
       // OpenCode handles OAuth via DCR

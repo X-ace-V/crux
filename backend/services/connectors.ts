@@ -46,11 +46,6 @@ const DEFAULT_CONNECTORS: ConnectorsData = {
       name: 'Canva',
       connected: false,
     },
-    browseruse: {
-      id: 'browseruse',
-      name: 'Browser',
-      connected: false,
-    },
     gmail: {
       id: 'gmail',
       name: 'Google Workspace',
@@ -64,6 +59,11 @@ const DEFAULT_CONNECTORS: ConnectorsData = {
     stitch: {
       id: 'stitch',
       name: 'Stitch',
+      connected: false,
+    },
+    'chrome-browser': {
+      id: 'chrome-browser',
+      name: 'Chrome Browser',
       connected: false,
     },
     remotion: {

@@ -7,7 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { state } from '../state.js';
 import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } from './connectors.js';
-import { BROWSER_USE_SERVER, CUSTOM_MCPS_PATH, CRUX_DATA_DIR } from '../config.js';
+import { CUSTOM_MCPS_PATH, CRUX_DATA_DIR } from '../config.js';
 import { safeReadJSON, safeWriteJSON } from './storage.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -81,13 +81,6 @@ export const MCP_AUTH_CONFIGS: Record<string, MCPAuthConfig> = {
     url: 'https://mcp.canva.com/mcp',
     authType: 'opencode_oauth', // Canva supports DCR, OpenCode handles it
   },
-  browseruse: {
-    id: 'browseruse',
-    name: 'Browser',
-    authType: 'none',
-    type: 'local',
-    command: ['python', BROWSER_USE_SERVER],
-  },
   excalidraw: {
     id: 'excalidraw',
     name: 'Excalidraw',
@@ -99,6 +92,14 @@ export const MCP_AUTH_CONFIGS: Record<string, MCPAuthConfig> = {
     name: 'Stitch',
     url: 'https://stitch.googleapis.com/mcp',
     authType: 'api_key',
+  },
+  'chrome-browser': {
+    id: 'chrome-browser',
+    name: 'Chrome Browser',
+    // Proxied through our backend to fix SSE 400→405 compatibility
+    url: `http://127.0.0.1:3000/api/chrome-mcp`,
+    authType: 'none',
+    type: 'remote',
   },
   remotion: {
     id: 'remotion',

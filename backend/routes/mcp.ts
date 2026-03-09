@@ -7,8 +7,8 @@ import { globalState } from '../state.js';
 import { getConnectedMCPList, getAllMCPList } from '../services/mcp.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../services/connectors.js';
 import { getMCPAuthConfig, requiresAuth, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP, generateCustomOAuthUrl, exchangeCodeForToken, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, saveGoogleCredentials } from '../services/mcpAuth.js';
-import { CDP_PORT, BROWSER_USE_SERVER } from '../config.js';
-import { launchBrowserWithCDP, closeBrowser } from '../services/browserLauncher.js';
+import { CHROME_BRIDGE_PORT, CHROME_EXTENSION_RELEASES_URL } from '../config.js';
+import { startChromeBridge, stopChromeBridge, checkBridgeHealth, killBridgeProcess, waitForBridge } from '../services/chromeBridge.js';
 import { getSession as smGetSession, getActiveSession } from '../services/sessionManager.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -120,8 +120,8 @@ export const connectMCPRoute = async (
   }
 
   try {
-    // Disconnect only the previously active MCP (if any and different from requested)
-    if (activeSession.activeMcpId && activeSession.activeMcpId !== id) {
+    // Always disconnect the active MCP before connecting (even if reconnecting the same one)
+    if (activeSession.activeMcpId) {
       try {
         await client.mcp.disconnect({ path: { name: activeSession.activeMcpId } });
         console.log(`[MCP] Disconnected previous active: ${activeSession.activeMcpId}`);
@@ -145,35 +145,6 @@ export const connectMCPRoute = async (
       }
     } else if (alreadyConnected) {
       console.log(`[MCP] ${id} already authenticated, skipping auth`);
-    }
-
-    // For browser-use, launch Chrome with CDP before connecting MCP
-    if (id === 'browseruse') {
-      try {
-        console.log(`[MCP] Launching browser with CDP on port ${CDP_PORT}...`);
-        const browserProc = await launchBrowserWithCDP(CDP_PORT);
-        if (browserProc) activeSession.browserProcess = browserProc;
-
-        await client.mcp.add({
-          body: {
-            name: 'browseruse',
-            config: {
-              type: 'local',
-              command: ['python', BROWSER_USE_SERVER],
-              enabled: false,
-              environment: {
-                BROWSER_CDP_URL: `http://localhost:${CDP_PORT}`,
-              },
-            },
-          },
-        });
-        console.log(`[MCP] Registered browseruse MCP with CDP URL`);
-      } catch (err: any) {
-        console.error(`[MCP] Browser launch error:`, err?.message || err);
-        return reply.code(500).send({
-          error: `Failed to launch browser: ${err?.message || 'Unknown error'}`,
-        });
-      }
     }
 
     // For Gmail, dynamically re-register with env vars
@@ -225,6 +196,55 @@ export const connectMCPRoute = async (
       }
     }
 
+    // For Chrome Browser, start bridge and check extension
+    if (id === 'chrome-browser') {
+      try {
+        await startChromeBridge();
+        const health = await checkBridgeHealth();
+        if (!health.extensionConnected) {
+          return reply.code(200).send({
+            success: false,
+            error: 'extension_required',
+            bridgeRunning: true,
+            extensionConnected: false,
+            extensionUrl: CHROME_EXTENSION_RELEASES_URL,
+            message: 'Chrome extension not detected. Please install it.',
+          });
+        }
+        // The bridge's MCP Server singleton only supports ONE transport at a time.
+        // There's no API to reset it — killing the process is the only way.
+        // Chrome will respawn it via native messaging when the extension reconnects.
+        await killBridgeProcess();
+        console.log(`[MCP] Waiting for bridge to respawn...`);
+        const bridgeBack = await waitForBridge(15000);
+        if (!bridgeBack) {
+          return reply.code(500).send({
+            error: 'Chrome bridge did not restart. Make sure the Chrome extension is active.',
+          });
+        }
+        console.log(`[MCP] Bridge respawned successfully`);
+
+        await client.mcp.add({
+          body: {
+            name: 'chrome-browser',
+            config: {
+              type: 'remote',
+              url: `http://127.0.0.1:3000/api/chrome-mcp`,
+              enabled: false,
+              oauth: false,
+              timeout: 30000,
+            },
+          },
+        });
+        console.log(`[MCP] Registered chrome-browser MCP via proxy (timeout: 30s)`);
+      } catch (err: any) {
+        console.error(`[MCP] Chrome bridge error:`, err?.message || err);
+        return reply.code(500).send({
+          error: `Failed to start Chrome bridge: ${err?.message || 'Unknown error'}`,
+        });
+      }
+    }
+
     // Connect the MCP
     console.log(`[MCP] Connecting ${id}...`);
     const result = await client.mcp.connect({
@@ -235,7 +255,17 @@ export const connectMCPRoute = async (
     activeSession.activeMcpId = id;
     markConnectorConnected(id);
 
-    console.log(`[MCP] Connected: ${id} (active MCP)`);
+    console.log(`[MCP] Connected: ${id} (active MCP), result:`, JSON.stringify(result.data));
+
+    // Check MCP status to verify tool enumeration
+    try {
+      const status = await client.mcp.status();
+      const mcpStatus = status.data?.[id];
+      console.log(`[MCP] ${id} status after connect:`, JSON.stringify(mcpStatus));
+    } catch (e: any) {
+      console.warn(`[MCP] Could not get status for ${id}:`, e?.message);
+    }
+
     return { success: true, mcpId: id, connected: result.data };
   } catch (err: any) {
     console.error(`[MCP] Connect error for ${id}:`, err?.message || err);
@@ -280,8 +310,8 @@ export const disconnectMCPRoute = async (
       activeSession.activeMcpId = null;
     }
 
-    if (id === 'browseruse' && activeSession.browserProcess) {
-      activeSession.browserProcess = null;
+    if (id === 'chrome-browser') {
+      try { await stopChromeBridge(); } catch {}
     }
 
     disconnectConnector(id);
@@ -595,4 +625,134 @@ export const mcpImageProxyRoute = async (
     console.error('[MCP] Image proxy error:', err?.message || err);
     return reply.code(500).send({ error: 'Failed to proxy image' });
   }
+};
+
+/**
+ * GET /api/mcp/chrome-browser/health
+ * Returns Chrome bridge and extension connection status
+ */
+export const chromeBridgeHealthRoute = async (
+  req: FastifyRequest,
+  reply: FastifyReply,
+) => {
+  try {
+    const health = await checkBridgeHealth();
+    return health;
+  } catch {
+    return { bridgeRunning: false, extensionConnected: false };
+  }
+};
+
+// ============================================
+// Chrome Bridge MCP Proxy
+// ============================================
+// The Chrome bridge returns 400 for GET /mcp without a session,
+// but the MCP SDK client expects 405 to gracefully skip SSE.
+// This proxy intercepts GET → returns 405, forwards POST/DELETE to the bridge.
+
+const BRIDGE_MCP_URL = `http://127.0.0.1:${CHROME_BRIDGE_PORT}/mcp`;
+
+/**
+ * Register Chrome bridge MCP proxy routes.
+ * Must be called with the Fastify instance (not exported as individual handlers
+ * because we need raw body passthrough).
+ */
+export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstance) => {
+  // GET → return 405 (server doesn't support standalone SSE GET)
+  fastify.get('/api/chrome-mcp', async (_req, reply) => {
+    reply.code(405).header('Allow', 'POST, DELETE').send('Method Not Allowed');
+  });
+
+  // POST → proxy to bridge (handles initialize, tools/list, tool calls)
+  fastify.post('/api/chrome-mcp', async (req, reply) => {
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'Accept': req.headers.accept as string || 'application/json, text/event-stream',
+      };
+      // Forward mcp-session-id if present
+      if (req.headers['mcp-session-id']) {
+        headers['mcp-session-id'] = req.headers['mcp-session-id'] as string;
+      }
+      if (req.headers['mcp-protocol-version']) {
+        headers['mcp-protocol-version'] = req.headers['mcp-protocol-version'] as string;
+      }
+
+      const bridgeRes = await fetch(BRIDGE_MCP_URL, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(req.body),
+        signal: AbortSignal.timeout(30000),
+      });
+
+      // Forward status and all headers
+      reply.code(bridgeRes.status);
+      for (const [key, value] of bridgeRes.headers.entries()) {
+        // Skip transfer-encoding as Fastify handles it
+        if (key.toLowerCase() === 'transfer-encoding') continue;
+        reply.header(key, value);
+      }
+
+      const contentType = bridgeRes.headers.get('content-type') || '';
+
+      if (contentType.includes('text/event-stream') && bridgeRes.body) {
+        // SSE stream — pipe through raw response
+        reply.hijack();
+        const raw = reply.raw;
+        raw.writeHead(bridgeRes.status, {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          'Connection': 'keep-alive',
+          'mcp-session-id': bridgeRes.headers.get('mcp-session-id') || '',
+        });
+
+        const reader = bridgeRes.body.getReader();
+        const pump = async () => {
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) { raw.end(); break; }
+              raw.write(value);
+            }
+          } catch {
+            raw.end();
+          }
+        };
+        pump();
+        return;
+      }
+
+      // JSON response
+      const text = await bridgeRes.text();
+      return reply.send(text);
+    } catch (err: any) {
+      console.error('[ChromeMcpProxy] POST error:', err?.message);
+      return reply.code(502).send({ error: 'Bridge proxy error' });
+    }
+  });
+
+  // DELETE → proxy to bridge (session termination)
+  fastify.delete('/api/chrome-mcp', async (req, reply) => {
+    try {
+      const headers: Record<string, string> = {};
+      if (req.headers['mcp-session-id']) {
+        headers['mcp-session-id'] = req.headers['mcp-session-id'] as string;
+      }
+
+      const bridgeRes = await fetch(BRIDGE_MCP_URL, {
+        method: 'DELETE',
+        headers,
+        signal: AbortSignal.timeout(10000),
+      });
+
+      reply.code(bridgeRes.status);
+      const text = await bridgeRes.text();
+      return reply.send(text);
+    } catch (err: any) {
+      console.error('[ChromeMcpProxy] DELETE error:', err?.message);
+      return reply.code(502).send({ error: 'Bridge proxy error' });
+    }
+  });
+
+  console.log('[MCP] Chrome bridge MCP proxy registered at /api/chrome-mcp');
 };

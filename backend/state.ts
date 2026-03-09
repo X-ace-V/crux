@@ -86,7 +86,6 @@ export interface SessionState {
   folderPath: string | null;
   sandboxPath: string | null;
   activeMcpId: string | null;
-  browserProcess: ChildProcess | null;
   currentModel: string;
   currentProvider: string;
   // Per-session message state
@@ -134,7 +133,6 @@ export const createSessionState = (
   folderPath,
   sandboxPath,
   activeMcpId: null,
-  browserProcess: null,
   currentModel: '',
   currentProvider: '',
   messageStates: new Map(),
@@ -174,7 +172,6 @@ export interface State {
   isSandboxMode: boolean;
   currentFolderPath: string | null;
   activeMcpId: string | null;
-  browserProcess: ChildProcess | null;
   currentModel: string;
   currentProvider: string;
 }
@@ -199,7 +196,6 @@ export const state: State = new Proxy({} as State, {
       case 'isSandboxMode': return active?.isSandboxMode ?? true;
       case 'currentFolderPath': return active?.folderPath ?? null;
       case 'activeMcpId': return active?.activeMcpId ?? null;
-      case 'browserProcess': return active?.browserProcess ?? null;
       case 'currentModel': return active?.currentModel ?? '';
       case 'currentProvider': return active?.currentProvider ?? '';
       default: return undefined;
@@ -216,7 +212,6 @@ export const state: State = new Proxy({} as State, {
       case 'isSandboxMode': if (active) active.isSandboxMode = value; break;
       case 'currentFolderPath': if (active) active.folderPath = value; break;
       case 'activeMcpId': if (active) active.activeMcpId = value; break;
-      case 'browserProcess': if (active) active.browserProcess = value; break;
       case 'currentModel': if (active) active.currentModel = value; break;
       case 'currentProvider': if (active) active.currentProvider = value; break;
       default: break;

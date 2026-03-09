@@ -28,6 +28,8 @@ import { startEventListener } from './listeners/index.js';
 import { ulid } from 'ulid';
 import { catchUpPendingSummaries, markAllSessionsDirty } from './services/dailySummary.js';
 import { checkAndGeneratePersonalization } from './services/personalization.js';
+import { startChromeBridge, stopChromeBridge } from './services/chromeBridge.js';
+import { isConnectorConnected } from './services/connectors.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -51,9 +53,10 @@ await fastify.register(multipart, {
 // (except /api/auth/* which handles sign-up, sign-in, OAuth callbacks)
 // ============================================
 fastify.addHook('onRequest', async (req, reply) => {
-  if (req.url.startsWith('/api/auth/')) return;  // Skip auth routes
-  if (!req.url.startsWith('/api/')) return;       // Skip non-API routes
-  await requireAuth(req, reply);                  // Gate everything else
+  if (req.url.startsWith('/api/auth/')) return;       // Skip auth routes
+  if (req.url.startsWith('/api/chrome-mcp')) return;  // Skip Chrome MCP proxy (OpenCode connects directly)
+  if (!req.url.startsWith('/api/')) return;            // Skip non-API routes
+  await requireAuth(req, reply);                      // Gate everything else
 });
 
 // Register routes
@@ -200,6 +203,13 @@ const startSandboxMode = async () => {
 
 await startSandboxMode();
 
+// Auto-start Chrome bridge if previously connected
+if (isConnectorConnected('chrome-browser')) {
+  startChromeBridge().catch(err => {
+    console.warn('[SERVER] Chrome bridge auto-start failed:', err?.message);
+  });
+}
+
 // ============================================
 // Graceful Shutdown
 // ============================================
@@ -209,6 +219,7 @@ const gracefulShutdown = async (signal: string) => {
   const activeIds = Array.from(globalState.sessions.keys());
   await markAllSessionsDirty(activeIds);
   await stopAllSessions();
+  try { await stopChromeBridge(); } catch {}
   await fastify.close();
   process.exit(0);
 };

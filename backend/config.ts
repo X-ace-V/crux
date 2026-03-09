@@ -15,10 +15,10 @@ export const OPENCODE_CMD = IS_WINDOWS ? 'opencode.cmd' : 'opencode';
 export const OPENCODE_BASE_PORT = 4000;
 export const MAX_CONCURRENT_SESSIONS = 10;
 
-// Browser-use MCP (CDP) configuration
-export const CDP_PORT = 9222;
-export const BROWSER_USE_MCP_DIR = path.join(__dirname, 'browser-use-mcp');
-export const BROWSER_USE_SERVER = path.join(BROWSER_USE_MCP_DIR, 'server.py');
+// Chrome Browser MCP (mcp-chrome-bridge) configuration
+export const CHROME_BRIDGE_PORT = 12306;
+export const CHROME_EXTENSION_RELEASES_URL = 'https://github.com/hangwin/mcp-chrome/releases';
+
 
 // ============================================
 // Platform-aware Crux data directory
