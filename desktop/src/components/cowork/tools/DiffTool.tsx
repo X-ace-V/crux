@@ -22,6 +22,7 @@ const DiffTool = ({ filename, diffContent, onSeeFullDiff }: DiffToolProps) => {
       <div className="relative">
         <DiffViewer
           content={diffContent}
+          filename={filename}
           maxLines={10}
           truncated={true}
           showHunkHeaders={false}

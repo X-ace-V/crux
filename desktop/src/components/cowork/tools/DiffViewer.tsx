@@ -1,44 +1,51 @@
 import { useMemo } from 'react';
+import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { useTheme } from '../../../context/ThemeContext';
 import { parseDiff, getChangedLinesOnly } from '../../../utils/diffParser';
+import { getLanguageFromPath } from '../../../utils/fileContentParser';
 import type { ParsedDiffLine } from '../../../utils/diffParser';
 
 interface DiffViewerProps {
   content: string;
+  filename?: string;
   maxLines?: number;
   showLineNumbers?: boolean;
   showHunkHeaders?: boolean;
-  truncated?: boolean; // If true, shows only changed lines with minimal context
+  truncated?: boolean;
 }
 
-const DiffViewer = ({ 
-  content, 
+const DiffViewer = ({
+  content,
+  filename,
   maxLines = 200,
   showLineNumbers = true,
   showHunkHeaders = true,
   truncated = false,
 }: DiffViewerProps) => {
-  
+
+  const { theme } = useTheme();
+  const language = filename ? getLanguageFromPath(filename) : 'text';
+
   const { hunks, isEmpty, isTooLarge } = useMemo(() => {
     const parsed = parseDiff(content, maxLines);
-    
+
     if (parsed.hunks.length === 0) {
       return { hunks: [], isEmpty: true, isTooLarge: false, totalLines: 0 };
     }
 
-    // For truncated view, get only changed lines with minimal context
-    const displayHunks = truncated 
+    const displayHunks = truncated
       ? getChangedLinesOnly(parsed, maxLines, 1)
       : parsed.hunks;
 
-    return { 
-      hunks: displayHunks, 
-      isEmpty: false, 
+    return {
+      hunks: displayHunks,
+      isEmpty: false,
       isTooLarge: parsed.isTooLarge,
       totalLines: parsed.totalLines,
     };
   }, [content, maxLines, truncated]);
 
-  // Empty state
   if (isEmpty) {
     return (
       <div className="w-full rounded-md bg-white dark:bg-black p-4 text-center text-[#6e7681] text-xs">
@@ -51,23 +58,22 @@ const DiffViewer = ({
     <div className="w-full overflow-hidden rounded-md bg-white dark:bg-black font-mono text-[11px] leading-normal">
       {hunks.map((hunk, hunkIndex) => (
         <div key={hunkIndex}>
-          {/* Hunk Header */}
           {showHunkHeaders && (
             <HunkHeader header={hunk.header} />
           )}
 
-          {/* Hunk Lines */}
           {hunk.lines.map((line, lineIndex) => (
             <DiffLine
               key={`${hunkIndex}-${lineIndex}`}
               line={line}
               showLineNumber={showLineNumbers}
+              language={language}
+              theme={theme}
             />
           ))}
         </div>
       ))}
 
-      {/* Truncation footer - only in full diff view, not preview */}
       {isTooLarge && !truncated && (
         <div className="px-3 py-2 text-center text-[#f85149] text-xs border-t border-[#d0d7de] dark:border-[#30363d]">
           File is too large
@@ -77,9 +83,7 @@ const DiffViewer = ({
   );
 };
 
-// Hunk Header Component
 const HunkHeader = ({ header }: { header: string }) => {
-  // Extract just the @@ part for cleaner display
   const match = header.match(/^(@@ -\d+,?\d* \+\d+,?\d* @@)/);
   const displayHeader = match ? match[1] : header;
 
@@ -97,33 +101,46 @@ const HunkHeader = ({ header }: { header: string }) => {
   );
 };
 
-// Single Diff Line Component
-const DiffLine = ({ 
-  line, 
-  showLineNumber 
-}: { 
-  line: ParsedDiffLine; 
+const highlightStyle = {
+  margin: 0,
+  padding: 0,
+  fontSize: '11px',
+  lineHeight: 'inherit',
+  background: 'transparent',
+  fontFamily: 'inherit',
+  display: 'inline',
+};
+
+const DiffLine = ({
+  line,
+  showLineNumber,
+  language,
+  theme,
+}: {
+  line: ParsedDiffLine;
   showLineNumber: boolean;
+  language: string;
+  theme: string;
 }) => {
-  
-  // Determine styles based on line type
+  const isDark = theme === 'dark';
+
   const styles = {
     added: {
       bg: 'bg-[rgba(46,160,67,0.08)] dark:bg-[rgba(46,160,67,0.15)]',
-      text: 'text-[#1a7f37] dark:text-[#7ee787]',
       marker: '+',
+      markerColor: 'text-[#1a7f37] dark:text-[#7ee787]',
       lineNoBg: 'bg-[rgba(46,160,67,0.05)] dark:bg-[rgba(46,160,67,0.1)]',
     },
     removed: {
       bg: 'bg-[rgba(248,81,73,0.08)] dark:bg-[rgba(248,81,73,0.15)]',
-      text: 'text-[#cf222e] dark:text-[#ff7b72]',
       marker: '-',
+      markerColor: 'text-[#cf222e] dark:text-[#ff7b72]',
       lineNoBg: 'bg-[rgba(248,81,73,0.05)] dark:bg-[rgba(248,81,73,0.1)]',
     },
     context: {
       bg: 'bg-transparent',
-      text: 'text-[#1f2328] dark:text-[#e6edf3]',
       marker: ' ',
+      markerColor: 'text-transparent',
       lineNoBg: 'bg-transparent',
     },
   };
@@ -132,13 +149,12 @@ const DiffLine = ({
 
   return (
     <div className={`flex ${style.bg} hover:brightness-110 transition-all`}>
-      {/* Line Number */}
       {showLineNumber && (
         <span className={`
-          w-10 shrink-0 
-          px-2 
-          text-right 
-          text-[#6e7681] 
+          w-10 shrink-0
+          px-2
+          text-right
+          text-[#6e7681]
           select-none
           border-r border-[#d0d7de] dark:border-[#30363d]
           ${style.lineNoBg}
@@ -146,32 +162,36 @@ const DiffLine = ({
           {line.type !== 'removed' ? line.lineNo : ''}
         </span>
       )}
-      
-      {/* Marker (+/-/space) */}
+
       <span className={`
-        w-5 shrink-0 
-        text-center 
+        w-5 shrink-0
+        text-center
         select-none
-        ${style.text}
+        ${style.markerColor}
         opacity-70
       `}>
         {style.marker}
       </span>
-      
-      {/* Content */}
-      <span className={`
-        flex-1 
-        px-1
-        whitespace-pre-wrap 
-        break-all
-        ${style.text}
-      `}>
-        {line.content}
-        
-        {/* No newline indicator */}
+
+      <span className="flex-1 px-1 whitespace-pre-wrap break-all [&_pre]:!bg-transparent [&_pre]:!p-0 [&_pre]:!m-0 [&_code]:!bg-transparent">
+        {line.content ? (
+          <SyntaxHighlighter
+            language={language}
+            style={isDark ? oneDark : oneLight}
+            customStyle={highlightStyle}
+            codeTagProps={{ style: { background: 'transparent', fontFamily: 'inherit' } }}
+            PreTag="span"
+            CodeTag="span"
+          >
+            {line.content}
+          </SyntaxHighlighter>
+        ) : (
+          '\u00A0'
+        )}
+
         {line.noNewline && (
-          <span 
-            className="ml-2 text-[#6e7681] opacity-60 text-[9px]" 
+          <span
+            className="ml-2 text-[#6e7681] opacity-60 text-[9px]"
             title="No newline at end of file"
           >
             ↵

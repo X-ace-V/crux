@@ -96,8 +96,9 @@ const FullDiffView = ({ diffs }: FullDiffViewProps) => {
 
           {/* Full Diff Content */}
           <div className="p-0">
-            <DiffViewer 
-              content={file.diffContent} 
+            <DiffViewer
+              content={file.diffContent}
+              filename={file.filename}
               maxLines={200}
               showLineNumbers={true}
               showHunkHeaders={true}
