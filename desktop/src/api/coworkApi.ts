@@ -333,7 +333,12 @@ export const getMCPStatus = async (): Promise<MCPStatusResponse> => {
 /**
  * Connect an MCP to the OpenCode session
  */
-export const connectMCP = async (mcpId: string, apiKey?: string): Promise<{ authUrl?: string; apiKeyRequired?: boolean }> => {
+export const connectMCP = async (mcpId: string, apiKey?: string): Promise<{
+  authUrl?: string;
+  apiKeyRequired?: boolean;
+  extensionRequired?: boolean;
+  extensionUrl?: string;
+}> => {
   const opts: RequestInit = { method: 'POST' };
   if (apiKey) {
     opts.headers = { 'Content-Type': 'application/json' };
@@ -352,6 +357,11 @@ export const connectMCP = async (mcpId: string, apiKey?: string): Promise<{ auth
     throw new Error(error.error || `Failed to connect ${mcpId}`);
   }
 
+  const data = await response.json();
+  if (data.error === 'extension_required') {
+    return { extensionRequired: true, extensionUrl: data.extensionUrl };
+  }
+
   return {};
 };
 
@@ -366,6 +376,22 @@ export const disconnectMCP = async (mcpId: string): Promise<void> => {
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: 'Failed to disconnect MCP' }));
     throw new Error(error.error || `Failed to disconnect ${mcpId}`);
+  }
+};
+
+/**
+ * Check Chrome bridge health (bridge running + extension connected)
+ */
+export const checkChromeBridgeHealth = async (): Promise<{
+  bridgeRunning: boolean;
+  extensionConnected: boolean;
+}> => {
+  try {
+    const response = await apiFetch(`${COWORK_API_URL}/mcp/chrome-browser/health`);
+    if (!response.ok) return { bridgeRunning: false, extensionConnected: false };
+    return response.json();
+  } catch {
+    return { bridgeRunning: false, extensionConnected: false };
   }
 };
 
