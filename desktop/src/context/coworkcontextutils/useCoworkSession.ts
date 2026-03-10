@@ -310,11 +310,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
                 imageUrl: (p as any).parsedData?.imageUrl || '',
                 screens: (p as any).parsedData?.screens || undefined,
                 code: (p as any).parsedData?.code || '',
-                // Framer-specific
-                websiteUrl: (p as any).parsedData?.websiteUrl || '',
-                xmlContent: (p as any).parsedData?.xmlContent || '',
-                codeContent: (p as any).parsedData?.codeContent || '',
-                projectName: (p as any).parsedData?.projectName || '',
               }));
             }
           }
