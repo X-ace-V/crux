@@ -6,8 +6,8 @@ import {
   isValidProvider,
   saveProviderKey,
   deleteProviderKey,
-} from '../services/apiKeys.js';
-import { authenticate } from '../services/opencode.js';
+} from '../services/storage/apiKeys.js';
+import { authenticate } from '../services/session/opencode.js';
 import { globalState } from '../state.js';
 
 const PROVIDER_NAMES: Record<string, string> = {

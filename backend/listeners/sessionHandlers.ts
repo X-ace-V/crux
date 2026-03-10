@@ -6,7 +6,7 @@ import { parseDiff } from '../utils/diffParser.js';
 import {
   updateLastEmptyAssistantMessage,
   appendMessagePart,
-} from '../services/database.js';
+} from '../services/storage/database.js';
 import {
   addFileDiffPart,
   getFinalText,

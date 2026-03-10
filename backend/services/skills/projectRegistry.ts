@@ -3,8 +3,8 @@
 
 import fs from 'fs';
 import path from 'path';
-import { REGISTERED_PROJECTS_PATH } from '../config.js';
-import { safeReadJSON, safeWriteJSON } from './storage.js';
+import { REGISTERED_PROJECTS_PATH } from '../../config.js';
+import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 
 export interface RegisteredProject {
   path: string;

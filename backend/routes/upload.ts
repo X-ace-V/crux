@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { UPLOADS_PATH } from '../config.js';
-import { getSession as smGetSession } from '../services/sessionManager.js';
+import { getSession as smGetSession } from '../services/session/sessionManager.js';
 
 export const UPLOAD_DIR = UPLOADS_PATH;
 

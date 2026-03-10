@@ -1,8 +1,8 @@
 // routes/index.ts
 import type { FastifyInstance } from 'fastify';
 import { eventsRoute } from './events.js';
-import { initRoute } from './init.js';
-import { chatRoute, cancelRoute } from './chat.js';
+import { initRoute } from './sessions/init.js';
+import { chatRoute, cancelRoute } from './sessions/chat.js';
 import {
   listSessionsRoute,
   createSessionRoute,
@@ -10,9 +10,9 @@ import {
   updateSessionRoute,
   deleteSessionRoute,
   getMessagesRoute,
-} from './sessions.js';
+} from './sessions/sessions.js';
 import { uploadImageRoute } from './upload.js';
-import { resumeSessionRoute } from './resume.js';
+import { resumeSessionRoute } from './sessions/resume.js';
 import {
   getConnectorsRoute,
   disconnectRoute,
@@ -34,7 +34,7 @@ import {
   remotionCompileRoute,
   chromeBridgeHealthRoute,
   registerChromeMcpProxy,
-} from './mcp.js';
+} from './mcp/mcp.js';
 import {
   getAllSkillsRoute,
   getSkillContentRoute,
@@ -45,7 +45,7 @@ import {
   updateCustomSkillRoute,
   updateSkillContentRoute,
   deleteCustomSkillRoute,
-} from './skills.js';
+} from './skills/skills.js';
 import {
   getUsageSummaryRoute,
   getSessionUsageRoute,

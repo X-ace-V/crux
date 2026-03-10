@@ -8,12 +8,12 @@ import {
   OPENCODE_BASE_PORT,
   MAX_CONCURRENT_SESSIONS,
   SANDBOXES_DIR,
-} from '../config.js';
+} from '../../config.js';
 import {
   globalState,
   createSessionState,
   SessionState,
-} from '../state.js';
+} from '../../state.js';
 import {
   startOpencodeServer,
   createClient,
@@ -21,10 +21,10 @@ import {
   createSession as createOpencodeSession,
   killSessionServer,
 } from './opencode.js';
-import { getAllProviderKeys } from './apiKeys.js';
-import { getDefaultModelForProvider } from '../config/modelConfig.js';
-import { generateSessionSummary } from './dailySummary.js';
-import { getSession as getDbSession } from './database.js';
+import { getAllProviderKeys } from '../storage/apiKeys.js';
+import { getDefaultModelForProvider } from '../../config/modelConfig.js';
+import { generateSessionSummary } from '../ai/dailySummary.js';
+import { getSession as getDbSession } from '../storage/database.js';
 
 /**
  * Test if a TCP port is available

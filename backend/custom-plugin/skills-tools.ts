@@ -2,8 +2,8 @@
 // Skills management tools for the OpenCode agent
 
 import { z } from 'zod';
-import { loadAllSkills, loadSkill } from '../services/skills.js';
-import { loadCustomSkillsRegistry } from '../services/customSkills.js';
+import { loadAllSkills, loadSkill } from '../services/skills/skills.js';
+import { loadCustomSkillsRegistry } from '../services/skills/customSkills.js';
 
 /**
  * Skills tools for OpenCode plugin

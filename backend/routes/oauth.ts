@@ -6,7 +6,7 @@ import {
   disconnectConnector,
   getAllConnectors,
   isConnectorConnected,
-} from '../services/connectors.js';
+} from '../services/mcp/connectors.js';
 
 // --- Types ---
 

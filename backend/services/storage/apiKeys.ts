@@ -1,6 +1,6 @@
 // services/apiKeys.ts
 
-import { MODELS_PATH } from '../config.js';
+import { MODELS_PATH } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from './storage.js';
 
 const VALID_PROVIDERS = [

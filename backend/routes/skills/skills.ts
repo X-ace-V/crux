@@ -5,8 +5,8 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import AdmZip from 'adm-zip';
 import path from 'path';
 import fs from 'fs';
-import { state } from '../state.js';
-import { loadAllSkills, loadSkill } from '../services/skills.js';
+import { state } from '../../state.js';
+import { loadAllSkills, loadSkill } from '../../services/skills/skills.js';
 import {
   addCustomSkill,
   removeCustomSkill,
@@ -18,8 +18,8 @@ import {
   deploySkillsToProject,
   removeSkillFromProjects,
   SKILLS_STORE_DIR,
-} from '../services/customSkills.js';
-import { getRegisteredProjects } from '../services/projectRegistry.js';
+} from '../../services/skills/customSkills.js';
+import { getRegisteredProjects } from '../../services/skills/projectRegistry.js';
 
 // ============================================
 // POST /api/skills/custom — Upload a skill

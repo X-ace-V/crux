@@ -1,6 +1,6 @@
 // services/titleGenerator.ts
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
-import { getProviderKey } from './apiKeys.js';
+import { getProviderKey } from '../storage/apiKeys.js';
 
 const TITLE_PROMPT = `You are a title generator. You output ONLY a thread title. Nothing else.
 

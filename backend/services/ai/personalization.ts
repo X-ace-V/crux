@@ -10,9 +10,9 @@ import {
   PROFILES_DIR,
   WORKSTYLE_PROFILE_PATH,
   PERSONAL_CONTENTS_PROFILE_PATH,
-} from '../config.js';
+} from '../../config.js';
 import { callLLM, parseMdFile, SUMMARY_MODELS } from './dailySummary.js';
-import { getProviderKey } from './apiKeys.js';
+import { getProviderKey } from '../storage/apiKeys.js';
 
 // ============================================
 // Per-profile in-flight guards

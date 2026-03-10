@@ -9,9 +9,9 @@ import {
   updateSession,
   deleteSession,
   getMessages,
-} from '../services/database.js';
-import { stopSession as smStopSession, getSession as smGetSession } from '../services/sessionManager.js';
-import { SANDBOXES_DIR } from '../config.js';
+} from '../../services/storage/database.js';
+import { stopSession as smStopSession, getSession as smGetSession } from '../../services/session/sessionManager.js';
+import { SANDBOXES_DIR } from '../../config.js';
 
 // GET /api/sessions - List all sessions
 export const listSessionsRoute = async (

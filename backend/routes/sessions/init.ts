@@ -1,17 +1,17 @@
 // routes/init.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { startEventListener } from '../listeners/index.js';
-import { globalState } from '../state.js';
-import { createSession as createDbSession } from '../services/database.js';
-import { generateSystemPrompt } from '../services/systemPrompt.js';
+import { startEventListener } from '../../listeners/index.js';
+import { globalState } from '../../state.js';
+import { createSession as createDbSession } from '../../services/storage/database.js';
+import { generateSystemPrompt } from '../../services/session/systemPrompt.js';
 import { ulid } from 'ulid';
-import { registerProject } from '../services/projectRegistry.js';
-import { deploySkillsToProject } from '../services/customSkills.js';
-import { getProviderKey } from '../services/apiKeys.js';
+import { registerProject } from '../../services/skills/projectRegistry.js';
+import { deploySkillsToProject } from '../../services/skills/customSkills.js';
+import { getProviderKey } from '../../services/storage/apiKeys.js';
 import {
   createSession as smCreateSession,
   canCreateNewSession,
-} from '../services/sessionManager.js';
+} from '../../services/session/sessionManager.js';
 
 interface InitBody {
   folderPath: string;
@@ -72,7 +72,7 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
 
     // Store the OpenCode session ID and projectID in the database for resumption
     const opencodeProjectId = (sessionState.opencodeSession as any)?.projectID || null;
-    const { updateSession } = await import('../services/database.js');
+    const { updateSession } = await import('../../services/storage/database.js');
     await updateSession(newSessionId, {
       opencodeSessionId: sessionState.opencodeSession!.id,
       opencodeProjectId,

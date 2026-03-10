@@ -3,8 +3,8 @@
 
 import fs from 'fs';
 import path from 'path';
-import { CUSTOM_SKILLS_PATH, SKILLS_STORE_PATH, CRUX_DATA_DIR } from '../config.js';
-import { safeReadJSON, safeWriteJSON } from './storage.js';
+import { CUSTOM_SKILLS_PATH, SKILLS_STORE_PATH, CRUX_DATA_DIR } from '../../config.js';
+import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 
 export const SKILLS_STORE_DIR = SKILLS_STORE_PATH;
 

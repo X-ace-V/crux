@@ -2,14 +2,14 @@
 import { spawn } from 'child_process';
 import { createOpencodeClient } from '@opencode-ai/sdk';
 import type { Session } from '@opencode-ai/sdk';
-import { OPENCODE_CMD } from '../config.js';
-import { SessionState, OpencodeClient } from '../state.js';
-import { sendSSE } from './sse.js';
+import { OPENCODE_CMD } from '../../config.js';
+import { SessionState, OpencodeClient } from '../../state.js';
+import { sendSSE } from '../sse.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { buildMCPConfig } from './mcp.js';
-import { buildProviderModelConfig } from '../config/modelConfig.js';
-import { getAllProviderKeys } from './apiKeys.js';
+import { buildMCPConfig } from '../mcp/mcp.js';
+import { buildProviderModelConfig } from '../../config/modelConfig.js';
+import { getAllProviderKeys } from '../storage/apiKeys.js';
 
 // Map provider IDs to standard environment variable names
 const PROVIDER_ENV_MAP: Record<string, string> = {

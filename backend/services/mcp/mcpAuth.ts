@@ -5,10 +5,10 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { state } from '../state.js';
+import { state } from '../../state.js';
 import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } from './connectors.js';
-import { CUSTOM_MCPS_PATH, CRUX_DATA_DIR } from '../config.js';
-import { safeReadJSON, safeWriteJSON } from './storage.js';
+import { CUSTOM_MCPS_PATH, CRUX_DATA_DIR } from '../../config.js';
+import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

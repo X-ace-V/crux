@@ -4,19 +4,19 @@ import {
   getSession as getOpencodeSession,
   createSession as createOpencodeSession,
   authenticate,
-} from '../services/opencode.js';
-import { startEventListener } from '../listeners/index.js';
-import { globalState, SessionState } from '../state.js';
-import { getSession, updateSession } from '../services/database.js';
-import { SANDBOXES_DIR } from '../config.js';
-import { generateSandboxSystemPrompt, generateSystemPrompt } from '../services/systemPrompt.js';
-import { getProviderKey } from '../services/apiKeys.js';
+} from '../../services/session/opencode.js';
+import { startEventListener } from '../../listeners/index.js';
+import { globalState, SessionState } from '../../state.js';
+import { getSession, updateSession } from '../../services/storage/database.js';
+import { SANDBOXES_DIR } from '../../config.js';
+import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
+import { getProviderKey } from '../../services/storage/apiKeys.js';
 import {
   createSession as smCreateSession,
   getSession as smGetSession,
   canCreateNewSession,
-} from '../services/sessionManager.js';
-import { generateSessionSummary } from '../services/dailySummary.js';
+} from '../../services/session/sessionManager.js';
+import { generateSessionSummary } from '../../services/ai/dailySummary.js';
 import path from 'path';
 
 interface ResumeParams {

@@ -1,27 +1,27 @@
 // routes/chat.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { globalState } from '../state.js';
-import { sendSSE } from '../services/sse.js';
+import { globalState } from '../../state.js';
+import { sendSSE } from '../../services/sse.js';
 import {
   getSession,
   createSession,
   addMessage,
   updateAssistantMessage,
   updateSession,
-} from '../services/database.js';
-import { generateTitle } from '../services/titleGenerator.js';
-import { getImageAsBase64, getUploadedImage } from './upload.js';
-import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../services/apiKeys.js';
-import { authenticate } from '../services/opencode.js';
+} from '../../services/storage/database.js';
+import { generateTitle } from '../../services/ai/titleGenerator.js';
+import { getImageAsBase64, getUploadedImage } from '../upload.js';
+import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../../services/storage/apiKeys.js';
+import { authenticate } from '../../services/session/opencode.js';
 import {
   getSession as smGetSession,
   reassignSessionId,
   createSession as smCreateSession,
   canCreateNewSession,
-} from '../services/sessionManager.js';
-import { startEventListener } from '../listeners/index.js';
-import { generateSandboxSystemPrompt, generateSystemPrompt } from '../services/systemPrompt.js';
-import { getDefaultModelForProvider } from '../config/modelConfig.js';
+} from '../../services/session/sessionManager.js';
+import { startEventListener } from '../../listeners/index.js';
+import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
+import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 import fs from 'fs';
 import path from 'path';
 

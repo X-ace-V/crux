@@ -13,24 +13,24 @@ import {
   DB_PATH,
 } from './config.js';
 import { registerRoutes } from './routes/index.js';
-import { initDatabase } from './services/database.js';
+import { initDatabase } from './services/storage/database.js';
 import { globalState } from './state.js';
-import { generateSandboxSystemPrompt } from './services/systemPrompt.js';
-import { getAllProviderKeys } from './services/apiKeys.js';
+import { generateSandboxSystemPrompt } from './services/session/systemPrompt.js';
+import { getAllProviderKeys } from './services/storage/apiKeys.js';
 import { warmUpWhisper } from './services/localWhisper.js';
 import { getDynamicDefaults } from './config/modelConfig.js';
-import { ensureCruxDataDir } from './services/storage.js';
+import { ensureCruxDataDir } from './services/storage/storage.js';
 import { requireAuth } from './auth/authMiddleware.js';
 import {
   createSession as smCreateSession,
   stopAllSessions,
-} from './services/sessionManager.js';
+} from './services/session/sessionManager.js';
 import { startEventListener } from './listeners/index.js';
 import { ulid } from 'ulid';
-import { catchUpPendingSummaries, markAllSessionsDirty } from './services/dailySummary.js';
-import { checkAndGeneratePersonalization } from './services/personalization.js';
-import { startChromeBridge, stopChromeBridge } from './services/chromeBridge.js';
-import { isConnectorConnected } from './services/connectors.js';
+import { catchUpPendingSummaries, markAllSessionsDirty } from './services/ai/dailySummary.js';
+import { checkAndGeneratePersonalization } from './services/ai/personalization.js';
+import { startChromeBridge, stopChromeBridge } from './services/mcp/chromeBridge.js';
+import { isConnectorConnected } from './services/mcp/connectors.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

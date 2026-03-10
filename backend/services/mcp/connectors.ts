@@ -1,7 +1,7 @@
 // services/connectors.ts
 
-import { CONNECTORS_PATH } from '../config.js';
-import { safeReadJSON, safeWriteJSON } from './storage.js';
+import { CONNECTORS_PATH } from '../../config.js';
+import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 
 // --- Types ---
 

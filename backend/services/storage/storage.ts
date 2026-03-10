@@ -10,7 +10,7 @@ import {
   SKILLS_STORE_PATH,
   DAILY_SUMMARIES_DIR,
   PROFILES_DIR,
-} from '../config.js';
+} from '../../config.js';
 
 /**
  * Ensure the parent directory of a file path exists.

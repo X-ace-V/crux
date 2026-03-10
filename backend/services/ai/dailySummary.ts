@@ -5,9 +5,9 @@
 
 import fs from 'fs';
 import path from 'path';
-import { DAILY_SUMMARIES_DIR } from '../config.js';
-import { getSession, getSessionsNeedingSummary, updateSession } from './database.js';
-import { getProviderKey } from './apiKeys.js';
+import { DAILY_SUMMARIES_DIR } from '../../config.js';
+import { getSession, getSessionsNeedingSummary, updateSession } from '../storage/database.js';
+import { getProviderKey } from '../storage/apiKeys.js';
 
 // ============================================
 // Provider API endpoints & models (kept from v1)

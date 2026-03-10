@@ -2,7 +2,7 @@
 // Standalone JSON file storage for usage analytics (like projectRegistry, custom MCPs)
 
 import { USAGE_PATH, TOTAL_USAGE_PATH } from '../../config.js';
-import { safeReadJSON, safeWriteJSON } from '../storage.js';
+import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 
 // ============================================
 // Types

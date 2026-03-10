@@ -5,7 +5,7 @@ import { parseToolData } from '../utils/toolParser.js';
 import {
   appendMessagePart,
   getLastEmptyAssistantMessageId,
-} from '../services/database.js';
+} from '../services/storage/database.js';
 import {
   getMessageState,
   addReasoningPart,

@@ -3,13 +3,13 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { globalState } from '../state.js';
-import { getConnectedMCPList, getAllMCPList } from '../services/mcp.js';
-import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../services/connectors.js';
-import { getMCPAuthConfig, requiresAuth, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP, generateCustomOAuthUrl, exchangeCodeForToken, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, saveGoogleCredentials } from '../services/mcpAuth.js';
-import { CHROME_BRIDGE_PORT, CHROME_EXTENSION_RELEASES_URL } from '../config.js';
-import { startChromeBridge, stopChromeBridge, checkBridgeHealth, killBridgeProcess, waitForBridge } from '../services/chromeBridge.js';
-import { getSession as smGetSession, getActiveSession } from '../services/sessionManager.js';
+import { globalState } from '../../state.js';
+import { getConnectedMCPList, getAllMCPList } from '../../services/mcp/mcp.js';
+import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../../services/mcp/connectors.js';
+import { getMCPAuthConfig, requiresAuth, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP, generateCustomOAuthUrl, exchangeCodeForToken, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, saveGoogleCredentials } from '../../services/mcp/mcpAuth.js';
+import { CHROME_BRIDGE_PORT, CHROME_EXTENSION_RELEASES_URL } from '../../config.js';
+import { startChromeBridge, stopChromeBridge, checkBridgeHealth, killBridgeProcess, waitForBridge } from '../../services/mcp/chromeBridge.js';
+import { getSession as smGetSession, getActiveSession } from '../../services/session/sessionManager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -665,7 +665,7 @@ export const remotionCompileRoute = async (
   }
 
   try {
-    const { buildPlayerHTML } = await import('../services/remotionProxy.js');
+    const { buildPlayerHTML } = await import('../../services/mcp/remotionProxy.js');
     const meta = { durationInFrames, fps, width, height };
     const html = await buildPlayerHTML(hasFiles ? files! : sourceCode!, entryPoint, meta);
 

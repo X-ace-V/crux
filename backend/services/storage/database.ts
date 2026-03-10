@@ -1,7 +1,7 @@
 // services/database.ts
 import { Low } from 'lowdb';
 import { JSONFile } from 'lowdb/node';
-import { DB_PATH } from '../config.js';
+import { DB_PATH } from '../../config.js';
 import { ensureParentDir } from './storage.js';
 
 // Types

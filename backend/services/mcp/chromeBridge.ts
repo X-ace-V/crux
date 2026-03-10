@@ -6,7 +6,7 @@
 import { execFile, exec } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { IS_WINDOWS, CHROME_BRIDGE_PORT } from '../config.js';
+import { IS_WINDOWS, CHROME_BRIDGE_PORT } from '../../config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
