@@ -77,11 +77,11 @@ interface MCPParams {
  * Connect an MCP server (enable its tools)
  */
 export const connectMCPRoute = async (
-  req: FastifyRequest<{ Params: MCPParams; Body?: { apiKey?: string } }>,
+  req: FastifyRequest<{ Params: MCPParams; Body?: { apiKey?: string; mcpUrl?: string } }>,
   reply: FastifyReply
 ) => {
   const { id } = req.params;
-  const { apiKey } = (req.body as any) || {};
+  const { apiKey, mcpUrl } = (req.body as any) || {};
 
   const activeSession = getActiveSession();
   const client = activeSession?.client;
@@ -105,6 +105,37 @@ export const connectMCPRoute = async (
         return reply.code(400).send({
           error: 'api_key_required',
           message: `API key required for ${config.name}. Provide it in the request body.`,
+        });
+      }
+    }
+  }
+
+  // MCP URL MCPs: store URL if provided, or check if one exists
+  if (config.authType === 'mcp_url') {
+    if (mcpUrl) {
+      // Validate URL format only — actual connectivity is tested when connecting
+      try {
+        const parsed = new URL(mcpUrl);
+        if (!['http:', 'https:'].includes(parsed.protocol)) {
+          return reply.code(400).send({
+            error: 'invalid_mcp_url',
+            message: 'MCP URL must start with http:// or https://',
+          });
+        }
+      } catch {
+        return reply.code(400).send({
+          error: 'invalid_mcp_url',
+          message: 'Invalid URL format. Please paste the full MCP URL.',
+        });
+      }
+      saveConnectorAuthData(id, { credentials: { mcpUrl } });
+      console.log(`[MCP] Saved MCP URL for ${id}`);
+    } else {
+      const existing = getConnectorAuthData(id);
+      if (!existing?.credentials?.mcpUrl) {
+        return reply.code(400).send({
+          error: 'mcp_url_required',
+          message: `MCP URL required for ${config.name}. Provide it in the request body.`,
         });
       }
     }
@@ -196,6 +227,30 @@ export const connectMCPRoute = async (
       }
     }
 
+    // For Framer, dynamically register with user-provided MCP URL
+    if (id === 'framer') {
+      const authData = getConnectorAuthData('framer');
+      const framerUrl = authData?.credentials?.mcpUrl as string | undefined;
+      if (framerUrl) {
+        try {
+          await client.mcp.add({
+            body: {
+              name: 'framer',
+              config: {
+                type: 'remote',
+                url: framerUrl,
+                enabled: false,
+                oauth: false,
+              },
+            },
+          });
+          console.log(`[MCP] Registered Framer MCP with URL: ${framerUrl.substring(0, 50)}...`);
+        } catch (err) {
+          console.warn(`[MCP] Framer MCP re-register (may already exist):`, err);
+        }
+      }
+    }
+
     // For Chrome Browser, start bridge and check extension
     if (id === 'chrome-browser') {
       try {
@@ -245,6 +300,42 @@ export const connectMCPRoute = async (
       }
     }
 
+    // For mcp_url MCPs, probe the endpoint before connecting to catch invalid URLs
+    if (config.authType === 'mcp_url') {
+      const authData = getConnectorAuthData(id);
+      const probeUrl = authData?.credentials?.mcpUrl as string | undefined;
+      if (probeUrl) {
+        try {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 8000);
+          const probe = await fetch(probeUrl, {
+            signal: controller.signal,
+            headers: { Accept: 'text/event-stream, application/json' },
+          });
+          clearTimeout(timeout);
+          const contentType = probe.headers.get('content-type') || '';
+          controller.abort(); // We only needed the headers, not the body
+          console.log(`[MCP] URL probe for ${id}: status=${probe.status}, content-type=${contentType}`);
+
+          if (contentType.includes('text/html')) {
+            return reply.code(400).send({
+              error: 'invalid_mcp_url',
+              message: 'This URL is not a valid MCP server — it returned a web page. Please paste the correct MCP URL from the plugin.',
+            });
+          }
+        } catch (probeErr: any) {
+          console.warn(`[MCP] URL probe failed for ${id}:`, probeErr?.message);
+          const msg = probeErr?.name === 'AbortError'
+            ? 'The MCP server did not respond in time. The URL may be incorrect or the server may be down.'
+            : 'Could not reach the MCP server. The URL may be invalid or the server may be down.';
+          return reply.code(400).send({
+            error: 'invalid_mcp_url',
+            message: msg,
+          });
+        }
+      }
+    }
+
     // Connect the MCP
     console.log(`[MCP] Connecting ${id}...`);
     const result = await client.mcp.connect({
@@ -279,6 +370,15 @@ export const connectMCPRoute = async (
           mcpId: id,
         });
       }
+    }
+
+    // Framer-specific: URL may be expired or invalid
+    const authConfig = getMCPAuthConfig(id);
+    if (authConfig?.authType === 'mcp_url') {
+      return reply.code(400).send({
+        error: 'mcp_url_required',
+        message: `Failed to connect. The MCP URL may be expired or invalid. Please paste a new URL from the ${authConfig.name} plugin.`,
+      });
     }
 
     return reply.code(500).send({ error: `Failed to connect MCP: ${id}` });

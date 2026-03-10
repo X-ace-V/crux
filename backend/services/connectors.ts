@@ -71,6 +71,11 @@ const DEFAULT_CONNECTORS: ConnectorsData = {
       name: 'Remotion Video',
       connected: false,
     },
+    framer: {
+      id: 'framer',
+      name: 'Framer',
+      connected: false,
+    },
   },
 };
 

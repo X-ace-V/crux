@@ -87,6 +87,14 @@ export const buildMCPConfig = (): MCPConfig => {
         mcpConfig.headers = { 'X-Goog-Api-Key': apiKey };
       }
       console.log(`[MCP] ${mcpId} configured with API key${apiKey ? '' : ' (key not set)'}`);
+    } else if (authConfig.authType === 'mcp_url') {
+      mcpConfig.oauth = false;
+      const authData = getConnectorAuthData(mcpId);
+      const mcpUrl = authData?.credentials?.mcpUrl as string | undefined;
+      if (mcpUrl) {
+        mcpConfig.url = mcpUrl;
+      }
+      console.log(`[MCP] ${mcpId} configured with MCP URL${mcpUrl ? '' : ' (URL not set)'}`);
     } else if (authConfig.authType === 'none') {
       // No OAuth needed
       mcpConfig.oauth = false;

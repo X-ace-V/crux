@@ -14,7 +14,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Auth types for different MCPs
-export type MCPAuthType = 'opencode_oauth' | 'custom_oauth' | 'api_key' | 'none';
+export type MCPAuthType = 'opencode_oauth' | 'custom_oauth' | 'api_key' | 'mcp_url' | 'none';
 
 export interface MCPAuthConfig {
   id: string;
@@ -108,6 +108,13 @@ export const MCP_AUTH_CONFIGS: Record<string, MCPAuthConfig> = {
     authType: 'none',
     type: 'remote',
   },
+  framer: {
+    id: 'framer',
+    name: 'Framer',
+    // URL is user-specific, stored in connectors.json as credentials.mcpUrl
+    authType: 'mcp_url',
+    type: 'remote',
+  },
   gmail: {
     id: 'gmail',
     name: 'Google Workspace',
@@ -146,9 +153,10 @@ export const requiresCustomOAuth = (mcpId: string): boolean => {
 };
 
 // Check if MCP requires any authentication
+// mcp_url auth is baked into the URL itself — no separate OAuth/API-key flow needed
 export const requiresAuth = (mcpId: string): boolean => {
   const config = MCP_AUTH_CONFIGS[mcpId];
-  return config?.authType !== 'none';
+  return config?.authType !== 'none' && config?.authType !== 'mcp_url';
 };
 
 /**
