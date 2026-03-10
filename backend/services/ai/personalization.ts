@@ -221,6 +221,103 @@ const extractPatternsForSection = (
 };
 
 // ============================================
+// Two-stage chunked summarization
+// ============================================
+
+/** Max characters of pattern text per chunk to keep each LLM call well within limits */
+const CHUNK_CHAR_LIMIT = 4000;
+
+/**
+ * Split an array of dated pattern blocks into chunks that stay under CHUNK_CHAR_LIMIT.
+ * Each chunk is a string ready to be sent to the LLM.
+ */
+const chunkPatterns = (patterns: string[]): string[] => {
+  const chunks: string[] = [];
+  let current = '';
+
+  for (const block of patterns) {
+    // If adding this block would exceed the limit, flush the current chunk
+    if (current.length > 0 && current.length + block.length + 2 > CHUNK_CHAR_LIMIT) {
+      chunks.push(current);
+      current = '';
+    }
+    current += (current ? '\n\n' : '') + block;
+  }
+
+  // Flush remaining
+  if (current) {
+    chunks.push(current);
+  }
+
+  return chunks;
+};
+
+const MERGE_PROMPT = `You are a profile synthesizer. You will receive multiple partial profile summaries generated from different time periods.
+Your job is to merge them into a single, cohesive, deduplicated profile.
+
+Rules:
+- Combine overlapping observations — if multiple chunks mention the same pattern, state it once with higher confidence
+- Preserve unique observations from each chunk
+- Resolve contradictions by favoring the more recent observations (later chunks)
+- Maintain the exact same Markdown section structure as the input profiles
+- The final profile should be comprehensive but not redundant
+- Output ONLY the merged profile in Markdown, no commentary`;
+
+/**
+ * Two-stage bootstrap: chunk patterns → summarize each chunk → merge chunk summaries.
+ * Falls back to single-call if all patterns fit in one chunk.
+ */
+const chunkedBootstrap = async (
+  profile: ProfileConfig,
+  allPatterns: string[],
+  provider: string,
+  model: string,
+): Promise<string | null> => {
+  const chunks = chunkPatterns(allPatterns);
+
+  if (chunks.length === 1) {
+    // Everything fits in one chunk — single-call (no merge needed)
+    console.log(`[PERSONALIZATION] Bootstrap ${profile.name} — single chunk (${chunks[0].length} chars)`);
+    const userContent = `Here are the raw observations collected over ${allPatterns.length} day(s):\n\n${chunks[0]}`;
+    return callLLM(provider, model, profile.bootstrapPrompt, userContent, profile.maxTokens);
+  }
+
+  // ── Stage 1: Summarize each chunk independently ──
+  console.log(`[PERSONALIZATION] Bootstrap ${profile.name} — ${chunks.length} chunks (two-stage)`);
+  const chunkSummaries: string[] = [];
+
+  for (let i = 0; i < chunks.length; i++) {
+    console.log(`[PERSONALIZATION] ${profile.name} chunk ${i + 1}/${chunks.length} (${chunks[i].length} chars)`);
+    const userContent = `Here are the raw observations (batch ${i + 1} of ${chunks.length}):\n\n${chunks[i]}`;
+    const summary = await callLLM(provider, model, profile.bootstrapPrompt, userContent, profile.maxTokens);
+
+    if (summary) {
+      chunkSummaries.push(summary);
+    } else {
+      console.warn(`[PERSONALIZATION] ${profile.name} chunk ${i + 1} returned null, skipping`);
+    }
+  }
+
+  if (chunkSummaries.length === 0) {
+    console.error(`[PERSONALIZATION] All chunks returned null for ${profile.name}`);
+    return null;
+  }
+
+  if (chunkSummaries.length === 1) {
+    // Only one chunk produced output — no merge needed
+    return chunkSummaries[0];
+  }
+
+  // ── Stage 2: Merge chunk summaries into final profile ──
+  console.log(`[PERSONALIZATION] ${profile.name} merging ${chunkSummaries.length} chunk summaries`);
+  const mergeInput = chunkSummaries
+    .map((s, i) => `--- Partial Profile ${i + 1} ---\n${s}`)
+    .join('\n\n');
+
+  return callLLM(provider, model, MERGE_PROMPT, mergeInput, profile.maxTokens);
+};
+
+// ============================================
 // Single-profile generation
 // ============================================
 
@@ -258,11 +355,10 @@ const generateSingleProfile = async (
       ? fs.readFileSync(profile.filePath, 'utf-8').trim()
       : '';
 
-    let systemPrompt: string;
-    let userContent: string;
+    let result: string | null;
 
     if (!existingProfile || existingProfile.length < profile.bootstrapThreshold) {
-      // ── Bootstrap mode: no usable profile, use ALL summaries ──
+      // ── Bootstrap mode: no usable profile, use ALL summaries (chunked) ──
       const allPatterns = extractPatternsForSection(allFiles, profile.sectionKey);
 
       if (allPatterns.length === 0) {
@@ -271,8 +367,7 @@ const generateSingleProfile = async (
       }
 
       console.log(`[PERSONALIZATION] Bootstrap ${profile.name} — patterns from ${allPatterns.length} day(s)`);
-      systemPrompt = profile.bootstrapPrompt;
-      userContent = `Here are the raw observations collected over ${allPatterns.length} day(s):\n\n${allPatterns.join('\n\n')}`;
+      result = await chunkedBootstrap(profile, allPatterns, provider, model);
     } else {
       // ── Progressive mode: only use LATEST day's summary ──
       const latestFile = allFiles[allFiles.length - 1];
@@ -284,12 +379,10 @@ const generateSingleProfile = async (
       }
 
       console.log(`[PERSONALIZATION] Progressive ${profile.name} — comparing latest day against existing profile`);
-      systemPrompt = profile.progressivePrompt;
-      userContent = `## CURRENT PROFILE\n\n${existingProfile}\n\n---\n\n## NEW OBSERVATIONS\n\n${latestPatterns.join('\n\n')}`;
+      const systemPrompt = profile.progressivePrompt;
+      const userContent = `## CURRENT PROFILE\n\n${existingProfile}\n\n---\n\n## NEW OBSERVATIONS\n\n${latestPatterns.join('\n\n')}`;
+      result = await callLLM(provider, model, systemPrompt, userContent, profile.maxTokens);
     }
-
-    // Call LLM
-    const result = await callLLM(provider, model, systemPrompt, userContent, profile.maxTokens);
 
     if (!result) {
       console.error(`[PERSONALIZATION] LLM returned null for ${profile.name}, profile not updated`);
