@@ -48,7 +48,7 @@ const buildFullModeConfig = () => ({
   },
   // Load custom plugin with tools
   plugin: [
-    `file://${path.resolve(__dirname, '../custom-plugin/custom-tools.ts')}`,
+    `file://${path.resolve(__dirname, '../../custom-plugin/custom-tools.ts')}`,
   ],
   // MCP Servers (loaded dynamically)
   mcp: buildMCPConfig(),
@@ -78,7 +78,7 @@ const buildSandboxModeConfig = () => ({
   },
   // Load custom plugin with tools (web_search, skills still work)
   plugin: [
-    `file://${path.resolve(__dirname, '../custom-plugin/custom-tools.ts')}`,
+    `file://${path.resolve(__dirname, '../../custom-plugin/custom-tools.ts')}`,
   ],
   // MCP Servers (loaded dynamically)
   mcp: buildMCPConfig(),

@@ -59,7 +59,7 @@ export const registerNativeHost = (): Promise<void> => {
   if (registered) return Promise.resolve();
 
   return new Promise((resolve, reject) => {
-    const cliPath = path.resolve(__dirname, '..', 'node_modules', 'mcp-chrome-bridge', 'dist', 'cli.js');
+    const cliPath = path.resolve(__dirname, '..', '..', 'node_modules', 'mcp-chrome-bridge', 'dist', 'cli.js');
 
     console.log('[ChromeBridge] Registering native messaging host...');
 

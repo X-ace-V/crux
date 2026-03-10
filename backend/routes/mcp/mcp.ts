@@ -187,7 +187,7 @@ export const connectMCPRoute = async (
             name: 'gmail',
             config: {
               type: 'local',
-              command: ['npx', 'tsx', path.resolve(__dirname, '..', 'google-workspace', 'index.ts')],
+              command: ['npx', 'tsx', path.resolve(__dirname, '..', '..', 'google-workspace', 'index.ts')],
               enabled: false,
               environment: {
                 GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,
