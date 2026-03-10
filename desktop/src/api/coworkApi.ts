@@ -151,7 +151,8 @@ export const sendAgentMessage = async (
   agent: 'build' | 'plan' = 'build',
   model: string = 'gemini-2.5-flash',
   provider: string = 'google',
-  images?: ChatImage[]
+  images?: ChatImage[],
+  mcpId?: string
 ): Promise<ChatResponse> => {
   const response = await apiFetch(`${COWORK_API_URL}/chat`, {
     method: 'POST',
@@ -162,7 +163,8 @@ export const sendAgentMessage = async (
       agent,
       model,
       provider,
-      images
+      images,
+      mcpId
     } as ChatRequest),
   });
 

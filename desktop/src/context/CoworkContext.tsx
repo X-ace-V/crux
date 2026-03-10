@@ -560,7 +560,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   }, [resetSSEState]);
 
   const sendMessage = useCallback(
-    async (text: string, images?: ChatImage[], attachments?: Attachment[]) => {
+    async (text: string, images?: ChatImage[], attachments?: Attachment[], mcpId?: string) => {
       if (!text.trim() && (!images || images.length === 0)) return;
 
       let currentSessionId = session.sessionId;
@@ -595,7 +595,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           coworkMode,
           selectedModel?.modelName || 'gemini-2.5-flash',
           selectedModel?.providerId || 'google',
-          images
+          images,
+          mcpId
         );
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to send message';

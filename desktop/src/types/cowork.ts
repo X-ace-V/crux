@@ -142,6 +142,7 @@ export interface ChatRequest {
   model?: string;
   provider?: string;
   images?: ChatImage[];
+  mcpId?: string;
 }
 
 export interface ChatResponse {
@@ -286,11 +287,14 @@ export interface MCPFullInfo {
 export interface CustomMCPConfig {
   id: string;
   name: string;
-  url: string;
-  type: 'remote';
+  url?: string;
+  type: 'remote' | 'local';
   authType: MCPAuthType;
   clientId?: string;
   clientSecret?: string;
+  command?: string[];
+  args?: string[];
+  env?: Record<string, string>;
   isCustom: true;
   addedAt: string;
 }
@@ -298,7 +302,10 @@ export interface CustomMCPConfig {
 // Custom MCP add request
 export interface AddCustomMCPRequest {
   name: string;
-  url: string;
+  url?: string;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
   clientId?: string;
   clientSecret?: string;
 }
@@ -307,6 +314,9 @@ export interface AddCustomMCPRequest {
 export interface UpdateCustomMCPRequest {
   name?: string;
   url?: string;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
   clientId?: string;
   clientSecret?: string;
 }

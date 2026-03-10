@@ -49,7 +49,23 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
   // Available MCPs for cowork
   const [availableMcps, setAvailableMcps] = useState<MCPInfo[]>([]);
-  const [selectedMcp, setSelectedMcp] = useState<string | null>(null);
+  const [selectedMcp, setSelectedMcpState] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('cowork_selected_mcp');
+    } catch {
+      return null;
+    }
+  });
+  const setSelectedMcp = useCallback((mcpId: string | null) => {
+    setSelectedMcpState(mcpId);
+    try {
+      if (mcpId) {
+        localStorage.setItem('cowork_selected_mcp', mcpId);
+      } else {
+        localStorage.removeItem('cowork_selected_mcp');
+      }
+    } catch { /* ignore */ }
+  }, []);
   const [isCoworkPlusMenuOpen, setIsCoworkPlusMenuOpen] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
 
@@ -83,7 +99,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     }
   }, []);
 
-  // Restore connected MCP state from server
+  // Restore connected MCP state from server (falls back to localStorage)
   const loadMCPStatus = useCallback(async () => {
     try {
       const { status } = await getMCPStatus();
@@ -95,13 +111,12 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     } catch (err) {
       console.error('[WelcomeInput] Failed to load MCP status:', err);
     }
-  }, []);
+  }, [setSelectedMcp]);
 
   useEffect(() => {
     loadAvailableMcps();
     loadMCPStatus();
   }, [loadAvailableMcps, loadMCPStatus]);
-
 
   // --- ICONS LOGIC ---
   const modelIcon = isDark ? ModelWhite : ModelBlack;
@@ -246,7 +261,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       coworkContext.sendMessage(
         inputText,
         images.length > 0 ? images : undefined,
-        attachments.length > 0 ? attachments : undefined
+        attachments.length > 0 ? attachments : undefined,
+        selectedMcp || undefined
       );
       setInputText('');
       setSelectedFiles([]);

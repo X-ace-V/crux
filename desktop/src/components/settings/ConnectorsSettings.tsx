@@ -13,8 +13,8 @@ import FramerIcon from "../../assets/framer.svg";
 import FramerDarkIcon from "../../assets/framer-dark.svg";
 import WebWhite from "../../assets/web-white.svg";
 import WebBlack from "../../assets/web-black.svg";
-import { fetchAllMCPs, connectMCP, disconnectMCP } from "../../api/coworkApi";
-import type { MCPFullInfo } from "../../types/cowork";
+import { fetchAllMCPs, connectMCP, disconnectMCP, getMCPStatus } from "../../api/coworkApi";
+import type { MCPFullInfo, MCPStatusItem } from "../../types/cowork";
 import AddCustomMCPModal from "./AddCustomMCPModal";
 import EditCustomMCPModal from "./EditCustomMCPModal";
 import CustomMCPRow from "./CustomMCPRow";
@@ -37,6 +37,7 @@ const ConnectorsSettings = () => {
   const isDark = theme === "dark";
 
   const [mcps, setMcps] = useState<MCPFullInfo[]>([]);
+  const [mcpStatus, setMcpStatus] = useState<Record<string, MCPStatusItem>>({});
   const [error, setError] = useState<string | null>(null);
 
   // Connect/disconnect state
@@ -59,8 +60,9 @@ const ConnectorsSettings = () => {
   const loadMCPs = useCallback(async () => {
     try {
       setError(null);
-      const data = await fetchAllMCPs();
+      const [data, statusRes] = await Promise.all([fetchAllMCPs(), getMCPStatus()]);
       setMcps(data);
+      setMcpStatus(statusRes.status ?? {});
     } catch (err) {
       setError("Failed to load connectors");
       console.error("[Connectors] Load error:", err);
@@ -273,6 +275,7 @@ const ConnectorsSettings = () => {
             <CustomMCPRow
               key={mcp.id}
               mcp={mcp}
+              status={mcpStatus[mcp.id]}
               onEdit={(m) => setEditingMcp(m)}
               onRefresh={loadMCPs}
               onError={(msg) => setError(msg)}
