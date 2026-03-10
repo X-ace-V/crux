@@ -10,6 +10,7 @@ import GoogleIcon from "../../assets/google.svg";
 import ExcalidrawIcon from "../../assets/Excalidraw.svg";
 import StitchIcon from "../../assets/stitch.svg";
 import FramerIcon from "../../assets/framer.svg";
+import FramerDarkIcon from "../../assets/framer-dark.svg";
 import WebWhite from "../../assets/web-white.svg";
 import WebBlack from "../../assets/web-black.svg";
 import { fetchAllMCPs, connectMCP, disconnectMCP } from "../../api/coworkApi";
@@ -28,7 +29,7 @@ const MCP_ICONS: Record<string, { icon: string; iconDark?: string; bg?: string; 
   gmail: { icon: GoogleIcon },
   excalidraw: { icon: ExcalidrawIcon },
   stitch: { icon: StitchIcon, innerBg: '#FFABF2' },
-  framer: { icon: FramerIcon },
+  framer: { icon: FramerDarkIcon, iconDark: FramerIcon },
 };
 
 const ConnectorsSettings = () => {
@@ -218,7 +219,10 @@ const ConnectorsSettings = () => {
               <div className="flex items-center gap-4">
                 <div
                   className="w-10 h-10 rounded-lg flex items-center justify-center"
-                  style={{ backgroundColor: iconConfig?.bg || (isDark ? '#1e1e1e' : '#ffffff') }}
+                  style={{
+                    backgroundColor: iconConfig?.bg || (isDark ? '#1e1e1e' : '#ffffff'),
+                    boxShadow: !isDark ? '0 1px 4px rgba(0,0,0,0.10)' : undefined,
+                  }}
                 >
                   {iconConfig?.innerBg ? (
                     <div
