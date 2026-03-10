@@ -241,32 +241,6 @@ export const parseToolData = (
     return parsed;
   }
 
-  // Detect Framer MCP tool responses
-  if (toolName.includes('framer')) {
-    const outputData = typeof output === 'string' ? tryParseJSON(output) : output;
-    const outputStr = typeof output === 'string' ? output : JSON.stringify(output || '');
-
-    const websiteUrl = outputData?.url || outputData?.websiteUrl || outputData?.projectWebsiteUrl || '';
-    const xmlContent = outputData?.xml || outputData?.projectXml || outputData?.nodeXml || '';
-    const codeContent = outputData?.code || outputData?.reactCode || outputData?.fileContent || '';
-    const projectName = outputData?.projectName || outputData?.name || '';
-
-    if (websiteUrl || xmlContent || codeContent || (outputData && status === 'completed')) {
-      parsed.displayType = 'mcp_app';
-      parsed.data = {
-        appType: 'framer',
-        toolName,
-        websiteUrl,
-        xmlContent,
-        codeContent,
-        projectName,
-        title: 'Framer',
-        textContent: outputStr,
-      };
-      return parsed;
-    }
-  }
-
   switch (toolName) {
     case 'bash':
       parsed.displayType = 'terminal';
