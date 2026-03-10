@@ -9,6 +9,7 @@ import CanvaIcon from "../../assets/canva.svg";
 import GoogleIcon from "../../assets/google.svg";
 import ExcalidrawIcon from "../../assets/Excalidraw.svg";
 import StitchIcon from "../../assets/stitch.svg";
+import FramerIcon from "../../assets/framer.svg";
 import WebWhite from "../../assets/web-white.svg";
 import WebBlack from "../../assets/web-black.svg";
 import { fetchAllMCPs, connectMCP, disconnectMCP } from "../../api/coworkApi";
@@ -19,14 +20,15 @@ import CustomMCPRow from "./CustomMCPRow";
 import ChromeExtensionSetupModal from "./ChromeExtensionSetupModal";
 
 // Icon config for built-in MCPs
-const MCP_ICONS: Record<string, { icon: string; iconDark?: string; bg?: string }> = {
+const MCP_ICONS: Record<string, { icon: string; iconDark?: string; bg?: string; innerBg?: string }> = {
   github: { icon: GithubIcon, iconDark: GithubDarkIcon },
   notion: { icon: NotionDarkIcon, iconDark: NotionIcon },
   context7: { icon: Context7 },
   canva: { icon: CanvaIcon },
   gmail: { icon: GoogleIcon },
   excalidraw: { icon: ExcalidrawIcon },
-  stitch: { icon: StitchIcon, bg: '#ffb4f6' },
+  stitch: { icon: StitchIcon, innerBg: '#FFABF2' },
+  framer: { icon: FramerIcon },
 };
 
 const ConnectorsSettings = () => {
@@ -46,6 +48,7 @@ const ConnectorsSettings = () => {
   // API key modal state
   const [apiKeyMcp, setApiKeyMcp] = useState<MCPFullInfo | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState("");
+  const [apiKeyError, setApiKeyError] = useState<string | null>(null);
 
   // Chrome extension setup modal state
   const [showChromeSetup, setShowChromeSetup] = useState(false);
@@ -83,12 +86,16 @@ const ConnectorsSettings = () => {
         await disconnectMCP(mcp.id);
       } else {
         // For api_key MCPs, show key input first (unless key already provided)
-        if (mcp.authType === 'api_key' && !apiKey) {
+        if ((mcp.authType === 'api_key' || mcp.authType === 'mcp_url') && !apiKey) {
           setApiKeyMcp(mcp);
           setConnectingId(null);
           return;
         }
-        const result = await connectMCP(mcp.id, apiKey);
+        const result = await connectMCP(
+          mcp.id,
+          mcp.authType === 'api_key' ? apiKey : undefined,
+          mcp.authType === 'mcp_url' ? apiKey : undefined
+        );
         if (result.authUrl) {
           window.open(`http://localhost:3000${result.authUrl}`, '_blank');
           setConnectingId(null);
@@ -96,6 +103,12 @@ const ConnectorsSettings = () => {
         }
         if (result.apiKeyRequired) {
           setApiKeyMcp(mcp);
+          setConnectingId(null);
+          return;
+        }
+        if (result.mcpUrlRequired) {
+          setApiKeyMcp(mcp);
+          if (result.errorMessage) setApiKeyError(result.errorMessage);
           setConnectingId(null);
           return;
         }
@@ -114,13 +127,60 @@ const ConnectorsSettings = () => {
     }
   };
 
-  // --- Submit API key and connect ---
+  // Submitting state for the modal Connect button
+  const [apiKeySubmitting, setApiKeySubmitting] = useState(false);
+
+  // --- Submit API key / MCP URL and connect ---
   const handleApiKeySubmit = async () => {
-    if (!apiKeyMcp || !apiKeyInput.trim()) return;
-    setApiKeyMcp(null);
+    if (!apiKeyMcp || !apiKeyInput.trim() || apiKeySubmitting) return;
+    setApiKeyError(null);
+    const mcp = apiKeyMcp;
     const key = apiKeyInput.trim();
-    setApiKeyInput("");
-    await handleToggleConnect(apiKeyMcp, key);
+
+    // For mcp_url, validate URL format client-side
+    if (mcp.authType === 'mcp_url') {
+      try {
+        const parsed = new URL(key);
+        if (!['http:', 'https:'].includes(parsed.protocol)) {
+          setApiKeyError('URL must start with http:// or https://');
+          return;
+        }
+      } catch {
+        setApiKeyError('Invalid URL format. Paste the full MCP URL.');
+        return;
+      }
+    }
+
+    // Keep modal open, show loading, attempt connection
+    setApiKeySubmitting(true);
+    try {
+      const result = await connectMCP(
+        mcp.id,
+        mcp.authType === 'api_key' ? key : undefined,
+        mcp.authType === 'mcp_url' ? key : undefined
+      );
+
+      // Connection returned an error — show it inline
+      if (result.mcpUrlRequired || result.apiKeyRequired) {
+        setApiKeyError(result.errorMessage || 'Connection failed. Check the URL and try again.');
+        return;
+      }
+      if (result.authUrl) {
+        window.open(`http://localhost:3000${result.authUrl}`, '_blank');
+        setApiKeyMcp(null);
+        setApiKeyInput("");
+        return;
+      }
+
+      // Success — close modal and refresh
+      setApiKeyMcp(null);
+      setApiKeyInput("");
+      await loadMCPs();
+    } catch (err: any) {
+      setApiKeyError(err?.message || 'Connection failed. The URL may be invalid or expired.');
+    } finally {
+      setApiKeySubmitting(false);
+    }
   };
 
   // Split MCPs
@@ -160,7 +220,16 @@ const ConnectorsSettings = () => {
                   className="w-10 h-10 rounded-lg flex items-center justify-center"
                   style={{ backgroundColor: iconConfig?.bg || (isDark ? '#1e1e1e' : '#ffffff') }}
                 >
-                  <img src={icon} alt={mcp.name} className="w-6 h-6" />
+                  {iconConfig?.innerBg ? (
+                    <div
+                      className="w-7 h-7 rounded-md flex items-center justify-center"
+                      style={{ backgroundColor: iconConfig.innerBg }}
+                    >
+                      <img src={icon} alt={mcp.name} className="w-4 h-4" />
+                    </div>
+                  ) : (
+                    <img src={icon} alt={mcp.name} className="w-6 h-6" />
+                  )}
                 </div>
                 <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
                   {mcp.name}
@@ -238,7 +307,7 @@ const ConnectorsSettings = () => {
       {/* API Key Modal */}
       {apiKeyMcp && (
         <>
-          <div className="fixed inset-0 bg-black/50 z-50" onClick={() => { setApiKeyMcp(null); setApiKeyInput(""); }} />
+          <div className="fixed inset-0 bg-black/50 z-50" onClick={() => { if (!apiKeySubmitting) { setApiKeyMcp(null); setApiKeyInput(""); setApiKeyError(null); } }} />
           <div className={`fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-96 rounded-xl p-6 shadow-xl border ${
             isDark ? 'bg-dark-bg border-[#333]' : 'bg-white border-[#e0e0e0]'
           }`}>
@@ -246,34 +315,41 @@ const ConnectorsSettings = () => {
               Connect {apiKeyMcp.name}
             </h3>
             <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mb-4">
-              Enter your API key to connect. You can get one from stitch.withgoogle.com
+              {apiKeyMcp.authType === 'mcp_url'
+                ? 'Paste your Framer MCP URL. Install the Framer MCP plugin, then copy the URL it generates.'
+                : 'Enter your API key to connect. You can get one from stitch.withgoogle.com'}
             </p>
             <input
-              type="password"
+              type={apiKeyMcp.authType === 'mcp_url' ? 'text' : 'password'}
               value={apiKeyInput}
-              onChange={(e) => setApiKeyInput(e.target.value)}
+              onChange={(e) => { setApiKeyInput(e.target.value); setApiKeyError(null); }}
               onKeyDown={(e) => { if (e.key === 'Enter') handleApiKeySubmit(); }}
-              placeholder="Paste your API key"
-              className={`w-full px-3 py-2 rounded-lg text-sm font-family-satoshi border outline-none mb-4 ${
+              disabled={apiKeySubmitting}
+              placeholder={apiKeyMcp.authType === 'mcp_url' ? 'https://mcp.unframer.co/sse?userId=...' : 'Paste your API key'}
+              className={`w-full px-3 py-2 rounded-lg text-sm font-family-satoshi border outline-none disabled:opacity-50 ${
                 isDark
-                  ? 'bg-dark-input border-[#333] text-white placeholder:text-gray-500'
-                  : 'bg-[#f5f5f5] border-[#e0e0e0] text-light-text-primary placeholder:text-gray-400'
-              }`}
+                  ? 'bg-dark-input text-white placeholder:text-gray-500'
+                  : 'bg-[#f5f5f5] text-light-text-primary placeholder:text-gray-400'
+              } ${apiKeyError ? 'border-red-500 mb-1' : isDark ? 'border-[#333] mb-4' : 'border-[#e0e0e0] mb-4'}`}
               autoFocus
             />
+            {apiKeyError && (
+              <p className="text-xs text-red-500 font-family-satoshi mb-3">{apiKeyError}</p>
+            )}
             <div className="flex gap-2 justify-end">
               <button
-                onClick={() => { setApiKeyMcp(null); setApiKeyInput(""); }}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white cursor-pointer hover:bg-gray-50 dark:hover:bg-[#2a2a2a]"
+                onClick={() => { setApiKeyMcp(null); setApiKeyInput(""); setApiKeyError(null); }}
+                disabled={apiKeySubmitting}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white cursor-pointer hover:bg-gray-50 dark:hover:bg-[#2a2a2a] disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Cancel
               </button>
               <button
                 onClick={handleApiKeySubmit}
-                disabled={!apiKeyInput.trim()}
+                disabled={!apiKeyInput.trim() || apiKeySubmitting}
                 className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi bg-white dark:bg-dark-input text-light-text-primary dark:text-white border border-light-sidebar-stroke dark:border-dark-sidebar-stroke cursor-pointer hover:bg-gray-50 dark:hover:bg-[#2a2a2a] disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Connect
+                {apiKeySubmitting ? 'Connecting...' : 'Connect'}
               </button>
             </div>
           </div>

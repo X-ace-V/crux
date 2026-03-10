@@ -396,6 +396,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         fps: e.data.fps || 0,
         width: e.data.width || 0,
         height: e.data.height || 0,
+        // Framer-specific
+        websiteUrl: e.data.websiteUrl || '',
+        xmlContent: e.data.xmlContent || '',
+        codeContent: e.data.codeContent || '',
+        projectName: e.data.projectName || '',
       }));
 
       // Remotion: merge ALL create_video events' files into a single card.

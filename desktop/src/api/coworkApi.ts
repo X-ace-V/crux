@@ -333,16 +333,18 @@ export const getMCPStatus = async (): Promise<MCPStatusResponse> => {
 /**
  * Connect an MCP to the OpenCode session
  */
-export const connectMCP = async (mcpId: string, apiKey?: string): Promise<{
+export const connectMCP = async (mcpId: string, apiKey?: string, mcpUrl?: string): Promise<{
   authUrl?: string;
   apiKeyRequired?: boolean;
+  mcpUrlRequired?: boolean;
+  errorMessage?: string;
   extensionRequired?: boolean;
   extensionUrl?: string;
 }> => {
   const opts: RequestInit = { method: 'POST' };
-  if (apiKey) {
+  if (apiKey || mcpUrl) {
     opts.headers = { 'Content-Type': 'application/json' };
-    opts.body = JSON.stringify({ apiKey });
+    opts.body = JSON.stringify({ ...(apiKey && { apiKey }), ...(mcpUrl && { mcpUrl }) });
   }
   const response = await apiFetch(`${COWORK_API_URL}/mcp/${mcpId}/connect`, opts);
 
@@ -353,6 +355,12 @@ export const connectMCP = async (mcpId: string, apiKey?: string): Promise<{
     }
     if (error.error === 'api_key_required') {
       return { apiKeyRequired: true };
+    }
+    if (error.error === 'mcp_url_required') {
+      return { mcpUrlRequired: true, errorMessage: error.message };
+    }
+    if (error.error === 'invalid_mcp_url') {
+      return { mcpUrlRequired: true, errorMessage: error.message };
     }
     throw new Error(error.error || `Failed to connect ${mcpId}`);
   }

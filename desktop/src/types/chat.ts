@@ -35,7 +35,7 @@ export interface StitchScreen {
 
 export interface McpAppData {
   id: string;
-  appType?: 'excalidraw' | 'canva' | 'stitch' | 'remotion';
+  appType?: 'excalidraw' | 'canva' | 'stitch' | 'remotion' | 'framer';
   elements: string;   // JSON string of Excalidraw elements
   toolName: string;
   textContent?: string;
@@ -65,6 +65,11 @@ export interface McpAppData {
   fps?: number;
   width?: number;
   height?: number;
+  // Framer-specific fields
+  websiteUrl?: string;
+  xmlContent?: string;
+  codeContent?: string;
+  projectName?: string;
 }
 
 export interface ActiveToolCall {
