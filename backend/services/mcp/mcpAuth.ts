@@ -25,6 +25,8 @@ export interface MCPAuthConfig {
   type?: 'local' | 'remote';
   // For local MCPs (stdio transport)
   command?: string[];
+  // Environment variables for local MCPs
+  env?: Record<string, string>;
   // For custom_oauth (MCPs that don't support DCR like GitHub)
   clientId?: string;
   clientSecret?: string;
@@ -41,11 +43,13 @@ export interface MCPAuthConfig {
 export interface CustomMCPConfig {
   id: string;
   name: string;
-  url: string;
-  type: 'remote';
+  url?: string;
+  type: 'remote' | 'local';
   authType: MCPAuthType;
   clientId?: string;
   clientSecret?: string;
+  command?: string[];
+  env?: Record<string, string>;
   isCustom: true;
   addedAt: string;
 }
@@ -393,10 +397,12 @@ export const initCustomMCPs = (): void => {
       id: config.id,
       name: config.name,
       url: config.url,
-      type: 'remote',
+      type: config.type || 'remote',
       authType: config.authType,
       clientId: config.clientId,
       clientSecret: config.clientSecret,
+      command: config.command,
+      env: config.env,
     };
   }
   console.log(`[MCPAuth] Loaded ${count} custom MCP(s) from disk:`, Object.keys(customMCPs));
@@ -411,21 +417,29 @@ const slugify = (name: string): string =>
  */
 export const addCustomMCP = (opts: {
   name: string;
-  url: string;
+  url?: string;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
   clientId?: string;
   clientSecret?: string;
 }): CustomMCPConfig => {
   const id = slugify(opts.name);
   const authType: MCPAuthType = opts.clientId && opts.clientSecret ? 'custom_oauth' : 'none';
+  const isLocal = !!opts.command;
+  const type: 'local' | 'remote' = isLocal ? 'local' : 'remote';
+  const command = isLocal ? [opts.command!, ...(opts.args || [])] : undefined;
 
   const config: CustomMCPConfig = {
     id,
     name: opts.name,
     url: opts.url,
-    type: 'remote',
+    type,
     authType,
     clientId: opts.clientId,
     clientSecret: opts.clientSecret,
+    command,
+    env: opts.env,
     isCustom: true,
     addedAt: new Date().toISOString(),
   };
@@ -440,13 +454,15 @@ export const addCustomMCP = (opts: {
     id,
     name: opts.name,
     url: opts.url,
-    type: 'remote',
+    type,
     authType,
     clientId: opts.clientId,
     clientSecret: opts.clientSecret,
+    command,
+    env: opts.env,
   };
 
-  console.log(`[MCPAuth] Added custom MCP: ${id}`);
+  console.log(`[MCPAuth] Added custom MCP: ${id} (${type})`);
   return config;
 };
 
@@ -455,7 +471,7 @@ export const addCustomMCP = (opts: {
  */
 export const updateCustomMCP = (
   id: string,
-  updates: { name?: string; url?: string; clientId?: string; clientSecret?: string }
+  updates: { name?: string; url?: string; command?: string; args?: string[]; env?: Record<string, string>; clientId?: string; clientSecret?: string }
 ): CustomMCPConfig | null => {
   const all = loadCustomMCPs();
   if (!all[id]) return null;
@@ -465,9 +481,16 @@ export const updateCustomMCP = (
   if (updates.url !== undefined) existing.url = updates.url;
   if (updates.clientId !== undefined) existing.clientId = updates.clientId;
   if (updates.clientSecret !== undefined) existing.clientSecret = updates.clientSecret;
+  if (updates.command !== undefined) {
+    existing.command = [updates.command, ...(updates.args || [])];
+  } else if (updates.args !== undefined && existing.command?.length) {
+    existing.command = [existing.command[0], ...updates.args];
+  }
+  if (updates.env !== undefined) existing.env = updates.env;
 
-  // Recalculate authType
+  // Recalculate authType and type
   existing.authType = existing.clientId && existing.clientSecret ? 'custom_oauth' : 'none';
+  existing.type = existing.command?.length ? 'local' : 'remote';
 
   all[id] = existing;
   saveCustomMCPs(all);
@@ -477,10 +500,12 @@ export const updateCustomMCP = (
     id: existing.id,
     name: existing.name,
     url: existing.url,
-    type: 'remote',
+    type: existing.type,
     authType: existing.authType,
     clientId: existing.clientId,
     clientSecret: existing.clientSecret,
+    command: existing.command,
+    env: existing.env,
   };
 
   console.log(`[MCPAuth] Updated custom MCP: ${id}`);

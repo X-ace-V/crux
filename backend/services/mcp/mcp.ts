@@ -58,6 +58,17 @@ export const buildMCPConfig = (): MCPConfig => {
         };
       }
 
+      // Inject env vars for custom local MCPs
+      if (authConfig.env && Object.keys(authConfig.env).length > 0) {
+        localConfig.environment = { ...localConfig.environment, ...authConfig.env };
+      }
+
+      // Custom local MCPs (e.g. puppeteer) may need to download packages via npx
+      // on first run — use a very long timeout so slow connections aren't cut off
+      if (isCustomMCP(mcpId)) {
+        localConfig.timeout = 300000; // 5 minutes
+      }
+
       config[mcpId] = localConfig;
       console.log(`[MCP] ${mcpId} configured as local MCP`);
       continue;
@@ -106,6 +117,12 @@ export const buildMCPConfig = (): MCPConfig => {
     } else {
       // OpenCode handles OAuth via DCR
       console.log(`[MCP] ${mcpId} configured (OpenCode OAuth)`);
+    }
+
+    // Skip remote MCPs that have no valid URL — OpenCode rejects undefined url
+    if (!mcpConfig.url) {
+      console.log(`[MCP] ${mcpId} skipped (no valid URL)`);
+      continue;
     }
 
     config[mcpId] = mcpConfig;

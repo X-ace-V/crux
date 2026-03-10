@@ -22,6 +22,7 @@ import {
 import { startEventListener } from '../../listeners/index.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
+import { isCustomMCP, getMCPAuthConfig } from '../../services/mcp/mcpAuth.js';
 import fs from 'fs';
 import path from 'path';
 
@@ -37,6 +38,7 @@ interface ChatBody {
   model?: string;
   provider?: string;
   sessionId: string;
+  mcpId?: string;
 }
 
 // Build parts array for OpenCode prompt
@@ -158,6 +160,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     agent = 'build',
     model,
     provider,
+    mcpId,
   } = req.body;
 
   if (!sessionId) {
@@ -198,6 +201,32 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         reassignSessionId(fallback.sessionId, sessionId);
         activeState = smGetSession(sessionId)!;
         console.log(`[CHAT] Adopted sandbox as session: ${sessionId}`);
+
+        // Auto-connect the selected custom MCP if specified
+        if (mcpId && isCustomMCP(mcpId) && activeState.client) {
+          try {
+            const authConfig = getMCPAuthConfig(mcpId);
+            if (authConfig) {
+              const mcpAddConfig: any = {
+                enabled: false,
+                ...(authConfig.type === 'local'
+                  ? { type: 'local', command: authConfig.command, timeout: 300000 }
+                  : { type: 'remote', url: authConfig.url, oauth: false }),
+              };
+              if (authConfig.env && Object.keys(authConfig.env).length > 0) {
+                mcpAddConfig.environment = authConfig.env;
+              }
+              await activeState.client.mcp.add({
+                body: { name: mcpId, config: mcpAddConfig },
+              }).catch(() => { /* may already exist */ });
+            }
+            await activeState.client.mcp.connect({ path: { name: mcpId } });
+            activeState.activeMcpId = mcpId;
+            console.log(`[CHAT] Auto-connected selected MCP: ${mcpId}`);
+          } catch (err) {
+            console.warn(`[CHAT] Failed to auto-connect MCP ${mcpId}:`, err);
+          }
+        }
       }
     }
 
@@ -231,6 +260,33 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
         // Start event listener
         startEventListener(newState);
+
+        // Auto-connect the selected custom MCP if specified
+        if (mcpId && isCustomMCP(mcpId) && newState.client) {
+          try {
+            const authConfig = getMCPAuthConfig(mcpId);
+            if (authConfig) {
+              const mcpAddConfig: any = {
+                enabled: false,
+                ...(authConfig.type === 'local'
+                  ? { type: 'local', command: authConfig.command, timeout: 300000 }
+                  : { type: 'remote', url: authConfig.url, oauth: false }),
+              };
+              if (authConfig.env && Object.keys(authConfig.env).length > 0) {
+                mcpAddConfig.environment = authConfig.env;
+              }
+              await newState.client.mcp.add({
+                body: { name: mcpId, config: mcpAddConfig },
+              }).catch(() => { /* may already exist */ });
+            }
+            await newState.client.mcp.connect({ path: { name: mcpId } });
+            newState.activeMcpId = mcpId;
+            console.log(`[CHAT] Auto-connected selected MCP: ${mcpId}`);
+          } catch (err) {
+            console.warn(`[CHAT] Failed to auto-connect MCP ${mcpId}:`, err);
+          }
+        }
+
         activeState = newState;
       } catch (err) {
         console.error(`[CHAT] Failed to spawn server for ${sessionId}:`, err);

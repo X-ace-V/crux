@@ -535,7 +535,10 @@ export const mcpOAuthCallbackRoute = async (
 
 interface AddCustomMCPBody {
   name: string;
-  url: string;
+  url?: string;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
   clientId?: string;
   clientSecret?: string;
 }
@@ -543,6 +546,9 @@ interface AddCustomMCPBody {
 interface UpdateCustomMCPBody {
   name?: string;
   url?: string;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
   clientId?: string;
   clientSecret?: string;
 }
@@ -551,10 +557,13 @@ export const addCustomMCPRoute = async (
   req: FastifyRequest<{ Body: AddCustomMCPBody }>,
   reply: FastifyReply
 ) => {
-  const { name, url, clientId, clientSecret } = req.body || {};
+  const { name, url, command, args, env, clientId, clientSecret } = req.body || {};
 
-  if (!name || !url) {
-    return reply.code(400).send({ error: 'name and url are required' });
+  if (!name) {
+    return reply.code(400).send({ error: 'name is required' });
+  }
+  if (!url && !command) {
+    return reply.code(400).send({ error: 'Either url or command is required' });
   }
 
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -563,25 +572,41 @@ export const addCustomMCPRoute = async (
   }
 
   try {
-    const config = addCustomMCP({ name, url, clientId, clientSecret });
+    const config = addCustomMCP({ name, url, command, args, env, clientId, clientSecret });
     markConnectorConnected(id);
 
     // Register dynamically with OpenCode on the active session
     const client = getActiveClient();
     if (client) {
       try {
-        await client.mcp.add({
-          body: {
-            name: id,
-            config: {
-              type: 'remote',
-              url,
-              enabled: false,
-              oauth: clientId && clientSecret ? { clientId, clientSecret } : false,
+        if (command) {
+          // Local MCP (stdio transport)
+          await client.mcp.add({
+            body: {
+              name: id,
+              config: {
+                type: 'local',
+                command: [command, ...(args || [])],
+                enabled: false,
+                environment: env || undefined,
+              },
             },
-          },
-        });
-        console.log(`[MCP] Dynamically registered custom MCP: ${id}`);
+          });
+        } else {
+          // Remote MCP (SSE/streamable-HTTP transport)
+          await client.mcp.add({
+            body: {
+              name: id,
+              config: {
+                type: 'remote',
+                url: url!,
+                enabled: false,
+                oauth: clientId && clientSecret ? { clientId, clientSecret } : false,
+              },
+            },
+          });
+        }
+        console.log(`[MCP] Dynamically registered custom MCP: ${id} (${command ? 'local' : 'remote'})`);
       } catch (err) {
         console.warn(`[MCP] Failed to dynamically register ${id}:`, err);
       }
@@ -607,13 +632,13 @@ export const updateCustomMCPRoute = async (
   reply: FastifyReply
 ) => {
   const { id } = req.params;
-  const { name, url, clientId, clientSecret } = req.body || {};
+  const { name, url, command, args, env, clientId, clientSecret } = req.body || {};
 
   if (!isCustomMCP(id)) {
     return reply.code(404).send({ error: `Custom MCP not found: ${id}` });
   }
 
-  const updated = updateCustomMCP(id, { name, url, clientId, clientSecret });
+  const updated = updateCustomMCP(id, { name, url, command, args, env, clientId, clientSecret });
   if (!updated) {
     return reply.code(500).send({ error: 'Failed to update custom MCP' });
   }
