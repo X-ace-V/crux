@@ -85,7 +85,7 @@ const CoworkPlusMenu = ({
 
   return (
       <div ref={menuRef} className={`
-        absolute bottom-15 left-2.5 w-50 z-50 rounded-xl overflow-hidden
+        absolute bottom-15 left-2.5 w-50 z-50 rounded-xl overflow-y-auto max-h-72 custom-scrollbar
         flex flex-col shadow-lg border-[0.5px]
         ${containerBg} ${borderColor}
       `}>
