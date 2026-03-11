@@ -23,6 +23,7 @@ import { startEventListener } from '../../listeners/index.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 import { isCustomMCP, getMCPAuthConfig } from '../../services/mcp/mcpAuth.js';
+import { getAutoConnectableMCPIds } from '../../services/mcp/mcp.js';
 import fs from 'fs';
 import path from 'path';
 
@@ -395,6 +396,30 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       finalText: '',
       parts: [],
     });
+
+    // Auto-connect all connected MCPs when no explicit MCP is selected
+    if (!mcpId && activeState.client) {
+      const autoConnectIds = getAutoConnectableMCPIds();
+      if (autoConnectIds.length > 0) {
+        const results = await Promise.allSettled(
+          autoConnectIds.map(async (id) => {
+            try {
+              await activeState.client!.mcp.connect({ path: { name: id } });
+              return id;
+            } catch (err) {
+              console.warn(`[CHAT] Auto-connect failed for MCP ${id}:`, err);
+              throw err;
+            }
+          })
+        );
+        const connected = results
+          .filter((r): r is PromiseFulfilledResult<string> => r.status === 'fulfilled')
+          .map((r) => r.value);
+        if (connected.length > 0) {
+          console.log(`[CHAT] Auto-connected MCPs: [${connected.join(', ')}]`);
+        }
+      }
+    }
 
     console.log(`[CHAT] Sending prompt to ${activeState.opencodeSession.id} with model: ${provider}/${model}, agent: ${agent}, images: ${images?.length || 0}`);
 

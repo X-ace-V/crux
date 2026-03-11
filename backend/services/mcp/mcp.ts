@@ -171,6 +171,22 @@ export const getConnectedMCPList = (): MCPInfo[] => {
 };
 
 /**
+ * Get IDs of MCPs eligible for auto-connect (all connected MCPs except deep-research)
+ */
+export const getAutoConnectableMCPIds = (): string[] => {
+  initCustomMCPs();
+  const ids: string[] = [];
+
+  for (const id of Object.keys(MCP_AUTH_CONFIGS)) {
+    if (id === 'deep-research') continue;
+    if (!isConnectorConnected(id)) continue;
+    ids.push(id);
+  }
+
+  return ids;
+};
+
+/**
  * Get list of all available MCPs (for connection UI)
  * Iterates MCP_AUTH_CONFIGS as source of truth (includes both built-in and custom MCPs)
  */
