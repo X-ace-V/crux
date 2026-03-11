@@ -116,19 +116,49 @@ html, body {
   scrollbar-width: none;  /* Firefox */
 }
 
-/* Add this at the bottom */
-@keyframes shimmer {
-  0% {
-    background-position: 200% center;
-  }
-  100% {
-    background-position: -200% center;
-  }
+/* Text shimmer — smooth, seamless sweep across clipped text */
+@keyframes text-shimmer {
+  0% { background-position: 200% 50%; }
+  100% { background-position: 0% 50%; }
 }
 
 .animate-text-shimmer {
-  background-size: 200% auto;
-  animation: shimmer 3s linear infinite;
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: text-shimmer 1.8s linear infinite;
+  will-change: background-position;
+}
+
+/* Light mode: gray base with darker highlight sweep */
+.animate-text-shimmer {
+  background-image: repeating-linear-gradient(
+    90deg,
+    #8f8f8f 0%,
+    #8f8f8f 42%,
+    #1e1e1e 50%,
+    #8f8f8f 58%,
+    #8f8f8f 100%
+  );
+}
+
+/* Dark mode: gray base with white highlight sweep */
+.dark .animate-text-shimmer {
+  background-image: repeating-linear-gradient(
+    90deg,
+    #5a5a5a 0%,
+    #5a5a5a 42%,
+    #ffffff 50%,
+    #5a5a5a 58%,
+    #5a5a5a 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-text-shimmer {
+    animation: none;
+  }
 }
 
 /* Custom Thin Scrollbar */
@@ -220,10 +250,10 @@ html, body {
     transparent 100%
   );
   transform: translateX(-100%);
-  animation: shimmer 1.5s infinite;
+  animation: skeleton-shimmer 1.5s infinite;
 }
 
-@keyframes shimmer {
+@keyframes skeleton-shimmer {
   100% {
     transform: translateX(100%);
   }

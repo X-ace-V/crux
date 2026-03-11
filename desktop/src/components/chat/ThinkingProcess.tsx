@@ -46,41 +46,32 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming, onThinkingClick, activeTo
 
   // --- Streaming state ---
 
-  // When tools are active, show "Using tool : tool_name" with pulse
+  // When tools are active, show "Using tool : tool_name" with shimmer
   if (hasTools) {
     const latestTool = activeToolCalls[activeToolCalls.length - 1];
+    const toolText = `Using tool : ${latestTool.name}`;
 
     return (
-      <div className="flex items-center gap-1.5 w-full mb-6 animate-pulse">
-        <span className={`text-sm font-family-satoshi ${isDark ? 'text-white/40' : 'text-black/40'}`}>
-          Using tool :
-        </span>
-        <span className={`text-sm font-medium font-family-satoshi ${isDark ? 'text-white/70' : 'text-black/70'}`}>
-          {latestTool.name}
+      <div className="flex items-center gap-1.5 w-full mb-6">
+        <span className="text-sm font-medium font-family-satoshi animate-text-shimmer">
+          {toolText}
         </span>
       </div>
     );
   }
 
-  // Reasoning active — show "Thinking : header_title" with pulse
+  // Reasoning active — show "Thinking : header_title" with shimmer
   const currentStep = thinkingSteps[thinkingSteps.length - 1];
   const headerTitle = currentStep?.title && currentStep.title !== 'Thinking'
     ? currentStep.title
     : null;
+  const thinkingText = headerTitle ? `Thinking : ${headerTitle}` : 'Thinking';
 
   return (
-    <div className="flex items-center gap-1.5 w-full mb-6 animate-pulse">
-      <span className={`text-sm font-family-satoshi ${isDark ? 'text-white/40' : 'text-black/40'}`}>
-        Thinking
+    <div className="flex items-center gap-1.5 w-full mb-6">
+      <span className="text-sm font-medium font-family-satoshi animate-text-shimmer">
+        {thinkingText}
       </span>
-      {headerTitle && (
-        <>
-          <span className={`text-sm font-family-satoshi ${isDark ? 'text-white/40' : 'text-black/40'}`}>:</span>
-          <span className={`text-sm font-medium font-family-satoshi ${isDark ? 'text-white/70' : 'text-black/70'}`}>
-            {headerTitle}
-          </span>
-        </>
-      )}
     </div>
   );
 };
