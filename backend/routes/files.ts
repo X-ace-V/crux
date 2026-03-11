@@ -1,0 +1,211 @@
+// routes/files.ts — Project file listing and reading API
+import type { FastifyRequest, FastifyReply } from 'fastify';
+import fs from 'fs';
+import path from 'path';
+import ignore from 'ignore';
+import { getSession } from '../services/session/sessionManager.js';
+
+// Directories always excluded from listing
+const ALWAYS_EXCLUDE = new Set([
+  '.git', 'node_modules', '__pycache__', '.DS_Store',
+  '.next', 'dist', 'build', '.venv', 'venv', '.env',
+  '.turbo', '.cache', '.parcel-cache',
+]);
+
+const MAX_DEPTH = 15;
+const MAX_ENTRIES = 5000;
+
+interface FileEntry {
+  path: string;
+  size: number;
+  isDirectory: boolean;
+}
+
+/**
+ * Recursively list files, respecting .gitignore and hard-coded exclusions.
+ */
+function listFilesRecursive(
+  rootDir: string,
+  ig: ReturnType<typeof ignore>,
+  currentDir: string,
+  depth: number,
+  results: FileEntry[],
+): boolean {
+  if (depth > MAX_DEPTH || results.length >= MAX_ENTRIES) return results.length >= MAX_ENTRIES;
+
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(currentDir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+
+  for (const entry of entries) {
+    if (results.length >= MAX_ENTRIES) return true;
+    if (ALWAYS_EXCLUDE.has(entry.name)) continue;
+
+    const fullPath = path.join(currentDir, entry.name);
+    const relativePath = path.relative(rootDir, fullPath).replace(/\\/g, '/');
+
+    // Check .gitignore
+    const testPath = entry.isDirectory() ? relativePath + '/' : relativePath;
+    if (ig.ignores(testPath)) continue;
+
+    const isDir = entry.isDirectory();
+    let size = 0;
+    if (!isDir) {
+      try {
+        size = fs.statSync(fullPath).size;
+      } catch {
+        // skip unreadable files
+      }
+    }
+
+    results.push({ path: relativePath, size, isDirectory: isDir });
+
+    if (isDir) {
+      const truncated = listFilesRecursive(rootDir, ig, fullPath, depth + 1, results);
+      if (truncated) return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Resolve the root directory for a session (sandbox or folder).
+ */
+function resolveSessionRoot(sessionId: string): string | null {
+  const session = getSession(sessionId);
+  if (!session) return null;
+  return session.sandboxPath || session.folderPath || null;
+}
+
+// ─── GET /api/sessions/:sessionId/files ───
+
+export const listFilesRoute = async (
+  request: FastifyRequest<{ Params: { sessionId: string } }>,
+  reply: FastifyReply,
+) => {
+  const { sessionId } = request.params;
+  const rootDir = resolveSessionRoot(sessionId);
+
+  if (!rootDir) {
+    return reply.status(404).send({ error: 'Session not found or no directory set' });
+  }
+
+  if (!fs.existsSync(rootDir)) {
+    return reply.status(404).send({ error: 'Directory does not exist' });
+  }
+
+  // Load .gitignore if present
+  const ig = ignore();
+  const gitignorePath = path.join(rootDir, '.gitignore');
+  try {
+    if (fs.existsSync(gitignorePath)) {
+      const gitignoreContent = fs.readFileSync(gitignorePath, 'utf-8');
+      ig.add(gitignoreContent);
+    }
+  } catch {
+    // ignore read errors
+  }
+
+  const files: FileEntry[] = [];
+  const truncated = listFilesRecursive(rootDir, ig, rootDir, 0, files);
+
+  return reply.send({
+    files,
+    rootPath: rootDir,
+    truncated,
+  });
+};
+
+// ─── GET /api/sessions/:sessionId/file?path=relative/path ───
+
+// Binary file extensions that should be returned as base64
+const BINARY_EXTENSIONS = new Set([
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'svg',
+  'pdf',
+  'woff', 'woff2', 'ttf', 'eot', 'otf',
+  'zip', 'tar', 'gz', 'rar',
+  'mp3', 'wav', 'ogg', 'mp4', 'webm',
+]);
+
+const MIME_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon',
+  svg: 'image/svg+xml',
+  pdf: 'application/pdf',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+  ttf: 'font/ttf',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+};
+
+const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
+
+export const readFileRoute = async (
+  request: FastifyRequest<{ Params: { sessionId: string }; Querystring: { path?: string } }>,
+  reply: FastifyReply,
+) => {
+  const { sessionId } = request.params;
+  const filePath = (request.query as { path?: string }).path;
+
+  if (!filePath) {
+    return reply.status(400).send({ error: 'Missing "path" query parameter' });
+  }
+
+  const rootDir = resolveSessionRoot(sessionId);
+  if (!rootDir) {
+    return reply.status(404).send({ error: 'Session not found or no directory set' });
+  }
+
+  // Path traversal protection
+  const resolved = path.resolve(rootDir, filePath);
+  const normalizedRoot = path.resolve(rootDir);
+  if (!resolved.startsWith(normalizedRoot + path.sep) && resolved !== normalizedRoot) {
+    return reply.status(403).send({ error: 'Path traversal not allowed' });
+  }
+
+  if (!fs.existsSync(resolved)) {
+    return reply.status(404).send({ error: 'File not found' });
+  }
+
+  const stats = fs.statSync(resolved);
+  if (stats.isDirectory()) {
+    return reply.status(400).send({ error: 'Path is a directory' });
+  }
+
+  if (stats.size > MAX_FILE_SIZE) {
+    return reply.status(413).send({ error: 'File too large (>5MB)' });
+  }
+
+  const ext = path.extname(resolved).slice(1).toLowerCase();
+  const isBinary = BINARY_EXTENSIONS.has(ext);
+
+  if (isBinary) {
+    const buffer = fs.readFileSync(resolved);
+    const mimeType = MIME_TYPES[ext] || 'application/octet-stream';
+    return reply.send({
+      content: buffer.toString('base64'),
+      encoding: 'base64',
+      mimeType,
+    });
+  }
+
+  // Text file
+  const content = fs.readFileSync(resolved, 'utf-8');
+  return reply.send({
+    content,
+    encoding: 'utf-8',
+    mimeType: 'text/plain',
+  });
+};

@@ -60,6 +60,7 @@ import {
 } from './models.js';
 import { transcribeRoute } from './audio.js';
 import { registerAuthRoutes } from './auth/auth.js';
+import { listFilesRoute, readFileRoute } from './files.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   // Auth routes (must be registered before other routes so /api/auth/* is matched)
@@ -141,5 +142,9 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
 
   // --- Audio Transcription ---
   fastify.post('/api/audio/transcribe', transcribeRoute);
+
+  // --- Project File Routes ---
+  fastify.get('/api/sessions/:sessionId/files', listFilesRoute);
+  fastify.get('/api/sessions/:sessionId/file', readFileRoute);
 
 };
