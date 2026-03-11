@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import ignore from 'ignore';
 import { getSession } from '../services/session/sessionManager.js';
+import { getSession as getDbSession } from '../services/storage/database.js';
 
 // Directories always excluded from listing
 const ALWAYS_EXCLUDE = new Set([
@@ -74,11 +75,19 @@ function listFilesRecursive(
 
 /**
  * Resolve the root directory for a session (sandbox or folder).
+ * Checks in-memory sessions first (fast), then falls back to DB
+ * so files are available even before the server has started on resume.
  */
-function resolveSessionRoot(sessionId: string): string | null {
-  const session = getSession(sessionId);
-  if (!session) return null;
-  return session.sandboxPath || session.folderPath || null;
+async function resolveSessionRoot(sessionId: string): Promise<string | null> {
+  // Check running session first (fastest)
+  const memSession = getSession(sessionId);
+  if (memSession) return memSession.sandboxPath || memSession.folderPath || null;
+
+  // Fall back to DB (session exists but server not running yet)
+  const dbSession = await getDbSession(sessionId);
+  if (dbSession) return dbSession.sandboxPath || dbSession.folderPath || null;
+
+  return null;
 }
 
 // ─── GET /api/sessions/:sessionId/files ───
@@ -88,7 +97,7 @@ export const listFilesRoute = async (
   reply: FastifyReply,
 ) => {
   const { sessionId } = request.params;
-  const rootDir = resolveSessionRoot(sessionId);
+  const rootDir = await resolveSessionRoot(sessionId);
 
   if (!rootDir) {
     return reply.status(404).send({ error: 'Session not found or no directory set' });
@@ -163,7 +172,7 @@ export const readFileRoute = async (
     return reply.status(400).send({ error: 'Missing "path" query parameter' });
   }
 
-  const rootDir = resolveSessionRoot(sessionId);
+  const rootDir = await resolveSessionRoot(sessionId);
   if (!rootDir) {
     return reply.status(404).send({ error: 'Session not found or no directory set' });
   }
