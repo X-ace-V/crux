@@ -14,7 +14,7 @@ import WebBlack from '../../assets/web-black.svg';
 import type { MCPInfo } from '../../types/cowork';
 import BrowserWhite from '../../assets/browser-white.svg';
 import BrowserBlack from '../../assets/browser-black.svg';
-import DeepBlack from '../../assets/deep-black.svg';
+import DeepBlack from '..s/../assets/deep-black.svg';
 import DeepWhite from '../../assets/deep-white.svg';
 
 interface CoworkPlusMenuProps {
