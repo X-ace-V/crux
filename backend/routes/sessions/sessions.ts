@@ -134,18 +134,34 @@ export const deleteSessionRoute = async (
   const { id } = req.params;
 
   try {
-    // Stop the OpenCode server if running
+    // Resolve the actual sandbox path before stopping the session (which clears state)
     const sessionState = smGetSession(id);
+    let actualSandboxPath: string | null = sessionState?.sandboxPath ?? null;
+
+    // Stop the OpenCode server if running
     if (sessionState) {
       await smStopSession(id);
       console.log(`[SESSIONS] Stopped running session: ${id}`);
     }
 
-    // Clean up sandbox directory if it exists
-    const sandboxPath = path.join(SANDBOXES_DIR, id);
-    if (fs.existsSync(sandboxPath)) {
-      fs.rmSync(sandboxPath, { recursive: true, force: true });
-      console.log(`[SESSIONS] Cleaned up sandbox dir: ${sandboxPath}`);
+    // If we didn't get sandboxPath from running state, check the DB
+    if (!actualSandboxPath) {
+      const dbSession = await getSession(id);
+      actualSandboxPath = dbSession?.sandboxPath ?? null;
+    }
+
+    // Final fallback: reconstruct from session ID (for old sessions without stored sandboxPath)
+    if (!actualSandboxPath) {
+      const fallbackPath = path.join(SANDBOXES_DIR, id);
+      if (fs.existsSync(fallbackPath)) {
+        actualSandboxPath = fallbackPath;
+      }
+    }
+
+    // Clean up sandbox directory
+    if (actualSandboxPath && fs.existsSync(actualSandboxPath)) {
+      fs.rmSync(actualSandboxPath, { recursive: true, force: true });
+      console.log(`[SESSIONS] Cleaned up sandbox dir: ${actualSandboxPath}`);
     }
 
     const deleted = await deleteSession(id);

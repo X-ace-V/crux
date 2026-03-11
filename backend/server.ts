@@ -11,23 +11,17 @@ import {
   CRUX_DATA_DIR,
   LEGACY_DATA_DIR,
   DB_PATH,
+  SANDBOXES_DIR,
 } from './config.js';
 import { registerRoutes } from './routes/index.js';
 import { initDatabase } from './services/storage/database.js';
 import { globalState } from './state.js';
-import { generateSandboxSystemPrompt } from './services/session/systemPrompt.js';
-import { getAllProviderKeys } from './services/storage/apiKeys.js';
 import { warmUpWhisper } from './services/localWhisper.js';
-import { getDynamicDefaults } from './config/modelConfig.js';
 import { ensureCruxDataDir } from './services/storage/storage.js';
 import { requireAuth } from './auth/authMiddleware.js';
-import {
-  createSession as smCreateSession,
-  stopAllSessions,
-} from './services/session/sessionManager.js';
-import { startEventListener } from './listeners/index.js';
-import { ulid } from 'ulid';
+import { stopAllSessions } from './services/session/sessionManager.js';
 import { catchUpPendingSummaries, markAllSessionsDirty } from './services/ai/dailySummary.js';
+import { getAllSessions } from './services/storage/database.js';
 import { checkAndGeneratePersonalization } from './services/ai/personalization.js';
 import { startChromeBridge, stopChromeBridge } from './services/mcp/chromeBridge.js';
 import { isConnectorConnected } from './services/mcp/connectors.js';
@@ -160,52 +154,31 @@ catchUpPendingSummaries()
   .catch(err => console.error('[SERVER] Catch-up / personalization failed:', err));
 
 // ============================================
-// Auto-start Sandbox Session
+// Orphan Sandbox Cleanup
 // ============================================
 
-const startSandboxMode = async () => {
+const cleanupOrphanedSandboxes = async () => {
+  if (!fs.existsSync(SANDBOXES_DIR)) return;
   try {
-    const sandboxSessionId = ulid();
-
-    // Create session via SessionManager
-    const sessionState = await smCreateSession({
-      sessionId: sandboxSessionId,
-      sandboxMode: true,
-    });
-
-    console.log(`[SERVER] Sandbox session created: ${sandboxSessionId}`);
-
-    // Determine default model from configured keys
-    const storedKeys = getAllProviderKeys();
-    const { provider: firstProvider, model: defaultModel } = getDynamicDefaults(() => storedKeys);
-
-    // Inject sandbox system prompt (only if a provider is configured)
-    if (sessionState.client && sessionState.opencodeSession && firstProvider && defaultModel) {
-      sessionState.currentProvider = firstProvider;
-      sessionState.currentModel = defaultModel;
-      const sandboxPrompt = generateSandboxSystemPrompt(defaultModel, firstProvider);
-      await sessionState.client.session.prompt({
-        path: { id: sessionState.opencodeSession.id },
-        body: {
-          noReply: true,
-          parts: [{ type: 'text', text: sandboxPrompt }],
-        },
-      });
-      console.log('[SERVER] Sandbox system prompt injected');
+    const allSessions = await getAllSessions();
+    const knownIds = new Set(allSessions.map(s => s.id));
+    const entries = fs.readdirSync(SANDBOXES_DIR, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (knownIds.has(entry.name)) continue;
+      try {
+        fs.rmSync(path.join(SANDBOXES_DIR, entry.name), { recursive: true, force: true });
+        console.log(`[CLEANUP] Removed orphaned sandbox: ${entry.name}`);
+      } catch (err) {
+        console.warn(`[CLEANUP] Failed to remove orphaned sandbox ${entry.name}:`, err);
+      }
     }
-
-    // Set as active session
-    globalState.activeSessionId = sandboxSessionId;
-
-    // Start listening to events
-    startEventListener(sessionState);
-    console.log('[SERVER] OpenCode sandbox mode active');
-  } catch (error) {
-    console.error('[SERVER] Failed to start sandbox mode:', error);
+  } catch (err) {
+    console.error('[CLEANUP] Orphan cleanup failed:', err);
   }
 };
 
-await startSandboxMode();
+await cleanupOrphanedSandboxes();
 
 // Auto-start Chrome bridge if previously connected
 if (isConnectorConnected('chrome-browser')) {

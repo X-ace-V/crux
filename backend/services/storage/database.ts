@@ -45,6 +45,7 @@ export interface ChatSession {
   title: string | null;
   mode: 'sandbox' | 'opencode';
   folderPath: string | null;
+  sandboxPath: string | null;
   opencodeSessionId: string | null;
   opencodeProjectId: string | null;  // OpenCode's projectID (git root commit hash or "global")
   createdAt: string;
@@ -180,7 +181,8 @@ const enrichSessionMessages = (session: ChatSession): ChatSession => {
 export const createSession = async (
   id: string,
   mode: 'sandbox' | 'opencode',
-  folderPath: string | null = null
+  folderPath: string | null = null,
+  sandboxPath: string | null = null
 ): Promise<ChatSession> => withDbLock(async () => {
   await db.read();
 
@@ -189,6 +191,7 @@ export const createSession = async (
     title: null,
     mode,
     folderPath,
+    sandboxPath,
     opencodeSessionId: null,
     opencodeProjectId: null,
     createdAt: new Date().toISOString(),
@@ -216,7 +219,7 @@ export const getAllSessions = async (): Promise<ChatSession[]> => withDbLock(asy
 
 export const updateSession = async (
   id: string,
-  updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'opencodeProjectId' | 'folderPath' | 'mode' | 'needsSummary'>>
+  updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'opencodeProjectId' | 'folderPath' | 'mode' | 'needsSummary' | 'sandboxPath'>>
 ): Promise<ChatSession | null> => withDbLock(async () => {
   await db.read();
 

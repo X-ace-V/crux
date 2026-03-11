@@ -103,11 +103,13 @@ export const resumeSessionRoute = async (
     }
 
     // Create new session via SessionManager
+    // Use stored sandboxPath from DB if available (preserves files for adopted sessions)
     sessionState = await smCreateSession({
       sessionId,
       userId,
       folderPath: isSandbox ? null : folderPath,
       sandboxMode: isSandbox,
+      sandboxPath: isSandbox ? (dbSession.sandboxPath ?? undefined) : undefined,
       provider,
       model,
     });

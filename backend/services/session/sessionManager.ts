@@ -70,10 +70,11 @@ export const createSession = async (opts: {
   userId?: string | null;
   folderPath?: string | null;
   sandboxMode: boolean;
+  sandboxPath?: string | null;
   provider?: string;
   model?: string;
 }): Promise<SessionState> => {
-  const { sessionId, userId = null, folderPath = null, sandboxMode, provider, model } = opts;
+  const { sessionId, userId = null, folderPath = null, sandboxMode, sandboxPath: explicitSandboxPath, provider, model } = opts;
 
   // Allocate a unique port
   const port = await allocatePort();
@@ -81,7 +82,7 @@ export const createSession = async (opts: {
   // Determine sandbox path if sandbox mode
   let sandboxPath: string | null = null;
   if (sandboxMode) {
-    sandboxPath = path.join(SANDBOXES_DIR, sessionId);
+    sandboxPath = explicitSandboxPath || path.join(SANDBOXES_DIR, sessionId);
     fs.mkdirSync(sandboxPath, { recursive: true });
   }
 
@@ -156,8 +157,10 @@ export const getActiveSession = (): SessionState | undefined => {
 };
 
 /**
- * Reassign a session from one ID to another (e.g., ULID → UUID on sandbox adoption).
- * Moves the session in the global Map, updates internal sessionId, and renames sandbox dir.
+ * Reassign a session from one ID to another (e.g., __default__ → UUID on sandbox adoption).
+ * Moves the session in the global Map and updates internal sessionId.
+ * The sandbox directory is NOT renamed — the OpenCode server holds a lock on the CWD
+ * (EBUSY on Windows). The sandboxPath in sessionState tracks the real folder regardless.
  */
 export const reassignSessionId = (oldId: string, newId: string): boolean => {
   const session = globalState.sessions.get(oldId);
@@ -174,10 +177,6 @@ export const reassignSessionId = (oldId: string, newId: string): boolean => {
   if (globalState.activeSessionId === oldId) {
     globalState.activeSessionId = newId;
   }
-
-  // Note: sandbox directory is NOT renamed — the OpenCode server holds a lock
-  // on the CWD (EBUSY on Windows). The sandbox path stays at the original ULID
-  // path, which is fine since sessionState.sandboxPath tracks it regardless.
 
   console.log(`[SESSION_MGR] Reassigned session ID: ${oldId} -> ${newId}`);
   return true;
