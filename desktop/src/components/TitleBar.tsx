@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import backwardIcon from '../assets/backward.svg';
 import forwardIcon from '../assets/forward.svg';
+import TabStrip from './tabs/TabStrip';
 
 const isMac = window.electronAPI?.platform === 'darwin';
 
@@ -12,48 +13,58 @@ const TitleBar = () => {
 
   return (
     <div
-      className="h-8 bg-[#1a1a1a] flex items-center justify-between select-none relative"
+      className="h-9 flex items-stretch select-none relative backdrop-blur-xl bg-[#1a1a1a]/80 border-b border-white/6"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
-      {/* Left: Navigation (macOS gets extra padding for native traffic lights) */}
+      {/* Left: Crux wordmark + navigation */}
       <div
-        className="flex items-center gap-2"
+        className="flex items-center gap-1.5 shrink-0"
         style={{
           WebkitAppRegion: 'no-drag',
           paddingLeft: isMac ? 78 : 16,
         } as React.CSSProperties}
       >
         {!isMac && (
-          <span className="text-white text-sm mr-1" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+          <span
+            className="text-white/80 text-sm font-medium mr-1.5 select-none"
+            style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+          >
             Crux
           </span>
         )}
         <button
           onClick={() => navigate(-1)}
-          className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-60 hover:opacity-100"
+          className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-50 hover:opacity-100"
           title="Back"
         >
           <img src={backwardIcon} alt="Back" className="w-3.5 h-3.5" />
         </button>
         <button
           onClick={() => navigate(1)}
-          className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-60 hover:opacity-100"
+          className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-50 hover:opacity-100"
           title="Forward"
         >
           <img src={forwardIcon} alt="Forward" className="w-3.5 h-3.5" />
         </button>
       </div>
 
+      {/* Tab Strip — only takes width of its tabs, sits right after nav */}
+      <div className="flex items-stretch ml-2 min-w-0">
+        <TabStrip />
+      </div>
+
+      {/* Draggable spacer fills remaining width */}
+      <div className="flex-1" />
+
       {/* Right side */}
       {isMac ? (
-        /* macOS: just show title on the right (traffic lights handle window controls) */
-        <div className="pr-4 text-white text-sm">
+        <div className="pr-4 flex items-center text-white/80 text-sm shrink-0">
           Crux
         </div>
       ) : (
         /* Windows/Linux: custom window controls */
         <div
-          className="flex h-full"
+          className="flex h-full shrink-0"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         >
           <button

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
+import { useTabs } from '../../context/TabContext';
 
 interface ChatSession {
   id: string;
@@ -18,6 +19,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { sessionId: activeSessionId } = useParams<{ sessionId: string }>();
+  const { tabs, switchTab, addTab } = useTabs();
 
   // Fetch sessions on mount, when sidebar expands, or when route changes
   useEffect(() => {
@@ -75,7 +77,14 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   };
 
   const handleSessionClick = (session: ChatSession) => {
-    navigate(`/c/${session.id}`);
+    // If the session is already open in a tab, switch to it
+    const existingTab = tabs.find((t) => t.sessionId === session.id);
+    if (existingTab) {
+      switchTab(existingTab.id);
+    } else {
+      // Open in a new tab
+      addTab(session.id, session.title || 'New conversation');
+    }
   };
 
   return (

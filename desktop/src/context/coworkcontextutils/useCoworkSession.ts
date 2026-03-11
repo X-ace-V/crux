@@ -398,6 +398,8 @@ export const useCoworkSession = (sse: SSEDeps) => {
 
     setSessionId(id);
     setMessages(snapshot.messages);
+    // Snapshot sessions are not loading — clear any stale loading state
+    setIsLoading(false);
     sse.setToolEventsState(snapshot.toolEvents);
     sse.setFileDiffsState(snapshot.fileDiffs);
     sse.setThinkingStepsState(snapshot.thinkingSteps);

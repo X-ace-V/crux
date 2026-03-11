@@ -649,6 +649,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   // --- Combine errors ---
   const combinedError = session.error || sseError;
 
+  // Guard isAgentWorking: only true when the working session matches the current session.
+  // This prevents a stale SSE flag from a different session leaking into the current tab's UI.
+  const sessionScopedIsAgentWorking = isAgentWorking &&
+    (!streamingForSessionId || streamingForSessionId === session.sessionId);
+
   // --- Context Value ---
   const value: CoworkContextType = {
     sessionId: session.sessionId,
@@ -659,7 +664,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     isInitializing: session.isInitializing,
     isConnected,
     isFolderConnected: session.isFolderConnected,
-    isAgentWorking,
+    isAgentWorking: sessionScopedIsAgentWorking,
     isCancelling,
     streamingText,
     currentMessageId,

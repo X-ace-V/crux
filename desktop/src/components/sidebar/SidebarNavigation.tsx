@@ -23,11 +23,8 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
   const handleNewChat = (e: React.MouseEvent) => {
     e.stopPropagation();
     closeSidePanel();
-    if (location.pathname === '/') {
-      window.dispatchEvent(new CustomEvent('cowork-new-chat'));
-    } else {
-      navigate('/');
-    }
+    // Always create a new tab — don't replace the current one
+    window.dispatchEvent(new CustomEvent('cowork-new-tab'));
   };
 
   const NavItem = ({

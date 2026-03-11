@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { EnvironmentProvider } from './context/EnvironmentContext';
+import { TabProvider } from './context/TabContext';
 import MainLayout from './layouts/MainLayout';
 import ChatPage from './pages/ChatPage';
 import SearchPage from './pages/SearchPage';
@@ -8,6 +9,7 @@ import SettingsPage from './pages/SettingsPage';
 import AuthPage from './pages/AuthPage';
 import { CoworkProvider } from './context/CoworkContext';
 import RouteSync from './components/RouteSync';
+import TabSessionBridge from './components/TabSessionBridge';
 import { useEnvironment } from './context/EnvironmentContext';
 import { useCowork } from './context/CoworkContext';
 import { useCallback, useEffect, useState } from 'react';
@@ -51,7 +53,12 @@ function AppShell() {
     return () => cleanup?.();
   }, [navigate]);
 
-  return <MainLayout />;
+  return (
+    <>
+      <TabSessionBridge />
+      <MainLayout />
+    </>
+  );
 }
 
 function App() {
@@ -67,9 +74,11 @@ function App() {
             {/* Protected routes */}
             <Route path="/" element={
               <AuthGuard>
-                <CoworkProvider>
-                  <AppShell />
-                </CoworkProvider>
+                <TabProvider>
+                  <CoworkProvider>
+                    <AppShell />
+                  </CoworkProvider>
+                </TabProvider>
               </AuthGuard>
             }>
               <Route index element={
