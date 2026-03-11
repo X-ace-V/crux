@@ -36,33 +36,22 @@ function generateTabId(): string {
 }
 
 function loadTabs(): Tab[] {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      const parsed = JSON.parse(stored);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    }
-  } catch { /* ignore */ }
-  // No default tab — tabs only appear when a session starts
+  // Always start fresh — no persisted tabs on app restart
   return [];
 }
 
-function loadActiveTabId(tabs: Tab[]): string {
-  try {
-    const stored = localStorage.getItem(ACTIVE_TAB_KEY);
-    if (stored && tabs.find((t) => t.id === stored)) return stored;
-  } catch { /* ignore */ }
-  return tabs[0]?.id || '';
+function loadActiveTabId(): string {
+  return '';
 }
 
 export const TabProvider = ({ children }: { children: ReactNode }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const [tabs, setTabs] = useState<Tab[]>(loadTabs);
-  const [activeTabId, setActiveTabId] = useState<string>(() => loadActiveTabId(loadTabs()));
+  const [activeTabId, setActiveTabId] = useState<string>(() => loadActiveTabId());
   const isInitialMount = useRef(true);
 
-  // Persist tabs to localStorage
+  // Persist tabs to localStorage (for within-session use only, cleared on restart)
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(tabs));
   }, [tabs]);
@@ -70,6 +59,14 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     localStorage.setItem(ACTIVE_TAB_KEY, activeTabId);
   }, [activeTabId]);
+
+  // Clear persisted tabs on mount so next restart is clean
+  useEffect(() => {
+    return () => {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(ACTIVE_TAB_KEY);
+    };
+  }, []);
 
   // On initial mount, sync URL to active tab's session
   useEffect(() => {

@@ -7,7 +7,6 @@ const TabStrip = () => {
   const { tabs, activeTabId, addTab, closeTab, switchTab } = useTabs();
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // Horizontal scroll with mouse wheel
   const handleWheel = useCallback((e: React.WheelEvent) => {
     if (scrollRef.current) {
       e.preventDefault();
@@ -25,25 +24,21 @@ const TabStrip = () => {
     closeTab(tabId);
   };
 
-  // Don't render anything when there are no tabs
   if (tabs.length === 0) return null;
 
-  // Figure out which tabs should show left separator
   const activeIdx = tabs.findIndex((t) => t.id === activeTabId);
 
   return (
     <div
-      className="flex items-end h-full"
+      className="flex items-center h-full gap-0.5 min-w-0"
       style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
     >
-      {/* Scrollable tab container — only takes the width of its tabs */}
       <div
         ref={scrollRef}
         onWheel={handleWheel}
-        className="flex items-end overflow-x-auto no-scrollbar h-full"
+        className="flex items-center overflow-x-auto no-scrollbar h-full gap-0.5 min-w-0"
       >
         {tabs.map((tab, idx) => {
-          // Show separator if: not first, not active, previous is not active
           const showLeftSeparator = idx > 0 && idx !== activeIdx && idx !== activeIdx + 1;
 
           return (
@@ -59,17 +54,20 @@ const TabStrip = () => {
         })}
       </div>
 
-      {/* + New tab button — sits right after the last tab */}
+      {/* Separator before + */}
+      <div className="w-px h-[14px] bg-white/[0.12] shrink-0" />
+
+      {/* + button */}
       <button
         onClick={handleNewTab}
-        className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-white/[0.08] transition-colors shrink-0 ml-1 mb-0.5 cursor-pointer"
+        className="w-[28px] h-[28px] flex items-center justify-center rounded-lg hover:bg-[#212121] transition-colors shrink-0 cursor-pointer"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         title="New tab"
       >
         <img
           src={plusWhite}
           alt="New Tab"
-          className="w-3.5 h-3.5 opacity-40 hover:opacity-80 transition-opacity"
+          className="w-3.5 h-3.5 opacity-50"
         />
       </button>
     </div>

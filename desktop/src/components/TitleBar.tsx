@@ -13,7 +13,7 @@ const TitleBar = () => {
 
   return (
     <div
-      className="h-9 flex items-stretch select-none relative backdrop-blur-xl bg-[#1a1a1a]/80 border-b border-white/6"
+      className="h-9 flex items-center select-none relative backdrop-blur-xl bg-[#1a1a1a]/80 border-b border-white/6"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
       {/* Left: Crux wordmark + navigation */}
@@ -48,8 +48,8 @@ const TitleBar = () => {
         </button>
       </div>
 
-      {/* Tab Strip — only takes width of its tabs, sits right after nav */}
-      <div className="flex items-stretch ml-2 min-w-0">
+      {/* Tab Strip — shrinks when needed but doesn't stretch */}
+      <div className="flex items-center ml-2 min-w-0 overflow-hidden" style={{ maxWidth: 'calc(100% - 280px)' }}>
         <TabStrip />
       </div>
 
