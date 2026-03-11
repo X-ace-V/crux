@@ -1,3 +1,8 @@
 node_modules
 .env
 data/
+
+# Deep Research (nested Next.js project)
+deep-research/node_modules/
+deep-research/.next/
+deep-research/.env*
