@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { Message } from '../../types/chat';
 import MessageBubble from './MessageBubble';
+import CruxLogoLoader from './CruxLogoLoader';
 
 interface ChatStreamProps {
   messages: Message[];
@@ -43,9 +44,14 @@ const ChatStream = ({ messages, isLoading = false }: ChatStreamProps) => {
             </div>
           </div>
         ) : (
-          messages.map((msg, index) => (
-            <MessageBubble key={index} message={msg} />
-          ))
+          <>
+            {messages.map((msg, index) => (
+              <MessageBubble key={index} message={msg} />
+            ))}
+            {isLoading && messages.length > 0 && messages[messages.length - 1].role === 'user' && (
+              <CruxLogoLoader />
+            )}
+          </>
         )}
         
         <div ref={bottomRef} />
