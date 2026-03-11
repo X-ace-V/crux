@@ -98,6 +98,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions = {}): UseCoworkSSERet
     currentReasoningRef,
     textPartsRef,
     currentTextMessageIdRef,
+    previousStreamsTextRef,
     handleAgentStream,
     handleAgentReasoning,
     handleThinkingComplete,
@@ -312,6 +313,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions = {}): UseCoworkSSERet
     currentReasoningRef.current = null;
     textPartsRef.current.clear();
     currentTextMessageIdRef.current = null;
+    previousStreamsTextRef.current = '';
   }, []);
 
   const setToolEventsState = useCallback((events: ToolEvent[]) => {

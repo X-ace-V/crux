@@ -245,18 +245,44 @@ export const useCoworkSession = (sse: SSEDeps) => {
           }
 
           // Build content from ALL text parts (sorted by ULID = chronological)
-          // Fallback to finalText for backwards compatibility
+          // Group text parts that are separated by non-text parts (tool, reasoning)
+          // and join groups with a visual separator (---) to distinguish agent streams
           let messageContent = '';
           if (msg.role === 'assistant') {
-            const textParts = (msg.parts || [])
-              .filter((p: StoredMessagePart) => p.type === 'text')
-              .sort((a: StoredMessagePart, b: StoredMessagePart) => a.id.localeCompare(b.id))
-              .map((p: StoredMessagePart) => p.text || '')
-              .filter(Boolean);
+            const allParts = (msg.parts || [])
+              .sort((a: StoredMessagePart, b: StoredMessagePart) => a.id.localeCompare(b.id));
 
-            messageContent = textParts.length > 0
-              ? textParts.join('\n\n')
-              : (msg.finalText || msg.content || '');
+            // Walk through all parts in order, grouping consecutive text parts
+            const textGroups: string[][] = [];
+            let currentGroup: string[] = [];
+            let lastWasText = false;
+
+            for (const part of allParts) {
+              if (part.type === 'text' && part.text) {
+                currentGroup.push(part.text);
+                lastWasText = true;
+              } else {
+                // Non-text part encountered — if we had text, close the group
+                if (lastWasText && currentGroup.length > 0) {
+                  textGroups.push(currentGroup);
+                  currentGroup = [];
+                }
+                lastWasText = false;
+              }
+            }
+            // Don't forget the last group
+            if (currentGroup.length > 0) {
+              textGroups.push(currentGroup);
+            }
+
+            if (textGroups.length > 0) {
+              // Join parts within each group with \n\n, and groups with --- separator
+              messageContent = textGroups
+                .map(group => group.join('\n\n'))
+                .join('\n\n---\n\n');
+            } else {
+              messageContent = msg.finalText || msg.content || '';
+            }
           } else {
             messageContent = msg.content || '';
           }

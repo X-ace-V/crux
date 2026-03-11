@@ -62,11 +62,15 @@ const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
       prose-pre:p-0
       prose-pre:m-0
       prose-pre:my-0
+
     ">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
 
+          hr: () => (
+            <div className="my-3" style={{ height: '0.5px', background: 'currentColor', opacity: 0.15 }} />
+          ),
           a: ({ node, href, children, ...props }) => (
             <a
               {...props}

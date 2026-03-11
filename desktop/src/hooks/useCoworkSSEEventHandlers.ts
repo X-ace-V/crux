@@ -39,6 +39,10 @@ export const useSSEEventHandlers = (state: SSEStateDeps) => {
   const textPartsRef = useRef<Map<string, string>>(new Map());
   const currentTextMessageIdRef = useRef<string | null>(null);
 
+  // Accumulated text from previous agent streams (different messageIds) within the same turn
+  const previousStreamsTextRef = useRef<string>('');
+  const STREAM_SEPARATOR = '\n\n---\n\n';
+
   // --- Helper: Extract the first header from reasoning text ---
   const extractFirstHeader = useCallback((text: string): string | null => {
     if (!text) return null;
@@ -96,9 +100,25 @@ export const useSSEEventHandlers = (state: SSEStateDeps) => {
     const messageId = data.messageId || 'unknown';
     const partId = data.id;
 
-    // If this is a new message, clear accumulated text parts
-    if (currentTextMessageIdRef.current !== messageId) {
+    // If this is a new messageId (new agent stream within the same turn),
+    // save the current stream's text and start accumulating the new stream
+    if (currentTextMessageIdRef.current !== null && currentTextMessageIdRef.current !== messageId) {
+      // Build current stream's accumulated text before clearing
+      const currentPartIds = Array.from(textPartsRef.current.keys()).sort();
+      const currentText = currentPartIds
+        .map(id => textPartsRef.current.get(id))
+        .filter(Boolean)
+        .join('\n\n');
+
+      if (currentText) {
+        previousStreamsTextRef.current = previousStreamsTextRef.current
+          ? previousStreamsTextRef.current + STREAM_SEPARATOR + currentText
+          : currentText;
+      }
+
       textPartsRef.current.clear();
+      currentTextMessageIdRef.current = messageId;
+    } else if (currentTextMessageIdRef.current === null) {
       currentTextMessageIdRef.current = messageId;
     }
 
@@ -107,12 +127,17 @@ export const useSSEEventHandlers = (state: SSEStateDeps) => {
       textPartsRef.current.set(partId, data.text);
     }
 
-    // Build accumulated text from all parts (sorted by ID = chronological order via ULID)
+    // Build accumulated text from current stream's parts
     const allPartIds = Array.from(textPartsRef.current.keys()).sort();
-    const accumulatedText = allPartIds
+    const currentStreamText = allPartIds
       .map(id => textPartsRef.current.get(id))
       .filter(Boolean)
       .join('\n\n');
+
+    // Combine previous streams + current stream with separator
+    const accumulatedText = previousStreamsTextRef.current
+      ? previousStreamsTextRef.current + STREAM_SEPARATOR + currentStreamText
+      : currentStreamText;
 
     // Handle OpenCode format (with streamStatus)
     if (data.streamStatus === 'start') {
@@ -294,6 +319,7 @@ export const useSSEEventHandlers = (state: SSEStateDeps) => {
     currentReasoningRef.current = null;
     textPartsRef.current.clear();
     currentTextMessageIdRef.current = null;
+    previousStreamsTextRef.current = '';
   }, []);
 
   const handleError = useCallback((data: SSEErrorEvent) => {
@@ -311,6 +337,7 @@ export const useSSEEventHandlers = (state: SSEStateDeps) => {
     currentReasoningRef,
     textPartsRef,
     currentTextMessageIdRef,
+    previousStreamsTextRef,
     handleAgentStream,
     handleAgentReasoning,
     handleThinkingComplete,
