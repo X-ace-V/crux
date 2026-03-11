@@ -348,7 +348,7 @@ export const hasGoogleWorkspaceCredentials = (): boolean => {
  */
 export const getGoogleWorkspaceCredentialPaths = (): { oauthKeysPath: string; credentialsPath: string } => {
   const authData = getConnectorAuthData(GOOGLE_CONNECTOR_ID);
-  const tmpDir = path.join(os.tmpdir(), 'opencode-gw');
+  const tmpDir = path.join(CRUX_DATA_DIR, 'google-workspace');
   if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
 
   const oauthKeysPath = path.join(tmpDir, 'gcp-oauth.keys.json');

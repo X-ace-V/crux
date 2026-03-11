@@ -151,8 +151,16 @@ export const connectMCPRoute = async (
   }
 
   try {
-    // Always disconnect the active MCP before connecting (even if reconnecting the same one)
-    if (activeSession.activeMcpId) {
+    const alreadyConnected = isConnectorConnected(id);
+
+    // Fast path: if this MCP is already the active one, skip all expensive operations
+    if (activeSession.activeMcpId === id && alreadyConnected) {
+      console.log(`[MCP] ${id} is already the active MCP, skipping re-connect`);
+      return { success: true, mcpId: id, connected: {} };
+    }
+
+    // Disconnect the previous active MCP before connecting a different one
+    if (activeSession.activeMcpId && activeSession.activeMcpId !== id) {
       try {
         await client.mcp.disconnect({ path: { name: activeSession.activeMcpId } });
         console.log(`[MCP] Disconnected previous active: ${activeSession.activeMcpId}`);
@@ -161,8 +169,6 @@ export const connectMCPRoute = async (
       }
       activeSession.activeMcpId = null;
     }
-
-    const alreadyConnected = isConnectorConnected(id);
 
     if (requiresAuth(id) && !alreadyConnected && config.type !== 'local') {
       console.log(`[MCP] ${id} requires auth and not connected, calling mcp.auth.authenticate()...`);
@@ -178,80 +184,119 @@ export const connectMCPRoute = async (
       console.log(`[MCP] ${id} already authenticated, skipping auth`);
     }
 
-    // For Gmail, dynamically re-register with env vars
-    if (id === 'gmail') {
-      const paths = getGoogleWorkspaceCredentialPaths();
-      try {
-        await client.mcp.add({
-          body: {
-            name: 'gmail',
-            config: {
-              type: 'local',
-              command: ['npx', 'tsx', path.resolve(__dirname, '..', '..', 'google-workspace', 'index.ts')],
-              enabled: false,
-              environment: {
-                GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,
-                GOOGLE_WORKSPACE_CREDENTIALS_PATH: paths.credentialsPath,
-              },
-            },
-          },
-        });
-        console.log(`[MCP] Registered Gmail MCP with credential paths`);
-      } catch (err) {
-        console.warn(`[MCP] Gmail MCP re-register (may already exist):`, err);
-      }
-    }
-
-    // For Stitch, dynamically register with API key header
-    if (id === 'stitch') {
-      const authData = getConnectorAuthData('stitch');
-      const stitchApiKey = authData?.credentials?.apiKey as string | undefined;
-      if (stitchApiKey) {
+    // Only register/re-register MCPs if they haven't been connected before
+    if (!alreadyConnected) {
+      // For Gmail, dynamically re-register with env vars
+      if (id === 'gmail') {
+        const paths = getGoogleWorkspaceCredentialPaths();
         try {
           await client.mcp.add({
             body: {
-              name: 'stitch',
+              name: 'gmail',
               config: {
-                type: 'remote',
-                url: 'https://stitch.googleapis.com/mcp',
+                type: 'local',
+                command: ['npx', 'tsx', path.resolve(__dirname, '..', '..', 'google-workspace', 'index.ts')],
                 enabled: false,
-                headers: { 'X-Goog-Api-Key': stitchApiKey },
-                oauth: false,
+                environment: {
+                  GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,
+                  GOOGLE_WORKSPACE_CREDENTIALS_PATH: paths.credentialsPath,
+                },
               },
             },
           });
-          console.log(`[MCP] Registered Stitch MCP with API key header`);
+          console.log(`[MCP] Registered Gmail MCP with credential paths`);
         } catch (err) {
-          console.warn(`[MCP] Stitch MCP re-register (may already exist):`, err);
+          console.warn(`[MCP] Gmail MCP re-register (may already exist):`, err);
+        }
+      }
+
+      // For Stitch, dynamically register with API key header
+      if (id === 'stitch') {
+        const authData = getConnectorAuthData('stitch');
+        const stitchApiKey = authData?.credentials?.apiKey as string | undefined;
+        if (stitchApiKey) {
+          try {
+            await client.mcp.add({
+              body: {
+                name: 'stitch',
+                config: {
+                  type: 'remote',
+                  url: 'https://stitch.googleapis.com/mcp',
+                  enabled: false,
+                  headers: { 'X-Goog-Api-Key': stitchApiKey },
+                  oauth: false,
+                },
+              },
+            });
+            console.log(`[MCP] Registered Stitch MCP with API key header`);
+          } catch (err) {
+            console.warn(`[MCP] Stitch MCP re-register (may already exist):`, err);
+          }
+        }
+      }
+
+      // For Framer, dynamically register with user-provided MCP URL
+      if (id === 'framer') {
+        const authData = getConnectorAuthData('framer');
+        const framerUrl = authData?.credentials?.mcpUrl as string | undefined;
+        if (framerUrl) {
+          try {
+            await client.mcp.add({
+              body: {
+                name: 'framer',
+                config: {
+                  type: 'remote',
+                  url: framerUrl,
+                  enabled: false,
+                  oauth: false,
+                },
+              },
+            });
+            console.log(`[MCP] Registered Framer MCP with URL: ${framerUrl.substring(0, 50)}...`);
+          } catch (err) {
+            console.warn(`[MCP] Framer MCP re-register (may already exist):`, err);
+          }
+        }
+      }
+
+      // For mcp_url MCPs, probe the endpoint before connecting to catch invalid URLs
+      if (config.authType === 'mcp_url') {
+        const authData = getConnectorAuthData(id);
+        const probeUrl = authData?.credentials?.mcpUrl as string | undefined;
+        if (probeUrl) {
+          try {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 8000);
+            const probe = await fetch(probeUrl, {
+              signal: controller.signal,
+              headers: { Accept: 'text/event-stream, application/json' },
+            });
+            clearTimeout(timeout);
+            const contentType = probe.headers.get('content-type') || '';
+            controller.abort(); // We only needed the headers, not the body
+            console.log(`[MCP] URL probe for ${id}: status=${probe.status}, content-type=${contentType}`);
+
+            if (contentType.includes('text/html')) {
+              return reply.code(400).send({
+                error: 'invalid_mcp_url',
+                message: 'This URL is not a valid MCP server — it returned a web page. Please paste the correct MCP URL from the plugin.',
+              });
+            }
+          } catch (probeErr: any) {
+            console.warn(`[MCP] URL probe failed for ${id}:`, probeErr?.message);
+            const msg = probeErr?.name === 'AbortError'
+              ? 'The MCP server did not respond in time. The URL may be incorrect or the server may be down.'
+              : 'Could not reach the MCP server. The URL may be invalid or the server may be down.';
+            return reply.code(400).send({
+              error: 'invalid_mcp_url',
+              message: msg,
+            });
+          }
         }
       }
     }
 
-    // For Framer, dynamically register with user-provided MCP URL
-    if (id === 'framer') {
-      const authData = getConnectorAuthData('framer');
-      const framerUrl = authData?.credentials?.mcpUrl as string | undefined;
-      if (framerUrl) {
-        try {
-          await client.mcp.add({
-            body: {
-              name: 'framer',
-              config: {
-                type: 'remote',
-                url: framerUrl,
-                enabled: false,
-                oauth: false,
-              },
-            },
-          });
-          console.log(`[MCP] Registered Framer MCP with URL: ${framerUrl.substring(0, 50)}...`);
-        } catch (err) {
-          console.warn(`[MCP] Framer MCP re-register (may already exist):`, err);
-        }
-      }
-    }
-
-    // For Chrome Browser, start bridge and check extension
+    // For Chrome Browser, always go through bridge setup (stateful process)
     if (id === 'chrome-browser') {
       try {
         await startChromeBridge();
@@ -300,42 +345,6 @@ export const connectMCPRoute = async (
       }
     }
 
-    // For mcp_url MCPs, probe the endpoint before connecting to catch invalid URLs
-    if (config.authType === 'mcp_url') {
-      const authData = getConnectorAuthData(id);
-      const probeUrl = authData?.credentials?.mcpUrl as string | undefined;
-      if (probeUrl) {
-        try {
-          const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), 8000);
-          const probe = await fetch(probeUrl, {
-            signal: controller.signal,
-            headers: { Accept: 'text/event-stream, application/json' },
-          });
-          clearTimeout(timeout);
-          const contentType = probe.headers.get('content-type') || '';
-          controller.abort(); // We only needed the headers, not the body
-          console.log(`[MCP] URL probe for ${id}: status=${probe.status}, content-type=${contentType}`);
-
-          if (contentType.includes('text/html')) {
-            return reply.code(400).send({
-              error: 'invalid_mcp_url',
-              message: 'This URL is not a valid MCP server — it returned a web page. Please paste the correct MCP URL from the plugin.',
-            });
-          }
-        } catch (probeErr: any) {
-          console.warn(`[MCP] URL probe failed for ${id}:`, probeErr?.message);
-          const msg = probeErr?.name === 'AbortError'
-            ? 'The MCP server did not respond in time. The URL may be incorrect or the server may be down.'
-            : 'Could not reach the MCP server. The URL may be invalid or the server may be down.';
-          return reply.code(400).send({
-            error: 'invalid_mcp_url',
-            message: msg,
-          });
-        }
-      }
-    }
-
     // Connect the MCP
     console.log(`[MCP] Connecting ${id}...`);
     const result = await client.mcp.connect({
@@ -347,15 +356,6 @@ export const connectMCPRoute = async (
     markConnectorConnected(id);
 
     console.log(`[MCP] Connected: ${id} (active MCP), result:`, JSON.stringify(result.data));
-
-    // Check MCP status to verify tool enumeration
-    try {
-      const status = await client.mcp.status();
-      const mcpStatus = status.data?.[id];
-      console.log(`[MCP] ${id} status after connect:`, JSON.stringify(mcpStatus));
-    } catch (e: any) {
-      console.warn(`[MCP] Could not get status for ${id}:`, e?.message);
-    }
 
     return { success: true, mcpId: id, connected: result.data };
   } catch (err: any) {
