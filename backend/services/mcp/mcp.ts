@@ -27,6 +27,7 @@ export interface MCPInfo {
   requiresAuth: boolean;
   authType?: string;
   isCustom?: boolean;
+  available?: boolean;
 }
 
 
@@ -154,6 +155,18 @@ export const getConnectedMCPList = (): MCPInfo[] => {
     connectedMCPs.push(info);
   }
 
+  // Always include deep-research in the plus menu (even when not connected)
+  if (MCP_AUTH_CONFIGS['deep-research'] && !connectedMCPs.some((m) => m.id === 'deep-research')) {
+    const drConfig = MCP_AUTH_CONFIGS['deep-research'];
+    connectedMCPs.push({
+      id: 'deep-research',
+      name: drConfig.name,
+      connected: false,
+      requiresAuth: drConfig.authType !== 'none',
+      authType: drConfig.authType,
+    });
+  }
+
   return connectedMCPs;
 };
 
@@ -166,6 +179,9 @@ export const getAllMCPList = (): MCPInfo[] => {
   const allMCPs: MCPInfo[] = [];
 
   for (const [id, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
+    // Deep Research is managed from the plus menu, not Settings > Connectors
+    if (id === 'deep-research') continue;
+
     const info: MCPInfo = {
       id,
       name: authConfig.name,

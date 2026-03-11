@@ -6,6 +6,7 @@ import { safeReadJSON, safeWriteJSON } from './storage.js';
 const VALID_PROVIDERS = [
   'openai', 'anthropic', 'google', 'deepseek',
   'moonshot', 'zai', 'minimax', 'grok', 'qwen',
+  'tavily',
 ] as const;
 
 type ProviderId = typeof VALID_PROVIDERS[number];

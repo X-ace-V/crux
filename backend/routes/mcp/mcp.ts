@@ -7,6 +7,7 @@ import { globalState } from '../../state.js';
 import { getConnectedMCPList, getAllMCPList } from '../../services/mcp/mcp.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../../services/mcp/connectors.js';
 import { getMCPAuthConfig, requiresAuth, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP, generateCustomOAuthUrl, exchangeCodeForToken, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, saveGoogleCredentials } from '../../services/mcp/mcpAuth.js';
+import { hasProviderKey, getProviderKey } from '../../services/storage/apiKeys.js';
 import { CHROME_BRIDGE_PORT, CHROME_EXTENSION_RELEASES_URL } from '../../config.js';
 import { startChromeBridge, stopChromeBridge, checkBridgeHealth, killBridgeProcess, waitForBridge } from '../../services/mcp/chromeBridge.js';
 import { getSession as smGetSession, getActiveSession } from '../../services/session/sessionManager.js';
@@ -31,6 +32,25 @@ export const getAvailableMCPsRoute = async (
   reply: FastifyReply
 ) => {
   const mcps = getConnectedMCPList();
+
+  // Check deep-research availability: server must be reachable + tavily key must exist
+  const drMcp = mcps.find(m => m.id === 'deep-research');
+  if (drMcp) {
+    const hasTavily = hasProviderKey('tavily');
+    let serverUp = false;
+    const drAuthConfig = MCP_AUTH_CONFIGS['deep-research'];
+    if (drAuthConfig?.url) {
+      try {
+        const origin = new URL(drAuthConfig.url).origin;
+        await fetch(origin, { signal: AbortSignal.timeout(2000) });
+        serverUp = true;
+      } catch {
+        // Server not reachable
+      }
+    }
+    drMcp.available = hasTavily && serverUp;
+  }
+
   return { mcps };
 };
 
@@ -44,6 +64,44 @@ export const getAllMCPsRoute = async (
 ) => {
   const mcps = getAllMCPList();
   return { mcps };
+};
+
+// Mapping from Crux provider IDs to deep-research provider IDs
+const PROVIDER_TO_DR: Record<string, string> = {
+  google: 'google',
+  openai: 'openai',
+  anthropic: 'anthropic',
+  deepseek: 'deepseek',
+  grok: 'xai',
+};
+
+/**
+ * GET /api/deep-research/config
+ * Returns AI provider/model/keys + tavily key for the deep-research server
+ */
+export const getDeepResearchConfigRoute = async (
+  req: FastifyRequest,
+  reply: FastifyReply
+) => {
+  const tavilyApiKey = getProviderKey('tavily') || '';
+
+  // Get current model/provider from the active session
+  const activeSession = getActiveSession();
+  const provider = activeSession?.currentProvider || '';
+  const model = activeSession?.currentModel || '';
+  const drProvider = PROVIDER_TO_DR[provider] || '';
+
+  // Get the API key for the current provider
+  const aiApiKey = provider ? (getProviderKey(provider) || '') : '';
+
+  return {
+    aiProvider: drProvider,
+    aiApiKey,
+    thinkingModel: model,
+    taskModel: model,
+    searchProvider: tavilyApiKey ? 'tavily' : '',
+    tavilyApiKey,
+  };
 };
 
 /**

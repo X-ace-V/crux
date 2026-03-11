@@ -112,6 +112,13 @@ export const MCP_AUTH_CONFIGS: Record<string, MCPAuthConfig> = {
     authType: 'none',
     type: 'remote',
   },
+  'deep-research': {
+    id: 'deep-research',
+    name: 'Deep Research',
+    url: 'http://localhost:3333/api/mcp/sse',
+    authType: 'none',
+    type: 'remote',
+  },
   framer: {
     id: 'framer',
     name: 'Framer',

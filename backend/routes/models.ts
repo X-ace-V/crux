@@ -20,12 +20,15 @@ const PROVIDER_NAMES: Record<string, string> = {
   minimax: 'Minimax',
   grok: 'Grok',
   qwen: 'Qwen',
+  tavily: 'Tavily',
 };
 
 // Provider validation endpoints — lightweight "list models" calls that cost nothing
 const PROVIDER_VALIDATION: Record<string, {
   url: (key: string) => string;
   headers: (key: string) => Record<string, string>;
+  method?: 'GET' | 'POST';
+  body?: (key: string) => string;
 }> = {
   google: {
     url: (key) => `https://generativelanguage.googleapis.com/v1beta/models?key=${key}`,
@@ -66,6 +69,12 @@ const PROVIDER_VALIDATION: Record<string, {
     url: () => 'https://dashscope.aliyuncs.com/compatible-mode/v1/models',
     headers: (key) => ({ 'Authorization': `Bearer ${key}` }),
   },
+  tavily: {
+    url: () => 'https://api.tavily.com/search',
+    headers: (key) => ({ 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' }),
+    method: 'POST',
+    body: () => JSON.stringify({ query: 'test', max_results: 1 }),
+  },
 };
 
 /**
@@ -82,11 +91,16 @@ async function validateProviderKey(providerId: string, apiKey: string): Promise<
     const url = config.url(apiKey);
     const headers = config.headers(apiKey);
 
-    const res = await fetch(url, {
-      method: 'GET',
+    const fetchOptions: RequestInit = {
+      method: config.method || 'GET',
       headers,
       signal: AbortSignal.timeout(10000),
-    });
+    };
+    if (config.body) {
+      fetchOptions.body = config.body(apiKey);
+    }
+
+    const res = await fetch(url, fetchOptions);
 
     if (res.ok) {
       return null;

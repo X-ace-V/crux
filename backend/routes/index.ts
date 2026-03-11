@@ -34,6 +34,7 @@ import {
   remotionCompileRoute,
   chromeBridgeHealthRoute,
   registerChromeMcpProxy,
+  getDeepResearchConfigRoute,
 } from './mcp/mcp.js';
 import {
   getAllSkillsRoute,
@@ -134,6 +135,9 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/usage/sessions/:sessionId', getSessionUsageRoute);     // Usage for a session
   fastify.get('/api/usage/models/:model', getModelUsageRoute);             // Usage for a model
   fastify.delete('/api/usage', clearUsageRoute);                           // Clear all usage data
+
+  // --- Deep Research Config ---
+  fastify.get('/api/deep-research/config', getDeepResearchConfigRoute);
 
   // --- Model Provider Routes ---
   fastify.get('/api/models/providers', getProvidersRoute);
