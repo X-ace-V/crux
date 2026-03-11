@@ -28,15 +28,17 @@ export const useProjectFiles = () => {
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevDiffsLengthRef = useRef(0);
 
-  const refreshFiles = useCallback(async () => {
-    if (!sessionId) return;
+  const refreshFiles = useCallback(async (): Promise<number> => {
+    if (!sessionId) return 0;
     setIsLoading(true);
     try {
       const result = await fetchProjectFiles(sessionId);
       setFiles(result.files);
       setTruncated(result.truncated);
+      return result.files.length;
     } catch (err) {
       console.error('[useProjectFiles] Failed to fetch files:', err);
+      return 0;
     } finally {
       setIsLoading(false);
     }
@@ -86,7 +88,11 @@ export const useProjectFiles = () => {
       setActiveFile(null);
       setFiles([]);
       setTruncated(false);
-      refreshFiles();
+      refreshFiles().then((count) => {
+        if (count > 0) {
+          window.dispatchEvent(new CustomEvent('session-files-loaded'));
+        }
+      });
     }
   }, [sessionId, refreshFiles]);
 

@@ -38,6 +38,18 @@ const ChatPage = () => {
     }
   }, [fileDiffs, isOpen, openEnvironment]);
 
+  // Auto-open computer panel when resuming a session that has files
+  useEffect(() => {
+    const handleSessionFiles = () => {
+      if (!isOpen) {
+        setComputerTab('files');
+        openEnvironment();
+      }
+    };
+    window.addEventListener('session-files-loaded', handleSessionFiles);
+    return () => window.removeEventListener('session-files-loaded', handleSessionFiles);
+  }, [isOpen, setComputerTab, openEnvironment]);
+
   // Drag-and-drop state
   const [isDragging, setIsDragging] = useState(false);
   const [droppedFiles, setDroppedFiles] = useState<File[] | null>(null);
