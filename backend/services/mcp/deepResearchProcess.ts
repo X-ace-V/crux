@@ -20,6 +20,7 @@ export async function startDeepResearch(): Promise<void> {
     cwd: drDir,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env },
+    shell: true,
   });
 
   drProcess.stdout?.on('data', (d: Buffer) =>
