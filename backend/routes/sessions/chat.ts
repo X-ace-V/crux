@@ -15,6 +15,7 @@ import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../../servic
 import { authenticate } from '../../services/session/opencode.js';
 import {
   getSession as smGetSession,
+  reassignSessionId,
   createSession as smCreateSession,
   canCreateNewSession,
 } from '../../services/session/sessionManager.js';
@@ -184,8 +185,53 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
   let activeState = smGetSession(sessionId);
 
   if (!activeState) {
-    // No running server for this sessionId — spawn a new one
-    {
+    // No running server for this sessionId. Two cases:
+    // 1) Unadopted boot server (no DB record) → adopt it
+    // 2) All servers are already adopted → spawn a new one
+
+    const fallback = globalState.activeSessionId
+      ? smGetSession(globalState.activeSessionId)
+      : undefined;
+
+    if (fallback) {
+      const fallbackHasDb = await getSession(fallback.sessionId);
+
+      if (!fallbackHasDb) {
+        // Case 1: Virgin boot server — adopt it with this session's UUID
+        reassignSessionId(fallback.sessionId, sessionId);
+        activeState = smGetSession(sessionId)!;
+        console.log(`[CHAT] Adopted boot server as session: ${sessionId} (folder: ${activeState.sandboxPath})`);
+
+        // Auto-connect the selected custom MCP if specified
+        if (mcpId && isCustomMCP(mcpId) && activeState.client) {
+          try {
+            const authConfig = getMCPAuthConfig(mcpId);
+            if (authConfig) {
+              const mcpAddConfig: any = {
+                enabled: false,
+                ...(authConfig.type === 'local'
+                  ? { type: 'local', command: authConfig.command, timeout: 300000 }
+                  : { type: 'remote', url: authConfig.url, oauth: false }),
+              };
+              if (authConfig.env && Object.keys(authConfig.env).length > 0) {
+                mcpAddConfig.environment = authConfig.env;
+              }
+              await activeState.client.mcp.add({
+                body: { name: mcpId, config: mcpAddConfig },
+              }).catch(() => { /* may already exist */ });
+            }
+            await activeState.client.mcp.connect({ path: { name: mcpId } });
+            activeState.activeMcpId = mcpId;
+            console.log(`[CHAT] Auto-connected selected MCP: ${mcpId}`);
+          } catch (err) {
+            console.warn(`[CHAT] Failed to auto-connect MCP ${mcpId}:`, err);
+          }
+        }
+      }
+    }
+
+    // Case 2: Need a new server
+    if (!activeState) {
       if (!canCreateNewSession()) {
         return reply.code(503).send({ error: 'Maximum concurrent sessions reached. Close a session first.' });
       }

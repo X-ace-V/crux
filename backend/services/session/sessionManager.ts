@@ -2,6 +2,7 @@
 // Core orchestrator for multi-session OpenCode server management
 
 import net from 'net';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -82,7 +83,7 @@ export const createSession = async (opts: {
   // Determine sandbox path if sandbox mode
   let sandboxPath: string | null = null;
   if (sandboxMode) {
-    sandboxPath = explicitSandboxPath || path.join(SANDBOXES_DIR, sessionId);
+    sandboxPath = explicitSandboxPath || path.join(SANDBOXES_DIR, crypto.randomUUID());
     fs.mkdirSync(sandboxPath, { recursive: true });
   }
 
@@ -157,7 +158,7 @@ export const getActiveSession = (): SessionState | undefined => {
 };
 
 /**
- * Reassign a session from one ID to another (e.g., __default__ → UUID on sandbox adoption).
+ * Reassign a session from one ID to another (e.g., boot-xxx → UUID on sandbox adoption).
  * Moves the session in the global Map and updates internal sessionId.
  * The sandbox directory is NOT renamed — the OpenCode server holds a lock on the CWD
  * (EBUSY on Windows). The sandboxPath in sessionState tracks the real folder regardless.

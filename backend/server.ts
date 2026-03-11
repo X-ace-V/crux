@@ -15,11 +15,19 @@ import {
 } from './config.js';
 import { registerRoutes } from './routes/index.js';
 import { initDatabase } from './services/storage/database.js';
+import crypto from 'crypto';
 import { globalState } from './state.js';
+import { generateSandboxSystemPrompt } from './services/session/systemPrompt.js';
+import { getAllProviderKeys } from './services/storage/apiKeys.js';
 import { warmUpWhisper } from './services/localWhisper.js';
+import { getDynamicDefaults } from './config/modelConfig.js';
 import { ensureCruxDataDir } from './services/storage/storage.js';
 import { requireAuth } from './auth/authMiddleware.js';
-import { stopAllSessions } from './services/session/sessionManager.js';
+import {
+  createSession as smCreateSession,
+  stopAllSessions,
+} from './services/session/sessionManager.js';
+import { startEventListener } from './listeners/index.js';
 import { catchUpPendingSummaries, markAllSessionsDirty } from './services/ai/dailySummary.js';
 import { getAllSessions } from './services/storage/database.js';
 import { checkAndGeneratePersonalization } from './services/ai/personalization.js';
@@ -161,13 +169,20 @@ const cleanupOrphanedSandboxes = async () => {
   if (!fs.existsSync(SANDBOXES_DIR)) return;
   try {
     const allSessions = await getAllSessions();
-    const knownIds = new Set(allSessions.map(s => s.id));
+    // Build set of known sandbox folder paths (normalized for comparison)
+    const knownPaths = new Set(
+      allSessions
+        .map(s => s.sandboxPath)
+        .filter(Boolean)
+        .map(p => path.resolve(p!))
+    );
     const entries = fs.readdirSync(SANDBOXES_DIR, { withFileTypes: true });
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
-      if (knownIds.has(entry.name)) continue;
+      const fullPath = path.resolve(path.join(SANDBOXES_DIR, entry.name));
+      if (knownPaths.has(fullPath)) continue;
       try {
-        fs.rmSync(path.join(SANDBOXES_DIR, entry.name), { recursive: true, force: true });
+        fs.rmSync(fullPath, { recursive: true, force: true });
         console.log(`[CLEANUP] Removed orphaned sandbox: ${entry.name}`);
       } catch (err) {
         console.warn(`[CLEANUP] Failed to remove orphaned sandbox ${entry.name}:`, err);
@@ -179,6 +194,55 @@ const cleanupOrphanedSandboxes = async () => {
 };
 
 await cleanupOrphanedSandboxes();
+
+// ============================================
+// Auto-start Sandbox Session
+// ============================================
+
+const startSandboxMode = async () => {
+  try {
+    // Use a temporary boot ID — gets reassigned to a real session UUID on first chat
+    const bootSessionId = `boot-${crypto.randomUUID()}`;
+
+    // Create session via SessionManager (folder = sandboxes/{randomUUID}/)
+    const sessionState = await smCreateSession({
+      sessionId: bootSessionId,
+      sandboxMode: true,
+    });
+
+    console.log(`[SERVER] Boot sandbox created: ${bootSessionId} → ${sessionState.sandboxPath}`);
+
+    // Determine default model from configured keys
+    const storedKeys = getAllProviderKeys();
+    const { provider: firstProvider, model: defaultModel } = getDynamicDefaults(() => storedKeys);
+
+    // Inject sandbox system prompt (only if a provider is configured)
+    if (sessionState.client && sessionState.opencodeSession && firstProvider && defaultModel) {
+      sessionState.currentProvider = firstProvider;
+      sessionState.currentModel = defaultModel;
+      const sandboxPrompt = generateSandboxSystemPrompt(defaultModel, firstProvider);
+      await sessionState.client.session.prompt({
+        path: { id: sessionState.opencodeSession.id },
+        body: {
+          noReply: true,
+          parts: [{ type: 'text', text: sandboxPrompt }],
+        },
+      });
+      console.log('[SERVER] Sandbox system prompt injected');
+    }
+
+    // Set as active session
+    globalState.activeSessionId = bootSessionId;
+
+    // Start listening to events
+    startEventListener(sessionState);
+    console.log('[SERVER] OpenCode sandbox mode active');
+  } catch (error) {
+    console.error('[SERVER] Failed to start sandbox mode:', error);
+  }
+};
+
+await startSandboxMode();
 
 // Auto-start Chrome bridge if previously connected
 if (isConnectorConnected('chrome-browser')) {
