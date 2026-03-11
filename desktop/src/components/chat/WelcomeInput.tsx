@@ -333,14 +333,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             triggerFileUpload();
             setIsCoworkPlusMenuOpen(false);
           }}
-          onSelectMcp={async (mcpId) => {
+          onSelectMcp={(mcpId) => {
             setIsCoworkPlusMenuOpen(false);
-            try {
-              await connectMCP(mcpId);
-              setSelectedMcp(mcpId);
-            } catch (err) {
+            setSelectedMcp(mcpId);
+            connectMCP(mcpId).catch((err) => {
               console.error('[WelcomeInput] Failed to connect MCP:', err);
-            }
+              setSelectedMcp(null);
+            });
           }}
           availableMcps={availableMcps}
         />

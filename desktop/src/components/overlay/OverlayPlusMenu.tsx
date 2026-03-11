@@ -75,13 +75,11 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect, direction }: O
     return isDark ? icons.dark : icons.light;
   };
 
-  const handleMcpClick = async (mcpId: string) => {
-    try {
-      await connectMCP(mcpId);
-    } catch (err) {
-      console.error('[OverlayPlusMenu] Failed to connect MCP:', err);
-    }
+  const handleMcpClick = (mcpId: string) => {
     onClose();
+    connectMCP(mcpId).catch((err) => {
+      console.error('[OverlayPlusMenu] Failed to connect MCP:', err);
+    });
   };
 
   const menuStyle: React.CSSProperties = {
