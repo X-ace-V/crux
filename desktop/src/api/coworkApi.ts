@@ -708,6 +708,43 @@ export const transcribeAudio = async (audioBlob: Blob): Promise<{ text: string }
   return response.json();
 };
 
+// --- Project File APIs ---
+
+import type { FileEntry } from '../types/chat';
+
+/**
+ * Fetch the file tree for a session (sandbox or folder)
+ */
+export const fetchProjectFiles = async (
+  sessionId: string
+): Promise<{ files: FileEntry[]; truncated: boolean }> => {
+  const response = await apiFetch(`${COWORK_API_URL}/sessions/${sessionId}/files`);
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch project files');
+  }
+
+  return response.json();
+};
+
+/**
+ * Fetch a single file's content from the session directory
+ */
+export const fetchFileContent = async (
+  sessionId: string,
+  filePath: string
+): Promise<{ content: string; encoding: string; mimeType: string }> => {
+  const response = await apiFetch(
+    `${COWORK_API_URL}/sessions/${sessionId}/file?path=${encodeURIComponent(filePath)}`
+  );
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch file content');
+  }
+
+  return response.json();
+};
+
 // --- Usage APIs ---
 
 export interface ModelTotalUsage {

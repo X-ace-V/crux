@@ -1,19 +1,21 @@
-import { useRef, useState, useCallback } from 'react';
+import { useRef, useState, useCallback, useEffect } from 'react';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
 import CoworkEnvironment from '../components/cowork/CoworkEnvironment';
+import CruxEnvironment from '../components/computer/CruxEnvironment';
 import ThoughtSidebar from '../components/chat/ThoughtSidebar';
 import DropOverlay from '../components/uploads/DropOverlay';
 import { useEnvironment } from '../context/EnvironmentContext';
 import { useCowork } from '../context/CoworkContext';
 
 const ChatPage = () => {
-  const { isOpen, panelView } = useEnvironment();
+  const { isOpen, panelView, openEnvironment, computerTab, setComputerTab } = useEnvironment();
 
   const coworkContext = useCowork();
 
   const messages = coworkContext.messages;
   const isLoading = coworkContext.isLoading;
+  const fileDiffs = coworkContext.fileDiffs;
 
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen && panelView === 'computer';
@@ -22,6 +24,19 @@ const ChatPage = () => {
   const panelWidthClass = isSplitScreen
     ? 'w-[50%] opacity-100'
     : 'w-0 opacity-0';
+
+  // Auto-open computer panel on first file change
+  const prevDiffsEmptyRef = useRef(true);
+  useEffect(() => {
+    const wasEmpty = prevDiffsEmptyRef.current;
+    const isNonEmpty = fileDiffs.length > 0;
+    prevDiffsEmptyRef.current = fileDiffs.length === 0;
+
+    if (wasEmpty && isNonEmpty && !isOpen) {
+      setComputerTab('files');
+      openEnvironment();
+    }
+  }, [fileDiffs, isOpen, openEnvironment]);
 
   // Drag-and-drop state
   const [isDragging, setIsDragging] = useState(false);
@@ -67,8 +82,6 @@ const ChatPage = () => {
     setDroppedFiles(null);
   }, []);
 
-  // Computer panel is now manual-only — no auto-open on tool events
-
   return (
     <div
       className="w-full h-full flex overflow-hidden bg-light-bg dark:bg-dark-bg relative"
@@ -111,10 +124,37 @@ const ChatPage = () => {
 
       {/* 2. COMPUTER PANEL */}
       <div className={`
-        h-full transition-all duration-300 ease-in-out overflow-hidden shrink-0
+        h-full transition-all duration-300 ease-in-out overflow-hidden shrink-0 flex flex-col
         ${panelWidthClass}
       `}>
-        <CoworkEnvironment />
+        {/* Tab Bar */}
+        <div className="h-9 shrink-0 flex items-center border-b border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20 bg-light-bg dark:bg-dark-bg">
+          <button
+            onClick={() => setComputerTab('files')}
+            className={`px-4 h-full text-xs font-medium transition-colors cursor-pointer ${
+              computerTab === 'files'
+                ? 'text-black dark:text-white border-b-2 border-black dark:border-white'
+                : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+            }`}
+          >
+            Files
+          </button>
+          <button
+            onClick={() => setComputerTab('logs')}
+            className={`px-4 h-full text-xs font-medium transition-colors cursor-pointer ${
+              computerTab === 'logs'
+                ? 'text-black dark:text-white border-b-2 border-black dark:border-white'
+                : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+            }`}
+          >
+            Logs
+          </button>
+        </div>
+
+        {/* Tab Content */}
+        <div className="flex-1 overflow-hidden">
+          {computerTab === 'files' ? <CruxEnvironment /> : <CoworkEnvironment />}
+        </div>
       </div>
 
       {/* 3. SIDEBAR PANEL */}

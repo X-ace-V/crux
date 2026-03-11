@@ -1,0 +1,127 @@
+// hooks/useProjectFiles.ts — Manages project file tree state and content loading
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useCowork } from '../context/CoworkContext';
+import { fetchProjectFiles, fetchFileContent } from '../api/coworkApi';
+import type { FileEntry } from '../types/chat';
+import type { FileSystemNode, FileType } from '../types/chat';
+
+const determineFileType = (filename: string): FileType => {
+  const ext = filename.split('.').pop()?.toLowerCase() || '';
+  if (['png', 'jpg', 'jpeg', 'svg', 'gif', 'webp', 'bmp', 'ico'].includes(ext)) return 'image';
+  if (['pdf'].includes(ext)) return 'pdf';
+  if (['md'].includes(ext)) return 'code';
+  if (['py', 'js', 'jsx', 'ts', 'tsx', 'json', 'html', 'css', 'sql', 'sh', 'yaml', 'yml', 'toml', 'xml', 'env', 'lock', 'cfg', 'ini', 'rs', 'go', 'c', 'cpp', 'h', 'java', 'rb', 'php', 'swift', 'kt', 'dart', 'lua', 'r', 'scss', 'less', 'vue', 'svelte'].includes(ext)) return 'code';
+  return 'text';
+};
+
+export const useProjectFiles = () => {
+  const { sessionId, fileDiffs, isAgentWorking } = useCowork();
+
+  const [files, setFiles] = useState<FileEntry[]>([]);
+  const [activeFile, setActiveFile] = useState<FileSystemNode | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingFile, setIsLoadingFile] = useState(false);
+  const [truncated, setTruncated] = useState(false);
+
+  const prevSessionIdRef = useRef<string | null>(null);
+  const prevAgentWorkingRef = useRef(false);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevDiffsLengthRef = useRef(0);
+
+  const refreshFiles = useCallback(async () => {
+    if (!sessionId) return;
+    setIsLoading(true);
+    try {
+      const result = await fetchProjectFiles(sessionId);
+      setFiles(result.files);
+      setTruncated(result.truncated);
+    } catch (err) {
+      console.error('[useProjectFiles] Failed to fetch files:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [sessionId]);
+
+  const loadFileContent = useCallback(async (filePath: string) => {
+    if (!sessionId) return;
+    setIsLoadingFile(true);
+    try {
+      const result = await fetchFileContent(sessionId, filePath);
+      const fileName = filePath.split('/').pop() || filePath;
+      const fileType = determineFileType(fileName);
+
+      let content = result.content;
+      // For binary files (images, PDFs), construct a data URL from base64
+      if (result.encoding === 'base64' && result.mimeType) {
+        content = `data:${result.mimeType};base64,${result.content}`;
+      }
+
+      const fileNode: FileSystemNode = {
+        id: `file-${filePath}`,
+        name: fileName,
+        type: 'file',
+        fileType,
+        content,
+      };
+      setActiveFile(fileNode);
+    } catch (err) {
+      console.error('[useProjectFiles] Failed to load file:', err);
+      const fileName = filePath.split('/').pop() || filePath;
+      setActiveFile({
+        id: 'error',
+        name: fileName,
+        type: 'file',
+        fileType: 'text',
+        content: `Error loading file: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      });
+    } finally {
+      setIsLoadingFile(false);
+    }
+  }, [sessionId]);
+
+  // Initial load + session switch
+  useEffect(() => {
+    if (sessionId && sessionId !== prevSessionIdRef.current) {
+      prevSessionIdRef.current = sessionId;
+      setActiveFile(null);
+      setFiles([]);
+      setTruncated(false);
+      refreshFiles();
+    }
+  }, [sessionId, refreshFiles]);
+
+  // SSE-triggered refresh: debounce 500ms when new fileDiffs arrive
+  useEffect(() => {
+    if (fileDiffs.length > prevDiffsLengthRef.current) {
+      prevDiffsLengthRef.current = fileDiffs.length;
+
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = setTimeout(() => {
+        refreshFiles();
+      }, 500);
+    }
+
+    return () => {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    };
+  }, [fileDiffs, refreshFiles]);
+
+  // Agent-done refresh: when isAgentWorking transitions true→false
+  useEffect(() => {
+    if (prevAgentWorkingRef.current && !isAgentWorking) {
+      refreshFiles();
+    }
+    prevAgentWorkingRef.current = isAgentWorking;
+  }, [isAgentWorking, refreshFiles]);
+
+  return {
+    files,
+    activeFile,
+    isLoading,
+    isLoadingFile,
+    truncated,
+    refreshFiles,
+    loadFileContent,
+    setActiveFile,
+  };
+};

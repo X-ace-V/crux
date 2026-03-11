@@ -4,6 +4,7 @@ import type { ThinkingStep } from '../types/chat';
 import type { ArtifactFile } from '../types/chat';
 
 type PanelView = 'computer' | 'thoughts';
+export type ComputerTab = 'files' | 'logs';
 
 interface EnvironmentContextType {
   isOpen: boolean;
@@ -11,6 +12,7 @@ interface EnvironmentContextType {
   thoughtLogs: ThinkingStep[] | null;
   toggleEnvironment: () => void;
   openEnvironment: () => void;
+  openFilesPanel: () => void;
   openThoughts: (steps: ThinkingStep[]) => void;
   closeSidePanel: () => void;
   artifacts: ArtifactFile[] | null;
@@ -19,6 +21,8 @@ interface EnvironmentContextType {
   setSidebarExpanded: (expanded: boolean) => void;
   isOverlayMode: boolean;
   setOverlayMode: (enabled: boolean, payload?: { sessionId?: string | null }) => void;
+  computerTab: ComputerTab;
+  setComputerTab: (tab: ComputerTab) => void;
 }
 
 const EnvironmentContext = createContext<EnvironmentContextType | undefined>(undefined);
@@ -30,6 +34,7 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
   const [artifacts, setArtifacts] = useState<ArtifactFile[] | null>(null);
   const [isSidebarExpanded, setSidebarExpanded] = useState(false);
   const [isOverlayMode, setOverlayModeState] = useState(initialOverlay);
+  const [computerTab, setComputerTab] = useState<ComputerTab>('files');
 
   // Wrapper that also tells Electron to change OS window state
   const setOverlayMode = useCallback((enabled: boolean, payload?: { sessionId?: string | null }) => {
@@ -55,6 +60,12 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
   }, [isOpen, panelView]);
 
   const openEnvironment = useCallback(() => {
+    setPanelView('computer');
+    setIsOpen(true);
+  }, []);
+
+  const openFilesPanel = useCallback(() => {
+    setComputerTab('files');
     setPanelView('computer');
     setIsOpen(true);
   }, []);
@@ -85,6 +96,7 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
       thoughtLogs,
       toggleEnvironment,
       openEnvironment,
+      openFilesPanel,
       openThoughts,
       closeSidePanel,
       artifacts,
@@ -92,7 +104,9 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
       isSidebarExpanded,
       setSidebarExpanded,
       isOverlayMode,
-      setOverlayMode
+      setOverlayMode,
+      computerTab,
+      setComputerTab,
     }}>
       {children}
     </EnvironmentContext.Provider>

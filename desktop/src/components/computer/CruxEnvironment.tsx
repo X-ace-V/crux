@@ -1,17 +1,16 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import { useEnvironment } from '../../context/EnvironmentContext';
-import type { FileSystemNode } from '../../types/chat';
-import type { ArtifactFile } from '../../types/chat';
+import { useCowork } from '../../context/CoworkContext';
+import { useProjectFiles } from '../../hooks/useProjectFiles';
+import type { FileSystemNode, FileEntry } from '../../types/chat';
 import FileTreeItem, { getFileIcon } from './FileTreeItem';
 import CodeViewer from './viewers/CodeViewer';
 import ImageViewer from './viewers/ImageViewer';
 import PdfViewer from './viewers/PdfViewer';
 import HtmlViewer from './viewers/HtmlViewer';
 import MarkdownViewer from './viewers/MarkdownViewer';
-import DownloadWhite from '../../assets/download-white.svg'; 
-import DownloadBlack from '../../assets/download.svg'; 
-import ZipIcon from '../../assets/zip-folder.svg'; 
+import DownloadWhite from '../../assets/download-white.svg';
+import DownloadBlack from '../../assets/download.svg';
 import FileExplorerIcon from '../../assets/file-explorer.svg';
 import SleepingCat from '../../assets/sleeping-cat-gray.svg';
 import OpenEyeWhite from '../../assets/open-eye-white.svg';
@@ -19,11 +18,9 @@ import ClosedEyeWhite from '../../assets/closed-eye-white.svg';
 import OpenEyeBlack from '../../assets/open-eye.svg';
 import ClosedEyeBlack from '../../assets/closed-eye.svg';
 
-const BASE_URL = 'http://localhost:8000';
-
 const getLanguageFromFilename = (filename: string) => {
   const ext = filename.split('.').pop()?.toLowerCase();
-  
+
   switch (ext) {
     case 'py': return 'python';
     case 'js': return 'javascript';
@@ -58,116 +55,77 @@ const determineFileType = (filename: string): FileSystemNode['fileType'] => {
 
 const CruxEnvironment = () => {
   const { theme } = useTheme();
-  const { artifacts } = useEnvironment();
-  const [activeFile, setActiveFile] = useState<FileSystemNode | null>(null);
+  const { folderPath, folderName } = useCowork();
+  const {
+    files,
+    activeFile,
+    isLoading,
+    isLoadingFile,
+    truncated,
+    loadFileContent,
+    setActiveFile,
+  } = useProjectFiles();
+
   const [isPreviewMode, setIsPreviewMode] = useState(false);
-  const [isLoadingFile, setIsLoadingFile] = useState(false);
-  
+
   const isDark = theme === 'dark';
+  const isFolderMode = !!folderPath;
 
   // Reset preview mode when switching files
   useEffect(() => {
     setIsPreviewMode(false);
   }, [activeFile?.id]);
 
-  // Function to load artifact content from backend
-  const loadArtifactContent = async (artifact: ArtifactFile) => {
-    setIsLoadingFile(true);
-    const fileType = determineFileType(artifact.filename);
+  // Convert flat FileEntry[] to nested FileSystemNode tree
+  const fileTree = useMemo(() => {
+    if (!files || files.length === 0) return [];
 
-    try {
-      let content = '';
-      
-      const encodedFilename = artifact.filename.split('/').map(encodeURIComponent).join('/');
-      const downloadUrl = `${BASE_URL}/download/${artifact.planId}/${encodedFilename}`;
-      
-      if (fileType === 'image') {
-        content = downloadUrl;
-      } else {
-        const response = await fetch(downloadUrl);
-        
-        if (!response.ok) {
-            const errText = await response.text();
-            throw new Error(`Server returned ${response.status}: ${errText}`);
-        }
-        content = await response.text();
-      }
-
-      const fileNode: FileSystemNode = {
-        id: `file-${artifact.filename}`,
-        name: artifact.filename.split('/').pop() || artifact.filename,
-        type: 'file',
-        fileType,
-        content
-      };
-
-      setActiveFile(fileNode);
-    } catch (error) {
-      console.error('Failed to load artifact:', error);
-      const errorNode: FileSystemNode = {
-        id: 'error',
-        name: artifact.filename,
-        type: 'file',
-        fileType: 'text',
-        content: `Error loading file: ${error instanceof Error ? error.message : 'Unknown error'}`
-      };
-      setActiveFile(errorNode);
-    } finally {
-      setIsLoadingFile(false);
-    }
-  };
-
-  // Convert flat artifacts list to nested FileSystemNode tree
-  const artifactTree = useMemo(() => {
-    if (!artifacts || artifacts.length === 0) return [];
-    
     const root: FileSystemNode[] = [];
 
-    artifacts.forEach((artifact) => {
-      const parts = artifact.filename.split('/'); 
+    // Sort: directories first, then alphabetical
+    const sorted = [...files].sort((a, b) => {
+      if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+      return a.path.localeCompare(b.path);
+    });
+
+    sorted.forEach((entry: FileEntry) => {
+      const parts = entry.path.split('/');
       let currentLevel = root;
 
       parts.forEach((part, index) => {
-        const isFile = index === parts.length - 1;
-        
+        const isLast = index === parts.length - 1;
+
         let node = currentLevel.find(n => n.name === part);
 
         if (!node) {
+          const isDir = isLast ? entry.isDirectory : true;
           const newNode: FileSystemNode = {
-            id: isFile ? `file-${artifact.filename}` : `folder-${part}-${index}-${Math.random().toString(36).substr(2, 5)}`,
+            id: isDir ? `folder-${entry.path.split('/').slice(0, index + 1).join('/')}` : `file-${entry.path}`,
             name: part,
-            type: isFile ? 'file' : 'folder',
-            fileType: isFile ? determineFileType(part) : 'text', 
-            children: isFile ? undefined : [],
-            content: '' 
+            type: isDir ? 'folder' : 'file',
+            fileType: isDir ? undefined : determineFileType(part),
+            children: isDir ? [] : undefined,
+            content: '',
           };
-          
+
           currentLevel.push(newNode);
           node = newNode;
         }
 
-        if (!isFile && node.type === 'folder' && node.children) {
+        if (node.type === 'folder' && node.children) {
           currentLevel = node.children;
         }
       });
     });
 
     return root;
-  }, [artifacts]);
+  }, [files]);
 
-  // Selection handler
+  // Selection handler — load file content via API
   const handleNodeSelect = (node: FileSystemNode) => {
-    if (node.type === 'file' && artifacts) {
-      if (node.id.startsWith('file-')) {
-        const fullFilename = node.id.replace('file-', '');
-        const artifact = artifacts.find(a => a.filename === fullFilename);
-        
-        if (artifact) {
-          loadArtifactContent(artifact);
-        } else {
-            console.error('Artifact not found for node:', node.id);
-        }
-      }
+    if (node.type === 'file' && node.id.startsWith('file-')) {
+      const filePath = node.id.replace('file-', '');
+      loadFileContent(filePath);
     }
   };
 
@@ -195,46 +153,51 @@ const CruxEnvironment = () => {
   const isHtml = activeFile?.name.endsWith('.html');
   const canPreview = isMarkdown || isHtml;
 
-  const handleDownloadZip = () => {
-    if (!artifacts || artifacts.length === 0) return;
-    const planId = artifacts[0].planId;
-    window.location.href = `${BASE_URL}/download_all/${planId}`;
-  };
+  const hasFiles = files.length > 0;
 
-  const hasArtifacts = artifacts && artifacts.length > 0;
+  // Header title: folder name for folder mode, generic for sandbox
+  const headerTitle = isFolderMode && folderName ? folderName : 'CRUX Environment';
 
   return (
-    <div className={`h-full flex flex-col border-l-[0.5px] ${colors.borderColor} select-none`}>
-      
+    <div className={`h-full flex flex-col select-none`}>
+
       {/* 1. TOP STRIP */}
       <div className={`h-10 shrink-0 flex items-center justify-between px-4 ${colors.topStrip} border-b-[0.5px] ${colors.borderColor}`}>
-        <span className={`font-mono font-bold text-lg ${colors.textColor}`}>CRUX Environment</span>
+        <span className={`font-mono font-bold text-lg ${colors.textColor} truncate`}>{headerTitle}</span>
+        {truncated && (
+          <span className="text-[#808080] text-xs ml-2 shrink-0">5000+ files (truncated)</span>
+        )}
       </div>
 
       {/* 2. MIDDLE AREA */}
       <div className="flex-1 flex overflow-hidden">
-        
+
         {/* Left: Explorer */}
         <div className={`w-50 flex flex-col shrink-0 ${colors.sidebarBg} border-r-[0.5px] ${colors.borderColor}`}>
           <div className={`h-8.75 shrink-0 px-4 flex items-center text-xs font-bold tracking-wider ${colors.explorerBg} ${colors.textColor} opacity-80 uppercase border-b-[0.5px] ${colors.borderColor}`}>
             <img src={FileExplorerIcon} alt="" className="w-5 h-5 mr-2" />
-            {hasArtifacts ? 'Generated Files' : 'Explorer'}
+            {isFolderMode ? 'Project Files' : 'Explorer'}
           </div>
-          
+
           <div className="flex-1 overflow-y-auto py-2 custom-scrollbar">
-            {hasArtifacts ? (
-              artifactTree.map((node) => (
-                <FileTreeItem 
-                  key={node.id} 
-                  node={node} 
-                  activeFileId={activeFile?.id || null} 
-                  onSelect={handleNodeSelect} 
+            {isLoading && !hasFiles ? (
+              <div className="flex flex-col items-center justify-center h-full">
+                <div className="animate-spin w-5 h-5 border-2 border-gray-300 border-t-gray-600 dark:border-gray-600 dark:border-t-gray-300 rounded-full"></div>
+                <span className="text-[#808080] text-xs mt-2 italic">Loading files...</span>
+              </div>
+            ) : hasFiles ? (
+              fileTree.map((node) => (
+                <FileTreeItem
+                  key={node.id}
+                  node={node}
+                  activeFileId={activeFile?.id || null}
+                  onSelect={handleNodeSelect}
                 />
               ))
             ) : (
               <div className="flex flex-col items-center justify-center h-full px-4">
                 <span className="text-[#808080] text-xs text-center italic">
-                  No files generated yet
+                  No files yet
                 </span>
               </div>
             )}
@@ -243,7 +206,7 @@ const CruxEnvironment = () => {
 
         {/* Right: Viewer */}
         <div className={`flex-1 flex flex-col ${colors.mainAreaBg} overflow-hidden relative min-w-0`}>
-          
+
           {/* File Tab Header */}
           {activeFile && (
             <div className={`h-8.75 flex items-center justify-between px-4 ${colors.sidebarBg} border-b-[0.5px] ${colors.borderColor}`}>
@@ -251,18 +214,18 @@ const CruxEnvironment = () => {
                 <img src={getFileIcon(activeFile, isDark)} alt="icon" className="w-4 h-4 opacity-70" />
                 <span className={`text-sm ${colors.textColor}`}>{activeFile.name}</span>
               </div>
-              
+
               <div className="flex items-center gap-3">
                 {canPreview && (
-                   <button 
+                   <button
                      onClick={() => setIsPreviewMode(!isPreviewMode)}
                      className="group cursor-pointer"
                      title={isPreviewMode ? "View Source" : "View Preview"}
                    >
-                     <img 
-                       src={getEyeIcon()} 
-                       alt="Preview" 
-                       className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity" 
+                     <img
+                       src={getEyeIcon()}
+                       alt="Preview"
+                       className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity"
                      />
                    </button>
                 )}
@@ -300,12 +263,12 @@ const CruxEnvironment = () => {
                 )}
 
                 {(activeFile.fileType === 'code' || activeFile.fileType === 'text') && !isMarkdown && !isHtml && (
-                  <CodeViewer 
-                    content={activeFile.content || ''} 
+                  <CodeViewer
+                    content={activeFile.content || ''}
                     language={getLanguageFromFilename(activeFile.name)}
                   />
                 )}
-                
+
                 {activeFile.fileType === 'unknown' && (
                    <div className="flex flex-col items-center justify-center h-full opacity-50">
                      <span className={`${colors.textColor}`}>Preview not available</span>
@@ -327,14 +290,10 @@ const CruxEnvironment = () => {
 
       {/* 3. BOTTOM STRIP */}
       <div className={`h-7.5 shrink-0 flex items-center px-4 ${colors.bottomStrip} border-t-[0.5px] ${colors.borderColor}`}>
-        {hasArtifacts && (
-          <button 
-            onClick={handleDownloadZip}
-            className="flex items-center gap-2 hover:opacity-80 transition-opacity cursor-pointer"
-          >
-            <img src={ZipIcon} alt="Zip" className="w-4 h-4" />
-            <span className={`text-xs ${colors.textColor}`}>Download as zip</span>
-          </button>
+        {hasFiles && (
+          <span className={`text-xs ${colors.textColor} opacity-60`}>
+            {files.filter(f => !f.isDirectory).length} files
+          </span>
         )}
       </div>
 
