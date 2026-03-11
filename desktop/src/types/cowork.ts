@@ -267,6 +267,7 @@ export interface MCPInfo {
   requiresExtension?: boolean;
   setupInstructions?: string;
   isCustom?: boolean;
+  available?: boolean;
 }
 
 // MCP full info (from /api/mcp/all)

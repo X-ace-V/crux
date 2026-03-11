@@ -118,6 +118,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     loadMCPStatus();
   }, [loadAvailableMcps, loadMCPStatus]);
 
+  // Refresh MCPs whenever the plus menu opens (availability may have changed)
+  useEffect(() => {
+    if (isCoworkPlusMenuOpen) loadAvailableMcps();
+  }, [isCoworkPlusMenuOpen, loadAvailableMcps]);
+
   // --- ICONS LOGIC ---
   const modelIcon = isDark ? ModelWhite : ModelBlack;
 

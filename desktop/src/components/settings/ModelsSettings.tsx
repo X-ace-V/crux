@@ -17,6 +17,8 @@ import Minimax from "../../assets/minimax.svg";
 import GrokWhite from "../../assets/grok-white.svg";
 import GrokBlack from "../../assets/grok-black.svg";
 import Qwen from "../../assets/qwen.svg";
+import WebWhite from "../../assets/web-white.svg";
+import WebBlack from "../../assets/web-black.svg";
 
 import ClosedEyeWhite from "../../assets/closed-eye-white.svg";
 import ClosedEye from "../../assets/closed-eye.svg";
@@ -42,6 +44,12 @@ const MODEL_PROVIDERS: ModelProvider[] = [
   { id: "qwen", name: "Qwen", darkIcon: Qwen, lightIcon: Qwen },
 ];
 
+const SEARCH_PROVIDERS: ModelProvider[] = [
+  { id: "tavily", name: "Tavily", darkIcon: WebWhite, lightIcon: WebBlack },
+];
+
+const ALL_PROVIDERS = [...MODEL_PROVIDERS, ...SEARCH_PROVIDERS];
+
 type BorderState = 'success' | 'error' | null;
 
 interface Toast {
@@ -62,10 +70,10 @@ const ModelsSettings = () => {
 
   const [providerStatuses, setProviderStatuses] = useState<Record<string, ProviderStatus>>({});
   const [apiKeys, setApiKeys] = useState<Record<string, string>>(
-    Object.fromEntries(MODEL_PROVIDERS.map((p) => [p.id, ""]))
+    Object.fromEntries(ALL_PROVIDERS.map((p) => [p.id, ""]))
   );
   const [visibleKeys, setVisibleKeys] = useState<Record<string, boolean>>(
-    Object.fromEntries(MODEL_PROVIDERS.map((p) => [p.id, false]))
+    Object.fromEntries(ALL_PROVIDERS.map((p) => [p.id, false]))
   );
   const [saving, setSaving] = useState<Record<string, boolean>>({});
   const [borderStates, setBorderStates] = useState<Record<string, BorderState>>({});
@@ -288,6 +296,91 @@ const ModelsSettings = () => {
                 </button>
 
                 {/* Delete Button */}
+                <button
+                  onClick={() => handleDelete(provider.id)}
+                  disabled={!hasKey}
+                  className="px-4 py-1.5 rounded-lg border border-red-500 text-red-500 text-xs font-family-satoshi hover:bg-red-500/10 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Search Section */}
+      <h2 className="text-md font-semibold text-black dark:text-white font-family-satoshi mb-2 mt-10">
+        Search
+      </h2>
+      <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-8">
+        Add your search API key to enable web search in Deep Research
+      </p>
+
+      <div className="flex flex-col gap-4">
+        {SEARCH_PROVIDERS.map((provider) => {
+          const icon = isDark ? provider.darkIcon : provider.lightIcon;
+          const isVisible = visibleKeys[provider.id];
+          const status = providerStatuses[provider.id];
+          const hasKey = status?.hasKey ?? false;
+          const isSaving = saving[provider.id] ?? false;
+          const isEditing = editing[provider.id] ?? false;
+
+          const showMasked = hasKey && !isEditing && !apiKeys[provider.id];
+          const inputValue = showMasked ? '••••••••••••••••••••' : apiKeys[provider.id];
+
+          return (
+            <div key={provider.id}>
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-white dark:bg-dark-input shrink-0">
+                  <img src={icon} alt={provider.name} className="w-5 h-5" />
+                </div>
+
+                <div className="w-24 shrink-0">
+                  <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi">
+                    {provider.name}
+                  </span>
+                  {hasKey && (
+                    <div className="flex items-center gap-1 mt-0.5">
+                      <div className="w-1.5 h-1.5 rounded-full bg-green-500" />
+                      <span className="text-[10px] text-green-600 dark:text-green-400">Connected</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex-1 relative">
+                  <input
+                    type={showMasked || isVisible ? "text" : "password"}
+                    value={inputValue}
+                    onChange={(e) => handleKeyChange(provider.id, e.target.value)}
+                    onFocus={() => handleInputFocus(provider.id)}
+                    onBlur={() => handleInputBlur(provider.id)}
+                    placeholder={hasKey ? "Enter new key to replace" : "Enter Your API Key"}
+                    readOnly={showMasked}
+                    className={`w-full px-4 py-1.5 pr-10 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border ${getBorderClass(provider.id)} outline-none transition-colors ${showMasked ? 'cursor-pointer opacity-70' : ''}`}
+                  />
+                  {apiKeys[provider.id] && !showMasked && (
+                    <button
+                      onClick={() => toggleVisibility(provider.id)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer"
+                    >
+                      <img
+                        src={isVisible ? eyeOpenIcon : eyeClosedIcon}
+                        alt={isVisible ? "Hide" : "Show"}
+                        className="w-4 h-4 opacity-60 hover:opacity-100 transition-opacity"
+                      />
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  onClick={() => handleSave(provider.id)}
+                  disabled={isSaving || !apiKeys[provider.id].trim()}
+                  className="px-4 py-1.5 rounded-lg border border-[#d1d1d1] dark:border-dark-circle-bg text-light-text-primary dark:text-white text-xs font-family-satoshi hover:bg-[#f0f0f0] dark:hover:bg-dark-input transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {isSaving ? "Saving..." : "Save"}
+                </button>
+
                 <button
                   onClick={() => handleDelete(provider.id)}
                   disabled={!hasKey}

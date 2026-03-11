@@ -13,6 +13,8 @@ import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
 import BrowserWhite from '../../assets/browser-white.svg';
 import BrowserBlack from '../../assets/browser-black.svg';
+import DeepBlack from '../../assets/deep-black.svg';
+import DeepWhite from '../../assets/deep-white.svg';
 import type { MCPInfo } from '../../types/cowork';
 import { fetchAvailableMCPs, connectMCP } from '../../api/coworkApi';
 
@@ -23,6 +25,7 @@ const MCP_ICONS: Record<string, { light: string; dark: string }> = {
   canva: { light: CanvaIcon, dark: CanvaIcon },
   browsermcp: { light: BrowserBlack, dark: BrowserWhite },
   gmail: { light: GoogleIcon, dark: GoogleIcon },
+  'deep-research': { light: DeepBlack, dark: DeepWhite },
 };
 
 interface OverlayPlusMenuProps {
@@ -114,13 +117,15 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect, direction }: O
 
       {availableMcps.map((mcp) => {
         const icon = getMcpIcon(mcp.id);
+        const isDisabled = mcp.available === false;
         return (
           <button
             key={mcp.id}
-            onClick={() => handleMcpClick(mcp.id)}
+            onClick={() => !isDisabled && handleMcpClick(mcp.id)}
+            disabled={isDisabled}
             className={`
               w-full px-4 py-3 flex items-center gap-3 transition-colors text-sm font-family-satoshi
-              ${textColor} ${hoverColor} cursor-pointer
+              ${isDisabled ? 'opacity-40 cursor-not-allowed' : `${textColor} ${hoverColor} cursor-pointer`}
             `}
           >
             <img src={icon || (isDark ? WebWhite : WebBlack)} alt={mcp.name} className="w-5 h-5" />

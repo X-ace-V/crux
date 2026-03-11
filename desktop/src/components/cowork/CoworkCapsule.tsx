@@ -12,6 +12,8 @@ import CanvaIcon from '../../assets/canva.svg';
 import GoogleIcon from '../../assets/google.svg';
 import BrowserWhite from '../../assets/browser-white.svg';
 import BrowserBlack from '../../assets/browser-black.svg';
+import DeepBlack from '../../assets/deep-black.svg';
+import DeepWhite from '../../assets/deep-white.svg';
 
 interface CoworkCapsuleProps {
   isDark: boolean;
@@ -32,6 +34,7 @@ export const MCP_ICONS: Record<string, { light: string; dark: string }> = {
   canva: { light: CanvaIcon, dark: CanvaIcon },
   browsermcp: { light: BrowserBlack, dark: BrowserWhite },
   gmail: { light: GoogleIcon, dark: GoogleIcon },
+  'deep-research': { light: DeepBlack, dark: DeepWhite },
 };
 
 const CoworkCapsule = ({
