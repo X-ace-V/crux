@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTheme } from '../../context/ThemeContext';
+import useIsMobile from '../../hooks/useIsMobile';
 
 import OpenAIWhite from '../../assets/openai-white.svg';
 import OpenAIBlack from '../../assets/openai-black.svg';
@@ -86,6 +87,7 @@ interface ModelSelectMenuProps {
 const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availableProviderIds }: ModelSelectMenuProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
+  const isMobile = useIsMobile();
   const [activeProvider, setActiveProvider] = useState<string | null>(null);
 
   useEffect(() => {
@@ -111,15 +113,21 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
   if (filteredProviders.length === 0) {
     return (
       <>
-        <div className="fixed inset-0 bg-black/50 z-[70]" onClick={onClose} />
+        <div className={`fixed inset-0 z-[70] ${isMobile ? 'bg-black/50' : ''}`} onClick={onClose} />
         <div className={`
-          fixed bottom-0 left-0 right-0 z-[75] rounded-t-2xl overflow-hidden
-          ${containerBg} border-t-[0.5px] ${borderColor} animate-slide-up
+          fixed z-[75] overflow-hidden
+          ${containerBg}
+          ${isMobile
+            ? `bottom-0 left-0 right-0 rounded-t-2xl border-t-[0.5px] ${borderColor} animate-slide-up`
+            : `bottom-40 left-1/2 -translate-x-1/2 w-80 rounded-2xl shadow-xl border ${borderColor}`
+          }
         `}>
-          <div className="flex justify-center pt-3 pb-1">
-            <div className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-black/20'}`} />
-          </div>
-          <div className="px-4 py-6 pb-10">
+          {isMobile && (
+            <div className="flex justify-center pt-3 pb-1">
+              <div className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-black/20'}`} />
+            </div>
+          )}
+          <div className={`px-4 py-6 ${isMobile ? 'pb-10' : 'pb-6'}`}>
             <p className={`text-sm font-family-satoshi text-center ${textColor} opacity-60`}>
               Add an API key in Settings to select a model
             </p>
@@ -142,20 +150,26 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
   return (
     <>
       {/* Backdrop */}
-      <div className="fixed inset-0 bg-black/50 z-[70]" onClick={onClose} />
+      <div className={`fixed inset-0 z-[70] ${isMobile ? 'bg-black/50' : ''}`} onClick={onClose} />
 
-      {/* Bottom Sheet */}
+      {/* Bottom Sheet (mobile) / Dropdown card (desktop) */}
       <div className={`
-        fixed bottom-0 left-0 right-0 z-[75] rounded-t-2xl overflow-hidden
-        ${containerBg} border-t-[0.5px] ${borderColor} animate-slide-up
+        fixed z-[75] overflow-hidden
+        ${containerBg}
+        ${isMobile
+          ? `bottom-0 left-0 right-0 rounded-t-2xl border-t-[0.5px] ${borderColor} animate-slide-up`
+          : `bottom-40 left-1/2 -translate-x-1/2 w-80 rounded-2xl shadow-xl border ${borderColor}`
+        }
       `}>
-        {/* Handle bar */}
-        <div className="flex justify-center pt-3 pb-1">
-          <div className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-black/20'}`} />
-        </div>
+        {/* Handle bar — mobile only */}
+        {isMobile && (
+          <div className="flex justify-center pt-3 pb-1">
+            <div className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-black/20'}`} />
+          </div>
+        )}
 
         {/* Header */}
-        <div className="flex items-center justify-between px-4 pb-2">
+        <div className={`flex items-center justify-between px-4 ${isMobile ? 'pb-2' : 'py-3'}`}>
           <div className="flex items-center gap-2">
             {/* Back button (only when viewing models with multiple providers) */}
             {showModels && !singleProvider && (
@@ -191,7 +205,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
         <div className={`border-b-[0.5px] ${borderColor}`} />
 
         {/* Content */}
-        <div className="max-h-[60vh] overflow-y-auto custom-scrollbar pb-6">
+        <div className={`overflow-y-auto custom-scrollbar ${isMobile ? 'max-h-[60vh] pb-6' : 'max-h-[50vh] pb-2'}`}>
           {showProviders ? (
             /* Provider List */
             filteredProviders.map((provider) => {

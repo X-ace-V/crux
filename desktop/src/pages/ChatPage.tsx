@@ -137,7 +137,11 @@ const ChatPage = () => {
 
         <div className={`
           absolute left-0 w-full flex justify-center transition-all duration-500 ease-in-out
-          ${isChatMode ? 'bottom-0 pb-4' : 'top-1/2 -translate-y-1/2 -mt-10'}
+          ${isChatMode
+            ? 'bottom-0 pb-4'
+            : isMobile
+              ? 'top-0 bottom-0 pb-4'
+              : 'top-1/2 -translate-y-1/2 -mt-10'}
         `}>
           <WelcomeInput
             isChatMode={isChatMode}

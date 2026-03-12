@@ -22,8 +22,8 @@ import BrainBlack from "../assets/brain-black.svg";
 import BrainWhite from "../assets/brain-white.svg";
 import ConnectorBlack from "../assets/connector-black.svg";
 import ConnectorWhite from "../assets/connector-white.svg";
-import TerminalBlack from "../assets/terminal-black.svg";
-import TerminalWhite from "../assets/terminal-white.svg";
+import SkillsBlack from "../assets/skills-black.svg";
+import SkillsWhite from "../assets/skills-white.svg";
 
 type TabKey = "general" | "appearance" | "billing" | "usage" | "models" | "connectors" | "skills";
 
@@ -42,7 +42,7 @@ const tabs: Tab[] = [
   { key: "usage", label: "Usage", component: UsageSettings, lightIcon: UsageBlack, darkIcon: UsageWhite },
   { key: "models", label: "Models", component: ModelsSettings, lightIcon: BrainBlack, darkIcon: BrainWhite },
   { key: "connectors", label: "Connectors", component: ConnectorsSettings, lightIcon: ConnectorBlack, darkIcon: ConnectorWhite },
-  { key: "skills", label: "Skills", component: SkillsSettings, lightIcon: TerminalBlack, darkIcon: TerminalWhite },
+  { key: "skills", label: "Skills", component: SkillsSettings, lightIcon: SkillsBlack, darkIcon: SkillsWhite },
 ];
 
 const SettingsPage = () => {
@@ -146,7 +146,7 @@ const SettingsPage = () => {
 
         {/* Scroll container — extends to right edge, scrollbar at far right */}
         <div className="flex-1 overflow-y-auto">
-          <div className="max-w-[40rem] pb-8">
+          <div className="max-w-160 pb-8">
             <ActiveComponent />
           </div>
         </div>

@@ -15,6 +15,7 @@ import BrowserWhite from '../../assets/browser-white.svg';
 import BrowserBlack from '../../assets/browser-black.svg';
 import DeepBlack from '../../assets/deep-black.svg';
 import DeepWhite from '../../assets/deep-white.svg';
+import useIsMobile from '../../hooks/useIsMobile';
 
 interface CoworkPlusMenuProps {
   isOpen: boolean;
@@ -44,6 +45,7 @@ const CoworkPlusMenu = ({
 }: CoworkPlusMenuProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
+  const isMobile = useIsMobile();
 
   if (!isOpen) return null;
 
@@ -75,23 +77,28 @@ const CoworkPlusMenu = ({
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/50 z-[70]"
+        className={`fixed inset-0 z-[70] ${isMobile ? 'bg-black/50' : ''}`}
         onClick={onClose}
       />
 
-      {/* Bottom Sheet */}
+      {/* Bottom Sheet (mobile) / Dropdown card (desktop) */}
       <div className={`
-        fixed bottom-0 left-0 right-0 z-[75] rounded-t-2xl overflow-hidden
-        ${containerBg} border-t-[0.5px] ${borderColor}
-        animate-slide-up
+        fixed z-[75] overflow-hidden
+        ${containerBg}
+        ${isMobile
+          ? `bottom-0 left-0 right-0 rounded-t-2xl border-t-[0.5px] ${borderColor} animate-slide-up`
+          : `bottom-40 left-1/2 -translate-x-1/2 w-80 rounded-2xl shadow-xl border ${borderColor}`
+        }
       `}>
-        {/* Handle bar */}
-        <div className="flex justify-center pt-3 pb-1">
-          <div className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-black/20'}`} />
-        </div>
+        {/* Handle bar — mobile only */}
+        {isMobile && (
+          <div className="flex justify-center pt-3 pb-1">
+            <div className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-black/20'}`} />
+          </div>
+        )}
 
         {/* Header with X */}
-        <div className="flex items-center justify-between px-4 pb-2">
+        <div className={`flex items-center justify-between px-4 ${isMobile ? 'pb-2' : 'py-3'}`}>
           <span className={`text-sm font-medium font-family-satoshi ${textColor}`}>Add to chat</span>
           <button onClick={onClose} className="p-1 cursor-pointer opacity-60 hover:opacity-100 transition-opacity">
             <svg width="16" height="16" viewBox="0 0 16 16" className={textColor}>
@@ -105,7 +112,7 @@ const CoworkPlusMenu = ({
         <div className={`border-b-[0.5px] ${borderColor}`} />
 
         {/* Menu Items */}
-        <div className="max-h-[60vh] overflow-y-auto custom-scrollbar pb-6">
+        <div className={`overflow-y-auto custom-scrollbar ${isMobile ? 'max-h-[60vh] pb-6' : 'max-h-[50vh] pb-2'}`}>
           {/* Upload Files Option */}
           <button
             onClick={handleUploadClick}

@@ -345,18 +345,20 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       availableProviderIds={availableProviderIds}
     />
 
-    <div className="flex flex-col items-center w-full px-4">
+    <div className={`flex flex-col items-center w-full px-4 ${isMobile && !isChatMode ? 'h-full' : ''}`}>
 
       {!isChatMode && (
-        <h1 className={`
-          font-segoe mb-8
-          text-light-text-primary dark:text-white
-          transition-colors duration-200
-          text-center z-0
-          ${isMobile ? 'text-3xl' : 'text-4xl md:text-5xl'}
-        `}>
-          Welcome, mev
-        </h1>
+        isMobile ? (
+          <div className="flex-1 flex items-center justify-center">
+            <h1 className="font-segoe text-3xl text-light-text-primary dark:text-white transition-colors duration-200 text-center z-0">
+              Welcome, mev
+            </h1>
+          </div>
+        ) : (
+          <h1 className="font-segoe mb-8 text-4xl md:text-5xl text-light-text-primary dark:text-white transition-colors duration-200 text-center z-0">
+            Welcome, mev
+          </h1>
+        )
       )}
 
       <div className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'}`}>
