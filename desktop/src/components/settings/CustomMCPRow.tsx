@@ -4,6 +4,7 @@ import { deleteCustomMCPApi } from "../../api/coworkApi";
 import type { MCPFullInfo, MCPStatusItem } from "../../types/cowork";
 import WebWhite from "../../assets/web-white.svg";
 import WebBlack from "../../assets/web-black.svg";
+import useIsMobile from "../../hooks/useIsMobile";
 
 interface CustomMCPRowProps {
   mcp: MCPFullInfo;
@@ -16,6 +17,7 @@ interface CustomMCPRowProps {
 const CustomMCPRow = ({ mcp, status, onEdit, onRefresh, onError }: CustomMCPRowProps) => {
   const { theme } = useTheme();
   const isDark = theme === "dark";
+  const isMobile = useIsMobile();
   const [isDeleting, setIsDeleting] = useState(false);
 
   // SDK returns { status: "connected" } (string) but MCPStatusItem expects { connected: boolean, tools: number }
@@ -36,14 +38,14 @@ const CustomMCPRow = ({ mcp, status, onEdit, onRefresh, onError }: CustomMCPRowP
   };
 
   return (
-    <div className="flex items-center justify-between py-3">
+    <div className={`py-3 ${isMobile ? 'flex flex-col gap-3' : 'flex items-center justify-between'}`}>
       {/* Left: Web icon + name + tool count */}
       <div className="flex items-center gap-4">
-        <div className="w-10 h-10 rounded-full flex items-center justify-center bg-light-sidebar-stroke/30 dark:bg-dark-circle-bg">
+        <div className="w-10 h-10 rounded-full flex items-center justify-center bg-light-sidebar-stroke/30 dark:bg-dark-circle-bg shrink-0">
           <img src={isDark ? WebWhite : WebBlack} alt={mcp.name} className="w-5 h-5" />
         </div>
-        <div className="flex flex-col">
-          <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
+        <div className="flex flex-col min-w-0">
+          <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white truncate">
             {mcp.name}
           </span>
           <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
@@ -55,7 +57,7 @@ const CustomMCPRow = ({ mcp, status, onEdit, onRefresh, onError }: CustomMCPRowP
       </div>
 
       {/* Right: Status badge + Edit + Delete */}
-      <div className="flex items-center gap-3">
+      <div className={`flex items-center gap-3 ${isMobile ? 'pl-14' : ''}`}>
         <span className="flex items-center gap-1.5 text-xs font-family-satoshi">
           <span
             className={`w-2 h-2 rounded-full ${
@@ -74,14 +76,14 @@ const CustomMCPRow = ({ mcp, status, onEdit, onRefresh, onError }: CustomMCPRowP
         </span>
         <button
           onClick={() => onEdit(mcp)}
-          className="w-20 py-1.5 rounded-lg text-xs font-medium border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors font-family-satoshi"
+          className="px-4 py-1.5 rounded-lg text-xs font-medium border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors font-family-satoshi"
         >
           Edit
         </button>
         <button
           onClick={handleDelete}
           disabled={isDeleting}
-          className="w-20 py-1.5 rounded-lg text-xs font-medium border border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors font-family-satoshi"
+          className="px-4 py-1.5 rounded-lg text-xs font-medium border border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors font-family-satoshi"
         >
           {isDeleting ? "..." : "Delete"}
         </button>

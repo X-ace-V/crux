@@ -5,6 +5,8 @@ export interface Segment {
   minPct?: number;
 }
 
+import useIsMobile from "../../../hooks/useIsMobile";
+
 interface UsageTokenBarProps {
   label: string;
   value: number;
@@ -61,7 +63,64 @@ const balanceSegments = (segs: Segment[], total: number): { color: string; pct: 
 };
 
 const UsageTokenBar = ({ label, value, total, color, cost, icon, segments, minPercent = 10 }: UsageTokenBarProps) => {
+  const isMobile = useIsMobile();
   const percentage = total > 0 ? Math.max((value / total) * 100, value > 0 ? minPercent : 0) : 0;
+
+  if (isMobile) {
+    return (
+      <div className="flex flex-col gap-1.5">
+        {/* Top row: label + cost */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            {icon && <img src={icon} alt={label} className="w-4 h-4 shrink-0" />}
+            <span className="text-sm font-bold text-light-text-primary dark:text-white font-family-satoshi">
+              {label}
+            </span>
+          </div>
+          <span className="text-xs font-medium text-light-text-primary dark:text-white font-family-satoshi">
+            {formatCost(cost)}
+          </span>
+        </div>
+
+        {/* Bar */}
+        <div className="relative h-8 rounded-full border border-[#d0d0d0] dark:border-[#3a3a3a] bg-transparent p-0.75">
+          {segments && value > 0 ? (
+            <div
+              className="absolute top-0.75 bottom-0.75 left-0.75 rounded-full overflow-hidden flex transition-all duration-500 ease-out"
+              style={{
+                width: `${percentage}%`,
+                minWidth: "1.5rem",
+                maxWidth: "calc(100% - 6px)",
+              }}
+            >
+              {balanceSegments(segments, value).map((seg, i) => (
+                <div
+                  key={i}
+                  style={{ width: `${seg.pct}%`, backgroundColor: seg.color }}
+                  className="h-full shrink-0"
+                />
+              ))}
+            </div>
+          ) : (
+            <div
+              className="absolute top-0.75 bottom-0.75 left-0.75 rounded-full transition-all duration-500 ease-out"
+              style={{
+                width: `${percentage}%`,
+                backgroundColor: color,
+                minWidth: value > 0 ? "1.5rem" : "0",
+                maxWidth: "calc(100% - 6px)",
+              }}
+            />
+          )}
+          <div className="absolute inset-0 flex items-center justify-end pr-3 z-10">
+            <span className="text-xs font-medium font-family-satoshi text-black dark:text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+              {formatTokens(value)} / {formatTokens(total)}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex items-center gap-4">

@@ -1,4 +1,4 @@
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from '../components/sidebar/Sidebar';
 import ThemeToggle from '../components/ThemeToggle';
 import { useEnvironment } from '../context/EnvironmentContext';
@@ -18,11 +18,13 @@ const MainLayout = () => {
   const { sessionId } = useCowork();
   const { theme } = useTheme();
   const isMobile = useIsMobile();
+  const location = useLocation();
 
   const desktopIcon = theme === 'dark' ? DesktopWhite : DesktopBlack;
   const overlayIcon = theme === 'dark' ? OverlayWhite : OverlayBlack;
   const logoIcon = theme === 'dark' ? LogoWhite : LogoBlack;
   const showDesktopToggle = !(isOpen && panelView === 'thoughts');
+  const isSettingsPage = location.pathname === '/settings';
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-light-bg dark:bg-dark-bg">
@@ -56,8 +58,8 @@ const MainLayout = () => {
                 <ThemeToggle />
               </div>
 
-            {/* Overlay Mode Toggle — hide on mobile and when side panels are open */}
-            {!isOpen && !isMobile && (
+            {/* Overlay Mode Toggle — hide on mobile, settings, and when side panels are open */}
+            {!isSettingsPage && !isOpen && !isMobile && (
               <button
                 onClick={() => setOverlayMode(true, { sessionId })}
                 className="w-5 h-5 flex items-center justify-center cursor-pointer opacity-40 hover:opacity-100 transition-all duration-200"
@@ -67,8 +69,8 @@ const MainLayout = () => {
               </button>
             )}
 
-            {/* Desktop Toggle Button */}
-            {showDesktopToggle && (
+            {/* Desktop Toggle Button — hide on settings */}
+            {!isSettingsPage && showDesktopToggle && (
               <button
                 onClick={toggleEnvironment}
                 className={`

@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import PinWhite from '../../assets/pin-white.svg';
 import PinBlack from '../../assets/pin-black.svg';
@@ -16,7 +15,6 @@ import BrowserWhite from '../../assets/browser-white.svg';
 import BrowserBlack from '../../assets/browser-black.svg';
 import DeepBlack from '../../assets/deep-black.svg';
 import DeepWhite from '../../assets/deep-white.svg';
-import useIsMobile from '../../hooks/useIsMobile';
 
 interface CoworkPlusMenuProps {
   isOpen: boolean;
@@ -46,21 +44,6 @@ const CoworkPlusMenu = ({
 }: CoworkPlusMenuProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
-  const isMobile = useIsMobile();
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!isOpen || isMobile) return;
-
-    const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        onClose();
-      }
-    };
-
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isOpen, onClose, isMobile]);
 
   if (!isOpen) return null;
 
@@ -88,96 +71,76 @@ const CoworkPlusMenu = ({
     return isDark ? icons.dark : icons.light;
   };
 
-  const menuItems = (
+  return (
     <>
-      {/* Upload Files Option */}
-      <button
-        onClick={handleUploadClick}
-        className={`
-          w-full px-4 py-3 flex items-center gap-3 transition-colors text-sm font-family-satoshi
-          ${textColor} ${hoverColor} cursor-pointer
-        `}
-      >
-        <img src={pinIcon} alt="Upload" className="w-5 h-5" />
-        <span>Upload files</span>
-      </button>
+      {/* Backdrop */}
+      <div
+        className="fixed inset-0 bg-black/50 z-[70]"
+        onClick={onClose}
+      />
 
-      {/* Available MCPs */}
-      {availableMcps.map((mcp) => {
-        const icon = getMcpIcon(mcp.id);
-        const isDisabled = mcp.available === false;
+      {/* Bottom Sheet */}
+      <div className={`
+        fixed bottom-0 left-0 right-0 z-[75] rounded-t-2xl overflow-hidden
+        ${containerBg} border-t-[0.5px] ${borderColor}
+        animate-slide-up
+      `}>
+        {/* Handle bar */}
+        <div className="flex justify-center pt-3 pb-1">
+          <div className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-black/20'}`} />
+        </div>
 
-        return (
+        {/* Header with X */}
+        <div className="flex items-center justify-between px-4 pb-2">
+          <span className={`text-sm font-medium font-family-satoshi ${textColor}`}>Add to chat</span>
+          <button onClick={onClose} className="p-1 cursor-pointer opacity-60 hover:opacity-100 transition-opacity">
+            <svg width="16" height="16" viewBox="0 0 16 16" className={textColor}>
+              <line stroke="currentColor" strokeWidth="1.5" x1="2" y1="2" x2="14" y2="14" />
+              <line stroke="currentColor" strokeWidth="1.5" x1="14" y1="2" x2="2" y2="14" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Divider */}
+        <div className={`border-b-[0.5px] ${borderColor}`} />
+
+        {/* Menu Items */}
+        <div className="max-h-[60vh] overflow-y-auto custom-scrollbar pb-6">
+          {/* Upload Files Option */}
           <button
-            key={mcp.id}
-            onClick={() => !isDisabled && handleMcpClick(mcp.id)}
-            disabled={isDisabled}
+            onClick={handleUploadClick}
             className={`
               w-full px-4 py-3 flex items-center gap-3 transition-colors text-sm font-family-satoshi
-              ${isDisabled ? 'opacity-40 cursor-not-allowed' : `${textColor} ${hoverColor} cursor-pointer`}
+              ${textColor} ${hoverColor} cursor-pointer
             `}
           >
-            <img src={icon || (isDark ? WebWhite : WebBlack)} alt={mcp.name} className="w-5 h-5" />
-            <span>{mcp.name}</span>
+            <img src={pinIcon} alt="Upload" className="w-5 h-5" />
+            <span>Upload files</span>
           </button>
-        );
-      })}
-    </>
-  );
 
-  // === MOBILE: Bottom Sheet ===
-  if (isMobile) {
-    return (
-      <>
-        {/* Backdrop */}
-        <div
-          className="fixed inset-0 bg-black/50 z-[70]"
-          onClick={onClose}
-        />
+          {/* Available MCPs */}
+          {availableMcps.map((mcp) => {
+            const icon = getMcpIcon(mcp.id);
+            const isDisabled = mcp.available === false;
 
-        {/* Bottom Sheet */}
-        <div className={`
-          fixed bottom-0 left-0 right-0 z-[75] rounded-t-2xl overflow-hidden
-          ${containerBg} border-t-[0.5px] ${borderColor}
-          animate-slide-up
-        `}>
-          {/* Handle bar */}
-          <div className="flex justify-center pt-3 pb-1">
-            <div className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-black/20'}`} />
-          </div>
-
-          {/* Header with X */}
-          <div className="flex items-center justify-between px-4 pb-2">
-            <span className={`text-sm font-medium font-family-satoshi ${textColor}`}>Add to chat</span>
-            <button onClick={onClose} className="p-1 cursor-pointer opacity-60 hover:opacity-100 transition-opacity">
-              <svg width="16" height="16" viewBox="0 0 16 16" className={textColor}>
-                <line stroke="currentColor" strokeWidth="1.5" x1="2" y1="2" x2="14" y2="14" />
-                <line stroke="currentColor" strokeWidth="1.5" x1="14" y1="2" x2="2" y2="14" />
-              </svg>
-            </button>
-          </div>
-
-          {/* Divider */}
-          <div className={`border-b-[0.5px] ${borderColor}`} />
-
-          {/* Menu Items */}
-          <div className="max-h-[60vh] overflow-y-auto custom-scrollbar pb-6">
-            {menuItems}
-          </div>
+            return (
+              <button
+                key={mcp.id}
+                onClick={() => !isDisabled && handleMcpClick(mcp.id)}
+                disabled={isDisabled}
+                className={`
+                  w-full px-4 py-3 flex items-center gap-3 transition-colors text-sm font-family-satoshi
+                  ${isDisabled ? 'opacity-40 cursor-not-allowed' : `${textColor} ${hoverColor} cursor-pointer`}
+                `}
+              >
+                <img src={icon || (isDark ? WebWhite : WebBlack)} alt={mcp.name} className="w-5 h-5" />
+                <span>{mcp.name}</span>
+              </button>
+            );
+          })}
         </div>
-      </>
-    );
-  }
-
-  // === DESKTOP: Popup ===
-  return (
-    <div ref={menuRef} className={`
-      absolute bottom-15 left-2.5 w-50 z-50 rounded-xl overflow-y-auto max-h-72 custom-scrollbar
-      flex flex-col shadow-lg border-[0.5px]
-      ${containerBg} ${borderColor}
-    `}>
-      {menuItems}
-    </div>
+      </div>
+    </>
   );
 };
 

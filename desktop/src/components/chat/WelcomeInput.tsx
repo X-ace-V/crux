@@ -317,6 +317,34 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   };
 
   return (
+    <>
+    {/* --- Bottom Sheet Menus — rendered outside all containers so fixed positioning works --- */}
+    <CoworkPlusMenu
+      isOpen={isCoworkPlusMenuOpen}
+      onClose={() => setIsCoworkPlusMenuOpen(false)}
+      onUpload={() => {
+        triggerFileUpload();
+        setIsCoworkPlusMenuOpen(false);
+      }}
+      onSelectMcp={(mcpId) => {
+        setIsCoworkPlusMenuOpen(false);
+        setSelectedMcp(mcpId);
+        connectMCP(mcpId).catch((err) => {
+          console.error('[WelcomeInput] Failed to connect MCP:', err);
+          setSelectedMcp(null);
+        });
+      }}
+      availableMcps={availableMcps}
+    />
+
+    <ModelSelectMenu
+      isOpen={isModelMenuOpen}
+      onClose={() => setIsModelMenuOpen(false)}
+      onSelectModel={(selection) => setSelectedModel(selection)}
+      selectedModel={selectedModel}
+      availableProviderIds={availableProviderIds}
+    />
+
     <div className="flex flex-col items-center w-full px-4">
 
       {!isChatMode && (
@@ -332,33 +360,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       )}
 
       <div className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'}`}>
-
-        {/* --- POPUPS --- */}
-        <CoworkPlusMenu
-          isOpen={isCoworkPlusMenuOpen}
-          onClose={() => setIsCoworkPlusMenuOpen(false)}
-          onUpload={() => {
-            triggerFileUpload();
-            setIsCoworkPlusMenuOpen(false);
-          }}
-          onSelectMcp={(mcpId) => {
-            setIsCoworkPlusMenuOpen(false);
-            setSelectedMcp(mcpId);
-            connectMCP(mcpId).catch((err) => {
-              console.error('[WelcomeInput] Failed to connect MCP:', err);
-              setSelectedMcp(null);
-            });
-          }}
-          availableMcps={availableMcps}
-        />
-
-        <ModelSelectMenu
-          isOpen={isModelMenuOpen}
-          onClose={() => setIsModelMenuOpen(false)}
-          onSelectModel={(selection) => setSelectedModel(selection)}
-          selectedModel={selectedModel}
-          availableProviderIds={availableProviderIds}
-        />
 
         {/* Hidden File Input */}
         <input
@@ -557,6 +558,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       </div>
 
     </div>
+    </>
   );
 };
 

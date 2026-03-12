@@ -1,4 +1,5 @@
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
+import useIsMobile from "../../../hooks/useIsMobile";
 
 interface UsagePieChartProps {
   input: number;
@@ -81,6 +82,7 @@ const balancePieData = (
 };
 
 const UsagePieChart = ({ input, output, reasoning }: UsagePieChartProps) => {
+  const isMobile = useIsMobile();
   const raw = [
     { name: "input", value: input },
     { name: "output", value: output },
@@ -91,12 +93,12 @@ const UsagePieChart = ({ input, output, reasoning }: UsagePieChartProps) => {
   const isEmpty = data.length === 0;
 
   return (
-    <div className="flex items-center justify-center gap-8">
-      {/* Pie chart on the left */}
-      <div className="w-48 h-48 shrink-0">
+    <div className={`flex ${isMobile ? 'flex-col items-center gap-4' : 'items-center justify-center gap-8'}`}>
+      {/* Pie chart */}
+      <div className={`${isMobile ? 'w-40 h-40' : 'w-48 h-48'} shrink-0`}>
         {isEmpty ? (
           <div className="w-full h-full flex items-center justify-center">
-            <div className="w-40 h-40 rounded-full border-2 border-dashed border-[#333] flex items-center justify-center">
+            <div className={`${isMobile ? 'w-32 h-32' : 'w-40 h-40'} rounded-full border-2 border-dashed border-[#333] flex items-center justify-center`}>
               <span className="text-sm text-dark-text-secondary">No data</span>
             </div>
           </div>
@@ -108,7 +110,7 @@ const UsagePieChart = ({ input, output, reasoning }: UsagePieChartProps) => {
                 cx="50%"
                 cy="50%"
                 innerRadius={0}
-                outerRadius={80}
+                outerRadius={isMobile ? 65 : 80}
                 dataKey="value"
                 stroke="none"
               >
@@ -125,8 +127,8 @@ const UsagePieChart = ({ input, output, reasoning }: UsagePieChartProps) => {
         )}
       </div>
 
-      {/* Legend on the right — vertical list */}
-      <div className="flex flex-col gap-3">
+      {/* Legend */}
+      <div className={`flex ${isMobile ? 'flex-row gap-4' : 'flex-col gap-3'}`}>
         {Object.entries(COLORS).map(([key, color]) => (
           <div key={key} className="flex items-center gap-3">
             <div

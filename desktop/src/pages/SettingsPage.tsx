@@ -6,7 +6,24 @@ import UsageSettings from "../components/settings/UsageSettings";
 import ModelsSettings from "../components/settings/ModelsSettings";
 import ConnectorsSettings from "../components/settings/ConnectorsSettings";
 import SkillsSettings from "../components/settings/skills/SkillsSettings";
-import useIsMobile from "../hooks/useIsMobile";
+import { useIsCompact } from "../hooks/useIsMobile";
+import { useTheme } from "../context/ThemeContext";
+
+// Tab icons — light (black) and dark (white) variants
+import ProfileBlack from "../assets/profile-black.svg";
+import ProfileWhite from "../assets/profile-white.svg";
+import AppearanceBlack from "../assets/appearance-black.svg";
+import AppearanceWhite from "../assets/appearance-white.svg";
+import FinanceBlack from "../assets/finance-black.svg";
+import FinanceWhite from "../assets/finance-white.svg";
+import UsageBlack from "../assets/usage-black.svg";
+import UsageWhite from "../assets/usage-white.svg";
+import BrainBlack from "../assets/brain-black.svg";
+import BrainWhite from "../assets/brain-white.svg";
+import ConnectorBlack from "../assets/connector-black.svg";
+import ConnectorWhite from "../assets/connector-white.svg";
+import TerminalBlack from "../assets/terminal-black.svg";
+import TerminalWhite from "../assets/terminal-white.svg";
 
 type TabKey = "general" | "appearance" | "billing" | "usage" | "models" | "connectors" | "skills";
 
@@ -14,50 +31,60 @@ interface Tab {
   key: TabKey;
   label: string;
   component: React.ComponentType;
+  lightIcon: string;
+  darkIcon: string;
 }
 
 const tabs: Tab[] = [
-  { key: "general", label: "General", component: GeneralSettings },
-  { key: "appearance", label: "Appearance", component: AppearanceSettings },
-  { key: "billing", label: "Billing", component: BillingSettings },
-  { key: "usage", label: "Usage", component: UsageSettings },
-  { key: "models", label: "Models", component: ModelsSettings },
-  { key: "connectors", label: "Connectors", component: ConnectorsSettings },
-  { key: "skills", label: "Skills", component: SkillsSettings },
+  { key: "general", label: "General", component: GeneralSettings, lightIcon: ProfileBlack, darkIcon: ProfileWhite },
+  { key: "appearance", label: "Appearance", component: AppearanceSettings, lightIcon: AppearanceBlack, darkIcon: AppearanceWhite },
+  { key: "billing", label: "Billing", component: BillingSettings, lightIcon: FinanceBlack, darkIcon: FinanceWhite },
+  { key: "usage", label: "Usage", component: UsageSettings, lightIcon: UsageBlack, darkIcon: UsageWhite },
+  { key: "models", label: "Models", component: ModelsSettings, lightIcon: BrainBlack, darkIcon: BrainWhite },
+  { key: "connectors", label: "Connectors", component: ConnectorsSettings, lightIcon: ConnectorBlack, darkIcon: ConnectorWhite },
+  { key: "skills", label: "Skills", component: SkillsSettings, lightIcon: TerminalBlack, darkIcon: TerminalWhite },
 ];
 
 const SettingsPage = () => {
   const [activeTab, setActiveTab] = useState<TabKey>("general");
-  const isMobile = useIsMobile();
+  const isCompact = useIsCompact();
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
 
   const ActiveComponent = tabs.find((tab) => tab.key === activeTab)?.component || GeneralSettings;
 
-  if (isMobile) {
+  // === COMPACT: Mobile + Tablet (< 1024px) — horizontal scrollable tabs with icons ===
+  if (isCompact) {
     return (
       <div className="h-full w-full bg-light-bg dark:bg-dark-bg overflow-hidden flex flex-col">
-        {/* Title */}
-        <div className="shrink-0 px-4 pt-12 pb-4">
-          <h1 className="text-2xl font-bold text-light-text-primary dark:text-white font-family-satoshi">
+        {/* Header — centered title; Crux logo (left) & theme toggle (right) come from MainLayout */}
+        <div className="shrink-0 pt-2 pb-2">
+          <h1 className="text-lg font-bold text-light-text-primary dark:text-white font-family-satoshi text-center">
             Settings
           </h1>
         </div>
 
         {/* Horizontal scrollable tab bar */}
-        <div className="shrink-0 px-4 border-b border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20">
-          <div className="flex gap-1 overflow-x-auto no-scrollbar pb-2">
+        <div className="shrink-0 px-4 pb-4 overflow-x-auto no-scrollbar">
+          <div className="flex gap-1.5 min-w-max">
             {tabs.map((tab) => (
               <button
                 key={tab.key}
                 onClick={() => setActiveTab(tab.key)}
                 className={`
-                  px-3 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-colors duration-150 font-family-satoshi cursor-pointer shrink-0
+                  flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium font-family-satoshi whitespace-nowrap cursor-pointer transition-colors duration-150
                   ${
                     activeTab === tab.key
                       ? "bg-[#b9e0a6] dark:bg-dark-circle-bg text-light-text-primary dark:text-white"
-                      : "text-light-text-secondary dark:text-dark-text-secondary"
+                      : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-[#ddf6d2] dark:hover:bg-dark-input"
                   }
                 `}
               >
+                <img
+                  src={isDark ? tab.darkIcon : tab.lightIcon}
+                  alt=""
+                  className="w-4 h-4"
+                />
                 {tab.label}
               </button>
             ))}
@@ -65,16 +92,14 @@ const SettingsPage = () => {
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto px-4 pb-8">
-          <div className="pt-4">
-            <ActiveComponent />
-          </div>
+        <div className="flex-1 overflow-y-auto px-4 pb-8 settings-scrollbar">
+          <ActiveComponent />
         </div>
       </div>
     );
   }
 
-  // Desktop layout
+  // === DESKTOP (>= 1024px) — sidebar + content ===
   return (
     <div className="h-full w-full bg-light-bg dark:bg-dark-bg overflow-hidden flex flex-col">
       {/* Fixed title */}
@@ -98,7 +123,7 @@ const SettingsPage = () => {
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
               className={`
-                text-left px-4 py-2 rounded-md text-sm font-medium transition-colors duration-150 font-family-satoshi cursor-pointer
+                flex items-center gap-2.5 text-left px-4 py-2 rounded-md text-sm font-medium transition-colors duration-150 font-family-satoshi cursor-pointer
                 ${
                   activeTab === tab.key
                     ? "bg-[#b9e0a6] dark:bg-dark-circle-bg text-light-text-primary dark:text-white"
@@ -106,6 +131,11 @@ const SettingsPage = () => {
                 }
               `}
             >
+              <img
+                src={isDark ? tab.darkIcon : tab.lightIcon}
+                alt=""
+                className="w-4 h-4"
+              />
               {tab.label}
             </button>
           ))}

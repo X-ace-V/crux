@@ -5,6 +5,7 @@ import SkillCard from "./SkillCard";
 import SkillPreviewDialog from "./SkillPreviewDialog";
 import AddCustomSkillModal from "./AddCustomSkillModal";
 import SkillEditDialog from "./SkillEditDialog";
+import useIsMobile from "../../../hooks/useIsMobile";
 
 type SubTab = "crux" | "custom";
 
@@ -30,6 +31,7 @@ const SkillCardSkeleton = () => (
 );
 
 const SkillsSettings = () => {
+  const isMobile = useIsMobile();
   const [activeSubTab, setActiveSubTab] = useState<SubTab>("crux");
   const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -140,7 +142,7 @@ const SkillsSettings = () => {
 
       {/* Tab content: By Crux */}
       {activeSubTab === "crux" && (
-        <div className="grid grid-cols-2 gap-4">
+        <div className={`grid gap-4 ${isMobile ? 'grid-cols-1' : 'grid-cols-2'}`}>
           {loading
             ? [...Array(6)].map((_, i) => <SkillCardSkeleton key={i} />)
             : builtInSkills.map((skill) => (
@@ -163,7 +165,7 @@ const SkillsSettings = () => {
       {activeSubTab === "custom" && (
         <>
           {customLoading ? (
-            <div className="grid grid-cols-2 gap-4">
+            <div className={`grid gap-4 ${isMobile ? 'grid-cols-1' : 'grid-cols-2'}`}>
               {[...Array(4)].map((_, i) => (
                 <SkillCardSkeleton key={i} />
               ))}
@@ -187,7 +189,7 @@ const SkillsSettings = () => {
           ) : (
             /* Filled state */
             <>
-              <div className="grid grid-cols-2 gap-4">
+              <div className={`grid gap-4 ${isMobile ? 'grid-cols-1' : 'grid-cols-2'}`}>
                 {customSkills.map((skill) => (
                   <SkillCard
                     key={skill.id}

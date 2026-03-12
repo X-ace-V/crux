@@ -315,7 +315,7 @@ const ConnectorsSettings = () => {
       {apiKeyMcp && (
         <>
           <div className="fixed inset-0 bg-black/50 z-50" onClick={() => { if (!apiKeySubmitting) { setApiKeyMcp(null); setApiKeyInput(""); setApiKeyError(null); } }} />
-          <div className={`fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-96 rounded-xl p-6 shadow-xl border ${
+          <div className={`fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-[calc(100%-2rem)] max-w-96 rounded-xl p-6 shadow-xl border ${
             isDark ? 'bg-dark-bg border-[#333]' : 'bg-white border-[#e0e0e0]'
           }`}>
             <h3 className="text-sm font-semibold font-family-satoshi text-light-text-primary dark:text-white mb-1">

@@ -18,39 +18,37 @@ const TitleBar = () => {
       className="h-9 flex items-center select-none relative backdrop-blur-xl bg-[#1a1a1a]/80 border-b border-white/6"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
-      {/* Left: Crux wordmark + navigation — hidden on mobile */}
-      {!isMobile && (
-        <div
-          className="flex items-center gap-1.5 shrink-0"
-          style={{
-            WebkitAppRegion: 'no-drag',
-            paddingLeft: isMac ? 78 : 16,
-          } as React.CSSProperties}
+      {/* Left: navigation buttons (always) + Crux wordmark (desktop only) */}
+      <div
+        className="flex items-center gap-1.5 shrink-0"
+        style={{
+          WebkitAppRegion: 'no-drag',
+          paddingLeft: isMac ? 78 : 16,
+        } as React.CSSProperties}
+      >
+        {!isMac && !isMobile && (
+          <span
+            className="text-white/80 text-sm font-medium mr-1.5 select-none"
+            style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+          >
+            Crux
+          </span>
+        )}
+        <button
+          onClick={() => navigate(-1)}
+          className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-50 hover:opacity-100"
+          title="Back"
         >
-          {!isMac && (
-            <span
-              className="text-white/80 text-sm font-medium mr-1.5 select-none"
-              style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
-            >
-              Crux
-            </span>
-          )}
-          <button
-            onClick={() => navigate(-1)}
-            className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-50 hover:opacity-100"
-            title="Back"
-          >
-            <img src={backwardIcon} alt="Back" className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={() => navigate(1)}
-            className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-50 hover:opacity-100"
-            title="Forward"
-          >
-            <img src={forwardIcon} alt="Forward" className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
+          <img src={backwardIcon} alt="Back" className="w-3.5 h-3.5" />
+        </button>
+        <button
+          onClick={() => navigate(1)}
+          className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-50 hover:opacity-100"
+          title="Forward"
+        >
+          <img src={forwardIcon} alt="Forward" className="w-3.5 h-3.5" />
+        </button>
+      </div>
 
       {/* Tab Strip — hidden on mobile */}
       {!isMobile && (

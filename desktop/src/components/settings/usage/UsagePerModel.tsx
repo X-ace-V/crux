@@ -5,6 +5,7 @@ import { useTheme } from "../../../context/ThemeContext";
 import UsageHistogram, { type HistogramEntry } from "./UsageHistogram";
 import UsageProviderDetail, { type ModelEntry } from "./UsageProviderDetail";
 import UsageTokenBar from "./UsageTokenBar";
+import useIsMobile from "../../../hooks/useIsMobile";
 
 const PROVIDER_COLORS: Record<string, string> = {
   openai: "#10a37f",
@@ -95,6 +96,7 @@ const getModelsForProvider = (
 const UsagePerModel = () => {
   const { theme } = useTheme();
   const isDark = theme === "dark";
+  const isMobile = useIsMobile();
 
   const [usage, setUsage] = useState<TotalUsageData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -171,7 +173,7 @@ const UsagePerModel = () => {
   return (
     <div className="flex flex-col gap-8">
       {/* Legend */}
-      <div className="flex items-center gap-6">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         {LEGEND.map((item) => (
           <div key={item.label} className="flex items-center gap-2">
             <div
@@ -185,9 +187,9 @@ const UsagePerModel = () => {
         ))}
       </div>
 
-      {/* Histogram + Provider Detail row */}
-      <div className="flex items-start gap-6">
-        <div className={selectedProviderData ? "flex-1 min-w-0" : "w-full"}>
+      {/* Histogram + Provider Detail */}
+      <div className={`flex ${isMobile ? 'flex-col gap-6' : 'items-start gap-6'}`}>
+        <div className={selectedProviderData && !isMobile ? "flex-1 min-w-0" : "w-full"}>
           <UsageHistogram
             data={histogramData}
             selectedProvider={selectedProvider}
@@ -196,7 +198,7 @@ const UsagePerModel = () => {
         </div>
 
         {selectedProviderData && (
-          <div className="w-80 shrink-0">
+          <div className={isMobile ? "w-full" : "w-80 shrink-0"}>
             <UsageProviderDetail
               key={selectedProvider}
               providerName={selectedProviderData.name}

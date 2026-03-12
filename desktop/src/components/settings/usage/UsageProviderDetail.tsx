@@ -6,6 +6,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
+import useIsMobile from "../../../hooks/useIsMobile";
 
 export interface ModelEntry {
   name: string;
@@ -140,6 +141,7 @@ const UsageProviderDetail = ({
   providerIcon,
   models,
 }: UsageProviderDetailProps) => {
+  const isMobile = useIsMobile();
   const [viewMode, setViewMode] = useState<"token" | "cost">("token");
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
 
@@ -235,12 +237,12 @@ const UsageProviderDetail = ({
       </div>
 
       {/* Pie chart + Model list */}
-      <div className="flex items-start gap-4">
+      <div className={`flex ${isMobile ? 'flex-col items-center gap-4' : 'items-start gap-4'}`}>
         {/* Pie chart */}
-        <div className="w-44 h-44 shrink-0">
+        <div className={`${isMobile ? 'w-40 h-40' : 'w-44 h-44'} shrink-0`}>
           {isEmpty ? (
             <div className="w-full h-full flex items-center justify-center">
-              <div className="w-36 h-36 rounded-full border-2 border-dashed border-[#333] flex items-center justify-center">
+              <div className={`${isMobile ? 'w-32 h-32' : 'w-36 h-36'} rounded-full border-2 border-dashed border-[#333] flex items-center justify-center`}>
                 <span className="text-xs text-dark-text-secondary font-family-satoshi">
                   No data
                 </span>
@@ -254,7 +256,7 @@ const UsageProviderDetail = ({
                   cx="50%"
                   cy="50%"
                   innerRadius={0}
-                  outerRadius={72}
+                  outerRadius={isMobile ? 65 : 72}
                   dataKey="value"
                   stroke="none"
                 >

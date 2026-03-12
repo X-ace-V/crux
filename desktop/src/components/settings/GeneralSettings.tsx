@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { signOut } from "../../api/authApi";
 import CatAvatar from "../../assets/cat-avatar.svg";
+import useIsMobile from "../../hooks/useIsMobile";
 
 const workFunctions = [
   "Select your work function",
@@ -20,6 +21,7 @@ const workFunctions = [
 
 const GeneralSettings = () => {
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const [fullName, setFullName] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [workFunction, setWorkFunction] = useState("Select your work function");
@@ -57,7 +59,7 @@ const GeneralSettings = () => {
         </h2>
 
         {/* Name Fields Row */}
-        <div className="flex gap-6 mb-6">
+        <div className={`${isMobile ? 'flex flex-col gap-4' : 'flex gap-6'} mb-6`}>
           {/* Full Name */}
           <div className="flex-1">
             <label className="block text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-2">

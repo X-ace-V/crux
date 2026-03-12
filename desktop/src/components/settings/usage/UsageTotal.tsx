@@ -71,7 +71,7 @@ const UsageTotal = () => {
       />
 
       {/* Cost + Requests row below chart */}
-      <div className="flex items-center gap-12">
+      <div className="flex flex-wrap items-center gap-x-12 gap-y-2">
         <p className="text-sm font-family-satoshi">
           <span className="text-light-text-secondary dark:text-dark-text-secondary">Total Cost : </span>
           <span className="font-bold text-light-text-primary dark:text-white">{formatCost(totalCost)}</span>
