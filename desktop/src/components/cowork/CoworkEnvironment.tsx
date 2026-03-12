@@ -4,11 +4,13 @@ import DiffTool from './tools/DiffTool';
 import FullDiffView from './FullDiffView';
 import { useCowork } from '../../context/CoworkContext';
 import { getToolSummary, getToolInput, getToolOutput } from './tools/getToolSummary';
+import useIsMobile from '../../hooks/useIsMobile';
 
 
 const CoworkEnvironment = () => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [activeTab, setActiveTab] = useState<'logs' | 'diff'>('logs');
+  const isMobile = useIsMobile();
 
   // Get real data from context
   const { toolEvents, fileDiffs, isAgentWorking } = useCowork();
@@ -29,7 +31,7 @@ const CoworkEnvironment = () => {
     ">
 
       {/* Tabbed Header */}
-      <div className="absolute top-4 left-10 z-20 flex items-center gap-4">
+      <div className={`absolute top-4 z-20 flex items-center gap-4 ${isMobile ? 'left-4' : 'left-10'}`}>
         <button
           onClick={() => setActiveTab('logs')}
           className={`text-sm font-medium transition-colors cursor-pointer ${
@@ -55,7 +57,7 @@ const CoworkEnvironment = () => {
       {/* Scrollable Feed Area */}
       <div
         ref={scrollRef}
-        className="flex-1 overflow-y-auto px-10 pb-4 space-y-2 custom-scrollbar"
+        className={`flex-1 overflow-y-auto pb-4 space-y-2 custom-scrollbar ${isMobile ? 'px-4' : 'px-10'}`}
         style={{
           paddingTop: '60px',
           maskImage: 'linear-gradient(to bottom, transparent 0px, transparent 40px, black 60px, black 100%)',

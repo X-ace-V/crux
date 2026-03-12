@@ -17,6 +17,7 @@ import OpenEyeWhite from '../../assets/open-eye-white.svg';
 import ClosedEyeWhite from '../../assets/closed-eye-white.svg';
 import OpenEyeBlack from '../../assets/open-eye.svg';
 import ClosedEyeBlack from '../../assets/closed-eye.svg';
+import useIsMobile from '../../hooks/useIsMobile';
 
 const getLanguageFromFilename = (filename: string) => {
   const ext = filename.split('.').pop()?.toLowerCase();
@@ -67,6 +68,8 @@ const CruxEnvironment = () => {
   } = useProjectFiles();
 
   const [isPreviewMode, setIsPreviewMode] = useState(false);
+  const [mobileViewerOpen, setMobileViewerOpen] = useState(false);
+  const isMobile = useIsMobile();
 
   const isDark = theme === 'dark';
   const isFolderMode = !!folderPath;
@@ -126,7 +129,15 @@ const CruxEnvironment = () => {
     if (node.type === 'file' && node.id.startsWith('file-')) {
       const filePath = node.id.replace('file-', '');
       loadFileContent(filePath);
+      if (isMobile) {
+        setMobileViewerOpen(true);
+      }
     }
+  };
+
+  // Mobile: close viewer and go back to explorer
+  const handleMobileCloseViewer = () => {
+    setMobileViewerOpen(false);
   };
 
   // Theme Configs
@@ -158,6 +169,171 @@ const CruxEnvironment = () => {
   // Header title: folder name for folder mode, generic for sandbox
   const headerTitle = isFolderMode && folderName ? folderName : 'CRUX Environment';
 
+  // File viewer content (shared between mobile and desktop)
+  const renderFileViewer = () => {
+    if (isLoadingFile) {
+      return (
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <div className="animate-spin w-8 h-8 border-2 border-gray-300 border-t-gray-600 dark:border-gray-600 dark:border-t-gray-300 rounded-full"></div>
+          <span className="text-[#808080] italic text-sm mt-4">Loading file...</span>
+        </div>
+      );
+    }
+
+    if (!activeFile) {
+      return (
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <img src={SleepingCat} alt="No File" className="w-40 h-40 opacity-30 grayscale" />
+          <span className="text-[#808080] italic text-sm max-w-50 text-center">
+            No File Selected
+          </span>
+        </div>
+      );
+    }
+
+    return (
+      <>
+        {isMarkdown && (
+          <MarkdownViewer content={activeFile.content || ''} isPreviewMode={isPreviewMode} />
+        )}
+        {isHtml && (
+          <HtmlViewer content={activeFile.content || ''} isPreviewMode={isPreviewMode} />
+        )}
+        {activeFile.fileType === 'image' && (
+          <ImageViewer content={activeFile.content || ''} />
+        )}
+        {activeFile.fileType === 'pdf' && (
+          <PdfViewer content={activeFile.content || ''} />
+        )}
+        {(activeFile.fileType === 'code' || activeFile.fileType === 'text') && !isMarkdown && !isHtml && (
+          <CodeViewer
+            content={activeFile.content || ''}
+            language={getLanguageFromFilename(activeFile.name)}
+          />
+        )}
+        {activeFile.fileType === 'unknown' && (
+          <div className="flex flex-col items-center justify-center h-full opacity-50">
+            <span className={`${colors.textColor}`}>Preview not available</span>
+          </div>
+        )}
+      </>
+    );
+  };
+
+  // === MOBILE LAYOUT ===
+  if (isMobile) {
+    // Mobile: show either explorer or viewer (not both)
+    if (mobileViewerOpen && activeFile) {
+      // Mobile file viewer (full screen)
+      return (
+        <div className={`h-full flex flex-col select-none`}>
+          {/* Top strip */}
+          <div className={`h-10 shrink-0 flex items-center justify-between px-4 ${colors.topStrip} border-b-[0.5px] ${colors.borderColor}`}>
+            <span className={`font-mono font-bold text-lg ${colors.textColor} truncate`}>{headerTitle}</span>
+          </div>
+
+          {/* File header with close button */}
+          <div className={`h-8.75 flex items-center justify-between px-4 ${colors.sidebarBg} border-b-[0.5px] ${colors.borderColor}`}>
+            <div className="flex items-center gap-2">
+              <img src={getFileIcon(activeFile, isDark)} alt="icon" className="w-4 h-4 opacity-70" />
+              <span className={`text-sm ${colors.textColor} truncate`}>{activeFile.name}</span>
+            </div>
+
+            <div className="flex items-center gap-3">
+              {canPreview && (
+                <button
+                  onClick={() => setIsPreviewMode(!isPreviewMode)}
+                  className="group cursor-pointer"
+                  title={isPreviewMode ? "View Source" : "View Preview"}
+                >
+                  <img
+                    src={getEyeIcon()}
+                    alt="Preview"
+                    className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity"
+                  />
+                </button>
+              )}
+
+              <button className="group" title="Download">
+                <img src={downloadIcon} alt="Download" className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity cursor-pointer" />
+              </button>
+
+              {/* Close / back button */}
+              <button
+                onClick={handleMobileCloseViewer}
+                className="cursor-pointer opacity-60 hover:opacity-100 transition-opacity"
+              >
+                <svg width="11" height="11" viewBox="0 0 11 11" className={colors.textColor}>
+                  <line stroke="currentColor" strokeWidth="1.5" x1="1" y1="1" x2="10" y2="10" />
+                  <line stroke="currentColor" strokeWidth="1.5" x1="10" y1="1" x2="1" y2="10" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          {/* Content Area */}
+          <div className={`flex-1 overflow-auto custom-scrollbar relative p-0 ${colors.mainAreaBg}`}>
+            {renderFileViewer()}
+          </div>
+        </div>
+      );
+    }
+
+    // Mobile file explorer (full screen)
+    return (
+      <div className={`h-full flex flex-col select-none`}>
+        {/* Top strip */}
+        <div className={`h-10 shrink-0 flex items-center justify-between px-4 ${colors.topStrip} border-b-[0.5px] ${colors.borderColor}`}>
+          <span className={`font-mono font-bold text-lg ${colors.textColor} truncate`}>{headerTitle}</span>
+          {truncated && (
+            <span className="text-[#808080] text-xs ml-2 shrink-0">5000+ files (truncated)</span>
+          )}
+        </div>
+
+        {/* Explorer header */}
+        <div className={`h-8.75 shrink-0 px-4 flex items-center text-xs font-bold tracking-wider ${colors.explorerBg} ${colors.textColor} opacity-80 uppercase border-b-[0.5px] ${colors.borderColor}`}>
+          <img src={FileExplorerIcon} alt="" className="w-5 h-5 mr-2" />
+          {isFolderMode ? 'Project Files' : 'Explorer'}
+        </div>
+
+        {/* File tree */}
+        <div className={`flex-1 overflow-y-auto py-2 custom-scrollbar ${colors.sidebarBg}`}>
+          {isLoading && !hasFiles ? (
+            <div className="flex flex-col items-center justify-center h-full">
+              <div className="animate-spin w-5 h-5 border-2 border-gray-300 border-t-gray-600 dark:border-gray-600 dark:border-t-gray-300 rounded-full"></div>
+              <span className="text-[#808080] text-xs mt-2 italic">Loading files...</span>
+            </div>
+          ) : hasFiles ? (
+            fileTree.map((node) => (
+              <FileTreeItem
+                key={node.id}
+                node={node}
+                activeFileId={activeFile?.id || null}
+                onSelect={handleNodeSelect}
+              />
+            ))
+          ) : (
+            <div className="flex flex-col items-center justify-center h-full px-4">
+              <span className="text-[#808080] text-xs text-center italic">
+                No files yet
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom strip */}
+        <div className={`h-7.5 shrink-0 flex items-center px-4 ${colors.bottomStrip} border-t-[0.5px] ${colors.borderColor}`}>
+          {hasFiles && (
+            <span className={`text-xs ${colors.textColor} opacity-60`}>
+              {files.filter(f => !f.isDirectory).length} files
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // === DESKTOP LAYOUT ===
   return (
     <div className={`h-full flex flex-col select-none`}>
 
@@ -239,50 +415,7 @@ const CruxEnvironment = () => {
 
           {/* Content Area */}
           <div className="flex-1 overflow-auto custom-scrollbar relative p-0">
-            {isLoadingFile ? (
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <div className="animate-spin w-8 h-8 border-2 border-gray-300 border-t-gray-600 dark:border-gray-600 dark:border-t-gray-300 rounded-full"></div>
-                <span className="text-[#808080] italic text-sm mt-4">Loading file...</span>
-              </div>
-            ) : activeFile ? (
-              <>
-                {isMarkdown && (
-                  <MarkdownViewer content={activeFile.content || ''} isPreviewMode={isPreviewMode} />
-                )}
-
-                {isHtml && (
-                  <HtmlViewer content={activeFile.content || ''} isPreviewMode={isPreviewMode} />
-                )}
-
-                {activeFile.fileType === 'image' && (
-                  <ImageViewer content={activeFile.content || ''} />
-                )}
-
-                {activeFile.fileType === 'pdf' && (
-                  <PdfViewer content={activeFile.content || ''} />
-                )}
-
-                {(activeFile.fileType === 'code' || activeFile.fileType === 'text') && !isMarkdown && !isHtml && (
-                  <CodeViewer
-                    content={activeFile.content || ''}
-                    language={getLanguageFromFilename(activeFile.name)}
-                  />
-                )}
-
-                {activeFile.fileType === 'unknown' && (
-                   <div className="flex flex-col items-center justify-center h-full opacity-50">
-                     <span className={`${colors.textColor}`}>Preview not available</span>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <img src={SleepingCat} alt="No File" className="w-40 h-40 opacity-30 grayscale" />
-                <span className="text-[#808080] italic text-sm max-w-50 text-center">
-                  No File Selected
-                </span>
-              </div>
-            )}
+            {renderFileViewer()}
           </div>
 
         </div>

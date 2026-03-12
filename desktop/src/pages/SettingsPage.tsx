@@ -6,6 +6,7 @@ import UsageSettings from "../components/settings/UsageSettings";
 import ModelsSettings from "../components/settings/ModelsSettings";
 import ConnectorsSettings from "../components/settings/ConnectorsSettings";
 import SkillsSettings from "../components/settings/skills/SkillsSettings";
+import useIsMobile from "../hooks/useIsMobile";
 
 type TabKey = "general" | "appearance" | "billing" | "usage" | "models" | "connectors" | "skills";
 
@@ -27,9 +28,53 @@ const tabs: Tab[] = [
 
 const SettingsPage = () => {
   const [activeTab, setActiveTab] = useState<TabKey>("general");
+  const isMobile = useIsMobile();
 
   const ActiveComponent = tabs.find((tab) => tab.key === activeTab)?.component || GeneralSettings;
 
+  if (isMobile) {
+    return (
+      <div className="h-full w-full bg-light-bg dark:bg-dark-bg overflow-hidden flex flex-col">
+        {/* Title */}
+        <div className="shrink-0 px-4 pt-12 pb-4">
+          <h1 className="text-2xl font-bold text-light-text-primary dark:text-white font-family-satoshi">
+            Settings
+          </h1>
+        </div>
+
+        {/* Horizontal scrollable tab bar */}
+        <div className="shrink-0 px-4 border-b border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20">
+          <div className="flex gap-1 overflow-x-auto no-scrollbar pb-2">
+            {tabs.map((tab) => (
+              <button
+                key={tab.key}
+                onClick={() => setActiveTab(tab.key)}
+                className={`
+                  px-3 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-colors duration-150 font-family-satoshi cursor-pointer shrink-0
+                  ${
+                    activeTab === tab.key
+                      ? "bg-[#b9e0a6] dark:bg-dark-circle-bg text-light-text-primary dark:text-white"
+                      : "text-light-text-secondary dark:text-dark-text-secondary"
+                  }
+                `}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Content */}
+        <div className="flex-1 overflow-y-auto px-4 pb-8">
+          <div className="pt-4">
+            <ActiveComponent />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Desktop layout
   return (
     <div className="h-full w-full bg-light-bg dark:bg-dark-bg overflow-hidden flex flex-col">
       {/* Fixed title */}

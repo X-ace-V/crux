@@ -15,6 +15,7 @@ import WorkspaceBlack from '../../assets/workspace-black.svg';
 import { useCowork } from '../../context/CoworkContext';
 import { uploadImage, fetchAvailableMCPs, getMCPStatus, connectMCP, disconnectMCP } from '../../api/coworkApi';
 import type { ChatImage, MCPInfo } from '../../types/cowork';
+import useIsMobile from '../../hooks/useIsMobile';
 
 interface WelcomeInputProps {
   isChatMode?: boolean;
@@ -25,6 +26,7 @@ interface WelcomeInputProps {
 const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProcessed }: WelcomeInputProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
+  const isMobile = useIsMobile();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -318,17 +320,18 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     <div className="flex flex-col items-center w-full px-4">
 
       {!isChatMode && (
-        <h1 className="
-          font-segoe text-4xl md:text-5xl mb-8
+        <h1 className={`
+          font-segoe mb-8
           text-light-text-primary dark:text-white
           transition-colors duration-200
           text-center z-0
-        ">
+          ${isMobile ? 'text-3xl' : 'text-4xl md:text-5xl'}
+        `}>
           Welcome, mev
         </h1>
       )}
 
-      <div className="relative w-full max-w-200 h-30">
+      <div className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'}`}>
 
         {/* --- POPUPS --- */}
         <CoworkPlusMenu
@@ -414,58 +417,71 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           {/* BOTTOM SECTION: Footer Toolbar */}
           <div className="h-14 w-full flex items-center justify-between px-2.5 shrink-0 z-30 bg-light-input dark:bg-dark-input mb-1">
 
-            {/* Left: Cowork Capsule */}
+            {/* Left side */}
             <div className="flex items-center gap-2">
-              <CoworkCapsule
-                isDark={isDark}
-                mode={coworkMode}
-                onToggleMode={() => setCoworkMode(coworkMode === 'build' ? 'plan' : 'build')}
-                onTogglePlusMenu={() => setIsCoworkPlusMenuOpen(!isCoworkPlusMenuOpen)}
-                isPlusMenuOpen={isCoworkPlusMenuOpen}
-                selectedMcp={selectedMcp}
-                onRemoveMcp={async () => {
-                  if (selectedMcp) {
-                    try {
-                      await disconnectMCP(selectedMcp);
-                      setSelectedMcp(null);
-                    } catch (err) {
-                      console.error('[WelcomeInput] Failed to disconnect MCP:', err);
-                    }
-                  }
-                }}
-              />
-
-              {/* Workspace Folder Button */}
-              <button
-                onClick={handleFolderSelect}
-                className={`
-                  flex items-center gap-2 px-3 py-2.5 rounded-full cursor-pointer transition-colors duration-200
-                  bg-transparent
-                  hover:bg-[#E6FADE] dark:hover:bg-dark-circle-bg
-                `}
-              >
-                <img
-                  src={isDark ? WorkspaceWhite : WorkspaceBlack}
-                  alt="Workspace"
-                  className="w-4 h-4"
-                />
-                <span className="text-[#016fd6] font-medium text-sm">
-                  {coworkContext?.isInitializing ? 'Connecting...' : selectedFolder ? truncateFolderName(selectedFolder.name) : 'Workspace'}
-                </span>
-
-                {/* Clear button when folder is selected */}
-                {selectedFolder && (
-                  <span
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      clearFolder();
+              {isMobile ? (
+                /* Mobile: standalone + button */
+                <button
+                  onClick={() => setIsCoworkPlusMenuOpen(!isCoworkPlusMenuOpen)}
+                  className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors duration-200 hover:bg-[#E6FADE] dark:hover:bg-dark-circle-bg"
+                >
+                  <span className="text-xl leading-none text-light-text-primary dark:text-white">+</span>
+                </button>
+              ) : (
+                /* Desktop: CoworkCapsule + Workspace */
+                <>
+                  <CoworkCapsule
+                    isDark={isDark}
+                    mode={coworkMode}
+                    onToggleMode={() => setCoworkMode(coworkMode === 'build' ? 'plan' : 'build')}
+                    onTogglePlusMenu={() => setIsCoworkPlusMenuOpen(!isCoworkPlusMenuOpen)}
+                    isPlusMenuOpen={isCoworkPlusMenuOpen}
+                    selectedMcp={selectedMcp}
+                    onRemoveMcp={async () => {
+                      if (selectedMcp) {
+                        try {
+                          await disconnectMCP(selectedMcp);
+                          setSelectedMcp(null);
+                        } catch (err) {
+                          console.error('[WelcomeInput] Failed to disconnect MCP:', err);
+                        }
+                      }
                     }}
-                    className="ml-1 text-[#016fd6] hover:text-red-500 font-bold"
+                  />
+
+                  {/* Workspace Folder Button */}
+                  <button
+                    onClick={handleFolderSelect}
+                    className={`
+                      flex items-center gap-2 px-3 py-2.5 rounded-full cursor-pointer transition-colors duration-200
+                      bg-transparent
+                      hover:bg-[#E6FADE] dark:hover:bg-dark-circle-bg
+                    `}
                   >
-                    ×
-                  </span>
-                )}
-              </button>
+                    <img
+                      src={isDark ? WorkspaceWhite : WorkspaceBlack}
+                      alt="Workspace"
+                      className="w-4 h-4"
+                    />
+                    <span className="text-[#016fd6] font-medium text-sm">
+                      {coworkContext?.isInitializing ? 'Connecting...' : selectedFolder ? truncateFolderName(selectedFolder.name) : 'Workspace'}
+                    </span>
+
+                    {/* Clear button when folder is selected */}
+                    {selectedFolder && (
+                      <span
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          clearFolder();
+                        }}
+                        className="ml-1 text-[#016fd6] hover:text-red-500 font-bold"
+                      >
+                        ×
+                      </span>
+                    )}
+                  </button>
+                </>
+              )}
             </div>
 
             {/* Right: Tools & Send */}
@@ -487,11 +503,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                     alt={selectedModel.providerId}
                     className="w-5 h-5"
                   />
-                  <span className="text-[#016fd6] font-medium text-sm whitespace-nowrap">
-                    {selectedModel.modelName.length > 16
-                      ? selectedModel.modelName.slice(0, 16) + '...'
-                      : selectedModel.modelName}
-                  </span>
+                  {!isMobile && (
+                    <span className="text-[#016fd6] font-medium text-sm whitespace-nowrap">
+                      {selectedModel.modelName.length > 16
+                        ? selectedModel.modelName.slice(0, 16) + '...'
+                        : selectedModel.modelName}
+                    </span>
+                  )}
                 </button>
               ) : (
                 <button

@@ -2,11 +2,13 @@ import { useNavigate } from 'react-router-dom';
 import backwardIcon from '../assets/backward.svg';
 import forwardIcon from '../assets/forward.svg';
 import TabStrip from './tabs/TabStrip';
+import useIsMobile from '../hooks/useIsMobile';
 
 const isMac = window.electronAPI?.platform === 'darwin';
 
 const TitleBar = () => {
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const handleMinimize = () => window.electronAPI?.minimizeWindow();
   const handleMaximize = () => window.electronAPI?.maximizeWindow();
   const handleClose = () => window.electronAPI?.closeWindow();
@@ -16,42 +18,46 @@ const TitleBar = () => {
       className="h-9 flex items-center select-none relative backdrop-blur-xl bg-[#1a1a1a]/80 border-b border-white/6"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
-      {/* Left: Crux wordmark + navigation */}
-      <div
-        className="flex items-center gap-1.5 shrink-0"
-        style={{
-          WebkitAppRegion: 'no-drag',
-          paddingLeft: isMac ? 78 : 16,
-        } as React.CSSProperties}
-      >
-        {!isMac && (
-          <span
-            className="text-white/80 text-sm font-medium mr-1.5 select-none"
-            style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+      {/* Left: Crux wordmark + navigation — hidden on mobile */}
+      {!isMobile && (
+        <div
+          className="flex items-center gap-1.5 shrink-0"
+          style={{
+            WebkitAppRegion: 'no-drag',
+            paddingLeft: isMac ? 78 : 16,
+          } as React.CSSProperties}
+        >
+          {!isMac && (
+            <span
+              className="text-white/80 text-sm font-medium mr-1.5 select-none"
+              style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+            >
+              Crux
+            </span>
+          )}
+          <button
+            onClick={() => navigate(-1)}
+            className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-50 hover:opacity-100"
+            title="Back"
           >
-            Crux
-          </span>
-        )}
-        <button
-          onClick={() => navigate(-1)}
-          className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-50 hover:opacity-100"
-          title="Back"
-        >
-          <img src={backwardIcon} alt="Back" className="w-3.5 h-3.5" />
-        </button>
-        <button
-          onClick={() => navigate(1)}
-          className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-50 hover:opacity-100"
-          title="Forward"
-        >
-          <img src={forwardIcon} alt="Forward" className="w-3.5 h-3.5" />
-        </button>
-      </div>
+            <img src={backwardIcon} alt="Back" className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => navigate(1)}
+            className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-50 hover:opacity-100"
+            title="Forward"
+          >
+            <img src={forwardIcon} alt="Forward" className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
-      {/* Tab Strip — shrinks when needed but doesn't stretch */}
-      <div className="flex items-center ml-2 min-w-0 overflow-hidden" style={{ maxWidth: 'calc(100% - 280px)' }}>
-        <TabStrip />
-      </div>
+      {/* Tab Strip — hidden on mobile */}
+      {!isMobile && (
+        <div className="flex items-center ml-2 min-w-0 overflow-hidden" style={{ maxWidth: 'calc(100% - 280px)' }}>
+          <TabStrip />
+        </div>
+      )}
 
       {/* Draggable spacer fills remaining width */}
       <div className="flex-1" />
