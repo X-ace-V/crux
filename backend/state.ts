@@ -3,6 +3,7 @@ import type { ServerResponse } from 'http';
 import type { ChildProcess } from 'child_process';
 import type { Session } from '@opencode-ai/sdk';
 import { createOpencodeClient } from '@opencode-ai/sdk';
+import type { ChannelSessionBinding } from './channels/types.js';
 
 // Infer client type from SDK
 export type OpencodeClient = ReturnType<typeof createOpencodeClient>;
@@ -111,6 +112,7 @@ export interface GlobalState {
   sessions: Map<string, SessionState>;
   usedPorts: Set<number>;
   activeSessionId: string | null;
+  channelSessions: Map<string, ChannelSessionBinding>;
 }
 
 /**
@@ -151,6 +153,7 @@ export const globalState: GlobalState = {
   sessions: new Map(),
   usedPorts: new Set(),
   activeSessionId: null,
+  channelSessions: new Map(),
 };
 
 // ============================================

@@ -62,6 +62,7 @@ import {
 import { transcribeRoute } from './audio.js';
 import { registerAuthRoutes } from './auth/auth.js';
 import { listFilesRoute, readFileRoute } from './files.js';
+import { registerChannelRoutes } from './channels.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   // Auth routes (must be registered before other routes so /api/auth/* is matched)
@@ -151,4 +152,6 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/sessions/:sessionId/files', listFilesRoute);
   fastify.get('/api/sessions/:sessionId/file', readFileRoute);
 
+  // --- Channel Integration Routes ---
+  registerChannelRoutes(fastify);
 };

@@ -34,6 +34,8 @@ import { checkAndGeneratePersonalization } from './services/ai/personalization.j
 import { startChromeBridge, stopChromeBridge } from './services/mcp/chromeBridge.js';
 import { isConnectorConnected } from './services/mcp/connectors.js';
 import { startDeepResearch, stopDeepResearch } from './services/mcp/deepResearchProcess.js';
+import { WhatsAppService } from './channels/whatsapp/whatsappService.js';
+import { registerAdapter, getAdapter } from './channels/channelRouter.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -258,6 +260,18 @@ startDeepResearch().catch(err => {
   console.warn('[SERVER] Deep Research auto-start failed:', err?.message);
 });
 
+// Auto-start WhatsApp channel adapter if enabled
+if (process.env.WHATSAPP_ENABLED === 'true') {
+  try {
+    const whatsapp = new WhatsAppService();
+    registerAdapter(whatsapp);
+    await whatsapp.initialize();
+    console.log('[SERVER] WhatsApp channel adapter started');
+  } catch (err) {
+    console.warn('[SERVER] WhatsApp auto-start failed:', (err as Error)?.message);
+  }
+}
+
 // ============================================
 // Graceful Shutdown
 // ============================================
@@ -267,6 +281,7 @@ const gracefulShutdown = async (signal: string) => {
   const activeIds = Array.from(globalState.sessions.keys());
   await markAllSessionsDirty(activeIds);
   await stopAllSessions();
+  try { const wa = getAdapter('whatsapp'); if (wa) await wa.shutdown(); } catch {}
   try { await stopChromeBridge(); } catch {}
   try { await stopDeepResearch(); } catch {}
   await fastify.close();

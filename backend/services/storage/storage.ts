@@ -10,6 +10,8 @@ import {
   SKILLS_STORE_PATH,
   DAILY_SUMMARIES_DIR,
   PROFILES_DIR,
+  CHANNELS_DIR,
+  WHATSAPP_AUTH_DIR,
 } from '../../config.js';
 
 /**
@@ -35,6 +37,8 @@ export const ensureCruxDataDir = (): void => {
     SKILLS_STORE_PATH,
     DAILY_SUMMARIES_DIR,
     PROFILES_DIR,
+    CHANNELS_DIR,
+    WHATSAPP_AUTH_DIR,
   ];
 
   for (const dir of dirs) {

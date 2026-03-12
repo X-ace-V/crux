@@ -67,5 +67,10 @@ export const WORKSTYLE_PROFILE_PATH = path.join(PROFILES_DIR, 'workstyle.md');
 export const PERSONAL_CONTENTS_PROFILE_PATH = path.join(PROFILES_DIR, 'personal-contents.md');
 export const SANDBOXES_DIR = path.join(CRUX_DATA_DIR, 'sandboxes');
 
+// Channel integration paths
+export const CHANNELS_DIR = path.join(CRUX_DATA_DIR, 'channels');
+export const PAIRING_STORE_PATH = path.join(CHANNELS_DIR, 'pairing-store.json');
+export const WHATSAPP_AUTH_DIR = path.join(CHANNELS_DIR, 'whatsapp-auth');
+
 // Legacy path for migration detection
 export const LEGACY_DATA_DIR = path.join(__dirname, 'data');

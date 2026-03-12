@@ -19,6 +19,7 @@ import {
   clearAllMessageIdMappings,
 } from '../utils/messageStateHelpers.js';
 import { getCurrentAssistantMessageId, resetMessageTracking } from './messageHandlers.js';
+import { onSessionIdle as channelOnSessionIdle } from '../channels/channelRouter.js';
 
 export interface SessionStatusProperties {
   status?: any;
@@ -105,6 +106,11 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
         console.error(`[DB] Failed to save message ${sdkMessageId}:`, err);
       }
     }
+
+    // Deliver response to messaging channels (before clearing pending messages)
+    await channelOnSessionIdle(sessionState).catch(err => {
+      console.error('[SESSION IDLE] Channel delivery error:', err);
+    });
 
     // Clear all pending messages from memory
     clearAllPendingMessages(sessionState);
