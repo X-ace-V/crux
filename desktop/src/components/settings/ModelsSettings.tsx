@@ -314,7 +314,7 @@ const ModelsSettings = () => {
         Search
       </h2>
       <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-8">
-        Add your search API key to enable web search in Deep Research
+        Add your search API key to enable Deep Research
       </p>
 
       <div className="flex flex-col gap-4">

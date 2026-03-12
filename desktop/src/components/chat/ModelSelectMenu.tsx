@@ -14,6 +14,7 @@ import Minimax from '../../assets/minimax.svg';
 import GrokWhite from '../../assets/grok-white.svg';
 import GrokBlack from '../../assets/grok-black.svg';
 import Qwen from '../../assets/qwen.svg';
+import useIsMobile from '../../hooks/useIsMobile';
 
 export interface ModelProvider {
   id: string;
@@ -86,11 +87,13 @@ interface ModelSelectMenuProps {
 const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availableProviderIds }: ModelSelectMenuProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
+  const isMobile = useIsMobile();
   const menuRef = useRef<HTMLDivElement>(null);
   const [hoveredProvider, setHoveredProvider] = useState<string | null>(null);
+  const [mobileActiveProvider, setMobileActiveProvider] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isMobile) return;
 
     const handleClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
@@ -100,10 +103,13 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
 
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, isMobile]);
 
   useEffect(() => {
-    if (!isOpen) setHoveredProvider(null);
+    if (!isOpen) {
+      setHoveredProvider(null);
+      setMobileActiveProvider(null);
+    }
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -119,6 +125,146 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
     ? MODEL_PROVIDERS.filter((p) => availableProviderIds.includes(p.id))
     : MODEL_PROVIDERS;
 
+  // === MOBILE: Bottom Sheet ===
+  if (isMobile) {
+    if (filteredProviders.length === 0) {
+      return (
+        <>
+          <div className="fixed inset-0 bg-black/50 z-[70]" onClick={onClose} />
+          <div className={`
+            fixed bottom-0 left-0 right-0 z-[75] rounded-t-2xl overflow-hidden
+            ${containerBg} border-t-[0.5px] ${borderColor} animate-slide-up
+          `}>
+            <div className="flex justify-center pt-3 pb-1">
+              <div className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-black/20'}`} />
+            </div>
+            <div className="px-4 py-6 pb-10">
+              <p className={`text-sm font-family-satoshi text-center ${textColor} opacity-60`}>
+                Add an API key in Settings to select a model
+              </p>
+            </div>
+          </div>
+        </>
+      );
+    }
+
+    const singleProvider = filteredProviders.length === 1 ? filteredProviders[0] : null;
+
+    // Determine which provider's models to show
+    const activeProvider = mobileActiveProvider
+      ? filteredProviders.find(p => p.id === mobileActiveProvider) || null
+      : singleProvider;
+
+    const showModels = activeProvider && activeProvider.models && activeProvider.models.length > 0;
+    const showProviders = !showModels;
+
+    return (
+      <>
+        {/* Backdrop */}
+        <div className="fixed inset-0 bg-black/50 z-[70]" onClick={onClose} />
+
+        {/* Bottom Sheet */}
+        <div className={`
+          fixed bottom-0 left-0 right-0 z-[75] rounded-t-2xl overflow-hidden
+          ${containerBg} border-t-[0.5px] ${borderColor} animate-slide-up
+        `}>
+          {/* Handle bar */}
+          <div className="flex justify-center pt-3 pb-1">
+            <div className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-black/20'}`} />
+          </div>
+
+          {/* Header */}
+          <div className="flex items-center justify-between px-4 pb-2">
+            <div className="flex items-center gap-2">
+              {/* Back button (only when viewing models with multiple providers) */}
+              {showModels && !singleProvider && (
+                <button
+                  onClick={() => setMobileActiveProvider(null)}
+                  className="p-1 cursor-pointer opacity-60 hover:opacity-100 transition-opacity"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className={textColor}>
+                    <path d="M15 18l-6-6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              )}
+              <span className={`text-sm font-medium font-family-satoshi ${textColor}`}>
+                {showModels ? activeProvider!.name : 'Select Provider'}
+              </span>
+            </div>
+            <button onClick={onClose} className="p-1 cursor-pointer opacity-60 hover:opacity-100 transition-opacity">
+              <svg width="16" height="16" viewBox="0 0 16 16" className={textColor}>
+                <line stroke="currentColor" strokeWidth="1.5" x1="2" y1="2" x2="14" y2="14" />
+                <line stroke="currentColor" strokeWidth="1.5" x1="14" y1="2" x2="2" y2="14" />
+              </svg>
+            </button>
+          </div>
+
+          {/* Divider */}
+          <div className={`border-b-[0.5px] ${borderColor}`} />
+
+          {/* Content */}
+          <div className="max-h-[60vh] overflow-y-auto custom-scrollbar pb-6">
+            {showProviders ? (
+              /* Provider List */
+              filteredProviders.map((provider) => {
+                const icon = isDark ? provider.darkIcon : provider.lightIcon;
+                const hasModels = provider.models && provider.models.length > 0;
+
+                return (
+                  <button
+                    key={provider.id}
+                    onClick={() => {
+                      if (hasModels) {
+                        setMobileActiveProvider(provider.id);
+                      } else {
+                        onSelectModel({ providerId: provider.id, modelName: provider.name });
+                        onClose();
+                      }
+                    }}
+                    className={`
+                      w-full px-4 py-3 flex items-center gap-3 transition-colors text-sm font-family-satoshi
+                      ${textColor} ${hoverColor} cursor-pointer
+                    `}
+                  >
+                    <img src={icon} alt={provider.name} className="w-5 h-5" />
+                    <span className="flex-1 text-left">{provider.name}</span>
+                    {hasModels && (
+                      <svg className="w-4 h-4 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                      </svg>
+                    )}
+                  </button>
+                );
+              })
+            ) : (
+              /* Model List */
+              activeProvider!.models!.map((model) => {
+                const isSelected = selectedModel?.providerId === activeProvider!.id && selectedModel?.modelName === model;
+
+                return (
+                  <button
+                    key={model}
+                    onClick={() => {
+                      onSelectModel({ providerId: activeProvider!.id, modelName: model });
+                      onClose();
+                    }}
+                    className={`
+                      w-full px-4 py-3 text-left text-sm font-family-satoshi transition-colors cursor-pointer
+                      ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
+                    `}
+                  >
+                    {model}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  // === DESKTOP: Hover Popup ===
   if (filteredProviders.length === 0) {
     return (
       <div ref={menuRef} className={`
