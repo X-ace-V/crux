@@ -574,7 +574,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                     w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start
                     transition-colors duration-200 cursor-pointer
                     ${canSend
-                      ? (isDark ? 'bg-white' : 'bg-light-stroke')
+                      ? (isDark ? 'bg-white' : 'bg-accent')
                       : 'bg-white/10 dark:bg-white/5'
                     }
                   `}
@@ -594,7 +594,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                   w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start
                   transition-colors duration-200
                   ${isCancelling ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
-                  ${isDark ? 'bg-white' : 'bg-light-stroke'}
+                  ${isDark ? 'bg-white' : 'bg-accent'}
                 `}
               >
                 <img src={SquareIcon} alt="Stop" className="w-3 h-3" />

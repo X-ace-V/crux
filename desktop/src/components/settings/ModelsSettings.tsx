@@ -200,7 +200,7 @@ const ModelsSettings = () => {
     const state = borderStates[id];
     if (state === 'success') return 'border-green-500';
     if (state === 'error') return 'border-red-500';
-    return 'border-transparent focus:border-[#b9e0a6] dark:focus:border-dark-circle-bg';
+    return 'border-transparent focus:border-accent dark:focus:border-accent-dark';
   };
 
   return (

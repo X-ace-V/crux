@@ -75,8 +75,8 @@ const SettingsPage = () => {
                   flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium font-family-satoshi whitespace-nowrap cursor-pointer transition-colors duration-150
                   ${
                     activeTab === tab.key
-                      ? "bg-[#b9e0a6] dark:bg-dark-circle-bg text-light-text-primary dark:text-white"
-                      : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-[#ddf6d2] dark:hover:bg-dark-input"
+                      ? "bg-accent dark:bg-accent-dark text-light-text-primary dark:text-white"
+                      : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-hover"
                   }
                 `}
               >
@@ -126,8 +126,8 @@ const SettingsPage = () => {
                 flex items-center gap-2.5 text-left px-4 py-2 rounded-md text-sm font-medium transition-colors duration-150 font-family-satoshi cursor-pointer
                 ${
                   activeTab === tab.key
-                    ? "bg-[#b9e0a6] dark:bg-dark-circle-bg text-light-text-primary dark:text-white"
-                    : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-[#ddf6d2] dark:hover:bg-dark-input"
+                    ? "bg-accent dark:bg-accent-dark text-light-text-primary dark:text-white"
+                    : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-hover"
                 }
               `}
             >

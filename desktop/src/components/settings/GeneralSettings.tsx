@@ -74,7 +74,7 @@ const GeneralSettings = () => {
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Your name"
-                className="flex-1 px-4 py-2.5 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border border-transparent focus:border-[#b9e0a6] dark:focus:border-dark-circle-bg outline-none transition-colors"
+                className="flex-1 px-4 py-2.5 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border border-transparent focus:border-accent dark:focus:border-accent-dark outline-none transition-colors"
               />
             </div>
           </div>
@@ -89,7 +89,7 @@ const GeneralSettings = () => {
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="Display name"
-              className="w-full px-4 py-2.5 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border border-transparent focus:border-[#b9e0a6] dark:focus:border-dark-circle-bg outline-none transition-colors"
+              className="w-full px-4 py-2.5 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border border-transparent focus:border-accent dark:focus:border-accent-dark outline-none transition-colors"
             />
           </div>
         </div>
@@ -102,7 +102,7 @@ const GeneralSettings = () => {
           <div className="relative">
             <button
               onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-              className="w-full px-4 py-2.5 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi text-left flex items-center justify-between border border-transparent focus:border-[#b9e0a6] dark:focus:border-dark-circle-bg outline-none transition-colors cursor-pointer"
+              className="w-full px-4 py-2.5 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi text-left flex items-center justify-between border border-transparent focus:border-accent dark:focus:border-accent-dark outline-none transition-colors cursor-pointer"
             >
               <span className={workFunction === "Select your work function" ? "text-light-text-secondary dark:text-dark-text-secondary" : ""}>
                 {workFunction}
@@ -129,8 +129,8 @@ const GeneralSettings = () => {
                       }}
                       className={`w-full px-3 py-2 text-left text-sm font-family-satoshi transition-colors cursor-pointer rounded-md mb-0.5
                         ${option === workFunction
-                          ? "text-[#808080] dark:text-white bg-[#b9e0a6] dark:bg-dark-circle-bg"
-                          : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-[#ddf6d2] dark:hover:bg-[#333333]"
+                          ? "text-[#808080] dark:text-white bg-accent dark:bg-accent-dark"
+                          : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-hover"
                         }
                         ${option === "Select your work function" ? "text-light-text-secondary dark:text-dark-text-secondary" : ""}
                       `}
@@ -138,7 +138,7 @@ const GeneralSettings = () => {
                       <div className="flex items-center justify-between">
                         {option}
                         {option === workFunction && option !== "Select your work function" && (
-                          <svg className="w-4 h-4 text-[#b9e0a6]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <svg className="w-4 h-4 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                           </svg>
                         )}
@@ -156,7 +156,7 @@ const GeneralSettings = () => {
           <label className="block text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-2">
             What personal preferences should Crux consider in responses
           </label>
-          <div className="rounded-lg bg-white dark:bg-dark-input border border-transparent focus-within:border-[#b9e0a6] dark:focus-within:border-dark-circle-bg overflow-hidden transition-colors">
+          <div className="rounded-lg bg-white dark:bg-dark-input border border-transparent focus-within:border-accent dark:focus-within:border-accent-dark overflow-hidden transition-colors">
             <textarea
               ref={textareaRef}
               value={preferences}

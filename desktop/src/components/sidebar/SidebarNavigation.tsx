@@ -43,7 +43,7 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
         rounded-lg
         ${isExpanded ? 'h-10 px-0 w-full' : 'h-8 w-8 justify-center'}
         transition-colors duration-200 cursor-pointer
-        hover:bg-[#CAE8BD] dark:hover:bg-dark-circle-bg text-black dark:text-white
+        hover:bg-accent-hover dark:hover:bg-accent-dark-hover text-black dark:text-white
       `}
     >
       <div className="w-8 h-8 flex items-center justify-center shrink-0">

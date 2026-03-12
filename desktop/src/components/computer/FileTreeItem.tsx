@@ -48,8 +48,8 @@ const FileTreeItem = ({
   const chevronIcon = isDark ? ChevronDownWhite : ChevronDownBlack;
   const paddingLeft = `${depth * 12 + 18}px`;
 
-  const activeBg = isDark ? 'bg-[#3B3B3B]' : 'bg-[#b9e0a6]';
-  const hoverBg = isDark ? 'hover:bg-[#212121]' : 'hover:bg-[#ddf6d2]';
+  const activeBg = isDark ? 'bg-accent-dark' : 'bg-accent';
+  const hoverBg = isDark ? 'hover:bg-accent-dark-hover' : 'hover:bg-accent-hover';
   const isActive = activeFileId === node.id;
 
   return (

@@ -57,7 +57,7 @@ const CoworkCapsule = ({
   }, []);
 
   // --- Styles ---
-  const bgClass = isExpanded ? (isDark ? 'bg-[#3B3B3B]' : 'bg-[#E6FADE]') : 'bg-transparent';
+  const bgClass = isExpanded ? (isDark ? 'bg-accent-dark' : 'bg-accent-tint') : 'bg-transparent';
   const dividerColor = isDark ? 'bg-[#575353]' : 'bg-[#FFFFFF]';
   const hoverCircleBg = isDark ? 'bg-[#212121]' : 'bg-[#FFFFFF]';
 

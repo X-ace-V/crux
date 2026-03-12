@@ -20,7 +20,7 @@ const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
         className="
           flex items-center w-full h-10 rounded-lg
           transition-colors duration-200 cursor-pointer
-          hover:bg-[#CAE8BD] dark:hover:bg-dark-circle-bg
+          hover:bg-accent-hover dark:hover:bg-accent-dark-hover
         "
       >
         {/* Icon Anchor */}

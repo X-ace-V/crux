@@ -139,7 +139,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   if (isDark) {
     sendButtonBg = canSend ? 'bg-white' : 'bg-dark-circle-bg';
   } else {
-    sendButtonBg = canSend ? 'bg-light-stroke' : 'bg-[#E6FADE]';
+    sendButtonBg = canSend ? 'bg-accent' : 'bg-accent-tint';
   }
 
   // --- HANDLERS ---
@@ -379,7 +379,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             absolute bottom-0 w-full rounded-[30px] z-10 flex flex-col overflow-hidden
             transition-all duration-100 ease-out
             bg-light-input dark:bg-dark-input
-            ${!isDark ? 'border border-light-stroke/40' : ''}
+            ${!isDark ? 'border border-accent/40' : ''}
           `}
         >
           {/* Render Files Here */}
@@ -425,7 +425,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                 /* Mobile: standalone + button */
                 <button
                   onClick={() => setIsCoworkPlusMenuOpen(!isCoworkPlusMenuOpen)}
-                  className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors duration-200 hover:bg-[#E6FADE] dark:hover:bg-dark-circle-bg"
+                  className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors duration-200 hover:bg-accent-tint dark:hover:bg-accent-dark"
                 >
                   <span className="text-xl leading-none text-light-text-primary dark:text-white">+</span>
                 </button>
@@ -457,7 +457,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                     className={`
                       flex items-center gap-2 px-3 py-2.5 rounded-full cursor-pointer transition-colors duration-200
                       bg-transparent
-                      hover:bg-[#E6FADE] dark:hover:bg-dark-circle-bg
+                      hover:bg-accent-tint dark:hover:bg-accent-dark
                     `}
                   >
                     <img
@@ -494,7 +494,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
                   className={`
                     flex items-center gap-2 px-3 py-2 rounded-full cursor-pointer transition-colors duration-200
-                    ${isDark ? 'bg-dark-circle-bg' : 'bg-[#E6FADE]'}
+                    ${isDark ? 'bg-accent-dark' : 'bg-accent-tint'}
                   `}
                 >
                   <img
@@ -519,7 +519,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   className="
                   w-10 h-10 rounded-full flex items-center justify-center
                   transition-colors duration-200 cursor-pointer
-                  hover:bg-[#E6FADE] dark:hover:bg-dark-circle-bg"
+                  hover:bg-accent-tint dark:hover:bg-accent-dark"
                 >
                   <img src={modelIcon} alt="Model" className="w-5 h-5" />
                 </button>
@@ -533,7 +533,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                     w-10 h-10 rounded-full flex items-center justify-center
                     transition-colors duration-200 active:scale-95
                     ${isCancelling ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
-                    ${isDark ? 'bg-white' : 'bg-light-stroke'}
+                    ${isDark ? 'bg-white' : 'bg-accent'}
                   `}
                 >
                   <img src={SquareIcon} alt="Stop" className="w-3 h-3" />
