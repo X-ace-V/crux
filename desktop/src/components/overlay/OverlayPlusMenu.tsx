@@ -7,7 +7,6 @@ import CanvaIcon from '../../assets/canva.svg';
 import GoogleIcon from '../../assets/google.svg';
 import WebWhite from '../../assets/web-white.svg';
 import BrowserWhite from '../../assets/browser-white.svg';
-import DeepWhite from '../../assets/deep-white.svg';
 import type { MCPInfo } from '../../types/cowork';
 import { fetchAvailableMCPs, connectMCP } from '../../api/coworkApi';
 
@@ -18,7 +17,6 @@ const MCP_ICONS: Record<string, string> = {
   canva: CanvaIcon,
   browsermcp: BrowserWhite,
   gmail: GoogleIcon,
-  'deep-research': DeepWhite,
 };
 
 interface OverlayPlusMenuProps {
