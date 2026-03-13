@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useCoworkSSE } from '../hooks/useCoworkSSE';
-import { useSessionCache } from '../hooks/useSessionCache';
+import { useSessionStore } from '../hooks/useSessionStore';
 import {
   initCoworkSession,
   sendAgentMessage,
@@ -77,40 +77,13 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setRouteInfoState(info);
   }, []);
 
-  // Session cache for instant switching between active sessions
-  const cache = useSessionCache();
+  // Per-session state store (ref-based map, no re-renders for background sessions)
+  const store = useSessionStore();
 
-  // We need sessionId early for SSE filtering — track it via ref
-  // (will be synced from the session hook below)
-  const activeSessionIdRef = useRef<string | null>(null);
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-
-  // SSE Hook (with session filtering)
-  const {
-    isConnected,
-    toolEvents,
-    fileDiffs,
-    thinkingSteps,
-    streamingText,
-    currentMessageId,
-    isAgentWorking,
-    error: sseError,
-    sessionUpdates,
-    streamingForSessionId,
-    clearToolEvents,
-    clearFileDiffs,
-    clearThinkingSteps,
-    clearSessionUpdates,
-    resetState: resetSSEState,
-    setToolEventsState,
-    setFileDiffsState,
-    setThinkingStepsState,
-    setActiveSessionIdImmediate,
-  } = useCoworkSSE({
+  // SSE Hook (routes all events to the store)
+  const sse = useCoworkSSE({
     enabled: true,
-    activeSessionId,
-    onIdleWhileAway: cache.markIdleWhileAway,
-    bufferBackgroundText: cache.bufferBackgroundText,
+    store,
   });
 
   // Ref for selectedModel (so session hook can read it)
@@ -127,29 +100,18 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
   // Session Hook (encapsulates session state, loading, URL sync, etc.)
   const session = useCoworkSession({
-    sessionUpdates,
-    clearToolEvents,
-    clearFileDiffs,
-    clearThinkingSteps,
-    clearSessionUpdates,
-    resetState: resetSSEState,
-    setToolEventsState,
-    setFileDiffsState,
-    setThinkingStepsState,
-    setActiveSessionIdImmediate,
+    sessionUpdates: sse.sessionUpdates,
+    clearToolEvents: sse.clearToolEvents,
+    clearFileDiffs: sse.clearFileDiffs,
+    clearThinkingSteps: sse.clearThinkingSteps,
+    clearSessionUpdates: sse.clearSessionUpdates,
+    resetState: sse.resetState,
+    setToolEventsState: sse.setToolEventsState,
+    setFileDiffsState: sse.setFileDiffsState,
+    setThinkingStepsState: sse.setThinkingStepsState,
     getSelectedModel: () => selectedModelRef.current as SelectedModel | null,
-    // Current SSE state for snapshotting
-    toolEvents,
-    fileDiffs,
-    thinkingSteps,
-    // Session cache
-    cache: {
-      saveSnapshot: cache.saveSnapshot,
-      getSnapshot: cache.getSnapshot,
-      hasSnapshot: cache.hasSnapshot,
-      wasIdleWhileAway: cache.wasIdleWhileAway,
-      clearIdleWhileAway: cache.clearIdleWhileAway,
-    },
+    // Session store
+    store,
     // Injected route params
     urlSessionId: routeInfo.urlSessionId,
     navigate: routeInfo.navigate,
@@ -157,13 +119,26 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     isOverlayMode,
   });
 
-  // Keep activeSessionId in sync with session hook's sessionId
+  // Keep the store's active session in sync with the session hook's sessionId.
+  // This is the bridge: when the active tab changes, the store knows where to
+  // route React state updates.
   useEffect(() => {
-    if (session.sessionId !== activeSessionIdRef.current) {
-      activeSessionIdRef.current = session.sessionId;
-      setActiveSessionId(session.sessionId);
+    if (session.sessionId) {
+      store.initSession(session.sessionId);
     }
-  }, [session.sessionId]);
+    store.setActiveSession(session.sessionId, {
+      setMessages: session.setMessages,
+      setStreamingText: sse.setStreamingText,
+      setCurrentMessageId: sse.setCurrentMessageId,
+      setIsAgentWorking: sse.setIsAgentWorking,
+      setIsThinkingComplete: sse.setIsThinkingComplete,
+      setThinkingSteps: sse.setThinkingStepsState,
+      setToolEvents: sse.setToolEventsState,
+      setFileDiffs: sse.setFileDiffsState,
+      setStreamingForSessionId: sse.setStreamingForSessionId,
+      setIsLoading: sse.setIsLoading,
+    });
+  }, [session.sessionId, store, session.setMessages, sse.setStreamingText, sse.setCurrentMessageId, sse.setIsAgentWorking, sse.setIsThinkingComplete, sse.setThinkingStepsState, sse.setToolEventsState, sse.setFileDiffsState, sse.setStreamingForSessionId, sse.setIsLoading]);
 
   // Overlay activation — listen for IPC with sessionId each time overlay is shown
   useEffect(() => {
@@ -222,283 +197,18 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     refreshProviders();
   }, [refreshProviders]);
 
-  // --- Sync SSE thinking steps to messages ---
-  useEffect(() => {
-    if (thinkingSteps.length === 0) return;
-    // Guard: reject if streaming data is for a different session, or if we have
-    // no active session (new chat view) but SSE data is tagged to some session.
-    if (streamingForSessionId && streamingForSessionId !== session.sessionId) return;
-
-    session.setMessages((prev) => {
-      const lastMsg = prev[prev.length - 1];
-
-      // Case 1: Update existing streaming agent message
-      if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
-        const updated = [...prev];
-        updated[updated.length - 1] = {
-          ...lastMsg,
-          thinkingSteps: [...thinkingSteps],
-          isAgentMode: true,
-        };
-        return updated;
-      }
-
-      // Case 2: Last message is user - create new agent message
-      if (!lastMsg || lastMsg.role === 'user') {
-        return [
-          ...prev,
-          {
-            role: 'agent',
-            content: '',
-            isStreaming: true,
-            thinkingSteps: [...thinkingSteps],
-            isAgentMode: true,
-          },
-        ];
-      }
-
-      // Case 3: Last message is agent but NOT streaming (completed)
-      if (lastMsg.role === 'agent' && !lastMsg.isStreaming) {
-        // Check if this is genuinely new thinking (not the same as what's stored)
-        const existingThinkingId = lastMsg.thinkingSteps?.[0]?.id;
-        const newThinkingId = thinkingSteps[0]?.id;
-
-        if (existingThinkingId !== newThinkingId) {
-          return [
-            ...prev,
-            {
-              role: 'agent',
-              content: '',
-              isStreaming: true,
-              thinkingSteps: [...thinkingSteps],
-              isAgentMode: true,
-            },
-          ];
-        }
-      }
-
-      return prev;
-    });
-  }, [thinkingSteps]);
-
-  // --- Sync SSE streaming text to messages ---
-  useEffect(() => {
-    if (!streamingText) return;
-    // Guard: reject if streaming data is for a different session, or if we have
-    // no active session (new chat view) but SSE data is tagged to some session.
-    if (streamingForSessionId && streamingForSessionId !== session.sessionId) return;
-
-    session.setMessages((prev) => {
-      const lastMsg = prev[prev.length - 1];
-
-      // Update existing streaming agent message
-      if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
-        const updated = [...prev];
-        updated[updated.length - 1] = {
-          ...lastMsg,
-          content: streamingText,
-        };
-        return updated;
-      }
-
-      // ONLY create new message if last is user (not if agent is completed!)
-      if (!lastMsg || lastMsg.role === 'user') {
-        return [
-          ...prev,
-          {
-            role: 'agent',
-            content: streamingText,
-            isStreaming: true,
-            isAgentMode: true,
-          },
-        ];
-      }
-
-      return prev;
-    });
-  }, [streamingText]);
-
-  // --- Sync tool events to messages as activeToolCalls (for chat indicator) ---
-  useEffect(() => {
-    // Only sync non-mcp_app tools (those are handled separately)
-    const relevantTools = toolEvents.filter((t) => t.displayType !== 'mcp_app');
-    if (relevantTools.length === 0) return;
-    if (streamingForSessionId && streamingForSessionId !== session.sessionId) return;
-
-    const toolCalls = relevantTools.map((t) => ({
-      name: t.tool,
-      status: t.status,
-    }));
-
-    session.setMessages((prev) => {
-      if (prev.length === 0) return prev;
-      const lastIdx = prev.length - 1;
-      const lastMsg = prev[lastIdx];
-      if (lastMsg.role !== 'agent') return prev;
-
-      // Skip if identical
-      const existingKey = (lastMsg.activeToolCalls || []).map((t) => `${t.name}:${t.status}`).join(',');
-      const newKey = toolCalls.map((t) => `${t.name}:${t.status}`).join(',');
-      if (existingKey === newKey) return prev;
-
-      const updated = [...prev];
-      updated[lastIdx] = { ...lastMsg, activeToolCalls: toolCalls };
-      return updated;
-    });
-  }, [toolEvents]);
-
-  // --- Sync MCP App tool events to messages ---
-  useEffect(() => {
-    // Collect all completed mcp_app events from the current agent turn.
-    // In multi-step tool chains the tool events and the final text response
-    // have different SDK messageIds, so we cannot restrict to currentMessageId.
-    const mcpAppEvents = toolEvents.filter(
-      (t) => t.displayType === 'mcp_app' && t.status === 'completed'
-    );
-    if (mcpAppEvents.length === 0) return;
-    if (streamingForSessionId && streamingForSessionId !== session.sessionId) return;
-
-    session.setMessages((prev) => {
-      if (prev.length === 0) return prev;
-
-      // Find the last agent message (streaming or completed)
-      const lastIdx = prev.length - 1;
-      const lastMsg = prev[lastIdx];
-      if (lastMsg.role !== 'agent') return prev;
-
-      const allMcpApps = mcpAppEvents.map((e) => ({
-        id: e.id,
-        appType: e.data.appType || 'excalidraw',
-        elements: e.data.elements || '',
-        toolName: e.data.toolName || e.tool,
-        textContent: e.data.textContent || '',
-        // Canva-specific
-        designId: e.data.designId || '',
-        title: e.data.title || '',
-        editUrl: e.data.editUrl || '',
-        viewUrl: e.data.viewUrl || '',
-        thumbnailUrl: e.data.thumbnailUrl || '',
-        candidates: e.data.candidates || undefined,
-        // Stitch-specific
-        imageUrl: e.data.imageUrl || '',
-        screens: e.data.screens || undefined,
-        code: e.data.code || '',
-        // Remotion-specific
-        sourceCode: e.data.sourceCode || '',
-        files: e.data.files || undefined,
-        filePath: e.data.filePath || '',
-        compositionId: e.data.compositionId || '',
-        renderStatus: e.data.renderStatus || '',
-        videoUrl: e.data.videoUrl || '',
-        bundleUrl: e.data.bundleUrl || '',
-        renderId: e.data.renderId || '',
-        durationInFrames: e.data.durationInFrames || 0,
-        fps: e.data.fps || 0,
-        width: e.data.width || 0,
-        height: e.data.height || 0,
-      }));
-
-      // Remotion: merge ALL create_video events' files into a single card.
-      // Defer until agent is idle so all files/metadata are finalized before rendering.
-      const remotionApps = isAgentWorking
-        ? []
-        : allMcpApps.filter((a) => a.appType === 'remotion');
-      const nonRemotionApps = allMcpApps.filter((a) => a.appType !== 'remotion');
-
-      if (remotionApps.length > 0) {
-        const mergedFiles: Record<string, string> = {};
-        for (const app of remotionApps) {
-          if (app.files && typeof app.files === 'object') {
-            Object.assign(mergedFiles, app.files);
-          }
-        }
-        // Prefer the latest successful event; fall back to last event
-        const successEvents = remotionApps.filter((a) => a.renderStatus !== 'error');
-        const latest = successEvents.length > 0
-          ? successEvents[successEvents.length - 1]
-          : remotionApps[remotionApps.length - 1];
-        // Keep the best (largest non-zero) metadata across all calls
-        let bestDuration = 0;
-        let bestFps = 0;
-        let bestWidth = 0;
-        let bestHeight = 0;
-        for (const app of remotionApps) {
-          if ((app.durationInFrames || 0) > bestDuration) bestDuration = app.durationInFrames || 0;
-          if ((app.fps || 0) > bestFps) bestFps = app.fps || 0;
-          if ((app.width || 0) > bestWidth) bestWidth = app.width || 0;
-          if ((app.height || 0) > bestHeight) bestHeight = app.height || 0;
-        }
-        nonRemotionApps.push({
-          ...latest,
-          files: Object.keys(mergedFiles).length > 0 ? mergedFiles : undefined,
-          sourceCode: Object.keys(mergedFiles).length > 0
-            ? Object.values(mergedFiles).join('\n\n')
-            : latest.sourceCode,
-          durationInFrames: bestDuration || latest.durationInFrames,
-          fps: bestFps || latest.fps,
-          width: bestWidth || latest.width,
-          height: bestHeight || latest.height,
-        });
-      }
-
-      // Deduplicate non-remotion: when multiple tools return the same screen
-      // (e.g. stitch_list_screens then stitch_get_screen), keep the one with
-      // the most data. Key by imageUrl for stitch/canva, by elements hash for excalidraw.
-      const seen = new Map<string, typeof nonRemotionApps[0]>();
-      for (const app of nonRemotionApps) {
-        const key = app.appType === 'remotion' ? 'remotion' : (app.imageUrl || app.thumbnailUrl || app.elements || app.id);
-        const existing = seen.get(key);
-        if (!existing) {
-          seen.set(key, app);
-        } else {
-          const existingScore = (existing.screens?.length || 0) + (existing.code ? 1 : 0);
-          const newScore = (app.screens?.length || 0) + (app.code ? 1 : 0);
-          if (newScore > existingScore) seen.set(key, app);
-        }
-      }
-      const mcpApps = Array.from(seen.values());
-
-      // Skip update if identical (include remotion file count to detect data changes)
-      const existingKey = (lastMsg.mcpApps || []).map((a) => `${a.id}:${a.appType === 'remotion' ? Object.keys(a.files || {}).length : ''}`).join(',');
-      const newKey = mcpApps.map((a) => `${a.id}:${a.appType === 'remotion' ? Object.keys(a.files || {}).length : ''}`).join(',');
-      if (existingKey === newKey) return prev;
-
-      const updated = [...prev];
-      updated[lastIdx] = { ...lastMsg, mcpApps };
-      return updated;
-    });
-  }, [toolEvents, session.messages.length, isAgentWorking]);
-
-  // --- Mark message complete when agent stops working (session.idle) ---
-  useEffect(() => {
-    if (isAgentWorking) return; // Only run when agent STOPS working
-
-    session.setMessages((prev) => {
-      if (prev.length === 0) return prev;
-
-      const lastMsg = prev[prev.length - 1];
-      if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
-        const updated = [...prev];
-        updated[updated.length - 1] = {
-          ...lastMsg,
-          isStreaming: false,
-          thinkingSteps: thinkingSteps.length > 0 ? [...thinkingSteps] : lastMsg.thinkingSteps,
-          fullThinkingHistory: thinkingSteps.length > 0 ? [...thinkingSteps] : undefined,
-        };
-        session.setIsLoading(false);
-        return updated;
-      }
-      return prev;
-    });
-  }, [isAgentWorking, thinkingSteps]);
+  // NOTE: The 5 message-syncing useEffects that were previously here have been
+  // moved into the session store's process* methods (useSessionStore.ts).
+  // They now run imperatively when SSE events arrive, updating both the store
+  // map and React state (for the active session) in a single pass.
 
   // --- Clear cancel fallback timer when agent naturally stops working ---
   useEffect(() => {
-    if (!isAgentWorking && cancelFallbackRef.current) {
+    if (!sse.isAgentWorking && cancelFallbackRef.current) {
       clearTimeout(cancelFallbackRef.current);
       cancelFallbackRef.current = null;
     }
-  }, [isAgentWorking]);
+  }, [sse.isAgentWorking]);
 
   // --- Actions ---
 
@@ -518,15 +228,18 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         if (response.success && response.sessionId) {
           // Clear previous state
           session.setMessages([]);
-          clearToolEvents();
-          clearFileDiffs();
-          clearThinkingSteps();
+          sse.clearToolEvents();
+          sse.clearFileDiffs();
+          sse.clearThinkingSteps();
 
           // Set new session state
           session.setSessionId(response.sessionId);
           session.setOpencodeSessionId(response.opencodeSessionId || null);
           session.setFolderPath(path);
           session.setFolderName(name);
+
+          // Init store entry for the new session
+          store.initSession(response.sessionId);
 
           // Navigate to new session (skip in overlay mode)
           session.lastLoadedSessionRef.current = response.sessionId;
@@ -547,7 +260,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         session.setIsInitializing(false);
       }
     },
-    [session.navigate, clearToolEvents, clearFileDiffs, clearThinkingSteps, isOverlayMode]
+    [session.navigate, sse.clearToolEvents, sse.clearFileDiffs, sse.clearThinkingSteps, isOverlayMode, store]
   );
 
   const disconnectFolder = useCallback(() => {
@@ -555,9 +268,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     session.setFolderPath(null);
     session.setFolderName(null);
     session.setError(null);
-    resetSSEState();
+    sse.resetState();
     console.log('[Cowork] Folder disconnected');
-  }, [resetSSEState]);
+  }, [sse.resetState]);
 
   const sendMessage = useCallback(
     async (text: string, images?: ChatImage[], attachments?: Attachment[], mcpId?: string) => {
@@ -569,6 +282,10 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         session.setSessionId(currentSessionId);
         session.lastLoadedSessionRef.current = currentSessionId;
         session.skipNextUrlEffectRef.current = true; // Prevent URL effect from reloading
+
+        // Init store entry for the new session
+        store.initSession(currentSessionId);
+
         if (!isOverlayMode) {
           session.navigate(`/c/${currentSessionId}`, { replace: true });
         }
@@ -586,11 +303,18 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       };
 
       // Clear previous thinking steps for new message (tool events persist)
-      clearThinkingSteps();
+      sse.clearThinkingSteps();
 
       session.setMessages((prev) => [...prev, userMessage]);
       session.setIsLoading(true);
       session.setError(null);
+
+      // Also update the store with the new user message
+      const storeState = store.getState(currentSessionId);
+      if (storeState) {
+        storeState.messages = [...storeState.messages, userMessage];
+        storeState.isLoading = true;
+      }
 
       try {
         // Always use sendAgentMessage - OpenCode is always running (sandbox or folder mode)
@@ -618,12 +342,12 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         ]);
       }
     },
-    [session.sessionId, coworkMode, selectedModel, session.navigate, isOverlayMode]
+    [session.sessionId, coworkMode, selectedModel, session.navigate, isOverlayMode, store]
   );
 
   const cancelGeneration = useCallback(async () => {
-    const isBusy = isAgentWorking || session.isLoading;
-    console.log('[Cowork] cancelGeneration called, guards:', { isAgentWorking, isLoading: session.isLoading, sessionId: session.sessionId, isCancelling });
+    const isBusy = sse.isAgentWorking || session.isLoading;
+    console.log('[Cowork] cancelGeneration called, guards:', { isAgentWorking: sse.isAgentWorking, isLoading: session.isLoading, sessionId: session.sessionId, isCancelling });
     if (!isBusy || !session.sessionId || isCancelling) return;
 
     setIsCancelling(true);
@@ -635,29 +359,28 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         clearTimeout(cancelFallbackRef.current);
         cancelFallbackRef.current = null;
       }
-      resetSSEState();
+      sse.resetState();
       session.setIsLoading(false);
     } catch (err) {
       console.error('[Cowork] Cancel generation error:', err);
       // On error, force-reset so user isn't stuck with the stop button
-      resetSSEState();
+      sse.resetState();
       session.setIsLoading(false);
     } finally {
       setIsCancelling(false);
     }
-  }, [isAgentWorking, session.isLoading, session.sessionId, isCancelling, resetSSEState, session.setIsLoading]);
+  }, [sse.isAgentWorking, session.isLoading, session.sessionId, isCancelling, sse.resetState, session.setIsLoading]);
 
   const clearError = useCallback(() => {
     session.setError(null);
   }, []);
 
   // --- Combine errors ---
-  const combinedError = session.error || sseError;
+  const combinedError = session.error || sse.error;
 
   // Guard isAgentWorking: only true when the working session matches the current session.
-  // This prevents a stale SSE flag from a different session leaking into the current tab's UI.
-  const sessionScopedIsAgentWorking = isAgentWorking &&
-    (!streamingForSessionId || streamingForSessionId === session.sessionId);
+  const sessionScopedIsAgentWorking = sse.isAgentWorking &&
+    (!sse.streamingForSessionId || sse.streamingForSessionId === session.sessionId);
 
   // --- Context Value ---
   const value: CoworkContextType = {
@@ -667,15 +390,15 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     folderPath: session.folderPath,
     folderName: session.folderName,
     isInitializing: session.isInitializing,
-    isConnected,
+    isConnected: sse.isConnected,
     isFolderConnected: session.isFolderConnected,
     isAgentWorking: sessionScopedIsAgentWorking,
     isCancelling,
-    streamingText,
-    currentMessageId,
-    toolEvents,
-    fileDiffs,
-    thinkingSteps,
+    streamingText: sse.streamingText,
+    currentMessageId: sse.currentMessageId,
+    toolEvents: sse.toolEvents,
+    fileDiffs: sse.fileDiffs,
+    thinkingSteps: sse.thinkingSteps,
     messages: session.messages,
     isLoading: session.isLoading,
     isResuming: session.isResuming,
@@ -689,8 +412,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     disconnectFolder,
     sendMessage,
     cancelGeneration,
-    clearToolEvents,
-    clearFileDiffs,
+    clearToolEvents: sse.clearToolEvents,
+    clearFileDiffs: sse.clearFileDiffs,
     error: combinedError,
     clearError,
   };

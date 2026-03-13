@@ -17,7 +17,7 @@ import {
 } from './coworkUtils';
 import type { ToolEvent, FileDiff, StoredMessage, StoredMessagePart } from '../../types/cowork';
 import type { Message, ThinkingStep, McpAppData } from '../../types/chat';
-import type { SessionSnapshot } from '../../hooks/useSessionCache';
+import type { SessionStore } from '../../hooks/useSessionStore';
 
 // --- SSE Dependencies ---
 // These are the SSE hook outputs that this session hook needs
@@ -31,21 +31,9 @@ interface SSEDeps {
   setToolEventsState: (events: ToolEvent[]) => void;
   setFileDiffsState: (diffs: FileDiff[]) => void;
   setThinkingStepsState: (steps: ThinkingStep[]) => void;
-  /** Immediately update SSE session filter ref (synchronous, bypasses React state) */
-  setActiveSessionIdImmediate: (id: string | null) => void;
   getSelectedModel?: () => { providerId: string; modelName: string } | null;
-  // Current SSE state (for snapshotting when navigating away)
-  toolEvents: ToolEvent[];
-  fileDiffs: FileDiff[];
-  thinkingSteps: ThinkingStep[];
-  // Session cache for instant switching
-  cache: {
-    saveSnapshot: (sessionId: string, snapshot: SessionSnapshot) => void;
-    getSnapshot: (sessionId: string) => SessionSnapshot | undefined;
-    hasSnapshot: (sessionId: string) => boolean;
-    wasIdleWhileAway: (sessionId: string) => boolean;
-    clearIdleWhileAway: (sessionId: string) => void;
-  };
+  // Session store for per-session live state
+  store: SessionStore;
   // Injected route params (decoupled from react-router)
   urlSessionId?: string;
   navigate: (path: string, options?: { replace?: boolean }) => void;
@@ -82,7 +70,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
   // --- Reset all state helper ---
   const resetAllState = useCallback(() => {
     console.log('[Cowork] Resetting all state');
-    sse.setActiveSessionIdImmediate(null);
     setSessionId(null);
     setOpencodeSessionId(null);
     setSessionTitle(null);
@@ -96,7 +83,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
     sse.clearThinkingSteps();
     sse.resetState();
     lastLoadedSessionRef.current = null;
-  }, [sse.clearToolEvents, sse.clearFileDiffs, sse.clearThinkingSteps, sse.resetState, sse.setActiveSessionIdImmediate]);
+  }, [sse.clearToolEvents, sse.clearFileDiffs, sse.clearThinkingSteps, sse.resetState]);
 
   // --- Load session from API ---
   const loadSession = useCallback(async (id: string) => {
@@ -113,10 +100,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
 
     console.log('[Cowork] Loading session:', id);
     isCurrentlyLoadingRef.current = true;
-
-    // Immediately update SSE filter BEFORE resetting state, so any in-flight
-    // events from the old session are rejected synchronously.
-    sse.setActiveSessionIdImmediate(id);
 
     setIsLoading(true);
     setMessages([]);
@@ -252,14 +235,11 @@ export const useCoworkSession = (sse: SSEDeps) => {
           }
 
           // Build content from ALL text parts (sorted by ULID = chronological)
-          // Group text parts that are separated by non-text parts (tool, reasoning)
-          // and join groups with a visual separator (---) to distinguish agent streams
           let messageContent = '';
           if (msg.role === 'assistant') {
             const allParts = (msg.parts || [])
               .sort((a: StoredMessagePart, b: StoredMessagePart) => a.id.localeCompare(b.id));
 
-            // Walk through all parts in order, grouping consecutive text parts
             const textGroups: string[][] = [];
             let currentGroup: string[] = [];
             let lastWasText = false;
@@ -269,7 +249,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
                 currentGroup.push(part.text);
                 lastWasText = true;
               } else {
-                // Non-text part encountered — if we had text, close the group
                 if (lastWasText && currentGroup.length > 0) {
                   textGroups.push(currentGroup);
                   currentGroup = [];
@@ -277,13 +256,11 @@ export const useCoworkSession = (sse: SSEDeps) => {
                 lastWasText = false;
               }
             }
-            // Don't forget the last group
             if (currentGroup.length > 0) {
               textGroups.push(currentGroup);
             }
 
             if (textGroups.length > 0) {
-              // Join parts within each group with \n\n, and groups with --- separator
               messageContent = textGroups
                 .map(group => group.join('\n\n'))
                 .join('\n\n---\n\n');
@@ -294,8 +271,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
             messageContent = msg.content || '';
           }
 
-          // Build reasoning from ALL reasoning parts (sorted by ULID = chronological)
-          // Fallback to finalReasoning for backwards compatibility
+          // Build reasoning from ALL reasoning parts
           let messageReasoning = '';
           if (msg.role === 'assistant') {
             const reasoningParts = (msg.parts || [])
@@ -309,9 +285,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
               : (msg.finalReasoning || (msg as any).reasoning || '');
           }
 
-          // Parse reasoning with proper header detection (one step per header)
           let thinkingSteps: ThinkingStep[] | undefined = undefined;
-
           if (messageReasoning) {
             const steps = buildThinkingStepsFromReasoning(msg.id, messageReasoning);
             if (steps.length > 0) {
@@ -332,14 +306,12 @@ export const useCoworkSession = (sse: SSEDeps) => {
                 elements: (p as any).parsedData?.elements || '',
                 toolName: p.tool || '',
                 textContent: (p as any).parsedData?.textContent || '',
-                // Canva-specific
                 designId: (p as any).parsedData?.designId || '',
                 title: (p as any).parsedData?.title || '',
                 editUrl: (p as any).parsedData?.editUrl || '',
                 viewUrl: (p as any).parsedData?.viewUrl || '',
                 thumbnailUrl: (p as any).parsedData?.thumbnailUrl || '',
                 candidates: (p as any).parsedData?.candidates || undefined,
-                // Stitch-specific
                 imageUrl: (p as any).parsedData?.imageUrl || '',
                 screens: (p as any).parsedData?.screens || undefined,
                 code: (p as any).parsedData?.code || '',
@@ -351,7 +323,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
             role: msg.role === 'assistant' ? 'agent' : 'user',
             content: messageContent,
             isStreaming: false,
-            isAgentMode: true, // Always agent mode - OpenCode is always running (sandbox or folder)
+            isAgentMode: true,
             thinkingSteps: thinkingSteps,
             mcpApps,
           };
@@ -375,7 +347,18 @@ export const useCoworkSession = (sse: SSEDeps) => {
         lastLoadedSessionRef.current = id;
         console.log('[Cowork] Loaded session:', id, 'with', loadedMessages.length, 'messages');
 
-        // Resume backend session (for opencode: spawns server + injects history, for simple: sets state)
+        // Also populate the store with loaded data so future tab switches are instant
+        sse.store.initSession(id);
+        sse.store.setSessionState(id, {
+          messages: loadedMessages,
+          toolEvents: allToolEvents,
+          fileDiffs: allFileDiffs,
+          thinkingSteps: [],
+          sessionTitle: session.title,
+          isLoading: false,
+        });
+
+        // Resume backend session
         try {
           setIsResuming(true);
           const model = sse.getSelectedModel?.();
@@ -402,105 +385,29 @@ export const useCoworkSession = (sse: SSEDeps) => {
       setIsLoading(false);
       isCurrentlyLoadingRef.current = false;
     }
-  }, [sse.resetState, sse.setToolEventsState, sse.setFileDiffsState, sse.setThinkingStepsState]);
+  }, [sse.resetState, sse.setToolEventsState, sse.setFileDiffsState, sse.setThinkingStepsState, sse.store]);
 
-  // --- Save snapshot of current session before leaving ---
-  const saveCurrentSnapshot = useCallback(() => {
-    if (sessionId && messages.length > 0) {
-      sse.cache.saveSnapshot(sessionId, {
-        messages,
-        toolEvents: sse.toolEvents,
-        fileDiffs: sse.fileDiffs,
-        thinkingSteps: sse.thinkingSteps,
-      });
-      console.log('[Cowork] Saved snapshot for session:', sessionId, `(${messages.length} messages)`);
-    }
-  }, [sessionId, messages, sse.toolEvents, sse.fileDiffs, sse.thinkingSteps, sse.cache]);
+  // --- Restore session from store (instant, no DB fetch) ---
+  const restoreFromStore = useCallback((id: string) => {
+    const storeState = sse.store.getState(id);
+    if (!storeState) return false;
 
-  // --- Silent session refresh (no skeleton, no message clearing) ---
-  // Used after restoring from snapshot when a session went idle while away.
-  // Updates tool events, diffs, thinking steps from DB without disrupting the UI.
-  const loadSessionSilent = useCallback(async (id: string) => {
-    try {
-      const session = await fetchSession(id);
-      if (!session) return;
+    console.log('[Cowork] Restoring from store:', id, `(${storeState.messages.length} messages)`);
 
-      // Re-extract tool events and file diffs from the full session data
-      const allToolEvents: ToolEvent[] = [];
-      const allFileDiffs: FileDiff[] = [];
-
-      for (const msg of session.messages) {
-        if (msg.role !== 'assistant') continue;
-
-        if (msg.toolCalls?.length) {
-          allToolEvents.push(...msg.toolCalls.map((tc: any) => convertToolCallToEvent(tc, msg.id)));
-        }
-        if (msg.fileDiffs?.length) {
-          allFileDiffs.push(...msg.fileDiffs.map(convertFileDiff));
-        }
-        if (msg.parts?.length) {
-          for (const p of msg.parts) {
-            if (p.type === 'tool' && !allToolEvents.find((t: ToolEvent) => t.id === p.id)) {
-              allToolEvents.push(convertToolCallToEvent({
-                id: p.id, tool: p.tool, status: p.status,
-                displayType: p.displayType, title: p.title,
-                input: p.input, output: p.output,
-                parsedData: (p as any).parsedData, timestamp: p.timestamp,
-              }, msg.id));
-            }
-            if (p.type === 'file_diff' && !allFileDiffs.find((d: FileDiff) => d.path === p.path)) {
-              allFileDiffs.push(convertFileDiff({
-                id: p.id, path: p.path, operation: p.operation,
-                summary: p.summary, hunks: p.hunks, raw: p.raw,
-                timestamp: p.timestamp,
-              }));
-            }
-          }
-        }
-      }
-
-      if (allToolEvents.length > 0) sse.setToolEventsState(allToolEvents);
-      if (allFileDiffs.length > 0) sse.setFileDiffsState(allFileDiffs);
-
-      // Also update session metadata
-      setSessionTitle(session.title);
-      setFolderPath(session.folderPath);
-      if (session.folderPath) {
-        setFolderName(session.folderPath.split(/[/\\]/).pop() || session.folderPath);
-      }
-
-      // Dispatch title event so the tab updates atomically
-      if (session.title) {
-        window.dispatchEvent(new CustomEvent('session-title-updated', {
-          detail: { sessionId: id, title: session.title },
-        }));
-      }
-
-      console.log('[Cowork] Silent refresh complete for:', id);
-    } catch (err) {
-      console.error('[Cowork] Silent refresh failed:', err);
-    }
-  }, [sse.setToolEventsState, sse.setFileDiffsState]);
-
-  // --- Restore session from snapshot (instant, no DB fetch) ---
-  const restoreFromSnapshot = useCallback((id: string, snapshot: SessionSnapshot) => {
-    console.log('[Cowork] Restoring from snapshot:', id, `(${snapshot.messages.length} messages)`);
-
-    // Immediately update SSE filter BEFORE resetting state
-    sse.setActiveSessionIdImmediate(id);
-
-    // Reset ALL SSE transient state first (streamingText, isAgentWorking, etc.)
+    // Reset SSE React state first
     sse.resetState();
 
     setSessionId(id);
-    setMessages(snapshot.messages);
-    // Snapshot sessions are not loading — clear any stale loading state
+    setSessionTitle(storeState.sessionTitle);
+    setMessages(storeState.messages);
     setIsLoading(false);
-    sse.setToolEventsState(snapshot.toolEvents);
-    sse.setFileDiffsState(snapshot.fileDiffs);
-    sse.setThinkingStepsState(snapshot.thinkingSteps);
+
+    // Push all store state to React
+    sse.store.pushToReact(id);
+
     lastLoadedSessionRef.current = id;
-  }, [sse.resetState, sse.setToolEventsState, sse.setFileDiffsState, sse.setThinkingStepsState]);
+    return true;
+  }, [sse.resetState, sse.store]);
 
   // --- MAIN URL SYNC EFFECT ---
   // This is the ONLY effect that should react to URL changes
@@ -520,33 +427,15 @@ export const useCoworkSession = (sse: SSEDeps) => {
     if (urlSessionId) {
       // We have a session ID in URL - load it if different
       if (urlSessionId !== lastLoadedSessionRef.current) {
-        // Save snapshot of current session before switching
-        saveCurrentSnapshot();
-
-        // Always try snapshot first for instant display (no skeleton)
-        const wasIdle = sse.cache.wasIdleWhileAway(urlSessionId);
-        if (wasIdle) {
-          sse.cache.clearIdleWhileAway(urlSessionId);
-        }
-
-        const snapshot = sse.cache.getSnapshot(urlSessionId);
-        if (snapshot) {
-          // Instant restore from cache — no DB fetch, no skeleton
-          restoreFromSnapshot(urlSessionId, snapshot);
-          // If session went idle while away, silently refresh in background
-          // to pick up complete tool events, diffs, thinking steps
-          if (wasIdle) {
-            console.log('[Cowork] Session went idle while away — silent background refresh:', urlSessionId);
-            loadSessionSilent(urlSessionId);
-          }
-        } else {
-          // No cache — load from DB (show skeleton)
+        // Try store first for instant display (no skeleton)
+        const restored = restoreFromStore(urlSessionId);
+        if (!restored) {
+          // No store entry — load from DB (show skeleton)
           loadSession(urlSessionId);
         }
       }
     } else {
-      // No session ID in URL (/cowork) - save snapshot and reset
-      saveCurrentSnapshot();
+      // No session ID in URL (/cowork) - reset
       if (lastLoadedSessionRef.current !== null || messages.length > 0) {
         resetAllState();
       }
@@ -570,9 +459,15 @@ export const useCoworkSession = (sse: SSEDeps) => {
         setSessionTitle(title);
       }
 
+      // Also update the store's session title
+      const storeState = sse.store.getState(updatedSessionId);
+      if (storeState) {
+        storeState.sessionTitle = title;
+      }
+
       sse.clearSessionUpdates();
     }
-  }, [sse.sessionUpdates, sessionId, sse.clearSessionUpdates]);
+  }, [sse.sessionUpdates, sessionId, sse.clearSessionUpdates, sse.store]);
 
   // --- Listen for "New Chat" click when already at /cowork ---
   useEffect(() => {

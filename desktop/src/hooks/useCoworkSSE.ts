@@ -12,7 +12,7 @@ import type {
   SSESessionUpdatedEvent,
 } from '../types/cowork';
 import type { ThinkingStep } from '../types/chat';
-import { useSSEEventHandlers } from './useCoworkSSEEventHandlers';
+import type { SessionStore } from './useSessionStore';
 
 const SSE_URL = 'http://localhost:3000/api/events';
 
@@ -20,10 +20,7 @@ const SSE_URL = 'http://localhost:3000/api/events';
 
 interface UseCoworkSSEOptions {
   enabled?: boolean;
-  activeSessionId?: string | null;
-  onIdleWhileAway?: (sessionId: string) => void;
-  /** Buffer streaming text for background sessions */
-  bufferBackgroundText?: (sessionId: string, partId: string, text: string, messageId: string) => void;
+  store: SessionStore;
 }
 
 interface UseCoworkSSEReturn {
@@ -47,14 +44,18 @@ interface UseCoworkSSEReturn {
   setToolEventsState: (events: ToolEvent[]) => void;
   setFileDiffsState: (diffs: FileDiff[]) => void;
   setThinkingStepsState: (steps: ThinkingStep[]) => void;
-  /** Immediately update the SSE session filter (bypasses React async state) */
-  setActiveSessionIdImmediate: (id: string | null) => void;
+  setStreamingText: React.Dispatch<React.SetStateAction<string>>;
+  setCurrentMessageId: React.Dispatch<React.SetStateAction<string | null>>;
+  setIsAgentWorking: React.Dispatch<React.SetStateAction<boolean>>;
+  setIsThinkingComplete: React.Dispatch<React.SetStateAction<boolean>>;
+  setIsLoading: React.Dispatch<React.SetStateAction<boolean>>;
+  setStreamingForSessionId: React.Dispatch<React.SetStateAction<string | null>>;
 }
 
 // --- Hook ---
 
-export const useCoworkSSE = (options: UseCoworkSSEOptions = {}): UseCoworkSSEReturn => {
-  const { enabled = true, activeSessionId = null, onIdleWhileAway, bufferBackgroundText } = options;
+export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn => {
+  const { enabled = true, store } = options;
 
   const [isConnected, setIsConnected] = useState(false);
   const [toolEvents, setToolEvents] = useState<ToolEvent[]>([]);
@@ -64,61 +65,17 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions = {}): UseCoworkSSERet
   const [currentMessageId, setCurrentMessageId] = useState<string | null>(null);
   const [isAgentWorking, setIsAgentWorking] = useState(false);
   const [isThinkingComplete, setIsThinkingComplete] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sessionUpdates, setSessionUpdates] = useState<SSESessionUpdatedEvent | null>(null);
-  // Track which session the current streaming data belongs to
   const [streamingForSessionId, setStreamingForSessionId] = useState<string | null>(null);
 
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Refs for values accessed inside event listeners (avoids stale closures)
-  const activeSessionIdRef = useRef<string | null>(activeSessionId);
-  const onIdleWhileAwayRef = useRef(onIdleWhileAway);
-
-  const bufferBackgroundTextRef = useRef(bufferBackgroundText);
-
-  // Keep refs in sync
-  useEffect(() => { activeSessionIdRef.current = activeSessionId; }, [activeSessionId]);
-  useEffect(() => { onIdleWhileAwayRef.current = onIdleWhileAway; }, [onIdleWhileAway]);
-  useEffect(() => { bufferBackgroundTextRef.current = bufferBackgroundText; }, [bufferBackgroundText]);
-
-  // Helper: check if an event belongs to the active session
-  const isActiveSession = (eventSessionId?: string): boolean => {
-    // No sessionId on event — accept (system events, etc.)
-    if (!eventSessionId) return true;
-    // No active session (new chat / fresh state) — reject session-specific events
-    // so background streams don't bleed into an empty chat view.
-    if (!activeSessionIdRef.current) return false;
-    return eventSessionId === activeSessionIdRef.current;
-  };
-
-  // Event handlers (extracted to separate hook)
-  const {
-    currentReasoningRef,
-    textPartsRef,
-    currentTextMessageIdRef,
-    previousStreamsTextRef,
-    handleAgentStream,
-    handleAgentReasoning,
-    handleThinkingComplete,
-    handleAgentTool,
-    handleFileChange,
-    handleMessageComplete,
-    handleSessionIdle,
-    handleError,
-    handleSessionUpdated,
-  } = useSSEEventHandlers({
-    setStreamingText,
-    setCurrentMessageId,
-    setIsAgentWorking,
-    setIsThinkingComplete,
-    setThinkingSteps,
-    setToolEvents,
-    setFileDiffs,
-    setError,
-    setSessionUpdates,
-  });
+  // Stable ref for the store so event listeners don't go stale
+  const storeRef = useRef(store);
+  useEffect(() => { storeRef.current = store; }, [store]);
 
   // --- SSE Connection ---
 
@@ -152,7 +109,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions = {}): UseCoworkSSERet
       }, 3000);
     };
 
-    // --- Event Listeners (with session filtering) ---
+    // --- Event Listeners (ALL events route to the store, no filtering) ---
 
     eventSource.addEventListener('system', (e) => {
       const data = JSON.parse(e.data);
@@ -161,74 +118,63 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions = {}): UseCoworkSSERet
 
     eventSource.addEventListener('agent_stream', (e) => {
       const data: SSEAgentStreamEvent = JSON.parse(e.data);
-      if (!isActiveSession(data.sessionId)) {
-        // Buffer text for background sessions instead of dropping
-        if (data.sessionId && data.id && data.text) {
-          bufferBackgroundTextRef.current?.(data.sessionId, data.id, data.text, data.messageId || 'unknown');
-        }
-        return;
-      }
-      if (data.sessionId) setStreamingForSessionId(data.sessionId);
-      handleAgentStream(data);
+      if (!data.sessionId) return;
+      storeRef.current.processStreamEvent(data.sessionId, data);
     });
 
     eventSource.addEventListener('agent_tool', (e) => {
       const data: SSEAgentToolEvent = JSON.parse(e.data);
-      if (!isActiveSession(data.sessionId)) return;
-      handleAgentTool(data);
+      if (!data.sessionId) return;
+      storeRef.current.processToolEvent(data.sessionId, data);
     });
 
     eventSource.addEventListener('agent_reasoning', (e) => {
       const data = JSON.parse(e.data);
-      if (!isActiveSession(data.sessionId)) return;
-      if (data.sessionId) setStreamingForSessionId(data.sessionId);
+      if (!data.sessionId) return;
       console.log('[SSE] Reasoning:', data.text?.substring(0, 50));
-      handleAgentReasoning(data);
+      storeRef.current.processReasoningEvent(data.sessionId, data);
     });
 
     eventSource.addEventListener('thinking_complete', (e) => {
       const data = JSON.parse(e.data);
-      if (!isActiveSession(data.sessionId)) return;
-      handleThinkingComplete(data);
+      if (!data.sessionId) return;
+      storeRef.current.processThinkingComplete(data.sessionId);
     });
 
     eventSource.addEventListener('file_change', (e) => {
       const data: SSEFileChangeEvent = JSON.parse(e.data);
-      if (!isActiveSession(data.sessionId)) return;
-      handleFileChange(data);
+      if (!data.sessionId) return;
+      storeRef.current.processFileChangeEvent(data.sessionId, data);
     });
 
     eventSource.addEventListener('message_complete', (e) => {
       const data: SSEMessageCompleteEvent = JSON.parse(e.data);
-      if (!isActiveSession(data.sessionId)) return;
-      handleMessageComplete(data);
+      console.log('[SSE] Message complete:', data.id);
+      // Don't set isAgentWorking = false — wait for session_idle
     });
 
     eventSource.addEventListener('session_idle', (e) => {
       const data = JSON.parse(e.data);
       const eventSessionId = data.sessionId;
-
-      if (isActiveSession(eventSessionId)) {
-        // Active session went idle — process normally
-        handleSessionIdle();
-      } else if (eventSessionId) {
-        // Background session went idle — notify cache for deferred refresh
-        console.log('[SSE] Background session idle:', eventSessionId);
-        onIdleWhileAwayRef.current?.(eventSessionId);
+      if (eventSessionId) {
+        console.log('[SSE] Session idle:', eventSessionId);
+        storeRef.current.processIdleEvent(eventSessionId);
       }
     });
 
     eventSource.addEventListener('session_status', (e) => {
       const data = JSON.parse(e.data);
-      if (!isActiveSession(data.sessionId)) return;
       console.log('[SSE] Session status:', data.status);
     });
 
     eventSource.addEventListener('error', (e) => {
       try {
         const data: SSEErrorEvent = JSON.parse((e as MessageEvent).data);
-        if (!isActiveSession(data.sessionId)) return;
-        handleError(data);
+        if (data.sessionId) {
+          storeRef.current.processError(data.sessionId, data.message);
+        }
+        // Also set local error state for display
+        setError(data.message);
       } catch {
         // Native SSE error
       }
@@ -247,20 +193,10 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions = {}): UseCoworkSSERet
     // session_updated is GLOBAL — always process (for sidebar title updates)
     eventSource.addEventListener('session_updated', (e) => {
       const data: SSESessionUpdatedEvent = JSON.parse(e.data);
-      handleSessionUpdated(data);
+      console.log('[SSE] Session updated:', data.sessionId, data.title);
+      setSessionUpdates(data);
     });
-  }, [
-    enabled,
-    handleAgentStream,
-    handleAgentTool,
-    handleAgentReasoning,
-    handleThinkingComplete,
-    handleFileChange,
-    handleMessageComplete,
-    handleSessionIdle,
-    handleError,
-    handleSessionUpdated,
-  ]);
+  }, [enabled]);
 
   // --- Lifecycle ---
 
@@ -292,7 +228,6 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions = {}): UseCoworkSSERet
 
   const clearThinkingSteps = useCallback(() => {
     setThinkingSteps([]);
-    currentReasoningRef.current = null;
   }, []);
 
   const clearSessionUpdates = useCallback(() => {
@@ -310,10 +245,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions = {}): UseCoworkSSERet
     setError(null);
     setSessionUpdates(null);
     setStreamingForSessionId(null);
-    currentReasoningRef.current = null;
-    textPartsRef.current.clear();
-    currentTextMessageIdRef.current = null;
-    previousStreamsTextRef.current = '';
+    setIsLoading(false);
   }, []);
 
   const setToolEventsState = useCallback((events: ToolEvent[]) => {
@@ -326,11 +258,6 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions = {}): UseCoworkSSERet
 
   const setThinkingStepsState = useCallback((steps: ThinkingStep[]) => {
     setThinkingSteps(steps);
-  }, []);
-
-  // Immediately update the SSE session filter ref (synchronous, no render cycle)
-  const setActiveSessionIdImmediate = useCallback((id: string | null) => {
-    activeSessionIdRef.current = id;
   }, []);
 
   return {
@@ -353,6 +280,11 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions = {}): UseCoworkSSERet
     setToolEventsState,
     setFileDiffsState,
     setThinkingStepsState,
-    setActiveSessionIdImmediate,
+    setStreamingText,
+    setCurrentMessageId,
+    setIsAgentWorking,
+    setIsThinkingComplete,
+    setIsLoading,
+    setStreamingForSessionId,
   };
 };

@@ -1,0 +1,768 @@
+// hooks/useSessionStore.ts
+// Per-session state store. Manages a Map<string, SessionLiveState> in a ref.
+// SSE events route here; only the active session's data flows to React state.
+
+import { useRef, useCallback } from 'react';
+import type {
+  ToolEvent,
+  FileDiff,
+  SSEAgentStreamEvent,
+  SSEAgentToolEvent,
+  SSEFileChangeEvent,
+} from '../types/cowork';
+import type { Message, ThinkingStep } from '../types/chat';
+
+// --- Per-session live state ---
+
+export interface SessionLiveState {
+  // Core state
+  messages: Message[];
+  streamingText: string;
+  currentMessageId: string | null;
+  isAgentWorking: boolean;
+  isThinkingComplete: boolean;
+  thinkingSteps: ThinkingStep[];
+  toolEvents: ToolEvent[];
+  fileDiffs: FileDiff[];
+  sessionTitle: string | null;
+  isLoading: boolean;
+
+  // SSE accumulation state (per-session, replaces shared refs)
+  textParts: Map<string, string>;
+  currentTextMessageId: string | null;
+  previousStreamsText: string;
+  currentReasoning: {
+    messageId: string;
+    currentHeader: string | null;
+    text: string;
+  } | null;
+}
+
+const STREAM_SEPARATOR = '\n\n---\n\n';
+
+function createEmptyState(): SessionLiveState {
+  return {
+    messages: [],
+    streamingText: '',
+    currentMessageId: null,
+    isAgentWorking: false,
+    isThinkingComplete: false,
+    thinkingSteps: [],
+    toolEvents: [],
+    fileDiffs: [],
+    sessionTitle: null,
+    isLoading: false,
+    textParts: new Map(),
+    currentTextMessageId: null,
+    previousStreamsText: '',
+    currentReasoning: null,
+  };
+}
+
+// --- Pure helpers (shared between store and event handlers) ---
+
+export function extractFirstHeader(text: string): string | null {
+  if (!text) return null;
+  const headerMatch = text.match(/^\*\*(.+?)\*\*/m);
+  return headerMatch ? headerMatch[1].trim() : null;
+}
+
+export function buildThinkingSteps(messageId: string, text: string): ThinkingStep[] {
+  if (!text || text.trim() === '') return [];
+
+  const headerRegex = /^\*\*(.+?)\*\*$/gm;
+  let match;
+  const headers: { title: string; index: number }[] = [];
+
+  while ((match = headerRegex.exec(text)) !== null) {
+    headers.push({ title: match[1].trim(), index: match.index });
+  }
+
+  if (headers.length === 0) {
+    return [{
+      id: `thinking-${messageId}-0`,
+      title: 'Thinking',
+      subEvents: [{ type: 'log', text: text.trim() }],
+      isCoworkMode: true,
+    }];
+  }
+
+  const steps: ThinkingStep[] = [];
+  for (let i = 0; i < headers.length; i++) {
+    const currentHeader = headers[i];
+    const nextHeader = headers[i + 1];
+    const startPos = currentHeader.index + currentHeader.title.length + 4;
+    const endPos = nextHeader ? nextHeader.index : text.length;
+    const content = text.slice(startPos, endPos).trim();
+
+    steps.push({
+      id: `thinking-${messageId}-${i}`,
+      title: currentHeader.title,
+      subEvents: content ? [{ type: 'status', text: content }] : [],
+      isCoworkMode: true,
+    });
+  }
+  return steps;
+}
+
+/** Build accumulated text from a session's textParts + previousStreamsText */
+function buildAccumulatedText(s: SessionLiveState): string {
+  const allPartIds = Array.from(s.textParts.keys()).sort();
+  const currentStreamText = allPartIds
+    .map(id => s.textParts.get(id))
+    .filter(Boolean)
+    .join('\n\n');
+
+  return s.previousStreamsText
+    ? s.previousStreamsText + STREAM_SEPARATOR + currentStreamText
+    : currentStreamText;
+}
+
+// --- Message-building helpers (imperative, replaces the 5 useEffects) ---
+
+function syncThinkingStepsToMessages(s: SessionLiveState): void {
+  if (s.thinkingSteps.length === 0) return;
+  const msgs = s.messages;
+  const lastMsg = msgs[msgs.length - 1];
+
+  if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
+    s.messages = [...msgs];
+    s.messages[s.messages.length - 1] = {
+      ...lastMsg,
+      thinkingSteps: [...s.thinkingSteps],
+      isAgentMode: true,
+    };
+    return;
+  }
+
+  if (!lastMsg || lastMsg.role === 'user') {
+    s.messages = [
+      ...msgs,
+      {
+        role: 'agent',
+        content: '',
+        isStreaming: true,
+        thinkingSteps: [...s.thinkingSteps],
+        isAgentMode: true,
+      },
+    ];
+    return;
+  }
+
+  if (lastMsg.role === 'agent' && !lastMsg.isStreaming) {
+    const existingThinkingId = lastMsg.thinkingSteps?.[0]?.id;
+    const newThinkingId = s.thinkingSteps[0]?.id;
+    if (existingThinkingId !== newThinkingId) {
+      s.messages = [
+        ...msgs,
+        {
+          role: 'agent',
+          content: '',
+          isStreaming: true,
+          thinkingSteps: [...s.thinkingSteps],
+          isAgentMode: true,
+        },
+      ];
+    }
+  }
+}
+
+function syncStreamingTextToMessages(s: SessionLiveState): void {
+  if (!s.streamingText) return;
+  const msgs = s.messages;
+  const lastMsg = msgs[msgs.length - 1];
+
+  if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
+    s.messages = [...msgs];
+    s.messages[s.messages.length - 1] = {
+      ...lastMsg,
+      content: s.streamingText,
+    };
+    return;
+  }
+
+  if (!lastMsg || lastMsg.role === 'user') {
+    s.messages = [
+      ...msgs,
+      {
+        role: 'agent',
+        content: s.streamingText,
+        isStreaming: true,
+        isAgentMode: true,
+      },
+    ];
+  }
+}
+
+function syncToolEventsToMessages(s: SessionLiveState): void {
+  const relevantTools = s.toolEvents.filter((t) => t.displayType !== 'mcp_app');
+  if (relevantTools.length === 0) return;
+  if (s.messages.length === 0) return;
+
+  const lastIdx = s.messages.length - 1;
+  const lastMsg = s.messages[lastIdx];
+  if (lastMsg.role !== 'agent') return;
+
+  const toolCalls = relevantTools.map((t) => ({
+    name: t.tool,
+    status: t.status,
+  }));
+
+  const existingKey = (lastMsg.activeToolCalls || []).map((t) => `${t.name}:${t.status}`).join(',');
+  const newKey = toolCalls.map((t) => `${t.name}:${t.status}`).join(',');
+  if (existingKey === newKey) return;
+
+  s.messages = [...s.messages];
+  s.messages[lastIdx] = { ...lastMsg, activeToolCalls: toolCalls };
+}
+
+function syncMcpAppEventsToMessages(s: SessionLiveState): void {
+  const mcpAppEvents = s.toolEvents.filter(
+    (t) => t.displayType === 'mcp_app' && t.status === 'completed'
+  );
+  if (mcpAppEvents.length === 0) return;
+  if (s.messages.length === 0) return;
+
+  const lastIdx = s.messages.length - 1;
+  const lastMsg = s.messages[lastIdx];
+  if (lastMsg.role !== 'agent') return;
+
+  const allMcpApps = mcpAppEvents.map((e) => ({
+    id: e.id,
+    appType: e.data.appType || 'excalidraw',
+    elements: e.data.elements || '',
+    toolName: e.data.toolName || e.tool,
+    textContent: e.data.textContent || '',
+    designId: e.data.designId || '',
+    title: e.data.title || '',
+    editUrl: e.data.editUrl || '',
+    viewUrl: e.data.viewUrl || '',
+    thumbnailUrl: e.data.thumbnailUrl || '',
+    candidates: e.data.candidates || undefined,
+    imageUrl: e.data.imageUrl || '',
+    screens: e.data.screens || undefined,
+    code: e.data.code || '',
+    sourceCode: e.data.sourceCode || '',
+    files: e.data.files || undefined,
+    filePath: e.data.filePath || '',
+    compositionId: e.data.compositionId || '',
+    renderStatus: e.data.renderStatus || '',
+    videoUrl: e.data.videoUrl || '',
+    bundleUrl: e.data.bundleUrl || '',
+    renderId: e.data.renderId || '',
+    durationInFrames: e.data.durationInFrames || 0,
+    fps: e.data.fps || 0,
+    width: e.data.width || 0,
+    height: e.data.height || 0,
+  }));
+
+  // Remotion: merge ALL create_video events' files into a single card.
+  // Defer until agent is idle so all files/metadata are finalized before rendering.
+  const remotionApps = s.isAgentWorking
+    ? []
+    : allMcpApps.filter((a) => a.appType === 'remotion');
+  const nonRemotionApps = allMcpApps.filter((a) => a.appType !== 'remotion');
+
+  if (remotionApps.length > 0) {
+    const mergedFiles: Record<string, string> = {};
+    for (const app of remotionApps) {
+      if (app.files && typeof app.files === 'object') {
+        Object.assign(mergedFiles, app.files);
+      }
+    }
+    const successEvents = remotionApps.filter((a) => a.renderStatus !== 'error');
+    const latest = successEvents.length > 0
+      ? successEvents[successEvents.length - 1]
+      : remotionApps[remotionApps.length - 1];
+    let bestDuration = 0;
+    let bestFps = 0;
+    let bestWidth = 0;
+    let bestHeight = 0;
+    for (const app of remotionApps) {
+      if ((app.durationInFrames || 0) > bestDuration) bestDuration = app.durationInFrames || 0;
+      if ((app.fps || 0) > bestFps) bestFps = app.fps || 0;
+      if ((app.width || 0) > bestWidth) bestWidth = app.width || 0;
+      if ((app.height || 0) > bestHeight) bestHeight = app.height || 0;
+    }
+    nonRemotionApps.push({
+      ...latest,
+      files: Object.keys(mergedFiles).length > 0 ? mergedFiles : undefined,
+      sourceCode: Object.keys(mergedFiles).length > 0
+        ? Object.values(mergedFiles).join('\n\n')
+        : latest.sourceCode,
+      durationInFrames: bestDuration || latest.durationInFrames,
+      fps: bestFps || latest.fps,
+      width: bestWidth || latest.width,
+      height: bestHeight || latest.height,
+    });
+  }
+
+  // Deduplicate non-remotion
+  const seen = new Map<string, typeof nonRemotionApps[0]>();
+  for (const app of nonRemotionApps) {
+    const key = app.appType === 'remotion' ? 'remotion' : (app.imageUrl || app.thumbnailUrl || app.elements || app.id);
+    const existing = seen.get(key);
+    if (!existing) {
+      seen.set(key, app);
+    } else {
+      const existingScore = (existing.screens?.length || 0) + (existing.code ? 1 : 0);
+      const newScore = (app.screens?.length || 0) + (app.code ? 1 : 0);
+      if (newScore > existingScore) seen.set(key, app);
+    }
+  }
+  const mcpApps = Array.from(seen.values());
+
+  const existingKey = (lastMsg.mcpApps || []).map((a: any) => `${a.id}:${a.appType === 'remotion' ? Object.keys(a.files || {}).length : ''}`).join(',');
+  const newKey = mcpApps.map((a) => `${a.id}:${a.appType === 'remotion' ? Object.keys(a.files || {}).length : ''}`).join(',');
+  if (existingKey === newKey) return;
+
+  s.messages = [...s.messages];
+  s.messages[lastIdx] = { ...lastMsg, mcpApps };
+}
+
+function markMessageComplete(s: SessionLiveState): void {
+  if (s.messages.length === 0) return;
+  const lastMsg = s.messages[s.messages.length - 1];
+  if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
+    s.messages = [...s.messages];
+    s.messages[s.messages.length - 1] = {
+      ...lastMsg,
+      isStreaming: false,
+      thinkingSteps: s.thinkingSteps.length > 0 ? [...s.thinkingSteps] : lastMsg.thinkingSteps,
+      fullThinkingHistory: s.thinkingSteps.length > 0 ? [...s.thinkingSteps] : undefined,
+    };
+    s.isLoading = false;
+  }
+}
+
+// --- React state sync callback type ---
+
+export interface ActiveSessionSync {
+  setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
+  setStreamingText: React.Dispatch<React.SetStateAction<string>>;
+  setCurrentMessageId: React.Dispatch<React.SetStateAction<string | null>>;
+  setIsAgentWorking: React.Dispatch<React.SetStateAction<boolean>>;
+  setIsThinkingComplete: React.Dispatch<React.SetStateAction<boolean>>;
+  setThinkingSteps: (steps: ThinkingStep[]) => void;
+  setToolEvents: (events: ToolEvent[]) => void;
+  setFileDiffs: (diffs: FileDiff[]) => void;
+  setStreamingForSessionId: React.Dispatch<React.SetStateAction<string | null>>;
+  setIsLoading: React.Dispatch<React.SetStateAction<boolean>>;
+}
+
+// --- The hook ---
+
+export const useSessionStore = () => {
+  const mapRef = useRef<Map<string, SessionLiveState>>(new Map());
+  const activeSessionIdRef = useRef<string | null>(null);
+  const syncRef = useRef<ActiveSessionSync | null>(null);
+
+  /** Register the active session ID and React state setters */
+  const setActiveSession = useCallback((sessionId: string | null, sync: ActiveSessionSync | null) => {
+    activeSessionIdRef.current = sessionId;
+    syncRef.current = sync;
+  }, []);
+
+  const getState = useCallback((sessionId: string): SessionLiveState | undefined => {
+    return mapRef.current.get(sessionId);
+  }, []);
+
+  const initSession = useCallback((sessionId: string) => {
+    if (!mapRef.current.has(sessionId)) {
+      mapRef.current.set(sessionId, createEmptyState());
+    }
+  }, []);
+
+  const removeSession = useCallback((sessionId: string) => {
+    mapRef.current.delete(sessionId);
+  }, []);
+
+  const setMessages = useCallback((sessionId: string, messages: Message[]) => {
+    const s = mapRef.current.get(sessionId);
+    if (!s) return;
+    s.messages = messages;
+    if (sessionId === activeSessionIdRef.current) {
+      syncRef.current?.setMessages(messages);
+    }
+  }, []);
+
+  const setSessionState = useCallback((sessionId: string, partial: Partial<Pick<SessionLiveState, 'messages' | 'toolEvents' | 'fileDiffs' | 'thinkingSteps' | 'sessionTitle' | 'isLoading' | 'streamingText' | 'currentMessageId' | 'isAgentWorking' | 'isThinkingComplete'>>) => {
+    const s = mapRef.current.get(sessionId);
+    if (!s) return;
+    Object.assign(s, partial);
+    // If active, push to React
+    if (sessionId === activeSessionIdRef.current && syncRef.current) {
+      const sync = syncRef.current;
+      if (partial.messages !== undefined) sync.setMessages(partial.messages);
+      if (partial.toolEvents !== undefined) sync.setToolEvents(partial.toolEvents);
+      if (partial.fileDiffs !== undefined) sync.setFileDiffs(partial.fileDiffs);
+      if (partial.thinkingSteps !== undefined) sync.setThinkingSteps(partial.thinkingSteps);
+      if (partial.isLoading !== undefined) sync.setIsLoading(partial.isLoading);
+      if (partial.streamingText !== undefined) sync.setStreamingText(partial.streamingText);
+      if (partial.currentMessageId !== undefined) sync.setCurrentMessageId(partial.currentMessageId);
+      if (partial.isAgentWorking !== undefined) sync.setIsAgentWorking(partial.isAgentWorking);
+      if (partial.isThinkingComplete !== undefined) sync.setIsThinkingComplete(partial.isThinkingComplete);
+    }
+  }, []);
+
+  /** Push full state from the store to React (for tab switch) */
+  const pushToReact = useCallback((sessionId: string) => {
+    const s = mapRef.current.get(sessionId);
+    const sync = syncRef.current;
+    if (!s || !sync) return;
+    sync.setMessages(s.messages);
+    sync.setStreamingText(s.streamingText);
+    sync.setCurrentMessageId(s.currentMessageId);
+    sync.setIsAgentWorking(s.isAgentWorking);
+    sync.setIsThinkingComplete(s.isThinkingComplete);
+    sync.setThinkingSteps(s.thinkingSteps);
+    sync.setToolEvents(s.toolEvents);
+    sync.setFileDiffs(s.fileDiffs);
+    sync.setStreamingForSessionId(s.isAgentWorking ? sessionId : null);
+    sync.setIsLoading(s.isLoading);
+  }, []);
+
+  // --- Helpers to sync active session React state after store mutation ---
+
+  const isActive = (sessionId: string): boolean => {
+    return sessionId === activeSessionIdRef.current;
+  };
+
+  const syncActiveAfterStream = (sessionId: string, s: SessionLiveState) => {
+    if (!isActive(sessionId) || !syncRef.current) return;
+    const sync = syncRef.current;
+    sync.setStreamingText(s.streamingText);
+    sync.setCurrentMessageId(s.currentMessageId);
+    sync.setIsAgentWorking(s.isAgentWorking);
+    sync.setIsThinkingComplete(s.isThinkingComplete);
+    sync.setMessages(s.messages);
+    sync.setStreamingForSessionId(sessionId);
+  };
+
+  const syncActiveAfterReasoning = (sessionId: string, s: SessionLiveState) => {
+    if (!isActive(sessionId) || !syncRef.current) return;
+    const sync = syncRef.current;
+    sync.setThinkingSteps(s.thinkingSteps);
+    sync.setCurrentMessageId(s.currentMessageId);
+    sync.setIsAgentWorking(s.isAgentWorking);
+    sync.setIsThinkingComplete(s.isThinkingComplete);
+    sync.setMessages(s.messages);
+    sync.setStreamingForSessionId(sessionId);
+  };
+
+  const syncActiveAfterTool = (sessionId: string, s: SessionLiveState) => {
+    if (!isActive(sessionId) || !syncRef.current) return;
+    const sync = syncRef.current;
+    sync.setToolEvents(s.toolEvents);
+    sync.setFileDiffs(s.fileDiffs);
+    sync.setIsAgentWorking(s.isAgentWorking);
+    sync.setMessages(s.messages);
+  };
+
+  const syncActiveAfterIdle = (sessionId: string, s: SessionLiveState) => {
+    if (!isActive(sessionId) || !syncRef.current) return;
+    const sync = syncRef.current;
+    sync.setIsAgentWorking(false);
+    sync.setCurrentMessageId(null);
+    sync.setMessages(s.messages);
+    sync.setIsLoading(s.isLoading);
+    sync.setStreamingForSessionId(null);
+  };
+
+  // --- Process methods ---
+
+  const processStreamEvent = useCallback((sessionId: string, data: SSEAgentStreamEvent) => {
+    let s = mapRef.current.get(sessionId);
+    if (!s) {
+      mapRef.current.set(sessionId, createEmptyState());
+      s = mapRef.current.get(sessionId)!;
+    }
+
+    const messageId = data.messageId || 'unknown';
+    const partId = data.id;
+
+    // Handle messageId transitions (multiple streams within one turn)
+    if (s.currentTextMessageId !== null && s.currentTextMessageId !== messageId) {
+      const currentPartIds = Array.from(s.textParts.keys()).sort();
+      const currentText = currentPartIds
+        .map(id => s.textParts.get(id))
+        .filter(Boolean)
+        .join('\n\n');
+
+      if (currentText) {
+        s.previousStreamsText = s.previousStreamsText
+          ? s.previousStreamsText + STREAM_SEPARATOR + currentText
+          : currentText;
+      }
+      s.textParts.clear();
+      s.currentTextMessageId = messageId;
+    } else if (s.currentTextMessageId === null) {
+      s.currentTextMessageId = messageId;
+    }
+
+    // Store/update text part
+    if (partId && data.text) {
+      s.textParts.set(partId, data.text);
+    }
+
+    // Build accumulated text
+    s.streamingText = buildAccumulatedText(s);
+
+    // Update flags based on streamStatus
+    if (data.streamStatus === 'start') {
+      s.currentMessageId = messageId;
+      s.isAgentWorking = true;
+      s.isThinkingComplete = true;
+    } else if (data.streamStatus === 'streaming') {
+      s.isAgentWorking = true;
+    } else if (data.streamStatus === 'end' || data.streamStatus === 'complete') {
+      // text already set above
+    } else if (data.isNew !== undefined || data.delta !== undefined) {
+      s.currentMessageId = messageId;
+      s.isAgentWorking = true;
+      s.isThinkingComplete = true;
+    }
+
+    if (data.thinkingComplete) {
+      s.isThinkingComplete = true;
+    }
+
+    // Imperatively sync streaming text to messages
+    syncStreamingTextToMessages(s);
+
+    // Sync to React if active
+    syncActiveAfterStream(sessionId, s);
+  }, []);
+
+  const processReasoningEvent = useCallback((sessionId: string, data: {
+    id: string;
+    messageId?: string;
+    text: string;
+    contentType?: string;
+    streamStatus?: string;
+    isNew?: boolean;
+    textStarted?: boolean;
+  }) => {
+    let s = mapRef.current.get(sessionId);
+    if (!s) {
+      mapRef.current.set(sessionId, createEmptyState());
+      s = mapRef.current.get(sessionId)!;
+    }
+
+    const messageId = data.messageId || 'unknown';
+    const incomingText = data.text || '';
+    const incomingHeader = extractFirstHeader(incomingText);
+    const currentReasoning = s.currentReasoning;
+
+    const isNewMessage = !currentReasoning || currentReasoning.messageId !== messageId;
+    const isNewHeader = currentReasoning &&
+                        currentReasoning.messageId === messageId &&
+                        incomingHeader &&
+                        currentReasoning.currentHeader !== incomingHeader;
+
+    if (isNewMessage || isNewHeader) {
+      s.currentReasoning = {
+        messageId,
+        currentHeader: incomingHeader,
+        text: incomingText,
+      };
+    } else if (s.currentReasoning) {
+      s.currentReasoning.text = incomingText;
+    }
+
+    s.thinkingSteps = buildThinkingSteps(messageId, incomingText);
+    s.currentMessageId = messageId;
+    s.isAgentWorking = true;
+
+    if (data.textStarted) {
+      s.isThinkingComplete = true;
+    }
+
+    // Imperatively sync thinking steps to messages
+    syncThinkingStepsToMessages(s);
+
+    // Sync to React if active
+    syncActiveAfterReasoning(sessionId, s);
+  }, []);
+
+  const processToolEvent = useCallback((sessionId: string, data: SSEAgentToolEvent) => {
+    let s = mapRef.current.get(sessionId);
+    if (!s) {
+      mapRef.current.set(sessionId, createEmptyState());
+      s = mapRef.current.get(sessionId)!;
+    }
+
+    const toolEvent: ToolEvent = {
+      id: data.id,
+      messageId: data.messageId,
+      callId: data.callId,
+      tool: data.tool,
+      status: data.status,
+      displayType: data.displayType,
+      title: data.title,
+      data: data.data || {},
+      timestamp: Date.now(),
+    };
+
+    const existingIndex = s.toolEvents.findIndex((t) => t.id === toolEvent.id);
+    if (existingIndex >= 0) {
+      s.toolEvents = [...s.toolEvents];
+      s.toolEvents[existingIndex] = toolEvent;
+    } else {
+      s.toolEvents = [...s.toolEvents, toolEvent];
+    }
+
+    // Handle diff/edit tools
+    if (
+      (data.displayType === 'diff' || data.tool === 'edit' || data.tool === 'patch') &&
+      data.status === 'completed' &&
+      data.data?.filePath
+    ) {
+      const diffContent = data.data.diff || data.data.patch || '';
+      if (diffContent) {
+        const fileDiff: FileDiff = {
+          id: `diff-${data.id}`,
+          path: data.data.filePath,
+          operation: 'modified',
+          summary: {
+            added: data.data.additions || 0,
+            removed: data.data.deletions || 0,
+          },
+          hunks: [],
+          raw: diffContent,
+          timestamp: Date.now(),
+        };
+
+        const existingDiffIndex = s.fileDiffs.findIndex((d) => d.path === fileDiff.path);
+        if (existingDiffIndex >= 0) {
+          s.fileDiffs = [...s.fileDiffs];
+          s.fileDiffs[existingDiffIndex] = fileDiff;
+        } else {
+          s.fileDiffs = [...s.fileDiffs, fileDiff];
+        }
+      }
+    }
+
+    s.isAgentWorking = true;
+
+    // Sync tool events to messages
+    syncToolEventsToMessages(s);
+    syncMcpAppEventsToMessages(s);
+
+    // Sync to React if active
+    syncActiveAfterTool(sessionId, s);
+  }, []);
+
+  const processFileChangeEvent = useCallback((sessionId: string, data: SSEFileChangeEvent) => {
+    let s = mapRef.current.get(sessionId);
+    if (!s) {
+      mapRef.current.set(sessionId, createEmptyState());
+      s = mapRef.current.get(sessionId)!;
+    }
+
+    if (!data.path) return;
+
+    const fileDiff: FileDiff = {
+      id: `diff-${Date.now()}-${data.path}`,
+      path: data.path,
+      operation: data.operation || 'modified',
+      summary: data.summary || { added: 0, removed: 0 },
+      hunks: data.hunks || [],
+      raw: data.raw,
+      timestamp: Date.now(),
+    };
+
+    const existingIndex = s.fileDiffs.findIndex((d) => d.path === fileDiff.path);
+    if (existingIndex >= 0) {
+      s.fileDiffs = [...s.fileDiffs];
+      s.fileDiffs[existingIndex] = fileDiff;
+    } else {
+      s.fileDiffs = [...s.fileDiffs, fileDiff];
+    }
+
+    if (isActive(sessionId) && syncRef.current) {
+      syncRef.current.setFileDiffs(s.fileDiffs);
+    }
+  }, []);
+
+  const processIdleEvent = useCallback((sessionId: string) => {
+    const s = mapRef.current.get(sessionId);
+    if (!s) return;
+
+    s.isAgentWorking = false;
+    s.currentMessageId = null;
+
+    // Clear accumulation state for next message
+    s.currentReasoning = null;
+    s.textParts.clear();
+    s.currentTextMessageId = null;
+    s.previousStreamsText = '';
+
+    // Final MCP app sync (remotion deferred until idle)
+    syncMcpAppEventsToMessages(s);
+
+    // Mark streaming message as complete
+    markMessageComplete(s);
+
+    // Sync to React if active
+    syncActiveAfterIdle(sessionId, s);
+  }, []);
+
+  const processThinkingComplete = useCallback((sessionId: string) => {
+    const s = mapRef.current.get(sessionId);
+    if (!s) return;
+    s.isThinkingComplete = true;
+    if (isActive(sessionId) && syncRef.current) {
+      syncRef.current.setIsThinkingComplete(true);
+    }
+  }, []);
+
+  const processError = useCallback((sessionId: string, message: string) => {
+    const s = mapRef.current.get(sessionId);
+    if (!s) return;
+    s.isAgentWorking = false;
+    if (isActive(sessionId) && syncRef.current) {
+      syncRef.current.setIsAgentWorking(false);
+    }
+  }, []);
+
+  /** Reset SSE accumulation state for a session (used on resetState) */
+  const resetSessionSSE = useCallback((sessionId: string) => {
+    const s = mapRef.current.get(sessionId);
+    if (!s) return;
+    s.streamingText = '';
+    s.currentMessageId = null;
+    s.isAgentWorking = false;
+    s.isThinkingComplete = false;
+    s.thinkingSteps = [];
+    s.toolEvents = [];
+    s.fileDiffs = [];
+    s.currentReasoning = null;
+    s.textParts.clear();
+    s.currentTextMessageId = null;
+    s.previousStreamsText = '';
+  }, []);
+
+  return {
+    // Registration
+    setActiveSession,
+    // State access
+    getState,
+    initSession,
+    removeSession,
+    setMessages,
+    setSessionState,
+    pushToReact,
+    resetSessionSSE,
+    // Event processors
+    processStreamEvent,
+    processReasoningEvent,
+    processToolEvent,
+    processFileChangeEvent,
+    processIdleEvent,
+    processThinkingComplete,
+    processError,
+  };
+};
+
+export type SessionStore = ReturnType<typeof useSessionStore>;
