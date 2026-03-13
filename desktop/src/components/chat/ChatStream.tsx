@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useCallback } from 'react';
 import type { Message } from '../../types/chat';
 import MessageBubble from './MessageBubble';
 import CruxLogoLoader from './CruxLogoLoader';
@@ -6,14 +6,40 @@ import CruxLogoLoader from './CruxLogoLoader';
 interface ChatStreamProps {
   messages: Message[];
   isLoading?: boolean;
+  /** Ref to the external scroll container (in ChatPage) */
+  scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
 }
 
-const ChatStream = ({ messages, isLoading = false }: ChatStreamProps) => {
+const ChatStream = ({ messages, isLoading = false, scrollContainerRef }: ChatStreamProps) => {
   const bottomRef = useRef<HTMLDivElement>(null);
+  const isUserNearBottom = useRef(true);
+  const prevMessageCount = useRef(messages.length);
 
-  // Auto-scroll to bottom when new messages OR loading state changes
+  // Track scroll position on the external scroll container
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = scrollContainerRef?.current;
+    if (!el) return;
+
+    const handleScroll = () => {
+      const threshold = 150;
+      isUserNearBottom.current =
+        el.scrollHeight - el.scrollTop - el.clientHeight < threshold;
+    };
+
+    el.addEventListener('scroll', handleScroll, { passive: true });
+    return () => el.removeEventListener('scroll', handleScroll);
+  }, [scrollContainerRef]);
+
+  // Auto-scroll only when user is near bottom, or when a new user message is sent
+  useEffect(() => {
+    const isNewUserMessage =
+      messages.length > prevMessageCount.current &&
+      messages[messages.length - 1]?.role === 'user';
+    prevMessageCount.current = messages.length;
+
+    if (isUserNearBottom.current || isNewUserMessage) {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
   }, [messages, isLoading]);
 
   return (

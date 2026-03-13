@@ -6,10 +6,10 @@ import { useTabs } from '../context/TabContext';
  * Bridges TabContext and CoworkContext:
  * 1. When a session starts (first message sent), creates the first tab if none exist
  * 2. When a sessionId is assigned to a blank tab, associates them
- * 3. When session title updates via SSE, updates the corresponding tab title
+ * 3. When session title updates via event, updates the corresponding tab title
  */
 const TabSessionBridge = () => {
-  const { sessionId, sessionTitle } = useCowork();
+  const { sessionId } = useCowork();
   const { tabs, getActiveTab, addTab, updateTabSession, updateTabTitle, activeTabId } = useTabs();
   const prevSessionIdRef = useRef<string | null>(null);
 
@@ -42,12 +42,20 @@ const TabSessionBridge = () => {
     }
   }, [sessionId, tabs, activeTabId, getActiveTab, addTab, updateTabSession]);
 
-  // Sync session title to tab
+  // Listen for session-title-updated events to update ALL tabs in real-time.
+  // This is the ONLY mechanism for updating tab titles — it carries sessionId + title
+  // atomically in the event detail, preventing cross-contamination between tabs
+  // that can happen when reading from the shared CoworkContext during rapid switching.
   useEffect(() => {
-    if (sessionId && sessionTitle) {
-      updateTabTitle(sessionId, sessionTitle);
-    }
-  }, [sessionId, sessionTitle, updateTabTitle]);
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.sessionId && detail?.title) {
+        updateTabTitle(detail.sessionId, detail.title);
+      }
+    };
+    window.addEventListener('session-title-updated', handler);
+    return () => window.removeEventListener('session-title-updated', handler);
+  }, [updateTabTitle]);
 
   return null;
 };

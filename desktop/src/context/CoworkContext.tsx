@@ -572,6 +572,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         if (!isOverlayMode) {
           session.navigate(`/c/${currentSessionId}`, { replace: true });
         }
+
+        // Notify sidebar to prepend the new session without full refetch
+        window.dispatchEvent(new CustomEvent('new-chat-created', {
+          detail: { sessionId: currentSessionId },
+        }));
       }
 
       const userMessage: Message = {

@@ -22,6 +22,7 @@ const ChatPage = () => {
   const desktopIcon = theme === 'dark' ? DesktopWhite : DesktopBlack;
 
   const coworkContext = useCowork();
+  const chatScrollRef = useRef<HTMLDivElement>(null);
 
   const messages = coworkContext.messages;
   const isLoading = coworkContext.isLoading;
@@ -125,13 +126,14 @@ const ChatPage = () => {
       `}>
         {isChatMode && (
           <div
+            ref={chatScrollRef}
             className="absolute inset-0 overflow-y-auto custom-scrollbar pb-35"
             style={{
               maskImage: 'linear-gradient(to bottom, black calc(100% - 150px), transparent calc(100% - 60px))',
               WebkitMaskImage: 'linear-gradient(to bottom, black calc(100% - 150px), transparent calc(100% - 60px))'
             }}
           >
-            <ChatStream messages={messages} isLoading={isLoading} />
+            <ChatStream messages={messages} isLoading={isLoading} scrollContainerRef={chatScrollRef} />
           </div>
         )}
 

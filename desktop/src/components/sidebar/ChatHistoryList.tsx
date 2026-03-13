@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { useNavigate, useParams, useLocation } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { useParams } from 'react-router-dom';
 import { useTabs } from '../../context/TabContext';
 import { deleteSessionApi } from '../../api/coworkApi';
 import deleteIcon from '../../assets/delete.svg';
@@ -20,30 +20,51 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<ChatSession | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const navigate = useNavigate();
-  const location = useLocation();
   const { sessionId: activeSessionId } = useParams<{ sessionId: string }>();
   const { tabs, switchTab, addTab, closeTab } = useTabs();
+  const hasFetchedRef = useRef(false);
 
-  // Fetch sessions on mount, when sidebar expands, or when route changes
+  // Fetch sessions only once on first expand (not on every toggle or route change)
   useEffect(() => {
-    if (isExpanded) {
+    if (isExpanded && !hasFetchedRef.current) {
+      hasFetchedRef.current = true;
       fetchSessions();
     }
-  }, [isExpanded, location.pathname]);
+  }, [isExpanded]);
 
-  // Listen for new chat creation to refresh list
+  // Listen for incremental updates instead of full refetch
   useEffect(() => {
-    const handleRefresh = () => {
-      fetchSessions();
+    // When a new chat is created, prepend it to the local list
+    const handleNewChat = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.sessionId) {
+        setSessions(prev => {
+          if (prev.find(s => s.id === detail.sessionId)) return prev;
+          return [{
+            id: detail.sessionId,
+            title: detail.title || 'New conversation',
+            created_at: new Date().toISOString(),
+          }, ...prev];
+        });
+      }
     };
 
-    window.addEventListener('new-chat-created', handleRefresh);
-    window.addEventListener('session-title-updated', handleRefresh);
+    // When a session title updates, patch it in place (no full refetch)
+    const handleTitleUpdate = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.sessionId && detail?.title) {
+        setSessions(prev =>
+          prev.map(s => s.id === detail.sessionId ? { ...s, title: detail.title } : s)
+        );
+      }
+    };
+
+    window.addEventListener('new-chat-created', handleNewChat);
+    window.addEventListener('session-title-updated', handleTitleUpdate);
 
     return () => {
-      window.removeEventListener('new-chat-created', handleRefresh);
-      window.removeEventListener('session-title-updated', handleRefresh);
+      window.removeEventListener('new-chat-created', handleNewChat);
+      window.removeEventListener('session-title-updated', handleTitleUpdate);
     };
   }, []);
 

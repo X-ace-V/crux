@@ -133,6 +133,13 @@ export const useCoworkSession = (sse: SSEDeps) => {
         setFolderPath(session.folderPath);
         setOpencodeSessionId(session.opencodeSessionId);
 
+        // Dispatch title event so tabs update atomically (sessionId + title paired)
+        if (session.title) {
+          window.dispatchEvent(new CustomEvent('session-title-updated', {
+            detail: { sessionId: id, title: session.title },
+          }));
+        }
+
         if (session.folderPath) {
           const name = session.folderPath.split(/[/\\]/).pop() || session.folderPath;
           setFolderName(name);
@@ -410,9 +417,72 @@ export const useCoworkSession = (sse: SSEDeps) => {
     }
   }, [sessionId, messages, sse.toolEvents, sse.fileDiffs, sse.thinkingSteps, sse.cache]);
 
+  // --- Silent session refresh (no skeleton, no message clearing) ---
+  // Used after restoring from snapshot when a session went idle while away.
+  // Updates tool events, diffs, thinking steps from DB without disrupting the UI.
+  const loadSessionSilent = useCallback(async (id: string) => {
+    try {
+      const session = await fetchSession(id);
+      if (!session) return;
+
+      // Re-extract tool events and file diffs from the full session data
+      const allToolEvents: ToolEvent[] = [];
+      const allFileDiffs: FileDiff[] = [];
+
+      for (const msg of session.messages) {
+        if (msg.role !== 'assistant') continue;
+
+        if (msg.toolCalls?.length) {
+          allToolEvents.push(...msg.toolCalls.map((tc: any) => convertToolCallToEvent(tc, msg.id)));
+        }
+        if (msg.fileDiffs?.length) {
+          allFileDiffs.push(...msg.fileDiffs.map(convertFileDiff));
+        }
+        if (msg.parts?.length) {
+          for (const p of msg.parts) {
+            if (p.type === 'tool' && !allToolEvents.find((t: ToolEvent) => t.id === p.id)) {
+              allToolEvents.push(convertToolCallToEvent({
+                id: p.id, tool: p.tool, status: p.status,
+                displayType: p.displayType, title: p.title,
+                input: p.input, output: p.output,
+                parsedData: (p as any).parsedData, timestamp: p.timestamp,
+              }, msg.id));
+            }
+            if (p.type === 'file_diff' && !allFileDiffs.find((d: FileDiff) => d.path === p.path)) {
+              allFileDiffs.push(convertFileDiff({
+                id: p.id, path: p.path, operation: p.operation,
+                summary: p.summary, hunks: p.hunks, raw: p.raw,
+                timestamp: p.timestamp,
+              }));
+            }
+          }
+        }
+      }
+
+      if (allToolEvents.length > 0) sse.setToolEventsState(allToolEvents);
+      if (allFileDiffs.length > 0) sse.setFileDiffsState(allFileDiffs);
+
+      // Also update session metadata
+      setSessionTitle(session.title);
+      setFolderPath(session.folderPath);
+      if (session.folderPath) {
+        setFolderName(session.folderPath.split(/[/\\]/).pop() || session.folderPath);
+      }
+
+      // Dispatch title event so the tab updates atomically
+      if (session.title) {
+        window.dispatchEvent(new CustomEvent('session-title-updated', {
+          detail: { sessionId: id, title: session.title },
+        }));
+      }
+
+      console.log('[Cowork] Silent refresh complete for:', id);
+    } catch (err) {
+      console.error('[Cowork] Silent refresh failed:', err);
+    }
+  }, [sse.setToolEventsState, sse.setFileDiffsState]);
+
   // --- Restore session from snapshot (instant, no DB fetch) ---
-  // NOTE: wasIdleWhileAway sessions are now handled upstream (full DB reload),
-  //       so this function only handles live cache restores.
   const restoreFromSnapshot = useCallback((id: string, snapshot: SessionSnapshot) => {
     console.log('[Cowork] Restoring from snapshot:', id, `(${snapshot.messages.length} messages)`);
 
@@ -453,23 +523,25 @@ export const useCoworkSession = (sse: SSEDeps) => {
         // Save snapshot of current session before switching
         saveCurrentSnapshot();
 
-        // If this session finished while we were away, skip snapshot and
-        // do a full DB reload so we pick up the complete assistant response
-        // (the snapshot may be missing the agent message entirely).
-        if (sse.cache.wasIdleWhileAway(urlSessionId)) {
-          console.log('[Cowork] Session went idle while away — full DB reload:', urlSessionId);
+        // Always try snapshot first for instant display (no skeleton)
+        const wasIdle = sse.cache.wasIdleWhileAway(urlSessionId);
+        if (wasIdle) {
           sse.cache.clearIdleWhileAway(urlSessionId);
-          loadSession(urlSessionId);
-        } else {
-          // Check if target session has a cached snapshot
-          const snapshot = sse.cache.getSnapshot(urlSessionId);
-          if (snapshot) {
-            // Instant restore from cache — no DB fetch, no skeleton
-            restoreFromSnapshot(urlSessionId, snapshot);
-          } else {
-            // No cache — load from DB (show skeleton)
-            loadSession(urlSessionId);
+        }
+
+        const snapshot = sse.cache.getSnapshot(urlSessionId);
+        if (snapshot) {
+          // Instant restore from cache — no DB fetch, no skeleton
+          restoreFromSnapshot(urlSessionId, snapshot);
+          // If session went idle while away, silently refresh in background
+          // to pick up complete tool events, diffs, thinking steps
+          if (wasIdle) {
+            console.log('[Cowork] Session went idle while away — silent background refresh:', urlSessionId);
+            loadSessionSilent(urlSessionId);
           }
+        } else {
+          // No cache — load from DB (show skeleton)
+          loadSession(urlSessionId);
         }
       }
     } else {
@@ -483,11 +555,22 @@ export const useCoworkSession = (sse: SSEDeps) => {
   }, [urlSessionId, locationPathname, isOverlayMode]); // Include locationPathname to catch all navigation
 
   // --- Handle session title updates from SSE ---
+  // Process ALL title updates (not just active session) so tabs and sidebar stay in sync
   useEffect(() => {
-    if (sse.sessionUpdates && sse.sessionUpdates.sessionId === sessionId) {
-      setSessionTitle(sse.sessionUpdates.title);
+    if (sse.sessionUpdates) {
+      const { sessionId: updatedSessionId, title } = sse.sessionUpdates;
+
+      // Dispatch event with detail so sidebar and tabs can update incrementally
+      window.dispatchEvent(new CustomEvent('session-title-updated', {
+        detail: { sessionId: updatedSessionId, title },
+      }));
+
+      // Update local state only for the active session
+      if (updatedSessionId === sessionId) {
+        setSessionTitle(title);
+      }
+
       sse.clearSessionUpdates();
-      window.dispatchEvent(new CustomEvent('session-title-updated'));
     }
   }, [sse.sessionUpdates, sessionId, sse.clearSessionUpdates]);
 
