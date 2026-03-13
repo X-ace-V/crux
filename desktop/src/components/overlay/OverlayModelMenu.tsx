@@ -1,5 +1,4 @@
 import { useState, useRef, useEffect } from 'react';
-import { useTheme } from '../../context/ThemeContext';
 import { MODEL_PROVIDERS } from '../chat/ModelSelectMenu';
 import type { SelectedModel } from '../../types/cowork';
 
@@ -22,8 +21,6 @@ const OverlayModelMenu = ({
   anchorRect,
   direction,
 }: OverlayModelMenuProps) => {
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
   const menuRef = useRef<HTMLDivElement>(null);
   const [hoveredProvider, setHoveredProvider] = useState<string | null>(null);
 
@@ -57,33 +54,34 @@ const OverlayModelMenu = ({
     menuStyle.top = anchorRect.bottom + 8;
   }
 
-  const textColor = isDark ? 'text-white' : 'text-[#3D3D3A]';
-  const hoverColor = isDark ? 'hover:bg-white/10' : 'hover:bg-white/30';
-  const hoverBg = isDark ? 'bg-white/10' : 'bg-white/30';
-
   if (filteredProviders.length === 0) {
     return (
+      <>
+      <div className="fixed inset-0 z-[10001] pointer-events-auto" data-overlay-interactive onClick={onClose} />
       <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
         w-52 rounded-xl overflow-visible overlay-animate-in pointer-events-auto
-        backdrop-blur-2xl bg-white/15 dark:bg-[#1a1a1a]/80
-        border border-white/20 dark:border-white/10 shadow-2xl p-4
+        backdrop-blur-2xl bg-white/15
+        border border-white/20 shadow-2xl p-4
       ">
-        <p className={`text-xs font-family-satoshi text-center ${textColor} opacity-60`}>
+        <p className="text-xs font-family-satoshi text-center text-white opacity-60">
           Add an API key in Settings to select a model
         </p>
       </div>
+      </>
     );
   }
 
   return (
+    <>
+    <div className="fixed inset-0 z-[10001] pointer-events-auto" data-overlay-interactive onClick={onClose} />
     <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
       w-44 rounded-xl overflow-visible overlay-animate-in pointer-events-auto
-      backdrop-blur-2xl bg-white/15 dark:bg-[#1a1a1a]/80
-      border border-white/20 dark:border-white/10 shadow-2xl
+      backdrop-blur-2xl bg-white/15
+      border border-white/20 shadow-2xl
       flex flex-col
     ">
       {filteredProviders.map((provider, index) => {
-        const icon = isDark ? provider.darkIcon : provider.lightIcon;
+        const icon = provider.darkIcon;
         const hasModels = provider.models && provider.models.length > 0;
         const isHovered = hoveredProvider === provider.id;
         const isFirst = index === 0;
@@ -106,7 +104,7 @@ const OverlayModelMenu = ({
               }}
               className={`
                 w-full px-3 py-1.5 flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
-                ${textColor} ${hoverColor} cursor-pointer ${roundingClass}
+                text-white hover:bg-white/10 cursor-pointer ${roundingClass}
               `}
             >
               <img src={icon} alt={provider.name} className="w-4 h-4" />
@@ -122,8 +120,8 @@ const OverlayModelMenu = ({
               <div className="absolute left-full top-0 w-48 pl-1">
                 <div className="
                   rounded-xl overflow-hidden flex flex-col shadow-lg
-                  backdrop-blur-2xl bg-white/15 dark:bg-[#1a1a1a]/80
-                  border border-white/20 dark:border-white/10
+                  backdrop-blur-2xl bg-white/15
+                  border border-white/20
                 ">
                   {provider.models!.map((model, mIndex) => {
                     const isSelected = selectedModel?.providerId === provider.id && selectedModel?.modelName === model;
@@ -140,7 +138,7 @@ const OverlayModelMenu = ({
                         }}
                         className={`
                           w-full px-3 py-1.5 text-left text-xs font-family-satoshi transition-colors cursor-pointer
-                          ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor} ${mRounding}
+                          ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10 ${mRounding}
                         `}
                       >
                         {model}
@@ -154,6 +152,7 @@ const OverlayModelMenu = ({
         );
       })}
     </div>
+    </>
   );
 };
 

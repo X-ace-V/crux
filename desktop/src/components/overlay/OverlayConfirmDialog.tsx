@@ -15,13 +15,13 @@ const OverlayConfirmDialog = ({ isOpen, onConfirm, onCancel }: OverlayConfirmDia
       {/* Dialog */}
       <div className="
         relative z-10 overlay-animate-in
-        backdrop-blur-2xl bg-white/15 dark:bg-[#1a1a1a]/80
-        border border-white/20 dark:border-white/10
+        backdrop-blur-2xl bg-white/15
+        border border-white/20
         shadow-2xl rounded-2xl px-6 py-5
         min-w-65 max-w-[320px]
         font-family-satoshi
       ">
-        <p className="text-sm text-light-text-primary dark:text-white mb-4 text-center">
+        <p className="text-sm text-white mb-4 text-center">
           Switch to desktop app?
         </p>
         <div className="flex items-center justify-center gap-3">
@@ -29,9 +29,9 @@ const OverlayConfirmDialog = ({ isOpen, onConfirm, onCancel }: OverlayConfirmDia
             onClick={onCancel}
             className="
               px-4 py-1.5 rounded-full text-sm cursor-pointer
-              bg-white/10 dark:bg-white/5
-              text-light-text-primary dark:text-white/80
-              hover:bg-white/20 dark:hover:bg-white/10
+              bg-white/10
+              text-white/80
+              hover:bg-white/20
               transition-colors
             "
           >
@@ -41,9 +41,9 @@ const OverlayConfirmDialog = ({ isOpen, onConfirm, onCancel }: OverlayConfirmDia
             onClick={onConfirm}
             className="
               px-4 py-1.5 rounded-full text-sm cursor-pointer
-              bg-white/25 dark:bg-white/15
-              text-light-text-primary dark:text-white
-              hover:bg-white/35 dark:hover:bg-white/25
+              bg-white/25
+              text-white
+              hover:bg-white/35
               transition-colors font-medium
             "
           >

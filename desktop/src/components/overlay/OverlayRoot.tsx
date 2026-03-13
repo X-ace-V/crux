@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useEnvironment } from '../../context/EnvironmentContext';
 import { useCowork } from '../../context/CoworkContext';
 import { useOverlayShortcut } from '../../hooks/useOverlayShortcut';
@@ -7,8 +7,17 @@ import OverlayResponseBox from './OverlayResponseBox';
 
 const OverlayRoot = () => {
   const { setOverlayMode } = useEnvironment();
-  const { sessionId } = useCowork();
-  const [showResponseBox, setShowResponseBox] = useState(true);
+  const { sessionId, messages } = useCowork();
+  const [showResponseBox, setShowResponseBox] = useState(false);
+  const prevMsgCountRef = useRef(messages.length);
+
+  // Auto-open response box when new messages arrive (not on initial load with existing messages)
+  useEffect(() => {
+    if (messages.length > prevMsgCountRef.current) {
+      setShowResponseBox(true);
+    }
+    prevMsgCountRef.current = messages.length;
+  }, [messages.length]);
 
   // Make the document body transparent so the Electron window shows through
   useEffect(() => {

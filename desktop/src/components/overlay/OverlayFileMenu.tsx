@@ -1,7 +1,5 @@
 import { useRef, useEffect } from 'react';
-import { useTheme } from '../../context/ThemeContext';
 import PlusWhite from '../../assets/plus-white.svg';
-import PlusBlack from '../../assets/plus-black.svg';
 import type { Attachment } from '../../types/chat';
 
 interface OverlayFileMenuProps {
@@ -14,8 +12,6 @@ interface OverlayFileMenuProps {
 }
 
 const OverlayFileMenu = ({ isOpen, onClose, attachments, onRemove, anchorRect, direction }: OverlayFileMenuProps) => {
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -30,10 +26,6 @@ const OverlayFileMenu = ({ isOpen, onClose, attachments, onRemove, anchorRect, d
   }, [isOpen, onClose]);
 
   if (!isOpen || !anchorRect || attachments.length === 0) return null;
-
-  const closeIcon = isDark ? PlusWhite : PlusBlack;
-  const textColor = isDark ? 'text-white' : 'text-[#3D3D3A]';
-  const hoverColor = isDark ? 'hover:bg-white/10' : 'hover:bg-white/30';
 
   const menuStyle: React.CSSProperties = {
     position: 'fixed',
@@ -61,17 +53,17 @@ const OverlayFileMenu = ({ isOpen, onClose, attachments, onRemove, anchorRect, d
   return (
     <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
       w-56 rounded-xl overflow-hidden overlay-animate-in
-      backdrop-blur-2xl bg-white/15 dark:bg-[#1a1a1a]/80
-      border border-white/20 dark:border-white/10 shadow-2xl
+      backdrop-blur-2xl bg-white/15
+      border border-white/20 shadow-2xl
       flex flex-col pointer-events-auto
     ">
       {attachments.map((att) => (
         <div
           key={att.id}
-          className={`
+          className="
             w-full px-4 py-2.5 flex items-center justify-between gap-2 transition-colors text-sm font-family-satoshi
-            ${textColor} ${hoverColor} group
-          `}
+            text-white hover:bg-white/10 group
+          "
         >
           <span className="truncate flex-1 opacity-80">
             {truncateName(att.file.name)}
@@ -81,7 +73,7 @@ const OverlayFileMenu = ({ isOpen, onClose, attachments, onRemove, anchorRect, d
             className="w-5 h-5 flex items-center justify-center rounded-full cursor-pointer
               opacity-50 hover:opacity-100 transition-opacity shrink-0"
           >
-            <img src={closeIcon} alt="Remove" className="w-3 h-3 rotate-45" />
+            <img src={PlusWhite} alt="Remove" className="w-3 h-3 rotate-45" />
           </button>
         </div>
       ))}

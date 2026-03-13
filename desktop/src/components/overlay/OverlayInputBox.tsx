@@ -1,5 +1,4 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { useTheme } from '../../context/ThemeContext';
 import { useCowork } from '../../context/CoworkContext';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useScreenStream } from '../../hooks/useScreenStream';
@@ -10,13 +9,11 @@ import type { ChatImage } from '../../types/cowork';
 import type { Attachment } from '../../types/chat';
 
 import PlusWhite from '../../assets/plus-white.svg';
-import PlusBlack from '../../assets/plus-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
 import SquareIcon from '../../assets/square.svg';
 import EnterIcon from '../../assets/enter.svg';
 import MicWhite from '../../assets/mic-white.svg';
-import MicBlack from '../../assets/mic-black.svg';
 
 import OverlayPlusMenu from './OverlayPlusMenu';
 import OverlayModelMenu from './OverlayModelMenu';
@@ -60,9 +57,6 @@ function getArcBackground(providerId: string | undefined): string {
 }
 
 const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop }: OverlayInputBoxProps) => {
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
-
   const {
     isAgentWorking,
     isLoading,
@@ -75,6 +69,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     setSelectedModel,
     availableProviders,
     sessionId,
+    messages,
   } = useCowork();
 
   const [inputText, setInputText] = useState('');
@@ -185,9 +180,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const providerData = selectedModel
     ? MODEL_PROVIDERS.find(p => p.id === selectedModel.providerId)
     : null;
-  const providerIcon = providerData
-    ? (isDark ? providerData.darkIcon : providerData.lightIcon)
-    : null;
+  const providerIcon = providerData ? providerData.darkIcon : null;
 
   const availableProviderIds = availableProviders?.filter(p => p.hasKey).map(p => p.id);
 
@@ -369,7 +362,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
   const showArc = isSending || isWaiting || isActive;
 
-  const plusIcon = isDark ? PlusWhite : PlusBlack;
+  const plusIcon = PlusWhite;
 
   // Compute top position: if in bottom half, the box grows upward (anchor bottom edge)
   // if in top half, grows downward (anchor top edge, normal flow)
@@ -399,13 +392,9 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       style={containerStyle}
       className="cursor-move flex flex-col items-center"
     >
-      {/* Settings bar — ABOVE input when in bottom half */}
-      {!isTopHalf && (
-        <div className={`
-          w-full flex justify-center mb-1
-          transition-all duration-200
-          ${isHovered ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'}
-        `}>
+      {/* Settings bar — overlaps above the pill (bottom-half case) */}
+      {!isTopHalf && isHovered && (
+        <div className="w-full flex justify-center -mb-3.5 relative z-0">
           <OverlaySettingsBar
             isVisible={true}
             showResponseBox={showResponseBox}
@@ -414,6 +403,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             onFolderStatus={setFolderStatus}
             isScreenViewing={isScreenViewing}
             onToggleScreenViewing={handleToggleScreenViewing}
+            hasMessages={messages.length > 0}
+            position="above"
           />
         </div>
       )}
@@ -434,7 +425,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                 className="w-4 h-4 flex items-center justify-center rounded-full cursor-pointer
                   opacity-0 group-hover:opacity-70 hover:opacity-100! transition-opacity"
               >
-                <img src={isDark ? PlusWhite : PlusBlack} alt="Remove" className="w-2.5 h-2.5 rotate-45" />
+                <img src={PlusWhite} alt="Remove" className="w-2.5 h-2.5 rotate-45" />
               </button>
             </>
           ) : (
@@ -451,7 +442,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       )}
 
       {/* Input pill wrapper */}
-      <div className="relative w-full">
+      <div className="relative z-10 w-full">
         {/* Revolving arc track (waiting + active states) */}
         {showArc && (
           <div
@@ -464,9 +455,9 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         <div
           style={{ height: isIdle ? boxHeight : MIN_BOX_H }}
           className={`
-            relative w-full rounded-[26px] flex flex-col overflow-hidden
-            backdrop-blur-xl bg-white/10 dark:bg-[#1a1a1a]/70
-            border border-white/15 dark:border-white/10
+            relative z-10 w-full rounded-[26px] flex flex-col overflow-hidden
+            backdrop-blur-xl bg-white/10
+            border border-white/15
             transition-[height] duration-100 ease-out
           `}
         >
@@ -478,7 +469,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                 ref={plusBtnRef}
                 onClick={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
                 className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0 mt-0.5 self-start
-                  hover:bg-white/15 dark:hover:bg-white/10 transition-colors"
+                  hover:bg-white/15 transition-colors"
               >
                 <img src={plusIcon} alt="Plus" className="w-4 h-4" />
               </button>
@@ -500,8 +491,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                 className="
                   flex-1 bg-transparent resize-none outline-none
                   text-sm font-family-satoshi
-                  placeholder-white/40 dark:placeholder-white/30
-                  text-light-text-primary dark:text-white
+                  placeholder-white/40
+                  text-white
                   no-scrollbar
                 "
                 style={{
@@ -523,7 +514,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                 ref={modelBtnRef}
                 onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
                 className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0 mt-0.5 self-start
-                  hover:bg-white/15 dark:hover:bg-white/10 transition-colors"
+                  hover:bg-white/15 transition-colors"
               >
                 <img src={providerIcon} alt="Model" className="w-5 h-5" />
               </button>
@@ -540,13 +531,13 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                     transition-colors duration-200 cursor-pointer
                     ${isMicActive
                       ? 'bg-[#4dd0e1]/20 animate-pulse'
-                      : 'bg-white/10 dark:bg-white/5 hover:bg-white/20 dark:hover:bg-white/10'
+                      : 'bg-white/10 hover:bg-white/20'
                     }
                   `}
                   title={isMicActive ? 'Stop listening' : 'Start listening'}
                 >
                   <img
-                    src={isDark ? MicWhite : MicBlack}
+                    src={MicWhite}
                     alt="Mic"
                     className="w-4 h-4"
                     style={isMicActive
@@ -562,13 +553,13 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                     w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start
                     transition-colors duration-200 cursor-pointer
                     ${canSend
-                      ? (isDark ? 'bg-accent-dark' : 'bg-accent')
-                      : 'bg-white/10 dark:bg-white/5'
+                      ? 'bg-white'
+                      : 'bg-white/10'
                     }
                   `}
                 >
                   <img
-                    src={canSend ? UpArrowBlack : (isDark ? UpArrowWhite : UpArrowBlack)}
+                    src={canSend ? UpArrowBlack : UpArrowWhite}
                     alt="Send"
                     className="w-4 h-4"
                   />
@@ -582,23 +573,20 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                   w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start
                   transition-colors duration-200
                   ${isCancelling ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
-                  ${isDark ? 'bg-white' : 'bg-accent'}
+                  bg-white
                 `}
               >
                 <img src={SquareIcon} alt="Stop" className="w-3 h-3" />
               </button>
             )}
           </div>
+
         </div>
       </div>
 
-      {/* Settings bar — BELOW input when in top half */}
-      {isTopHalf && (
-        <div className={`
-          w-full flex justify-center mt-1
-          transition-all duration-200
-          ${isHovered ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2 pointer-events-none'}
-        `}>
+      {/* Settings bar — overlaps below the pill (top-half case) */}
+      {isTopHalf && isHovered && (
+        <div className="w-full flex justify-center relative z-0">
           <OverlaySettingsBar
             isVisible={true}
             showResponseBox={showResponseBox}
@@ -607,6 +595,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             onFolderStatus={setFolderStatus}
             isScreenViewing={isScreenViewing}
             onToggleScreenViewing={handleToggleScreenViewing}
+            hasMessages={messages.length > 0}
+            position="below"
           />
         </div>
       )}
