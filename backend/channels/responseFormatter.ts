@@ -2,72 +2,18 @@
 // Converts rich AI responses (with tool calls, file diffs) into text-only messages
 // suitable for WhatsApp/Telegram delivery.
 
-import type { MessagePart, ToolCallPart, FileDiffPart } from '../state.js';
+import type { MessagePart } from '../state.js';
 
 /**
  * Format an AI response for text-only delivery.
- * Extracts tool summaries and file diff summaries, then appends the AI's text.
+ * Only sends the AI's natural language text — tool call summaries and
+ * file diff details are stripped to keep WhatsApp/Telegram messages clean.
  */
 export const formatAIResponse = (
   finalText: string,
-  parts: MessagePart[],
+  _parts: MessagePart[],
 ): string => {
-  const sections: string[] = [];
-
-  // Collect tool summaries
-  const toolParts = parts.filter((p): p is ToolCallPart => p.type === 'tool');
-  if (toolParts.length > 0) {
-    const toolLines = toolParts.map((t) => {
-      const status = t.status === 'completed' ? 'done' : t.status;
-      const inputSummary = summarizeToolInput(t);
-      return `[${status}] ${t.tool}${inputSummary ? ` -- ${inputSummary}` : ''}`;
-    });
-    sections.push(toolLines.join('\n'));
-  }
-
-  // Collect file diff summaries
-  const diffParts = parts.filter((p): p is FileDiffPart => p.type === 'file_diff');
-  if (diffParts.length > 0) {
-    const diffLines = diffParts.map((d) => {
-      const sign = d.operation === 'deleted' ? '-' : d.operation === 'created' ? '+' : '~';
-      const stats = `(+${d.summary.added}/-${d.summary.removed})`;
-      return `${sign} ${d.path} ${stats}`;
-    });
-    sections.push(diffLines.join('\n'));
-  }
-
-  // Append the main AI text
-  if (finalText.trim()) {
-    sections.push(finalText.trim());
-  }
-
-  return sections.join('\n\n') || '(No response)';
-};
-
-/**
- * Create a short summary of tool input for display
- */
-const summarizeToolInput = (tool: ToolCallPart): string => {
-  const input = tool.input;
-  if (!input || Object.keys(input).length === 0) return '';
-
-  // For bash/shell tools, show the command
-  if (input.command) {
-    const cmd = String(input.command);
-    return cmd.length > 60 ? cmd.substring(0, 57) + '...' : cmd;
-  }
-
-  // For file read/write tools, show the path
-  if (input.path || input.file_path) {
-    return String(input.path || input.file_path);
-  }
-
-  // For search tools, show the query
-  if (input.query || input.pattern) {
-    return String(input.query || input.pattern);
-  }
-
-  return '';
+  return finalText.trim() || '(No response)';
 };
 
 /**

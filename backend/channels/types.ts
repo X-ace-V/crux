@@ -18,6 +18,11 @@ export interface ChannelMessage {
   isCommand: boolean;          // Whether message starts with a slash command
   rawMessageId: string;        // Platform's native message ID (for dedup)
   timestamp: number;
+  fileAttachment?: {
+    buffer: Buffer;
+    mimetype: string;
+    filename: string;
+  };
 }
 
 /**
@@ -92,6 +97,9 @@ export interface ChannelAdapter {
 
   /** Send an interactive list/menu message */
   sendMenu(userId: string, title: string, body: string, buttonText: string, items: MenuItem[]): Promise<void>;
+
+  /** Send a file (image, document, etc.) to a user */
+  sendFile(userId: string, buffer: Buffer, mimetype: string, filename: string, caption?: string): Promise<void>;
 
   /** Callback set by the channel router when a new message arrives */
   onMessage: ((msg: ChannelMessage) => void) | null;

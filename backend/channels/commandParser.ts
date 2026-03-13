@@ -2,16 +2,21 @@
 // Slash command parsing for messaging channels
 
 import type { ParsedCommand } from './types.js';
+import { getRegisteredProjects, type RegisteredProject } from '../services/skills/projectRegistry.js';
 
-const KNOWN_COMMANDS = ['start', 'help', 'status', 'mcp', 'model', 'session'];
+const KNOWN_COMMANDS = ['start', 'help', 'status', 'mcp', 'model', 'session', 'projects', 'sessions', 'continue', 'exit'];
 
 /**
- * Check if a message starts with a known slash command
+ * Check if a message starts with a known slash command.
+ * Also returns true for dynamic project-name commands (e.g. /my-app).
  */
 export const isCommand = (text: string): boolean => {
   if (!text.startsWith('/')) return false;
   const firstWord = text.slice(1).split(/\s/)[0].toLowerCase();
-  return KNOWN_COMMANDS.includes(firstWord);
+  if (KNOWN_COMMANDS.includes(firstWord)) return true;
+  // Check for dynamic project-name command
+  if (matchProjectCommand(firstWord)) return true;
+  return false;
 };
 
 /**
@@ -28,19 +33,31 @@ export const parseCommand = (text: string): ParsedCommand => {
 };
 
 /**
+ * Match a command word against registered project names (case-insensitive).
+ * Returns the matched project or null.
+ */
+export const matchProjectCommand = (commandWord: string): RegisteredProject | null => {
+  const projects = getRegisteredProjects();
+  const lower = commandWord.toLowerCase();
+  return projects.find((p) => p.name.toLowerCase() === lower) ?? null;
+};
+
+/**
  * Generate help text shown when user sends /help
  */
 export const generateHelpText = (): string => {
   return [
     '*Crux AI -- Commands*',
     '',
-    '/start -- Welcome message & pairing info',
-    '/help -- Show this help message',
-    '/status -- Current session & connection info',
-    '/mcp list -- List connected MCP integrations',
-    '/model -- Show current AI model',
-    '/session new -- Start a fresh conversation',
-    '/session info -- Current session details',
+    '/projects -- List registered project folders',
+    '/<folder-name> -- Open a project session',
+    '/sessions -- List 10 most recent sessions',
+    '/continue <title> -- Resume a session (fuzzy match)',
+    '/exit -- Exit current session',
+    '/mcp <name> -- Connect an MCP (or "list")',
+    '/model -- Current AI model',
+    '/status -- Session info',
+    '/help -- This message',
     '',
     'Just type normally to chat with the AI assistant.',
   ].join('\n');

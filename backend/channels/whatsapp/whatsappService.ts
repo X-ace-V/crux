@@ -11,6 +11,7 @@ let makeWASocket: any;
 let useMultiFileAuthState: any;
 let DisconnectReason: any;
 let fetchLatestBaileysVersion: any;
+let downloadMediaMessage: any;
 
 const loadBaileys = async () => {
   const baileys = await import('baileys');
@@ -18,6 +19,30 @@ const loadBaileys = async () => {
   useMultiFileAuthState = baileys.useMultiFileAuthState;
   DisconnectReason = baileys.DisconnectReason;
   fetchLatestBaileysVersion = baileys.fetchLatestBaileysVersion;
+  downloadMediaMessage = baileys.downloadMediaMessage;
+};
+
+/**
+ * Map common MIME types to file extensions
+ */
+const mimeToExt = (mimetype: string): string => {
+  const map: Record<string, string> = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/gif': 'gif',
+    'image/webp': 'webp',
+    'image/svg+xml': 'svg',
+    'application/pdf': 'pdf',
+    'text/plain': 'txt',
+    'application/json': 'json',
+    'application/zip': 'zip',
+    'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'application/vnd.ms-excel': 'xls',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+    'text/csv': 'csv',
+  };
+  return map[mimetype] || 'bin';
 };
 
 export class WhatsAppService implements ChannelAdapter {
@@ -126,7 +151,7 @@ export class WhatsAppService implements ChannelAdapter {
     this.socket.ev.on('creds.update', saveCreds);
 
     // Incoming messages
-    this.socket.ev.on('messages.upsert', (upsert: any) => {
+    this.socket.ev.on('messages.upsert', async (upsert: any) => {
       if (upsert.type !== 'notify') return;
 
       for (const msg of upsert.messages) {
@@ -139,17 +164,40 @@ export class WhatsAppService implements ChannelAdapter {
         // Skip group messages (only handle DMs)
         if (msg.key.remoteJid?.endsWith('@g.us')) continue;
 
+        const channelUserId = msg.key.remoteJid!;
+        const displayName =
+          msg.pushName || channelUserId.split('@')[0];
+
         // Extract text
-        const text =
+        let text =
           msg.message?.conversation ||
           msg.message?.extendedTextMessage?.text ||
           '';
 
-        if (!text.trim()) continue;
+        // Check for media messages (images and documents)
+        const imageMsg = msg.message?.imageMessage;
+        const docMsg = msg.message?.documentMessage;
+        let fileAttachment: ChannelMessage['fileAttachment'] | undefined;
 
-        const channelUserId = msg.key.remoteJid!;
-        const displayName =
-          msg.pushName || channelUserId.split('@')[0];
+        if (imageMsg || docMsg) {
+          try {
+            const stream = await downloadMediaMessage(msg, 'buffer', {});
+            const buffer = stream as Buffer;
+            const mimetype = imageMsg?.mimetype || docMsg?.mimetype || 'application/octet-stream';
+            const filename = docMsg?.fileName || `file-${Date.now()}.${mimeToExt(mimetype)}`;
+            const caption = imageMsg?.caption || docMsg?.caption || '';
+
+            text = caption || `Sent a file: ${filename}`;
+            fileAttachment = { buffer, mimetype, filename };
+
+            console.log(`[WHATSAPP] Media received from ${displayName}: ${filename} (${mimetype})`);
+          } catch (err) {
+            console.error(`[WHATSAPP] Failed to download media from ${displayName}:`, err);
+            // Fall through — treat as text-only if media download fails
+          }
+        }
+
+        if (!text.trim() && !fileAttachment) continue;
 
         const channelMsg: ChannelMessage = {
           channelType: 'whatsapp',
@@ -159,9 +207,10 @@ export class WhatsAppService implements ChannelAdapter {
           isCommand: text.trim().startsWith('/'),
           rawMessageId: msg.key.id || `${channelUserId}-${Date.now()}`,
           timestamp: (msg.messageTimestamp as number) * 1000 || Date.now(),
+          fileAttachment,
         };
 
-        console.log(`[WHATSAPP] Message from ${displayName}: ${text.substring(0, 50)}...`);
+        console.log(`[WHATSAPP] Message from ${displayName}: ${text.substring(0, 50)}${text.length > 50 ? '...' : ''}`);
 
         if (this.onMessage) {
           this.onMessage(channelMsg);
@@ -221,5 +270,31 @@ export class WhatsAppService implements ChannelAdapter {
     };
 
     await this.socket.sendMessage(userId, listMessage);
+  }
+
+  async sendFile(
+    userId: string,
+    buffer: Buffer,
+    mimetype: string,
+    filename: string,
+    caption?: string,
+  ): Promise<void> {
+    if (!this.socket) throw new Error('WhatsApp not connected');
+
+    if (mimetype.startsWith('image/')) {
+      await this.socket.sendMessage(userId, {
+        image: buffer,
+        mimetype,
+        caption,
+        fileName: filename,
+      });
+    } else {
+      await this.socket.sendMessage(userId, {
+        document: buffer,
+        mimetype,
+        fileName: filename,
+        caption,
+      });
+    }
   }
 }
