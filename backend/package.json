@@ -7,10 +7,7 @@
   "scripts": {
     "dev": "tsx watch server.ts",
     "build": "tsc",
-    "start": "node dist/server.js",
-    "dr:install": "cd deep-research && npm install",
-    "dr:build": "cd deep-research && npm run build",
-    "postinstall": "cd deep-research && npm install"
+    "start": "node dist/server.js"
   },
   "keywords": [],
   "author": "",

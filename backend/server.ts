@@ -33,7 +33,7 @@ import { getAllSessions } from './services/storage/database.js';
 import { checkAndGeneratePersonalization } from './services/ai/personalization.js';
 import { startChromeBridge, stopChromeBridge } from './services/mcp/chromeBridge.js';
 import { isConnectorConnected } from './services/mcp/connectors.js';
-import { startDeepResearch, stopDeepResearch } from './services/mcp/deepResearchProcess.js';
+
 import { WhatsAppService } from './channels/whatsapp/whatsappService.js';
 import { TelegramService } from './channels/telegram/telegramService.js';
 import { loadTelegramConfig } from './channels/telegram/telegramConfig.js';
@@ -63,7 +63,7 @@ await fastify.register(multipart, {
 fastify.addHook('onRequest', async (req, reply) => {
   if (req.url.startsWith('/api/auth/')) return;       // Skip auth routes
   if (req.url.startsWith('/api/chrome-mcp')) return;  // Skip Chrome MCP proxy (OpenCode connects directly)
-  if (req.url.startsWith('/api/deep-research/config')) return; // Skip deep-research config (server-to-server)
+
   if (!req.url.startsWith('/api/')) return;            // Skip non-API routes
   await requireAuth(req, reply);                      // Gate everything else
 });
@@ -257,11 +257,6 @@ if (isConnectorConnected('chrome-browser')) {
   });
 }
 
-// Auto-start Deep Research MCP server
-startDeepResearch().catch(err => {
-  console.warn('[SERVER] Deep Research auto-start failed:', err?.message);
-});
-
 // Auto-start WhatsApp channel adapter if enabled
 if (process.env.WHATSAPP_ENABLED === 'true') {
   try {
@@ -303,7 +298,6 @@ const gracefulShutdown = async (signal: string) => {
   try { const wa = getAdapter('whatsapp'); if (wa) await wa.shutdown(); } catch {}
   try { const tg = getAdapter('telegram'); if (tg) await tg.shutdown(); } catch {}
   try { await stopChromeBridge(); } catch {}
-  try { await stopDeepResearch(); } catch {}
   await fastify.close();
   process.exit(0);
 };

@@ -7,7 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { state } from '../../state.js';
 import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } from './connectors.js';
-import { CUSTOM_MCPS_PATH, CRUX_DATA_DIR, DEEP_RESEARCH_PORT } from '../../config.js';
+import { CUSTOM_MCPS_PATH, CRUX_DATA_DIR } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -109,13 +109,6 @@ export const MCP_AUTH_CONFIGS: Record<string, MCPAuthConfig> = {
     id: 'remotion',
     name: 'Remotion',
     url: process.env.REMOTION_MCP_URL || 'https://still-feather-l5mwy.run.mcp-use.com/mcp',
-    authType: 'none',
-    type: 'remote',
-  },
-  'deep-research': {
-    id: 'deep-research',
-    name: 'Deep Research',
-    url: `http://localhost:${DEEP_RESEARCH_PORT}/api/mcp/sse`,
     authType: 'none',
     type: 'remote',
   },

@@ -18,8 +18,6 @@ export const MAX_CONCURRENT_SESSIONS = 10;
 // Chrome Browser MCP (mcp-chrome-bridge) configuration
 export const CHROME_BRIDGE_PORT = 12306;
 
-// Deep Research (nested Next.js MCP server)
-export const DEEP_RESEARCH_PORT = 3333;
 export const CHROME_EXTENSION_RELEASES_URL = 'https://github.com/hangwin/mcp-chrome/releases';
 
 

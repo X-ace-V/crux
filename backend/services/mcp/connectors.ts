@@ -76,11 +76,6 @@ const DEFAULT_CONNECTORS: ConnectorsData = {
       name: 'Framer',
       connected: false,
     },
-    'deep-research': {
-      id: 'deep-research',
-      name: 'Deep Research',
-      connected: false,
-    },
   },
 };
 
