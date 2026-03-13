@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect, useCallback } from 'rea
 import type { ReactNode } from 'react';
 
 type Theme = 'dark' | 'light';
+type ThemeMode = 'dark' | 'light' | 'system';
 
 // --- Palette definitions ---
 // 10 = tint (lightest), 20 = hover, 30 = surface, 40 = accent (darkest)
@@ -27,7 +28,7 @@ export interface DarkPalette {
 export const PALETTES: Palette[] = [
   {
     id: 'default',
-    name: 'Mint',
+    name: 'Default',
     light: { 10: '#E6FADE', 20: '#ddf6d2', 30: '#CAE8BD', 40: '#b9e0a6' },
   },
   {
@@ -61,23 +62,23 @@ export const DARK_PALETTES: DarkPalette[] = [
     dark: { 10: '#1E1E1E', 20: '#262626', 30: '#3B3B3B', 40: '#FFFFFF' },
   },
   {
-    id: 'dark-pinkish-claude',
-    name: 'Pinkish Claude',
+    id: 'dark-rose',
+    name: 'Rose',
     dark: { 10: '#412B33', 20: '#53353F', 30: '#6E4352', 40: '#C8728F' },
   },
   {
-    id: 'dark-purplish',
-    name: 'Purplish',
+    id: 'dark-lavender',
+    name: 'Lavender',
     dark: { 10: '#3C3643', 20: '#4C4456', 30: '#645872', 40: '#B39CD0' },
   },
   {
-    id: 'dark-orangish',
-    name: 'Orangish',
+    id: 'dark-ember',
+    name: 'Ember',
     dark: { 10: '#4F200F', 20: '#66250D', 30: '#8A2D0A', 40: '#FF4500' },
   },
   {
-    id: 'dark-creamy-pinkish',
-    name: 'Creamy Pinkish',
+    id: 'dark-coral',
+    name: 'Coral',
     dark: { 10: '#4F2B27', 20: '#66342F', 30: '#8A423B', 40: '#FF6F61' },
   },
 ];
@@ -85,7 +86,8 @@ export const DARK_PALETTES: DarkPalette[] = [
 // --- Context ---
 interface ThemeContextType {
   theme: Theme;
-  toggleTheme: () => void;
+  themeMode: ThemeMode;
+  setThemeMode: (mode: ThemeMode) => void;
   paletteId: string;
   setPaletteId: (id: string) => void;
   darkPaletteId: string;
@@ -93,6 +95,10 @@ interface ThemeContextType {
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
+
+/** Resolve system preference to light/dark */
+const getSystemTheme = (): Theme =>
+  window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 
 /** Apply light palette CSS variables to :root */
 const applyLightPalette = (palette: Palette) => {
@@ -113,9 +119,19 @@ const applyDarkPalette = (palette: DarkPalette) => {
 };
 
 export const ThemeProvider = ({ children }: { children: ReactNode }) => {
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
+    try {
+      return (localStorage.getItem('crux-theme-mode') as ThemeMode) || 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
   const [theme, setTheme] = useState<Theme>(() => {
     try {
-      return (localStorage.getItem('crux-theme') as Theme) || 'dark';
+      const mode = (localStorage.getItem('crux-theme-mode') as ThemeMode) || 'dark';
+      if (mode === 'system') return getSystemTheme();
+      return mode;
     } catch {
       return 'dark';
     }
@@ -136,6 +152,19 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
       return 'dark-default';
     }
   });
+
+  // Resolve theme from mode + listen for system changes
+  useEffect(() => {
+    if (themeMode === 'system') {
+      setTheme(getSystemTheme());
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const handler = (e: MediaQueryListEvent) => setTheme(e.matches ? 'dark' : 'light');
+      mq.addEventListener('change', handler);
+      return () => mq.removeEventListener('change', handler);
+    } else {
+      setTheme(themeMode);
+    }
+  }, [themeMode]);
 
   // Apply dark/light class
   useEffect(() => {
@@ -165,9 +194,12 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     } catch { /* ignore */ }
   }, [darkPaletteId]);
 
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  };
+  const setThemeMode = useCallback((mode: ThemeMode) => {
+    setThemeModeState(mode);
+    try {
+      localStorage.setItem('crux-theme-mode', mode);
+    } catch { /* ignore */ }
+  }, []);
 
   const setPaletteId = useCallback((id: string) => {
     setPaletteIdState(id);
@@ -178,7 +210,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   return (
-    <ThemeContext.Provider value={{ theme, toggleTheme, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId }}>
+    <ThemeContext.Provider value={{ theme, themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId }}>
       {children}
     </ThemeContext.Provider>
   );

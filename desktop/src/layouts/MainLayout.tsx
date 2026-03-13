@@ -1,6 +1,5 @@
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from '../components/sidebar/Sidebar';
-import ThemeToggle from '../components/ThemeToggle';
 import { useEnvironment } from '../context/EnvironmentContext';
 import { useCowork } from '../context/CoworkContext';
 import { useTheme } from '../context/ThemeContext';
@@ -53,10 +52,6 @@ const MainLayout = () => {
 
           {/* TOP RIGHT CONTROLS */}
           <div className="absolute top-2.5 right-5 z-50 flex items-center gap-4">
-
-              <div className={`transition-opacity duration-200 ${isOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
-                <ThemeToggle />
-              </div>
 
             {/* Overlay Mode Toggle — hide on mobile, settings, and when side panels are open */}
             {!isSettingsPage && !isOpen && !isMobile && (
