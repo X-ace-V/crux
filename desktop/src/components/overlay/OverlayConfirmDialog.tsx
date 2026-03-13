@@ -15,7 +15,7 @@ const OverlayConfirmDialog = ({ isOpen, onConfirm, onCancel }: OverlayConfirmDia
       {/* Dialog */}
       <div className="
         relative z-10 overlay-animate-in
-        backdrop-blur-2xl bg-white/15
+        backdrop-blur-2xl bg-black/60
         border border-white/20
         shadow-2xl rounded-2xl px-6 py-5
         min-w-65 max-w-[320px]

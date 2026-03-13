@@ -53,7 +53,7 @@ const OverlayFileMenu = ({ isOpen, onClose, attachments, onRemove, anchorRect, d
   return (
     <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
       w-56 rounded-xl overflow-hidden overlay-animate-in
-      backdrop-blur-2xl bg-white/15
+      backdrop-blur-2xl bg-black/60
       border border-white/20 shadow-2xl
       flex flex-col pointer-events-auto
     ">

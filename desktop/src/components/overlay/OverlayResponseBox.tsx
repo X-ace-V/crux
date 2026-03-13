@@ -41,7 +41,7 @@ const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
       }}
       className="
         overlay-animate-in cursor-move
-        backdrop-blur-xl bg-white/10
+        backdrop-blur-xl bg-black/60
         border border-white/15
         rounded-2xl
         flex flex-col overflow-hidden

@@ -84,7 +84,7 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect, direction }: O
     <div className="fixed inset-0 z-[10001] pointer-events-auto" data-overlay-interactive onClick={onClose} />
     <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
       w-50 rounded-xl overflow-hidden overlay-animate-in
-      backdrop-blur-2xl bg-white/15
+      backdrop-blur-2xl bg-black/60
       border border-white/20 shadow-2xl
       flex flex-col pointer-events-auto
     ">

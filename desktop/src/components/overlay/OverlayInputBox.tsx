@@ -456,7 +456,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
           style={{ height: isIdle ? boxHeight : MIN_BOX_H }}
           className={`
             relative z-10 w-full rounded-[26px] flex flex-col overflow-hidden
-            backdrop-blur-xl bg-white/10
+            backdrop-blur-xl bg-black/50
             border border-white/15
             transition-[height] duration-100 ease-out
           `}

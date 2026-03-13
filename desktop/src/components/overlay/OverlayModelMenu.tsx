@@ -60,7 +60,7 @@ const OverlayModelMenu = ({
       <div className="fixed inset-0 z-[10001] pointer-events-auto" data-overlay-interactive onClick={onClose} />
       <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
         w-52 rounded-xl overflow-visible overlay-animate-in pointer-events-auto
-        backdrop-blur-2xl bg-white/15
+        backdrop-blur-2xl bg-black/60
         border border-white/20 shadow-2xl p-4
       ">
         <p className="text-xs font-family-satoshi text-center text-white opacity-60">
@@ -76,7 +76,7 @@ const OverlayModelMenu = ({
     <div className="fixed inset-0 z-[10001] pointer-events-auto" data-overlay-interactive onClick={onClose} />
     <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
       w-44 rounded-xl overflow-visible overlay-animate-in pointer-events-auto
-      backdrop-blur-2xl bg-white/15
+      backdrop-blur-2xl bg-black/60
       border border-white/20 shadow-2xl
       flex flex-col
     ">
@@ -120,7 +120,7 @@ const OverlayModelMenu = ({
               <div className="absolute left-full top-0 w-48 pl-1">
                 <div className="
                   rounded-xl overflow-hidden flex flex-col shadow-lg
-                  backdrop-blur-2xl bg-white/15
+                  backdrop-blur-2xl bg-black/60
                   border border-white/20
                 ">
                   {provider.models!.map((model, mIndex) => {
