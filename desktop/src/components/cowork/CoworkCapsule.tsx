@@ -57,8 +57,8 @@ const CoworkCapsule = ({
   }, []);
 
   // --- Styles ---
-  const bgClass = isExpanded ? (isDark ? 'bg-accent-dark' : 'bg-accent-tint') : 'bg-transparent';
-  const dividerColor = isDark ? 'bg-[#575353]' : 'bg-[#FFFFFF]';
+  const bgClass = isExpanded ? (isDark ? 'bg-accent-dark-surface' : 'bg-accent-tint') : 'bg-transparent';
+  const dividerColor = isDark ? 'bg-white' : 'bg-black';
   const hoverCircleBg = isDark ? 'bg-[#212121]' : 'bg-[#FFFFFF]';
 
   const plusIcon = isDark ? PlusWhite : PlusBlack;
@@ -118,7 +118,7 @@ const CoworkCapsule = ({
         `}>
 
           {/* Divider */}
-          <div className={`w-[0.5px] h-7.5 ${dividerColor} shrink-0`} />
+          <div className={`w-[0.5px] h-5 ${dividerColor} shrink-0`} />
 
           {/* MCP Section (if selected) */}
           {selectedMcp && (
@@ -145,7 +145,7 @@ const CoworkCapsule = ({
               </div>
 
               {/* Divider after MCP */}
-              <div className={`w-[0.5px] h-7.5 ${dividerColor} shrink-0`} />
+              <div className={`w-[0.5px] h-5 ${dividerColor} shrink-0`} />
             </>
           )}
 

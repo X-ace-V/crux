@@ -1,4 +1,3 @@
-import { useState } from "react";
 import GeneralSettings from "../components/settings/GeneralSettings";
 import AppearanceSettings from "../components/settings/AppearanceSettings";
 import BillingSettings from "../components/settings/BillingSettings";
@@ -8,6 +7,7 @@ import ConnectorsSettings from "../components/settings/ConnectorsSettings";
 import SkillsSettings from "../components/settings/skills/SkillsSettings";
 import { useIsCompact } from "../hooks/useIsMobile";
 import { useTheme } from "../context/ThemeContext";
+import { useParams, useNavigate } from "react-router-dom";
 
 // Tab icons — light (black) and dark (white) variants
 import ProfileBlack from "../assets/profile-black.svg";
@@ -45,11 +45,17 @@ const tabs: Tab[] = [
   { key: "skills", label: "Skills", component: SkillsSettings, lightIcon: SkillsBlack, darkIcon: SkillsWhite },
 ];
 
+const validTabs: TabKey[] = tabs.map((t) => t.key);
+
 const SettingsPage = () => {
-  const [activeTab, setActiveTab] = useState<TabKey>("general");
+  const { tab } = useParams<{ tab?: string }>();
+  const navigate = useNavigate();
   const isCompact = useIsCompact();
   const { theme } = useTheme();
   const isDark = theme === "dark";
+
+  const activeTab: TabKey = validTabs.includes(tab as TabKey) ? (tab as TabKey) : "general";
+  const setActiveTab = (key: TabKey) => navigate(`/settings/${key}`, { replace: true });
 
   const ActiveComponent = tabs.find((tab) => tab.key === activeTab)?.component || GeneralSettings;
 
@@ -75,8 +81,8 @@ const SettingsPage = () => {
                   flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium font-family-satoshi whitespace-nowrap cursor-pointer transition-colors duration-150
                   ${
                     activeTab === tab.key
-                      ? "bg-accent dark:bg-accent-dark text-light-text-primary dark:text-white"
-                      : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-hover"
+                      ? "bg-accent dark:bg-accent-dark-hover text-light-text-primary dark:text-white"
+                      : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-tint"
                   }
                 `}
               >
@@ -126,8 +132,8 @@ const SettingsPage = () => {
                 flex items-center gap-2.5 text-left px-4 py-2 rounded-md text-sm font-medium transition-colors duration-150 font-family-satoshi cursor-pointer
                 ${
                   activeTab === tab.key
-                    ? "bg-accent dark:bg-accent-dark text-light-text-primary dark:text-white"
-                    : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-hover"
+                    ? "bg-accent dark:bg-accent-dark-hover text-light-text-primary dark:text-white"
+                    : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-tint"
                 }
               `}
             >

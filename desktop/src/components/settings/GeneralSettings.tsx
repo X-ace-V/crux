@@ -129,8 +129,8 @@ const GeneralSettings = () => {
                       }}
                       className={`w-full px-3 py-2 text-left text-sm font-family-satoshi transition-colors cursor-pointer rounded-md mb-0.5
                         ${option === workFunction
-                          ? "text-[#808080] dark:text-white bg-accent dark:bg-accent-dark"
-                          : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-hover"
+                          ? "text-[#808080] dark:text-white bg-accent dark:bg-accent-dark-hover"
+                          : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-tint"
                         }
                         ${option === "Select your work function" ? "text-light-text-secondary dark:text-dark-text-secondary" : ""}
                       `}

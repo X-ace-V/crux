@@ -137,7 +137,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
   let sendButtonBg;
   if (isDark) {
-    sendButtonBg = canSend ? 'bg-white' : 'bg-dark-circle-bg';
+    sendButtonBg = canSend ? 'bg-accent-dark' : 'bg-dark-circle-bg';
   } else {
     sendButtonBg = canSend ? 'bg-accent' : 'bg-accent-tint';
   }
@@ -425,7 +425,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                 /* Mobile: standalone + button */
                 <button
                   onClick={() => setIsCoworkPlusMenuOpen(!isCoworkPlusMenuOpen)}
-                  className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors duration-200 hover:bg-accent-tint dark:hover:bg-accent-dark"
+                  className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors duration-200 hover:bg-accent-tint dark:hover:bg-accent-dark-tint"
                 >
                   <span className="text-xl leading-none text-light-text-primary dark:text-white">+</span>
                 </button>
@@ -457,7 +457,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                     className={`
                       flex items-center gap-2 px-3 py-2.5 rounded-full cursor-pointer transition-colors duration-200
                       bg-transparent
-                      hover:bg-accent-tint dark:hover:bg-accent-dark
+                      hover:bg-accent-tint dark:hover:bg-accent-dark-tint
                     `}
                   >
                     <img
@@ -494,7 +494,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
                   className={`
                     flex items-center gap-2 px-3 py-2 rounded-full cursor-pointer transition-colors duration-200
-                    ${isDark ? 'bg-accent-dark' : 'bg-accent-tint'}
+                    ${isDark ? 'bg-accent-dark-surface' : 'bg-accent-tint'}
                   `}
                 >
                   <img
@@ -519,7 +519,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   className="
                   w-10 h-10 rounded-full flex items-center justify-center
                   transition-colors duration-200 cursor-pointer
-                  hover:bg-accent-tint dark:hover:bg-accent-dark"
+                  hover:bg-accent-tint dark:hover:bg-accent-dark-tint"
                 >
                   <img src={modelIcon} alt="Model" className="w-5 h-5" />
                 </button>

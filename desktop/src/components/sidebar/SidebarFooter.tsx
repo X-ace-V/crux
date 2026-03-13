@@ -10,7 +10,7 @@ const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
 
   const handleProfile = (e: React.MouseEvent) => {
     e.stopPropagation();
-    navigate('/settings');
+    navigate('/settings/general');
   };
 
   return (
@@ -20,7 +20,7 @@ const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
         className="
           flex items-center w-full h-10 rounded-lg
           transition-colors duration-200 cursor-pointer
-          hover:bg-accent-hover dark:hover:bg-accent-dark-hover
+          hover:bg-accent-hover dark:hover:bg-accent-dark-tint
         "
       >
         {/* Icon Anchor */}

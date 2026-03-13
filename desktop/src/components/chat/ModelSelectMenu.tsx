@@ -118,8 +118,8 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
   const containerBg = isDark ? 'bg-[#212121]' : 'bg-[#ffffff]';
   const borderColor = isDark ? 'border-[#3E3939]/10' : 'border-[#C0B6B6]/10';
   const textColor = isDark ? 'text-white' : 'text-[#3D3D3A]';
-  const hoverColor = isDark ? 'hover:bg-accent-dark' : 'hover:bg-accent-tint';
-  const hoverBg = isDark ? 'bg-accent-dark' : 'bg-accent-tint';
+  const hoverColor = isDark ? 'hover:bg-accent-dark-tint' : 'hover:bg-accent-tint';
+  const hoverBg = isDark ? 'bg-accent-dark-surface' : 'bg-accent-tint';
 
   // Filter to only providers that have a key configured
   const filteredProviders = availableProviderIds

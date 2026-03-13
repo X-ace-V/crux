@@ -29,7 +29,7 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
           <div className="
             max-w-[60%] px-5 py-3 rounded-[20px] text-base font-family-satoshi
             bg-accent-surface text-light-text-primary
-            dark:bg-accent-dark dark:text-white
+            dark:bg-accent-dark-surface dark:text-white
             whitespace-pre-wrap
           ">
             {message.content}

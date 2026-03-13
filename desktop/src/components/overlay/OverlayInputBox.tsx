@@ -9,18 +9,6 @@ import { uploadImage } from '../../api/coworkApi';
 import type { ChatImage } from '../../types/cowork';
 import type { Attachment } from '../../types/chat';
 
-declare global {
-  interface Window {
-    electronAPI?: {
-      captureScreen?: () => Promise<string | null>;
-      startScreenStream?: () => void;
-      stopScreenStream?: () => void;
-      onScreenFrame?: (callback: (dataUrl: string) => void) => () => void;
-      [key: string]: unknown;
-    };
-  }
-}
-
 import PlusWhite from '../../assets/plus-white.svg';
 import PlusBlack from '../../assets/plus-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
@@ -176,7 +164,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   }, [isBusy, isScreenViewing, latestFrameRef, sessionId, sendMessage]);
 
   // Speech-to-text hook — auto-sends after silence (local Whisper, no provider dependency)
-  const { isListening, transcript, interimText, clearTranscript, startListening, stopListening } = useSpeechToText({
+  const { transcript, interimText, clearTranscript, startListening, stopListening } = useSpeechToText({
     onUtteranceEnd: handleVoiceSend,
     silenceTimeout: 800,
   });
@@ -574,7 +562,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                     w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start
                     transition-colors duration-200 cursor-pointer
                     ${canSend
-                      ? (isDark ? 'bg-white' : 'bg-accent')
+                      ? (isDark ? 'bg-accent-dark' : 'bg-accent')
                       : 'bg-white/10 dark:bg-white/5'
                     }
                   `}

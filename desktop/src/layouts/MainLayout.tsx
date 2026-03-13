@@ -24,7 +24,7 @@ const MainLayout = () => {
   const overlayIcon = theme === 'dark' ? OverlayWhite : OverlayBlack;
   const logoIcon = theme === 'dark' ? LogoWhite : LogoBlack;
   const showDesktopToggle = !(isOpen && panelView === 'thoughts');
-  const isSettingsPage = location.pathname === '/settings';
+  const isSettingsPage = location.pathname.startsWith('/settings');
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-light-bg dark:bg-dark-bg">

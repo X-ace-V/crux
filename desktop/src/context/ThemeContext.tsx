@@ -5,7 +5,7 @@ type Theme = 'dark' | 'light';
 
 // --- Palette definitions ---
 // 10 = tint (lightest), 20 = hover, 30 = surface, 40 = accent (darkest)
-export interface LightColors {
+export interface PaletteColors {
   10: string;
   20: string;
   30: string;
@@ -15,7 +15,13 @@ export interface LightColors {
 export interface Palette {
   id: string;
   name: string;
-  light: LightColors;
+  light: PaletteColors;
+}
+
+export interface DarkPalette {
+  id: string;
+  name: string;
+  dark: PaletteColors;
 }
 
 export const PALETTES: Palette[] = [
@@ -46,23 +52,64 @@ export const PALETTES: Palette[] = [
   },
 ];
 
+// Dark mode palettes
+// 10 = tint (subtle hover), 20 = hover (active hover), 30 = surface (selected/bubbles), 40 = accent (primary/buttons)
+export const DARK_PALETTES: DarkPalette[] = [
+  {
+    id: 'dark-default',
+    name: 'Default',
+    dark: { 10: '#1E1E1E', 20: '#262626', 30: '#3B3B3B', 40: '#FFFFFF' },
+  },
+  {
+    id: 'dark-pinkish-claude',
+    name: 'Pinkish Claude',
+    dark: { 10: '#412B33', 20: '#53353F', 30: '#6E4352', 40: '#C8728F' },
+  },
+  {
+    id: 'dark-purplish',
+    name: 'Purplish',
+    dark: { 10: '#3C3643', 20: '#4C4456', 30: '#645872', 40: '#B39CD0' },
+  },
+  {
+    id: 'dark-orangish',
+    name: 'Orangish',
+    dark: { 10: '#4F200F', 20: '#66250D', 30: '#8A2D0A', 40: '#FF4500' },
+  },
+  {
+    id: 'dark-creamy-pinkish',
+    name: 'Creamy Pinkish',
+    dark: { 10: '#4F2B27', 20: '#66342F', 30: '#8A423B', 40: '#FF6F61' },
+  },
+];
+
 // --- Context ---
 interface ThemeContextType {
   theme: Theme;
   toggleTheme: () => void;
   paletteId: string;
   setPaletteId: (id: string) => void;
+  darkPaletteId: string;
+  setDarkPaletteId: (id: string) => void;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
-/** Apply palette CSS variables to :root (light mode only for now) */
-const applyPalette = (palette: Palette) => {
+/** Apply light palette CSS variables to :root */
+const applyLightPalette = (palette: Palette) => {
   const root = document.documentElement;
   root.style.setProperty('--color-accent-tint', palette.light[10]);
   root.style.setProperty('--color-accent-hover', palette.light[20]);
   root.style.setProperty('--color-accent-surface', palette.light[30]);
   root.style.setProperty('--color-accent', palette.light[40]);
+};
+
+/** Apply dark palette CSS variables to :root */
+const applyDarkPalette = (palette: DarkPalette) => {
+  const root = document.documentElement;
+  root.style.setProperty('--color-accent-dark-tint', palette.dark[10]);
+  root.style.setProperty('--color-accent-dark-hover', palette.dark[20]);
+  root.style.setProperty('--color-accent-dark-surface', palette.dark[30]);
+  root.style.setProperty('--color-accent-dark', palette.dark[40]);
 };
 
 export const ThemeProvider = ({ children }: { children: ReactNode }) => {
@@ -82,6 +129,14 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     }
   });
 
+  const [darkPaletteId, setDarkPaletteIdState] = useState<string>(() => {
+    try {
+      return localStorage.getItem('crux-dark-palette') || 'dark-default';
+    } catch {
+      return 'dark-default';
+    }
+  });
+
   // Apply dark/light class
   useEffect(() => {
     const root = document.documentElement;
@@ -92,14 +147,23 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     } catch { /* ignore */ }
   }, [theme]);
 
-  // Apply palette whenever it changes
+  // Apply light palette whenever it changes
   useEffect(() => {
     const palette = PALETTES.find((p) => p.id === paletteId) || PALETTES[0];
-    applyPalette(palette);
+    applyLightPalette(palette);
     try {
       localStorage.setItem('crux-palette', paletteId);
     } catch { /* ignore */ }
   }, [paletteId]);
+
+  // Apply dark palette whenever it changes
+  useEffect(() => {
+    const palette = DARK_PALETTES.find((p) => p.id === darkPaletteId) || DARK_PALETTES[0];
+    applyDarkPalette(palette);
+    try {
+      localStorage.setItem('crux-dark-palette', darkPaletteId);
+    } catch { /* ignore */ }
+  }, [darkPaletteId]);
 
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -109,8 +173,12 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     setPaletteIdState(id);
   }, []);
 
+  const setDarkPaletteId = useCallback((id: string) => {
+    setDarkPaletteIdState(id);
+  }, []);
+
   return (
-    <ThemeContext.Provider value={{ theme, toggleTheme, paletteId, setPaletteId }}>
+    <ThemeContext.Provider value={{ theme, toggleTheme, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId }}>
       {children}
     </ThemeContext.Provider>
   );

@@ -31,7 +31,7 @@ const SidebarHeader = ({ isExpanded, onCollapse }: SidebarHeaderProps) => {
       `}>
         <button 
           onClick={onCollapse}
-          className="p-1.5 hover:bg-accent-hover dark:hover:bg-accent-dark-hover rounded-lg transition-colors cursor-pointer"
+          className="p-1.5 hover:bg-accent-hover dark:hover:bg-accent-dark-tint rounded-lg transition-colors cursor-pointer"
         >
           <img src={collapseIcon} alt="Collapse" className="w-5 h-5" />
         </button>

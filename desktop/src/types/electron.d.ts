@@ -13,6 +13,9 @@ interface ElectronAPI {
   sendOverlaySessionUpdate?: (sessionId: string) => void;
   onOverlayActivate?: (callback: (sessionId: string | null) => void) => () => void;
   captureScreen?: () => Promise<string | null>;
+  startScreenStream?: () => void;
+  stopScreenStream?: () => void;
+  onScreenFrame?: (callback: (dataUrl: string) => void) => () => void;
 }
 
 interface Window {

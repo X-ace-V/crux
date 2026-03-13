@@ -96,7 +96,7 @@ function App() {
               } />
 
               <Route path="search" element={<SearchPage />} />
-              <Route path="settings" element={<SettingsPage />} />
+              <Route path="settings/:tab?" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

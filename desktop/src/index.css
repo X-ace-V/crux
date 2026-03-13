@@ -86,13 +86,17 @@
   --color-light-text-primary: #3D3D3A;
   --color-light-text-secondary: #949494;
 
-  /* --- Accent Colors (themeable) --- */
+  /* --- Accent Colors (themeable — light) --- */
   --color-accent: #b9e0a6;
   --color-accent-surface: #CAE8BD;
   --color-accent-hover: #ddf6d2;
   --color-accent-tint: #E6FADE;
+
+  /* --- Accent Colors (themeable — dark) --- */
   --color-accent-dark: #3B3B3B;
-  --color-accent-dark-hover: #212121;
+  --color-accent-dark-surface: #3B3B3B;
+  --color-accent-dark-hover: #262626;
+  --color-accent-dark-tint: #1E1E1E;
 
   /* --- Scrollbar (fixed per mode) --- */
   --color-scrollbar-light: #c4c4c4;
