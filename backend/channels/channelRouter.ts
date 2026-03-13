@@ -128,6 +128,13 @@ export const getAdapter = (channelType: ChannelType): ChannelAdapter | undefined
 };
 
 /**
+ * Remove a registered adapter (e.g. on disconnect)
+ */
+export const removeAdapter = (channelType: ChannelType): void => {
+  adapters.delete(channelType);
+};
+
+/**
  * Called from handleSessionIdle() in sessionHandlers.ts.
  * Checks if the session belongs to a channel user and delivers the response.
  */

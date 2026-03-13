@@ -2,7 +2,7 @@
 // Admin REST API for managing messaging channel integrations
 
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { getAdapter } from '../channels/channelRouter.js';
+import { getAdapter, registerAdapter, removeAdapter } from '../channels/channelRouter.js';
 import {
   getAllUsers,
   getPendingUsers,
@@ -11,6 +11,9 @@ import {
   getDMPolicy,
   setDMPolicy,
 } from '../channels/pairingStore.js';
+import { TelegramService } from '../channels/telegram/telegramService.js';
+import { saveTelegramConfig, loadTelegramConfig, clearTelegramConfig } from '../channels/telegram/telegramConfig.js';
+import { sendSSE } from '../services/sse.js';
 import type { WhatsAppService } from '../channels/whatsapp/whatsappService.js';
 import type { ChannelType, DMPolicy } from '../channels/types.js';
 
@@ -18,14 +21,16 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   // --- Status ---
   fastify.get('/api/channels/status', async (_req: FastifyRequest, _reply: FastifyReply) => {
     const whatsapp = getAdapter('whatsapp');
+    const telegram = getAdapter('telegram') as TelegramService | undefined;
     return {
       whatsapp: {
         enabled: !!whatsapp,
         connected: whatsapp?.isConnected() ?? false,
       },
       telegram: {
-        enabled: false,
-        connected: false,
+        enabled: !!telegram,
+        connected: telegram?.isConnected() ?? false,
+        botUsername: telegram?.getBotUsername?.() ?? null,
       },
     };
   });
@@ -41,6 +46,77 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       status: whatsapp.isConnected() ? 'connected' : 'waiting_for_scan',
     };
   });
+
+  // --- Telegram Connect ---
+  fastify.post(
+    '/api/channels/telegram/connect',
+    async (req: FastifyRequest<{ Body: { botToken: string } }>, reply: FastifyReply) => {
+      const { botToken } = req.body;
+      if (!botToken || typeof botToken !== 'string') {
+        return reply.code(400).send({ error: 'botToken is required' });
+      }
+
+      // Basic token format validation (number:alphanumeric)
+      if (!/^\d+:[A-Za-z0-9_-]+$/.test(botToken.trim())) {
+        return reply.code(400).send({ error: 'Invalid bot token format. Get a valid token from @BotFather on Telegram.' });
+      }
+
+      // If already connected, shut down first
+      const existing = getAdapter('telegram');
+      if (existing) {
+        try {
+          await existing.shutdown();
+          removeAdapter('telegram');
+        } catch {}
+      }
+
+      try {
+        const telegram = new TelegramService(botToken.trim());
+        registerAdapter(telegram);
+        await telegram.initialize();
+
+        // Persist token to disk so it survives server restarts
+        saveTelegramConfig({ botToken: botToken.trim() });
+
+        sendSSE('telegram_status', { status: 'connected', botUsername: telegram.getBotUsername() });
+        console.log(`[TELEGRAM] Connected via API — @${telegram.getBotUsername()}`);
+
+        return {
+          success: true,
+          botUsername: telegram.getBotUsername(),
+          connected: true,
+        };
+      } catch (err) {
+        // Clean up on failure
+        removeAdapter('telegram');
+        const message = (err as Error)?.message || 'Failed to connect';
+        console.error('[TELEGRAM] Connect failed:', message);
+        return reply.code(400).send({ error: message });
+      }
+    },
+  );
+
+  // --- Telegram Disconnect ---
+  fastify.post(
+    '/api/channels/telegram/disconnect',
+    async (_req: FastifyRequest, _reply: FastifyReply) => {
+      const telegram = getAdapter('telegram');
+      if (!telegram) {
+        return { success: true, message: 'Telegram was not connected' };
+      }
+
+      try {
+        await telegram.shutdown();
+      } catch {}
+      removeAdapter('telegram');
+      clearTelegramConfig();
+
+      sendSSE('telegram_status', { status: 'disconnected' });
+      console.log('[TELEGRAM] Disconnected via API');
+
+      return { success: true };
+    },
+  );
 
   // --- Users ---
   fastify.get('/api/channels/users', async (_req: FastifyRequest, _reply: FastifyReply) => {
@@ -99,10 +175,11 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   // --- Config ---
   fastify.get('/api/channels/config', async (_req: FastifyRequest, _reply: FastifyReply) => {
     const whatsapp = getAdapter('whatsapp');
+    const telegram = getAdapter('telegram');
     return {
       dmPolicy: getDMPolicy(),
       whatsappEnabled: !!whatsapp,
-      telegramEnabled: false,
+      telegramEnabled: !!telegram,
     };
   });
 

@@ -35,6 +35,8 @@ import { startChromeBridge, stopChromeBridge } from './services/mcp/chromeBridge
 import { isConnectorConnected } from './services/mcp/connectors.js';
 import { startDeepResearch, stopDeepResearch } from './services/mcp/deepResearchProcess.js';
 import { WhatsAppService } from './channels/whatsapp/whatsappService.js';
+import { TelegramService } from './channels/telegram/telegramService.js';
+import { loadTelegramConfig } from './channels/telegram/telegramConfig.js';
 import { registerAdapter, getAdapter } from './channels/channelRouter.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -272,6 +274,23 @@ if (process.env.WHATSAPP_ENABLED === 'true') {
   }
 }
 
+// Auto-start Telegram channel adapter if enabled (env var or saved config)
+{
+  const savedTgConfig = loadTelegramConfig();
+  const tgToken = process.env.TELEGRAM_BOT_TOKEN || savedTgConfig.botToken;
+  const tgEnabled = process.env.TELEGRAM_ENABLED === 'true' || !!savedTgConfig.botToken;
+  if (tgEnabled && tgToken) {
+    try {
+      const telegram = new TelegramService(tgToken);
+      registerAdapter(telegram);
+      await telegram.initialize();
+      console.log(`[SERVER] Telegram channel adapter started (@${telegram.getBotUsername()})`);
+    } catch (err) {
+      console.warn('[SERVER] Telegram auto-start failed:', (err as Error)?.message);
+    }
+  }
+}
+
 // ============================================
 // Graceful Shutdown
 // ============================================
@@ -282,6 +301,7 @@ const gracefulShutdown = async (signal: string) => {
   await markAllSessionsDirty(activeIds);
   await stopAllSessions();
   try { const wa = getAdapter('whatsapp'); if (wa) await wa.shutdown(); } catch {}
+  try { const tg = getAdapter('telegram'); if (tg) await tg.shutdown(); } catch {}
   try { await stopChromeBridge(); } catch {}
   try { await stopDeepResearch(); } catch {}
   await fastify.close();
