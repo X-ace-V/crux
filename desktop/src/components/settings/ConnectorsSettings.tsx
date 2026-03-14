@@ -13,6 +13,10 @@ import FramerIcon from "../../assets/framer.svg";
 import FramerDarkIcon from "../../assets/framer-dark.svg";
 import WebWhite from "../../assets/web-white.svg";
 import WebBlack from "../../assets/web-black.svg";
+import WhatsAppIcon from "../../assets/whatsapp.svg";
+import TelegramIcon from "../../assets/telegram.svg";
+import WhatsAppQRModal from "./WhatsAppQRModal";
+import TelegramQRModal from "./TelegramQRModal";
 import { fetchAllMCPs, connectMCP, disconnectMCP, getMCPStatus } from "../../api/coworkApi";
 import type { MCPFullInfo, MCPStatusItem } from "../../types/cowork";
 import AddCustomMCPModal from "./AddCustomMCPModal";
@@ -56,6 +60,14 @@ const ConnectorsSettings = () => {
   const [showChromeSetup, setShowChromeSetup] = useState(false);
   const [chromeExtensionUrl, setChromeExtensionUrl] = useState("");
 
+  // WhatsApp QR modal state
+  const [showWhatsAppQR, setShowWhatsAppQR] = useState(false);
+  const [whatsappConnected, setWhatsappConnected] = useState(false);
+
+  // Telegram QR modal state
+  const [showTelegramQR, setShowTelegramQR] = useState(false);
+  const [telegramConnected, setTelegramConnected] = useState(false);
+
   // --- Fetch MCPs on mount ---
   const loadMCPs = useCallback(async () => {
     try {
@@ -69,9 +81,22 @@ const ConnectorsSettings = () => {
     }
   }, []);
 
+  // Fetch channel statuses (WhatsApp, Telegram)
+  const loadChannelStatus = useCallback(async () => {
+    try {
+      const res = await fetch("http://localhost:3000/api/channels/status", { credentials: "include" });
+      const data = await res.json();
+      setWhatsappConnected(data.whatsapp?.connected ?? false);
+      setTelegramConnected(data.telegram?.connected ?? false);
+    } catch {
+      // non-critical
+    }
+  }, []);
+
   useEffect(() => {
     loadMCPs();
-  }, [loadMCPs]);
+    loadChannelStatus();
+  }, [loadMCPs, loadChannelStatus]);
 
   // --- Get icon for MCP (falls back to web icon) ---
   const getIcon = (mcpId: string) => {
@@ -209,6 +234,73 @@ const ConnectorsSettings = () => {
         </div>
       )}
 
+      {/* Apps Section */}
+      <div className="mb-6">
+        <h3 className="text-sm font-semibold text-light-text-primary dark:text-white font-family-satoshi mb-3">
+          Apps
+        </h3>
+        <div className="flex flex-col">
+          {/* WhatsApp */}
+          <div className="flex items-center justify-between py-3">
+            <div className="flex items-center gap-4">
+              <div
+                className="w-10 h-10 rounded-lg flex items-center justify-center"
+                style={{
+                  backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
+                  boxShadow: !isDark ? '0 1px 4px rgba(0,0,0,0.10)' : undefined,
+                }}
+              >
+                <img src={WhatsAppIcon} alt="WhatsApp" className="w-6 h-6" />
+              </div>
+              <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
+                WhatsApp
+              </span>
+            </div>
+            <button
+              onClick={() => setShowWhatsAppQR(true)}
+              className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors border ${
+                whatsappConnected
+                  ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
+                  : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
+              }`}
+            >
+              {whatsappConnected ? "Connected" : "Connect"}
+            </button>
+          </div>
+
+          {/* Telegram */}
+          <div className="flex items-center justify-between py-3">
+            <div className="flex items-center gap-4">
+              <div
+                className="w-10 h-10 rounded-lg flex items-center justify-center"
+                style={{
+                  backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
+                  boxShadow: !isDark ? '0 1px 4px rgba(0,0,0,0.10)' : undefined,
+                }}
+              >
+                <img src={TelegramIcon} alt="Telegram" className="w-6 h-6" />
+              </div>
+              <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
+                Telegram
+              </span>
+            </div>
+            <button
+              onClick={() => setShowTelegramQR(true)}
+              className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors border ${
+                telegramConnected
+                  ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
+                  : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
+              }`}
+            >
+              {telegramConnected ? "Connected" : "Connect"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Divider */}
+      <hr className="border-light-sidebar-stroke dark:border-dark-sidebar-stroke mb-6" />
+
       {/* Built-in Connectors with Connect/Disconnect */}
       <div className="flex flex-col">
         {builtInMcps.map((mcp) => {
@@ -283,6 +375,26 @@ const ConnectorsSettings = () => {
           ))}
         </div>
       )}
+
+      {/* WhatsApp QR Modal */}
+      <WhatsAppQRModal
+        isOpen={showWhatsAppQR}
+        onClose={() => setShowWhatsAppQR(false)}
+        onConnected={() => {
+          setWhatsappConnected(true);
+          setShowWhatsAppQR(false);
+        }}
+      />
+
+      {/* Telegram QR Modal */}
+      <TelegramQRModal
+        isOpen={showTelegramQR}
+        onClose={() => setShowTelegramQR(false)}
+        onConnected={() => {
+          setTelegramConnected(true);
+          setShowTelegramQR(false);
+        }}
+      />
 
       {/* Add Modal */}
       <AddCustomMCPModal

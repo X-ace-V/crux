@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
 import ModelWhite from '../../assets/model-white.svg';
 import ModelBlack from '../../assets/model-black.svg';
@@ -12,10 +13,14 @@ import type { Attachment } from '../../types/chat';
 import FileAttachmentRow from '../uploads/FileAttachmentRow';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
 import WorkspaceBlack from '../../assets/workspace-black.svg';
+import WhatsAppIcon from '../../assets/whatsapp.svg';
+import TelegramIcon from '../../assets/telegram.svg';
 import { useCowork } from '../../context/CoworkContext';
 import { uploadImage, fetchAvailableMCPs, getMCPStatus, connectMCP, disconnectMCP } from '../../api/coworkApi';
 import type { ChatImage, MCPInfo } from '../../types/cowork';
 import useIsMobile from '../../hooks/useIsMobile';
+import WhatsAppQRModal from '../settings/WhatsAppQRModal';
+import TelegramQRModal from '../settings/TelegramQRModal';
 
 interface WelcomeInputProps {
   isChatMode?: boolean;
@@ -70,6 +75,10 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   }, []);
   const [isCoworkPlusMenuOpen, setIsCoworkPlusMenuOpen] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
+  const [showWhatsAppQR, setShowWhatsAppQR] = useState(false);
+  const [showTelegramQR, setShowTelegramQR] = useState(false);
+  const [whatsappConnected, setWhatsappConnected] = useState(false);
+  const [telegramConnected, setTelegramConnected] = useState(false);
 
   // Use context for selectedModel (persisted + shared across components)
   const selectedModel = coworkContext?.selectedModel ?? null;
@@ -115,10 +124,22 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     }
   }, [setSelectedMcp]);
 
+  const loadChannelStatus = useCallback(async () => {
+    try {
+      const res = await fetch('http://localhost:3000/api/channels/status', { credentials: 'include' });
+      const data = await res.json();
+      setWhatsappConnected(data.whatsapp?.connected ?? false);
+      setTelegramConnected(data.telegram?.connected ?? false);
+    } catch {
+      // non-critical
+    }
+  }, []);
+
   useEffect(() => {
     loadAvailableMcps();
     loadMCPStatus();
-  }, [loadAvailableMcps, loadMCPStatus]);
+    loadChannelStatus();
+  }, [loadAvailableMcps, loadMCPStatus, loadChannelStatus]);
 
   // Refresh MCPs whenever the plus menu opens (availability may have changed)
   useEffect(() => {
@@ -557,6 +578,66 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
         </div>
       </div>
+
+      {/* WhatsApp & Telegram buttons – only on welcome screen, hidden on mobile */}
+      {!isChatMode && !isMobile && (
+        <div className="flex items-center gap-4 mt-4 z-10">
+          <button
+            onClick={() => setShowWhatsAppQR(true)}
+            className={`
+              flex items-center justify-center rounded-lg cursor-pointer
+              transition-colors duration-200 bg-transparent
+              ${whatsappConnected ? 'w-10 h-10 p-2' : 'gap-2.5 px-5 py-2.5'}
+              ${isDark
+                ? 'border border-white/20 hover:border-white/40 text-white'
+                : 'border border-black/20 hover:border-black/40 text-light-text-primary'
+              }
+            `}
+          >
+            <img src={WhatsAppIcon} alt="WhatsApp" className="w-5 h-5" />
+            {!whatsappConnected && <span className="text-sm font-medium">Whatsapp</span>}
+          </button>
+          <button
+            onClick={() => setShowTelegramQR(true)}
+            className={`
+              flex items-center justify-center rounded-lg cursor-pointer
+              transition-colors duration-200 bg-transparent
+              ${telegramConnected ? 'w-10 h-10 p-2' : 'gap-2.5 px-5 py-2.5'}
+              ${isDark
+                ? 'border border-white/20 hover:border-white/40 text-white'
+                : 'border border-black/20 hover:border-black/40 text-light-text-primary'
+              }
+            `}
+          >
+            <img src={TelegramIcon} alt="Telegram" className="w-5 h-5" />
+            {!telegramConnected && <span className="text-sm font-medium">Telegram</span>}
+          </button>
+        </div>
+      )}
+
+      {/* QR Modals – portaled to body to avoid stacking context issues */}
+      {createPortal(
+        <WhatsAppQRModal
+          isOpen={showWhatsAppQR}
+          onClose={() => setShowWhatsAppQR(false)}
+          onConnected={() => {
+            setWhatsappConnected(true);
+            setShowWhatsAppQR(false);
+          }}
+        />,
+        document.body
+      )}
+      {createPortal(
+        <TelegramQRModal
+          isOpen={showTelegramQR}
+          onClose={() => setShowTelegramQR(false)}
+          onConnected={() => {
+            setTelegramConnected(true);
+            setShowTelegramQR(false);
+          }}
+        />,
+        document.body
+      )}
 
     </div>
   );
