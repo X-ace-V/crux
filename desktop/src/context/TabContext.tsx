@@ -28,76 +28,28 @@ interface TabContextType {
 
 const TabContext = createContext<TabContextType | null>(null);
 
-const STORAGE_KEY = 'crux_tabs';
-const ACTIVE_TAB_KEY = 'crux_active_tab';
-
 function generateTabId(): string {
   return `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function loadTabs(): Tab[] {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      const parsed = JSON.parse(stored) as Tab[];
-      // Only restore tabs that have a sessionId (skip blank "New Chat" tabs)
-      const valid = parsed.filter((t) => t.id && t.sessionId);
-      if (valid.length > 0) return valid;
-    }
-  } catch {
-    // Corrupted data — start fresh
-  }
-  return [];
-}
-
-function loadActiveTabId(): string {
-  try {
-    return localStorage.getItem(ACTIVE_TAB_KEY) || '';
-  } catch {
-    return '';
-  }
 }
 
 export const TabProvider = ({ children }: { children: ReactNode }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const [tabs, setTabs] = useState<Tab[]>(loadTabs);
-  const [activeTabId, setActiveTabId] = useState<string>(() => loadActiveTabId());
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string>('');
   const isInitialMount = useRef(true);
 
-  // Persist tabs to localStorage (for within-session use only, cleared on restart)
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(tabs));
-  }, [tabs]);
-
-  useEffect(() => {
-    localStorage.setItem(ACTIVE_TAB_KEY, activeTabId);
-  }, [activeTabId]);
-
-  // On initial mount, sync URL to tabs and navigate to the active tab
+  // On initial mount, if URL has a session, create a tab for it
   useEffect(() => {
     if (!isInitialMount.current) return;
     isInitialMount.current = false;
 
     const match = location.pathname.match(/^\/c\/(.+)$/);
-
     if (match) {
-      // URL has a session — make sure it has a tab
       const urlSessionId = match[1];
-      const existingTab = tabs.find((t) => t.sessionId === urlSessionId);
-      if (existingTab) {
-        setActiveTabId(existingTab.id);
-      } else {
-        const newTab: Tab = { id: generateTabId(), sessionId: urlSessionId, title: 'New Chat' };
-        setTabs((prev) => [...prev, newTab]);
-        setActiveTabId(newTab.id);
-      }
-    } else if (tabs.length > 0 && activeTabId) {
-      // No URL session but we have persisted tabs — navigate to the active one
-      const active = tabs.find((t) => t.id === activeTabId);
-      if (active?.sessionId) {
-        navigate(`/c/${active.sessionId}`, { replace: true });
-      }
+      const newTab: Tab = { id: generateTabId(), sessionId: urlSessionId, title: 'New Chat' };
+      setTabs([newTab]);
+      setActiveTabId(newTab.id);
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 

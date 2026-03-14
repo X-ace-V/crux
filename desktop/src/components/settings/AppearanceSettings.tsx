@@ -1,5 +1,4 @@
 import { useTheme, PALETTES, DARK_PALETTES } from '../../context/ThemeContext';
-import type { PaletteColors } from '../../context/ThemeContext';
 
 /* ── Mini light-theme mockup ── */
 const LightPreviewCard = ({ bubble, circle }: { bubble: string; circle: string }) => (

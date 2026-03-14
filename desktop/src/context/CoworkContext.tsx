@@ -136,9 +136,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       setToolEvents: sse.setToolEventsState,
       setFileDiffs: sse.setFileDiffsState,
       setStreamingForSessionId: sse.setStreamingForSessionId,
-      setIsLoading: sse.setIsLoading,
+      setIsLoading: session.setIsLoading,
     });
-  }, [session.sessionId, store, session.setMessages, sse.setStreamingText, sse.setCurrentMessageId, sse.setIsAgentWorking, sse.setIsThinkingComplete, sse.setThinkingStepsState, sse.setToolEventsState, sse.setFileDiffsState, sse.setStreamingForSessionId, sse.setIsLoading]);
+  }, [session.sessionId, store, session.setMessages, sse.setStreamingText, sse.setCurrentMessageId, sse.setIsAgentWorking, sse.setIsThinkingComplete, sse.setThinkingStepsState, sse.setToolEventsState, sse.setFileDiffsState, sse.setStreamingForSessionId, session.setIsLoading]);
 
   // Overlay activation — listen for IPC with sessionId each time overlay is shown
   useEffect(() => {

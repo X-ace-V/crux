@@ -65,7 +65,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
   const [currentMessageId, setCurrentMessageId] = useState<string | null>(null);
   const [isAgentWorking, setIsAgentWorking] = useState(false);
   const [isThinkingComplete, setIsThinkingComplete] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sessionUpdates, setSessionUpdates] = useState<SSESessionUpdatedEvent | null>(null);
   const [streamingForSessionId, setStreamingForSessionId] = useState<string | null>(null);
@@ -159,6 +159,11 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       if (eventSessionId) {
         console.log('[SSE] Session idle:', eventSessionId);
         storeRef.current.processIdleEvent(eventSessionId);
+        // Always reset global flags — processIdleEvent may skip React sync
+        // if the idle session isn't registered as active yet (race condition)
+        setIsAgentWorking(false);
+        setStreamingForSessionId(null);
+        setIsLoading(false);
       }
     });
 

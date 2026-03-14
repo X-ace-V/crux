@@ -64,7 +64,7 @@ const CruxEnvironment = () => {
     isLoadingFile,
     truncated,
     loadFileContent,
-    setActiveFile,
+    setActiveFile: _setActiveFile,
   } = useProjectFiles();
 
   const [isPreviewMode, setIsPreviewMode] = useState(false);

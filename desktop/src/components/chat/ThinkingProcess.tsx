@@ -1,4 +1,3 @@
-import { useTheme } from '../../context/ThemeContext';
 import { useEnvironment } from '../../context/EnvironmentContext';
 import type { ThinkingStep, ActiveToolCall } from '../../types/chat';
 
@@ -10,10 +9,7 @@ interface ThinkingProcessProps {
 }
 
 const ThinkingProcess = ({ thinkingSteps, isStreaming, onThinkingClick, activeToolCalls }: ThinkingProcessProps) => {
-  const { theme } = useTheme();
   const { openThoughts } = useEnvironment();
-  const isDark = theme === 'dark';
-
   if (thinkingSteps.length === 0 && (!activeToolCalls || activeToolCalls.length === 0)) return null;
 
   const isComplete = !isStreaming;

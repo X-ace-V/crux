@@ -40,7 +40,7 @@ const ChromeTab = ({ title, isActive, showLeftSeparator, onClick, onClose }: Chr
               ? { backgroundColor: '#212121' }
               : {}),
           WebkitAppRegion: 'no-drag',
-        } as React.CSSProperties}
+        } as unknown as React.CSSProperties}
       >
         <span
           className={`

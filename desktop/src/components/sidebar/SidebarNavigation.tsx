@@ -1,4 +1,4 @@
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { useEnvironment } from '../../context/EnvironmentContext';
 import NewChatWhite from '../../assets/new-chat-white.svg';
@@ -13,7 +13,6 @@ interface SidebarNavigationProps {
 const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
   const { theme } = useTheme();
   const navigate = useNavigate();
-  const location = useLocation();
   const isDark = theme === 'dark';
 
   const { closeSidePanel } = useEnvironment();

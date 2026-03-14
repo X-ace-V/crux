@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect, useRef } from 'react';
 import type { Message } from '../../types/chat';
 import MessageBubble from './MessageBubble';
 import CruxLogoLoader from './CruxLogoLoader';

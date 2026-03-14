@@ -87,8 +87,8 @@ const CruxLogoLoader = () => {
     <div className="flex items-center mb-6">
       <svg
         ref={svgRef}
-        width="22"
-        height="31"
+        width="16"
+        height="22"
         viewBox="0 0 2480 3508"
         xmlns="http://www.w3.org/2000/svg"
       >

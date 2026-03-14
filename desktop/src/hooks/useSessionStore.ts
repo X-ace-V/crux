@@ -429,18 +429,22 @@ export const useSessionStore = () => {
   };
 
   const syncActiveAfterStream = (sessionId: string, s: SessionLiveState) => {
-    if (!isActive(sessionId) || !syncRef.current) return;
+    // Always sync if syncRef is available — the isActive check can fail during
+    // new session creation (useEffect that sets activeSessionIdRef hasn't fired yet
+    // when early SSE events arrive). streamingForSessionId provides session scoping.
+    if (!syncRef.current) return;
     const sync = syncRef.current;
     sync.setStreamingText(s.streamingText);
     sync.setCurrentMessageId(s.currentMessageId);
     sync.setIsAgentWorking(s.isAgentWorking);
     sync.setIsThinkingComplete(s.isThinkingComplete);
+    sync.setIsLoading(s.isLoading);
     sync.setMessages(s.messages);
     sync.setStreamingForSessionId(sessionId);
   };
 
   const syncActiveAfterReasoning = (sessionId: string, s: SessionLiveState) => {
-    if (!isActive(sessionId) || !syncRef.current) return;
+    if (!syncRef.current) return;
     const sync = syncRef.current;
     sync.setThinkingSteps(s.thinkingSteps);
     sync.setCurrentMessageId(s.currentMessageId);
@@ -450,8 +454,8 @@ export const useSessionStore = () => {
     sync.setStreamingForSessionId(sessionId);
   };
 
-  const syncActiveAfterTool = (sessionId: string, s: SessionLiveState) => {
-    if (!isActive(sessionId) || !syncRef.current) return;
+  const syncActiveAfterTool = (_sessionId: string, s: SessionLiveState) => {
+    if (!syncRef.current) return;
     const sync = syncRef.current;
     sync.setToolEvents(s.toolEvents);
     sync.setFileDiffs(s.fileDiffs);
@@ -459,8 +463,8 @@ export const useSessionStore = () => {
     sync.setMessages(s.messages);
   };
 
-  const syncActiveAfterIdle = (sessionId: string, s: SessionLiveState) => {
-    if (!isActive(sessionId) || !syncRef.current) return;
+  const syncActiveAfterIdle = (_sessionId: string, s: SessionLiveState) => {
+    if (!syncRef.current) return;
     const sync = syncRef.current;
     sync.setIsAgentWorking(false);
     sync.setCurrentMessageId(null);
@@ -513,6 +517,7 @@ export const useSessionStore = () => {
       s.currentMessageId = messageId;
       s.isAgentWorking = true;
       s.isThinkingComplete = true;
+      s.isLoading = false; // First stream chunk arrived — dismiss the loader
     } else if (data.streamStatus === 'streaming') {
       s.isAgentWorking = true;
     } else if (data.streamStatus === 'end' || data.streamStatus === 'complete') {
@@ -717,7 +722,7 @@ export const useSessionStore = () => {
     }
   }, []);
 
-  const processError = useCallback((sessionId: string, message: string) => {
+  const processError = useCallback((sessionId: string, _message: string) => {
     const s = mapRef.current.get(sessionId);
     if (!s) return;
     s.isAgentWorking = false;
