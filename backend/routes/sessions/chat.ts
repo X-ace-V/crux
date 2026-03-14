@@ -6,6 +6,7 @@ import {
   getSession,
   createSession,
   addMessage,
+  addMessages,
   updateAssistantMessage,
   updateSession,
 } from '../../services/storage/database.js';
@@ -23,9 +24,46 @@ import { startEventListener } from '../../listeners/index.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 import { isCustomMCP, getMCPAuthConfig } from '../../services/mcp/mcpAuth.js';
-import { getAutoConnectableMCPIds } from '../../services/mcp/mcp.js';
+import type { SessionState } from '../../state.js';
 import fs from 'fs';
 import path from 'path';
+
+/**
+ * Connect a single MCP on-demand if not already connected for this session.
+ * Tracks connected MCPs in sessionState.connectedMcpIds to avoid redundant connects.
+ */
+async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Promise<void> {
+  if (!sessionState.client) return;
+
+  if (sessionState.connectedMcpIds.has(mcpId)) {
+    console.log(`[CHAT] MCP ${mcpId} already connected, reusing`);
+    return;
+  }
+
+  // For custom MCPs, register the transport config first
+  if (isCustomMCP(mcpId)) {
+    const authConfig = getMCPAuthConfig(mcpId);
+    if (authConfig) {
+      const mcpAddConfig: any = {
+        enabled: false,
+        ...(authConfig.type === 'local'
+          ? { type: 'local', command: authConfig.command, timeout: 300000 }
+          : { type: 'remote', url: authConfig.url, oauth: false }),
+      };
+      if (authConfig.env && Object.keys(authConfig.env).length > 0) {
+        mcpAddConfig.environment = authConfig.env;
+      }
+      await sessionState.client.mcp.add({
+        body: { name: mcpId, config: mcpAddConfig },
+      }).catch(() => { /* may already exist */ });
+    }
+  }
+
+  await sessionState.client.mcp.connect({ path: { name: mcpId } });
+  sessionState.connectedMcpIds.add(mcpId);
+  sessionState.activeMcpId = mcpId;
+  console.log(`[CHAT] Connected MCP on-demand: ${mcpId}`);
+}
 
 interface ChatImage {
   id: string;        // Upload ID from /api/upload/image
@@ -203,29 +241,12 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         activeState = smGetSession(sessionId)!;
         console.log(`[CHAT] Adopted boot server as session: ${sessionId} (folder: ${activeState.sandboxPath})`);
 
-        // Auto-connect the selected custom MCP if specified
-        if (mcpId && isCustomMCP(mcpId) && activeState.client) {
+        // Connect the selected MCP on-demand if specified
+        if (mcpId && activeState.client) {
           try {
-            const authConfig = getMCPAuthConfig(mcpId);
-            if (authConfig) {
-              const mcpAddConfig: any = {
-                enabled: false,
-                ...(authConfig.type === 'local'
-                  ? { type: 'local', command: authConfig.command, timeout: 300000 }
-                  : { type: 'remote', url: authConfig.url, oauth: false }),
-              };
-              if (authConfig.env && Object.keys(authConfig.env).length > 0) {
-                mcpAddConfig.environment = authConfig.env;
-              }
-              await activeState.client.mcp.add({
-                body: { name: mcpId, config: mcpAddConfig },
-              }).catch(() => { /* may already exist */ });
-            }
-            await activeState.client.mcp.connect({ path: { name: mcpId } });
-            activeState.activeMcpId = mcpId;
-            console.log(`[CHAT] Auto-connected selected MCP: ${mcpId}`);
+            await connectMcpIfNeeded(activeState, mcpId);
           } catch (err) {
-            console.warn(`[CHAT] Failed to auto-connect MCP ${mcpId}:`, err);
+            console.warn(`[CHAT] Failed to connect MCP ${mcpId}:`, err);
           }
         }
       }
@@ -262,29 +283,12 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         // Start event listener
         startEventListener(newState);
 
-        // Auto-connect the selected custom MCP if specified
-        if (mcpId && isCustomMCP(mcpId) && newState.client) {
+        // Connect the selected MCP on-demand if specified
+        if (mcpId && newState.client) {
           try {
-            const authConfig = getMCPAuthConfig(mcpId);
-            if (authConfig) {
-              const mcpAddConfig: any = {
-                enabled: false,
-                ...(authConfig.type === 'local'
-                  ? { type: 'local', command: authConfig.command, timeout: 300000 }
-                  : { type: 'remote', url: authConfig.url, oauth: false }),
-              };
-              if (authConfig.env && Object.keys(authConfig.env).length > 0) {
-                mcpAddConfig.environment = authConfig.env;
-              }
-              await newState.client.mcp.add({
-                body: { name: mcpId, config: mcpAddConfig },
-              }).catch(() => { /* may already exist */ });
-            }
-            await newState.client.mcp.connect({ path: { name: mcpId } });
-            newState.activeMcpId = mcpId;
-            console.log(`[CHAT] Auto-connected selected MCP: ${mcpId}`);
+            await connectMcpIfNeeded(newState, mcpId);
           } catch (err) {
-            console.warn(`[CHAT] Failed to auto-connect MCP ${mcpId}:`, err);
+            console.warn(`[CHAT] Failed to connect MCP ${mcpId}:`, err);
           }
         }
 
@@ -321,12 +325,14 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       session = await createSession(sessionId, mode, activeState.folderPath, activeState.sandboxPath);
       console.log(`[CHAT] Created new ${mode} DB session: ${sessionId}`);
 
-      // Store OpenCode session ID and projectID for resumption
+      // Store OpenCode session ID and projectID for resumption (fire-and-forget, non-critical)
       if (activeState.opencodeSession) {
         const opencodeProjectId = (activeState.opencodeSession as any).projectID || null;
-        await updateSession(sessionId, {
+        updateSession(sessionId, {
           opencodeSessionId: activeState.opencodeSession.id,
           opencodeProjectId,
+        }).catch(err => {
+          console.error(`[CHAT] Failed to link OpenCode session:`, err);
         });
         console.log(`[CHAT] Linked to OpenCode session: ${activeState.opencodeSession.id}, projectId: ${opencodeProjectId}`);
       }
@@ -367,9 +373,12 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         ? generateSandboxSystemPrompt(model, provider)
         : generateSystemPrompt(activeState.folderPath!, model, provider);
 
-      await activeState.client.session.prompt({
+      // Fire-and-forget: noReply=true means we don't use the response
+      activeState.client.session.prompt({
         path: { id: activeState.opencodeSession.id },
         body: { noReply: true, parts: [{ type: 'text', text: updatedPrompt }] },
+      }).catch(err => {
+        console.error(`[CHAT] System prompt re-injection failed:`, err);
       });
       console.log(`[CHAT] System prompt re-injected for model change: ${provider}/${model}`);
     }
@@ -377,47 +386,32 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       console.error(`[CHAT] Failed to set needsSummary:`, err);
     });
 
-    // Store user message (with image references)
+    // Store user + assistant placeholder in a single DB write
     const userMessageId = `user-${Date.now()}`;
-    await addMessage(sessionId, {
-      id: userMessageId,
-      role: 'user',
-      content: message,
-      ...(images && images.length > 0 && {
-        images: images.map(img => img.id)
-      }),
-    });
-
-    // Create placeholder for assistant message
     const assistantMessageId = `assistant-${Date.now()}`;
-    await addMessage(sessionId, {
-      id: assistantMessageId,
-      role: 'assistant',
-      finalText: '',
-      parts: [],
-    });
+    await addMessages(sessionId, [
+      {
+        id: userMessageId,
+        role: 'user',
+        content: message,
+        ...(images && images.length > 0 && {
+          images: images.map(img => img.id)
+        }),
+      },
+      {
+        id: assistantMessageId,
+        role: 'assistant',
+        finalText: '',
+        parts: [],
+      },
+    ]);
 
-    // Auto-connect all connected MCPs when no explicit MCP is selected
-    if (!mcpId && activeState.client) {
-      const autoConnectIds = getAutoConnectableMCPIds();
-      if (autoConnectIds.length > 0) {
-        const results = await Promise.allSettled(
-          autoConnectIds.map(async (id) => {
-            try {
-              await activeState.client!.mcp.connect({ path: { name: id } });
-              return id;
-            } catch (err) {
-              console.warn(`[CHAT] Auto-connect failed for MCP ${id}:`, err);
-              throw err;
-            }
-          })
-        );
-        const connected = results
-          .filter((r): r is PromiseFulfilledResult<string> => r.status === 'fulfilled')
-          .map((r) => r.value);
-        if (connected.length > 0) {
-          console.log(`[CHAT] Auto-connected MCPs: [${connected.join(', ')}]`);
-        }
+    // On-demand MCP connect: only connect the explicitly requested MCP
+    if (mcpId && activeState.client) {
+      try {
+        await connectMcpIfNeeded(activeState, mcpId);
+      } catch (err) {
+        console.warn(`[CHAT] Failed to connect MCP ${mcpId}:`, err);
       }
     }
 

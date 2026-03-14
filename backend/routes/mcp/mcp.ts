@@ -354,6 +354,7 @@ export const connectMCPRoute = async (
 
     // Track as active and mark connected
     activeSession.activeMcpId = id;
+    activeSession.connectedMcpIds.add(id);
     markConnectorConnected(id);
 
     console.log(`[MCP] Connected: ${id} (active MCP), result:`, JSON.stringify(result.data));
@@ -410,6 +411,7 @@ export const disconnectMCPRoute = async (
     if (activeSession.activeMcpId === id) {
       activeSession.activeMcpId = null;
     }
+    activeSession.connectedMcpIds.delete(id);
 
     if (id === 'chrome-browser') {
       try { await stopChromeBridge(); } catch {}

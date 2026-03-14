@@ -45,10 +45,10 @@ export const getCruxDataDir = (): string => {
   }
 };
 
-export const CRUX_DATA_DIR = getCruxDataDir();
+export const CRUX_DATA_DIR: string = getCruxDataDir();
 
 // Derived paths from CRUX_DATA_DIR
-export const DB_PATH = path.join(CRUX_DATA_DIR, 'db.json');
+export const SQLITE_PATH = path.join(CRUX_DATA_DIR, 'crux.db');
 export const MODELS_PATH = path.join(CRUX_DATA_DIR, 'models.json');
 export const CONNECTORS_PATH = path.join(CRUX_DATA_DIR, 'connectors.json');
 export const CUSTOM_MCPS_PATH = path.join(CRUX_DATA_DIR, 'custom-mcps.json');

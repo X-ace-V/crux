@@ -10,7 +10,7 @@ import {
   PORT,
   CRUX_DATA_DIR,
   LEGACY_DATA_DIR,
-  DB_PATH,
+  SQLITE_PATH,
   SANDBOXES_DIR,
 } from './config.js';
 import { registerRoutes } from './routes/index.js';
@@ -84,8 +84,8 @@ console.log(`[SERVER] Crux data directory: ${CRUX_DATA_DIR}`);
 
 // One-time migration from old backend/data/ to CRUX_DATA_DIR
 const migrateFromLegacyData = () => {
-  // Only migrate if CRUX_DATA_DIR has no db.json but old data/ does
-  if (fs.existsSync(DB_PATH)) {
+  // Only migrate if CRUX_DATA_DIR has no crux.db but old data/ does
+  if (fs.existsSync(SQLITE_PATH)) {
     console.log('[MIGRATION] Crux data already exists, skipping migration');
     return;
   }

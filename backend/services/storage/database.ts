@@ -1,10 +1,12 @@
-// services/database.ts
-import { Low } from 'lowdb';
-import { JSONFile } from 'lowdb/node';
-import { DB_PATH } from '../../config.js';
+// services/database.ts — SQLite backend (better-sqlite3)
+import Database from 'better-sqlite3';
+import { SQLITE_PATH } from '../../config.js';
 import { ensureParentDir } from './storage.js';
 
-// Types
+// ============================================
+// Types (unchanged — kept for all consumers)
+// ============================================
+
 export interface ToolCall {
   id: string;
   tool: string;
@@ -31,9 +33,9 @@ export interface Message {
   id: string;
   role: 'user' | 'assistant';
   timestamp: string;
-  content?: string;           
-  images?: string[];          
-  finalText?: string;         
+  content?: string;
+  images?: string[];
+  finalText?: string;
   finalReasoning?: string;
   parts?: StoredMessagePart[];
   toolCalls?: ToolCall[];
@@ -47,15 +49,11 @@ export interface ChatSession {
   folderPath: string | null;
   sandboxPath: string | null;
   opencodeSessionId: string | null;
-  opencodeProjectId: string | null;  // OpenCode's projectID (git root commit hash or "global")
+  opencodeProjectId: string | null;
   createdAt: string;
   updatedAt: string;
   messages: Message[];
   needsSummary?: boolean;
-}
-
-interface DatabaseSchema {
-  sessions: ChatSession[];
 }
 
 export interface StoredReasoningPart {
@@ -100,45 +98,66 @@ export interface StoredFileDiffPart {
   order: number;
 }
 
-export type StoredMessagePart = | StoredReasoningPart | StoredTextPart | StoredToolCallPart | StoredFileDiffPart;
+export type StoredMessagePart = StoredReasoningPart | StoredTextPart | StoredToolCallPart | StoredFileDiffPart;
 
-// Database instance
-const adapter = new JSONFile<DatabaseSchema>(DB_PATH);
-const defaultData: DatabaseSchema = { sessions: [] };
-const db = new Low<DatabaseSchema>(adapter, defaultData);
+// ============================================
+// SQLite database instance
+// ============================================
 
-// --- Write queue: serializes all db.read/write cycles to prevent race conditions ---
-// Without this, concurrent sessions' operations can interleave:
-//   Session A: db.read() → modify → db.write()
-//   Session B: db.read() (overwrites A's in-memory changes) → modify → db.write() (overwrites A's disk write)
-let dbQueue: Promise<any> = Promise.resolve();
+let db: Database.Database;
 
-const withDbLock = <T>(fn: () => Promise<T>): Promise<T> => {
-  const next = dbQueue.then(fn, fn); // run fn after previous completes (even if it failed)
-  dbQueue = next.then(() => {}, () => {}); // swallow errors so chain never breaks
-  return next;
+const createTables = () => {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY,
+      title TEXT,
+      mode TEXT NOT NULL DEFAULT 'sandbox',
+      folder_path TEXT,
+      sandbox_path TEXT,
+      opencode_session_id TEXT,
+      opencode_project_id TEXT,
+      needs_summary INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS messages (
+      session_id TEXT NOT NULL,
+      id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      content TEXT,
+      images TEXT,
+      final_text TEXT,
+      final_reasoning TEXT,
+      timestamp TEXT NOT NULL,
+      PRIMARY KEY (session_id, id),
+      FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS message_parts (
+      session_id TEXT NOT NULL,
+      message_id TEXT NOT NULL,
+      id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      data TEXT NOT NULL,
+      part_order INTEGER NOT NULL DEFAULT 0,
+      timestamp INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (session_id, message_id, id),
+      FOREIGN KEY (session_id, message_id) REFERENCES messages(session_id, id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);
+    CREATE INDEX IF NOT EXISTS idx_message_parts_message ON message_parts(session_id, message_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_needs_summary ON sessions(needs_summary) WHERE needs_summary = 1;
+  `);
 };
 
-// Initialize database with corruption recovery
-export const initDatabase = async (): Promise<void> => {
-  ensureParentDir(DB_PATH);
-  try {
-    await db.read();
-    if (!db.data || !Array.isArray(db.data.sessions)) {
-      throw new Error('Invalid DB structure');
-    }
-  } catch (err) {
-    console.warn('[DB] Database corrupted or missing, reinitializing...', err);
-    db.data = { sessions: [] };
-    await db.write();
-  }
-  console.log('[DATABASE] Initialized at', DB_PATH);
-};
+// ============================================
+// Helpers
+// ============================================
 
 /**
  * Derive toolCalls and fileDiffs from the parts array.
- * This avoids storing duplicate data — parts[] is the single source of truth.
- * Called at read time so API responses include these fields for the frontend.
  */
 const enrichMessageFromParts = (message: Message): Message => {
   if (!message.parts || message.parts.length === 0) return message;
@@ -172,21 +191,141 @@ const enrichMessageFromParts = (message: Message): Message => {
   return message;
 };
 
-const enrichSessionMessages = (session: ChatSession): ChatSession => {
-  session.messages = session.messages.map(enrichMessageFromParts);
-  return session;
+/** Reconstitute a Message from DB rows + parts rows */
+const rowToMessage = (
+  row: any,
+  partRows: any[]
+): Message => {
+  const msg: Message = {
+    id: row.id,
+    role: row.role,
+    timestamp: row.timestamp,
+  };
+  if (row.content) msg.content = row.content;
+  if (row.images) msg.images = JSON.parse(row.images);
+  if (row.final_text !== null && row.final_text !== undefined) msg.finalText = row.final_text;
+  if (row.final_reasoning) msg.finalReasoning = row.final_reasoning;
+
+  if (partRows.length > 0) {
+    msg.parts = partRows.map(p => JSON.parse(p.data) as StoredMessagePart);
+    // Sort parts by ID (ULID) for chronological order
+    msg.parts.sort((a, b) => a.id.localeCompare(b.id));
+  } else if (row.role === 'assistant') {
+    msg.parts = [];
+  }
+
+  return enrichMessageFromParts(msg);
 };
 
-// Session CRUD operations
+/** Load all messages for a session */
+const loadMessages = (sessionId: string): Message[] => {
+  const msgRows = db.prepare(
+    `SELECT * FROM messages WHERE session_id = ? ORDER BY rowid ASC`
+  ).all(sessionId);
+
+  if (msgRows.length === 0) return [];
+
+  // Batch-load all parts for this session in one query
+  const allParts = db.prepare(
+    `SELECT * FROM message_parts WHERE session_id = ? ORDER BY message_id, part_order ASC`
+  ).all(sessionId) as any[];
+
+  // Group parts by message_id
+  const partsByMsg = new Map<string, any[]>();
+  for (const p of allParts) {
+    const arr = partsByMsg.get(p.message_id) || [];
+    arr.push(p);
+    partsByMsg.set(p.message_id, arr);
+  }
+
+  return (msgRows as any[]).map(row =>
+    rowToMessage(row, partsByMsg.get(row.id) || [])
+  );
+};
+
+/** Convert a session DB row + messages into ChatSession */
+const rowToSession = (row: any, messages: Message[]): ChatSession => ({
+  id: row.id,
+  title: row.title,
+  mode: row.mode,
+  folderPath: row.folder_path,
+  sandboxPath: row.sandbox_path,
+  opencodeSessionId: row.opencode_session_id,
+  opencodeProjectId: row.opencode_project_id,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+  messages,
+  needsSummary: row.needs_summary === 1,
+});
+
+// ============================================
+// Prepared statements (initialized after DB open)
+// ============================================
+
+let stmts: {
+  insertSession: Database.Statement;
+  getSession: Database.Statement;
+  getAllSessions: Database.Statement;
+  updateSessionTitle: Database.Statement;
+  deleteSession: Database.Statement;
+  insertMessage: Database.Statement;
+  upsertPart: Database.Statement;
+  getSessionsNeedingSummary: Database.Statement;
+};
+
+const prepareStatements = () => {
+  stmts = {
+    insertSession: db.prepare(`
+      INSERT INTO sessions (id, title, mode, folder_path, sandbox_path, opencode_session_id, opencode_project_id, needs_summary, created_at, updated_at)
+      VALUES (@id, @title, @mode, @folderPath, @sandboxPath, @opencodeSessionId, @opencodeProjectId, @needsSummary, @createdAt, @updatedAt)
+    `),
+    getSession: db.prepare(`SELECT * FROM sessions WHERE id = ?`),
+    getAllSessions: db.prepare(`SELECT * FROM sessions ORDER BY created_at DESC`),
+    updateSessionTitle: db.prepare(`UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?`),
+    deleteSession: db.prepare(`DELETE FROM sessions WHERE id = ?`),
+    insertMessage: db.prepare(`
+      INSERT INTO messages (session_id, id, role, content, images, final_text, final_reasoning, timestamp)
+      VALUES (@sessionId, @id, @role, @content, @images, @finalText, @finalReasoning, @timestamp)
+    `),
+    upsertPart: db.prepare(`
+      INSERT INTO message_parts (session_id, message_id, id, type, data, part_order, timestamp)
+      VALUES (@sessionId, @messageId, @id, @type, @data, @partOrder, @timestamp)
+      ON CONFLICT(session_id, message_id, id) DO UPDATE SET
+        data = @data, part_order = @partOrder, timestamp = @timestamp
+    `),
+    getSessionsNeedingSummary: db.prepare(
+      `SELECT * FROM sessions WHERE needs_summary = 1`
+    ),
+  };
+};
+
+// ============================================
+// Public API (same signatures as before)
+// ============================================
+
+export const initDatabase = async (): Promise<void> => {
+  ensureParentDir(SQLITE_PATH);
+  db = new Database(SQLITE_PATH);
+
+  // Performance: WAL mode + busy timeout for concurrency
+  db.pragma('journal_mode = WAL');
+  db.pragma('busy_timeout = 5000');
+  db.pragma('foreign_keys = ON');
+
+  createTables();
+  prepareStatements();
+
+  console.log('[DATABASE] SQLite initialized at', SQLITE_PATH);
+};
+
 export const createSession = async (
   id: string,
   mode: 'sandbox' | 'opencode',
   folderPath: string | null = null,
   sandboxPath: string | null = null
-): Promise<ChatSession> => withDbLock(async () => {
-  await db.read();
-
-  const session: ChatSession = {
+): Promise<ChatSession> => {
+  const now = new Date().toISOString();
+  stmts.insertSession.run({
     id,
     title: null,
     mode,
@@ -194,266 +333,309 @@ export const createSession = async (
     sandboxPath,
     opencodeSessionId: null,
     opencodeProjectId: null,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    messages: [],
-  };
-
-  db.data!.sessions.unshift(session); // Add to beginning
-  await db.write();
+    needsSummary: 0,
+    createdAt: now,
+    updatedAt: now,
+  });
 
   console.log(`[DATABASE] Created session: ${id}`);
-  return session;
-});
+  return {
+    id, title: null, mode, folderPath, sandboxPath,
+    opencodeSessionId: null, opencodeProjectId: null,
+    createdAt: now, updatedAt: now, messages: [],
+  };
+};
 
-export const getSession = async (id: string): Promise<ChatSession | null> => withDbLock(async () => {
-  await db.read();
-  const session = db.data!.sessions.find((s) => s.id === id) || null;
-  return session ? enrichSessionMessages(session) : null;
-});
+export const getSession = async (id: string): Promise<ChatSession | null> => {
+  const row = stmts.getSession.get(id) as any;
+  if (!row) return null;
+  const messages = loadMessages(id);
+  return rowToSession(row, messages);
+};
 
-export const getAllSessions = async (): Promise<ChatSession[]> => withDbLock(async () => {
-  await db.read();
-  return db.data!.sessions;
-});
+export const getAllSessions = async (): Promise<ChatSession[]> => {
+  const rows = stmts.getAllSessions.all() as any[];
+  // For listing, don't load messages (performance)
+  return rows.map(row => rowToSession(row, []));
+};
 
 export const updateSession = async (
   id: string,
   updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'opencodeProjectId' | 'folderPath' | 'mode' | 'needsSummary' | 'sandboxPath'>>
-): Promise<ChatSession | null> => withDbLock(async () => {
-  await db.read();
+): Promise<ChatSession | null> => {
+  const row = stmts.getSession.get(id) as any;
+  if (!row) return null;
 
-  const session = db.data!.sessions.find((s) => s.id === id);
-  if (!session) return null;
+  const now = new Date().toISOString();
+  const setClauses: string[] = ['updated_at = @updatedAt'];
+  const params: any = { id, updatedAt: now };
 
-  Object.assign(session, updates, { updatedAt: new Date().toISOString() });
-  await db.write();
+  if (updates.title !== undefined) { setClauses.push('title = @title'); params.title = updates.title; }
+  if (updates.opencodeSessionId !== undefined) { setClauses.push('opencode_session_id = @opcSessionId'); params.opcSessionId = updates.opencodeSessionId; }
+  if (updates.opencodeProjectId !== undefined) { setClauses.push('opencode_project_id = @opcProjectId'); params.opcProjectId = updates.opencodeProjectId; }
+  if (updates.folderPath !== undefined) { setClauses.push('folder_path = @folderPath'); params.folderPath = updates.folderPath; }
+  if (updates.mode !== undefined) { setClauses.push('mode = @mode'); params.mode = updates.mode; }
+  if (updates.needsSummary !== undefined) { setClauses.push('needs_summary = @needsSummary'); params.needsSummary = updates.needsSummary ? 1 : 0; }
+  if (updates.sandboxPath !== undefined) { setClauses.push('sandbox_path = @sandboxPath'); params.sandboxPath = updates.sandboxPath; }
+
+  db.prepare(`UPDATE sessions SET ${setClauses.join(', ')} WHERE id = @id`).run(params);
 
   console.log(`[DATABASE] Updated session: ${id}`);
-  return session;
-});
+  const updatedRow = stmts.getSession.get(id) as any;
+  return updatedRow ? rowToSession(updatedRow, []) : null;
+};
 
-export const deleteSession = async (id: string): Promise<boolean> => withDbLock(async () => {
-  await db.read();
-
-  const index = db.data!.sessions.findIndex((s) => s.id === id);
-  if (index === -1) return false;
-
-  db.data!.sessions.splice(index, 1);
-  await db.write();
-
+export const deleteSession = async (id: string): Promise<boolean> => {
+  const result = stmts.deleteSession.run(id);
+  if (result.changes === 0) return false;
   console.log(`[DATABASE] Deleted session: ${id}`);
   return true;
-});
+};
 
 // Message operations
+
 export const addMessage = async (
   sessionId: string,
   message: Omit<Message, 'timestamp'>
-): Promise<Message | null> => withDbLock(async () => {
-  await db.read();
-
-  const session = db.data!.sessions.find((s) => s.id === sessionId);
-  if (!session) {
+): Promise<Message | null> => {
+  const row = stmts.getSession.get(sessionId) as any;
+  if (!row) {
     console.error(`[DATABASE] addMessage: Session not found: ${sessionId}`);
     return null;
   }
 
-  const fullMessage: Message = {
-    ...message,
-    timestamp: new Date().toISOString(),
-  };
-
-  // Initialize fields for assistant messages
-  // toolCalls and fileDiffs are derived from parts at read time (enrichMessageFromParts)
+  const now = new Date().toISOString();
+  const fullMessage: Message = { ...message, timestamp: now };
   if (message.role === 'assistant') {
-    fullMessage.parts = fullMessage.parts || [];
     fullMessage.finalText = fullMessage.finalText || '';
     fullMessage.finalReasoning = fullMessage.finalReasoning || '';
+    fullMessage.parts = fullMessage.parts || [];
   }
 
-  session.messages.push(fullMessage);
-  session.updatedAt = new Date().toISOString();
-  await db.write();
+  stmts.insertMessage.run({
+    sessionId,
+    id: message.id,
+    role: message.role,
+    content: message.content || null,
+    images: message.images ? JSON.stringify(message.images) : null,
+    finalText: fullMessage.finalText || null,
+    finalReasoning: fullMessage.finalReasoning || null,
+    timestamp: now,
+  });
+
+  // Insert parts if provided
+  if (fullMessage.parts && fullMessage.parts.length > 0) {
+    for (const part of fullMessage.parts) {
+      stmts.upsertPart.run({
+        sessionId,
+        messageId: message.id,
+        id: part.id,
+        type: part.type,
+        data: JSON.stringify(part),
+        partOrder: part.order || 0,
+        timestamp: part.timestamp || 0,
+      });
+    }
+  }
+
+  db.prepare(`UPDATE sessions SET updated_at = ? WHERE id = ?`).run(now, sessionId);
 
   console.log(`[DATABASE] Added ${message.role} message: ${message.id}`);
   return fullMessage;
-});
+};
 
-export const getMessages = async (sessionId: string): Promise<Message[]> => withDbLock(async () => {
-  await db.read();
+export const addMessages = async (
+  sessionId: string,
+  messages: Omit<Message, 'timestamp'>[]
+): Promise<Message[]> => {
+  const row = stmts.getSession.get(sessionId) as any;
+  if (!row) {
+    console.error(`[DATABASE] addMessages: Session not found: ${sessionId}`);
+    return [];
+  }
 
-  const session = db.data!.sessions.find((s) => s.id === sessionId);
-  if (!session) return [];
-  return session.messages.map(enrichMessageFromParts);
-});
+  const now = new Date().toISOString();
+  const result: Message[] = [];
 
-// Update assistant message with final text (fallback for simple chat / prompt response)
+  const batchInsert = db.transaction(() => {
+    for (const message of messages) {
+      const fullMessage: Message = { ...message, timestamp: now };
+      if (message.role === 'assistant') {
+        fullMessage.finalText = fullMessage.finalText || '';
+        fullMessage.finalReasoning = fullMessage.finalReasoning || '';
+        fullMessage.parts = fullMessage.parts || [];
+      }
+
+      stmts.insertMessage.run({
+        sessionId,
+        id: message.id,
+        role: message.role,
+        content: message.content || null,
+        images: message.images ? JSON.stringify(message.images) : null,
+        finalText: fullMessage.finalText || null,
+        finalReasoning: fullMessage.finalReasoning || null,
+        timestamp: now,
+      });
+
+      if (fullMessage.parts && fullMessage.parts.length > 0) {
+        for (const part of fullMessage.parts) {
+          stmts.upsertPart.run({
+            sessionId,
+            messageId: message.id,
+            id: part.id,
+            type: part.type,
+            data: JSON.stringify(part),
+            partOrder: part.order || 0,
+            timestamp: part.timestamp || 0,
+          });
+        }
+      }
+
+      result.push(fullMessage);
+    }
+    db.prepare(`UPDATE sessions SET updated_at = ? WHERE id = ?`).run(now, sessionId);
+  });
+
+  batchInsert();
+
+  console.log(`[DATABASE] Added ${messages.length} messages: [${messages.map(m => m.id).join(', ')}]`);
+  return result;
+};
+
+export const getMessages = async (sessionId: string): Promise<Message[]> => {
+  return loadMessages(sessionId);
+};
+
 export const updateAssistantMessage = async (
   sessionId: string,
   messageId: string,
   finalText: string
-): Promise<Message | null> => withDbLock(async () => {
+): Promise<Message | null> => {
   console.log(`[DATABASE] updateAssistantMessage:`, {
-    sessionId,
-    messageId,
-    finalTextLength: finalText?.length || 0,
+    sessionId, messageId, finalTextLength: finalText?.length || 0,
   });
 
-  await db.read();
+  const result = db.prepare(
+    `UPDATE messages SET final_text = ? WHERE session_id = ? AND id = ?`
+  ).run(finalText, sessionId, messageId);
 
-  const session = db.data!.sessions.find((s) => s.id === sessionId);
-  if (!session) {
-    console.error(`[DATABASE] updateAssistantMessage: Session not found: ${sessionId}`);
-    return null;
-  }
-
-  const message = session.messages.find((m) => m.id === messageId);
-  if (!message) {
+  if (result.changes === 0) {
     console.error(`[DATABASE] updateAssistantMessage: Message not found: ${messageId}`);
     return null;
   }
 
-  message.finalText = finalText;
-
-  session.updatedAt = new Date().toISOString();
-  await db.write();
+  db.prepare(`UPDATE sessions SET updated_at = ? WHERE id = ?`).run(new Date().toISOString(), sessionId);
 
   console.log(`[DATABASE] Message ${messageId} updated successfully`);
-  return message;
-});
+  // Return a minimal message object
+  const row = db.prepare(
+    `SELECT * FROM messages WHERE session_id = ? AND id = ?`
+  ).get(sessionId, messageId) as any;
+  if (!row) return null;
+  const partRows = db.prepare(
+    `SELECT * FROM message_parts WHERE session_id = ? AND message_id = ? ORDER BY part_order ASC`
+  ).all(sessionId, messageId) as any[];
+  return rowToMessage(row, partRows);
+};
 
-// Append a single part to an assistant message (for real-time incremental storage)
 export const appendMessagePart = async (
   sessionId: string,
   messageId: string,
   part: StoredMessagePart
-): Promise<boolean> => withDbLock(async () => {
-  // Validate input
+): Promise<boolean> => {
   if (!sessionId || !messageId || !part) {
     console.error(`[DATABASE] appendMessagePart invalid input:`, { sessionId, messageId, partId: part?.id });
     return false;
   }
 
-  await db.read();
+  // Verify message exists
+  const msgRow = db.prepare(
+    `SELECT id FROM messages WHERE session_id = ? AND id = ?`
+  ).get(sessionId, messageId) as any;
 
-  const session = db.data!.sessions.find((s) => s.id === sessionId);
-  if (!session) {
-    console.error(`[DATABASE] appendMessagePart: Session not found: ${sessionId}`);
-    return false;
-  }
-
-  const message = session.messages.find((m) => m.id === messageId);
-  if (!message) {
-    // If message not found by exact ID, this is likely
-    // because we received an SDK messageId. Log but don't error.
-    // The mapping should have been done before calling this.
+  if (!msgRow) {
     console.warn(`[DATABASE] appendMessagePart: Message not found: ${messageId}`);
-    console.warn(`[DATABASE] This may be an unmapped SDK messageId. Available IDs:`,
-      session.messages.map(m => m.id));
     return false;
   }
 
-  // Initialize parts array if needed
-  if (!message.parts) {
-    message.parts = [];
-  }
+  stmts.upsertPart.run({
+    sessionId,
+    messageId,
+    id: part.id,
+    type: part.type,
+    data: JSON.stringify(part),
+    partOrder: part.order || 0,
+    timestamp: part.timestamp || 0,
+  });
 
-  // Check if part already exists (update) or is new (append)
-  const existingIndex = message.parts.findIndex((p) => p.id === part.id);
-
-  if (existingIndex >= 0) {
-    message.parts[existingIndex] = part;
-    console.log(`[DATABASE] Updated part: ${part.type} (${part.id})`);
-  } else {
-    message.parts.push(part);
-    console.log(`[DATABASE] Appended new part: ${part.type} (${part.id}), total: ${message.parts.length}`);
-  }
-
-  // Sort parts by ID (ULID) to maintain chronological order
-  message.parts.sort((a, b) => a.id.localeCompare(b.id));
-
-  await db.write();
   return true;
-});
+};
 
-// Update final computed values without touching parts
 export const updateMessageFinals = async (
   sessionId: string,
   messageId: string,
   finalText: string,
   finalReasoning?: string
-): Promise<boolean> => withDbLock(async () => {
-  await db.read();
-
-  const session = db.data!.sessions.find((s) => s.id === sessionId);
-  if (!session) return false;
-
-  const message = session.messages.find((m) => m.id === messageId);
-  if (!message) return false;
-
-  message.finalText = finalText;
+): Promise<boolean> => {
+  const params: any[] = [finalText];
+  let sql = `UPDATE messages SET final_text = ?`;
   if (finalReasoning) {
-    message.finalReasoning = finalReasoning;
+    sql += `, final_reasoning = ?`;
+    params.push(finalReasoning);
   }
+  sql += ` WHERE session_id = ? AND id = ?`;
+  params.push(sessionId, messageId);
 
-  session.updatedAt = new Date().toISOString();
-  await db.write();
+  const result = db.prepare(sql).run(...params);
+  if (result.changes === 0) return false;
 
+  db.prepare(`UPDATE sessions SET updated_at = ? WHERE id = ?`).run(new Date().toISOString(), sessionId);
   return true;
-});
+};
 
-// Get the DB messageId of the last empty assistant message
-// This is used to map SDK messageIds to DB messageIds
 export const getLastEmptyAssistantMessageId = async (
   sessionId: string
-): Promise<string | null> => withDbLock(async () => {
-  await db.read();
+): Promise<string | null> => {
+  // Find last assistant message with empty final_text
+  const row = db.prepare(`
+    SELECT id FROM messages
+    WHERE session_id = ? AND role = 'assistant'
+      AND (final_text IS NULL OR final_text = '')
+      AND (content IS NULL OR content = '')
+    ORDER BY rowid DESC LIMIT 1
+  `).get(sessionId) as any;
 
-  const session = db.data!.sessions.find((s) => s.id === sessionId);
-  if (!session) {
-    console.log(`[DATABASE] getLastEmptyAssistantMessageId: Session not found: ${sessionId}`);
-    return null;
-  }
-
-  // Find the last assistant message with empty finalText
-  for (let i = session.messages.length - 1; i >= 0; i--) {
-    const msg = session.messages[i];
-    const isEmptyAssistant = msg.role === 'assistant' &&
-      (!msg.finalText || msg.finalText === '') &&
-      (!msg.content || msg.content === '');
-
-    if (isEmptyAssistant) {
-      console.log(`[DATABASE] Found last empty assistant: ${msg.id} at index ${i}`);
-      return msg.id;
-    }
+  if (row) {
+    console.log(`[DATABASE] Found last empty assistant: ${row.id}`);
+    return row.id;
   }
 
   console.log(`[DATABASE] No empty assistant message found in session: ${sessionId}`);
   return null;
-});
+};
 
-// Get message by ID (for verification)
 export const getMessageById = async (
   sessionId: string,
   messageId: string
-): Promise<Message | null> => withDbLock(async () => {
-  await db.read();
+): Promise<Message | null> => {
+  const row = db.prepare(
+    `SELECT * FROM messages WHERE session_id = ? AND id = ?`
+  ).get(sessionId, messageId) as any;
+  if (!row) return null;
 
-  const session = db.data!.sessions.find((s) => s.id === sessionId);
-  if (!session) return null;
+  const partRows = db.prepare(
+    `SELECT * FROM message_parts WHERE session_id = ? AND message_id = ? ORDER BY part_order ASC`
+  ).all(sessionId, messageId) as any[];
 
-  return session.messages.find((m) => m.id === messageId) || null;
-});
+  return rowToMessage(row, partRows);
+};
 
-// Update the last empty assistant message in a session (for OpenCode streaming)
-// Sets finalText/finalReasoning and merges any parts that weren't saved incrementally
 export const updateLastEmptyAssistantMessage = async (
   sessionId: string,
   finalText: string,
   finalReasoning?: string,
   parts?: StoredMessagePart[]
-): Promise<Message | null> => withDbLock(async () => {
+): Promise<Message | null> => {
   console.log(`[DATABASE] updateLastEmptyAssistantMessage called:`, {
     sessionId,
     finalTextLength: finalText?.length || 0,
@@ -461,73 +643,78 @@ export const updateLastEmptyAssistantMessage = async (
     partsCount: parts?.length || 0,
   });
 
-  await db.read();
+  // Find the last empty assistant message
+  const msgRow = db.prepare(`
+    SELECT id FROM messages
+    WHERE session_id = ? AND role = 'assistant'
+      AND (final_text IS NULL OR final_text = '')
+      AND (content IS NULL OR content = '')
+    ORDER BY rowid DESC LIMIT 1
+  `).get(sessionId) as any;
 
-  const session = db.data!.sessions.find((s) => s.id === sessionId);
-  if (!session) {
-    console.error(`[DATABASE] Session not found: ${sessionId}`);
+  if (!msgRow) {
+    console.warn(`[DATABASE] No empty assistant message found in session: ${sessionId}`);
     return null;
   }
 
-  // Find the last assistant message with empty finalText
-  for (let i = session.messages.length - 1; i >= 0; i--) {
-    const msg = session.messages[i];
+  const messageId = msgRow.id;
+  console.log(`[DATABASE] Found empty assistant message: ${messageId}`);
 
-    const isEmptyAssistant = msg.role === 'assistant' &&
-      (!msg.finalText || msg.finalText === '') &&
-      (!msg.content || msg.content === '');
-
-    if (isEmptyAssistant) {
-      console.log(`[DATABASE] Found empty assistant message at index ${i}: ${msg.id}`);
-
-      // Set derived text fields
-      msg.finalText = finalText;
-
-      if ('content' in msg) {
-        delete (msg as any).content;
-      }
-
-      if (finalReasoning) {
-        msg.finalReasoning = finalReasoning;
-      }
-
-      // Safety net: merge any parts that weren't saved incrementally
-      // (e.g., if SDK->DB mapping wasn't available during streaming)
-      if (!msg.parts) msg.parts = [];
-
-      if (parts && parts.length > 0) {
-        for (const part of parts) {
-          const existingIndex = msg.parts.findIndex(p => p.id === part.id);
-          if (existingIndex >= 0) {
-            msg.parts[existingIndex] = part;
-          } else {
-            msg.parts.push(part);
-          }
-        }
-        console.log(`[DATABASE] Merged parts: ${msg.parts.length} total`);
-      }
-
-      // Sort parts by ID (ULID) - chronological order
-      msg.parts.sort((a, b) => a.id.localeCompare(b.id));
-
-      session.updatedAt = new Date().toISOString();
-      await db.write();
-
-      console.log(`[DATABASE] Message saved:`, {
-        id: msg.id,
-        finalTextLength: msg.finalText?.length || 0,
-        partsCount: msg.parts?.length || 0,
-      });
-
-      return msg;
+  const doUpdate = db.transaction(() => {
+    // Update finals
+    const updateParams: any[] = [finalText];
+    let updateSql = `UPDATE messages SET final_text = ?, content = NULL`;
+    if (finalReasoning) {
+      updateSql += `, final_reasoning = ?`;
+      updateParams.push(finalReasoning);
     }
-  }
+    updateSql += ` WHERE session_id = ? AND id = ?`;
+    updateParams.push(sessionId, messageId);
+    db.prepare(updateSql).run(...updateParams);
 
-  console.warn(`[DATABASE] No empty assistant message found in session: ${sessionId}`);
-  return null;
-});
+    // Upsert parts
+    if (parts && parts.length > 0) {
+      for (const part of parts) {
+        stmts.upsertPart.run({
+          sessionId,
+          messageId,
+          id: part.id,
+          type: part.type,
+          data: JSON.stringify(part),
+          partOrder: part.order || 0,
+          timestamp: part.timestamp || 0,
+        });
+      }
+      console.log(`[DATABASE] Merged parts: ${parts.length}`);
+    }
 
-export const getSessionsNeedingSummary = async (): Promise<ChatSession[]> => withDbLock(async () => {
-  await db.read();
-  return db.data!.sessions.filter(s => s.needsSummary === true);
-});
+    db.prepare(`UPDATE sessions SET updated_at = ? WHERE id = ?`).run(new Date().toISOString(), sessionId);
+  });
+
+  doUpdate();
+
+  // Return the updated message
+  const row = db.prepare(
+    `SELECT * FROM messages WHERE session_id = ? AND id = ?`
+  ).get(sessionId, messageId) as any;
+  const partRows = db.prepare(
+    `SELECT * FROM message_parts WHERE session_id = ? AND message_id = ? ORDER BY part_order ASC`
+  ).all(sessionId, messageId) as any[];
+
+  const result = rowToMessage(row, partRows);
+  console.log(`[DATABASE] Message saved:`, {
+    id: result.id,
+    finalTextLength: result.finalText?.length || 0,
+    partsCount: result.parts?.length || 0,
+  });
+
+  return result;
+};
+
+export const getSessionsNeedingSummary = async (): Promise<ChatSession[]> => {
+  const rows = stmts.getSessionsNeedingSummary.all() as any[];
+  return rows.map(row => {
+    const messages = loadMessages(row.id);
+    return rowToSession(row, messages);
+  });
+};

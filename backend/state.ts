@@ -87,6 +87,7 @@ export interface SessionState {
   folderPath: string | null;
   sandboxPath: string | null;
   activeMcpId: string | null;
+  connectedMcpIds: Set<string>;
   currentModel: string;
   currentProvider: string;
   // Per-session message state
@@ -135,6 +136,7 @@ export const createSessionState = (
   folderPath,
   sandboxPath,
   activeMcpId: null,
+  connectedMcpIds: new Set(),
   currentModel: '',
   currentProvider: '',
   messageStates: new Map(),

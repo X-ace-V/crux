@@ -28,6 +28,7 @@
     "adm-zip": "^0.5.16",
     "baileys": "^7.0.0-rc.9",
     "better-auth": "^1.4.19",
+    "better-sqlite3": "^12.8.0",
     "cheerio": "^1.2.0",
     "dotenv": "^17.2.3",
     "esbuild": "^0.27.3",
@@ -46,6 +47,7 @@
   },
   "devDependencies": {
     "@types/adm-zip": "^0.5.7",
+    "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^25.0.10",
     "@types/nodemailer": "^7.0.11",
     "@types/qrcode": "^1.5.6",

@@ -118,15 +118,20 @@ export const createSession = async (opts: {
     console.log('[SESSION_MGR] No stored keys, using GEMINI_API_KEY env var as fallback');
   }
 
-  for (const { id, apiKey } of storedKeys) {
-    try {
-      // Retry authentication with backoff since server may still be starting
+  // Authenticate all providers in parallel
+  const authResults = await Promise.allSettled(
+    storedKeys.map(async ({ id, apiKey }) => {
       await retryWithBackoff(async () => {
         await authenticate(sessionState, id, apiKey);
       }, 10, 500);
-      console.log(`[SESSION_MGR] Authenticated provider: ${id} for session ${sessionId}`);
-    } catch (err) {
-      console.error(`[SESSION_MGR] Failed to authenticate provider ${id}:`, err);
+      return id;
+    })
+  );
+  for (const result of authResults) {
+    if (result.status === 'fulfilled') {
+      console.log(`[SESSION_MGR] Authenticated provider: ${result.value} for session ${sessionId}`);
+    } else {
+      console.error(`[SESSION_MGR] Failed to authenticate provider:`, result.reason);
     }
   }
 
