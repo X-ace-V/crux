@@ -269,17 +269,15 @@ if (process.env.WHATSAPP_ENABLED === 'true') {
   }
 }
 
-// Auto-start Telegram channel adapter if enabled (env var or saved config)
+// Auto-start Telegram channel adapter if session exists
 {
   const savedTgConfig = loadTelegramConfig();
-  const tgToken = process.env.TELEGRAM_BOT_TOKEN || savedTgConfig.botToken;
-  const tgEnabled = process.env.TELEGRAM_ENABLED === 'true' || !!savedTgConfig.botToken;
-  if (tgEnabled && tgToken) {
+  if (savedTgConfig.sessionString && process.env.TELEGRAM_API_ID && process.env.TELEGRAM_API_HASH) {
     try {
-      const telegram = new TelegramService(tgToken);
+      const telegram = new TelegramService();
       registerAdapter(telegram);
       await telegram.initialize();
-      console.log(`[SERVER] Telegram channel adapter started (@${telegram.getBotUsername()})`);
+      console.log('[SERVER] Telegram channel adapter started (restored session)');
     } catch (err) {
       console.warn('[SERVER] Telegram auto-start failed:', (err as Error)?.message);
     }

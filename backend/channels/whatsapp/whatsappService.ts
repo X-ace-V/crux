@@ -1,7 +1,6 @@
 // channels/whatsapp/whatsappService.ts
 // WhatsApp adapter using Baileys (WhiskeySockets/Baileys)
 
-import qrcode from 'qrcode';
 import { WHATSAPP_AUTH_DIR } from '../../config.js';
 import { sendSSE } from '../../services/sse.js';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../types.js';
@@ -103,11 +102,7 @@ export class WhatsAppService implements ChannelAdapter {
 
       if (qr) {
         this.currentQR = qr;
-        console.log('[WHATSAPP] QR code generated (scan with WhatsApp)');
-        // Print QR to terminal
-        qrcode.toString(qr, { type: 'terminal', small: true }, (_err: any, str: string) => {
-          if (str) console.log(str);
-        });
+        console.log('[WHATSAPP] QR code generated — scan via the app');
         sendSSE('whatsapp_qr', { qr });
       }
 

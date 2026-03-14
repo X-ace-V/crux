@@ -12,7 +12,7 @@ import {
   setDMPolicy,
 } from '../channels/pairingStore.js';
 import { TelegramService } from '../channels/telegram/telegramService.js';
-import { saveTelegramConfig, loadTelegramConfig, clearTelegramConfig } from '../channels/telegram/telegramConfig.js';
+import { clearTelegramConfig } from '../channels/telegram/telegramConfig.js';
 import { sendSSE } from '../services/sse.js';
 import type { WhatsAppService } from '../channels/whatsapp/whatsappService.js';
 import type { ChannelType, DMPolicy } from '../channels/types.js';
@@ -30,7 +30,6 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       telegram: {
         enabled: !!telegram,
         connected: telegram?.isConnected() ?? false,
-        botUsername: telegram?.getBotUsername?.() ?? null,
       },
     };
   });
@@ -47,18 +46,15 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     };
   });
 
-  // --- Telegram Connect ---
+  // --- Telegram Connect (QR code flow) ---
   fastify.post(
     '/api/channels/telegram/connect',
-    async (req: FastifyRequest<{ Body: { botToken: string } }>, reply: FastifyReply) => {
-      const { botToken } = req.body;
-      if (!botToken || typeof botToken !== 'string') {
-        return reply.code(400).send({ error: 'botToken is required' });
-      }
-
-      // Basic token format validation (number:alphanumeric)
-      if (!/^\d+:[A-Za-z0-9_-]+$/.test(botToken.trim())) {
-        return reply.code(400).send({ error: 'Invalid bot token format. Get a valid token from @BotFather on Telegram.' });
+    async (_req: FastifyRequest, reply: FastifyReply) => {
+      // Check env vars
+      if (!process.env.TELEGRAM_API_ID || !process.env.TELEGRAM_API_HASH) {
+        return reply.code(400).send({
+          error: 'TELEGRAM_API_ID and TELEGRAM_API_HASH must be set in .env. Get them from https://my.telegram.org/apps',
+        });
       }
 
       // If already connected, shut down first
@@ -71,30 +67,35 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       }
 
       try {
-        const telegram = new TelegramService(botToken.trim());
+        const telegram = new TelegramService();
         registerAdapter(telegram);
-        await telegram.initialize();
 
-        // Persist token to disk so it survives server restarts
-        saveTelegramConfig({ botToken: botToken.trim() });
+        // Start QR login in background (non-blocking)
+        telegram.startQRLogin().catch((err) => {
+          console.error('[TELEGRAM] QR login background error:', err);
+        });
 
-        sendSSE('telegram_status', { status: 'connected', botUsername: telegram.getBotUsername() });
-        console.log(`[TELEGRAM] Connected via API — @${telegram.getBotUsername()}`);
-
-        return {
-          success: true,
-          botUsername: telegram.getBotUsername(),
-          connected: true,
-        };
+        return { status: 'qr_pending' };
       } catch (err) {
-        // Clean up on failure
         removeAdapter('telegram');
-        const message = (err as Error)?.message || 'Failed to connect';
+        const message = (err as Error)?.message || 'Failed to start Telegram';
         console.error('[TELEGRAM] Connect failed:', message);
         return reply.code(400).send({ error: message });
       }
     },
   );
+
+  // --- Telegram QR polling ---
+  fastify.get('/api/channels/telegram/qr', async (_req: FastifyRequest, _reply: FastifyReply) => {
+    const telegram = getAdapter('telegram') as TelegramService | undefined;
+    if (!telegram) {
+      return { qr: null, status: 'disabled' };
+    }
+    return {
+      qr: telegram.getQR?.() ?? null,
+      status: telegram.isConnected() ? 'connected' : 'waiting_for_scan',
+    };
+  });
 
   // --- Telegram Disconnect ---
   fastify.post(

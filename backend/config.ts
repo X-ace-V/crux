@@ -69,7 +69,9 @@ export const SANDBOXES_DIR = path.join(CRUX_DATA_DIR, 'sandboxes');
 export const CHANNELS_DIR = path.join(CRUX_DATA_DIR, 'channels');
 export const PAIRING_STORE_PATH = path.join(CHANNELS_DIR, 'pairing-store.json');
 export const WHATSAPP_AUTH_DIR = path.join(CHANNELS_DIR, 'whatsapp-auth');
+export const CRUX_AVATAR_PATH = path.join(CHANNELS_DIR, 'crux-avatar.png');
 export const TELEGRAM_CONFIG_PATH = path.join(CHANNELS_DIR, 'telegram-config.json');
+export const TELEGRAM_SESSION_PATH = path.join(CHANNELS_DIR, 'telegram-session');
 
 // Legacy path for migration detection
 export const LEGACY_DATA_DIR = path.join(__dirname, 'data');
