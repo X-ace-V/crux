@@ -10,7 +10,7 @@ import type {
   SSEAgentToolEvent,
   SSEFileChangeEvent,
 } from '../types/cowork';
-import type { Message, ThinkingStep } from '../types/chat';
+import type { Message, ThinkingStep, InlineBlock } from '../types/chat';
 
 // --- Per-session live state ---
 
@@ -36,6 +36,11 @@ export interface SessionLiveState {
     currentHeader: string | null;
     text: string;
   } | null;
+
+  // Inline block accumulation state
+  inlineBlocks: InlineBlock[];
+  lastBlockType: 'reasoning' | 'tools' | 'text' | null;
+  frozenTextContents: string[];
 }
 
 const STREAM_SEPARATOR = '\n\n---\n\n';
@@ -56,6 +61,9 @@ function createEmptyState(): SessionLiveState {
     currentTextMessageId: null,
     previousStreamsText: '',
     currentReasoning: null,
+    inlineBlocks: [],
+    lastBlockType: null,
+    frozenTextContents: [],
   };
 }
 
@@ -103,6 +111,29 @@ export function buildThinkingSteps(messageId: string, text: string): ThinkingSte
     });
   }
   return steps;
+}
+
+/** Extract a short detail string from tool event data for inline display */
+function extractToolDetail(data: SSEAgentToolEvent): string | undefined {
+  const d = data.data || {};
+  // Terminal / bash → show the command
+  if (data.displayType === 'terminal' || data.tool === 'bash') {
+    return d.command || undefined;
+  }
+  // File tools → show cleaned file path
+  if (d.filePath && typeof d.filePath === 'string') {
+    // Strip sandbox prefix
+    const match = d.filePath.match(/[/\\]sandboxes[/\\][a-f0-9-]+[/\\](.+)$/i);
+    return match ? match[1].replace(/\\/g, '/') : d.filePath.split(/[/\\]/).pop() || d.filePath;
+  }
+  if (d.path && typeof d.path === 'string') {
+    const match = d.path.match(/[/\\]sandboxes[/\\][a-f0-9-]+[/\\](.+)$/i);
+    return match ? match[1].replace(/\\/g, '/') : d.path.split(/[/\\]/).pop() || d.path;
+  }
+  if (d.url) return d.url;
+  if (d.query) return d.query;
+  if (d.pattern) return d.pattern;
+  return undefined;
 }
 
 /** Build accumulated text from a session's textParts + previousStreamsText */
@@ -320,6 +351,35 @@ function syncMcpAppEventsToMessages(s: SessionLiveState): void {
   s.messages[lastIdx] = { ...lastMsg, mcpApps };
 }
 
+function syncInlineBlocksToMessages(s: SessionLiveState): void {
+  if (s.inlineBlocks.length === 0) return;
+  const msgs = s.messages;
+  const lastMsg = msgs[msgs.length - 1];
+
+  if (lastMsg && lastMsg.role === 'agent' && lastMsg.isStreaming) {
+    s.messages = [...msgs];
+    s.messages[s.messages.length - 1] = {
+      ...lastMsg,
+      inlineBlocks: [...s.inlineBlocks],
+    };
+    return;
+  }
+
+  // If no streaming agent message exists yet, create one
+  if (!lastMsg || lastMsg.role === 'user') {
+    s.messages = [
+      ...msgs,
+      {
+        role: 'agent',
+        content: '',
+        isStreaming: true,
+        isAgentMode: true,
+        inlineBlocks: [...s.inlineBlocks],
+      },
+    ];
+  }
+}
+
 function markMessageComplete(s: SessionLiveState): void {
   if (s.messages.length === 0) return;
   const lastMsg = s.messages[s.messages.length - 1];
@@ -330,6 +390,7 @@ function markMessageComplete(s: SessionLiveState): void {
       isStreaming: false,
       thinkingSteps: s.thinkingSteps.length > 0 ? [...s.thinkingSteps] : lastMsg.thinkingSteps,
       fullThinkingHistory: s.thinkingSteps.length > 0 ? [...s.thinkingSteps] : undefined,
+      inlineBlocks: s.inlineBlocks.length > 0 ? [...s.inlineBlocks] : lastMsg.inlineBlocks,
     };
     s.isLoading = false;
   }
@@ -532,6 +593,35 @@ export const useSessionStore = () => {
       s.isThinkingComplete = true;
     }
 
+    // --- Inline blocks: text ---
+    if (s.streamingText) {
+      if (s.lastBlockType !== 'text') {
+        // Freeze previous text content when transitioning to a new text block
+        // (only if there was a prior text block)
+        const frozenTotal = s.frozenTextContents.join('');
+        const currentTextContent = s.streamingText.slice(frozenTotal.length);
+        if (frozenTotal.length > 0 && frozenTotal.length < s.streamingText.length) {
+          // There's new text after frozen content — start new block
+          s.inlineBlocks = [...s.inlineBlocks, { type: 'text', content: currentTextContent }];
+        } else if (frozenTotal.length === 0) {
+          // First text block
+          s.inlineBlocks = [...s.inlineBlocks, { type: 'text', content: s.streamingText }];
+        }
+        s.lastBlockType = 'text';
+      } else {
+        // Update existing last text block
+        const frozenTotal = s.frozenTextContents.join('');
+        const currentTextContent = s.streamingText.slice(frozenTotal.length);
+        const blocks = [...s.inlineBlocks];
+        const lastBlock = blocks[blocks.length - 1];
+        if (lastBlock && lastBlock.type === 'text') {
+          blocks[blocks.length - 1] = { ...lastBlock, content: currentTextContent };
+          s.inlineBlocks = blocks;
+        }
+      }
+      syncInlineBlocksToMessages(s);
+    }
+
     // Imperatively sync streaming text to messages
     syncStreamingTextToMessages(s);
 
@@ -582,6 +672,30 @@ export const useSessionStore = () => {
     if (data.textStarted) {
       s.isThinkingComplete = true;
     }
+
+    // --- Inline blocks: reasoning ---
+    // Freeze text if transitioning from text
+    if (s.lastBlockType === 'text' && s.streamingText) {
+      const frozenTotal = s.frozenTextContents.join('');
+      const currentTextContent = s.streamingText.slice(frozenTotal.length);
+      if (currentTextContent) {
+        s.frozenTextContents = [...s.frozenTextContents, currentTextContent];
+      }
+    }
+    if (isNewMessage || s.lastBlockType !== 'reasoning') {
+      // Start a new reasoning block
+      s.inlineBlocks = [...s.inlineBlocks, { type: 'reasoning', steps: [...s.thinkingSteps] }];
+    } else {
+      // Update last reasoning block's steps
+      const blocks = [...s.inlineBlocks];
+      const lastBlock = blocks[blocks.length - 1];
+      if (lastBlock && lastBlock.type === 'reasoning') {
+        blocks[blocks.length - 1] = { ...lastBlock, steps: [...s.thinkingSteps] };
+        s.inlineBlocks = blocks;
+      }
+    }
+    s.lastBlockType = 'reasoning';
+    syncInlineBlocksToMessages(s);
 
     // Imperatively sync thinking steps to messages
     syncThinkingStepsToMessages(s);
@@ -650,6 +764,43 @@ export const useSessionStore = () => {
 
     s.isAgentWorking = true;
 
+    // --- Inline blocks: tools (only non-mcp_app) ---
+    if (data.displayType !== 'mcp_app') {
+      // Freeze text if transitioning from text
+      if (s.lastBlockType === 'text' && s.streamingText) {
+        const frozenTotal = s.frozenTextContents.join('');
+        const currentTextContent = s.streamingText.slice(frozenTotal.length);
+        if (currentTextContent) {
+          s.frozenTextContents = [...s.frozenTextContents, currentTextContent];
+        }
+      }
+      // Extract a short detail from tool data
+      const toolDetail = extractToolDetail(data);
+      const toolItem = { name: data.tool, status: data.status, id: data.id, detail: toolDetail };
+      if (s.lastBlockType === 'tools') {
+        // Add to existing tools block
+        const blocks = [...s.inlineBlocks];
+        const lastBlock = blocks[blocks.length - 1];
+        if (lastBlock && lastBlock.type === 'tools') {
+          // Update existing item or add new
+          const existingIdx = lastBlock.items.findIndex((t) => t.id === toolItem.id);
+          const updatedItems = [...lastBlock.items];
+          if (existingIdx >= 0) {
+            updatedItems[existingIdx] = toolItem;
+          } else {
+            updatedItems.push(toolItem);
+          }
+          blocks[blocks.length - 1] = { ...lastBlock, items: updatedItems };
+          s.inlineBlocks = blocks;
+        }
+      } else {
+        // Start new tools block
+        s.inlineBlocks = [...s.inlineBlocks, { type: 'tools', items: [toolItem] }];
+      }
+      s.lastBlockType = 'tools';
+      syncInlineBlocksToMessages(s);
+    }
+
     // Sync tool events to messages
     syncToolEventsToMessages(s);
     syncMcpAppEventsToMessages(s);
@@ -702,6 +853,9 @@ export const useSessionStore = () => {
     s.textParts.clear();
     s.currentTextMessageId = null;
     s.previousStreamsText = '';
+    s.inlineBlocks = [];
+    s.lastBlockType = null;
+    s.frozenTextContents = [];
 
     // Final MCP app sync (remotion deferred until idle)
     syncMcpAppEventsToMessages(s);
@@ -746,6 +900,9 @@ export const useSessionStore = () => {
     s.textParts.clear();
     s.currentTextMessageId = null;
     s.previousStreamsText = '';
+    s.inlineBlocks = [];
+    s.lastBlockType = null;
+    s.frozenTextContents = [];
   }, []);
 
   return {

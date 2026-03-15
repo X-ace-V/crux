@@ -2,8 +2,8 @@ import type { Message } from '../../types/chat';
 import MarkdownRenderer from './MarkdownRenderer';
 import CopyButton from '../common/CopyButton';
 import ThinkingProcess from './ThinkingProcess';
+import InlineSteps from './InlineSteps';
 import McpAppCard from './McpAppCard';
-import { useEnvironment } from '../../context/EnvironmentContext';
 import FileAttachmentGrid from '../uploads/FileAttachmentGrid';
 
 interface MessageBubbleProps {
@@ -12,7 +12,6 @@ interface MessageBubbleProps {
 
 const MessageBubble = ({ message }: MessageBubbleProps) => {
   const isUser = message.role === 'user';
-  const { openThoughts } = useEnvironment();
 
   if (isUser) {
     return (
@@ -39,41 +38,58 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
     );
   }
 
-  // Assistant Message
+  // Assistant Message — use InlineSteps if available, fallback to legacy rendering
+  const hasInlineBlocks = message.inlineBlocks && message.inlineBlocks.length > 0;
+
   return (
     <div className="flex flex-col w-full justify-start mb-6 group">
       <div className="w-full font-family-satoshi">
 
-        {/* Render Thinking Process / Tool Activity indicator */}
-        {((message.thinkingSteps && message.thinkingSteps.length > 0) || (message.isStreaming && message.activeToolCalls && message.activeToolCalls.length > 0)) && (
-          <ThinkingProcess
-            thinkingSteps={message.thinkingSteps || []}
-            isStreaming={!!message.isStreaming}
-            onThinkingClick={() => {
-              openThoughts(message.fullThinkingHistory || message.thinkingSteps || []);
-            }}
-            activeToolCalls={message.activeToolCalls}
-          />
-        )}
+        {hasInlineBlocks ? (
+          <>
+            {/* Inline stacked rendering: reasoning, tools, text in chronological order */}
+            <InlineSteps blocks={message.inlineBlocks!} isStreaming={message.isStreaming} />
 
-        {/* Render MCP App cards (Excalidraw, etc.) inline */}
-        {message.mcpApps && message.mcpApps.length > 0 && (
-          <div className="my-3 flex flex-col gap-3">
-            {message.mcpApps.map((app) => (
-              <McpAppCard key={app.id} app={app} />
-            ))}
-          </div>
-        )}
+            {/* MCP App cards rendered after inline blocks */}
+            {message.mcpApps && message.mcpApps.length > 0 && (
+              <div className="my-3 flex flex-col gap-3">
+                {message.mcpApps.map((app) => (
+                  <McpAppCard key={app.id} app={app} />
+                ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            {/* Legacy: Thinking Process / Tool Activity indicator */}
+            {((message.thinkingSteps && message.thinkingSteps.length > 0) || (message.isStreaming && message.activeToolCalls && message.activeToolCalls.length > 0)) && (
+              <ThinkingProcess
+                thinkingSteps={message.thinkingSteps || []}
+                isStreaming={!!message.isStreaming}
+                activeToolCalls={message.activeToolCalls}
+              />
+            )}
 
-        {/* Render Content */}
-        {message.content && (
-          <div className="animate-fade-in">
-            <MarkdownRenderer content={message.content} />
-          </div>
+            {/* MCP App cards */}
+            {message.mcpApps && message.mcpApps.length > 0 && (
+              <div className="my-3 flex flex-col gap-3">
+                {message.mcpApps.map((app) => (
+                  <McpAppCard key={app.id} app={app} />
+                ))}
+              </div>
+            )}
+
+            {/* Content */}
+            {message.content && (
+              <div className="animate-fade-in">
+                <MarkdownRenderer content={message.content} />
+              </div>
+            )}
+          </>
         )}
       </div>
 
-      {/* Bottom actions: Copy */}
+      {/* Bottom actions: Copy — only when streaming is complete */}
       {!message.isStreaming && message.content && (
         <div className="mt-2 flex items-center justify-start gap-2 animate-fade-in">
           <CopyButton text={message.content} />

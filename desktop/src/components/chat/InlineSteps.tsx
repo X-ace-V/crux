@@ -1,0 +1,181 @@
+import { useState } from 'react';
+import type { InlineBlock, ThinkingStep } from '../../types/chat';
+import { useEnvironment } from '../../context/EnvironmentContext';
+import { useTheme } from '../../context/ThemeContext';
+import MarkdownRenderer from './MarkdownRenderer';
+import ChevronDown from '../../assets/chevron-down.svg';
+import ChevronDownWhite from '../../assets/chevron-down-white.svg';
+
+interface InlineStepsProps {
+  blocks: InlineBlock[];
+  isStreaming?: boolean;
+}
+
+// --- Reasoning Section ---
+const ReasoningSection = ({
+  steps,
+  isStreaming,
+  isLastBlock,
+}: {
+  steps: ThinkingStep[];
+  isStreaming: boolean;
+  isLastBlock: boolean;
+}) => {
+  const [isExpanded, setIsExpanded] = useState(false);
+  const { theme } = useTheme();
+  const chevronIcon = theme === 'dark' ? ChevronDownWhite : ChevronDown;
+
+  if (steps.length === 0) return null;
+
+  const latestStep = steps[steps.length - 1];
+  const headerTitle = latestStep?.title && latestStep.title !== 'Thinking'
+    ? latestStep.title
+    : 'Thinking';
+
+  // Actively streaming reasoning = last block + streaming + no text after
+  const isActivelyStreaming = isStreaming && isLastBlock;
+
+  return (
+    <div>
+      <button
+        onClick={() => setIsExpanded((prev) => !prev)}
+        className={`
+          flex items-center gap-1.5 text-sm font-medium font-family-satoshi cursor-pointer
+          hover:opacity-70 transition-opacity
+          text-[#808080] dark:text-[#808080]
+          ${isActivelyStreaming ? 'animate-text-shimmer' : ''}
+        `}
+      >
+        {headerTitle}
+        <img
+          src={chevronIcon}
+          alt=""
+          className={`w-3 h-3 opacity-60 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {isExpanded && (
+        <div className="mt-2 ml-4 flex flex-col gap-1.5">
+          {steps.map((step) => (
+            <div key={step.id} className="flex flex-col gap-1">
+              {step.title !== headerTitle && (
+                <span className="text-xs font-medium text-[#808080] dark:text-[#808080]">
+                  {step.title}
+                </span>
+              )}
+              {step.subEvents.map((sub, i) => (
+                <span key={i} className="text-xs text-[#808080] dark:text-[#808080] leading-relaxed">
+                  {sub.text || ''}
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// --- Tools Section ---
+const ToolsSection = ({
+  items,
+  isStreaming,
+  isLastBlock,
+}: {
+  items: { name: string; status: string; id: string; detail?: string }[];
+  isStreaming: boolean;
+  isLastBlock: boolean;
+}) => {
+  const { openEnvironment } = useEnvironment();
+  if (items.length === 0) return null;
+
+  const lastItem = items[items.length - 1];
+  const isActivelyStreaming = isStreaming && isLastBlock && lastItem.status !== 'completed';
+
+  return (
+    <div className="flex flex-col gap-0.5">
+      {items.map((item) => (
+        <button
+          key={item.id}
+          onClick={() => openEnvironment()}
+          className={`
+            text-sm font-medium font-family-satoshi text-left cursor-pointer
+            hover:opacity-70 transition-opacity
+            text-[#808080] dark:text-[#808080]
+            ${isActivelyStreaming && item.id === lastItem.id ? 'animate-text-shimmer' : ''}
+          `}
+        >
+          Tool {item.name}
+          {item.detail && (
+            <span className="ml-1 font-normal opacity-70">
+              : {item.detail.length > 60 ? item.detail.slice(0, 60) + '...' : item.detail}
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+};
+
+// --- Text Section ---
+const TextSection = ({ content }: { content: string }) => {
+  if (!content) return null;
+  return (
+    <div className="animate-fade-in">
+      <MarkdownRenderer content={content} />
+    </div>
+  );
+};
+
+// --- Main Component ---
+const InlineSteps = ({ blocks, isStreaming = false }: InlineStepsProps) => {
+  return (
+    <div className="flex flex-col">
+      {blocks.map((block, index) => {
+        const isLastBlock = index === blocks.length - 1;
+        const prevBlock = index > 0 ? blocks[index - 1] : null;
+        const isTextNonTextBoundary = prevBlock && (
+          (prevBlock.type === 'text' && block.type !== 'text') ||
+          (prevBlock.type !== 'text' && block.type === 'text')
+        );
+        const spacingClass = isTextNonTextBoundary ? 'mt-4' : prevBlock ? 'mt-1.5' : '';
+
+        if (block.type === 'reasoning') {
+          return (
+            <div key={`reasoning-${index}`} className={spacingClass}>
+              <ReasoningSection
+                steps={block.steps}
+                isStreaming={isStreaming}
+                isLastBlock={isLastBlock}
+              />
+            </div>
+          );
+        }
+
+        if (block.type === 'tools') {
+          return (
+            <div key={`tools-${index}`} className={spacingClass}>
+              <ToolsSection
+                items={block.items}
+                isStreaming={isStreaming}
+                isLastBlock={isLastBlock}
+              />
+            </div>
+          );
+        }
+
+        if (block.type === 'text') {
+          return (
+            <div key={`text-${index}`} className={spacingClass}>
+              <TextSection content={block.content} />
+            </div>
+          );
+        }
+
+        return null;
+      })}
+    </div>
+  );
+};
+
+export default InlineSteps;

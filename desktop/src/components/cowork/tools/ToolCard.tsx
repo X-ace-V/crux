@@ -78,14 +78,14 @@ const ToolCard = ({ toolName, summary, input, output }: ToolCardProps) => {
       >
         {/* Tool label + name */}
         <div className="flex-1 min-w-0 text-left truncate">
-          <span className="text-[13px] text-black/40 dark:text-white/40 font-family-satoshi">
+          <span className="text-[13px] text-[#808080] font-family-satoshi">
             Tool :
           </span>
-          <span className="text-[13px] text-black/85 dark:text-white/90 font-medium font-family-satoshi">
+          <span className="text-[13px] text-[#808080] font-medium font-family-satoshi">
             {toolName}
           </span>
           {summaryText && (
-            <span className="ml-2 text-[11px] text-black/30 dark:text-white/30 font-family-satoshi">
+            <span className="ml-2 text-[11px] text-[#808080] font-family-satoshi">
               {summaryText}
             </span>
           )}
@@ -93,7 +93,7 @@ const ToolCard = ({ toolName, summary, input, output }: ToolCardProps) => {
 
         {/* Chevron */}
         <svg
-          className={`w-4 h-4 text-black/25 dark:text-white/25 shrink-0 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+          className={`w-4 h-4 text-[#808080] shrink-0 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
@@ -109,8 +109,8 @@ const ToolCard = ({ toolName, summary, input, output }: ToolCardProps) => {
           {/* Input */}
           {input && Object.keys(input).length > 0 && (
             <div>
-              <div className="text-[10px] uppercase tracking-wider text-black/25 dark:text-white/25 mb-1 mt-2 font-family-satoshi">Input</div>
-              <pre className="text-[11px] text-black/50 dark:text-white/50 font-mono whitespace-pre-wrap bg-black/[0.04] dark:bg-black/30 rounded-lg px-3 py-2 max-h-24 overflow-hidden relative">
+              <div className="text-[10px] uppercase tracking-wider text-[#808080] mb-1 mt-2 font-family-satoshi">Input</div>
+              <pre className="text-[11px] text-[#808080] font-mono whitespace-pre-wrap bg-black/[0.04] dark:bg-black/30 rounded-lg px-3 py-2 max-h-24 overflow-hidden relative">
                 {formatData(input, 4)}
               </pre>
             </div>
@@ -119,8 +119,8 @@ const ToolCard = ({ toolName, summary, input, output }: ToolCardProps) => {
           {/* Output */}
           {output && Object.keys(output).length > 0 && (
             <div>
-              <div className="text-[10px] uppercase tracking-wider text-black/25 dark:text-white/25 mb-1 font-family-satoshi">Output</div>
-              <pre className="text-[11px] text-black/50 dark:text-white/50 font-mono whitespace-pre-wrap bg-black/[0.04] dark:bg-black/30 rounded-lg px-3 py-2 max-h-24 overflow-hidden relative">
+              <div className="text-[10px] uppercase tracking-wider text-[#808080] mb-1 font-family-satoshi">Output</div>
+              <pre className="text-[11px] text-[#808080] font-mono whitespace-pre-wrap bg-black/[0.04] dark:bg-black/30 rounded-lg px-3 py-2 max-h-24 overflow-hidden relative">
                 {formatData(output, 4)}
                 {/* Fade overlay if content is long */}
                 <span className="absolute bottom-0 left-0 right-0 h-5 bg-gradient-to-t from-white dark:from-[#1a1a1a] to-transparent pointer-events-none" />
@@ -130,7 +130,7 @@ const ToolCard = ({ toolName, summary, input, output }: ToolCardProps) => {
 
           {/* If neither input nor output */}
           {(!input || Object.keys(input).length === 0) && (!output || Object.keys(output).length === 0) && (
-            <div className="text-[11px] text-black/20 dark:text-white/20 font-family-satoshi py-1">No details available</div>
+            <div className="text-[11px] text-[#808080] font-family-satoshi py-1">No details available</div>
           )}
         </div>
       )}

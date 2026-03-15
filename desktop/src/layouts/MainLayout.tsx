@@ -13,7 +13,7 @@ import TitleBar from '../components/TitleBar';
 import useIsMobile from '../hooks/useIsMobile';
 
 const MainLayout = () => {
-  const { toggleEnvironment, isOpen, panelView, setOverlayMode, isSidebarExpanded, setSidebarExpanded } = useEnvironment();
+  const { toggleEnvironment, isOpen, setOverlayMode, isSidebarExpanded, setSidebarExpanded } = useEnvironment();
   const { sessionId } = useCowork();
   const { theme } = useTheme();
   const isMobile = useIsMobile();
@@ -22,7 +22,7 @@ const MainLayout = () => {
   const desktopIcon = theme === 'dark' ? DesktopWhite : DesktopBlack;
   const overlayIcon = theme === 'dark' ? OverlayWhite : OverlayBlack;
   const logoIcon = theme === 'dark' ? LogoWhite : LogoBlack;
-  const showDesktopToggle = !(isOpen && panelView === 'thoughts');
+  const showDesktopToggle = true;
   const isSettingsPage = location.pathname.startsWith('/settings');
 
   return (

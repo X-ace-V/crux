@@ -72,6 +72,11 @@ export interface ActiveToolCall {
   status: 'pending' | 'running' | 'completed' | 'error';
 }
 
+export type InlineBlock =
+  | { type: 'reasoning'; steps: ThinkingStep[] }
+  | { type: 'tools'; items: { name: string; status: string; id: string; detail?: string }[] }
+  | { type: 'text'; content: string }
+
 export interface Message {
   role: 'user' | 'agent';
   content: string;
@@ -84,6 +89,7 @@ export interface Message {
   attachments?: Attachment[];
   mcpApps?: McpAppData[];
   activeToolCalls?: ActiveToolCall[];
+  inlineBlocks?: InlineBlock[];
 }
 
 export interface ArtifactFile {

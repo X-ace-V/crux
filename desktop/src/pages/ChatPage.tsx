@@ -3,7 +3,6 @@ import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
 import CoworkEnvironment from '../components/cowork/CoworkEnvironment';
 import CruxEnvironment from '../components/computer/CruxEnvironment';
-import ThoughtSidebar from '../components/chat/ThoughtSidebar';
 import DropOverlay from '../components/uploads/DropOverlay';
 import { useEnvironment } from '../context/EnvironmentContext';
 import { useCowork } from '../context/CoworkContext';
@@ -14,7 +13,7 @@ import DesktopWhite from '../assets/desktop-white.svg';
 import DesktopBlack from '../assets/desktop-black.svg';
 
 const ChatPage = () => {
-  const { isOpen, panelView, openEnvironment, toggleEnvironment, computerTab, setComputerTab } = useEnvironment();
+  const { isOpen, openEnvironment, toggleEnvironment, computerTab, setComputerTab } = useEnvironment();
   const isMobile = useIsMobile();
   const isCompact = useIsCompact(); // < 1024px: both mobile + tablet
   const { theme } = useTheme();
@@ -29,8 +28,7 @@ const ChatPage = () => {
   const fileDiffs = coworkContext.fileDiffs;
 
   const isChatMode = messages.length > 0 || isLoading;
-  const isSplitScreen = isOpen && panelView === 'computer';
-  const isOverlayOpen = isOpen && panelView === 'thoughts';
+  const isSplitScreen = isOpen;
 
   // Desktop panel width classes (only used when >= 1024px)
   const panelWidthClass = isCompact
@@ -52,17 +50,7 @@ const ChatPage = () => {
     }
   }, [fileDiffs, isOpen, openEnvironment]);
 
-  // Auto-open computer panel when resuming a session that has files
-  useEffect(() => {
-    const handleSessionFiles = () => {
-      if (!isOpen) {
-        setComputerTab('files');
-        openEnvironment();
-      }
-    };
-    window.addEventListener('session-files-loaded', handleSessionFiles);
-    return () => window.removeEventListener('session-files-loaded', handleSessionFiles);
-  }, [isOpen, setComputerTab, openEnvironment]);
+  // Session resume: don't auto-open computer panel, user can open manually
 
   // Drag-and-drop state
   const [isDragging, setIsDragging] = useState(false);
@@ -231,30 +219,6 @@ const ChatPage = () => {
           {/* Tab Content */}
           <div className="flex-1 overflow-hidden">
             {computerTab === 'files' ? <CruxEnvironment /> : <CoworkEnvironment />}
-          </div>
-        </div>
-      )}
-
-      {/* 3. THOUGHTS SIDEBAR */}
-      {isCompact ? (
-        /* Tablet + Mobile: full-screen overlay */
-        isOverlayOpen && (
-          <div className="fixed top-9 left-0 right-0 bottom-0 z-[60] bg-light-bg dark:bg-dark-bg">
-            <div className="w-full h-full">
-              {panelView === 'thoughts' && <ThoughtSidebar />}
-            </div>
-          </div>
-        )
-      ) : (
-        /* Desktop: side panel */
-        <div className={`
-          h-full bg-light-bg dark:bg-dark-bg
-          border-l border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20
-          transition-all duration-300 ease-in-out overflow-hidden
-          ${isOverlayOpen ? 'w-[30%] min-w-[320px] opacity-100' : 'w-0 opacity-0'}
-        `}>
-          <div className="w-full h-full min-w-[320px]">
-            {panelView === 'thoughts' && <ThoughtSidebar />}
           </div>
         </div>
       )}

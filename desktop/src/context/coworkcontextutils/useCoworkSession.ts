@@ -12,6 +12,7 @@ import {
 } from '../../api/coworkApi';
 import {
   buildThinkingStepsFromReasoning,
+  buildInlineBlocksFromParts,
   convertToolCallToEvent,
   convertFileDiff,
 } from './coworkUtils';
@@ -319,6 +320,15 @@ export const useCoworkSession = (sse: SSEDeps) => {
             }
           }
 
+          // Build inline blocks from all parts for chronological rendering
+          let inlineBlocks: import('../../types/chat').InlineBlock[] | undefined;
+          if (msg.role === 'assistant' && msg.parts && msg.parts.length > 0) {
+            const built = buildInlineBlocksFromParts(msg.id, msg.parts);
+            if (built.length > 0) {
+              inlineBlocks = built;
+            }
+          }
+
           return {
             role: msg.role === 'assistant' ? 'agent' : 'user',
             content: messageContent,
@@ -326,6 +336,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
             isAgentMode: true,
             thinkingSteps: thinkingSteps,
             mcpApps,
+            inlineBlocks,
           };
         });
 

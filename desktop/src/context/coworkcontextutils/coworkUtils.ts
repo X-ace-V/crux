@@ -44,7 +44,8 @@ export const parseDiffToHunks = (diffString: string | undefined): DiffHunk[] => 
 };
 
 // Build thinking steps from reasoning text (one step per header)
-import type { ThinkingStep } from '../../types/chat';
+import type { ThinkingStep, InlineBlock } from '../../types/chat';
+import type { StoredMessagePart } from '../../types/cowork';
 
 export const buildThinkingStepsFromReasoning = (messageId: string, text: string): ThinkingStep[] => {
   if (!text || text.trim() === '') return [];
@@ -138,4 +139,85 @@ export const convertFileDiff = (diff: any): FileDiff => {
     raw: diff.raw,
     timestamp: diff.timestamp || Date.now(),
   };
+};
+
+// Build InlineBlock[] from sorted message parts (for DB retrieval)
+export const buildInlineBlocksFromParts = (
+  messageId: string,
+  parts: StoredMessagePart[]
+): InlineBlock[] => {
+  const sorted = [...parts].sort((a, b) => a.id.localeCompare(b.id));
+  const blocks: InlineBlock[] = [];
+  let lastType: string | null = null;
+  let hasSeenTextBlock = false;
+
+  for (const part of sorted) {
+    if (part.type === 'reasoning' && part.text) {
+      const steps = buildThinkingStepsFromReasoning(messageId, part.text);
+      if (lastType === 'reasoning') {
+        // Merge into existing reasoning block
+        const lastBlock = blocks[blocks.length - 1];
+        if (lastBlock && lastBlock.type === 'reasoning') {
+          blocks[blocks.length - 1] = {
+            ...lastBlock,
+            steps: [...lastBlock.steps, ...steps],
+          };
+        }
+      } else {
+        blocks.push({ type: 'reasoning', steps });
+      }
+      lastType = 'reasoning';
+    } else if (part.type === 'tool' && part.displayType !== 'mcp_app') {
+      // Extract detail from part data
+      const pd = (part as any).parsedData || part.input || {};
+      let detail: string | undefined;
+      if (pd.command) detail = pd.command;
+      else if (pd.filePath) {
+        const m = pd.filePath.match(/[/\\]sandboxes[/\\][a-f0-9-]+[/\\](.+)$/i);
+        detail = m ? m[1].replace(/\\/g, '/') : pd.filePath.split(/[/\\]/).pop();
+      } else if (part.title) {
+        const m = part.title.match(/[/\\]sandboxes[/\\][a-f0-9-]+[/\\](.+)$/i);
+        detail = m ? m[1].replace(/\\/g, '/') : part.title;
+      }
+      const toolItem = {
+        name: part.tool || 'unknown',
+        status: part.status || 'completed',
+        id: part.id,
+        detail,
+      };
+      if (lastType === 'tool') {
+        // Add to existing tools block
+        const lastBlock = blocks[blocks.length - 1];
+        if (lastBlock && lastBlock.type === 'tools') {
+          blocks[blocks.length - 1] = {
+            ...lastBlock,
+            items: [...lastBlock.items, toolItem],
+          };
+        }
+      } else {
+        blocks.push({ type: 'tools', items: [toolItem] });
+      }
+      lastType = 'tool';
+    } else if (part.type === 'text' && part.text) {
+      if (lastType === 'text') {
+        // Append to existing text block
+        const lastBlock = blocks[blocks.length - 1];
+        if (lastBlock && lastBlock.type === 'text') {
+          blocks[blocks.length - 1] = {
+            ...lastBlock,
+            content: lastBlock.content + '\n\n' + part.text,
+          };
+        }
+      } else {
+        // New text block — prepend separator if there was a previous text block
+        const prefix = hasSeenTextBlock ? '---\n\n' : '';
+        blocks.push({ type: 'text', content: prefix + part.text });
+      }
+      hasSeenTextBlock = true;
+      lastType = 'text';
+    }
+    // Skip other part types (file_diff, mcp_app tools, etc.)
+  }
+
+  return blocks;
 };

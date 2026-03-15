@@ -1,19 +1,14 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import type { ThinkingStep } from '../types/chat';
 import type { ArtifactFile } from '../types/chat';
 
-type PanelView = 'computer' | 'thoughts';
 export type ComputerTab = 'files' | 'logs';
 
 interface EnvironmentContextType {
   isOpen: boolean;
-  panelView: PanelView;
-  thoughtLogs: ThinkingStep[] | null;
   toggleEnvironment: () => void;
   openEnvironment: () => void;
   openFilesPanel: () => void;
-  openThoughts: (steps: ThinkingStep[]) => void;
   closeSidePanel: () => void;
   artifacts: ArtifactFile[] | null;
   openComputerWithArtifacts: (artifacts: ArtifactFile[]) => void;
@@ -29,8 +24,6 @@ const EnvironmentContext = createContext<EnvironmentContextType | undefined>(und
 
 export const EnvironmentProvider = ({ children, initialOverlay = false }: { children: ReactNode; initialOverlay?: boolean }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [panelView, setPanelView] = useState<PanelView>('computer');
-  const [thoughtLogs, setThoughtLogs] = useState<ThinkingStep[] | null>(null);
   const [artifacts, setArtifacts] = useState<ArtifactFile[] | null>(null);
   const [isSidebarExpanded, setSidebarExpanded] = useState(false);
   const [isOverlayMode, setOverlayModeState] = useState(initialOverlay);
@@ -51,53 +44,34 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
   }, []);
 
   const toggleEnvironment = useCallback(() => {
-    if (isOpen && panelView === 'thoughts') {
-      setPanelView('computer');
-    } else {
-      setPanelView('computer');
-      setIsOpen(prev => !prev);
-    }
-  }, [isOpen, panelView]);
+    setIsOpen(prev => !prev);
+  }, []);
 
   const openEnvironment = useCallback(() => {
-    setPanelView('computer');
     setIsOpen(true);
   }, []);
 
   const openFilesPanel = useCallback(() => {
     setComputerTab('files');
-    setPanelView('computer');
-    setIsOpen(true);
-  }, []);
-
-  const openThoughts = useCallback((steps: ThinkingStep[]) => {
-    setThoughtLogs(steps);
-    setPanelView('thoughts');
     setIsOpen(true);
   }, []);
 
   const openComputerWithArtifacts = useCallback((newArtifacts: ArtifactFile[]) => {
     setArtifacts(newArtifacts);
-    setThoughtLogs(null);
-    setPanelView('computer');
     setIsOpen(true);
   }, []);
 
   const closeSidePanel = useCallback(() => {
     setIsOpen(false);
-    setThoughtLogs(null);
     setArtifacts(null);
   }, []);
 
   return (
     <EnvironmentContext.Provider value={{
       isOpen,
-      panelView,
-      thoughtLogs,
       toggleEnvironment,
       openEnvironment,
       openFilesPanel,
-      openThoughts,
       closeSidePanel,
       artifacts,
       openComputerWithArtifacts,

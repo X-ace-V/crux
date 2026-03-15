@@ -1,41 +1,26 @@
-import { useEnvironment } from '../../context/EnvironmentContext';
 import type { ThinkingStep, ActiveToolCall } from '../../types/chat';
 
 interface ThinkingProcessProps {
   thinkingSteps: ThinkingStep[];
   isStreaming: boolean;
-  onThinkingClick?: () => void;
   activeToolCalls?: ActiveToolCall[];
 }
 
-const ThinkingProcess = ({ thinkingSteps, isStreaming, onThinkingClick, activeToolCalls }: ThinkingProcessProps) => {
-  const { openThoughts } = useEnvironment();
+const ThinkingProcess = ({ thinkingSteps, isStreaming, activeToolCalls }: ThinkingProcessProps) => {
   if (thinkingSteps.length === 0 && (!activeToolCalls || activeToolCalls.length === 0)) return null;
 
   const isComplete = !isStreaming;
   const hasTools = activeToolCalls && activeToolCalls.length > 0;
 
-  // --- Completed state: clickable "Thinking" text ---
+  // --- Completed state: show "Thinking" label (legacy, no sidebar) ---
   if (isComplete) {
+    const headerTitle = thinkingSteps[thinkingSteps.length - 1]?.title;
+    const label = headerTitle && headerTitle !== 'Thinking' ? headerTitle : 'Thinking';
     return (
       <div className="flex w-full mb-6">
-        <button
-          onClick={() => {
-            if (onThinkingClick) {
-              onThinkingClick();
-            } else {
-              openThoughts(thinkingSteps);
-            }
-          }}
-          className={`
-            text-base font-medium font-family-satoshi cursor-pointer hover:opacity-70 transition-opacity
-            bg-clip-text text-transparent
-            bg-linear-to-r from-[#000000] to-[#555555]
-            dark:from-[#ffffff] dark:to-[#808080]
-          `}
-        >
-          Thinking
-        </button>
+        <span className="text-sm font-medium font-family-satoshi text-[#808080] dark:text-[#999999]">
+          {label}
+        </span>
       </div>
     );
   }
