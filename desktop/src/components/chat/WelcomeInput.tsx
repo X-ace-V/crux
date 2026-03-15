@@ -581,36 +581,36 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
       {/* WhatsApp & Telegram buttons – only on welcome screen, hidden on mobile */}
       {!isChatMode && !isMobile && (
-        <div className="flex items-center gap-4 mt-4 z-10">
+        <div className="flex items-center justify-center gap-2.5 mt-3 z-10">
           <button
             onClick={() => setShowWhatsAppQR(true)}
             className={`
-              flex items-center justify-center rounded-lg cursor-pointer
+              flex items-center justify-center rounded-md cursor-pointer
               transition-colors duration-200 bg-transparent
-              ${whatsappConnected ? 'w-10 h-10 p-2' : 'gap-2.5 px-5 py-2.5'}
+              ${whatsappConnected ? 'w-8 h-8 p-1.5' : 'gap-1.5 px-3 py-1.5 min-w-[110px]'}
               ${isDark
-                ? 'border border-white/20 hover:border-white/40 text-white'
-                : 'border border-black/20 hover:border-black/40 text-light-text-primary'
+                ? 'border border-white/15 hover:border-white/30 text-white'
+                : 'border border-black/15 hover:border-black/30 text-light-text-primary'
               }
             `}
           >
-            <img src={WhatsAppIcon} alt="WhatsApp" className="w-5 h-5" />
-            {!whatsappConnected && <span className="text-sm font-medium">Whatsapp</span>}
+            <img src={WhatsAppIcon} alt="WhatsApp" className="w-4 h-4" />
+            {!whatsappConnected && <span className="text-xs font-medium">Whatsapp</span>}
           </button>
           <button
             onClick={() => setShowTelegramQR(true)}
             className={`
-              flex items-center justify-center rounded-lg cursor-pointer
+              flex items-center justify-center rounded-md cursor-pointer
               transition-colors duration-200 bg-transparent
-              ${telegramConnected ? 'w-10 h-10 p-2' : 'gap-2.5 px-5 py-2.5'}
+              ${telegramConnected ? 'w-8 h-8 p-1.5' : 'gap-1.5 px-3 py-1.5 min-w-[110px]'}
               ${isDark
-                ? 'border border-white/20 hover:border-white/40 text-white'
-                : 'border border-black/20 hover:border-black/40 text-light-text-primary'
+                ? 'border border-white/15 hover:border-white/30 text-white'
+                : 'border border-black/15 hover:border-black/30 text-light-text-primary'
               }
             `}
           >
-            <img src={TelegramIcon} alt="Telegram" className="w-5 h-5" />
-            {!telegramConnected && <span className="text-sm font-medium">Telegram</span>}
+            <img src={TelegramIcon} alt="Telegram" className="w-4 h-4" />
+            {!telegramConnected && <span className="text-xs font-medium">Telegram</span>}
           </button>
         </div>
       )}
