@@ -3,6 +3,7 @@ import type { InlineBlock, ThinkingStep } from '../../types/chat';
 import { useEnvironment } from '../../context/EnvironmentContext';
 import { useTheme } from '../../context/ThemeContext';
 import MarkdownRenderer from './MarkdownRenderer';
+import CruxLogoLoader from './CruxLogoLoader';
 import ChevronDown from '../../assets/chevron-down.svg';
 import ChevronDownWhite from '../../assets/chevron-down-white.svg';
 
@@ -174,6 +175,7 @@ const InlineSteps = ({ blocks, isStreaming = false }: InlineStepsProps) => {
 
         return null;
       })}
+      {isStreaming && <div className="mt-3"><CruxLogoLoader /></div>}
     </div>
   );
 };

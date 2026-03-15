@@ -777,27 +777,39 @@ export const useSessionStore = () => {
       // Extract a short detail from tool data
       const toolDetail = extractToolDetail(data);
       const toolItem = { name: data.tool, status: data.status, id: data.id, detail: toolDetail };
-      if (s.lastBlockType === 'tools') {
-        // Add to existing tools block
-        const blocks = [...s.inlineBlocks];
-        const lastBlock = blocks[blocks.length - 1];
-        if (lastBlock && lastBlock.type === 'tools') {
-          // Update existing item or add new
-          const existingIdx = lastBlock.items.findIndex((t) => t.id === toolItem.id);
-          const updatedItems = [...lastBlock.items];
+
+      // First: scan ALL existing tools blocks for a matching ID (status update for same call)
+      let updatedExisting = false;
+      const blocks = [...s.inlineBlocks];
+      for (let i = 0; i < blocks.length; i++) {
+        const blk = blocks[i];
+        if (blk.type === 'tools') {
+          const existingIdx = blk.items.findIndex((t) => t.id === toolItem.id);
           if (existingIdx >= 0) {
+            const updatedItems = [...blk.items];
             updatedItems[existingIdx] = toolItem;
-          } else {
-            updatedItems.push(toolItem);
+            blocks[i] = { ...blk, items: updatedItems };
+            s.inlineBlocks = blocks;
+            updatedExisting = true;
+            break;
           }
-          blocks[blocks.length - 1] = { ...lastBlock, items: updatedItems };
-          s.inlineBlocks = blocks;
         }
-      } else {
-        // Start new tools block
-        s.inlineBlocks = [...s.inlineBlocks, { type: 'tools', items: [toolItem] }];
       }
-      s.lastBlockType = 'tools';
+
+      if (!updatedExisting) {
+        // Truly new tool call — add to current tools block or start a new one
+        if (s.lastBlockType === 'tools') {
+          const lastBlock = blocks[blocks.length - 1];
+          if (lastBlock && lastBlock.type === 'tools') {
+            const updatedItems = [...lastBlock.items, toolItem];
+            blocks[blocks.length - 1] = { ...lastBlock, items: updatedItems };
+            s.inlineBlocks = blocks;
+          }
+        } else {
+          s.inlineBlocks = [...s.inlineBlocks, { type: 'tools', items: [toolItem] }];
+        }
+        s.lastBlockType = 'tools';
+      }
       syncInlineBlocksToMessages(s);
     }
 
