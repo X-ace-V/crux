@@ -1,23 +1,16 @@
 // channels/telegram/telegramConfig.ts
-// Persists the Telegram user-client session config to disk.
 
 import { TELEGRAM_CONFIG_PATH } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../../services/storage/storage.js';
 
 export interface TelegramConfig {
-  sessionString: string;
-  cruxGroupId: string;
-  cruxGroupAccessHash: string;
-  userId: string;
-  displayName: string;
+  botToken: string;
+  botUsername: string;
 }
 
 const DEFAULT_CONFIG: TelegramConfig = {
-  sessionString: '',
-  cruxGroupId: '',
-  cruxGroupAccessHash: '',
-  userId: '',
-  displayName: '',
+  botToken: '',
+  botUsername: '',
 };
 
 export const loadTelegramConfig = (): TelegramConfig =>

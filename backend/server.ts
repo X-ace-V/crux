@@ -36,7 +36,6 @@ import { isConnectorConnected } from './services/mcp/connectors.js';
 
 import { WhatsAppService } from './channels/whatsapp/whatsappService.js';
 import { TelegramService } from './channels/telegram/telegramService.js';
-import { loadTelegramConfig } from './channels/telegram/telegramConfig.js';
 import { registerAdapter, getAdapter } from './channels/channelRouter.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -269,18 +268,15 @@ if (process.env.WHATSAPP_ENABLED === 'true') {
   }
 }
 
-// Auto-start Telegram channel adapter if session exists
-{
-  const savedTgConfig = loadTelegramConfig();
-  if (savedTgConfig.sessionString && process.env.TELEGRAM_API_ID && process.env.TELEGRAM_API_HASH) {
-    try {
-      const telegram = new TelegramService();
-      registerAdapter(telegram);
-      await telegram.initialize();
-      console.log('[SERVER] Telegram channel adapter started (restored session)');
-    } catch (err) {
-      console.warn('[SERVER] Telegram auto-start failed:', (err as Error)?.message);
-    }
+// Auto-start Telegram bot if token is configured
+if (process.env.TELEGRAM_BOT_TOKEN) {
+  try {
+    const telegram = new TelegramService(process.env.TELEGRAM_BOT_TOKEN);
+    registerAdapter(telegram);
+    await telegram.initialize();
+    console.log('[SERVER] Telegram bot adapter started');
+  } catch (err) {
+    console.warn('[SERVER] Telegram auto-start failed:', (err as Error)?.message);
   }
 }
 

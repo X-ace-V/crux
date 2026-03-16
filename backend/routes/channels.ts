@@ -46,14 +46,14 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     };
   });
 
-  // --- Telegram Connect (QR code flow) ---
+  // --- Telegram Connect (Bot API) ---
   fastify.post(
     '/api/channels/telegram/connect',
     async (_req: FastifyRequest, reply: FastifyReply) => {
-      // Check env vars
-      if (!process.env.TELEGRAM_API_ID || !process.env.TELEGRAM_API_HASH) {
+      const botToken = process.env.TELEGRAM_BOT_TOKEN;
+      if (!botToken) {
         return reply.code(400).send({
-          error: 'TELEGRAM_API_ID and TELEGRAM_API_HASH must be set in .env. Get them from https://my.telegram.org/apps',
+          error: 'TELEGRAM_BOT_TOKEN must be set in .env. Get it from @BotFather on Telegram.',
         });
       }
 
@@ -67,33 +67,31 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       }
 
       try {
-        const telegram = new TelegramService();
+        const telegram = new TelegramService(botToken);
         registerAdapter(telegram);
+        await telegram.initialize();
 
-        // Start QR login in background (non-blocking)
-        telegram.startQRLogin().catch((err) => {
-          console.error('[TELEGRAM] QR login background error:', err);
-        });
-
-        return { status: 'qr_pending' };
+        return { status: 'connected', botUsername: telegram.getBotUsername() };
       } catch (err) {
         removeAdapter('telegram');
-        const message = (err as Error)?.message || 'Failed to start Telegram';
+        const message = (err as Error)?.message || 'Failed to start Telegram bot';
         console.error('[TELEGRAM] Connect failed:', message);
         return reply.code(400).send({ error: message });
       }
     },
   );
 
-  // --- Telegram QR polling ---
+  // --- Telegram Bot Link ---
   fastify.get('/api/channels/telegram/qr', async (_req: FastifyRequest, _reply: FastifyReply) => {
     const telegram = getAdapter('telegram') as TelegramService | undefined;
-    if (!telegram) {
-      return { qr: null, status: 'disabled' };
+    if (!telegram || !telegram.isConnected()) {
+      return { botUsername: null, botLink: null, status: 'disconnected' };
     }
+    const botUsername = telegram.getBotUsername();
     return {
-      qr: telegram.getQR?.() ?? null,
-      status: telegram.isConnected() ? 'connected' : 'waiting_for_scan',
+      botUsername,
+      botLink: `https://t.me/${botUsername}`,
+      status: 'connected',
     };
   });
 
