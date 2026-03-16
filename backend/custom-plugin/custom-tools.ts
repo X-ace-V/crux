@@ -6,6 +6,7 @@ import { imageMessageHook } from './image-tools.js';
 import { skillsTools } from './skills-tools.js';
 import { sessionHistoryTools } from './session-history-tools.js';
 import { personalizationTools } from './personalization-tools.js';
+import { generativeUiTools } from './generative-ui-tools.js';
 
 export const CustomToolsPlugin: Plugin = async () => {
   console.log('[Custom PLUGIN] Image vision: enabled (auto-injects via chat.message hook)');
@@ -18,6 +19,8 @@ export const CustomToolsPlugin: Plugin = async () => {
       ...sessionHistoryTools,
       // User personalization profile (consolidated behavioral guide)
       ...personalizationTools,
+      // Generative UI tools (render_visualization)
+      ...generativeUiTools,
     },
 
     // Auto-detect image file paths/URLs in user messages and inject them

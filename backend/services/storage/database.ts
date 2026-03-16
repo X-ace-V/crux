@@ -718,3 +718,44 @@ export const getSessionsNeedingSummary = async (): Promise<ChatSession[]> => {
     return rowToSession(row, messages);
   });
 };
+
+// --- Telegram Deep-Link Pairing Stubs ---
+// TODO: Implement with a proper DB table when Telegram deep-link pairing is needed
+
+interface TelegramLink {
+  linkToken: string;
+  userId: string;
+  email: string | null;
+  status: 'pending' | 'linked';
+  createdAt: string;
+  linkedAt?: string;
+  telegramDisplayName?: string;
+}
+
+const telegramLinks = new Map<string, TelegramLink>();
+
+export const createTelegramLink = (userId: string, email: string | null): TelegramLink => {
+  const linkToken = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+  const link: TelegramLink = {
+    linkToken,
+    userId,
+    email,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  };
+  telegramLinks.set(linkToken, link);
+  return link;
+};
+
+export const getTelegramLinkByToken = (token: string): TelegramLink | undefined => {
+  return telegramLinks.get(token);
+};
+
+export const completeTelegramLink = (token: string, _telegramUserId: string, telegramDisplayName: string): TelegramLink | undefined => {
+  const link = telegramLinks.get(token);
+  if (!link) return undefined;
+  link.status = 'linked';
+  link.linkedAt = new Date().toISOString();
+  link.telegramDisplayName = telegramDisplayName;
+  return link;
+};

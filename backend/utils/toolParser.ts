@@ -184,6 +184,24 @@ export const parseToolData = (
     }
   }
 
+  // Detect render_visualization (Generative UI) tool
+  if (toolName === 'render_visualization') {
+    const outputData = typeof output === 'string' ? tryParseJSON(output) : output;
+    if (outputData && outputData.success) {
+      parsed.displayType = 'mcp_app';
+      parsed.data = {
+        appType: 'generative_ui',
+        html: outputData.html || '',
+        title: outputData.title || 'Visualization',
+        description: outputData.description || '',
+        markerId: outputData.marker_id || '',
+        toolName: toolName,
+        textContent: typeof output === 'string' ? output : '',
+      };
+      return parsed;
+    }
+  }
+
   // Detect Remotion MCP tool responses
   // remotion-mcp-app exposes one tool: `create_video` (may be prefixed as mcp__remotion__create_video)
   // Only match create_video or remotion_create_video — NOT rule/readme teaching tools
