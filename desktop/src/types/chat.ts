@@ -35,7 +35,7 @@ export interface StitchScreen {
 
 export interface McpAppData {
   id: string;
-  appType?: 'excalidraw' | 'canva' | 'stitch' | 'remotion';
+  appType?: 'excalidraw' | 'canva' | 'stitch' | 'remotion' | 'generative_ui';
   elements: string;   // JSON string of Excalidraw elements
   toolName: string;
   textContent?: string;
@@ -52,6 +52,10 @@ export interface McpAppData {
   code?: string;
   projectUrl?: string;
   projectId?: string;
+  // Generative UI fields
+  html?: string;
+  description?: string;
+  markerId?: string;
   // Remotion-specific fields
   sourceCode?: string;
   files?: Record<string, string>;

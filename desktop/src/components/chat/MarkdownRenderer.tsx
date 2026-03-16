@@ -5,10 +5,16 @@ import { useTheme } from '../../context/ThemeContext';
 import CopyButton from '../common/CopyButton';
 import remarkGfm from 'remark-gfm';
 import { openExternalUrl } from '../../utils/openExternal';
+import type { McpAppData } from '../../types/chat';
+import McpAppCard from './McpAppCard';
 
 interface MarkdownRendererProps {
   content: string;
+  mcpApps?: McpAppData[];
 }
+
+// Regex to match {ui_card:MARKER_ID} markers
+const UI_CARD_MARKER_RE = /\{ui_card:([^}]+)\}/g;
 
 // Completely strips background colors from the library theme
 const createNoBackgroundTheme = (theme: any) => {
@@ -29,7 +35,7 @@ const createNoBackgroundTheme = (theme: any) => {
   return newTheme;
 };
 
-const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
+const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
@@ -37,7 +43,93 @@ const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
   const themeOneDark = createNoBackgroundTheme(oneDark);
   const themeOneLight = createNoBackgroundTheme(oneLight);
 
+  // Build a map of markerId → McpAppData for inline rendering
+  const markerMap = new Map<string, McpAppData>();
+  if (mcpApps) {
+    for (const app of mcpApps) {
+      if (app.markerId) {
+        markerMap.set(app.markerId, app);
+      }
+    }
+  }
+
+  // Check if content contains any markers that match available mcpApps
+  const hasInlineMarkers = markerMap.size > 0 && UI_CARD_MARKER_RE.test(content);
+
+  // If we have inline markers, split content and render alternating markdown + cards
+  if (hasInlineMarkers) {
+    // Reset regex state after test()
+    UI_CARD_MARKER_RE.lastIndex = 0;
+
+    const segments: Array<{ type: 'text'; content: string } | { type: 'card'; app: McpAppData }> = [];
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+
+    while ((match = UI_CARD_MARKER_RE.exec(content)) !== null) {
+      const markerId = match[1];
+      const app = markerMap.get(markerId);
+
+      // Add preceding text
+      if (match.index > lastIndex) {
+        const text = content.slice(lastIndex, match.index).trim();
+        if (text) segments.push({ type: 'text', content: text });
+      }
+
+      if (app) {
+        segments.push({ type: 'card', app });
+      }
+      // If no matching app, just skip the marker (don't render raw marker text)
+
+      lastIndex = match.index + match[0].length;
+    }
+
+    // Add trailing text
+    if (lastIndex < content.length) {
+      const text = content.slice(lastIndex).trim();
+      if (text) segments.push({ type: 'text', content: text });
+    }
+
+    return (
+      <div>
+        {segments.map((seg, i) => {
+          if (seg.type === 'card') {
+            return (
+              <div key={`card-${i}`} className="my-3">
+                <McpAppCard app={seg.app} />
+              </div>
+            );
+          }
+          return (
+            <MarkdownContent
+              key={`md-${i}`}
+              content={seg.content}
+              isDark={isDark}
+              themeOneDark={themeOneDark}
+              themeOneLight={themeOneLight}
+            />
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
+    <MarkdownContent
+      content={content}
+      isDark={isDark}
+      themeOneDark={themeOneDark}
+      themeOneLight={themeOneLight}
+    />
+  );
+};
+
+/** Extracted markdown rendering component to avoid duplication */
+const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
+  content: string;
+  isDark: boolean;
+  themeOneDark: any;
+  themeOneLight: any;
+}) => (
     <div className="
       prose 
       max-w-none 
@@ -137,7 +229,6 @@ const MarkdownRenderer = ({ content }: MarkdownRendererProps) => {
         {content}
       </ReactMarkdown>
     </div>
-  );
-};
+);
 
 export default MarkdownRenderer;

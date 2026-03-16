@@ -41,6 +41,26 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
   // Assistant Message — use InlineSteps if available, fallback to legacy rendering
   const hasInlineBlocks = message.inlineBlocks && message.inlineBlocks.length > 0;
 
+  // Determine which mcpApps were rendered inline:
+  // 1. Any generative_ui card with a markerId is always inline (MarkdownRenderer handles it)
+  // 2. Any other card with a marker found in the text is inline
+  const allText = hasInlineBlocks
+    ? message.inlineBlocks!.filter(b => b.type === 'text').map(b => (b as { type: 'text'; content: string }).content).join('')
+    : (message.content || '');
+  const inlineRenderedIds = new Set<string>();
+  if (message.mcpApps) {
+    for (const app of message.mcpApps) {
+      if (app.markerId) {
+        // generative_ui cards with markers are always considered inline
+        if (app.appType === 'generative_ui' || allText.includes(`{ui_card:${app.markerId}}`)) {
+          inlineRenderedIds.add(app.id);
+        }
+      }
+    }
+  }
+  // Cards without markers (or unmatched markers) still render in the fallback section
+  const fallbackMcpApps = message.mcpApps?.filter(app => !inlineRenderedIds.has(app.id)) || [];
+
   return (
     <div className="flex flex-col w-full justify-start mb-6 group">
       <div className="w-full font-family-satoshi">
@@ -48,12 +68,12 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
         {hasInlineBlocks ? (
           <>
             {/* Inline stacked rendering: reasoning, tools, text in chronological order */}
-            <InlineSteps blocks={message.inlineBlocks!} isStreaming={message.isStreaming} />
+            <InlineSteps blocks={message.inlineBlocks!} isStreaming={message.isStreaming} mcpApps={message.mcpApps} />
 
-            {/* MCP App cards rendered after inline blocks */}
-            {message.mcpApps && message.mcpApps.length > 0 && (
+            {/* MCP App cards without markers rendered after inline blocks (fallback) */}
+            {fallbackMcpApps.length > 0 && (
               <div className="my-3 flex flex-col gap-3">
-                {message.mcpApps.map((app) => (
+                {fallbackMcpApps.map((app) => (
                   <McpAppCard key={app.id} app={app} />
                 ))}
               </div>

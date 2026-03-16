@@ -285,6 +285,9 @@ function syncMcpAppEventsToMessages(s: SessionLiveState): void {
     fps: e.data.fps || 0,
     width: e.data.width || 0,
     height: e.data.height || 0,
+    html: e.data.html || '',
+    description: e.data.description || '',
+    markerId: e.data.markerId || '',
   }));
 
   // Remotion: merge ALL create_video events' files into a single card.
@@ -331,7 +334,9 @@ function syncMcpAppEventsToMessages(s: SessionLiveState): void {
   // Deduplicate non-remotion
   const seen = new Map<string, typeof nonRemotionApps[0]>();
   for (const app of nonRemotionApps) {
-    const key = app.appType === 'remotion' ? 'remotion' : (app.imageUrl || app.thumbnailUrl || app.elements || app.id);
+    const key = app.appType === 'remotion' ? 'remotion'
+      : app.appType === 'generative_ui' ? `gen-ui-${app.markerId || app.id}`
+      : (app.imageUrl || app.thumbnailUrl || app.elements || app.id);
     const existing = seen.get(key);
     if (!existing) {
       seen.set(key, app);
@@ -683,8 +688,22 @@ export const useSessionStore = () => {
       }
     }
     if (isNewMessage || s.lastBlockType !== 'reasoning') {
-      // Start a new reasoning block
-      s.inlineBlocks = [...s.inlineBlocks, { type: 'reasoning', steps: [...s.thinkingSteps] }];
+      // Before creating a new reasoning block, check if one already exists
+      // with the same step IDs (reasoning can resume after a tool call)
+      const firstStepId = s.thinkingSteps[0]?.id;
+      const existingIdx = firstStepId
+        ? s.inlineBlocks.findIndex(b => b.type === 'reasoning' && b.steps.length > 0 && b.steps[0].id === firstStepId)
+        : -1;
+
+      if (existingIdx >= 0) {
+        // Update existing reasoning block in-place (avoids duplication)
+        const blocks = [...s.inlineBlocks];
+        blocks[existingIdx] = { type: 'reasoning', steps: [...s.thinkingSteps] };
+        s.inlineBlocks = blocks;
+      } else {
+        // Truly new reasoning block
+        s.inlineBlocks = [...s.inlineBlocks, { type: 'reasoning', steps: [...s.thinkingSteps] }];
+      }
     } else {
       // Update last reasoning block's steps
       const blocks = [...s.inlineBlocks];

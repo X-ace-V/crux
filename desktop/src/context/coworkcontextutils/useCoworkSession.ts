@@ -316,6 +316,9 @@ export const useCoworkSession = (sse: SSEDeps) => {
                 imageUrl: (p as any).parsedData?.imageUrl || '',
                 screens: (p as any).parsedData?.screens || undefined,
                 code: (p as any).parsedData?.code || '',
+                html: (p as any).parsedData?.html || '',
+                description: (p as any).parsedData?.description || '',
+                markerId: (p as any).parsedData?.markerId || '',
               }));
             }
           }

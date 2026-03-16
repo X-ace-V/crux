@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { InlineBlock, ThinkingStep } from '../../types/chat';
+import type { InlineBlock, ThinkingStep, McpAppData } from '../../types/chat';
 import { useEnvironment } from '../../context/EnvironmentContext';
 import { useTheme } from '../../context/ThemeContext';
 import MarkdownRenderer from './MarkdownRenderer';
@@ -10,6 +10,7 @@ import ChevronDownWhite from '../../assets/chevron-down-white.svg';
 interface InlineStepsProps {
   blocks: InlineBlock[];
   isStreaming?: boolean;
+  mcpApps?: McpAppData[];
 }
 
 // --- Reasoning Section ---
@@ -119,17 +120,17 @@ const ToolsSection = ({
 };
 
 // --- Text Section ---
-const TextSection = ({ content }: { content: string }) => {
+const TextSection = ({ content, mcpApps }: { content: string; mcpApps?: McpAppData[] }) => {
   if (!content) return null;
   return (
     <div className="animate-fade-in">
-      <MarkdownRenderer content={content} />
+      <MarkdownRenderer content={content} mcpApps={mcpApps} />
     </div>
   );
 };
 
 // --- Main Component ---
-const InlineSteps = ({ blocks, isStreaming = false }: InlineStepsProps) => {
+const InlineSteps = ({ blocks, isStreaming = false, mcpApps }: InlineStepsProps) => {
   return (
     <div className="flex flex-col">
       {blocks.map((block, index) => {
@@ -168,7 +169,7 @@ const InlineSteps = ({ blocks, isStreaming = false }: InlineStepsProps) => {
         if (block.type === 'text') {
           return (
             <div key={`text-${index}`} className={spacingClass}>
-              <TextSection content={block.content} />
+              <TextSection content={block.content} mcpApps={mcpApps} />
             </div>
           );
         }
