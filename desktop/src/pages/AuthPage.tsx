@@ -86,7 +86,13 @@ const AuthPage = ({ mode }: AuthPageProps) => {
     successNavigated.current = true;
     setTimeout(() => {
       if (successNavigated.current) {
-        navigate('/', { replace: true });
+        const telegramRedirect = sessionStorage.getItem('telegram_auth_redirect');
+        if (telegramRedirect) {
+          sessionStorage.removeItem('telegram_auth_redirect');
+          navigate(telegramRedirect, { replace: true });
+        } else {
+          navigate('/', { replace: true });
+        }
       }
     }, 1500);
   }, [navigate]);

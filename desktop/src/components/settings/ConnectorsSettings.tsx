@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useTheme } from "../../context/ThemeContext";
 import NotionIcon from "../../assets/notion-white.svg";
 import NotionDarkIcon from "../../assets/notion-black.svg";
@@ -60,13 +60,25 @@ const ConnectorsSettings = () => {
   const [showChromeSetup, setShowChromeSetup] = useState(false);
   const [chromeExtensionUrl, setChromeExtensionUrl] = useState("");
 
+  // Toast state
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = (message: string, type: 'success' | 'error' = 'success') => {
+    setToast({ message, type });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 3000);
+  };
+
   // WhatsApp QR modal state
   const [showWhatsAppQR, setShowWhatsAppQR] = useState(false);
   const [whatsappConnected, setWhatsappConnected] = useState(false);
+  const [whatsappDisconnecting, setWhatsappDisconnecting] = useState(false);
 
-  // Telegram QR modal state
+  // Telegram state
   const [showTelegramQR, setShowTelegramQR] = useState(false);
-  const [telegramConnected, setTelegramConnected] = useState(false);
+  const [telegramLinked, setTelegramLinked] = useState(false);
+  const [telegramUnlinking, setTelegramUnlinking] = useState(false);
 
   // --- Fetch MCPs on mount ---
   const loadMCPs = useCallback(async () => {
@@ -87,7 +99,13 @@ const ConnectorsSettings = () => {
       const res = await fetch("http://localhost:3000/api/channels/status", { credentials: "include" });
       const data = await res.json();
       setWhatsappConnected(data.whatsapp?.connected ?? false);
-      setTelegramConnected(data.telegram?.connected ?? false);
+
+      // Check Telegram account link status
+      const tgRes = await fetch("http://localhost:3000/api/channels/telegram/link/me", { credentials: "include" }).catch(() => null);
+      if (tgRes?.ok) {
+        const tgData = await tgRes.json();
+        setTelegramLinked(tgData.linked ?? false);
+      }
     } catch {
       // non-critical
     }
@@ -217,6 +235,28 @@ const ConnectorsSettings = () => {
 
   return (
     <div>
+      {toast && (
+        <div className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-lg border bg-[#1e1e1e] shadow-lg animate-fade-in ${
+          toast.type === 'success' ? 'border-green-500' : 'border-red-500'
+        }`}>
+          <svg className={`w-4 h-4 shrink-0 ${toast.type === 'success' ? 'text-green-500' : 'text-red-500'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+            {toast.type === 'success'
+              ? <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+              : <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            }
+          </svg>
+          <span className="text-xs font-medium text-white font-family-satoshi">{toast.message}</span>
+          <button
+            onClick={() => { setToast(null); if (toastTimer.current) clearTimeout(toastTimer.current); }}
+            className="ml-2 text-gray-400 hover:text-white cursor-pointer"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      )}
+
       {/* Header */}
       <div className="mb-6">
         <h2 className="text-md font-semibold text-light-text-primary dark:text-white font-family-satoshi mb-2">
@@ -257,14 +297,30 @@ const ConnectorsSettings = () => {
               </span>
             </div>
             <button
-              onClick={() => setShowWhatsAppQR(true)}
-              className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors border ${
+              onClick={async () => {
+                if (whatsappConnected) {
+                  setWhatsappDisconnecting(true);
+                  try {
+                    await fetch("http://localhost:3000/api/channels/whatsapp/disconnect", {
+                      method: "POST",
+                      credentials: "include",
+                    });
+                    setWhatsappConnected(false);
+                    showToast("Disconnected", "error");
+                  } catch {}
+                  setWhatsappDisconnecting(false);
+                } else {
+                  setShowWhatsAppQR(true);
+                }
+              }}
+              disabled={whatsappDisconnecting}
+              className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
                 whatsappConnected
                   ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
                   : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
               }`}
             >
-              {whatsappConnected ? "Connected" : "Connect"}
+              {whatsappDisconnecting ? "..." : whatsappConnected ? "Disconnect" : "Connect"}
             </button>
           </div>
 
@@ -285,14 +341,30 @@ const ConnectorsSettings = () => {
               </span>
             </div>
             <button
-              onClick={() => setShowTelegramQR(true)}
-              className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors border ${
-                telegramConnected
+              onClick={async () => {
+                if (telegramLinked) {
+                  setTelegramUnlinking(true);
+                  try {
+                    await fetch("http://localhost:3000/api/channels/telegram/link/me", {
+                      method: "DELETE",
+                      credentials: "include",
+                    });
+                    setTelegramLinked(false);
+                    showToast("Disconnected", "error");
+                  } catch {}
+                  setTelegramUnlinking(false);
+                } else {
+                  setShowTelegramQR(true);
+                }
+              }}
+              disabled={telegramUnlinking}
+              className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
+                telegramLinked
                   ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
                   : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
               }`}
             >
-              {telegramConnected ? "Connected" : "Connect"}
+              {telegramUnlinking ? "..." : telegramLinked ? "Disconnect" : "Connect"}
             </button>
           </div>
         </div>
@@ -383,6 +455,7 @@ const ConnectorsSettings = () => {
         onConnected={() => {
           setWhatsappConnected(true);
           setShowWhatsAppQR(false);
+          showToast("Connected");
         }}
       />
 
@@ -391,8 +464,9 @@ const ConnectorsSettings = () => {
         isOpen={showTelegramQR}
         onClose={() => setShowTelegramQR(false)}
         onConnected={() => {
-          setTelegramConnected(true);
+          setTelegramLinked(true);
           setShowTelegramQR(false);
+          showToast("Connected");
         }}
       />
 

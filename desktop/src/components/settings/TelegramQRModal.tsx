@@ -1,9 +1,10 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import TelegramIcon from "../../assets/telegram.svg";
 
 const API_URL = "http://localhost:3000/api";
 const POLL_INTERVAL = 2000;
+const TELEGRAM_BLUE = "#229ED9";
 
 const apiFetch = (url: string, opts?: RequestInit) =>
   fetch(url, { credentials: "include", ...opts });
@@ -14,108 +15,104 @@ interface TelegramQRModalProps {
   onConnected: () => void;
 }
 
-type ConnectionStatus = "loading" | "waiting_for_scan" | "connected" | "disabled" | "error";
+type ModalStatus = "loading" | "ready" | "linked" | "error";
 
 const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps) => {
-  const [qrData, setQrData] = useState<string | null>(null);
-  const [status, setStatus] = useState<ConnectionStatus>("loading");
+  const [botLink, setBotLink] = useState<string | null>(null);
+  const [displayName, setDisplayName] = useState<string | null>(null);
+  const [status, setStatus] = useState<ModalStatus>("loading");
   const [error, setError] = useState<string | null>(null);
+
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const mountedRef = useRef(true);
 
-  // Fetch + poll
-  useEffect(() => {
-    if (!isOpen) return;
+  const stopPolling = () => {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+  };
 
-    mountedRef.current = true;
+  const fetchBotLink = useCallback(async () => {
     setStatus("loading");
     setError(null);
-    setQrData(null);
+    setBotLink(null);
+    setDisplayName(null);
+    stopPolling();
 
-    // Step 1: POST to /connect to trigger QR generation
-    const startConnect = async () => {
-      try {
-        const res = await apiFetch(`${API_URL}/channels/telegram/connect`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: "{}",
-        });
-
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          setStatus("error");
-          setError(body.error || `Server returned ${res.status}`);
-          return;
-        }
-
-        const data = await res.json();
-
-        if (data.status === "connected") {
-          setStatus("connected");
+    try {
+      // Check if already linked
+      const meRes = await apiFetch(`${API_URL}/channels/telegram/link/me`);
+      if (meRes.ok) {
+        const meData = await meRes.json();
+        if (meData.linked) {
+          setDisplayName(meData.telegramDisplayName || null);
+          setStatus("linked");
           onConnected();
           return;
         }
-
-        // QR pending — start polling
-        setStatus("waiting_for_scan");
-        startPolling();
-      } catch (err) {
-        setStatus("error");
-        setError("Failed to connect to backend. Is the server running?");
       }
+
+      // Get bot username for QR code (plain link, no deep-link token)
+      const res = await apiFetch(`${API_URL}/channels/telegram/qr`);
+      if (!res.ok) {
+        setStatus("error");
+        setError("Failed to fetch bot info");
+        return;
+      }
+
+      const data = await res.json();
+      if (!data.botLink || data.status !== "connected") {
+        setStatus("error");
+        setError("Telegram bot is not connected. Start the bot first.");
+        return;
+      }
+
+      setBotLink(data.botLink);
+      setStatus("ready");
+    } catch {
+      setStatus("error");
+      setError("Failed to connect to backend. Is the server running?");
+    }
+  }, [onConnected]);
+
+  // Fetch bot link when modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+    mountedRef.current = true;
+    fetchBotLink();
+    return () => {
+      mountedRef.current = false;
+      stopPolling();
     };
+  }, [isOpen, fetchBotLink]);
 
-    const startPolling = () => {
-      // Poll immediately, then on interval
-      pollQR();
+  // Poll /link/me to detect when account is linked (user completes auth in browser)
+  useEffect(() => {
+    if (status !== "ready") {
+      stopPolling();
+      return;
+    }
 
-      pollRef.current = setInterval(async () => {
-        if (!mountedRef.current) return;
-        await pollQR();
-      }, POLL_INTERVAL);
-    };
-
-    const pollQR = async () => {
+    pollRef.current = setInterval(async () => {
+      if (!mountedRef.current) return;
       try {
-        const res = await apiFetch(`${API_URL}/channels/telegram/qr`);
+        const res = await apiFetch(`${API_URL}/channels/telegram/link/me`);
         if (!res.ok) return;
-        const data = await res.json();
 
-        if (data.status === "connected") {
-          setStatus("connected");
-          setQrData(null);
+        const data = await res.json();
+        if (data.linked) {
+          setStatus("linked");
+          setDisplayName(data.telegramDisplayName || null);
           onConnected();
-          return;
-        }
-        if (data.qr) {
-          setQrData(data.qr);
-          setStatus("waiting_for_scan");
         }
       } catch {
         // ignore poll errors
       }
-    };
+    }, POLL_INTERVAL);
 
-    startConnect();
-
-    return () => {
-      mountedRef.current = false;
-      if (pollRef.current) {
-        clearInterval(pollRef.current);
-        pollRef.current = null;
-      }
-    };
-  }, [isOpen, onConnected]);
-
-  // Stop polling once connected/errored/disabled
-  useEffect(() => {
-    if (status === "connected" || status === "error" || status === "disabled") {
-      if (pollRef.current) {
-        clearInterval(pollRef.current);
-        pollRef.current = null;
-      }
-    }
-  }, [status]);
+    return stopPolling;
+  }, [status, onConnected]);
 
   // Close on Escape
   useEffect(() => {
@@ -127,8 +124,6 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
-
-  const TELEGRAM_BLUE = "#229ED9";
 
   return (
     <div
@@ -151,7 +146,7 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
               Connect Telegram
             </h2>
             <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
-              Scan the QR code with your Telegram app
+              Open the bot and press Start to link
             </p>
           </div>
         </div>
@@ -172,73 +167,60 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
             </div>
           )}
 
-          {/* QR Code */}
-          {status === "waiting_for_scan" && qrData && (
-            <div className="p-4 rounded-xl bg-white">
-              <QRCodeSVG
-                value={qrData}
-                size={200}
-                level="M"
-                bgColor="#ffffff"
-                fgColor="#000000"
-              />
-            </div>
+          {/* QR Code — plain bot link */}
+          {status === "ready" && botLink && (
+            <>
+              <div className="p-4 rounded-xl bg-white">
+                <QRCodeSVG
+                  value={botLink}
+                  size={200}
+                  level="M"
+                  bgColor="#ffffff"
+                  fgColor="#000000"
+                />
+              </div>
+              <div className="mt-4 space-y-2">
+                <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi text-center">
+                  Scan the QR code or tap below, then press Start in the bot
+                </p>
+                <a
+                  href={botLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block text-sm font-medium font-family-satoshi text-center hover:underline"
+                  style={{ color: TELEGRAM_BLUE }}
+                >
+                  Open in Telegram
+                </a>
+              </div>
+            </>
           )}
 
-          {/* Waiting but no QR yet */}
-          {status === "waiting_for_scan" && !qrData && (
-            <div className="w-52 h-52 rounded-xl bg-white dark:bg-[#2a2a2a] flex flex-col items-center justify-center gap-3">
-              <div
-                className="w-8 h-8 border-2 rounded-full animate-spin"
-                style={{
-                  borderColor: "rgba(0,0,0,0.1)",
-                  borderTopColor: TELEGRAM_BLUE,
-                }}
-              />
-              <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
-                Generating QR code...
-              </p>
-            </div>
-          )}
-
-          {/* Connected */}
-          {status === "connected" && (
-            <div
-              className="w-52 h-52 rounded-xl flex flex-col items-center justify-center gap-3"
-              style={{ backgroundColor: `${TELEGRAM_BLUE}15` }}
-            >
+          {/* Linked — success */}
+          {status === "linked" && (
+            <div className="w-52 h-52 rounded-xl flex flex-col items-center justify-center gap-3" style={{ backgroundColor: `${TELEGRAM_BLUE}15` }}>
               <svg className="w-12 h-12" fill="none" viewBox="0 0 24 24" stroke={TELEGRAM_BLUE} strokeWidth={2.5}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
               </svg>
               <p className="text-sm font-medium font-family-satoshi" style={{ color: TELEGRAM_BLUE }}>
                 Connected!
               </p>
+              {displayName && (
+                <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
+                  Linked as {displayName}
+                </p>
+              )}
             </div>
           )}
 
-          {/* Error / Disabled */}
-          {(status === "error" || status === "disabled") && (
+          {/* Error */}
+          {status === "error" && (
             <div className="w-full py-8 rounded-xl bg-red-50 dark:bg-red-900/10 flex flex-col items-center justify-center gap-3 px-4">
               <svg className="w-10 h-10 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
               </svg>
               <p className="text-xs text-red-600 dark:text-red-400 font-family-satoshi text-center">
                 {error}
-              </p>
-            </div>
-          )}
-
-          {/* Instructions */}
-          {status === "waiting_for_scan" && (
-            <div className="mt-4 space-y-1.5">
-              <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi text-center">
-                1. Open Telegram on your phone
-              </p>
-              <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi text-center">
-                2. Go to Settings → Devices → Link Desktop Device
-              </p>
-              <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi text-center">
-                3. Point your phone at this QR code to scan
               </p>
             </div>
           )}
@@ -250,7 +232,7 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
             onClick={onClose}
             className="px-5 py-2.5 rounded-xl text-sm font-medium border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors font-family-satoshi"
           >
-            {status === "connected" ? "Done" : "Cancel"}
+            {status === "linked" ? "Done" : "Cancel"}
           </button>
         </div>
       </div>

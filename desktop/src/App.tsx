@@ -7,6 +7,7 @@ import ChatPage from './pages/ChatPage';
 import SearchPage from './pages/SearchPage';
 import SettingsPage from './pages/SettingsPage';
 import AuthPage from './pages/AuthPage';
+import TelegramAuthPage from './pages/TelegramAuthPage';
 import { CoworkProvider } from './context/CoworkContext';
 import RouteSync from './components/RouteSync';
 import TabSessionBridge from './components/TabSessionBridge';
@@ -70,6 +71,7 @@ function App() {
             {/* Auth pages -- no layout, no guard */}
             <Route path="/auth/login" element={<AuthPage mode="login" />} />
             <Route path="/auth/signup" element={<AuthPage mode="signup" />} />
+            <Route path="/telegram-auth/:token" element={<TelegramAuthPage />} />
 
             {/* Protected routes */}
             <Route path="/" element={

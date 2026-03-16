@@ -80,6 +80,16 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [whatsappConnected, setWhatsappConnected] = useState(false);
   const [telegramConnected, setTelegramConnected] = useState(false);
 
+  // Toast state
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = (message: string, type: 'success' | 'error' = 'success') => {
+    setToast({ message, type });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 3000);
+  };
+
   // Use context for selectedModel (persisted + shared across components)
   const selectedModel = coworkContext?.selectedModel ?? null;
   const setSelectedModel = coworkContext?.setSelectedModel ?? (() => {});
@@ -622,6 +632,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           onConnected={() => {
             setWhatsappConnected(true);
             setShowWhatsAppQR(false);
+            showToast("Connected");
           }}
         />,
         document.body
@@ -633,8 +644,31 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           onConnected={() => {
             setTelegramConnected(true);
             setShowTelegramQR(false);
+            showToast("Connected");
           }}
         />,
+        document.body
+      )}
+      {toast && createPortal(
+        <div className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-lg border bg-[#1e1e1e] shadow-lg animate-fade-in ${
+          toast.type === 'success' ? 'border-green-500' : 'border-red-500'
+        }`}>
+          <svg className={`w-4 h-4 shrink-0 ${toast.type === 'success' ? 'text-green-500' : 'text-red-500'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+            {toast.type === 'success'
+              ? <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+              : <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            }
+          </svg>
+          <span className="text-xs font-medium text-white font-family-satoshi">{toast.message}</span>
+          <button
+            onClick={() => { setToast(null); if (toastTimer.current) clearTimeout(toastTimer.current); }}
+            className="ml-2 text-gray-400 hover:text-white cursor-pointer"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>,
         document.body
       )}
 

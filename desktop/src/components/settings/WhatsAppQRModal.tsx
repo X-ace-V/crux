@@ -72,10 +72,10 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
     setError(null);
     setQrData(null);
 
-    // Fetch immediately
+    // Ensure WhatsApp adapter is running, then fetch QR
     const doFetch = async () => {
       try {
-        const res = await apiFetch(`${API_URL}/channels/whatsapp/qr`);
+        let res = await apiFetch(`${API_URL}/channels/whatsapp/qr`);
 
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
@@ -85,18 +85,35 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
           return;
         }
 
-        const data = await res.json();
+        let data = await res.json();
         console.log("[WhatsAppQR] Initial response:", data);
+
+        // If adapter is not running, start it and retry
+        if (data.status === "disabled") {
+          const connectRes = await fetch(`${API_URL}/channels/whatsapp/connect`, {
+            method: "POST",
+            credentials: "include",
+          });
+          if (!connectRes.ok) {
+            const body = await connectRes.json().catch(() => ({}));
+            setStatus("error");
+            setError(body.error || "Failed to start WhatsApp. Check backend logs.");
+            return;
+          }
+          // Re-fetch QR after adapter started
+          res = await apiFetch(`${API_URL}/channels/whatsapp/qr`);
+          if (!res.ok) {
+            setStatus("error");
+            setError("Failed to get QR code after starting WhatsApp.");
+            return;
+          }
+          data = await res.json();
+        }
 
         if (data.status === "connected") {
           setStatus("connected");
           setQrData(null);
           onConnected();
-          return;
-        }
-        if (data.status === "disabled") {
-          setStatus("disabled");
-          setError("WhatsApp is not enabled. Set WHATSAPP_ENABLED=true in your backend environment.");
           return;
         }
         if (data.qr) {
