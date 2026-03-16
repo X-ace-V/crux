@@ -511,29 +511,26 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             <div className="flex items-center gap-1.25">
 
               {selectedModel ? (
-                <button
-                  onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
-                  className={`
-                    flex items-center gap-2 px-3 py-2 rounded-full cursor-pointer transition-colors duration-200
-                    ${isDark ? 'bg-accent-dark-surface' : 'bg-accent-tint'}
-                  `}
-                >
-                  <img
-                    src={isDark
-                      ? MODEL_PROVIDERS.find(p => p.id === selectedModel.providerId)?.darkIcon
-                      : MODEL_PROVIDERS.find(p => p.id === selectedModel.providerId)?.lightIcon
-                    }
-                    alt={selectedModel.providerId}
-                    className="w-5 h-5"
-                  />
-                  {!isMobile && (
-                    <span className="text-[#016fd6] font-medium text-sm whitespace-nowrap">
-                      {selectedModel.modelName.length > 16
-                        ? selectedModel.modelName.slice(0, 16) + '...'
-                        : selectedModel.modelName}
-                    </span>
+                <div className="relative group">
+                  <button
+                    onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
+                    className="flex items-center justify-center w-10 h-10 rounded-full cursor-pointer transition-opacity duration-200 hover:opacity-70"
+                  >
+                    <img
+                      src={isDark
+                        ? MODEL_PROVIDERS.find(p => p.id === selectedModel.providerId)?.darkIcon
+                        : MODEL_PROVIDERS.find(p => p.id === selectedModel.providerId)?.lightIcon
+                      }
+                      alt={selectedModel.modelName}
+                      className="w-5 h-5"
+                    />
+                  </button>
+                  {!isModelMenuOpen && (
+                    <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2.5 py-1 rounded-lg bg-black text-white text-xs font-medium whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity duration-150">
+                      {selectedModel.modelName}
+                    </div>
                   )}
-                </button>
+                </div>
               ) : (
                 <button
                   onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}

@@ -83,14 +83,7 @@ ${html}
   if (!html) return null;
 
   return (
-    <div
-      className={`
-        rounded-2xl overflow-hidden
-        border border-light-sidebar-stroke/30 dark:border-dark-sidebar-stroke/30
-        shadow-sm
-        bg-white dark:bg-[#1e1e1e]
-      `}
-    >
+    <div className="overflow-hidden">
       <div className="relative" style={{ height: iframeHeight }}>
         {!isLoaded && (
           <div className="absolute inset-0 flex items-center justify-center z-10">

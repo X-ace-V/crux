@@ -284,9 +284,45 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
     );
   }
 
-  // --- Desktop/Tablet: absolute dropdown with hover sub-menus (original behavior) ---
+  // --- Desktop/Tablet: absolute dropdown ---
   const providerCount = filteredProviders.length;
+  const singleProvider = providerCount === 1 ? filteredProviders[0] : null;
 
+  // Single provider: show model list directly
+  if (singleProvider && singleProvider.models && singleProvider.models.length > 0) {
+    return (
+      <div ref={menuRef} className={`
+        absolute bottom-15 right-12 w-48 z-50 rounded-xl overflow-hidden
+        flex flex-col shadow-lg border-[0.5px]
+        ${containerBg} ${borderColor}
+      `}>
+        {singleProvider.models.map((model, mIndex) => {
+          const isSelected = selectedModel?.providerId === singleProvider.id && selectedModel?.modelName === model;
+          const mFirst = mIndex === 0;
+          const mLast = mIndex === singleProvider.models!.length - 1;
+          const mRounding = mFirst ? 'rounded-t-xl' : mLast ? 'rounded-b-xl' : '';
+
+          return (
+            <button
+              key={model}
+              onClick={() => {
+                onSelectModel({ providerId: singleProvider.id, modelName: model });
+                onClose();
+              }}
+              className={`
+                w-full px-3 py-1.5 text-left text-xs font-family-satoshi transition-colors cursor-pointer
+                ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor} ${mRounding}
+              `}
+            >
+              {model}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
+  // Multiple providers: hover sub-menus
   return (
     <div ref={menuRef} className={`
       absolute bottom-15 right-12 w-44 z-50 rounded-xl overflow-visible
