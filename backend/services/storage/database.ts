@@ -719,43 +719,129 @@ export const getSessionsNeedingSummary = async (): Promise<ChatSession[]> => {
   });
 };
 
-// --- Telegram Deep-Link Pairing Stubs ---
-// TODO: Implement with a proper DB table when Telegram deep-link pairing is needed
+// --- Telegram Link Table (Neon PostgreSQL via Prisma) ---
 
-interface TelegramLink {
+import { prisma } from '../../lib/prisma.js';
+
+export interface TelegramLink {
   linkToken: string;
-  userId: string;
+  userId: string | null;
+  telegramUserId: string | null;
+  telegramDisplayName: string | null;
   email: string | null;
-  status: 'pending' | 'linked';
+  status: 'pending' | 'pending_auth' | 'linked';
   createdAt: string;
-  linkedAt?: string;
-  telegramDisplayName?: string;
+  linkedAt: string | null;
 }
 
-const telegramLinks = new Map<string, TelegramLink>();
+const generateLinkToken = (): string =>
+  Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
 
-export const createTelegramLink = (userId: string, email: string | null): TelegramLink => {
-  const linkToken = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
-  const link: TelegramLink = {
-    linkToken,
-    userId,
-    email,
-    status: 'pending',
-    createdAt: new Date().toISOString(),
-  };
-  telegramLinks.set(linkToken, link);
-  return link;
+const toTelegramLink = (row: {
+  linkToken: string;
+  userId: string | null;
+  telegramUserId: string | null;
+  telegramDisplayName: string | null;
+  email: string | null;
+  status: string;
+  createdAt: Date;
+  linkedAt: Date | null;
+}): TelegramLink => ({
+  linkToken: row.linkToken,
+  userId: row.userId,
+  telegramUserId: row.telegramUserId,
+  telegramDisplayName: row.telegramDisplayName,
+  email: row.email,
+  status: row.status as TelegramLink['status'],
+  createdAt: row.createdAt.toISOString(),
+  linkedAt: row.linkedAt?.toISOString() ?? null,
+});
+
+// ── Flow A: Web → Telegram (existing deep-link) ──
+
+export const createTelegramLink = async (userId: string, email: string | null): Promise<TelegramLink> => {
+  const row = await prisma.telegramLink.create({
+    data: { linkToken: generateLinkToken(), userId, email, status: 'pending' },
+  });
+  return toTelegramLink(row);
 };
 
-export const getTelegramLinkByToken = (token: string): TelegramLink | undefined => {
-  return telegramLinks.get(token);
+export const getTelegramLinkByToken = async (token: string): Promise<TelegramLink | undefined> => {
+  const row = await prisma.telegramLink.findUnique({ where: { linkToken: token } });
+  return row ? toTelegramLink(row) : undefined;
 };
 
-export const completeTelegramLink = (token: string, _telegramUserId: string, telegramDisplayName: string): TelegramLink | undefined => {
-  const link = telegramLinks.get(token);
-  if (!link) return undefined;
-  link.status = 'linked';
-  link.linkedAt = new Date().toISOString();
-  link.telegramDisplayName = telegramDisplayName;
-  return link;
+export const completeTelegramLink = async (
+  token: string,
+  telegramUserId: string,
+  telegramDisplayName: string,
+): Promise<TelegramLink | undefined> => {
+  try {
+    const row = await prisma.telegramLink.update({
+      where: { linkToken: token },
+      data: { telegramUserId, telegramDisplayName, status: 'linked', linkedAt: new Date() },
+    });
+    return toTelegramLink(row);
+  } catch {
+    return undefined;
+  }
+};
+
+// ── Flow B: Telegram → Web (new auth flow) ──
+
+export const getLinkedTelegramUser = async (telegramUserId: string): Promise<TelegramLink | null> => {
+  const row = await prisma.telegramLink.findFirst({
+    where: { telegramUserId, status: 'linked' },
+  });
+  return row ? toTelegramLink(row) : null;
+};
+
+export const getLinkedTelegramByCruxUser = async (cruxUserId: string): Promise<TelegramLink | null> => {
+  const row = await prisma.telegramLink.findFirst({
+    where: { userId: cruxUserId, status: 'linked' },
+  });
+  return row ? toTelegramLink(row) : null;
+};
+
+export const unlinkTelegramByCruxUser = async (cruxUserId: string): Promise<boolean> => {
+  const result = await prisma.telegramLink.deleteMany({
+    where: { userId: cruxUserId, status: 'linked' },
+  });
+  return result.count > 0;
+};
+
+export const unlinkTelegramByTelegramUser = async (telegramUserId: string): Promise<boolean> => {
+  const result = await prisma.telegramLink.deleteMany({
+    where: { telegramUserId, status: 'linked' },
+  });
+  return result.count > 0;
+};
+
+export const createTelegramAuthToken = async (telegramUserId: string, displayName: string): Promise<TelegramLink> => {
+  const row = await prisma.telegramLink.create({
+    data: {
+      linkToken: generateLinkToken(),
+      telegramUserId,
+      telegramDisplayName: displayName,
+      status: 'pending_auth',
+    },
+  });
+  return toTelegramLink(row);
+};
+
+export const completeTelegramAuthToken = async (
+  linkToken: string,
+  telegramUserId: string,
+  userId: string,
+  email: string | null,
+): Promise<TelegramLink | undefined> => {
+  try {
+    const row = await prisma.telegramLink.update({
+      where: { linkToken },
+      data: { userId, email, status: 'linked', linkedAt: new Date() },
+    });
+    return toTelegramLink(row);
+  } catch {
+    return undefined;
+  }
 };

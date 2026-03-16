@@ -56,3 +56,18 @@ model Verification {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 }
+
+model TelegramLink {
+  linkToken           String    @id @map("link_token")
+  userId              String?   @map("user_id")
+  telegramUserId      String?   @map("telegram_user_id")
+  telegramDisplayName String?   @map("telegram_display_name")
+  email               String?
+  status              String    @default("pending")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  linkedAt            DateTime? @map("linked_at")
+
+  @@index([telegramUserId])
+  @@index([status])
+  @@map("telegram_links")
+}

@@ -43,7 +43,9 @@ import {
   createPairingCode,
   bindSession,
   setUserStatus,
+  ensureApprovedUser,
 } from './pairingStore.js';
+import { getLinkedTelegramUser } from '../services/storage/database.js';
 import { getRegisteredProjects } from '../services/skills/projectRegistry.js';
 import { getAllMCPList } from '../services/mcp/mcp.js';
 import {
@@ -223,6 +225,18 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
       msg.channelUserId,
       'Messaging is currently disabled. Please use the web interface.',
     );
+    return;
+  }
+
+  // Telegram auth gate: only linked users can proceed, skip pairing flow entirely
+  if (msg.channelType === 'telegram') {
+    const linked = await getLinkedTelegramUser(msg.channelUserId);
+    if (!linked) {
+      console.log(`[CHANNEL] Telegram user ${msg.channelUserId} not linked — dropping message`);
+      return;
+    }
+    ensureApprovedUser('telegram', msg.channelUserId, msg.displayName, linked.userId);
+    await routeApprovedMessage(msg, adapter);
     return;
   }
 

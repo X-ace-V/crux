@@ -7,6 +7,14 @@ import {
   saveTelegramConfig,
   type TelegramConfig,
 } from './telegramConfig.js';
+import { FRONTEND_URL } from '../../config.js';
+import {
+  completeTelegramLink,
+  getLinkedTelegramUser,
+  createTelegramAuthToken,
+  unlinkTelegramByTelegramUser,
+} from '../../services/storage/database.js';
+import { ensureApprovedUser } from '../pairingStore.js';
 
 interface SendQueueEntry {
   fn: () => Promise<void>;
@@ -45,8 +53,17 @@ export class TelegramService implements ChannelAdapter {
   async initialize(): Promise<void> {
     this.setupMessageHandler();
 
+    // Handle polling errors (e.g. 409 conflict from concurrent instances) without crashing
+    this.bot.catch((err: any) => {
+      console.error('[TELEGRAM] Bot error:', err?.message || err);
+    });
+
     // Launch with long polling (non-blocking — runs in background)
-    this.bot.launch();
+    // Catch polling errors (e.g. 409 from overlapping instances during dev restart)
+    this.bot.launch().catch((err: any) => {
+      console.error('[TELEGRAM] Polling stopped:', err?.message || err);
+      this.connected = false;
+    });
 
     // Wait for bot info to be available
     const botInfo = await this.bot.telegram.getMe();
@@ -65,41 +82,64 @@ export class TelegramService implements ChannelAdapter {
   }
 
   private setupMessageHandler(): void {
-    // Handle /start with deep-link token for web-to-bot pairing
+    // Handle /start — Flow A (deep-link from web) or Flow B (direct Telegram access)
     this.bot.start(async (ctx) => {
       const token = ctx.startPayload;
-      if (!token) {
-        ctx.reply('Please connect from the Crux web interface first.').catch(() => {});
+      const telegramUserId = ctx.from.id.toString();
+      const displayName = buildDisplayName(ctx.from);
+
+      // Flow A: Web → Telegram deep-link with token
+      if (token) {
+        try {
+          const link = await completeTelegramLink(token, telegramUserId, displayName);
+          if (!link) {
+            ctx.reply('Link expired or invalid. Please generate a new one from the web interface.').catch(() => {});
+            return;
+          }
+
+          ensureApprovedUser('telegram', telegramUserId, displayName, link.userId);
+          sendSSE('telegram_linked', { linkToken: token, telegramUserId });
+
+          ctx.reply('Connected to Crux AI! You can start chatting now.').catch(() => {});
+          console.log(`[TELEGRAM] Deep-link paired: ${displayName} (${telegramUserId}) via token ${token}`);
+        } catch (err) {
+          console.error('[TELEGRAM] Deep-link /start failed:', err);
+          ctx.reply('Something went wrong. Please try again from the web interface.').catch(() => {});
+        }
         return;
       }
 
-      try {
-        const { completeTelegramLink } = await import('../../services/storage/database.js');
-        const { createPairingCode, setUserStatus } = await import('../pairingStore.js');
-
-        const telegramUserId = ctx.from.id.toString();
-        const displayName = buildDisplayName(ctx.from);
-
-        const link = completeTelegramLink(token, telegramUserId, displayName);
-        if (!link) {
-          ctx.reply('Link expired or invalid. Please generate a new one from the web interface.').catch(() => {});
-          return;
-        }
-
-        createPairingCode('telegram', telegramUserId, displayName);
-        setUserStatus('telegram', telegramUserId, 'approved');
-        sendSSE('telegram_linked', { linkToken: token, telegramUserId });
-
-        ctx.reply('Connected to Crux AI! You can start chatting now.').catch(() => {});
-        console.log(`[TELEGRAM] Deep-link paired: ${displayName} (${telegramUserId}) via token ${token}`);
-      } catch (err) {
-        console.error('[TELEGRAM] Deep-link /start failed:', err);
-        ctx.reply('Something went wrong. Please try again from the web interface.').catch(() => {});
+      // Flow B: No token — check if already linked
+      const existingLink = await getLinkedTelegramUser(telegramUserId);
+      if (existingLink) {
+        ctx.reply('Welcome back! You can start chatting now.').catch(() => {});
+        return;
       }
+
+      // Not linked — send auth URL
+      this.sendAuthPrompt(telegramUserId, displayName, ctx);
     });
 
-    // Handle text messages
-    this.bot.on('text', (ctx) => {
+    // Handle /logout — unlink Telegram account from Crux
+    this.bot.command('logout', async (ctx) => {
+      const telegramUserId = ctx.from.id.toString();
+      const displayName = buildDisplayName(ctx.from);
+
+      const linked = await getLinkedTelegramUser(telegramUserId);
+      if (!linked) {
+        ctx.reply('You are not currently linked to a Crux account.').catch(() => {});
+        return;
+      }
+
+      await unlinkTelegramByTelegramUser(telegramUserId);
+      sendSSE('telegram_unlinked', { telegramUserId });
+
+      ctx.reply('Your Crux account has been unlinked. Send any message to link again.').catch(() => {});
+      console.log(`[TELEGRAM] User ${displayName} (${telegramUserId}) unlinked via /logout`);
+    });
+
+    // Handle text messages (gated by auth)
+    this.bot.on('text', async (ctx) => {
       if (!this.onMessage) return;
 
       const userId = ctx.from.id.toString();
@@ -107,6 +147,9 @@ export class TelegramService implements ChannelAdapter {
       const text = ctx.message.text;
 
       if (!text.trim()) return;
+
+      const isAuthenticated = await this.checkAuthOrPrompt(userId, displayName, ctx);
+      if (!isAuthenticated) return;
 
       const channelMsg: ChannelMessage = {
         channelType: 'telegram',
@@ -124,13 +167,17 @@ export class TelegramService implements ChannelAdapter {
       this.onMessage(channelMsg);
     });
 
-    // Handle photo attachments
+    // Handle photo attachments (gated by auth)
     this.bot.on('photo', async (ctx) => {
       if (!this.onMessage) return;
 
       const userId = ctx.from.id.toString();
       const displayName = buildDisplayName(ctx.from);
-      const photo = ctx.message.photo[ctx.message.photo.length - 1]; // highest resolution
+
+      const isAuthenticated = await this.checkAuthOrPrompt(userId, displayName, ctx);
+      if (!isAuthenticated) return;
+
+      const photo = ctx.message.photo[ctx.message.photo.length - 1];
 
       try {
         const fileLink = await ctx.telegram.getFileLink(photo.file_id);
@@ -158,12 +205,16 @@ export class TelegramService implements ChannelAdapter {
       }
     });
 
-    // Handle document attachments
+    // Handle document attachments (gated by auth)
     this.bot.on('document', async (ctx) => {
       if (!this.onMessage) return;
 
       const userId = ctx.from.id.toString();
       const displayName = buildDisplayName(ctx.from);
+
+      const isAuthenticated = await this.checkAuthOrPrompt(userId, displayName, ctx);
+      if (!isAuthenticated) return;
+
       const doc = ctx.message.document;
 
       try {
@@ -191,6 +242,48 @@ export class TelegramService implements ChannelAdapter {
         console.error('[TELEGRAM] Failed to download document:', err);
       }
     });
+  }
+
+  private async checkAuthOrPrompt(telegramUserId: string, displayName: string, ctx: any): Promise<boolean> {
+    const linked = await getLinkedTelegramUser(telegramUserId);
+    if (linked) return true;
+
+    await this.sendAuthPrompt(telegramUserId, displayName, ctx);
+    return false;
+  }
+
+  private async sendAuthPrompt(telegramUserId: string, displayName: string, ctx: any): Promise<void> {
+    const authToken = await createTelegramAuthToken(telegramUserId, displayName);
+    const authUrl = `${FRONTEND_URL}/telegram-auth/${authToken.linkToken}`;
+    const isHttps = authUrl.startsWith('https://');
+
+    const message = [
+      'Welcome to Crux AI! \u{1F916}',
+      '',
+      'To continue, you need to link your Telegram account with Crux.',
+      '',
+      isHttps
+        ? 'Click the button below to get started.'
+        : `Copy this link and open it in your browser:\n${authUrl}`,
+      '',
+      'This link will expire in 10 minutes.',
+    ].join('\n');
+
+    const options: any = {};
+    if (isHttps) {
+      options.parse_mode = 'HTML';
+      options.reply_markup = {
+        inline_keyboard: [
+          [{ text: '\u{1F517} Link Account', url: authUrl }],
+        ],
+      };
+    }
+
+    ctx.reply(message, options).catch((err: any) => {
+      console.error(`[TELEGRAM] Failed to send auth prompt to ${telegramUserId}:`, err?.message || err);
+    });
+
+    console.log(`[TELEGRAM] Auth prompt sent to ${displayName} (${telegramUserId})`);
   }
 
   async shutdown(): Promise<void> {

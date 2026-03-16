@@ -1,6 +1,7 @@
 // channels/whatsapp/whatsappService.ts
 // WhatsApp adapter using Baileys (WhiskeySockets/Baileys)
 
+import fs from 'fs';
 import { WHATSAPP_AUTH_DIR } from '../../config.js';
 import { sendSSE } from '../../services/sse.js';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../types.js';
@@ -116,10 +117,13 @@ export class WhatsAppService implements ChannelAdapter {
         console.log(`[WHATSAPP] Connection closed: ${reason || statusCode || 'unknown'}`);
 
         if (statusCode === DisconnectReason?.loggedOut) {
-          // Auth invalidated — clear saved auth and stop
-          console.log('[WHATSAPP] Logged out. Clear auth and re-scan QR.');
+          // Auth invalidated — clear saved auth and re-initialize for fresh QR
+          console.log('[WHATSAPP] Logged out. Clearing auth and generating fresh QR...');
           sendSSE('whatsapp_status', { status: 'logged_out' });
-          // Don't auto-reconnect — user needs to re-scan
+          this.socket = null;
+          this.clearAuthState();
+          this.reconnectAttempts = 0;
+          setTimeout(() => this.initialize(), 1500);
         } else if (this.reconnectAttempts < this.maxReconnectAttempts) {
           // Reconnect with exponential backoff
           this.reconnectAttempts++;
@@ -220,6 +224,33 @@ export class WhatsAppService implements ChannelAdapter {
       this.socket.end(undefined);
       this.socket = null;
       this.connected = false;
+    }
+  }
+
+  async logout(): Promise<void> {
+    if (this.socket) {
+      console.log('[WHATSAPP] Logging out...');
+      try {
+        await this.socket.logout();
+      } catch (err) {
+        console.warn('[WHATSAPP] Logout call failed, forcing shutdown:', err);
+      }
+      this.socket.end(undefined);
+      this.socket = null;
+      this.connected = false;
+      this.currentQR = null;
+    }
+    this.clearAuthState();
+  }
+
+  private clearAuthState(): void {
+    try {
+      if (fs.existsSync(WHATSAPP_AUTH_DIR)) {
+        fs.rmSync(WHATSAPP_AUTH_DIR, { recursive: true, force: true });
+        console.log('[WHATSAPP] Auth state cleared');
+      }
+    } catch (err) {
+      console.error('[WHATSAPP] Failed to clear auth state:', err);
     }
   }
 

@@ -87,6 +87,7 @@ const ensureUser = (
       pairingCode: null,
       pairingCodeExpiry: null,
       cruxSessionId: null,
+      cruxUserId: null,
       createdAt: Date.now(),
       lastMessageAt: Date.now(),
     };
@@ -97,6 +98,19 @@ const ensureUser = (
   }
 
   return { store, user, key };
+};
+
+export const ensureApprovedUser = (
+  channelType: ChannelType,
+  channelUserId: string,
+  displayName: string,
+  cruxUserId: string | null,
+): ChannelUser => {
+  const { store, user } = ensureUser(channelType, channelUserId, displayName);
+  user.status = 'approved';
+  if (cruxUserId) user.cruxUserId = cruxUserId;
+  savePairingStore(store);
+  return user;
 };
 
 // ---------------------------------------------------------------------------

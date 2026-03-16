@@ -36,6 +36,7 @@ export interface ChannelUser {
   pairingCode: string | null;
   pairingCodeExpiry: number | null;
   cruxSessionId: string | null;
+  cruxUserId: string | null;
   createdAt: number;
   lastMessageAt: number;
 }

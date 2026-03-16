@@ -7,6 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export const PORT = 3000;
+export const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
 export const PLATFORM = os.platform();
 export const IS_WINDOWS = PLATFORM === 'win32';
 export const OPENCODE_CMD = IS_WINDOWS ? 'opencode.cmd' : 'opencode';
