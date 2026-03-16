@@ -14,6 +14,8 @@ import {
 import { TelegramService } from '../channels/telegram/telegramService.js';
 import { clearTelegramConfig } from '../channels/telegram/telegramConfig.js';
 import { sendSSE } from '../services/sse.js';
+import { requireAuth } from '../auth/authMiddleware.js';
+import { createTelegramLink, getTelegramLinkByToken } from '../services/storage/database.js';
 import type { WhatsAppService } from '../channels/whatsapp/whatsappService.js';
 import type { ChannelType, DMPolicy } from '../channels/types.js';
 
@@ -94,6 +96,53 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       status: 'connected',
     };
   });
+
+  // --- Telegram Deep-Link Pairing ---
+  fastify.post(
+    '/api/channels/telegram/link',
+    { preHandler: requireAuth },
+    async (req: FastifyRequest, reply: FastifyReply) => {
+      const telegram = getAdapter('telegram') as TelegramService | undefined;
+      if (!telegram || !telegram.isConnected()) {
+        return reply.code(400).send({ error: 'Telegram bot is not connected' });
+      }
+
+      const user = (req as any).authUser;
+      const link = createTelegramLink(user.id, user.email ?? null);
+      const botUsername = telegram.getBotUsername();
+
+      return {
+        linkToken: link.linkToken,
+        botLink: `https://t.me/${botUsername}?start=${link.linkToken}`,
+        expiresInSeconds: 600,
+      };
+    },
+  );
+
+  fastify.get<{ Querystring: { token: string } }>(
+    '/api/channels/telegram/link/status',
+    { preHandler: requireAuth },
+    async (req, reply) => {
+      const { token } = req.query;
+      if (!token) {
+        return reply.code(400).send({ error: 'token query parameter is required' });
+      }
+
+      const link = getTelegramLinkByToken(token);
+      if (!link) {
+        return { status: 'expired' };
+      }
+
+      const createdAt = new Date(link.createdAt).getTime();
+      const expired = link.status === 'pending' && Date.now() - createdAt > 10 * 60 * 1000;
+
+      return {
+        status: expired ? 'expired' : link.status,
+        telegramDisplayName: link.telegramDisplayName,
+        linkedAt: link.linkedAt,
+      };
+    },
+  );
 
   // --- Telegram Disconnect ---
   fastify.post(

@@ -65,12 +65,37 @@ export class TelegramService implements ChannelAdapter {
   }
 
   private setupMessageHandler(): void {
-    // Handle /start command
-    this.bot.start((ctx) => {
-      const displayName = buildDisplayName(ctx.from);
-      ctx.reply(
-        `Welcome to Crux AI, ${displayName}! Send any message and I'll respond.`,
-      ).catch(() => {});
+    // Handle /start with deep-link token for web-to-bot pairing
+    this.bot.start(async (ctx) => {
+      const token = ctx.startPayload;
+      if (!token) {
+        ctx.reply('Please connect from the Crux web interface first.').catch(() => {});
+        return;
+      }
+
+      try {
+        const { completeTelegramLink } = await import('../../services/storage/database.js');
+        const { createPairingCode, setUserStatus } = await import('../pairingStore.js');
+
+        const telegramUserId = ctx.from.id.toString();
+        const displayName = buildDisplayName(ctx.from);
+
+        const link = completeTelegramLink(token, telegramUserId, displayName);
+        if (!link) {
+          ctx.reply('Link expired or invalid. Please generate a new one from the web interface.').catch(() => {});
+          return;
+        }
+
+        createPairingCode('telegram', telegramUserId, displayName);
+        setUserStatus('telegram', telegramUserId, 'approved');
+        sendSSE('telegram_linked', { linkToken: token, telegramUserId });
+
+        ctx.reply('Connected to Crux AI! You can start chatting now.').catch(() => {});
+        console.log(`[TELEGRAM] Deep-link paired: ${displayName} (${telegramUserId}) via token ${token}`);
+      } catch (err) {
+        console.error('[TELEGRAM] Deep-link /start failed:', err);
+        ctx.reply('Something went wrong. Please try again from the web interface.').catch(() => {});
+      }
     });
 
     // Handle text messages
