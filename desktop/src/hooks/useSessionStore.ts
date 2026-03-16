@@ -429,6 +429,13 @@ export const useSessionStore = () => {
     syncRef.current = sync;
   }, []);
 
+  /** Immediately set active session ID (synchronous, no useEffect delay).
+   *  Call this when creating a new session to prevent SSE events from
+   *  leaking into the previous session's React state. */
+  const setActiveSessionId = useCallback((sessionId: string | null) => {
+    activeSessionIdRef.current = sessionId;
+  }, []);
+
   const getState = useCallback((sessionId: string): SessionLiveState | undefined => {
     return mapRef.current.get(sessionId);
   }, []);
@@ -495,10 +502,10 @@ export const useSessionStore = () => {
   };
 
   const syncActiveAfterStream = (sessionId: string, s: SessionLiveState) => {
-    // Always sync if syncRef is available — the isActive check can fail during
-    // new session creation (useEffect that sets activeSessionIdRef hasn't fired yet
-    // when early SSE events arrive). streamingForSessionId provides session scoping.
-    if (!syncRef.current) return;
+    // Only push to React if this is the active (visible) session.
+    // Background sessions accumulate state in the store Map; it gets
+    // pushed via pushToReact() when the user switches tabs.
+    if (!isActive(sessionId) || !syncRef.current) return;
     const sync = syncRef.current;
     sync.setStreamingText(s.streamingText);
     sync.setCurrentMessageId(s.currentMessageId);
@@ -510,7 +517,7 @@ export const useSessionStore = () => {
   };
 
   const syncActiveAfterReasoning = (sessionId: string, s: SessionLiveState) => {
-    if (!syncRef.current) return;
+    if (!isActive(sessionId) || !syncRef.current) return;
     const sync = syncRef.current;
     sync.setThinkingSteps(s.thinkingSteps);
     sync.setCurrentMessageId(s.currentMessageId);
@@ -520,8 +527,8 @@ export const useSessionStore = () => {
     sync.setStreamingForSessionId(sessionId);
   };
 
-  const syncActiveAfterTool = (_sessionId: string, s: SessionLiveState) => {
-    if (!syncRef.current) return;
+  const syncActiveAfterTool = (sessionId: string, s: SessionLiveState) => {
+    if (!isActive(sessionId) || !syncRef.current) return;
     const sync = syncRef.current;
     sync.setToolEvents(s.toolEvents);
     sync.setFileDiffs(s.fileDiffs);
@@ -529,8 +536,8 @@ export const useSessionStore = () => {
     sync.setMessages(s.messages);
   };
 
-  const syncActiveAfterIdle = (_sessionId: string, s: SessionLiveState) => {
-    if (!syncRef.current) return;
+  const syncActiveAfterIdle = (sessionId: string, s: SessionLiveState) => {
+    if (!isActive(sessionId) || !syncRef.current) return;
     const sync = syncRef.current;
     sync.setIsAgentWorking(false);
     sync.setCurrentMessageId(null);
@@ -939,6 +946,7 @@ export const useSessionStore = () => {
   return {
     // Registration
     setActiveSession,
+    setActiveSessionId,
     // State access
     getState,
     initSession,

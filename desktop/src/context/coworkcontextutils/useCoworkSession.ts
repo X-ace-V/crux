@@ -102,6 +102,9 @@ export const useCoworkSession = (sse: SSEDeps) => {
     console.log('[Cowork] Loading session:', id);
     isCurrentlyLoadingRef.current = true;
 
+    // Immediately update active session ref so SSE events route correctly
+    sse.store.setActiveSessionId(id);
+
     setIsLoading(true);
     setMessages([]);
     // Reset ALL SSE state (including streamingText, isAgentWorking, etc.)
@@ -408,6 +411,10 @@ export const useCoworkSession = (sse: SSEDeps) => {
 
     console.log('[Cowork] Restoring from store:', id, `(${storeState.messages.length} messages)`);
 
+    // Immediately update active session ref so SSE events route correctly
+    // (don't wait for useEffect that calls setActiveSession)
+    sse.store.setActiveSessionId(id);
+
     // Reset SSE React state first
     sse.resetState();
 
@@ -416,7 +423,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
     setMessages(storeState.messages);
     setIsLoading(false);
 
-    // Push all store state to React
+    // Push all store state to React (includes streaming state if session is working)
     sse.store.pushToReact(id);
 
     lastLoadedSessionRef.current = id;

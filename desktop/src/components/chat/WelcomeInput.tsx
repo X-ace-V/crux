@@ -579,39 +579,41 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         </div>
       </div>
 
-      {/* WhatsApp & Telegram buttons – only on welcome screen, hidden on mobile */}
-      {!isChatMode && !isMobile && (
+      {/* WhatsApp & Telegram buttons – only on welcome screen when not connected, hidden on mobile */}
+      {!isChatMode && !isMobile && (!whatsappConnected || !telegramConnected) && (
         <div className="flex items-center justify-center gap-2.5 mt-3 z-10">
-          <button
-            onClick={() => setShowWhatsAppQR(true)}
-            className={`
-              flex items-center justify-center rounded-md cursor-pointer
-              transition-colors duration-200 bg-transparent
-              ${whatsappConnected ? 'w-8 h-8 p-1.5' : 'gap-1.5 px-3 py-1.5 min-w-[110px]'}
-              ${isDark
-                ? 'border border-white/15 hover:border-white/30 text-white'
-                : 'border border-black/15 hover:border-black/30 text-light-text-primary'
-              }
-            `}
-          >
-            <img src={WhatsAppIcon} alt="WhatsApp" className="w-4 h-4" />
-            {!whatsappConnected && <span className="text-xs font-medium">Whatsapp</span>}
-          </button>
-          <button
-            onClick={() => setShowTelegramQR(true)}
-            className={`
-              flex items-center justify-center rounded-md cursor-pointer
-              transition-colors duration-200 bg-transparent
-              ${telegramConnected ? 'w-8 h-8 p-1.5' : 'gap-1.5 px-3 py-1.5 min-w-[110px]'}
-              ${isDark
-                ? 'border border-white/15 hover:border-white/30 text-white'
-                : 'border border-black/15 hover:border-black/30 text-light-text-primary'
-              }
-            `}
-          >
-            <img src={TelegramIcon} alt="Telegram" className="w-4 h-4" />
-            {!telegramConnected && <span className="text-xs font-medium">Telegram</span>}
-          </button>
+          {!whatsappConnected && (
+            <button
+              onClick={() => setShowWhatsAppQR(true)}
+              className={`
+                flex items-center justify-center gap-1.5 px-3 py-1.5 min-w-[110px] rounded-md cursor-pointer
+                transition-colors duration-200 bg-transparent
+                ${isDark
+                  ? 'border border-white/15 hover:border-white/30 text-white'
+                  : 'border border-black/15 hover:border-black/30 text-light-text-primary'
+                }
+              `}
+            >
+              <img src={WhatsAppIcon} alt="WhatsApp" className="w-4 h-4" />
+              <span className="text-xs font-medium">Whatsapp</span>
+            </button>
+          )}
+          {!telegramConnected && (
+            <button
+              onClick={() => setShowTelegramQR(true)}
+              className={`
+                flex items-center justify-center gap-1.5 px-3 py-1.5 min-w-[110px] rounded-md cursor-pointer
+                transition-colors duration-200 bg-transparent
+                ${isDark
+                  ? 'border border-white/15 hover:border-white/30 text-white'
+                  : 'border border-black/15 hover:border-black/30 text-light-text-primary'
+                }
+              `}
+            >
+              <img src={TelegramIcon} alt="Telegram" className="w-4 h-4" />
+              <span className="text-xs font-medium">Telegram</span>
+            </button>
+          )}
         </div>
       )}
 

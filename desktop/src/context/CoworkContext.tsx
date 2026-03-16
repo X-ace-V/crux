@@ -238,8 +238,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           session.setFolderPath(path);
           session.setFolderName(name);
 
-          // Init store entry for the new session
+          // Init store entry and immediately set active session ID
           store.initSession(response.sessionId);
+          store.setActiveSessionId(response.sessionId);
 
           // Navigate to new session (skip in overlay mode)
           session.lastLoadedSessionRef.current = response.sessionId;
@@ -283,8 +284,10 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         session.lastLoadedSessionRef.current = currentSessionId;
         session.skipNextUrlEffectRef.current = true; // Prevent URL effect from reloading
 
-        // Init store entry for the new session
+        // Init store entry and immediately set active session ID so SSE events
+        // for this session route to React (don't wait for useEffect cycle)
         store.initSession(currentSessionId);
+        store.setActiveSessionId(currentSessionId);
 
         if (!isOverlayMode) {
           session.navigate(`/c/${currentSessionId}`, { replace: true });
