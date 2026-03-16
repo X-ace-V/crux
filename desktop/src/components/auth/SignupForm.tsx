@@ -1,16 +1,14 @@
 import { useState } from 'react';
 import { signUp } from '../../api/authApi';
+import profileIcon from '../../assets/profile-black.svg';
+import emailIcon from '../../assets/email.svg';
+import passwordIcon from '../../assets/password.svg';
 import openEye from '../../assets/open-eye.svg';
 import closedEye from '../../assets/closed-eye.svg';
 
 interface SignupFormProps {
-  onSwitch: () => void;
   onSuccess: () => void;
   onFail?: () => void;
-  onFieldFocus?: (isPassword: boolean) => void;
-  onFieldBlur?: () => void;
-  onInputChange?: (charCount: number) => void;
-  onPasswordVisibilityChange?: (visible: boolean) => void;
 }
 
 type ErrorField = 'name' | 'email' | 'password' | null;
@@ -28,7 +26,7 @@ const passwordRules: PasswordRule[] = [
   { label: 'One special character', test: (p) => /[!@#$%^&*()_+\-=\[\]{}|;:',.<>?/`~"\\]/.test(p) },
 ];
 
-const SignupForm = ({ onSwitch, onSuccess, onFail, onFieldFocus, onFieldBlur, onInputChange, onPasswordVisibilityChange }: SignupFormProps) => {
+const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -80,85 +78,96 @@ const SignupForm = ({ onSwitch, onSuccess, onFail, onFieldFocus, onFieldBlur, on
     }
   };
 
-  const handleTogglePassword = () => {
-    const next = !showPassword;
-    setShowPassword(next);
-    onPasswordVisibilityChange?.(next);
-  };
-
-  const inputBase = "w-full px-4 py-3 rounded-[15px] bg-[#FAF9F5] text-sm text-black font-family-satoshi placeholder:text-[#b2acac] outline-none shadow-[0px_4px_4px_0px_rgba(0,0,0,0.15)] transition-colors";
-  const inputNormal = `${inputBase} border border-transparent focus:border-[#d4d4d4]`;
-  const inputError = `${inputBase} border border-red-400 ring-1 ring-red-400`;
+  const inputBase =
+    'w-full pl-12 py-3.5 rounded-xl border bg-white text-sm text-black font-family-satoshi placeholder:text-[#525252] outline-none transition-colors shadow-[0px_2px_6px_0px_rgba(0,0,0,0.06)]';
+  const borderNormal = 'border-[#C0B6B6] focus:border-[#999]';
+  const borderError = 'border-red-400';
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4 w-full">
+    <form onSubmit={handleSubmit} className="flex flex-col w-full">
       {/* Name */}
-      <div className="flex flex-col gap-1.5">
-        <label className="text-sm font-normal text-black font-family-satoshi">
-          Name
-        </label>
+      <div className="relative mb-4">
+        <img
+          src={profileIcon}
+          alt=""
+          className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 opacity-40"
+        />
         <input
           type="text"
           placeholder="John Doe"
           value={name}
-          onChange={(e) => { setName(e.target.value); clearError(); onInputChange?.(e.target.value.length); }}
-          onFocus={() => onFieldFocus?.(false)}
-          onBlur={() => onFieldBlur?.()}
+          onChange={(e) => {
+            setName(e.target.value);
+            clearError();
+          }}
           required
-          className={errorField === 'name' ? inputError : inputNormal}
+          className={`${inputBase} pr-4 ${errorField === 'name' ? borderError : borderNormal}`}
         />
       </div>
 
       {/* Email */}
-      <div className="flex flex-col gap-1.5">
-        <label className="text-sm font-normal text-black font-family-satoshi">
-          Email
-        </label>
-        <input
-          type="email"
-          placeholder="example@gmail.com"
-          value={email}
-          onChange={(e) => { setEmail(e.target.value); clearError(); onInputChange?.(e.target.value.length); }}
-          onFocus={() => onFieldFocus?.(false)}
-          onBlur={() => onFieldBlur?.()}
-          required
-          className={errorField === 'email' ? inputError : inputNormal}
-        />
+      <div className="mb-4">
+        <div className="relative">
+          <img
+            src={emailIcon}
+            alt=""
+            className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 opacity-40"
+          />
+          <input
+            type="email"
+            placeholder="test@gmail.com"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              clearError();
+            }}
+            required
+            className={`${inputBase} pr-4 ${errorField === 'email' ? borderError : borderNormal}`}
+          />
+        </div>
         {errorField === 'email' && (
-          <p className="text-red-500 text-xs font-family-satoshi mt-0.5">{error}</p>
+          <p className="text-red-500 text-xs font-family-satoshi mt-1.5">{error}</p>
         )}
       </div>
 
       {/* Password */}
-      <div className="flex flex-col gap-1.5">
-        <label className="text-sm font-normal text-black font-family-satoshi">
-          Password
-        </label>
+      <div className="mb-4">
         <div className="relative">
+          <img
+            src={passwordIcon}
+            alt=""
+            className="absolute left-4 top-1/2 -translate-y-1/2 w-[22px] h-[22px] opacity-40"
+          />
           <input
             type={showPassword ? 'text' : 'password'}
-            placeholder="••••••••"
+            placeholder="••••••••••••••"
             value={password}
-            onChange={(e) => { setPassword(e.target.value); clearError(); setShowRules(true); }}
-            onFocus={() => { onFieldFocus?.(true); setShowRules(true); }}
-            onBlur={() => onFieldBlur?.()}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              clearError();
+              setShowRules(true);
+            }}
             required
-            className={`${errorField === 'password' ? inputError : inputNormal} pr-11`}
+            className={`${inputBase} pr-11 ${errorField === 'password' ? borderError : borderNormal}`}
           />
           {password.length > 0 && (
             <button
               type="button"
-              onClick={handleTogglePassword}
-              className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer opacity-60 hover:opacity-100 transition-opacity"
+              onClick={() => setShowPassword(!showPassword)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer opacity-40 hover:opacity-70 transition-opacity"
             >
-              <img src={showPassword ? openEye : closedEye} alt="Toggle password" className="w-5 h-5" />
+              <img
+                src={showPassword ? openEye : closedEye}
+                alt="Toggle password"
+                className="w-5 h-5"
+              />
             </button>
           )}
         </div>
 
-        {/* Password Rules - show all at once */}
+        {/* Password Rules */}
         {showRules && password.length > 0 && (
-          <div className="flex flex-col gap-1 mt-1">
+          <div className="flex flex-col gap-1 mt-2">
             {passwordRules.map((rule) => {
               const passes = rule.test(password);
               return (
@@ -166,15 +175,28 @@ const SignupForm = ({ onSwitch, onSuccess, onFail, onFieldFocus, onFieldBlur, on
                   {passes ? (
                     <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
                       <circle cx="6" cy="6" r="6" fill="#22c55e" />
-                      <path d="M3.5 6L5.5 8L8.5 4.5" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+                      <path
+                        d="M3.5 6L5.5 8L8.5 4.5"
+                        stroke="white"
+                        strokeWidth="1.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
                     </svg>
                   ) : (
                     <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
                       <circle cx="6" cy="6" r="6" fill="#ef4444" />
-                      <path d="M4 4L8 8M8 4L4 8" stroke="white" strokeWidth="1.2" strokeLinecap="round" />
+                      <path
+                        d="M4 4L8 8M8 4L4 8"
+                        stroke="white"
+                        strokeWidth="1.2"
+                        strokeLinecap="round"
+                      />
                     </svg>
                   )}
-                  <span className={`text-xs font-family-satoshi ${passes ? 'text-green-600' : 'text-red-500'}`}>
+                  <span
+                    className={`text-xs font-family-satoshi ${passes ? 'text-green-600' : 'text-red-500'}`}
+                  >
                     {rule.label}
                   </span>
                 </div>
@@ -188,22 +210,10 @@ const SignupForm = ({ onSwitch, onSuccess, onFail, onFieldFocus, onFieldBlur, on
       <button
         type="submit"
         disabled={loading}
-        className="w-full py-3 rounded-[15px] bg-black text-white text-sm font-semibold font-family-satoshi cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-50 shadow-[0px_4px_4px_0px_rgba(0,0,0,0.15)] mt-1"
+        className="w-full py-3.5 rounded-xl bg-black text-white text-sm font-semibold font-family-satoshi cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-50"
       >
         {loading ? 'Signing up...' : 'Sign Up'}
       </button>
-
-      {/* Switch to Sign In */}
-      <p className="text-center text-sm font-thin text-black/70 font-family-satoshi mt-1">
-        Already have an account?{' '}
-        <button
-          type="button"
-          onClick={onSwitch}
-          className="text-[#0096FF] font-semibold cursor-pointer hover:underline"
-        >
-          Sign In
-        </button>
-      </p>
     </form>
   );
 };

@@ -6,7 +6,7 @@ import useIsMobile from '../hooks/useIsMobile';
 
 const isMac = window.electronAPI?.platform === 'darwin';
 
-const TitleBar = () => {
+const TitleBar = ({ showTabs = true }: { showTabs?: boolean }) => {
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   const handleMinimize = () => window.electronAPI?.minimizeWindow();
@@ -50,8 +50,8 @@ const TitleBar = () => {
         </button>
       </div>
 
-      {/* Tab Strip — hidden on mobile */}
-      {!isMobile && (
+      {/* Tab Strip — hidden on mobile and when outside TabProvider */}
+      {showTabs && !isMobile && (
         <div className="flex items-center ml-2 min-w-0 overflow-hidden" style={{ maxWidth: 'calc(100% - 280px)' }}>
           <TabStrip />
         </div>

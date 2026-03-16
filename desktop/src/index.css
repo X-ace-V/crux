@@ -439,3 +439,8 @@ html, body {
 .animate-slide-up {
   animation: slide-up 0.25s ease-out;
 }
+
+@keyframes gifFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
