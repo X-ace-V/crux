@@ -3,8 +3,6 @@
 
 export type ChannelType = 'whatsapp' | 'telegram';
 
-export type DMPolicy = 'pairing' | 'allowlist' | 'open' | 'disabled';
-
 export type UserStatus = 'pending' | 'approved' | 'blocked';
 
 /**
@@ -33,8 +31,6 @@ export interface ChannelUser {
   channelUserId: string;
   displayName: string;
   status: UserStatus;
-  pairingCode: string | null;
-  pairingCodeExpiry: number | null;
   cruxSessionId: string | null;
   cruxUserId: string | null;
   createdAt: number;
@@ -45,7 +41,6 @@ export interface ChannelUser {
  * On-disk JSON format for the pairing store
  */
 export interface PairingStoreData {
-  dmPolicy: DMPolicy;
   users: Record<string, ChannelUser>;  // key: `${channelType}:${channelUserId}`
 }
 

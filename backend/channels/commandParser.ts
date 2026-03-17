@@ -72,10 +72,7 @@ export const generateStartText = (): string => {
     '',
     'I\'m your AI assistant, available right here in your chat.',
     '',
-    'To get started, your account needs to be paired.',
-    'A pairing code has been sent -- share it with the admin to get approved.',
-    '',
-    'Once approved, just send me any message and I\'ll help!',
+    'Just send me any message and I\'ll help!',
     '',
     'Type /help to see available commands.',
   ].join('\n');

@@ -8,6 +8,7 @@ import { CRUX_DATA_DIR } from '../../config.js';
 // WhatsApp auth at Crux root (device-level, not per-user)
 const WHATSAPP_AUTH_DIR = path.join(CRUX_DATA_DIR, 'whatsapp-auth');
 import { sendSSE } from '../../services/sse.js';
+import { sendChannelError } from '../errors/channelErrors.js';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../types.js';
 
 // Baileys is a CJS library; dynamic import for ESM compat
@@ -72,7 +73,13 @@ export class WhatsAppService implements ChannelAdapter {
   async initialize(): Promise<void> {
     console.log('[WHATSAPP] Initializing...');
 
-    await loadBaileys();
+    try {
+      await loadBaileys();
+    } catch (err) {
+      console.error('[WHATSAPP] Failed to load Baileys:', err);
+      sendChannelError('whatsapp', 'INIT_FAILED');
+      throw err;
+    }
 
     const { state: authState, saveCreds } = await useMultiFileAuthState(WHATSAPP_AUTH_DIR);
     const { version } = await fetchLatestBaileysVersion();
@@ -124,6 +131,7 @@ export class WhatsAppService implements ChannelAdapter {
           // Auth invalidated — clear saved auth and re-initialize for fresh QR
           console.log('[WHATSAPP] Logged out. Clearing auth and generating fresh QR...');
           sendSSE('whatsapp_status', { status: 'logged_out' });
+          sendChannelError('whatsapp', 'LOGGED_OUT');
           this.socket = null;
           this.clearAuthState();
           this.reconnectAttempts = 0;
@@ -134,10 +142,12 @@ export class WhatsAppService implements ChannelAdapter {
           const delay = Math.min(1000 * Math.pow(1.5, this.reconnectAttempts), 30000);
           console.log(`[WHATSAPP] Reconnecting in ${Math.round(delay)}ms (attempt ${this.reconnectAttempts})`);
           sendSSE('whatsapp_status', { status: 'reconnecting', attempt: this.reconnectAttempts });
+          sendChannelError('whatsapp', 'CONNECTION_LOST', undefined, true);
           setTimeout(() => this.initialize(), delay);
         } else {
           console.error('[WHATSAPP] Max reconnection attempts reached');
           sendSSE('whatsapp_status', { status: 'disconnected' });
+          sendChannelError('whatsapp', 'MAX_RECONNECT');
         }
       }
 
@@ -196,7 +206,7 @@ export class WhatsAppService implements ChannelAdapter {
             console.log(`[WHATSAPP] Media received from ${displayName}: ${filename} (${mimetype})`);
           } catch (err) {
             console.error(`[WHATSAPP] Failed to download media from ${displayName}:`, err);
-            // Fall through — treat as text-only if media download fails
+            sendChannelError('whatsapp', 'MEDIA_DOWNLOAD_FAILED');
           }
         }
 
@@ -260,7 +270,12 @@ export class WhatsAppService implements ChannelAdapter {
 
   async sendTextMessage(userId: string, text: string): Promise<void> {
     if (!this.socket) throw new Error('WhatsApp not connected');
-    await this.socket.sendMessage(userId, { text });
+    try {
+      await this.socket.sendMessage(userId, { text });
+    } catch (err) {
+      sendChannelError('whatsapp', 'SEND_FAILED');
+      throw err;
+    }
   }
 
   async sendTypingIndicator(userId: string): Promise<void> {
@@ -299,7 +314,12 @@ export class WhatsAppService implements ChannelAdapter {
       ],
     };
 
-    await this.socket.sendMessage(userId, listMessage);
+    try {
+      await this.socket.sendMessage(userId, listMessage);
+    } catch (err) {
+      sendChannelError('whatsapp', 'SEND_FAILED');
+      throw err;
+    }
   }
 
   async sendFile(
@@ -311,20 +331,25 @@ export class WhatsAppService implements ChannelAdapter {
   ): Promise<void> {
     if (!this.socket) throw new Error('WhatsApp not connected');
 
-    if (mimetype.startsWith('image/')) {
-      await this.socket.sendMessage(userId, {
-        image: buffer,
-        mimetype,
-        caption,
-        fileName: filename,
-      });
-    } else {
-      await this.socket.sendMessage(userId, {
-        document: buffer,
-        mimetype,
-        fileName: filename,
-        caption,
-      });
+    try {
+      if (mimetype.startsWith('image/')) {
+        await this.socket.sendMessage(userId, {
+          image: buffer,
+          mimetype,
+          caption,
+          fileName: filename,
+        });
+      } else {
+        await this.socket.sendMessage(userId, {
+          document: buffer,
+          mimetype,
+          fileName: filename,
+          caption,
+        });
+      }
+    } catch (err) {
+      sendChannelError('whatsapp', 'SEND_FAILED');
+      throw err;
     }
   }
 }

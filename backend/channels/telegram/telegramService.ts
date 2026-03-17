@@ -3,6 +3,7 @@
 import { Telegraf } from 'telegraf';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../types.js';
 import { sendSSE } from '../../services/sse.js';
+import { sendChannelError } from '../errors/channelErrors.js';
 import {
   saveTelegramConfig,
   type TelegramConfig,
@@ -56,6 +57,7 @@ export class TelegramService implements ChannelAdapter {
     // Handle polling errors (e.g. 409 conflict from concurrent instances) without crashing
     this.bot.catch((err: any) => {
       console.error('[TELEGRAM] Bot error:', err?.message || err);
+      sendChannelError('telegram', 'BOT_POLLING_ERROR');
     });
 
     // Launch with long polling (non-blocking — runs in background)
@@ -63,10 +65,18 @@ export class TelegramService implements ChannelAdapter {
     this.bot.launch().catch((err: any) => {
       console.error('[TELEGRAM] Polling stopped:', err?.message || err);
       this.connected = false;
+      sendChannelError('telegram', 'INIT_FAILED');
     });
 
     // Wait for bot info to be available
-    const botInfo = await this.bot.telegram.getMe();
+    let botInfo;
+    try {
+      botInfo = await this.bot.telegram.getMe();
+    } catch (err) {
+      console.error('[TELEGRAM] getMe() failed:', err);
+      sendChannelError('telegram', 'INIT_FAILED');
+      throw err;
+    }
     this.botUsername = botInfo.username;
     this.connected = true;
 
@@ -202,6 +212,7 @@ export class TelegramService implements ChannelAdapter {
         this.onMessage(channelMsg);
       } catch (err) {
         console.error('[TELEGRAM] Failed to download photo:', err);
+        sendChannelError('telegram', 'MEDIA_DOWNLOAD_FAILED');
       }
     });
 
@@ -240,6 +251,7 @@ export class TelegramService implements ChannelAdapter {
         this.onMessage(channelMsg);
       } catch (err) {
         console.error('[TELEGRAM] Failed to download document:', err);
+        sendChannelError('telegram', 'MEDIA_DOWNLOAD_FAILED');
       }
     });
   }
@@ -384,6 +396,7 @@ export class TelegramService implements ChannelAdapter {
         await entry.fn();
         entry.resolve();
       } catch (err) {
+        sendChannelError('telegram', 'SEND_FAILED');
         entry.reject(err);
       }
       if (queue.length > 0) {

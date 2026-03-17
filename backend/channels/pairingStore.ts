@@ -1,5 +1,5 @@
 // channels/pairingStore.ts
-// JSON-backed user authentication/pairing store for messaging channels
+// JSON-backed user store for messaging channels
 
 import path from 'path';
 import { CRUX_DATA_DIR } from '../config.js';
@@ -10,13 +10,10 @@ import { safeReadJSON, safeWriteJSON } from '../services/storage/storage.js';
 import type {
   ChannelType,
   ChannelUser,
-  DMPolicy,
   PairingStoreData,
-  UserStatus,
 } from './types.js';
 
 const DEFAULT_STORE: PairingStoreData = {
-  dmPolicy: (process.env.CHANNELS_DM_POLICY as DMPolicy) || 'pairing',
   users: {},
 };
 
@@ -34,21 +31,6 @@ export const savePairingStore = (data: PairingStoreData): void =>
   safeWriteJSON(PAIRING_STORE_PATH, data);
 
 // ---------------------------------------------------------------------------
-// DM Policy
-// ---------------------------------------------------------------------------
-
-export const getDMPolicy = (): DMPolicy => {
-  const store = loadPairingStore();
-  return store.dmPolicy;
-};
-
-export const setDMPolicy = (policy: DMPolicy): void => {
-  const store = loadPairingStore();
-  store.dmPolicy = policy;
-  savePairingStore(store);
-};
-
-// ---------------------------------------------------------------------------
 // User lookups
 // ---------------------------------------------------------------------------
 
@@ -63,10 +45,6 @@ export const getUser = (
 export const getAllUsers = (): ChannelUser[] => {
   const store = loadPairingStore();
   return Object.values(store.users);
-};
-
-export const getPendingUsers = (): ChannelUser[] => {
-  return getAllUsers().filter((u) => u.status === 'pending');
 };
 
 // ---------------------------------------------------------------------------
@@ -88,8 +66,6 @@ const ensureUser = (
       channelUserId,
       displayName,
       status: 'pending',
-      pairingCode: null,
-      pairingCodeExpiry: null,
       cruxSessionId: null,
       cruxUserId: null,
       createdAt: Date.now(),
@@ -118,94 +94,9 @@ export const ensureApprovedUser = (
 };
 
 // ---------------------------------------------------------------------------
-// Pairing code
-// ---------------------------------------------------------------------------
-
-/**
- * Generate a 6-digit pairing code with 10-minute expiry.
- * Returns the code string.
- */
-export const createPairingCode = (
-  channelType: ChannelType,
-  channelUserId: string,
-  displayName: string,
-): string => {
-  const { store, user } = ensureUser(channelType, channelUserId, displayName);
-
-  const code = String(Math.floor(100000 + Math.random() * 900000)); // 6-digit
-  user.pairingCode = code;
-  user.pairingCodeExpiry = Date.now() + 10 * 60 * 1000; // 10 minutes
-  user.status = 'pending';
-
-  savePairingStore(store);
-  return code;
-};
-
-/**
- * Approve a user by matching their pairing code.
- * Returns the user if found & code valid, null otherwise.
- */
-export const approveByCode = (code: string): ChannelUser | null => {
-  const store = loadPairingStore();
-
-  for (const user of Object.values(store.users)) {
-    if (
-      user.pairingCode === code &&
-      user.pairingCodeExpiry &&
-      user.pairingCodeExpiry > Date.now()
-    ) {
-      user.status = 'approved';
-      user.pairingCode = null;
-      user.pairingCodeExpiry = null;
-      savePairingStore(store);
-      return user;
-    }
-  }
-
-  return null;
-};
-
-// ---------------------------------------------------------------------------
-// Block / Unblock
-// ---------------------------------------------------------------------------
-
-export const blockUser = (
-  channelType: ChannelType,
-  channelUserId: string,
-): boolean => {
-  const store = loadPairingStore();
-  const key = userKey(channelType, channelUserId);
-  const user = store.users[key];
-  if (!user) return false;
-
-  user.status = 'blocked';
-  user.cruxSessionId = null;
-  savePairingStore(store);
-  return true;
-};
-
-export const setUserStatus = (
-  channelType: ChannelType,
-  channelUserId: string,
-  status: UserStatus,
-): boolean => {
-  const store = loadPairingStore();
-  const key = userKey(channelType, channelUserId);
-  const user = store.users[key];
-  if (!user) return false;
-
-  user.status = status;
-  savePairingStore(store);
-  return true;
-};
-
-// ---------------------------------------------------------------------------
 // Session binding
 // ---------------------------------------------------------------------------
 
-/**
- * Link a Crux session ID to a channel user
- */
 export const bindSession = (
   channelType: ChannelType,
   channelUserId: string,
@@ -220,9 +111,6 @@ export const bindSession = (
   }
 };
 
-/**
- * Reverse lookup: find user by their bound session ID
- */
 export const getUserBySessionId = (sessionId: string): ChannelUser | null => {
   const store = loadPairingStore();
   for (const user of Object.values(store.users)) {

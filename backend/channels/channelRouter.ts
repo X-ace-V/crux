@@ -7,7 +7,6 @@ import fs from 'fs';
 import path from 'path';
 import type { SessionState } from '../state.js';
 import { globalState } from '../state.js';
-import { sendSSE } from '../services/sse.js';
 import {
   createSession as smCreateSession,
   getSession as smGetSession,
@@ -38,11 +37,8 @@ import {
 import { formatAIResponse, splitMessage } from './responseFormatter.js';
 import { isCommand, parseCommand, matchProjectCommand, generateHelpText, generateStartText, generateStatusText } from './commandParser.js';
 import {
-  getDMPolicy,
   getUser,
-  createPairingCode,
   bindSession,
-  setUserStatus,
   ensureApprovedUser,
 } from './pairingStore.js';
 import { getLinkedTelegramUser } from '../services/storage/database.js';
@@ -69,6 +65,7 @@ import type {
   ChannelType,
   ChannelSessionBinding,
 } from './types.js';
+import { sendChannelError } from './errors/channelErrors.js';
 
 // ---------------------------------------------------------------------------
 // Adapter registry
@@ -218,17 +215,7 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   const adapter = adapters.get(msg.channelType);
   if (!adapter) return;
 
-  // Check DM policy
-  const policy = getDMPolicy();
-  if (policy === 'disabled') {
-    await adapter.sendTextMessage(
-      msg.channelUserId,
-      'Messaging is currently disabled. Please use the web interface.',
-    );
-    return;
-  }
-
-  // Telegram auth gate: only linked users can proceed, skip pairing flow entirely
+  // Telegram: only linked users can proceed
   if (msg.channelType === 'telegram') {
     const linked = await getLinkedTelegramUser(msg.channelUserId);
     if (!linked) {
@@ -240,65 +227,9 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
     return;
   }
 
-  // Look up existing user
-  const user = getUser(msg.channelType, msg.channelUserId);
-
-  if (policy === 'open') {
-    // Open mode: auto-approve everyone
-    if (!user || user.status !== 'approved') {
-      createPairingCode(msg.channelType, msg.channelUserId, msg.displayName);
-      setUserStatus(msg.channelType, msg.channelUserId, 'approved');
-    }
-    await routeApprovedMessage(msg, adapter);
-    return;
-  }
-
-  if (!user || user.status === 'pending') {
-    // New or pending user — start pairing flow
-    await handlePairingFlow(msg, adapter);
-    return;
-  }
-
-  if (user.status === 'blocked') {
-    // Silently ignore blocked users
-    return;
-  }
-
-  // Approved user
+  // WhatsApp: auto-approve — QR scan is the trust boundary
+  ensureApprovedUser(msg.channelType, msg.channelUserId, msg.displayName, null);
   await routeApprovedMessage(msg, adapter);
-};
-
-/**
- * Handle the pairing flow for new/pending users
- */
-const handlePairingFlow = async (
-  msg: ChannelMessage,
-  adapter: ChannelAdapter,
-): Promise<void> => {
-  const code = createPairingCode(msg.channelType, msg.channelUserId, msg.displayName);
-
-  // Send pairing code to user
-  await adapter.sendTextMessage(
-    msg.channelUserId,
-    [
-      `Welcome to *Crux AI*!`,
-      '',
-      `Your pairing code is: *${code}*`,
-      '',
-      'Share this code with the admin to get approved.',
-      'The code expires in 10 minutes.',
-    ].join('\n'),
-  );
-
-  // Notify web UI
-  sendSSE('channel_pairing_request', {
-    channelType: msg.channelType,
-    channelUserId: msg.channelUserId,
-    displayName: msg.displayName,
-    code,
-  });
-
-  console.log(`[CHANNEL] Pairing code ${code} generated for ${msg.channelType}:${msg.channelUserId}`);
 };
 
 /**
@@ -991,6 +922,7 @@ const sendToAI = async (
     // Resolve or create session
     const sessionState = await resolveSession(msg);
     if (!sessionState || !sessionState.client || !sessionState.opencodeSession?.id) {
+      sendChannelError(msg.channelType as 'whatsapp' | 'telegram', 'SESSION_FAILED');
       await adapter.sendTextMessage(
         msg.channelUserId,
         'Failed to initialize AI session. Please try again.',
@@ -1128,6 +1060,7 @@ const firePrompt = async (
     })
     .catch((err: Error) => {
       console.error(`[CHANNEL] Prompt error for ${msg.channelUserId}:`, err);
+      sendChannelError(msg.channelType as 'whatsapp' | 'telegram', 'SESSION_FAILED');
       // On error, release busy lock so buffered messages can proceed
       busySessions.delete(sessionState.sessionId);
       drainPromptBuffer(sessionState.sessionId);
