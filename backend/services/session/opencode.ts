@@ -1,8 +1,9 @@
 // services/opencode.ts
-import { spawn } from 'child_process';
+import { spawn, execSync } from 'child_process';
 import { createOpencodeClient } from '@opencode-ai/sdk';
 import type { Session } from '@opencode-ai/sdk';
-import { OPENCODE_CMD } from '../../config.js';
+import fs from 'fs';
+import { OPENCODE_CMD, CRUX_DATA_DIR } from '../../config.js';
 import { SessionState, OpencodeClient } from '../../state.js';
 import { sendSSE } from '../sse.js';
 import path from 'path';
@@ -40,11 +41,91 @@ const buildApiKeyEnvVars = (username?: string | null): Record<string, string> =>
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Path patterns to strip from log messages before forwarding to SSE clients
+const BACKEND_SOURCE_DIR = path.resolve(__dirname, '../..');
+const BACKEND_DIR_REGEX = new RegExp(
+  BACKEND_SOURCE_DIR.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+  'g',
+);
+
+/**
+ * Strip sensitive absolute paths from CLI log output before forwarding to SSE.
+ * Prevents the backend source directory from leaking through CLI output.
+ */
+const sanitizeLogMessage = (msg: string): string => {
+  return msg.replace(BACKEND_DIR_REGEX, '[backend]');
+};
+
+// ── SRT (Sandbox Runtime) availability detection ──
+
+let srtAvailable: boolean | null = null;
+
+const isSrtAvailable = (): boolean => {
+  if (srtAvailable !== null) return srtAvailable;
+  try {
+    const srtBin = path.resolve(__dirname, '../../node_modules/.bin/srt');
+    execSync(`${srtBin} echo test`, { stdio: 'pipe', timeout: 5000 });
+    srtAvailable = true;
+  } catch {
+    console.warn('[SRT] sandbox-runtime not available, falling back to application-level restrictions');
+    srtAvailable = false;
+  }
+  return srtAvailable;
+};
+
+// Domains the opencode server needs for AI provider API calls and tool usage
+const SRT_ALLOWED_DOMAINS = [
+  // AI providers
+  'api.anthropic.com', '*.anthropic.com',
+  'api.openai.com', '*.openai.com',
+  'generativelanguage.googleapis.com', '*.googleapis.com',
+  'api.deepseek.com',
+  'api.x.ai',
+  'dashscope.aliyuncs.com',
+  'api.moonshot.cn',
+  'api.minimax.chat',
+  // MCP servers
+  'mcp.context7.com', 'mcp.excalidraw.com', 'mcp.notion.com', 'mcp.canva.com',
+  'stitch.googleapis.com',
+  // Package registries (for skill scripts)
+  'registry.npmjs.org', '*.npmjs.org',
+  'pypi.org', '*.pypi.org', 'files.pythonhosted.org',
+  // GitHub (for MCP auth)
+  'github.com', '*.github.com', 'api.githubcopilot.com',
+];
+
+const buildSrtConfig = (cwd: string) => {
+  const home = process.env.HOME || '';
+  return {
+    filesystem: {
+      // Read: allowed everywhere by default, deny sensitive directories
+      denyRead: ['~/.ssh', '~/.aws', '~/.gnupg'],
+      // Write: denied everywhere by default — allow CWD, /tmp,
+      // and opencode's own data/config directories
+      allowWrite: [
+        cwd,
+        '/tmp', '/private/tmp',
+        `${home}/.local/share/opencode`,
+        `${home}/.config/opencode`,
+        `${home}/.cache`,
+        CRUX_DATA_DIR,
+      ],
+      denyWrite: [],
+    },
+    network: {
+      allowedDomains: SRT_ALLOWED_DOMAINS,
+      deniedDomains: [],
+      allowLocalBinding: true,
+    },
+  };
+};
+
 // OpenCode base config for FULL mode (folder connected)
 const buildFullModeConfig = () => ({
   permission: {
     question: 'deny',
-    websearch: 'allow',  // Enable built-in Exa websearch
+    websearch: 'allow',
+    external_directory: 'deny',
   },
   // Load custom plugin with tools
   plugin: [
@@ -94,12 +175,30 @@ const buildSandboxModeConfig = () => ({
 export const startOpencodeServer = (sessionState: SessionState, cwd: string, sandboxMode: boolean = false): Promise<string> => {
   return new Promise((resolve, reject) => {
     const port = sessionState.port;
-    console.log(`[SERVER] Spawning ${OPENCODE_CMD} on port ${port}... (${sandboxMode ? 'SANDBOX' : 'FULL'} mode)`);
+    const useSrt = isSrtAvailable();
+    console.log(`[SERVER] Spawning ${OPENCODE_CMD} on port ${port}... (${sandboxMode ? 'SANDBOX' : 'FULL'} mode${useSrt ? ' + SRT' : ''})`);
 
     // Use different config based on mode
     const config = sandboxMode ? buildSandboxModeConfig() : buildFullModeConfig();
 
-    const proc = spawn(OPENCODE_CMD, ['serve', '--port', port.toString()], {
+    let command: string;
+    let args: string[];
+
+    if (useSrt) {
+      // Write SRT config to /tmp, spawn srt, then delete immediately.
+      // SRT reads the config synchronously at startup — by the time the
+      // sandboxed process is running, the file is already gone.
+      const srtConfigPath = path.join('/tmp', `srt-${sessionState.sessionId}.json`);
+      fs.writeFileSync(srtConfigPath, JSON.stringify(buildSrtConfig(cwd)));
+      const srtBin = path.resolve(__dirname, '../../node_modules/.bin/srt');
+      command = `'${srtBin}'`;
+      args = ['--settings', `'${srtConfigPath}'`, OPENCODE_CMD, 'serve', '--port', port.toString()];
+    } else {
+      command = OPENCODE_CMD;
+      args = ['serve', '--port', port.toString()];
+    }
+
+    const proc = spawn(command, args, {
       cwd,
       shell: true,
       stdio: 'pipe',
@@ -113,10 +212,19 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
     });
 
     sessionState.serverProcess = proc;
+
+    // Delete SRT config after spawn — srt already read it, no trace left for the sandbox
+    if (useSrt) {
+      const srtConfigPath = path.join('/tmp', `srt-${sessionState.sessionId}.json`);
+      setTimeout(() => {
+        try { fs.unlinkSync(srtConfigPath); } catch {}
+      }, 2000);
+    }
+
     let resolved = false;
 
     proc.stdout?.on('data', (data: Buffer) => {
-      const msg = data.toString();
+      const msg = sanitizeLogMessage(data.toString());
       sendSSE('log', { type: 'CLI_OUTPUT', message: msg, sessionId: sessionState.sessionId });
       if (msg.includes('http://') && !resolved) {
         resolved = true;
@@ -125,8 +233,9 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
     });
 
     proc.stderr?.on('data', (data: Buffer) => {
-      console.error(`[CLI ERROR] (session ${sessionState.sessionId}): ${data}`);
-      sendSSE('log', { type: 'CLI_ERROR', message: data.toString(), sessionId: sessionState.sessionId });
+      const sanitized = sanitizeLogMessage(data.toString());
+      console.error(`[CLI ERROR] (session ${sessionState.sessionId}): ${sanitized}`);
+      sendSSE('log', { type: 'CLI_ERROR', message: sanitized, sessionId: sessionState.sessionId });
     });
 
     proc.on('close', (code: number | null) => {

@@ -4,6 +4,7 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { assertReadAllowed } from './path-guard.js';
 
 /**
  * Resolve platform-specific Crux data directory (mirrors config.ts logic)
@@ -36,12 +37,14 @@ export const personalizationTools = {
       try {
         // Try new workstyle profile first
         if (fs.existsSync(WORKSTYLE_PATH)) {
+          assertReadAllowed(WORKSTYLE_PATH, PROFILES_DIR);
           const content = fs.readFileSync(WORKSTYLE_PATH, 'utf-8').trim();
           if (content) return content;
         }
 
         // Fallback to legacy personalized.md
         if (fs.existsSync(LEGACY_PROFILE_PATH)) {
+          assertReadAllowed(LEGACY_PROFILE_PATH, CRUX_DIR);
           const content = fs.readFileSync(LEGACY_PROFILE_PATH, 'utf-8').trim();
           if (content) return content;
         }
@@ -61,6 +64,7 @@ export const personalizationTools = {
     async execute() {
       try {
         if (fs.existsSync(PERSONAL_CONTENTS_PATH)) {
+          assertReadAllowed(PERSONAL_CONTENTS_PATH, PROFILES_DIR);
           const content = fs.readFileSync(PERSONAL_CONTENTS_PATH, 'utf-8').trim();
           if (content) return content;
         }

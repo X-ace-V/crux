@@ -13,6 +13,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "^0.0.42",
     "@fastify/cors": "^11.2.0",
     "@fastify/multipart": "^9.4.0",
     "@huggingface/transformers": "^3.8.1",

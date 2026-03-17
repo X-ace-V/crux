@@ -6,6 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { z } from 'zod';
+import { assertReadAllowed } from './path-guard.js';
 
 /**
  * Resolve the daily-summaries directory (same logic as config.ts)
@@ -56,6 +57,10 @@ export const sessionHistoryTools = {
         if (args.date) {
           const targetFile = `${args.date}.md`;
           const filePath = path.join(SUMMARIES_DIR, targetFile);
+
+          // Validate path stays within summaries directory
+          assertReadAllowed(filePath, SUMMARIES_DIR);
+
           if (!fs.existsSync(filePath)) {
             const available = files.slice(0, 10).map(f => f.replace('.md', '')).join(', ');
             return `No summary found for ${args.date}. Available dates: ${available}`;

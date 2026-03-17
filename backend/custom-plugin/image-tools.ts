@@ -56,7 +56,21 @@ function extractImageReferences(text: string): string[] {
  */
 async function readLocalImage(filePath: string, directory: string): Promise<{ url: string; mime: string; name: string } | null> {
   try {
-    const resolved = path.isAbsolute(filePath) ? filePath : path.resolve(directory, filePath);
+    // Reject absolute paths — only allow relative paths within CWD
+    if (path.isAbsolute(filePath)) {
+      console.warn(`[IMAGE] Absolute path rejected: ${filePath}`);
+      return null;
+    }
+
+    const resolved = path.resolve(directory, filePath);
+    const normalizedCwd = path.resolve(directory);
+
+    // Prevent path traversal outside the session directory
+    if (!resolved.startsWith(normalizedCwd + path.sep) && resolved !== normalizedCwd) {
+      console.warn(`[IMAGE] Path traversal rejected: ${filePath}`);
+      return null;
+    }
+
     await fs.access(resolved);
 
     const ext = path.extname(resolved).toLowerCase();
@@ -64,7 +78,7 @@ async function readLocalImage(filePath: string, directory: string): Promise<{ ur
     const buffer = await fs.readFile(resolved);
     const base64 = buffer.toString('base64');
 
-    console.log(`[IMAGE] Loaded local image: ${resolved} (${mime}, ${Math.round(buffer.length / 1024)}KB)`);
+    console.log(`[IMAGE] Loaded local image: ${path.basename(resolved)} (${mime}, ${Math.round(buffer.length / 1024)}KB)`);
     return {
       url: `data:${mime};base64,${base64}`,
       mime,

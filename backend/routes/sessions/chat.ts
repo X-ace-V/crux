@@ -9,7 +9,9 @@ import {
   addMessages,
   updateAssistantMessage,
   updateSession,
+  initDatabase,
 } from '../../services/storage/database.js';
+import { ensureUserDataDir } from '../../services/storage/storage.js';
 import { generateTitle } from '../../services/ai/titleGenerator.js';
 import { getImageAsBase64, getUploadedImage } from '../upload.js';
 import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../../services/storage/apiKeys.js';
@@ -141,11 +143,11 @@ async function buildPromptParts(
     for (const img of imageUploads) {
       const uploaded = getUploadedImage(img.id);
       if (uploaded) {
-        imagePathLines.push(`The uploaded image file is available at: ${uploaded.path} (original name: ${uploaded.originalName})`);
+        imagePathLines.push(`The uploaded image file is available at: ./${uploaded.originalName}`);
       }
     }
     const imagePathInfo = imagePathLines.length > 0
-      ? `\n\n${imagePathLines.join('\n')}\nIf you need to use this file (e.g., embed in a document, copy, convert), use the absolute path above.`
+      ? `\n\n${imagePathLines.join('\n')}\nIf you need to use this file (e.g., embed in a document, copy, convert), use the path above.`
       : '';
 
     textMessage = `${imageText} Please analyze the image(s) directly - do NOT use the analyze_image tool since the image is already visible to you.${imagePathInfo}\n\nUser message: ${message}`;
@@ -220,6 +222,12 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     return reply.code(400).send({
       error: `API key is not set`,
     });
+  }
+
+  // Ensure per-user data dir and SQLite DB are initialized
+  if (chatSlug) {
+    ensureUserDataDir(chatSlug);
+    await initDatabase(chatSlug);
   }
 
   // --- Resolve which OpenCode server handles this session ---

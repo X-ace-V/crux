@@ -83,6 +83,75 @@ export const loadSkill = (skillName: string): Skill | null => {
 };
 
 /**
+ * Load a skill for an active session: copies asset files (scripts, templates)
+ * into {sessionCwd}/.crux-skills/{skillName}/ and replaces {{SKILL_DIR}}
+ * with a relative path so the AI never sees absolute backend paths.
+ */
+export const loadSkillForSession = (skillName: string, sessionCwd: string): Skill | null => {
+  // Locate the skill source directory (built-in first, then custom)
+  let sourceDir: string | null = null;
+  let isCustom = false;
+
+  const builtInDir = path.join(SKILLS_DIR, skillName);
+  const builtInPath = path.join(builtInDir, 'SKILL.md');
+
+  if (fs.existsSync(builtInPath)) {
+    sourceDir = builtInDir;
+  }
+  // Custom skill lookup would go here if custom skills gain username context
+
+  if (!sourceDir) {
+    console.warn(`[SKILLS] Skill not found: ${skillName}`);
+    return null;
+  }
+
+  const skillMdPath = path.join(sourceDir, 'SKILL.md');
+
+  try {
+    const content = fs.readFileSync(skillMdPath, 'utf-8');
+    const { name, description, body } = parseFrontmatter(content);
+
+    // Copy non-SKILL.md assets into the session sandbox
+    const sandboxSkillDir = path.join(sessionCwd, '.crux-skills', skillName);
+    copySkillAssets(sourceDir, sandboxSkillDir);
+
+    // Replace {{SKILL_DIR}} with a relative path (no absolute backend path leaks)
+    const relativePath = `./.crux-skills/${skillName}`;
+    const resolvedBody = body.replaceAll('{{SKILL_DIR}}', relativePath);
+
+    return { name: name || skillName, description, content: resolvedBody, isCustom };
+  } catch (error) {
+    console.error(`[SKILLS] Failed to load skill for session ${skillName}:`, error);
+    return null;
+  }
+};
+
+/**
+ * Copy skill asset files (scripts, templates) from source to destination.
+ * Skips SKILL.md itself — only copies supporting files.
+ */
+const copySkillAssets = (sourceDir: string, destDir: string): void => {
+  if (!fs.existsSync(sourceDir)) return;
+
+  const entries = fs.readdirSync(sourceDir, { withFileTypes: true });
+  for (const entry of entries) {
+    // Skip SKILL.md — it's not an asset the AI needs on disk
+    if (entry.name.toUpperCase() === 'SKILL.MD') continue;
+
+    const srcPath = path.join(sourceDir, entry.name);
+    const destPath = path.join(destDir, entry.name);
+
+    if (entry.isDirectory()) {
+      fs.mkdirSync(destPath, { recursive: true });
+      copySkillAssets(srcPath, destPath);
+    } else {
+      fs.mkdirSync(path.dirname(destPath), { recursive: true });
+      fs.copyFileSync(srcPath, destPath);
+    }
+  }
+};
+
+/**
  * Load all skills (built-in + custom from skills-store)
  */
 export const loadAllSkills = (userId?: string): Skill[] => {

@@ -124,7 +124,6 @@ export const listFilesRoute = async (
 
   return reply.send({
     files,
-    rootPath: rootDir,
     truncated,
   });
 };

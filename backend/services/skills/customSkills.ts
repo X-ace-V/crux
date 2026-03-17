@@ -6,9 +6,9 @@ import path from 'path';
 import { getUserPaths } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 
-/** Resolve paths — per-user (username required) */
+/** Resolve paths — per-user (returns null if no username provided) */
 const resolveSkillPaths = (username?: string) => {
-  if (!username) throw new Error('[CustomSkills] username is required for per-user storage');
+  if (!username) return null;
   const paths = getUserPaths(username);
   return { registryPath: paths.customSkillsPath, storePath: paths.skillsStorePath, dataDir: paths.userDir };
 };
@@ -30,13 +30,15 @@ export interface CustomSkillConfig {
 // Per-user dirs are created by ensureUserDataDir — no global dir creation needed
 
 export const loadCustomSkillsRegistry = (userId?: string): Record<string, CustomSkillConfig> => {
-  const { registryPath } = resolveSkillPaths(userId);
-  return safeReadJSON<Record<string, CustomSkillConfig>>(registryPath, {});
+  const resolved = resolveSkillPaths(userId);
+  if (!resolved) return {};
+  return safeReadJSON<Record<string, CustomSkillConfig>>(resolved.registryPath, {});
 };
 
 export const saveCustomSkillsRegistry = (data: Record<string, CustomSkillConfig>, userId?: string): void => {
-  const { registryPath } = resolveSkillPaths(userId);
-  safeWriteJSON(registryPath, data);
+  const resolved = resolveSkillPaths(userId);
+  if (!resolved) throw new Error('[CustomSkills] username is required to save registry');
+  safeWriteJSON(resolved.registryPath, data);
 };
 
 // ============================================
@@ -91,7 +93,9 @@ export const addCustomSkill = (opts: {
   files: Record<string, Buffer>;
   userId?: string;
 }): CustomSkillConfig => {
-  const { storePath } = resolveSkillPaths(opts.userId);
+  const resolved = resolveSkillPaths(opts.userId);
+  if (!resolved) throw new Error('[CustomSkills] username is required to add skills');
+  const { storePath } = resolved;
   if (!fs.existsSync(storePath)) fs.mkdirSync(storePath, { recursive: true });
 
   // Read SKILL.md from files and derive name (case-insensitive)
@@ -158,7 +162,9 @@ export const removeCustomSkill = (id: string, userId?: string): boolean => {
   const registry = loadCustomSkillsRegistry(userId);
   if (!registry[id]) return false;
 
-  const { storePath } = resolveSkillPaths(userId);
+  const resolved = resolveSkillPaths(userId);
+  if (!resolved) throw new Error('[CustomSkills] username is required to remove skills');
+  const { storePath } = resolved;
   // Remove from skills-store
   const skillDir = path.join(storePath, id);
   if (fs.existsSync(skillDir)) {
@@ -216,7 +222,9 @@ export const updateSkillContent = (
   }
 
   // Write updated SKILL.md
-  const { storePath } = resolveSkillPaths(userId);
+  const resolved = resolveSkillPaths(userId);
+  if (!resolved) throw new Error('[CustomSkills] username is required to update skill content');
+  const { storePath } = resolved;
   const skillMdPath = path.join(storePath, id, 'SKILL.md');
   fs.writeFileSync(skillMdPath, content, 'utf-8');
 
@@ -291,7 +299,9 @@ export const deploySkillsToProject = async (projectPath: string, userId?: string
 
     if (!shouldDeploy) continue;
 
-    const { storePath: deployStorePath } = resolveSkillPaths(userId);
+    const deployResolved = resolveSkillPaths(userId);
+    if (!deployResolved) continue;
+    const { storePath: deployStorePath } = deployResolved;
     const srcDir = path.join(deployStorePath, skill.id);
     if (!fs.existsSync(srcDir)) {
       console.warn(`[CustomSkills] Skill store dir missing for ${skill.id}, skipping`);

@@ -2,7 +2,8 @@
 // Skills management tools for the OpenCode agent
 
 import { z } from 'zod';
-import { loadAllSkills, loadSkill } from '../services/skills/skills.js';
+import { loadAllSkills, loadSkillForSession } from '../services/skills/skills.js';
+import type { ToolContext } from '@opencode-ai/plugin/tool';
 import { loadCustomSkillsRegistry } from '../services/skills/customSkills.js';
 
 /**
@@ -53,7 +54,7 @@ First use find_skills to see available skills, then use this tool with the skill
     args: {
       skill_name: z.string().describe('The exact name of the skill to load (from find_skills)'),
     },
-    async execute(args: { skill_name: string }) {
+    async execute(args: { skill_name: string }, ctx: ToolContext) {
       const { skill_name } = args;
 
       if (!skill_name || skill_name.trim() === '') {
@@ -61,7 +62,7 @@ First use find_skills to see available skills, then use this tool with the skill
       }
 
       try {
-        const skill = loadSkill(skill_name);
+        const skill = loadSkillForSession(skill_name, ctx.directory);
 
         if (!skill) {
           return `Skill not found: "${skill_name}"\n\nUse find_skills to see available skills.`;

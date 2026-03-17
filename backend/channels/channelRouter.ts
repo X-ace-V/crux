@@ -379,7 +379,7 @@ const handleProjectsCommand = async (
   const lines = ['*Registered Projects*', ''];
   projects.forEach((p, i) => {
     lines.push(`${i + 1}. ${p.name}`);
-    lines.push(`   📁 ${p.path}`);
+    lines.push(`   📁 ${path.basename(p.path)}`);
   });
   lines.push('', 'Use /<folder-name> to open a project session.');
 
@@ -458,7 +458,7 @@ const handleDynamicProjectCommand = async (
 
     await adapter.sendTextMessage(
       msg.channelUserId,
-      `Connected to *${project.name}*\n📁 ${project.path}`,
+      `Connected to *${project.name}*\n📁 ${path.basename(project.path)}`,
     );
 
     console.log(`[CHANNEL] Project session created: ${sessionId} -> ${project.path}`);
@@ -1274,8 +1274,16 @@ const sendCreatedFiles = async (
         ? filePath
         : basePath ? path.join(basePath, filePath) : null;
 
-      if (!absPath) return false;
+      if (!absPath || !basePath) return false;
       if (sentFiles.has(absPath)) return false; // Already sent
+
+      // Enforce session directory boundary
+      const normalizedBase = path.resolve(basePath);
+      if (!path.resolve(absPath).startsWith(normalizedBase + path.sep) && path.resolve(absPath) !== normalizedBase) {
+        console.warn(`[CHANNEL] Blocked file outside session boundary: ${path.basename(absPath)}`);
+        return false;
+      }
+
       if (!fs.existsSync(absPath)) return false;
 
       const stats = fs.statSync(absPath);
