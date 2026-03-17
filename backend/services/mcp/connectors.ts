@@ -1,8 +1,9 @@
 // services/mcp/connectors.ts
-// MCP connector state — backed by Neon Postgres via Prisma
+// MCP connector state — per-user connections in Neon, metadata from static registry
 
 import { prisma } from '../../lib/prisma.js';
 import { encrypt, decrypt } from '../../lib/encryption.js';
+import { getMCPAuthConfig, getAllMCPConfigs } from './mcpAuth.js';
 
 // --- Types ---
 
@@ -19,19 +20,18 @@ export interface ConnectorInfo {
 
 /**
  * Get all connectors for a user.
- * JOINs mcp_connector_configs with user_mcp_connections.
+ * Merges static registry with per-user connection state from DB.
  */
 export const getAllConnectors = async (userId: string): Promise<ConnectorInfo[]> => {
-  const configs = await prisma.mcpConnectorConfig.findMany({
-    include: {
-      connections: {
-        where: { userId },
-      },
-    },
+  const allConfigs = getAllMCPConfigs();
+  const userConnections = await prisma.userMcpConnection.findMany({
+    where: { userId },
   });
 
-  return configs.map(config => {
-    const conn = config.connections[0]; // unique constraint ensures 0 or 1
+  const connMap = new Map(userConnections.map(c => [c.connectorId, c]));
+
+  return Object.values(allConfigs).map(config => {
+    const conn = connMap.get(config.id);
     return {
       id: config.id,
       name: config.name,
@@ -46,18 +46,13 @@ export const getAllConnectors = async (userId: string): Promise<ConnectorInfo[]>
  * Get a single connector's status for a user.
  */
 export const getConnector = async (userId: string, id: string): Promise<ConnectorInfo | null> => {
-  const config = await prisma.mcpConnectorConfig.findUnique({
-    where: { id },
-    include: {
-      connections: {
-        where: { userId },
-      },
-    },
-  });
-
+  const config = getMCPAuthConfig(id);
   if (!config) return null;
 
-  const conn = config.connections[0];
+  const conn = await prisma.userMcpConnection.findUnique({
+    where: { userId_connectorId: { userId, connectorId: id } },
+  });
+
   return {
     id: config.id,
     name: config.name,

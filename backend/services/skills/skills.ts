@@ -85,7 +85,7 @@ export const loadSkill = (skillName: string): Skill | null => {
 /**
  * Load all skills (built-in + custom from skills-store)
  */
-export const loadAllSkills = (): Skill[] => {
+export const loadAllSkills = (userId?: string): Skill[] => {
   const skills: Skill[] = [];
 
   // Load built-in skills
@@ -108,9 +108,11 @@ export const loadAllSkills = (): Skill[] => {
   }
 
   // Load custom skills from per-user skills-store (skipped without username)
-  const registry = loadCustomSkillsRegistry();
+  if (!userId) return skills;
+  const registry = loadCustomSkillsRegistry(userId);
+  const { skillsStorePath } = getUserPaths(userId);
   for (const [id, config] of Object.entries(registry)) {
-    const customDir = '';
+    const customDir = path.join(skillsStorePath, id);
     const customPath = path.join(customDir, 'SKILL.md');
     if (!fs.existsSync(customPath)) continue;
 

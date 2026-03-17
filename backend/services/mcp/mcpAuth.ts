@@ -9,8 +9,6 @@ import { state } from '../../state.js';
 import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } from './connectors.js';
 import { getUserPaths, CRUX_DATA_DIR } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
-import { prisma } from '../../lib/prisma.js';
-import { decrypt } from '../../lib/encryption.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -50,61 +48,123 @@ export interface CustomMCPConfig {
   addedAt: string;
 }
 
-// In-memory cache of MCP auth configs (populated from Neon at startup)
+// In-memory cache of MCP auth configs (populated at startup from static registry)
 let mcpAuthConfigs: Record<string, MCPAuthConfig> = {};
 
+// Static mapping: connector ID → env var names for platform OAuth secrets
+const PLATFORM_OAUTH_ENV_MAP: Record<string, { clientIdEnv: string; clientSecretEnv: string }> = {
+  github: { clientIdEnv: 'GITHUB_CLIENT_ID', clientSecretEnv: 'GITHUB_CLIENT_SECRET' },
+  gmail:  { clientIdEnv: 'GOOGLE_CLIENT_ID', clientSecretEnv: 'GOOGLE_CLIENT_SECRET' },
+};
+
 // ============================================
-// Startup: Load configs from Neon
+// Static Built-in Connector Registry
+// ============================================
+
+const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
+  {
+    id: 'github',
+    name: 'GitHub',
+    url: 'https://api.githubcopilot.com/mcp/',
+    authType: 'custom_oauth',
+    authorizationUrl: 'https://github.com/login/oauth/authorize',
+    tokenUrl: 'https://github.com/login/oauth/access_token',
+    scopes: ['repo', 'read:org', 'read:user'],
+  },
+  {
+    id: 'notion',
+    name: 'Notion',
+    url: 'https://mcp.notion.com/mcp',
+    authType: 'opencode_oauth',
+  },
+  {
+    id: 'context7',
+    name: 'Context7',
+    url: 'https://mcp.context7.com/mcp',
+    authType: 'none',
+  },
+  {
+    id: 'canva',
+    name: 'Canva',
+    url: 'https://mcp.canva.com/mcp',
+    authType: 'opencode_oauth',
+  },
+  {
+    id: 'excalidraw',
+    name: 'Excalidraw',
+    url: 'https://mcp.excalidraw.com/mcp',
+    authType: 'none',
+  },
+  {
+    id: 'stitch',
+    name: 'Stitch',
+    url: 'https://stitch.googleapis.com/mcp',
+    authType: 'api_key',
+  },
+  {
+    id: 'chrome-browser',
+    name: 'Chrome Browser',
+    url: 'http://127.0.0.1:3000/api/chrome-mcp',
+    authType: 'none',
+  },
+  {
+    id: 'remotion',
+    name: 'Remotion Video',
+    url: process.env.REMOTION_MCP_URL || 'https://still-feather-l5mwy.run.mcp-use.com/mcp',
+    authType: 'none',
+  },
+  {
+    id: 'framer',
+    name: 'Framer',
+    authType: 'mcp_url',
+  },
+  {
+    id: 'gmail',
+    name: 'Google Workspace',
+    authType: 'custom_oauth',
+    type: 'local',
+    authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+    tokenUrl: 'https://oauth2.googleapis.com/token',
+    scopes: [
+      'https://www.googleapis.com/auth/gmail.modify',
+      'https://www.googleapis.com/auth/gmail.send',
+      'https://www.googleapis.com/auth/calendar.events',
+      'https://www.googleapis.com/auth/spreadsheets',
+      'https://www.googleapis.com/auth/drive',
+      'https://www.googleapis.com/auth/presentations',
+    ],
+    extraAuthParams: { access_type: 'offline', prompt: 'consent', response_type: 'code' },
+    tokenContentType: 'form',
+    command: ['npx', 'tsx', path.resolve(__dirname, '..', '..', 'google-workspace', 'index.ts')],
+  },
+];
+
+// ============================================
+// Startup: Populate in-memory cache from static registry
 // ============================================
 
 /**
- * Load all MCP connector configs from Neon, decrypt secrets, and populate in-memory cache.
- * Called once at server startup.
+ * Load built-in MCP configs from the static registry and inject
+ * platform OAuth secrets from env vars. Called once at server startup.
  */
-export const loadMCPAuthConfigs = async (): Promise<void> => {
-  try {
-    const configs = await prisma.mcpConnectorConfig.findMany();
+export const loadMCPAuthConfigs = (): void => {
+  for (const connector of BUILTIN_CONNECTORS) {
+    const config = { ...connector };
 
-    for (const config of configs) {
-      let clientId: string | undefined;
-      let clientSecret: string | undefined;
-
-      if (config.clientIdEnc) {
-        try { clientId = decrypt(config.clientIdEnc); } catch { console.warn(`[MCPAuth] Failed to decrypt clientId for ${config.id}`); }
+    // Inject platform OAuth secrets from env vars
+    const envMapping = PLATFORM_OAUTH_ENV_MAP[connector.id];
+    if (envMapping) {
+      config.clientId = process.env[envMapping.clientIdEnv];
+      config.clientSecret = process.env[envMapping.clientSecretEnv];
+      if (connector.authType === 'custom_oauth' && (!config.clientId || !config.clientSecret)) {
+        console.warn(`[MCPAuth] Missing env vars for ${connector.id}: ${envMapping.clientIdEnv} / ${envMapping.clientSecretEnv}`);
       }
-      if (config.clientSecretEnc) {
-        try { clientSecret = decrypt(config.clientSecretEnc); } catch { console.warn(`[MCPAuth] Failed to decrypt clientSecret for ${config.id}`); }
-      }
-
-      const authConfig: MCPAuthConfig = {
-        id: config.id,
-        name: config.name,
-        url: config.url ?? undefined,
-        authType: config.authType as MCPAuthType,
-        type: (config.transportType as 'local' | 'remote') ?? 'remote',
-        clientId,
-        clientSecret,
-        authorizationUrl: config.authorizationUrl ?? undefined,
-        tokenUrl: config.tokenUrl ?? undefined,
-        scopes: config.scopes ? JSON.parse(config.scopes) : undefined,
-        extraAuthParams: config.extraAuthParams ? JSON.parse(config.extraAuthParams) : undefined,
-        tokenContentType: config.tokenContentType as 'json' | 'form' | undefined,
-        command: config.command ? JSON.parse(config.command) : undefined,
-        env: config.envTemplate ? JSON.parse(config.envTemplate) : undefined,
-      };
-
-      // Fix gmail command path to be absolute
-      if (config.id === 'gmail' && authConfig.command) {
-        authConfig.command = ['npx', 'tsx', path.resolve(__dirname, '..', '..', 'google-workspace', 'index.ts')];
-      }
-
-      mcpAuthConfigs[config.id] = authConfig;
     }
 
-    console.log(`[MCPAuth] Loaded ${configs.length} MCP config(s) from Neon`);
-  } catch (err) {
-    console.error('[MCPAuth] Failed to load configs from Neon, falling back to empty:', err);
+    mcpAuthConfigs[connector.id] = config;
   }
+
+  console.log(`[MCPAuth] Loaded ${BUILTIN_CONNECTORS.length} built-in MCP config(s)`);
 };
 
 /**
@@ -129,6 +189,9 @@ export const MCP_AUTH_CONFIGS = new Proxy({} as Record<string, MCPAuthConfig>, {
 export const getMCPAuthConfig = (mcpId: string): MCPAuthConfig | null => {
   return mcpAuthConfigs[mcpId] || null;
 };
+
+// Get all loaded MCP configs (built-in + custom)
+export const getAllMCPConfigs = (): Record<string, MCPAuthConfig> => mcpAuthConfigs;
 
 // Check if MCP requires custom OAuth
 export const requiresCustomOAuth = (mcpId: string): boolean => {

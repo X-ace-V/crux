@@ -73,39 +73,8 @@ ensureEncryptionKey();
 ensureCruxRootDir();
 console.log(`[SERVER] Crux data directory: ${CRUX_DATA_DIR}`);
 
-// Load MCP connector configs from Neon (decrypts secrets)
-// Auto-seed if Neon table is empty but old env vars exist
-import { prisma } from './lib/prisma.js';
-import { encrypt } from './lib/encryption.js';
-const configCount = await prisma.mcpConnectorConfig.count();
-if (configCount === 0 && (process.env.GITHUB_CLIENT_ID || process.env.GOOGLE_CLIENT_ID || process.env.NOTION_CLIENT_ID)) {
-  console.log('[SERVER] MCP connector configs table is empty but OAuth env vars found — auto-seeding...');
-  const seedConfigs = [
-    { id: 'github', name: 'GitHub', url: 'https://api.githubcopilot.com/mcp/', authType: 'custom_oauth', clientIdEnv: 'GITHUB_CLIENT_ID', clientSecretEnv: 'GITHUB_CLIENT_SECRET', authorizationUrl: 'https://github.com/login/oauth/authorize', tokenUrl: 'https://github.com/login/oauth/access_token', scopes: '["repo","read:org","read:user"]' },
-    { id: 'notion', name: 'Notion', url: 'https://mcp.notion.com/mcp', authType: 'opencode_oauth' },
-    { id: 'context7', name: 'Context7', url: 'https://mcp.context7.com/mcp', authType: 'none' },
-    { id: 'canva', name: 'Canva', url: 'https://mcp.canva.com/mcp', authType: 'opencode_oauth' },
-    { id: 'excalidraw', name: 'Excalidraw', url: 'https://mcp.excalidraw.com/mcp', authType: 'none' },
-    { id: 'stitch', name: 'Stitch', url: 'https://stitch.googleapis.com/mcp', authType: 'api_key' },
-    { id: 'chrome-browser', name: 'Chrome Browser', url: 'http://127.0.0.1:3000/api/chrome-mcp', authType: 'none' },
-    { id: 'remotion', name: 'Remotion Video', url: process.env.REMOTION_MCP_URL || 'https://still-feather-l5mwy.run.mcp-use.com/mcp', authType: 'none' },
-    { id: 'framer', name: 'Framer', authType: 'mcp_url' },
-    { id: 'gmail', name: 'Google Workspace', authType: 'custom_oauth', transportType: 'local', clientIdEnv: 'GOOGLE_CLIENT_ID', clientSecretEnv: 'GOOGLE_CLIENT_SECRET', authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth', tokenUrl: 'https://oauth2.googleapis.com/token', scopes: '["https://www.googleapis.com/auth/gmail.modify","https://www.googleapis.com/auth/gmail.send","https://www.googleapis.com/auth/calendar.events","https://www.googleapis.com/auth/spreadsheets","https://www.googleapis.com/auth/drive","https://www.googleapis.com/auth/presentations"]', extraAuthParams: '{"access_type":"offline","prompt":"consent","response_type":"code"}', tokenContentType: 'form', command: '["npx","tsx","google-workspace/index.ts"]' },
-  ] as const;
-
-  for (const cfg of seedConfigs) {
-    const clientIdEnc = ('clientIdEnv' in cfg && cfg.clientIdEnv && process.env[cfg.clientIdEnv]) ? encrypt(process.env[cfg.clientIdEnv]!) : null;
-    const clientSecretEnc = ('clientSecretEnv' in cfg && cfg.clientSecretEnv && process.env[cfg.clientSecretEnv]) ? encrypt(process.env[cfg.clientSecretEnv]!) : null;
-    await prisma.mcpConnectorConfig.upsert({
-      where: { id: cfg.id },
-      create: { id: cfg.id, name: cfg.name, url: ('url' in cfg ? cfg.url : null) ?? null, authType: cfg.authType, transportType: ('transportType' in cfg ? cfg.transportType : 'remote') ?? 'remote', clientIdEnc, clientSecretEnc, authorizationUrl: ('authorizationUrl' in cfg ? cfg.authorizationUrl : null) ?? null, tokenUrl: ('tokenUrl' in cfg ? cfg.tokenUrl : null) ?? null, scopes: ('scopes' in cfg ? cfg.scopes : null) ?? null, extraAuthParams: ('extraAuthParams' in cfg ? cfg.extraAuthParams : null) ?? null, tokenContentType: ('tokenContentType' in cfg ? cfg.tokenContentType : null) ?? null, command: ('command' in cfg ? cfg.command : null) ?? null, isBuiltIn: true },
-      update: {},
-    });
-  }
-  console.log('[SERVER] Auto-seeded MCP connector configs. You can remove GITHUB_CLIENT_ID/SECRET, GOOGLE_CLIENT_ID/SECRET, NOTION_CLIENT_ID/SECRET from .env');
-}
-
-await loadMCPAuthConfigs();
+// Load built-in MCP configs from static registry + env vars
+loadMCPAuthConfigs();
 
 // Auto-start Chrome bridge if previously connected by any user
 const chromeBridgeConnected = await isConnectorConnectedGlobal('chrome-browser');

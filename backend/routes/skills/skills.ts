@@ -313,13 +313,14 @@ export const getAllSkillsRoute = async (
   req: FastifyRequest,
   reply: FastifyReply
 ) => {
-  const allSkills = loadAllSkills().map((s) => ({
+  const username = (req as any).authUser?.slug;
+  const allSkills = loadAllSkills(username).map((s) => ({
     name: s.name,
     description: s.description,
     isCustom: s.isCustom ?? false,
   }));
 
-  const custom = getCustomSkills().map((s) => ({
+  const custom = getCustomSkills(username).map((s) => ({
     name: s.name,
     description: s.description,
     isCustom: true as const,

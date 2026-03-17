@@ -60,34 +60,6 @@ model Verification {
 }
 
 // ============================================
-// MCP Connector Configs (seeded, platform-wide)
-// ============================================
-
-model McpConnectorConfig {
-  id               String   @id
-  name             String
-  url              String?
-  authType         String   @map("auth_type")
-  transportType    String   @default("remote") @map("transport_type")
-  clientIdEnc      String?  @map("client_id_enc")
-  clientSecretEnc  String?  @map("client_secret_enc")
-  authorizationUrl String?  @map("authorization_url")
-  tokenUrl         String?  @map("token_url")
-  scopes           String?
-  extraAuthParams  String?  @map("extra_auth_params")
-  tokenContentType String?  @map("token_content_type")
-  command          String?
-  envTemplate      String?  @map("env_template")
-  isBuiltIn        Boolean  @default(true) @map("is_built_in")
-  createdAt        DateTime @default(now()) @map("created_at")
-  updatedAt        DateTime @updatedAt @map("updated_at")
-
-  connections UserMcpConnection[]
-
-  @@map("mcp_connector_configs")
-}
-
-// ============================================
 // Per-User MCP Connection State
 // ============================================
 
@@ -102,8 +74,7 @@ model UserMcpConnection {
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
-  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  connector McpConnectorConfig @relation(fields: [connectorId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, connectorId])
   @@index([userId])
