@@ -13,6 +13,7 @@ export interface Tab {
   id: string;
   sessionId: string | null;
   title: string;
+  type?: 'chat' | 'settings';
 }
 
 interface TabContextType {
@@ -24,6 +25,7 @@ interface TabContextType {
   updateTabSession: (tabId: string, sessionId: string) => void;
   updateTabTitle: (sessionIdOrTabId: string, title: string) => void;
   getActiveTab: () => Tab | undefined;
+  openSettingsTab: (subTab?: string) => void;
 }
 
 const TabContext = createContext<TabContextType | null>(null);
@@ -44,17 +46,28 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
     if (!isInitialMount.current) return;
     isInitialMount.current = false;
 
-    const match = location.pathname.match(/^\/c\/(.+)$/);
-    if (match) {
-      const urlSessionId = match[1];
+    const chatMatch = location.pathname.match(/^\/c\/(.+)$/);
+    if (chatMatch) {
+      const urlSessionId = chatMatch[1];
       const newTab: Tab = { id: generateTabId(), sessionId: urlSessionId, title: 'New Chat' };
+      setTabs([newTab]);
+      setActiveTabId(newTab.id);
+    }
+
+    const settingsMatch = location.pathname.match(/^\/settings(?:\/(.+))?$/);
+    if (settingsMatch) {
+      const subTab = settingsMatch[1] || 'general';
+      const label = subTab.charAt(0).toUpperCase() + subTab.slice(1);
+      const newTab: Tab = { id: generateTabId(), sessionId: subTab, title: `Settings - ${label}`, type: 'settings' };
       setTabs([newTab]);
       setActiveTabId(newTab.id);
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const navigateToTab = useCallback((tab: Tab) => {
-    if (tab.sessionId) {
+    if (tab.type === 'settings') {
+      navigate(`/settings/${tab.sessionId || 'general'}`);
+    } else if (tab.sessionId) {
       navigate(`/c/${tab.sessionId}`);
     } else {
       navigate('/');
@@ -93,7 +106,9 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
         const newActive = next[newActiveIdx];
         setActiveTabId(newActive.id);
         setTimeout(() => {
-          if (newActive.sessionId) {
+          if (newActive.type === 'settings') {
+            navigate(`/settings/${newActive.sessionId || 'general'}`);
+          } else if (newActive.sessionId) {
             navigate(`/c/${newActive.sessionId}`);
           } else {
             navigate('/');
@@ -133,6 +148,73 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
     return tabs.find((t) => t.id === activeTabId);
   }, [tabs, activeTabId]);
 
+  const openSettingsTab = useCallback((subTab: string = 'general') => {
+    // If a settings tab already exists, switch to it and update its route
+    const existing = tabs.find((t) => t.type === 'settings');
+    if (existing) {
+      setActiveTabId(existing.id);
+      // Update the sessionId field to reflect the sub-tab for navigation
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.id === existing.id
+            ? { ...t, sessionId: subTab, title: `Settings - ${subTab.charAt(0).toUpperCase() + subTab.slice(1)}` }
+            : t
+        )
+      );
+      navigate(`/settings/${subTab}`);
+      return;
+    }
+
+    // Create a new settings tab
+    const label = subTab.charAt(0).toUpperCase() + subTab.slice(1);
+    const newTab: Tab = {
+      id: generateTabId(),
+      sessionId: subTab,
+      title: `Settings - ${label}`,
+      type: 'settings',
+    };
+    setTabs((prev) => [...prev, newTab]);
+    setActiveTabId(newTab.id);
+    navigate(`/settings/${subTab}`);
+  }, [tabs, navigate]);
+
+  // Sync activeTabId when the URL changes externally (back/forward buttons, sidebar links, etc.)
+  useEffect(() => {
+    // Skip initial mount — handled by the dedicated initialiser above
+    if (tabs.length === 0) return;
+
+    const path = location.pathname;
+
+    // Match chat routes: /c/:sessionId
+    const chatMatch = path.match(/^\/c\/(.+)$/);
+    if (chatMatch) {
+      const urlSessionId = chatMatch[1];
+      const matching = tabs.find((t) => t.type !== 'settings' && t.sessionId === urlSessionId);
+      if (matching && matching.id !== activeTabId) {
+        setActiveTabId(matching.id);
+      }
+      return;
+    }
+
+    // Match settings routes: /settings/:subTab?
+    const settingsMatch = path.match(/^\/settings(?:\/(.+))?$/);
+    if (settingsMatch) {
+      const matching = tabs.find((t) => t.type === 'settings');
+      if (matching && matching.id !== activeTabId) {
+        setActiveTabId(matching.id);
+      }
+      return;
+    }
+
+    // Root path (/) — match a blank chat tab (no sessionId)
+    if (path === '/') {
+      const matching = tabs.find((t) => t.type !== 'settings' && !t.sessionId);
+      if (matching && matching.id !== activeTabId) {
+        setActiveTabId(matching.id);
+      }
+    }
+  }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Listen for cowork-new-tab event (from sidebar New Chat or title bar +)
   useEffect(() => {
     const handler = () => {
@@ -153,6 +235,7 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
         updateTabSession,
         updateTabTitle,
         getActiveTab,
+        openSettingsTab,
       }}
     >
       {children}

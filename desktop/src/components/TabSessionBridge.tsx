@@ -33,9 +33,9 @@ const TabSessionBridge = () => {
         return;
       }
 
-      // Active tab has no session yet — associate it
+      // Active tab has no session yet — associate it (but not settings tabs)
       const activeTab = getActiveTab();
-      if (activeTab && !activeTab.sessionId) {
+      if (activeTab && !activeTab.sessionId && activeTab.type !== 'settings') {
         updateTabSession(activeTab.id, sessionId);
         return;
       }

@@ -1,16 +1,16 @@
-import { useNavigate } from 'react-router-dom';
 import CatAvatar from '../../assets/cat-avatar.svg';
+import { useTabs } from '../../context/TabContext';
 
 interface SidebarFooterProps {
   isExpanded: boolean;
 }
 
 const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
-  const navigate = useNavigate();
+  const { openSettingsTab } = useTabs();
 
   const handleProfile = (e: React.MouseEvent) => {
     e.stopPropagation();
-    navigate('/settings/general');
+    openSettingsTab('general');
   };
 
   return (

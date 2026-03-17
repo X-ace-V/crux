@@ -27,6 +27,31 @@ const apiFetch = (url: string, options?: RequestInit): Promise<Response> => {
   return fetch(url, { ...options, credentials: 'include' });
 };
 
+// --- Start Session (post-auth initialization) ---
+
+/**
+ * Initialize the user's backend session.
+ * Creates per-user data directories, SQLite DB, and boot sandbox.
+ * Must be called once after authentication before any other API calls.
+ */
+export const startSession = async (): Promise<{
+  sessionId: string;
+  sandboxPath: string;
+  username: string;
+  alreadyActive: boolean;
+}> => {
+  const response = await apiFetch(`${COWORK_API_URL}/start-session`, {
+    method: 'POST',
+  });
+
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({ error: 'Failed to start session' }));
+    throw new Error(err.error || 'Failed to start session');
+  }
+
+  return response.json();
+};
+
 // --- Session CRUD APIs ---
 
 /**

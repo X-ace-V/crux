@@ -3,6 +3,18 @@
 /* Force selector strategy manually */
 @variant dark (&:where(.dark, .dark *));
 
+/* Toast animations */
+@keyframes fadeInDown {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
 
 /* 1. Define Custom Fonts */
 @font-face {

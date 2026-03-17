@@ -8,6 +8,8 @@ import SkillsSettings from "../components/settings/skills/SkillsSettings";
 import { useIsCompact } from "../hooks/useIsMobile";
 import { useTheme } from "../context/ThemeContext";
 import { useParams, useNavigate } from "react-router-dom";
+import { useEffect, useState, useRef } from "react";
+import { useTabs } from "../context/TabContext";
 
 // Tab icons — light (black) and dark (white) variants
 import ProfileBlack from "../assets/profile-black.svg";
@@ -53,9 +55,33 @@ const SettingsPage = () => {
   const isCompact = useIsCompact();
   const { theme } = useTheme();
   const isDark = theme === "dark";
+  const { tabs: browserTabs, updateTabTitle, getActiveTab: getActiveBrowserTab } = useTabs();
+  const [contentVisible, setContentVisible] = useState(true);
+  const prevTabRef = useRef<string | null>(null);
 
   const activeTab: TabKey = validTabs.includes(tab as TabKey) ? (tab as TabKey) : "general";
-  const setActiveTab = (key: TabKey) => navigate(`/settings/${key}`, { replace: true });
+
+  const setActiveTab = (key: TabKey) => {
+    if (key === activeTab) return;
+    // Fade out, switch, fade in
+    setContentVisible(false);
+    setTimeout(() => {
+      navigate(`/settings/${key}`, { replace: true });
+      setContentVisible(true);
+    }, 120);
+  };
+
+  // Sync the browser tab title whenever the settings sub-tab changes
+  useEffect(() => {
+    if (prevTabRef.current === activeTab) return;
+    prevTabRef.current = activeTab;
+
+    const activeBrowserTab = getActiveBrowserTab();
+    if (activeBrowserTab?.type === 'settings') {
+      const label = activeTab.charAt(0).toUpperCase() + activeTab.slice(1);
+      updateTabTitle(activeBrowserTab.id, `Settings - ${label}`);
+    }
+  }, [activeTab, getActiveBrowserTab, updateTabTitle, browserTabs]);
 
   const ActiveComponent = tabs.find((tab) => tab.key === activeTab)?.component || GeneralSettings;
 
@@ -99,7 +125,12 @@ const SettingsPage = () => {
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto px-4 pb-8 settings-scrollbar">
-          <ActiveComponent />
+          <div
+            className="transition-opacity duration-150 ease-in-out"
+            style={{ opacity: contentVisible ? 1 : 0 }}
+          >
+            <ActiveComponent />
+          </div>
         </div>
       </div>
     );
@@ -152,7 +183,10 @@ const SettingsPage = () => {
 
         {/* Scroll container — extends to right edge, scrollbar at far right */}
         <div className="flex-1 overflow-y-auto">
-          <div className="max-w-160 pb-8">
+          <div
+            className="max-w-160 pb-8 transition-opacity duration-150 ease-in-out"
+            style={{ opacity: contentVisible ? 1 : 0 }}
+          >
             <ActiveComponent />
           </div>
         </div>

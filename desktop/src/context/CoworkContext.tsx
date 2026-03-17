@@ -16,6 +16,7 @@ import {
   sendAgentMessage,
   cancelGeneration as cancelGenerationApi,
   fetchProviders,
+  startSession,
 } from '../api/coworkApi';
 import { useCoworkSession } from './coworkcontextutils/useCoworkSession';
 import { useEnvironment } from './EnvironmentContext';
@@ -75,6 +76,31 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   const setRouteInfo = useCallback((info: RouteInfo) => {
     routeInfoRef.current = info;
     setRouteInfoState(info);
+  }, []);
+
+  // Initialize backend session on mount (creates per-user dirs + boot sandbox)
+  const [backendReady, setBackendReady] = useState(false);
+  useEffect(() => {
+    startSession()
+      .then((res) => {
+        console.log(`[CoworkProvider] Backend session ready: ${res.username} (${res.alreadyActive ? 'existing' : 'new'})`);
+        setBackendReady(true);
+      })
+      .catch((err) => {
+        console.error('[CoworkProvider] Failed to start backend session:', err);
+        // Still set ready so the UI doesn't hang — features will fail gracefully
+        setBackendReady(true);
+      });
+  }, []);
+
+  // API key error toast state
+  const [apiKeyError, setApiKeyError] = useState<string | null>(null);
+  const apiKeyErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showApiKeyError = useCallback((message: string) => {
+    setApiKeyError(message);
+    if (apiKeyErrorTimer.current) clearTimeout(apiKeyErrorTimer.current);
+    apiKeyErrorTimer.current = setTimeout(() => setApiKeyError(null), 5000);
   }, []);
 
   // Per-session state store (ref-based map, no re-renders for background sessions)
@@ -332,6 +358,21 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         );
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to send message';
+
+        // API key errors: show toast and remove the user message (don't pollute chat)
+        if (message.toLowerCase().includes('no api key') || message.toLowerCase().includes('api key')) {
+          showApiKeyError(message);
+          session.setIsLoading(false);
+          // Remove the user message we just added
+          session.setMessages((prev) => prev.slice(0, -1));
+          const storeState = store.getState(currentSessionId);
+          if (storeState) {
+            storeState.messages = storeState.messages.slice(0, -1);
+            storeState.isLoading = false;
+          }
+          return;
+        }
+
         session.setError(message);
         session.setIsLoading(false);
 
@@ -425,6 +466,38 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     <CoworkContext.Provider value={value}>
       <RouteInfoContext.Provider value={setRouteInfo}>
         {children}
+        {/* API Key Error Toast */}
+        {apiKeyError && (
+          <div
+            style={{
+              position: 'fixed',
+              top: 24,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 9999,
+              padding: '12px 24px',
+              borderRadius: 12,
+              border: '1.5px solid #ef4444',
+              background: 'var(--color-bg-secondary, #1a1a1a)',
+              color: '#ef4444',
+              fontSize: 14,
+              fontWeight: 500,
+              boxShadow: '0 4px 24px rgba(239, 68, 68, 0.2)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              animation: 'fadeInDown 0.25s ease-out',
+            }}
+            onClick={() => setApiKeyError(null)}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="15" y1="9" x2="9" y2="15"/>
+              <line x1="9" y1="9" x2="15" y2="15"/>
+            </svg>
+            {apiKeyError}
+          </div>
+        )}
       </RouteInfoContext.Provider>
     </CoworkContext.Provider>
   );
