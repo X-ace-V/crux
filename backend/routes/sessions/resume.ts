@@ -43,7 +43,7 @@ export const resumeSessionRoute = async (
   const apiKey = getProviderKey(provider, resumeSlug);
   if (!apiKey) {
     return reply.code(400).send({
-      error: `No API key configured for "${provider}". Add one in Settings > Models.`,
+      error: `API key is not set`,
     });
   }
 

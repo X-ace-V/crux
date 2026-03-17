@@ -218,7 +218,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
   const chatSlug = (req as any).authUser?.slug;
   if (!hasProviderKey(provider, chatSlug)) {
     return reply.code(400).send({
-      error: `No API key configured for "${provider}". Add one in Settings > Models.`,
+      error: `API key is not set`,
     });
   }
 

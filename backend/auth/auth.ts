@@ -2,16 +2,6 @@ import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { prisma } from "../lib/prisma.js";
 
-const validatePasswordStrength = (password: string): string | null => {
-  if (password.length < 8) return "Password must be at least 8 characters";
-  if (password.length > 128) return "Password must be at most 128 characters";
-  if (!/[A-Z]/.test(password)) return "Password must contain at least one uppercase letter";
-  if (!/[a-z]/.test(password)) return "Password must contain at least one lowercase letter";
-  if (!/[0-9]/.test(password)) return "Password must contain at least one number";
-  if (!/[!@#$%^&*()_+\-=\[\]{}|;:',.<>?/`~"\\]/.test(password)) return "Password must contain at least one special character";
-  return null;
-};
-
 const authOptions: BetterAuthOptions = {
   baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
   basePath: "/api/auth",
@@ -23,14 +13,13 @@ const authOptions: BetterAuthOptions = {
     maxPasswordLength: 128,
     password: {
       async hash(password: string) {
-        // Validate strength only during sign-up (hashing a new password)
-        const error = validatePasswordStrength(password);
-        if (error) throw new Error(error);
+        // Better Auth calls hash() during BOTH sign-up AND sign-in.
+        // Only validate strength during sign-up — but we can't distinguish here,
+        // so validation is handled separately in the sign-up flow below.
         const { hashPassword } = await import("better-auth/crypto");
         return hashPassword(password);
       },
       async verify({ password, hash }) {
-        // Sign-in: just compare — no strength validation
         const { verifyPassword } = await import("better-auth/crypto");
         return verifyPassword({ password, hash });
       },

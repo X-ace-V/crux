@@ -2,21 +2,31 @@ import type { FastifyInstance } from "fastify";
 import { auth } from "../../auth/auth.js";
 import { requireAuth } from "../../auth/authMiddleware.js";
 
+const validatePasswordStrength = (password: string): string | null => {
+  if (password.length < 8) return "Password must be at least 8 characters";
+  if (password.length > 128) return "Password must be at most 128 characters";
+  if (!/[A-Z]/.test(password)) return "Password must contain at least one uppercase letter";
+  if (!/[a-z]/.test(password)) return "Password must contain at least one lowercase letter";
+  if (!/[0-9]/.test(password)) return "Password must contain at least one number";
+  if (!/[!@#$%^&*()_+\-=\[\]{}|;:',.<>?/`~"\\]/.test(password)) return "Password must contain at least one special character";
+  return null;
+};
+
 export const registerAuthRoutes = (fastify: FastifyInstance): void => {
-  // Catch-all route that delegates to better-auth's built-in handler.
-  // Converts Fastify request to Web Request since better-auth uses the Fetch API.
-  // This auto-provides:
-  //   POST /api/auth/sign-up/email
-  //   POST /api/auth/sign-in/email
-  //   GET  /api/auth/sign-in/social
-  //   GET  /api/auth/callback/google
-  //   GET  /api/auth/get-session
-  //   POST /api/auth/sign-out
-  //   ...and more
   fastify.route({
     method: ["GET", "POST"],
     url: "/api/auth/*",
     async handler(request, reply) {
+      // Intercept sign-up: validate password strength before Better Auth processes it
+      if (request.url.includes('/sign-up/email') && request.method === 'POST') {
+        const body = request.body as any;
+        if (body?.password) {
+          const error = validatePasswordStrength(body.password);
+          if (error) {
+            return reply.status(400).send({ message: error });
+          }
+        }
+      }
       const url = new URL(
         request.url,
         `http://${request.headers.host}`

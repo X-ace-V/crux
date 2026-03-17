@@ -34,7 +34,7 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
   const apiKey = getProviderKey(provider, initSlug);
   if (!apiKey) {
     return reply.code(400).send({
-      error: `No API key configured for "${provider}". Add one in Settings > Models.`,
+      error: `API key is not set`,
     });
   }
 
