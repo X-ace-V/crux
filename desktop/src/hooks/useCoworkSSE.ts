@@ -14,8 +14,9 @@ import type {
 } from '../types/cowork';
 import type { ThinkingStep } from '../types/chat';
 import type { SessionStore } from './useSessionStore';
+import { API_BASE_URL } from '../api/axiosClient';
 
-const SSE_URL = 'http://localhost:3000/api/events';
+const SSE_URL = `${API_BASE_URL}/events`;
 
 // --- Interface ---
 

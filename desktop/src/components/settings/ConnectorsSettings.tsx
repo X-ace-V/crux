@@ -18,6 +18,7 @@ import TelegramIcon from "../../assets/telegram.svg";
 import WhatsAppQRModal from "./WhatsAppQRModal";
 import TelegramQRModal from "./TelegramQRModal";
 import { fetchAllMCPs, connectMCP, disconnectMCP, getMCPStatus } from "../../api/coworkApi";
+import api, { API_ORIGIN } from "../../api/axiosClient";
 import type { MCPFullInfo, MCPStatusItem } from "../../types/cowork";
 import AddCustomMCPModal from "./AddCustomMCPModal";
 import EditCustomMCPModal from "./EditCustomMCPModal";
@@ -96,15 +97,15 @@ const ConnectorsSettings = () => {
   // Fetch channel statuses (WhatsApp, Telegram)
   const loadChannelStatus = useCallback(async () => {
     try {
-      const res = await fetch("http://localhost:3000/api/channels/status", { credentials: "include" });
-      const data = await res.json();
+      const { data } = await api.get("/channels/status");
       setWhatsappConnected(data.whatsapp?.connected ?? false);
 
       // Check Telegram account link status
-      const tgRes = await fetch("http://localhost:3000/api/channels/telegram/link/me", { credentials: "include" }).catch(() => null);
-      if (tgRes?.ok) {
-        const tgData = await tgRes.json();
+      try {
+        const { data: tgData } = await api.get("/channels/telegram/link/me");
         setTelegramLinked(tgData.linked ?? false);
+      } catch {
+        // non-critical
       }
     } catch {
       // non-critical
@@ -143,7 +144,7 @@ const ConnectorsSettings = () => {
           mcp.authType === 'mcp_url' ? apiKey : undefined
         );
         if (result.authUrl) {
-          window.open(`http://localhost:3000${result.authUrl}`, '_blank');
+          window.open(`${API_ORIGIN}${result.authUrl}`, '_blank');
           setConnectingId(null);
           return;
         }
@@ -212,7 +213,7 @@ const ConnectorsSettings = () => {
         return;
       }
       if (result.authUrl) {
-        window.open(`http://localhost:3000${result.authUrl}`, '_blank');
+        window.open(`${API_ORIGIN}${result.authUrl}`, '_blank');
         setApiKeyMcp(null);
         setApiKeyInput("");
         return;
@@ -301,10 +302,7 @@ const ConnectorsSettings = () => {
                 if (whatsappConnected) {
                   setWhatsappDisconnecting(true);
                   try {
-                    await fetch("http://localhost:3000/api/channels/whatsapp/disconnect", {
-                      method: "POST",
-                      credentials: "include",
-                    });
+                    await api.post("/channels/whatsapp/disconnect");
                     setWhatsappConnected(false);
                     showToast("Disconnected", "error");
                   } catch {}
@@ -345,10 +343,7 @@ const ConnectorsSettings = () => {
                 if (telegramLinked) {
                   setTelegramUnlinking(true);
                   try {
-                    await fetch("http://localhost:3000/api/channels/telegram/link/me", {
-                      method: "DELETE",
-                      credentials: "include",
-                    });
+                    await api.delete("/channels/telegram/link/me");
                     setTelegramLinked(false);
                     showToast("Disconnected", "error");
                   } catch {}

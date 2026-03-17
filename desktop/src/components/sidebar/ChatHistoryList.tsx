@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { useTabs } from '../../context/TabContext';
 import { deleteSessionApi } from '../../api/coworkApi';
+import api from '../../api/axiosClient';
 import deleteIcon from '../../assets/delete.svg';
 
 interface ChatSession {
@@ -12,8 +13,6 @@ interface ChatSession {
   createdAt?: string;
   updatedAt?: string;
 }
-
-const COWORK_API_URL = 'http://localhost:3000/api';
 
 const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -82,18 +81,18 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
     try {
       setIsLoading(true);
 
-      const coworkRes = await fetch(`${COWORK_API_URL}/sessions`, { credentials: 'include' });
-
       const allSessions: ChatSession[] = [];
 
-      if (coworkRes.ok) {
-        const coworkData = await coworkRes.json();
+      try {
+        const { data: coworkData } = await api.get('/sessions');
         const coworkSessions = (coworkData.sessions || []).map((s: ChatSession) => ({
           ...s,
           created_at: s.createdAt,
           title: s.title || 'New conversation',
         }));
         allSessions.push(...coworkSessions);
+      } catch {
+        // non-critical
       }
 
       // Sort by created_at descending (newest first)

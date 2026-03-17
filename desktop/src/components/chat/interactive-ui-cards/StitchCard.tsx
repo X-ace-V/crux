@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTheme } from '../../../context/ThemeContext';
+import api, { API_BASE_URL } from '../../../api/axiosClient';
 import StitchIcon from '../../../assets/stitch.svg';
 import ExpandWhite from '../../../assets/expand-white.svg';
 import ExpandBlack from '../../../assets/expand-black.svg';
@@ -20,7 +21,7 @@ const proxyImageUrl = (url: string): string => {
   if (!url) return '';
   // Only proxy Google-hosted URLs that likely need auth
   if (url.includes('googleapis.com') || url.includes('googleusercontent.com')) {
-    return `http://localhost:3000/api/mcp/image-proxy?url=${encodeURIComponent(url)}`;
+    return `${API_BASE_URL}/mcp/image-proxy?url=${encodeURIComponent(url)}`;
   }
   return url;
 };
@@ -66,12 +67,8 @@ const StitchCard = ({ app }: McpAppCardProps) => {
       setCodeLoading(true);
       const proxyUrl = proxyImageUrl(codeUrl);
       console.log('[STITCH] Fetching code from:', proxyUrl);
-      fetch(proxyUrl, { credentials: 'include' })
-        .then((res) => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return res.text();
-        })
-        .then((html) => {
+      api.get(proxyUrl, { baseURL: '', responseType: 'text' })
+        .then(({ data: html }) => {
           setFetchedCode(html);
           setCodeLoading(false);
         })

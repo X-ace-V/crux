@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
+import api from '../../api/axiosClient';
 import ModelWhite from '../../assets/model-white.svg';
 import ModelBlack from '../../assets/model-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
@@ -136,8 +137,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
   const loadChannelStatus = useCallback(async () => {
     try {
-      const res = await fetch('http://localhost:3000/api/channels/status', { credentials: 'include' });
-      const data = await res.json();
+      const { data } = await api.get('/channels/status');
       setWhatsappConnected(data.whatsapp?.connected ?? false);
       setTelegramConnected(data.telegram?.connected ?? false);
     } catch {

@@ -1,13 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import TelegramIcon from "../../assets/telegram.svg";
+import api from "../../api/axiosClient";
 
-const API_URL = "http://localhost:3000/api";
 const POLL_INTERVAL = 2000;
 const TELEGRAM_BLUE = "#229ED9";
-
-const apiFetch = (url: string, opts?: RequestInit) =>
-  fetch(url, { credentials: "include", ...opts });
 
 interface TelegramQRModalProps {
   isOpen: boolean;
@@ -42,26 +39,20 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
 
     try {
       // Check if already linked
-      const meRes = await apiFetch(`${API_URL}/channels/telegram/link/me`);
-      if (meRes.ok) {
-        const meData = await meRes.json();
+      try {
+        const { data: meData } = await api.get("/channels/telegram/link/me");
         if (meData.linked) {
           setDisplayName(meData.telegramDisplayName || null);
           setStatus("linked");
           onConnected();
           return;
         }
+      } catch {
+        // not linked, continue
       }
 
       // Get bot username for QR code (plain link, no deep-link token)
-      const res = await apiFetch(`${API_URL}/channels/telegram/qr`);
-      if (!res.ok) {
-        setStatus("error");
-        setError("Failed to fetch bot info");
-        return;
-      }
-
-      const data = await res.json();
+      const { data } = await api.get("/channels/telegram/qr");
       if (!data.botLink || data.status !== "connected") {
         setStatus("error");
         setError("Telegram bot is not connected. Start the bot first.");
@@ -97,10 +88,7 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
     pollRef.current = setInterval(async () => {
       if (!mountedRef.current) return;
       try {
-        const res = await apiFetch(`${API_URL}/channels/telegram/link/me`);
-        if (!res.ok) return;
-
-        const data = await res.json();
+        const { data } = await api.get("/channels/telegram/link/me");
         if (data.linked) {
           setStatus("linked");
           setDisplayName(data.telegramDisplayName || null);

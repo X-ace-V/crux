@@ -282,7 +282,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           throw new Error(response.error || 'Failed to initialize session');
         }
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to connect folder';
+        const message = (err as any)?.response?.data?.error || (err instanceof Error ? err.message : 'Failed to connect folder');
         session.setError(message);
         console.error('[Cowork] Connect folder error:', message);
       } finally {
@@ -359,7 +359,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           mcpId
         );
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to send message';
+        const message = (err as any)?.response?.data?.error || (err instanceof Error ? err.message : 'Failed to send message');
 
         // API key errors: show toast and remove the user message (don't pollute chat)
         if (message.toLowerCase().includes('no api key') || message.toLowerCase().includes('api key')) {

@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getSession } from '../api/authApi';
-
-const API_URL = 'http://localhost:3000/api';
+import api from '../api/axiosClient';
 
 type AuthState = 'checking' | 'linking' | 'success' | 'error';
 
@@ -38,23 +37,14 @@ const TelegramAuthPage = () => {
 
       setState('linking');
       try {
-        const res = await fetch(`${API_URL}/channels/telegram/auth?token=${encodeURIComponent(token)}`, {
-          credentials: 'include',
+        const { data } = await api.get('/channels/telegram/auth', {
+          params: { token },
         });
-
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          setErrorMessage(data.error || 'Failed to link account.');
-          setState('error');
-          return;
-        }
-
-        const data = await res.json();
         setDisplayName(data.telegramDisplayName || '');
         setBotUsername(data.botUsername || '');
         setState('success');
-      } catch {
-        setErrorMessage('Network error. Please try again.');
+      } catch (err: any) {
+        setErrorMessage(err.response?.data?.error || 'Failed to link account.');
         setState('error');
       }
     };

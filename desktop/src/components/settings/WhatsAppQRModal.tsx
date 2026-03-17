@@ -1,11 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import WhatsAppIcon from "../../assets/whatsapp.svg";
+import api from "../../api/axiosClient";
 
-const API_URL = "http://localhost:3000/api";
 const POLL_INTERVAL = 2000;
-
-const apiFetch = (url: string) => fetch(url, { credentials: "include" });
 
 interface WhatsAppQRModalProps {
   isOpen: boolean;
@@ -25,18 +23,7 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
   const fetchQR = useCallback(async () => {
     if (!mountedRef.current) return;
     try {
-      const res = await apiFetch(`${API_URL}/channels/whatsapp/qr`);
-
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        console.error("[WhatsAppQR] API error:", res.status, body);
-        setStatus("error");
-        setError(body.error || `Server returned ${res.status}`);
-        return;
-      }
-
-      const data = await res.json();
-      console.log("[WhatsAppQR] Response:", data);
+      const { data } = await api.get("/channels/whatsapp/qr");
 
       if (data.status === "connected") {
         setStatus("connected");
@@ -53,13 +40,17 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
         setQrData(data.qr);
         setStatus("waiting_for_scan");
       } else if (status === "loading") {
-        // First fetch, QR not ready yet
         setStatus("waiting_for_scan");
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("[WhatsAppQR] Fetch error:", err);
-      setStatus("error");
-      setError("Failed to connect to backend. Is the server running?");
+      if (err.response) {
+        setStatus("error");
+        setError(err.response.data?.error || `Server returned ${err.response.status}`);
+      } else {
+        setStatus("error");
+        setError("Failed to connect to backend. Is the server running?");
+      }
     }
   }, [onConnected, status]);
 
@@ -75,39 +66,21 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
     // Ensure WhatsApp adapter is running, then fetch QR
     const doFetch = async () => {
       try {
-        let res = await apiFetch(`${API_URL}/channels/whatsapp/qr`);
-
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          console.error("[WhatsAppQR] API error:", res.status, body);
-          setStatus("error");
-          setError(body.error || `Server returned ${res.status}`);
-          return;
-        }
-
-        let data = await res.json();
-        console.log("[WhatsAppQR] Initial response:", data);
+        let response = await api.get("/channels/whatsapp/qr");
+        let data = response.data;
 
         // If adapter is not running, start it and retry
         if (data.status === "disabled") {
-          const connectRes = await fetch(`${API_URL}/channels/whatsapp/connect`, {
-            method: "POST",
-            credentials: "include",
-          });
-          if (!connectRes.ok) {
-            const body = await connectRes.json().catch(() => ({}));
+          try {
+            await api.post("/channels/whatsapp/connect");
+          } catch (err: any) {
             setStatus("error");
-            setError(body.error || "Failed to start WhatsApp. Check backend logs.");
+            setError(err.response?.data?.error || "Failed to start WhatsApp. Check backend logs.");
             return;
           }
           // Re-fetch QR after adapter started
-          res = await apiFetch(`${API_URL}/channels/whatsapp/qr`);
-          if (!res.ok) {
-            setStatus("error");
-            setError("Failed to get QR code after starting WhatsApp.");
-            return;
-          }
-          data = await res.json();
+          response = await api.get("/channels/whatsapp/qr");
+          data = response.data;
         }
 
         if (data.status === "connected") {
@@ -122,10 +95,10 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
         } else {
           setStatus("waiting_for_scan");
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error("[WhatsAppQR] Fetch error:", err);
         setStatus("error");
-        setError("Failed to connect to backend. Is the server running?");
+        setError(err.response?.data?.error || "Failed to connect to backend. Is the server running?");
       }
     };
 
@@ -135,9 +108,7 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
     pollRef.current = setInterval(async () => {
       if (!mountedRef.current) return;
       try {
-        const res = await apiFetch(`${API_URL}/channels/whatsapp/qr`);
-        if (!res.ok) return;
-        const data = await res.json();
+        const { data } = await api.get("/channels/whatsapp/qr");
 
         if (data.status === "connected") {
           setStatus("connected");

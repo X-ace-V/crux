@@ -1,6 +1,14 @@
 // api/authApi.ts
 
-const AUTH_API_URL = 'http://localhost:3000/api/auth';
+import axios from 'axios';
+import { API_BASE_URL } from './axiosClient';
+
+const AUTH_API_URL = `${API_BASE_URL}/auth`;
+
+const authClient = axios.create({
+  baseURL: AUTH_API_URL,
+  withCredentials: true,
+});
 
 export interface AuthUser {
   id: string;
@@ -32,12 +40,10 @@ export interface AuthError {
 /**
  * Parse better-auth error response into a typed AuthError
  */
-const parseAuthError = async (response: Response, fallback: string): Promise<AuthError> => {
+const parseAuthError = (responseData: any, fallback: string): AuthError => {
   try {
-    const body = await response.text();
-    const data = JSON.parse(body);
-    const code = data?.code || data?.error?.code || '';
-    const message = data?.message || data?.error?.message || '';
+    const code = responseData?.code || responseData?.error?.code || '';
+    const message = responseData?.message || responseData?.error?.message || '';
 
     if (code === 'INVALID_EMAIL_OR_PASSWORD' || message.toLowerCase().includes('invalid email or password')) {
       return { code: 'INVALID_EMAIL_OR_PASSWORD', message: 'Invalid email or password' };
@@ -64,21 +70,15 @@ export const signUp = async (
   email: string,
   password: string
 ): Promise<SessionResponse> => {
-  const response = await fetch(`${AUTH_API_URL}/sign-up/email`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify({ name, email, password }),
-  });
-
-  if (!response.ok) {
-    const authError = await parseAuthError(response, 'Sign up failed');
-    const err = new Error(authError.message);
-    (err as any).code = authError.code;
-    throw err;
+  try {
+    const { data } = await authClient.post('/sign-up/email', { name, email, password });
+    return data;
+  } catch (err: any) {
+    const authError = parseAuthError(err.response?.data, 'Sign up failed');
+    const error = new Error(authError.message);
+    (error as any).code = authError.code;
+    throw error;
   }
-
-  return response.json();
 };
 
 /**
@@ -88,21 +88,15 @@ export const signIn = async (
   email: string,
   password: string
 ): Promise<SessionResponse> => {
-  const response = await fetch(`${AUTH_API_URL}/sign-in/email`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify({ email, password }),
-  });
-
-  if (!response.ok) {
-    const authError = await parseAuthError(response, 'Sign in failed');
-    const err = new Error(authError.message);
-    (err as any).code = authError.code;
-    throw err;
+  try {
+    const { data } = await authClient.post('/sign-in/email', { email, password });
+    return data;
+  } catch (err: any) {
+    const authError = parseAuthError(err.response?.data, 'Sign in failed');
+    const error = new Error(authError.message);
+    (error as any).code = authError.code;
+    throw error;
   }
-
-  return response.json();
 };
 
 /**
@@ -110,13 +104,7 @@ export const signIn = async (
  */
 export const getSession = async (): Promise<SessionResponse | null> => {
   try {
-    const response = await fetch(`${AUTH_API_URL}/get-session`, {
-      credentials: 'include',
-    });
-
-    if (!response.ok) return null;
-
-    const data = await response.json();
+    const { data } = await authClient.get('/get-session');
     if (!data?.user) return null;
     return data;
   } catch {
@@ -128,10 +116,7 @@ export const getSession = async (): Promise<SessionResponse | null> => {
  * Sign out and clear session cookie
  */
 export const signOut = async (): Promise<void> => {
-  await fetch(`${AUTH_API_URL}/sign-out`, {
-    method: 'POST',
-    credentials: 'include',
-  });
+  await authClient.post('/sign-out');
 };
 
 /**

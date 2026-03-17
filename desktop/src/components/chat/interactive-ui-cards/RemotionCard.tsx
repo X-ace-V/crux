@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTheme } from '../../../context/ThemeContext';
+import api from '../../../api/axiosClient';
 import RemotionIcon from '../../../assets/remotion.svg';
 import ExpandWhite from '../../../assets/expand-white.svg';
 import ExpandBlack from '../../../assets/expand-black.svg';
@@ -56,25 +57,19 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
       height: app.height,
     };
 
-    fetch('http://localhost:3000/api/mcp/remotion-compile', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify(body),
+    api.post('/mcp/remotion-compile', body, {
       signal: controller.signal,
+      responseType: 'text',
     })
-      .then((res) => {
-        if (!res.ok) return res.json().then((d: { error?: string }) => { throw new Error(d.error || `HTTP ${res.status}`); });
-        return res.text();
-      })
-      .then((html) => {
+      .then(({ data: html }) => {
         setPlayerHtml(html);
         setCompileLoading(false);
       })
       .catch((err) => {
         if (err.name === 'AbortError') return; // Cancelled by cleanup — ignore
+        if (err.code === 'ERR_CANCELED') return; // AbortController cleanup
         console.error('[Remotion] Compile failed:', err);
-        setCompileError(err.message || 'Compilation failed');
+        setCompileError(err.response?.data?.error || err.message || 'Compilation failed');
         setCompileLoading(false);
       });
 

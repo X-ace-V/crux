@@ -1,5 +1,6 @@
 // api/coworkApi.ts
 
+import api from './axiosClient';
 import type {
   InitResponse,
   ChatRequest,
@@ -20,13 +21,6 @@ import type {
   ProviderStatus,
 } from '../types/cowork';
 
-const COWORK_API_URL = 'http://localhost:3000/api';
-
-/** Wrapper around fetch that always sends the auth session cookie */
-const apiFetch = (url: string, options?: RequestInit): Promise<Response> => {
-  return fetch(url, { ...options, credentials: 'include' });
-};
-
 // --- Start Session (post-auth initialization) ---
 
 /**
@@ -40,16 +34,8 @@ export const startSession = async (): Promise<{
   username: string;
   alreadyActive: boolean;
 }> => {
-  const response = await apiFetch(`${COWORK_API_URL}/start-session`, {
-    method: 'POST',
-  });
-
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({ error: 'Failed to start session' }));
-    throw new Error(err.error || 'Failed to start session');
-  }
-
-  return response.json();
+  const { data } = await api.post('/start-session');
+  return data;
 };
 
 // --- Session CRUD APIs ---
@@ -58,13 +44,7 @@ export const startSession = async (): Promise<{
  * Fetch all sessions (for sidebar)
  */
 export const fetchSessions = async (): Promise<ChatSessionSummary[]> => {
-  const response = await apiFetch(`${COWORK_API_URL}/sessions`);
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch sessions');
-  }
-
-  const data = await response.json();
+  const { data } = await api.get('/sessions');
   return data.sessions;
 };
 
@@ -72,18 +52,13 @@ export const fetchSessions = async (): Promise<ChatSessionSummary[]> => {
  * Fetch a single session with messages
  */
 export const fetchSession = async (sessionId: string): Promise<ChatSessionFull | null> => {
-  const response = await apiFetch(`${COWORK_API_URL}/sessions/${sessionId}`);
-
-  if (response.status === 404) {
-    return null;
+  try {
+    const { data } = await api.get(`/sessions/${sessionId}`);
+    return data.session;
+  } catch (err: any) {
+    if (err.response?.status === 404) return null;
+    throw err;
   }
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch session');
-  }
-
-  const data = await response.json();
-  return data.session;
 };
 
 /**
@@ -94,17 +69,7 @@ export const createSession = async (
   mode: 'sandbox' | 'opencode' = 'sandbox',
   folderPath: string | null = null
 ): Promise<ChatSessionFull> => {
-  const response = await apiFetch(`${COWORK_API_URL}/sessions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: sessionId, mode, folderPath }),
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to create session');
-  }
-
-  const data = await response.json();
+  const { data } = await api.post('/sessions', { id: sessionId, mode, folderPath });
   return data.session;
 };
 
@@ -115,17 +80,7 @@ export const updateSessionApi = async (
   sessionId: string,
   updates: { title?: string; mode?: 'sandbox' | 'opencode'; folderPath?: string }
 ): Promise<ChatSessionFull> => {
-  const response = await apiFetch(`${COWORK_API_URL}/sessions/${sessionId}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(updates),
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to update session');
-  }
-
-  const data = await response.json();
+  const { data } = await api.patch(`/sessions/${sessionId}`, updates);
   return data.session;
 };
 
@@ -133,14 +88,7 @@ export const updateSessionApi = async (
  * Delete a session
  */
 export const deleteSessionApi = async (sessionId: string): Promise<boolean> => {
-  const response = await apiFetch(`${COWORK_API_URL}/sessions/${sessionId}`, {
-    method: 'DELETE',
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to delete session');
-  }
-
+  await api.delete(`/sessions/${sessionId}`);
   return true;
 };
 
@@ -153,18 +101,8 @@ export const initCoworkSession = async (
   provider: string = 'google',
   model: string = 'gemini-2.5-flash'
 ): Promise<InitResponse> => {
-  const response = await apiFetch(`${COWORK_API_URL}/init`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ folderPath, provider, model }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to initialize' }));
-    throw new Error(error.error || 'Failed to initialize Cowork session');
-  }
-
-  return response.json();
+  const { data } = await api.post('/init', { folderPath, provider, model });
+  return data;
 };
 
 /**
@@ -179,26 +117,16 @@ export const sendAgentMessage = async (
   images?: ChatImage[],
   mcpId?: string
 ): Promise<ChatResponse> => {
-  const response = await apiFetch(`${COWORK_API_URL}/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      message,
-      sessionId,
-      agent,
-      model,
-      provider,
-      images,
-      mcpId
-    } as ChatRequest),
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to send message' }));
-    throw new Error(error.error || 'Failed to send message');
-  }
-
-  return response.json();
+  const { data } = await api.post('/chat', {
+    message,
+    sessionId,
+    agent,
+    model,
+    provider,
+    images,
+    mcpId
+  } as ChatRequest);
+  return data;
 };
 
 /**
@@ -213,17 +141,8 @@ export const uploadImage = async (file: File, sessionId?: string): Promise<Uploa
     formData.append('sessionId', sessionId);
   }
 
-  const response = await apiFetch(`${COWORK_API_URL}/upload/image`, {
-    method: 'POST',
-    body: formData,
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Upload failed' }));
-    throw new Error(error.error || 'Failed to upload file');
-  }
-
-  return response.json();
+  const { data } = await api.post('/upload/image', formData);
+  return data;
 };
 
 /**
@@ -234,36 +153,16 @@ export const resumeSessionApi = async (
   provider: string = 'google',
   model: string = 'gemini-2.5-flash'
 ): Promise<ResumeResponse> => {
-  const response = await apiFetch(`${COWORK_API_URL}/sessions/${sessionId}/resume`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider, model }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to resume session' }));
-    throw new Error(error.error || 'Failed to resume session');
-  }
-
-  return response.json();
+  const { data } = await api.post(`/sessions/${sessionId}/resume`, { provider, model });
+  return data;
 };
 
 /**
  * Cancel an in-progress AI generation
  */
 export const cancelGeneration = async (sessionId: string): Promise<{ success: boolean }> => {
-  const response = await apiFetch(`${COWORK_API_URL}/chat/cancel`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to cancel' }));
-    throw new Error(error.error || 'Failed to cancel generation');
-  }
-
-  return response.json();
+  const { data } = await api.post('/chat/cancel', { sessionId });
+  return data;
 };
 
 // --- Connector APIs ---
@@ -272,13 +171,7 @@ export const cancelGeneration = async (sessionId: string): Promise<{ success: bo
  * Fetch all connectors and their status
  */
 export const fetchConnectors = async (): Promise<ConnectorStatus[]> => {
-  const response = await apiFetch(`${COWORK_API_URL}/connectors`);
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch connectors');
-  }
-
-  const data = await response.json();
+  const { data } = await api.get('/connectors');
   return data.connectors;
 };
 
@@ -286,14 +179,7 @@ export const fetchConnectors = async (): Promise<ConnectorStatus[]> => {
  * Disconnect a connector
  */
 export const disconnectConnector = async (service: string): Promise<boolean> => {
-  const response = await apiFetch(`${COWORK_API_URL}/connectors/${service}/disconnect`, {
-    method: 'POST',
-  });
-
-  if (!response.ok) {
-    throw new Error(`Failed to disconnect ${service}`);
-  }
-
+  await api.post(`/connectors/${service}/disconnect`);
   return true;
 };
 
@@ -303,13 +189,7 @@ export const disconnectConnector = async (service: string): Promise<boolean> => 
  * Fetch all MCPs with connection status and auth type info
  */
 export const fetchAllMCPs = async (): Promise<MCPFullInfo[]> => {
-  const response = await apiFetch(`${COWORK_API_URL}/mcp/all`);
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch MCPs');
-  }
-
-  const data = await response.json();
+  const { data } = await api.get('/mcp/all');
   return data.mcps;
 };
 
@@ -320,27 +200,15 @@ export const fetchAllMCPs = async (): Promise<MCPFullInfo[]> => {
  * - none: Should not be called
  */
 export const getMCPAuthUrl = async (mcpId: string): Promise<MCPAuthUrlResponse> => {
-  const response = await apiFetch(`${COWORK_API_URL}/mcp/${mcpId}/auth-url`);
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to get auth URL' }));
-    throw new Error(error.error || `Failed to get auth URL for ${mcpId}`);
-  }
-
-  return response.json();
+  const { data } = await api.get(`/mcp/${mcpId}/auth-url`);
+  return data;
 };
 
 /**
  * Fetch available MCPs for the plus menu (MCPs ready to use)
  */
 export const fetchAvailableMCPs = async (): Promise<MCPInfo[]> => {
-  const response = await apiFetch(`${COWORK_API_URL}/mcp/available`);
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch available MCPs');
-  }
-
-  const data = await response.json();
+  const { data } = await api.get('/mcp/available');
   return data.mcps;
 };
 
@@ -348,13 +216,8 @@ export const fetchAvailableMCPs = async (): Promise<MCPInfo[]> => {
  * Get MCP connection status (which MCPs are currently connected)
  */
 export const getMCPStatus = async (): Promise<MCPStatusResponse> => {
-  const response = await apiFetch(`${COWORK_API_URL}/mcp/status`);
-
-  if (!response.ok) {
-    throw new Error('Failed to get MCP status');
-  }
-
-  return response.json();
+  const { data } = await api.get('/mcp/status');
+  return data;
 };
 
 /**
@@ -368,50 +231,40 @@ export const connectMCP = async (mcpId: string, apiKey?: string, mcpUrl?: string
   extensionRequired?: boolean;
   extensionUrl?: string;
 }> => {
-  const opts: RequestInit = { method: 'POST' };
-  if (apiKey || mcpUrl) {
-    opts.headers = { 'Content-Type': 'application/json' };
-    opts.body = JSON.stringify({ ...(apiKey && { apiKey }), ...(mcpUrl && { mcpUrl }) });
-  }
-  const response = await apiFetch(`${COWORK_API_URL}/mcp/${mcpId}/connect`, opts);
+  try {
+    const body = (apiKey || mcpUrl)
+      ? { ...(apiKey && { apiKey }), ...(mcpUrl && { mcpUrl }) }
+      : undefined;
 
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to connect MCP' }));
+    const { data } = await api.post(`/mcp/${mcpId}/connect`, body);
+
+    if (data.error === 'extension_required') {
+      return { extensionRequired: true, extensionUrl: data.extensionUrl };
+    }
+
+    return {};
+  } catch (err: any) {
+    const error = err.response?.data;
+    if (!error) throw err;
+
     if (error.error === 'auth_required' && error.authUrl) {
       return { authUrl: error.authUrl };
     }
     if (error.error === 'api_key_required') {
       return { apiKeyRequired: true };
     }
-    if (error.error === 'mcp_url_required') {
-      return { mcpUrlRequired: true, errorMessage: error.message };
-    }
-    if (error.error === 'invalid_mcp_url') {
+    if (error.error === 'mcp_url_required' || error.error === 'invalid_mcp_url') {
       return { mcpUrlRequired: true, errorMessage: error.message };
     }
     throw new Error(error.error || `Failed to connect ${mcpId}`);
   }
-
-  const data = await response.json();
-  if (data.error === 'extension_required') {
-    return { extensionRequired: true, extensionUrl: data.extensionUrl };
-  }
-
-  return {};
 };
 
 /**
  * Disconnect an MCP from the OpenCode session
  */
 export const disconnectMCP = async (mcpId: string): Promise<void> => {
-  const response = await apiFetch(`${COWORK_API_URL}/mcp/${mcpId}/disconnect`, {
-    method: 'POST',
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to disconnect MCP' }));
-    throw new Error(error.error || `Failed to disconnect ${mcpId}`);
-  }
+  await api.post(`/mcp/${mcpId}/disconnect`);
 };
 
 /**
@@ -422,9 +275,8 @@ export const checkChromeBridgeHealth = async (): Promise<{
   extensionConnected: boolean;
 }> => {
   try {
-    const response = await apiFetch(`${COWORK_API_URL}/mcp/chrome-browser/health`);
-    if (!response.ok) return { bridgeRunning: false, extensionConnected: false };
-    return response.json();
+    const { data } = await api.get('/mcp/chrome-browser/health');
+    return data;
   } catch {
     return { bridgeRunning: false, extensionConnected: false };
   }
@@ -436,18 +288,7 @@ export const checkChromeBridgeHealth = async (): Promise<{
  * Add a new custom MCP server
  */
 export const addCustomMCPApi = async (data: AddCustomMCPRequest): Promise<CustomMCPConfig> => {
-  const response = await apiFetch(`${COWORK_API_URL}/mcp/custom`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to add custom MCP' }));
-    throw new Error(error.error || 'Failed to add custom MCP');
-  }
-
-  const result = await response.json();
+  const { data: result } = await api.post('/mcp/custom', data);
   return result.mcp;
 };
 
@@ -455,13 +296,7 @@ export const addCustomMCPApi = async (data: AddCustomMCPRequest): Promise<Custom
  * List all custom MCPs
  */
 export const fetchCustomMCPs = async (): Promise<CustomMCPConfig[]> => {
-  const response = await apiFetch(`${COWORK_API_URL}/mcp/custom`);
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch custom MCPs');
-  }
-
-  const data = await response.json();
+  const { data } = await api.get('/mcp/custom');
   return data.mcps;
 };
 
@@ -470,35 +305,17 @@ export const fetchCustomMCPs = async (): Promise<CustomMCPConfig[]> => {
  */
 export const updateCustomMCPApi = async (
   mcpId: string,
-  data: UpdateCustomMCPRequest
+  reqData: UpdateCustomMCPRequest
 ): Promise<CustomMCPConfig> => {
-  const response = await apiFetch(`${COWORK_API_URL}/mcp/custom/${mcpId}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to update custom MCP' }));
-    throw new Error(error.error || `Failed to update ${mcpId}`);
-  }
-
-  const result = await response.json();
-  return result.mcp;
+  const { data } = await api.put(`/mcp/custom/${mcpId}`, reqData);
+  return data.mcp;
 };
 
 /**
  * Delete a custom MCP server
  */
 export const deleteCustomMCPApi = async (mcpId: string): Promise<void> => {
-  const response = await apiFetch(`${COWORK_API_URL}/mcp/custom/${mcpId}`, {
-    method: 'DELETE',
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to delete custom MCP' }));
-    throw new Error(error.error || `Failed to delete ${mcpId}`);
-  }
+  await api.delete(`/mcp/custom/${mcpId}`);
 };
 
 // --- Skills APIs ---
@@ -516,13 +333,7 @@ export interface SkillInfo {
  * Fetch all skills (built-in + custom)
  */
 export const fetchAllSkills = async (): Promise<SkillInfo[]> => {
-  const response = await apiFetch(`${COWORK_API_URL}/skills/all`);
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch skills');
-  }
-
-  const data = await response.json();
+  const { data } = await api.get('/skills/all');
   return data.skills;
 };
 
@@ -532,14 +343,8 @@ export const fetchAllSkills = async (): Promise<SkillInfo[]> => {
 export const fetchSkillContent = async (
   skillName: string
 ): Promise<{ name: string; description: string; content: string }> => {
-  const response = await apiFetch(`${COWORK_API_URL}/skills/${encodeURIComponent(skillName)}/content`);
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to fetch skill content' }));
-    throw new Error(error.error || `Failed to fetch content for ${skillName}`);
-  }
-
-  return response.json();
+  const { data } = await api.get(`/skills/${encodeURIComponent(skillName)}/content`);
+  return data;
 };
 
 // --- Custom Skills APIs ---
@@ -564,9 +369,7 @@ export interface RegisteredProject {
  * Fetch all custom skills
  */
 export const fetchCustomSkills = async (): Promise<CustomSkillInfo[]> => {
-  const response = await apiFetch(`${COWORK_API_URL}/skills/custom`);
-  if (!response.ok) throw new Error('Failed to fetch custom skills');
-  const data = await response.json();
+  const { data } = await api.get('/skills/custom');
   return data.skills;
 };
 
@@ -583,32 +386,15 @@ export const addCustomSkillApi = async (
   formData.append('scope', scope);
   formData.append('projects', JSON.stringify(projects));
 
-  const response = await apiFetch(`${COWORK_API_URL}/skills/custom`, {
-    method: 'POST',
-    body: formData,
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to add skill' }));
-    throw new Error(error.error || 'Failed to add custom skill');
-  }
-
-  const result = await response.json();
-  return result.skill;
+  const { data } = await api.post('/skills/custom', formData);
+  return data.skill;
 };
 
 /**
  * Delete a custom skill
  */
 export const deleteCustomSkillApi = async (skillId: string): Promise<void> => {
-  const response = await apiFetch(`${COWORK_API_URL}/skills/custom/${skillId}`, {
-    method: 'DELETE',
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to delete skill' }));
-    throw new Error(error.error || 'Failed to delete custom skill');
-  }
+  await api.delete(`/skills/custom/${skillId}`);
 };
 
 /**
@@ -617,14 +403,8 @@ export const deleteCustomSkillApi = async (skillId: string): Promise<void> => {
 export const fetchCustomSkillContent = async (
   skillId: string
 ): Promise<{ skill: CustomSkillInfo; content: string }> => {
-  const response = await apiFetch(`${COWORK_API_URL}/skills/custom/${skillId}`);
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to fetch skill' }));
-    throw new Error(error.error || 'Failed to fetch custom skill content');
-  }
-
-  return response.json();
+  const { data } = await api.get(`/skills/custom/${skillId}`);
+  return data;
 };
 
 /**
@@ -634,28 +414,15 @@ export const updateSkillContentApi = async (
   skillId: string,
   content: string
 ): Promise<CustomSkillInfo> => {
-  const response = await apiFetch(`${COWORK_API_URL}/skills/custom/${skillId}/content`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to update skill' }));
-    throw new Error(error.error || 'Failed to update skill content');
-  }
-
-  const result = await response.json();
-  return result.skill;
+  const { data } = await api.put(`/skills/custom/${skillId}/content`, { content });
+  return data.skill;
 };
 
 /**
  * Fetch registered project folders (for project picker)
  */
 export const fetchSkillProjects = async (): Promise<RegisteredProject[]> => {
-  const response = await apiFetch(`${COWORK_API_URL}/skills/projects`);
-  if (!response.ok) throw new Error('Failed to fetch projects');
-  const data = await response.json();
+  const { data } = await api.get('/skills/projects');
   return data.projects;
 };
 
@@ -665,13 +432,7 @@ export const fetchSkillProjects = async (): Promise<RegisteredProject[]> => {
  * Fetch all model providers with key status
  */
 export const fetchProviders = async (): Promise<ProviderStatus[]> => {
-  const response = await apiFetch(`${COWORK_API_URL}/models/providers`);
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch providers');
-  }
-
-  const data = await response.json();
+  const { data } = await api.get('/models/providers');
   return data.providers;
 };
 
@@ -682,32 +443,15 @@ export const saveProviderKeyApi = async (
   providerId: string,
   apiKey: string
 ): Promise<{ success: boolean; provider: ProviderStatus }> => {
-  const response = await apiFetch(`${COWORK_API_URL}/models/providers/${providerId}/key`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ apiKey }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to save key' }));
-    throw new Error(error.error || `Failed to save key for ${providerId}`);
-  }
-
-  return response.json();
+  const { data } = await api.post(`/models/providers/${providerId}/key`, { apiKey });
+  return data;
 };
 
 /**
  * Delete an API key for a provider
  */
 export const deleteProviderKeyApi = async (providerId: string): Promise<void> => {
-  const response = await apiFetch(`${COWORK_API_URL}/models/providers/${providerId}/key`, {
-    method: 'DELETE',
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Failed to delete key' }));
-    throw new Error(error.error || `Failed to delete key for ${providerId}`);
-  }
+  await api.delete(`/models/providers/${providerId}/key`);
 };
 
 // --- Audio Transcription ---
@@ -720,17 +464,8 @@ export const transcribeAudio = async (audioBlob: Blob): Promise<{ text: string }
   const formData = new FormData();
   formData.append('file', audioBlob, 'recording.wav');
 
-  const response = await apiFetch(`${COWORK_API_URL}/audio/transcribe`, {
-    method: 'POST',
-    body: formData,
-  });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Transcription failed' }));
-    throw new Error(error.error || 'Failed to transcribe audio');
-  }
-
-  return response.json();
+  const { data } = await api.post('/audio/transcribe', formData);
+  return data;
 };
 
 // --- Project File APIs ---
@@ -743,13 +478,8 @@ import type { FileEntry } from '../types/chat';
 export const fetchProjectFiles = async (
   sessionId: string
 ): Promise<{ files: FileEntry[]; truncated: boolean }> => {
-  const response = await apiFetch(`${COWORK_API_URL}/sessions/${sessionId}/files`);
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch project files');
-  }
-
-  return response.json();
+  const { data } = await api.get(`/sessions/${sessionId}/files`);
+  return data;
 };
 
 /**
@@ -759,15 +489,10 @@ export const fetchFileContent = async (
   sessionId: string,
   filePath: string
 ): Promise<{ content: string; encoding: string; mimeType: string }> => {
-  const response = await apiFetch(
-    `${COWORK_API_URL}/sessions/${sessionId}/file?path=${encodeURIComponent(filePath)}`
-  );
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch file content');
-  }
-
-  return response.json();
+  const { data } = await api.get(`/sessions/${sessionId}/file`, {
+    params: { path: filePath },
+  });
+  return data;
 };
 
 // --- Usage APIs ---
@@ -798,9 +523,6 @@ export interface TotalUsageData {
  * Fetch total usage (fast O(1) read from pre-aggregated data)
  */
 export const fetchTotalUsage = async (): Promise<TotalUsageData> => {
-  const response = await apiFetch(`${COWORK_API_URL}/usage/total`);
-  if (!response.ok) throw new Error('Failed to fetch usage');
-  const data = await response.json();
+  const { data } = await api.get('/usage/total');
   return data.usage;
 };
-
