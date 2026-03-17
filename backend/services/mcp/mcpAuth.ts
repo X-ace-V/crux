@@ -5,6 +5,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import axios from 'axios';
 import { state } from '../../state.js';
 import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } from './connectors.js';
 import { getUserPaths, CRUX_DATA_DIR } from '../../config.js';
@@ -268,18 +269,16 @@ export const exchangeCodeForToken = async (
 
     const useForm = config.tokenContentType === 'form';
 
-    const response = await fetch(config.tokenUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': useForm ? 'application/x-www-form-urlencoded' : 'application/json',
-        'Accept': 'application/json',
-      },
-      body: useForm
-        ? new URLSearchParams(params).toString()
-        : JSON.stringify(params),
-    });
-
-    const data = await response.json() as any;
+    const { data } = await axios.post(config.tokenUrl,
+      useForm ? new URLSearchParams(params).toString() : params,
+      {
+        headers: {
+          'Content-Type': useForm ? 'application/x-www-form-urlencoded' : 'application/json',
+          'Accept': 'application/json',
+        },
+        validateStatus: () => true,
+      }
+    );
 
     if (data.error || !data.access_token) {
       console.error(`[MCPAuth] Token exchange failed for ${mcpId}:`, data.error_description || data.error);

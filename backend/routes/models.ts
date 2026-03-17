@@ -1,6 +1,7 @@
 // routes/models.ts
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
+import axios from 'axios';
 import {
   getStoredProviders,
   isValidProvider,
@@ -90,19 +91,18 @@ async function validateProviderKey(providerId: string, apiKey: string): Promise<
   try {
     const url = config.url(apiKey);
     const headers = config.headers(apiKey);
+    const method = config.method || 'GET';
 
-    const fetchOptions: RequestInit = {
-      method: config.method || 'GET',
+    const res = await axios({
+      method,
+      url,
       headers,
-      signal: AbortSignal.timeout(10000),
-    };
-    if (config.body) {
-      fetchOptions.body = config.body(apiKey);
-    }
+      data: config.body ? config.body(apiKey) : undefined,
+      timeout: 10000,
+      validateStatus: () => true,
+    });
 
-    const res = await fetch(url, fetchOptions);
-
-    if (res.ok) {
+    if (res.status >= 200 && res.status < 300) {
       return null;
     }
 
@@ -110,7 +110,7 @@ async function validateProviderKey(providerId: string, apiKey: string): Promise<
       return `Invalid API key for ${PROVIDER_NAMES[providerId] || providerId}`;
     }
 
-    const body = await res.text().catch(() => '');
+    const body = typeof res.data === 'string' ? res.data : JSON.stringify(res.data || '');
     return `${PROVIDER_NAMES[providerId] || providerId} returned ${res.status}: ${body.slice(0, 200)}`;
   } catch (err) {
     return `Failed to reach ${PROVIDER_NAMES[providerId] || providerId}: ${(err as Error).message}`;

@@ -3,6 +3,7 @@
 // directly through whatever model the user has selected. No separate API calls.
 
 import fs from 'fs/promises';
+import axios from 'axios';
 import path from 'path';
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg']);
@@ -80,14 +81,13 @@ async function readLocalImage(filePath: string, directory: string): Promise<{ ur
  */
 async function fetchRemoteImage(url: string): Promise<{ url: string; mime: string; name: string } | null> {
   try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
+    const res = await axios.get(url, { responseType: 'arraybuffer' });
 
-    const contentType = res.headers.get('content-type') || '';
+    const contentType = res.headers['content-type'] || '';
     if (!contentType.includes('image/')) return null;
 
     const mime = contentType.split(';')[0];
-    const buffer = await res.arrayBuffer();
+    const buffer = res.data as ArrayBuffer;
     const base64 = Buffer.from(buffer).toString('base64');
     const name = url.split('/').pop()?.split('?')[0] || 'image';
 

@@ -1,6 +1,7 @@
 // channels/telegram/telegramService.ts
 
 import { Telegraf } from 'telegraf';
+import axios from 'axios';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../types.js';
 import { sendSSE } from '../../services/sse.js';
 import { sendChannelError } from '../errors/channelErrors.js';
@@ -191,8 +192,8 @@ export class TelegramService implements ChannelAdapter {
 
       try {
         const fileLink = await ctx.telegram.getFileLink(photo.file_id);
-        const response = await fetch(fileLink.href);
-        const buffer = Buffer.from(await response.arrayBuffer());
+        const { data } = await axios.get(fileLink.href, { responseType: 'arraybuffer' });
+        const buffer = Buffer.from(data);
 
         const channelMsg: ChannelMessage = {
           channelType: 'telegram',
@@ -230,8 +231,8 @@ export class TelegramService implements ChannelAdapter {
 
       try {
         const fileLink = await ctx.telegram.getFileLink(doc.file_id);
-        const response = await fetch(fileLink.href);
-        const buffer = Buffer.from(await response.arrayBuffer());
+        const { data } = await axios.get(fileLink.href, { responseType: 'arraybuffer' });
+        const buffer = Buffer.from(data);
 
         const channelMsg: ChannelMessage = {
           channelType: 'telegram',

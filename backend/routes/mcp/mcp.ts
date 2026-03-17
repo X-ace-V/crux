@@ -3,6 +3,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import axios from 'axios';
 import { globalState } from '../../state.js';
 import { getConnectedMCPList, getAllMCPList } from '../../services/mcp/mcp.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../../services/mcp/connectors.js';
@@ -273,15 +274,13 @@ export const connectMCPRoute = async (
         const probeUrl = authData?.credentials?.mcpUrl as string | undefined;
         if (probeUrl) {
           try {
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), 8000);
-            const probe = await fetch(probeUrl, {
-              signal: controller.signal,
+            const probe = await axios.get(probeUrl, {
+              timeout: 8000,
               headers: { Accept: 'text/event-stream, application/json' },
+              validateStatus: () => true,
+              maxRedirects: 5,
             });
-            clearTimeout(timeout);
-            const contentType = probe.headers.get('content-type') || '';
-            controller.abort(); // We only needed the headers, not the body
+            const contentType = (probe.headers['content-type'] as string) || '';
             console.log(`[MCP] URL probe for ${id}: status=${probe.status}, content-type=${contentType}`);
 
             if (contentType.includes('text/html')) {
@@ -769,24 +768,21 @@ export const mcpImageProxyRoute = async (
       }
     }
 
-    const response = await fetch(url, { headers });
+    const response = await axios.get(url, {
+      headers,
+      responseType: 'stream',
+      validateStatus: () => true,
+    });
 
-    if (!response.ok) {
+    if (response.status < 200 || response.status >= 300) {
       return reply.code(response.status).send({ error: `Upstream returned ${response.status}` });
     }
 
-    const contentType = response.headers.get('content-type') || 'image/png';
+    const contentType = (response.headers['content-type'] as string) || 'image/png';
     reply.header('Content-Type', contentType);
     reply.header('Cache-Control', 'public, max-age=3600');
 
-    // Stream the response body to the client
-    if (response.body) {
-      return reply.send(response.body);
-    }
-
-    // Fallback: buffer the response
-    const buffer = Buffer.from(await response.arrayBuffer());
-    return reply.send(buffer);
+    return reply.send(response.data);
   } catch (err: any) {
     console.error('[MCP] Image proxy error:', err?.message || err);
     return reply.code(500).send({ error: 'Failed to proxy image' });
@@ -844,24 +840,23 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
         headers['mcp-protocol-version'] = req.headers['mcp-protocol-version'] as string;
       }
 
-      const bridgeRes = await fetch(BRIDGE_MCP_URL, {
-        method: 'POST',
+      const bridgeRes = await axios.post(BRIDGE_MCP_URL, req.body, {
         headers,
-        body: JSON.stringify(req.body),
-        signal: AbortSignal.timeout(30000),
+        timeout: 30000,
+        responseType: 'stream',
+        validateStatus: () => true,
       });
 
       // Forward status and all headers
       reply.code(bridgeRes.status);
-      for (const [key, value] of bridgeRes.headers.entries()) {
-        // Skip transfer-encoding as Fastify handles it
+      for (const [key, value] of Object.entries(bridgeRes.headers)) {
         if (key.toLowerCase() === 'transfer-encoding') continue;
-        reply.header(key, value);
+        if (value) reply.header(key, value as string);
       }
 
-      const contentType = bridgeRes.headers.get('content-type') || '';
+      const contentType = (bridgeRes.headers['content-type'] as string) || '';
 
-      if (contentType.includes('text/event-stream') && bridgeRes.body) {
+      if (contentType.includes('text/event-stream')) {
         // SSE stream — pipe through raw response
         reply.hijack();
         const raw = reply.raw;
@@ -869,28 +864,21 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
           'Content-Type': 'text/event-stream',
           'Cache-Control': 'no-cache',
           'Connection': 'keep-alive',
-          'mcp-session-id': bridgeRes.headers.get('mcp-session-id') || '',
+          'mcp-session-id': (bridgeRes.headers['mcp-session-id'] as string) || '',
         });
 
-        const reader = bridgeRes.body.getReader();
-        const pump = async () => {
-          try {
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) { raw.end(); break; }
-              raw.write(value);
-            }
-          } catch {
-            raw.end();
-          }
-        };
-        pump();
+        bridgeRes.data.on('data', (chunk: Buffer) => raw.write(chunk));
+        bridgeRes.data.on('end', () => raw.end());
+        bridgeRes.data.on('error', () => raw.end());
         return;
       }
 
-      // JSON response
-      const text = await bridgeRes.text();
-      return reply.send(text);
+      // JSON response — collect stream into string
+      const chunks: Buffer[] = [];
+      for await (const chunk of bridgeRes.data) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      return reply.send(Buffer.concat(chunks).toString());
     } catch (err: any) {
       console.error('[ChromeMcpProxy] POST error:', err?.message);
       return reply.code(502).send({ error: 'Bridge proxy error' });
@@ -905,15 +893,14 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
         headers['mcp-session-id'] = req.headers['mcp-session-id'] as string;
       }
 
-      const bridgeRes = await fetch(BRIDGE_MCP_URL, {
-        method: 'DELETE',
+      const bridgeRes = await axios.delete(BRIDGE_MCP_URL, {
         headers,
-        signal: AbortSignal.timeout(10000),
+        timeout: 10000,
+        validateStatus: () => true,
       });
 
       reply.code(bridgeRes.status);
-      const text = await bridgeRes.text();
-      return reply.send(text);
+      return reply.send(typeof bridgeRes.data === 'string' ? bridgeRes.data : JSON.stringify(bridgeRes.data));
     } catch (err: any) {
       console.error('[ChromeMcpProxy] DELETE error:', err?.message);
       return reply.code(502).send({ error: 'Bridge proxy error' });

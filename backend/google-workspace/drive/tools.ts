@@ -5,6 +5,7 @@ import type { drive_v3 } from 'googleapis';
 import { Readable } from 'stream';
 import fs from 'fs';
 import path from 'path';
+import axios from 'axios';
 import {
   isStructuredQuery,
   buildDriveListParams,
@@ -663,11 +664,8 @@ async function importToGoogleDoc(drive: drive_v3.Drive, args: Args): Promise<str
     if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
       throw new Error(`file_url must be http:// or https://, got: ${fileUrl}`);
     }
-    const resp = await fetch(fileUrl!);
-    if (!resp.ok) {
-      throw new Error(`Failed to fetch file from URL: ${fileUrl} (status ${resp.status})`);
-    }
-    fileData = Buffer.from(await resp.arrayBuffer());
+    const resp = await axios.get(fileUrl!, { responseType: 'arraybuffer' });
+    fileData = Buffer.from(resp.data);
 
     // Re-detect from URL path if source_format wasn't specified
     if (!sourceFormat) {
@@ -775,15 +773,12 @@ async function createDriveFile(drive: drive_v3.Drive, args: Args): Promise<strin
       throw new Error(`Unsupported URL scheme '${parsedUrl.protocol}'. Only http:// and https:// are supported.`);
     }
 
-    const resp = await fetch(fileUrl);
-    if (!resp.ok) {
-      throw new Error(`Failed to fetch file from URL: ${fileUrl} (status ${resp.status})`);
-    }
+    const resp = await axios.get(fileUrl, { responseType: 'arraybuffer' });
 
-    fileData = Buffer.from(await resp.arrayBuffer());
+    fileData = Buffer.from(resp.data);
 
     // Use Content-Type from response if caller didn't explicitly set mime_type
-    const contentType = resp.headers.get('content-type');
+    const contentType = resp.headers['content-type'] as string | undefined;
     if (contentType && contentType !== 'application/octet-stream' && args.mime_type === undefined) {
       mimeType = contentType.split(';')[0].trim();
     }

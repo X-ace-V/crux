@@ -6,6 +6,7 @@
 import { execFile, exec } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import axios from 'axios';
 import { IS_WINDOWS, CHROME_BRIDGE_PORT } from '../../config.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -20,13 +21,11 @@ let registered = false;
  */
 export const isBridgeAlive = async (): Promise<boolean> => {
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3000);
-    const res = await fetch(`http://127.0.0.1:${CHROME_BRIDGE_PORT}/health`, {
-      signal: controller.signal,
+    const res = await axios.get(`http://127.0.0.1:${CHROME_BRIDGE_PORT}/health`, {
+      timeout: 3000,
+      validateStatus: () => true,
     });
-    clearTimeout(timeout);
-    return res.ok || res.status === 404; // 404 means server is up but route may differ
+    return res.status === 200 || res.status === 404; // 404 means server is up but route may differ
   } catch {
     return false;
   }

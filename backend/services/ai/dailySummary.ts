@@ -5,6 +5,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import axios from 'axios';
 import { getUserPaths } from '../../config.js';
 import { getSession, getSessionsNeedingSummary, updateSession } from '../storage/database.js';
 import { getProviderKey } from '../storage/apiKeys.js';
@@ -48,37 +49,27 @@ const callOpenAICompatible = async (
 ): Promise<string | null> => {
   try {
     console.log(`[DAILY_SUMMARY] Calling: ${endpoint} model=${model} max_tokens=${maxTokens}`);
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: maxTokens,
-        temperature: 0.3,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content },
-        ],
-      }),
+    const { data } = await axios.post(endpoint, {
+      model,
+      max_tokens: maxTokens,
+      temperature: 0.3,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content },
+      ],
+    }, {
+      headers: { Authorization: `Bearer ${apiKey}` },
     });
 
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => '');
-      console.error(`[DAILY_SUMMARY] LLM call failed (${res.status}): ${errBody.slice(0, 500)}`);
-      return null;
-    }
-
-    const data = await res.json() as any;
     const result = data?.choices?.[0]?.message?.content?.trim() || null;
     if (!result) {
       console.warn(`[DAILY_SUMMARY] Empty content. choices[0]: ${JSON.stringify(data?.choices?.[0]).slice(0, 500)}`);
     }
     return result;
-  } catch (err) {
-    console.error(`[DAILY_SUMMARY] Fetch error for ${endpoint}:`, err);
+  } catch (err: any) {
+    const status = err.response?.status || 'unknown';
+    const errBody = typeof err.response?.data === 'string' ? err.response.data : JSON.stringify(err.response?.data || '');
+    console.error(`[DAILY_SUMMARY] LLM call failed (${status}): ${errBody.slice(0, 500)}`);
     return null;
   }
 };
@@ -92,32 +83,24 @@ const callAnthropic = async (
 ): Promise<string | null> => {
   try {
     console.log(`[DAILY_SUMMARY] Calling Anthropic model=${model} max_tokens=${maxTokens}`);
-    const res = await fetch(PROVIDER_ENDPOINTS.anthropic, {
-      method: 'POST',
+    const { data } = await axios.post(PROVIDER_ENDPOINTS.anthropic, {
+      model,
+      max_tokens: maxTokens,
+      system: systemPrompt,
+      messages: [{ role: 'user', content }],
+    }, {
       headers: {
-        'Content-Type': 'application/json',
         'x-api-key': apiKey,
         'anthropic-version': '2023-06-01',
       },
-      body: JSON.stringify({
-        model,
-        max_tokens: maxTokens,
-        system: systemPrompt,
-        messages: [{ role: 'user', content }],
-      }),
     });
 
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => '');
-      console.error(`[DAILY_SUMMARY] Anthropic call failed (${res.status}): ${errBody.slice(0, 500)}`);
-      return null;
-    }
-
-    const data = await res.json() as any;
     const block = data?.content?.find((b: any) => b.type === 'text');
     return block?.text?.trim() || null;
-  } catch (err) {
-    console.error(`[DAILY_SUMMARY] Fetch error for Anthropic:`, err);
+  } catch (err: any) {
+    const status = err.response?.status || 'unknown';
+    const errBody = typeof err.response?.data === 'string' ? err.response.data : JSON.stringify(err.response?.data || '');
+    console.error(`[DAILY_SUMMARY] Anthropic call failed (${status}): ${errBody.slice(0, 500)}`);
     return null;
   }
 };
