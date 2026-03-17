@@ -75,12 +75,8 @@ const Sidebar = () => {
         isExpanded={isSidebarExpanded}
       />
 
-      {/* Spacer / History Area */}
-      {isSidebarExpanded ? (
-        <ChatHistoryList isExpanded={isSidebarExpanded} />
-      ) : (
-        <div className="grow" />
-      )}
+      {/* Spacer / History Area — always mounted to preserve fetch state */}
+      <ChatHistoryList isExpanded={isSidebarExpanded} />
 
       <SidebarFooter
         isExpanded={isSidebarExpanded}
