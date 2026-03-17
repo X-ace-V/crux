@@ -79,6 +79,7 @@ export interface MessageState {
 export interface SessionState {
   sessionId: string;
   userId: string | null;
+  username: string | null;
   client: OpencodeClient | null;
   opencodeSession: Session | null;
   serverProcess: ChildProcess | null;
@@ -128,6 +129,7 @@ export const createSessionState = (
 ): SessionState => ({
   sessionId,
   userId: null,
+  username: null,
   client: null,
   opencodeSession: null,
   serverProcess: null,

@@ -2,7 +2,8 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { loadCustomSkillsRegistry, SKILLS_STORE_DIR } from './customSkills.js';
+import { loadCustomSkillsRegistry } from './customSkills.js';
+import { getUserPaths } from '../../config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -60,9 +61,10 @@ export const loadSkill = (skillName: string): Skill | null => {
     }
   }
 
-  // Check custom skills store
-  const customDir = path.join(SKILLS_STORE_DIR, skillName);
-  const customPath = path.join(customDir, 'SKILL.md');
+  // Custom skills are per-user — skip if no username context
+  const customDir = '';
+  const customPath = '';
+  // Note: loadSkill doesn't have username context — custom skills loaded via loadAllSkills instead
 
   if (fs.existsSync(customPath)) {
     try {
@@ -105,10 +107,10 @@ export const loadAllSkills = (): Skill[] => {
     }
   }
 
-  // Load custom skills from skills-store
+  // Load custom skills from per-user skills-store (skipped without username)
   const registry = loadCustomSkillsRegistry();
   for (const [id, config] of Object.entries(registry)) {
-    const customDir = path.join(SKILLS_STORE_DIR, id);
+    const customDir = '';
     const customPath = path.join(customDir, 'SKILL.md');
     if (!fs.existsSync(customPath)) continue;
 

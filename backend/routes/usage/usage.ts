@@ -13,29 +13,31 @@ import { clearUsageRecords } from '../../services/usage/usageDatabase.js';
 
 // GET /api/usage — overall usage summary (total + per-model breakdown)
 export const getUsageSummaryRoute = async (
-  _req: FastifyRequest,
-  _reply: FastifyReply
+  req: FastifyRequest,
+  reply: FastifyReply
 ) => {
   try {
-    const summary = getTotalUsage();
+    const username = (req as any).authUser?.slug;
+    const summary = getTotalUsage(username);
     return { usage: summary };
   } catch (error) {
     console.error('[USAGE] Summary error:', error);
-    return _reply.code(500).send({ error: 'Failed to get usage summary' });
+    return reply.code(500).send({ error: 'Failed to get usage summary' });
   }
 };
 
-// GET /api/usage/total — stored total usage (fast O(1) read from total-usage.json)
+// GET /api/usage/total — stored total usage (fast O(1) read)
 export const getTotalUsageRoute = async (
-  _req: FastifyRequest,
-  _reply: FastifyReply
+  req: FastifyRequest,
+  reply: FastifyReply
 ) => {
   try {
-    const totals = getStoredTotalUsage();
+    const username = (req as any).authUser?.slug;
+    const totals = getStoredTotalUsage(username);
     return { usage: totals };
   } catch (error) {
     console.error('[USAGE] Total usage error:', error);
-    return _reply.code(500).send({ error: 'Failed to get total usage' });
+    return reply.code(500).send({ error: 'Failed to get total usage' });
   }
 };
 
@@ -49,10 +51,11 @@ export const getSessionUsageRoute = async (
   reply: FastifyReply
 ) => {
   const { sessionId } = req.params;
+  const username = (req as any).authUser?.slug;
 
   try {
-    const summary = getSessionUsage(sessionId);
-    const records = getSessionUsageRecords(sessionId);
+    const summary = getSessionUsage(sessionId, username);
+    const records = getSessionUsageRecords(sessionId, username);
     return { usage: summary, records };
   } catch (error) {
     console.error('[USAGE] Session usage error:', error);
@@ -70,9 +73,10 @@ export const getModelUsageRoute = async (
   reply: FastifyReply
 ) => {
   const { model } = req.params;
+  const username = (req as any).authUser?.slug;
 
   try {
-    const summary = getModelUsage(model);
+    const summary = getModelUsage(model, username);
     return { usage: summary };
   } catch (error) {
     console.error('[USAGE] Model usage error:', error);
@@ -82,14 +86,15 @@ export const getModelUsageRoute = async (
 
 // DELETE /api/usage — clear all usage records
 export const clearUsageRoute = async (
-  _req: FastifyRequest,
-  _reply: FastifyReply
+  req: FastifyRequest,
+  reply: FastifyReply
 ) => {
   try {
-    clearUsageRecords();
+    const username = (req as any).authUser?.slug;
+    clearUsageRecords(username);
     return { success: true };
   } catch (error) {
     console.error('[USAGE] Clear error:', error);
-    return _reply.code(500).send({ error: 'Failed to clear usage data' });
+    return reply.code(500).send({ error: 'Failed to clear usage data' });
   }
 };

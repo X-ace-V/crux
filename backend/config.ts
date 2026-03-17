@@ -48,31 +48,42 @@ export const getCruxDataDir = (): string => {
 
 export const CRUX_DATA_DIR: string = getCruxDataDir();
 
-// Derived paths from CRUX_DATA_DIR
-export const SQLITE_PATH = path.join(CRUX_DATA_DIR, 'crux.db');
-export const MODELS_PATH = path.join(CRUX_DATA_DIR, 'models.json');
-export const CONNECTORS_PATH = path.join(CRUX_DATA_DIR, 'connectors.json');
-export const CUSTOM_MCPS_PATH = path.join(CRUX_DATA_DIR, 'custom-mcps.json');
-export const CUSTOM_SKILLS_PATH = path.join(CRUX_DATA_DIR, 'custom-skills.json');
-export const SKILLS_STORE_PATH = path.join(CRUX_DATA_DIR, 'skills-store');
-export const UPLOADS_PATH = path.join(CRUX_DATA_DIR, 'uploads');
-export const USAGE_PATH = path.join(CRUX_DATA_DIR, 'usage.json');
-export const TOTAL_USAGE_PATH = path.join(CRUX_DATA_DIR, 'total-usage.json');
-export const REGISTERED_PROJECTS_PATH = path.join(CRUX_DATA_DIR, 'registered-projects.json');
-export const DAILY_SUMMARIES_DIR = path.join(CRUX_DATA_DIR, 'daily-summaries');
-export const LEGACY_PERSONALIZED_PROFILE_PATH = path.join(CRUX_DATA_DIR, 'personalized.md');
-export const PROFILES_DIR = path.join(CRUX_DATA_DIR, 'profiles');
-export const WORKSTYLE_PROFILE_PATH = path.join(PROFILES_DIR, 'workstyle.md');
-export const PERSONAL_CONTENTS_PROFILE_PATH = path.join(PROFILES_DIR, 'personal-contents.md');
-export const SANDBOXES_DIR = path.join(CRUX_DATA_DIR, 'sandboxes');
+// ============================================
+// Per-User Data Directory (by username slug)
+// ============================================
 
-// Channel integration paths
-export const CHANNELS_DIR = path.join(CRUX_DATA_DIR, 'channels');
-export const PAIRING_STORE_PATH = path.join(CHANNELS_DIR, 'pairing-store.json');
-export const WHATSAPP_AUTH_DIR = path.join(CHANNELS_DIR, 'whatsapp-auth');
-export const CRUX_AVATAR_PATH = path.join(CHANNELS_DIR, 'crux-avatar.png');
-export const TELEGRAM_CONFIG_PATH = path.join(CHANNELS_DIR, 'telegram-config.json');
-export const TELEGRAM_SESSION_PATH = path.join(CHANNELS_DIR, 'telegram-session');
+/**
+ * Returns the per-user data directory: Crux/{username}/
+ */
+export const getUserDataDir = (username: string): string => {
+  return path.join(CRUX_DATA_DIR, username);
+};
 
-// Legacy path for migration detection
-export const LEGACY_DATA_DIR = path.join(__dirname, 'data');
+/**
+ * Returns all per-user file paths.
+ */
+export const getUserPaths = (username: string) => {
+  const userDir = getUserDataDir(username);
+  return {
+    userDir,
+    sqlitePath: path.join(userDir, 'crux.db'),
+    modelsPath: path.join(userDir, 'models.json'),
+    customMcpsPath: path.join(userDir, 'custom-mcps.json'),
+    customSkillsPath: path.join(userDir, 'custom-skills.json'),
+    skillsStorePath: path.join(userDir, 'skills-store'),
+    uploadsPath: path.join(userDir, 'uploads'),
+    usagePath: path.join(userDir, 'usage.json'),
+    totalUsagePath: path.join(userDir, 'total-usage.json'),
+    registeredProjectsPath: path.join(userDir, 'registered-projects.json'),
+    dailySummariesDir: path.join(userDir, 'daily-summaries'),
+    profilesDir: path.join(userDir, 'profiles'),
+    workstyleProfilePath: path.join(userDir, 'profiles', 'workstyle.md'),
+    personalContentsProfilePath: path.join(userDir, 'profiles', 'personal-contents.md'),
+    sandboxesDir: path.join(userDir, 'sandboxes'),
+    channelsDir: path.join(userDir, 'channels'),
+    whatsappAuthDir: path.join(userDir, 'channels', 'whatsapp-auth'),
+    pairingStorePath: path.join(userDir, 'channels', 'pairing-store.json'),
+    telegramConfigPath: path.join(userDir, 'channels', 'telegram-config.json'),
+    telegramSessionPath: path.join(userDir, 'channels', 'telegram-session'),
+  };
+};

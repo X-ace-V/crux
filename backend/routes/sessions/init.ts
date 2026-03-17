@@ -30,7 +30,8 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
     return reply.code(400).send({ error: 'provider and model are required' });
   }
 
-  const apiKey = getProviderKey(provider);
+  const initSlug = (req as any).authUser?.slug;
+  const apiKey = getProviderKey(provider, initSlug);
   if (!apiKey) {
     return reply.code(400).send({
       error: `No API key configured for "${provider}". Add one in Settings > Models.`,
@@ -41,23 +42,28 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
     return reply.code(429).send({ error: 'Maximum concurrent sessions reached. Close a session first.' });
   }
 
+  // Extract authenticated user
+  const userId = (req as any).authUser?.id || null;
+  const username = (req as any).authUser?.slug;
+  if (!userId || !username) {
+    return reply.code(401).send({ error: 'Authentication required' });
+  }
+
   try {
     // Register project folder in the project registry
-    registerProject(folderPath);
+    registerProject(folderPath, username);
 
     // Deploy matching custom skills to .opencode/skills/ before OpenCode spawns
-    await deploySkillsToProject(folderPath);
+    await deploySkillsToProject(folderPath, username);
 
     // Create NEW database session for this folder
     const newSessionId = ulid();
-
-    // Extract authenticated user ID
-    const userId = (req as any).authUser?.id || null;
 
     // Create session via SessionManager (spawns OpenCode, authenticates, etc.)
     const sessionState = await smCreateSession({
       sessionId: newSessionId,
       userId,
+      username,
       folderPath,
       sandboxMode: false,
       provider,
@@ -66,8 +72,8 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
 
     console.log(`[INIT] OpenCode server running, session created`);
 
-    // Create database session
-    await createDbSession(newSessionId, 'opencode', folderPath);
+    // Create database session (with userId for per-user isolation)
+    await createDbSession(newSessionId, 'opencode', folderPath, null, userId);
     console.log(`[INIT] New database session created: ${newSessionId}`);
 
     // Store the OpenCode session ID and projectID in the database for resumption

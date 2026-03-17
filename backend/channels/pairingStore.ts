@@ -1,7 +1,11 @@
 // channels/pairingStore.ts
 // JSON-backed user authentication/pairing store for messaging channels
 
-import { PAIRING_STORE_PATH } from '../config.js';
+import path from 'path';
+import { CRUX_DATA_DIR } from '../config.js';
+
+// Pairing store is at Crux root level (maps channel users → Crux accounts, shared)
+const PAIRING_STORE_PATH = path.join(CRUX_DATA_DIR, 'pairing-store.json');
 import { safeReadJSON, safeWriteJSON } from '../services/storage/storage.js';
 import type {
   ChannelType,

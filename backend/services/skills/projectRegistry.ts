@@ -1,9 +1,8 @@
 // services/projectRegistry.ts
 // Tracks all project folders the user has ever connected
 
-import fs from 'fs';
 import path from 'path';
-import { REGISTERED_PROJECTS_PATH } from '../../config.js';
+import { getUserPaths } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 
 export interface RegisteredProject {
@@ -16,20 +15,26 @@ interface RegisteredProjectsData {
   projects: RegisteredProject[];
 }
 
-const loadRegistry = (): RegisteredProjectsData => {
-  return safeReadJSON<RegisteredProjectsData>(REGISTERED_PROJECTS_PATH, { projects: [] });
+/** Resolve the registry path — per-user (username required) */
+const getRegistryPath = (username?: string): string => {
+  if (!username) throw new Error('[ProjectRegistry] username is required for per-user storage');
+  return getUserPaths(username).registeredProjectsPath;
 };
 
-const saveRegistry = (data: RegisteredProjectsData): void => {
-  safeWriteJSON(REGISTERED_PROJECTS_PATH, data);
+const loadRegistry = (userId?: string): RegisteredProjectsData => {
+  return safeReadJSON<RegisteredProjectsData>(getRegistryPath(userId), { projects: [] });
+};
+
+const saveRegistry = (data: RegisteredProjectsData, userId?: string): void => {
+  safeWriteJSON(getRegistryPath(userId), data);
 };
 
 /**
  * Register or update a project folder entry (upsert by path).
  * Called every time POST /api/init is called with a folderPath.
  */
-export const registerProject = (folderPath: string): RegisteredProject => {
-  const data = loadRegistry();
+export const registerProject = (folderPath: string, userId?: string): RegisteredProject => {
+  const data = loadRegistry(userId);
   const normalized = folderPath.replaceAll('\\', '/');
   const name = path.basename(normalized);
   const now = new Date().toISOString();
@@ -42,7 +47,7 @@ export const registerProject = (folderPath: string): RegisteredProject => {
     data.projects.push({ path: normalized, name, lastConnectedAt: now });
   }
 
-  saveRegistry(data);
+  saveRegistry(data, userId);
   console.log(`[ProjectRegistry] Registered project: ${name} (${normalized})`);
   return existing || data.projects[data.projects.length - 1];
 };
@@ -50,8 +55,8 @@ export const registerProject = (folderPath: string): RegisteredProject => {
 /**
  * Get all registered projects sorted by lastConnectedAt desc.
  */
-export const getRegisteredProjects = (): RegisteredProject[] => {
-  const data = loadRegistry();
+export const getRegisteredProjects = (userId?: string): RegisteredProject[] => {
+  const data = loadRegistry(userId);
   return data.projects.sort(
     (a, b) => new Date(b.lastConnectedAt).getTime() - new Date(a.lastConnectedAt).getTime()
   );
@@ -60,14 +65,14 @@ export const getRegisteredProjects = (): RegisteredProject[] => {
 /**
  * Remove a project from the registry.
  */
-export const removeProject = (folderPath: string): boolean => {
-  const data = loadRegistry();
+export const removeProject = (folderPath: string, userId?: string): boolean => {
+  const data = loadRegistry(userId);
   const normalized = folderPath.replaceAll('\\', '/');
   const index = data.projects.findIndex((p) => p.path === normalized);
   if (index === -1) return false;
 
   data.projects.splice(index, 1);
-  saveRegistry(data);
+  saveRegistry(data, userId);
   console.log(`[ProjectRegistry] Removed project: ${normalized}`);
   return true;
 };

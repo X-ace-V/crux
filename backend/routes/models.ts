@@ -118,7 +118,8 @@ async function validateProviderKey(providerId: string, apiKey: string): Promise<
 }
 
 export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyReply) => {
-  const providers = getStoredProviders().map((p) => ({
+  const username = (_req as any).authUser?.slug;
+  const providers = getStoredProviders(username).map((p) => ({
     ...p,
     name: PROVIDER_NAMES[p.id] || p.id,
   }));
@@ -156,7 +157,8 @@ export const saveProviderKeyRoute = async (
   }
 
   // Key is valid — save it and register with OpenCode on ALL running sessions
-  saveProviderKey(id, apiKey.trim());
+  const username = (req as any).authUser?.slug;
+  saveProviderKey(id, apiKey.trim(), username);
 
   for (const [, ss] of globalState.sessions) {
     if (ss.client) {
@@ -169,7 +171,7 @@ export const saveProviderKeyRoute = async (
     }
   }
 
-  const providers = getStoredProviders();
+  const providers = getStoredProviders(username);
   const provider = providers.find((p) => p.id === id);
 
   return reply.send({
@@ -191,7 +193,8 @@ export const deleteProviderKeyRoute = async (
     return reply.code(400).send({ error: `Invalid provider: "${id}"` });
   }
 
-  const deleted = deleteProviderKey(id);
+  const username = (req as any).authUser?.slug;
+  const deleted = deleteProviderKey(id, username);
 
   if (!deleted) {
     return reply.code(404).send({ error: `No key found for "${id}"` });

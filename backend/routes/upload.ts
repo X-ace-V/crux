@@ -3,10 +3,8 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
-import { UPLOADS_PATH } from '../config.js';
+import { getUserPaths } from '../config.js';
 import { getSession as smGetSession } from '../services/session/sessionManager.js';
-
-export const UPLOAD_DIR = UPLOADS_PATH;
 
 const ALLOWED_MIME_TYPES: Record<string, string> = {
   'image/png': '.png',
@@ -16,10 +14,7 @@ const ALLOWED_MIME_TYPES: Record<string, string> = {
   'image/webp': '.webp',
 };
 
-// Ensure upload directory exists
-if (!fs.existsSync(UPLOAD_DIR)) {
-  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-}
+// Upload directory is now per-user — created by ensureUserDataDir on start-session
 
 export interface UploadedImage {
   id: string;
@@ -87,8 +82,12 @@ export const uploadImageRoute = async (
       filePath = sandboxFilePath;
       console.log(`[UPLOAD] Saved to sandbox: ${sandboxFilePath}`);
     } else {
-      // Folder mode: write to uploads directory
-      filePath = path.join(UPLOAD_DIR, uniqueName);
+      // Folder mode: write to uploads directory (per-user if available)
+      const username = (req as any).authUser?.slug;
+      if (!username) return reply.code(401).send({ error: 'Authentication required' });
+      const uploadsDir = getUserPaths(username).uploadsPath;
+      if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+      filePath = path.join(uploadsDir, uniqueName);
       fs.writeFileSync(filePath, buffer);
     }
 
@@ -125,30 +124,8 @@ export const getImageAsBase64 = async (id: string): Promise<{ data: string; mime
   const image = uploadedImages.get(id);
   
   if (!image) {
-    // Try to find by filename in upload directory
-    const files = fs.readdirSync(UPLOAD_DIR);
-    const found = files.find(f => f.startsWith(id));
-    
-    if (!found) {
-      console.warn(`[UPLOAD] Image not found: ${id}`);
-      return null;
-    }
-    
-    const filePath = path.join(UPLOAD_DIR, found);
-    const ext = path.extname(found).toLowerCase();
-    const mimeTypes: Record<string, string> = {
-      '.png': 'image/png',
-      '.jpg': 'image/jpeg',
-      '.jpeg': 'image/jpeg',
-      '.gif': 'image/gif',
-      '.webp': 'image/webp',
-    };
-    
-    const buffer = fs.readFileSync(filePath);
-    return {
-      data: buffer.toString('base64'),
-      mimeType: mimeTypes[ext] || 'image/png',
-    };
+    console.warn(`[UPLOAD] Image not found in memory: ${id}`);
+    return null;
   }
 
   if (!fs.existsSync(image.path)) {

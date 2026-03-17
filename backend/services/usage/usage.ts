@@ -50,7 +50,8 @@ export const recordUsage = (
   model: string,
   provider: string,
   cost: number,
-  tokens: TokenBreakdown
+  tokens: TokenBreakdown,
+  userId?: string,
 ): void => {
   const record: UsageRecord = {
     id: ulid(),
@@ -72,7 +73,7 @@ export const recordUsage = (
     timestamp: new Date().toISOString(),
   };
 
-  addUsageRecord(record);
+  addUsageRecord(record, userId);
 };
 
 // ============================================
@@ -95,7 +96,6 @@ const aggregateRecords = (records: UsageRecord[]): UsageSummary => {
     outputTokens += r.tokens.output;
     reasoningTokens += r.tokens.reasoning;
 
-    // Per-model aggregation
     const key = r.model;
     const existing = byModelMap.get(key);
 
@@ -139,40 +139,25 @@ const aggregateRecords = (records: UsageRecord[]): UsageSummary => {
 // Query Functions
 // ============================================
 
-/**
- * Get overall usage summary (total + per-model breakdown)
- */
-export const getTotalUsage = (): UsageSummary => {
-  const records = getAllUsageRecords();
+export const getTotalUsage = (userId?: string): UsageSummary => {
+  const records = getAllUsageRecords(userId);
   return aggregateRecords(records);
 };
 
-/**
- * Get stored total usage directly from total-usage.json (O(1) read, no re-aggregation)
- */
-export const getStoredTotalUsage = (): TotalUsageData => {
-  return loadTotalUsage();
+export const getStoredTotalUsage = (userId?: string): TotalUsageData => {
+  return loadTotalUsage(userId);
 };
 
-/**
- * Get usage for a specific session (total + per-model within that session)
- */
-export const getSessionUsage = (sessionId: string): UsageSummary => {
-  const records = getUsageRecordsBySession(sessionId);
+export const getSessionUsage = (sessionId: string, userId?: string): UsageSummary => {
+  const records = getUsageRecordsBySession(sessionId, userId);
   return aggregateRecords(records);
 };
 
-/**
- * Get usage for a specific model across all sessions
- */
-export const getModelUsage = (model: string): UsageSummary => {
-  const records = getUsageRecordsByModel(model);
+export const getModelUsage = (model: string, userId?: string): UsageSummary => {
+  const records = getUsageRecordsByModel(model, userId);
   return aggregateRecords(records);
 };
 
-/**
- * Get raw usage records for a session (for detailed/timeline view)
- */
-export const getSessionUsageRecords = (sessionId: string): UsageRecord[] => {
-  return getUsageRecordsBySession(sessionId);
+export const getSessionUsageRecords = (sessionId: string, userId?: string): UsageRecord[] => {
+  return getUsageRecordsBySession(sessionId, userId);
 };

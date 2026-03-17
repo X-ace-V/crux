@@ -6,6 +6,7 @@ import AdmZip from 'adm-zip';
 import path from 'path';
 import fs from 'fs';
 import { state } from '../../state.js';
+import { getUserPaths } from '../../config.js';
 import { loadAllSkills, loadSkill } from '../../services/skills/skills.js';
 import {
   addCustomSkill,
@@ -17,7 +18,6 @@ import {
   validateSkillMd,
   deploySkillsToProject,
   removeSkillFromProjects,
-  SKILLS_STORE_DIR,
 } from '../../services/skills/customSkills.js';
 import { getRegisteredProjects } from '../../services/skills/projectRegistry.js';
 
@@ -116,12 +116,13 @@ export const addCustomSkillRoute = async (
       return reply.code(400).send({ error: validation.error });
     }
 
+    const username = (req as any).authUser?.slug;
     // Add the skill (name derived from SKILL.md frontmatter)
-    const config = addCustomSkill({ scope, projects, files: skillFiles });
+    const config = addCustomSkill({ scope, projects, files: skillFiles, userId: username });
 
     // If a project is currently connected, deploy immediately
     if (state.currentFolderPath) {
-      await deploySkillsToProject(state.currentFolderPath);
+      await deploySkillsToProject(state.currentFolderPath, username);
     }
 
     return { success: true, skill: config };
@@ -143,7 +144,8 @@ export const getCustomSkillsRoute = async (
   req: FastifyRequest,
   reply: FastifyReply
 ) => {
-  const skills = getCustomSkills();
+  const username = (req as any).authUser?.slug;
+  const skills = getCustomSkills(username);
   return { skills };
 };
 
@@ -160,15 +162,17 @@ export const getCustomSkillRoute = async (
   reply: FastifyReply
 ) => {
   const { id } = req.params;
-  const config = getCustomSkill(id);
+  const username = (req as any).authUser?.slug;
+  const config = getCustomSkill(id, username);
 
   if (!config) {
     return reply.code(404).send({ error: `Custom skill not found: ${id}` });
   }
 
-  // Read SKILL.md content for preview
+  // Read SKILL.md content for preview (per-user path when available)
   let content = '';
-  const skillMdPath = path.join(SKILLS_STORE_DIR, id, 'SKILL.md');
+  const storePath = username ? getUserPaths(username).skillsStorePath : '';
+  const skillMdPath = path.join(storePath, id, 'SKILL.md');
   if (fs.existsSync(skillMdPath)) {
     content = fs.readFileSync(skillMdPath, 'utf-8');
   }
@@ -193,19 +197,20 @@ export const updateCustomSkillRoute = async (
   const { id } = req.params;
   const { name, scope, projects } = req.body || {};
 
-  const existing = getCustomSkill(id);
+  const username = (req as any).authUser?.slug;
+  const existing = getCustomSkill(id, username);
   if (!existing) {
     return reply.code(404).send({ error: `Custom skill not found: ${id}` });
   }
 
-  const updated = updateCustomSkill(id, { name, scope, projects });
+  const updated = updateCustomSkill(id, { name, scope, projects }, username);
   if (!updated) {
     return reply.code(500).send({ error: 'Failed to update custom skill' });
   }
 
   // If scope/projects changed and a project is connected, redeploy
   if (state.currentFolderPath) {
-    await deploySkillsToProject(state.currentFolderPath);
+    await deploySkillsToProject(state.currentFolderPath, username);
   }
 
   return { success: true, skill: updated };
@@ -220,17 +225,18 @@ export const deleteCustomSkillRoute = async (
   reply: FastifyReply
 ) => {
   const { id } = req.params;
+  const username = (req as any).authUser?.slug;
 
-  const existing = getCustomSkill(id);
+  const existing = getCustomSkill(id, username);
   if (!existing) {
     return reply.code(404).send({ error: `Custom skill not found: ${id}` });
   }
 
   // Remove deployed copies from project directories
-  removeSkillFromProjects(id);
+  removeSkillFromProjects(id, username);
 
   // Remove from store and registry
-  removeCustomSkill(id);
+  removeCustomSkill(id, username);
 
   console.log(`[Skills] Deleted custom skill: ${id}`);
   return { success: true };
@@ -256,11 +262,12 @@ export const updateSkillContentRoute = async (
   }
 
   try {
-    const updated = updateSkillContent(id, content);
+    const username = (req as any).authUser?.slug;
+    const updated = updateSkillContent(id, content, username);
 
     // Redeploy if project connected
     if (state.currentFolderPath) {
-      await deploySkillsToProject(state.currentFolderPath);
+      await deploySkillsToProject(state.currentFolderPath, username);
     }
 
     return { success: true, skill: updated };
@@ -334,6 +341,7 @@ export const getSkillProjectsRoute = async (
   req: FastifyRequest,
   reply: FastifyReply
 ) => {
-  const projects = getRegisteredProjects();
+  const username = (req as any).authUser?.slug;
+  const projects = getRegisteredProjects(username);
   return { projects };
 };

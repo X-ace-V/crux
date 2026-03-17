@@ -26,9 +26,9 @@ const PROVIDER_ENV_MAP: Record<string, string> = {
 /**
  * Build env vars from stored API keys so custom plugins can access them
  */
-const buildApiKeyEnvVars = (): Record<string, string> => {
+const buildApiKeyEnvVars = (username?: string | null): Record<string, string> => {
   const vars: Record<string, string> = {};
-  for (const { id, apiKey } of getAllProviderKeys()) {
+  for (const { id, apiKey } of getAllProviderKeys(username || undefined)) {
     const envName = PROVIDER_ENV_MAP[id];
     if (envName) {
       vars[envName] = apiKey;
@@ -105,7 +105,7 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
       stdio: 'pipe',
       env: {
         ...process.env,
-        ...buildApiKeyEnvVars(),
+        ...buildApiKeyEnvVars(sessionState.username),
         OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
         CRUX_SELECTED_MODEL: sessionState.currentModel || '',
         CRUX_SELECTED_PROVIDER: sessionState.currentProvider || '',

@@ -34,10 +34,11 @@ export interface MCPInfo {
 /**
  * Build MCP configuration for OpenCode
  * Configures OAuth credentials for MCPs that need custom OAuth (like GitHub)
+ * Now requires userId for per-user connector data access
  */
-export const buildMCPConfig = (): MCPConfig => {
+export const buildMCPConfig = async (userId?: string, username?: string): Promise<MCPConfig> => {
   // Ensure custom MCPs are loaded from disk before building config
-  initCustomMCPs();
+  if (username) initCustomMCPs(username);
 
   const config: MCPConfig = {};
 
@@ -51,8 +52,8 @@ export const buildMCPConfig = (): MCPConfig => {
       };
 
       // Inject Gmail credential paths as env vars
-      if (mcpId === 'gmail' && hasGoogleWorkspaceCredentials()) {
-        const paths = getGoogleWorkspaceCredentialPaths();
+      if (mcpId === 'gmail' && userId && await hasGoogleWorkspaceCredentials(userId)) {
+        const paths = await getGoogleWorkspaceCredentialPaths(userId);
         localConfig.environment = {
           GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,
           GOOGLE_WORKSPACE_CREDENTIALS_PATH: paths.credentialsPath,
@@ -66,7 +67,7 @@ export const buildMCPConfig = (): MCPConfig => {
 
       // Custom local MCPs (e.g. puppeteer) may need to download packages via npx
       // on first run — use a very long timeout so slow connections aren't cut off
-      if (isCustomMCP(mcpId)) {
+      if (username && isCustomMCP(username, mcpId)) {
         localConfig.timeout = 300000; // 5 minutes
       }
 
@@ -93,20 +94,24 @@ export const buildMCPConfig = (): MCPConfig => {
     } else if (authConfig.authType === 'api_key') {
       // API key auth — inject as header
       mcpConfig.oauth = false;
-      const authData = getConnectorAuthData(mcpId);
-      const apiKey = authData?.credentials?.apiKey as string | undefined;
-      if (apiKey) {
-        mcpConfig.headers = { 'X-Goog-Api-Key': apiKey };
+      if (userId) {
+        const authData = await getConnectorAuthData(userId, mcpId);
+        const apiKey = authData?.credentials?.apiKey as string | undefined;
+        if (apiKey) {
+          mcpConfig.headers = { 'X-Goog-Api-Key': apiKey };
+        }
+        console.log(`[MCP] ${mcpId} configured with API key${apiKey ? '' : ' (key not set)'}`);
       }
-      console.log(`[MCP] ${mcpId} configured with API key${apiKey ? '' : ' (key not set)'}`);
     } else if (authConfig.authType === 'mcp_url') {
       mcpConfig.oauth = false;
-      const authData = getConnectorAuthData(mcpId);
-      const mcpUrl = authData?.credentials?.mcpUrl as string | undefined;
-      if (mcpUrl) {
-        mcpConfig.url = mcpUrl;
+      if (userId) {
+        const authData = await getConnectorAuthData(userId, mcpId);
+        const mcpUrl = authData?.credentials?.mcpUrl as string | undefined;
+        if (mcpUrl) {
+          mcpConfig.url = mcpUrl;
+        }
+        console.log(`[MCP] ${mcpId} configured with MCP URL${mcpUrl ? '' : ' (URL not set)'}`);
       }
-      console.log(`[MCP] ${mcpId} configured with MCP URL${mcpUrl ? '' : ' (URL not set)'}`);
     } else if (authConfig.authType === 'none') {
       // No OAuth needed
       mcpConfig.oauth = false;
@@ -137,12 +142,13 @@ export const buildMCPConfig = (): MCPConfig => {
  * Get list of connected MCPs (for plus menu)
  * Only returns MCPs that are actually connected by the user
  */
-export const getConnectedMCPList = (): MCPInfo[] => {
-  initCustomMCPs();
+export const getConnectedMCPList = async (userId?: string, username?: string): Promise<MCPInfo[]> => {
+  if (username) initCustomMCPs(username);
   const connectedMCPs: MCPInfo[] = [];
 
   for (const [id, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
-    if (!isConnectorConnected(id)) continue;
+    const connected = userId ? await isConnectorConnected(userId, id) : false;
+    if (!connected) continue;
 
     const info: MCPInfo = {
       id,
@@ -151,7 +157,7 @@ export const getConnectedMCPList = (): MCPInfo[] => {
       requiresAuth: authConfig.authType !== 'none',
       authType: authConfig.authType,
     };
-    if (isCustomMCP(id)) info.isCustom = true;
+    if (username && isCustomMCP(username, id)) info.isCustom = true;
     connectedMCPs.push(info);
   }
 
@@ -162,19 +168,20 @@ export const getConnectedMCPList = (): MCPInfo[] => {
  * Get list of all available MCPs (for connection UI)
  * Iterates MCP_AUTH_CONFIGS as source of truth (includes both built-in and custom MCPs)
  */
-export const getAllMCPList = (): MCPInfo[] => {
-  initCustomMCPs();
+export const getAllMCPList = async (userId?: string, username?: string): Promise<MCPInfo[]> => {
+  if (username) initCustomMCPs(username);
   const allMCPs: MCPInfo[] = [];
 
   for (const [id, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
+    const connected = userId ? await isConnectorConnected(userId, id) : false;
     const info: MCPInfo = {
       id,
       name: authConfig.name,
-      connected: isConnectorConnected(id),
+      connected,
       requiresAuth: authConfig.authType !== 'none',
       authType: authConfig.authType,
     };
-    if (isCustomMCP(id)) info.isCustom = true;
+    if (username && isCustomMCP(username, id)) info.isCustom = true;
     allMCPs.push(info);
   }
 

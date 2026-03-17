@@ -5,7 +5,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { DAILY_SUMMARIES_DIR } from '../../config.js';
+import { getUserPaths } from '../../config.js';
 import { getSession, getSessionsNeedingSummary, updateSession } from '../storage/database.js';
 import { getProviderKey } from '../storage/apiKeys.js';
 
@@ -128,8 +128,9 @@ export const callLLM = async (
   systemPrompt: string,
   content: string,
   maxTokens: number = 1024,
+  userId?: string | null,
 ): Promise<string | null> => {
-  const apiKey = getProviderKey(provider);
+  const apiKey = getProviderKey(provider, userId || undefined);
   if (!apiKey) {
     console.warn(`[DAILY_SUMMARY] No API key for provider "${provider}"`);
     return null;
@@ -185,13 +186,20 @@ const withMdLock = <T>(fn: () => Promise<T>): Promise<T> => {
   return next;
 };
 
-const getDayFilePath = (date: string): string => {
-  return path.join(DAILY_SUMMARIES_DIR, `${date}.md`);
+/** Resolve the daily summaries directory — per-user (username required) */
+const resolveSummariesDir = (username?: string | null): string => {
+  if (!username) throw new Error('[DAILY_SUMMARY] username is required for per-user storage');
+  return getUserPaths(username).dailySummariesDir;
 };
 
-const ensureDailySummariesDir = (): void => {
-  if (!fs.existsSync(DAILY_SUMMARIES_DIR)) {
-    fs.mkdirSync(DAILY_SUMMARIES_DIR, { recursive: true });
+const getDayFilePath = (date: string, userId?: string | null): string => {
+  return path.join(resolveSummariesDir(userId), `${date}.md`);
+};
+
+const ensureDailySummariesDir = (userId?: string | null): void => {
+  const dir = resolveSummariesDir(userId);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
   }
 };
 
@@ -384,10 +392,11 @@ const mergeSummaryIntoDay = async (
   sessionId: string,
   sessionTitle: string | null,
   data: SummaryData,
+  userId?: string | null,
 ): Promise<void> => withMdLock(async () => {
-  ensureDailySummariesDir();
+  ensureDailySummariesDir(userId);
 
-  const filePath = getDayFilePath(date);
+  const filePath = getDayFilePath(date, userId);
   let sections: ParsedSections;
 
   if (fs.existsSync(filePath)) {
@@ -493,15 +502,15 @@ export const generateSessionSummary = async (
     const createdLocal = new Date(session.createdAt);
     const date = `${createdLocal.getFullYear()}-${String(createdLocal.getMonth() + 1).padStart(2, '0')}-${String(createdLocal.getDate()).padStart(2, '0')}`;
 
-    // Merge into day file
-    await mergeSummaryIntoDay(date, sessionId, session.title, data);
+    // Merge into day file (per-user when userId available)
+    await mergeSummaryIntoDay(date, sessionId, session.title, data, userId);
 
     // Day-change detection: if this summary is for a past date, that day is complete
     const now = new Date();
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     if (date !== today) {
       import('./personalization.js').then(mod => {
-        mod.checkAndGeneratePersonalization(provider, model).catch((err: unknown) => {
+        mod.checkAndGeneratePersonalization(provider, model, userId).catch((err: unknown) => {
           console.error('[DAILY_SUMMARY] Personalization generation failed:', err);
         });
       });
@@ -553,7 +562,7 @@ export const catchUpPendingSummaries = async (): Promise<void> => {
       }
 
       summaryPromises.push(
-        generateSessionSummary(session.id, provider, model, null).catch(err => {
+        generateSessionSummary(session.id, provider, model, session.userId ?? null).catch(err => {
           console.error(`[DAILY_SUMMARY] Catch-up failed for ${session.id}:`, err);
         })
       );

@@ -31,7 +31,9 @@ export const getAvailableMCPsRoute = async (
   req: FastifyRequest,
   reply: FastifyReply
 ) => {
-  const mcps = getConnectedMCPList();
+  const userId = (req as any).authUser?.id;
+  const username = (req as any).authUser?.slug;
+  const mcps = await getConnectedMCPList(userId, username);
   return { mcps };
 };
 
@@ -43,7 +45,9 @@ export const getAllMCPsRoute = async (
   req: FastifyRequest,
   reply: FastifyReply
 ) => {
-  const mcps = getAllMCPList();
+  const userId = (req as any).authUser?.id;
+  const username = (req as any).authUser?.slug;
+  const mcps = await getAllMCPList(userId, username);
   return { mcps };
 };
 
@@ -83,6 +87,9 @@ export const connectMCPRoute = async (
 ) => {
   const { id } = req.params;
   const { apiKey, mcpUrl } = (req.body as any) || {};
+  const userId = (req as any).authUser?.id;
+  const username = (req as any).authUser?.slug;
+  if (!userId) return reply.code(401).send({ error: 'Authentication required' });
 
   const activeSession = getActiveSession();
   const client = activeSession?.client;
@@ -98,10 +105,10 @@ export const connectMCPRoute = async (
   // API key MCPs: store key if provided, or check if one exists
   if (config.authType === 'api_key') {
     if (apiKey) {
-      saveConnectorAuthData(id, { credentials: { apiKey } });
+      await saveConnectorAuthData(userId, id, { credentials: { apiKey } });
       console.log(`[MCP] Saved API key for ${id}`);
     } else {
-      const existing = getConnectorAuthData(id);
+      const existing = await getConnectorAuthData(userId, id);
       if (!existing?.credentials?.apiKey) {
         return reply.code(400).send({
           error: 'api_key_required',
@@ -129,10 +136,10 @@ export const connectMCPRoute = async (
           message: 'Invalid URL format. Please paste the full MCP URL.',
         });
       }
-      saveConnectorAuthData(id, { credentials: { mcpUrl } });
+      await saveConnectorAuthData(userId, id, { credentials: { mcpUrl } });
       console.log(`[MCP] Saved MCP URL for ${id}`);
     } else {
-      const existing = getConnectorAuthData(id);
+      const existing = await getConnectorAuthData(userId, id);
       if (!existing?.credentials?.mcpUrl) {
         return reply.code(400).send({
           error: 'mcp_url_required',
@@ -143,7 +150,7 @@ export const connectMCPRoute = async (
   }
 
   // Local MCPs with custom_oauth need credentials on disk before spawning
-  if (config.type === 'local' && config.authType === 'custom_oauth' && !hasGoogleWorkspaceCredentials()) {
+  if (config.type === 'local' && config.authType === 'custom_oauth' && !await hasGoogleWorkspaceCredentials(userId)) {
     return reply.code(400).send({
       error: 'auth_required',
       authUrl: `/api/mcp/${id}/oauth/start`,
@@ -152,7 +159,7 @@ export const connectMCPRoute = async (
   }
 
   try {
-    const alreadyConnected = isConnectorConnected(id);
+    const alreadyConnected = await isConnectorConnected(userId, id);
 
     // Fast path: if this MCP is already the active one, skip all expensive operations
     if (activeSession.activeMcpId === id && alreadyConnected) {
@@ -189,7 +196,7 @@ export const connectMCPRoute = async (
     if (!alreadyConnected) {
       // For Gmail, dynamically re-register with env vars
       if (id === 'gmail') {
-        const paths = getGoogleWorkspaceCredentialPaths();
+        const paths = await getGoogleWorkspaceCredentialPaths(userId);
         try {
           await client.mcp.add({
             body: {
@@ -213,7 +220,7 @@ export const connectMCPRoute = async (
 
       // For Stitch, dynamically register with API key header
       if (id === 'stitch') {
-        const authData = getConnectorAuthData('stitch');
+        const authData = await getConnectorAuthData(userId, 'stitch');
         const stitchApiKey = authData?.credentials?.apiKey as string | undefined;
         if (stitchApiKey) {
           try {
@@ -238,7 +245,7 @@ export const connectMCPRoute = async (
 
       // For Framer, dynamically register with user-provided MCP URL
       if (id === 'framer') {
-        const authData = getConnectorAuthData('framer');
+        const authData = await getConnectorAuthData(userId, 'framer');
         const framerUrl = authData?.credentials?.mcpUrl as string | undefined;
         if (framerUrl) {
           try {
@@ -262,7 +269,7 @@ export const connectMCPRoute = async (
 
       // For mcp_url MCPs, probe the endpoint before connecting to catch invalid URLs
       if (config.authType === 'mcp_url') {
-        const authData = getConnectorAuthData(id);
+        const authData = await getConnectorAuthData(userId, id);
         const probeUrl = authData?.credentials?.mcpUrl as string | undefined;
         if (probeUrl) {
           try {
@@ -355,7 +362,7 @@ export const connectMCPRoute = async (
     // Track as active and mark connected
     activeSession.activeMcpId = id;
     activeSession.connectedMcpIds.add(id);
-    markConnectorConnected(id);
+    await markConnectorConnected(userId, id);
 
     console.log(`[MCP] Connected: ${id} (active MCP), result:`, JSON.stringify(result.data));
 
@@ -363,7 +370,7 @@ export const connectMCPRoute = async (
   } catch (err: any) {
     console.error(`[MCP] Connect error for ${id}:`, err?.message || err);
 
-    if (isCustomMCP(id)) {
+    if (isCustomMCP(username, id)) {
       const authConfig = getMCPAuthConfig(id);
       if (!authConfig?.clientId || !authConfig?.clientSecret) {
         return reply.code(400).send({
@@ -396,6 +403,9 @@ export const disconnectMCPRoute = async (
   reply: FastifyReply
 ) => {
   const { id } = req.params;
+  const userId = (req as any).authUser?.id;
+  const username = (req as any).authUser?.slug;
+  if (!userId) return reply.code(401).send({ error: 'Authentication required' });
 
   const activeSession = getActiveSession();
   const client = activeSession?.client;
@@ -417,7 +427,7 @@ export const disconnectMCPRoute = async (
       try { await stopChromeBridge(); } catch {}
     }
 
-    disconnectConnector(id);
+    await disconnectConnector(userId, id);
 
     console.log(`[MCP] Disconnected: ${id}`);
     return { success: true, mcpId: id, disconnected: result.data };
@@ -439,6 +449,9 @@ export const mcpOAuthStartRoute = async (
   reply: FastifyReply,
 ) => {
   const { id } = req.params;
+  const userId = (req as any).authUser?.id;
+  const username = (req as any).authUser?.slug;
+  if (!userId) return reply.code(401).send({ error: 'Authentication required' });
   const config = getMCPAuthConfig(id);
 
   if (!config || config.authType !== 'custom_oauth') {
@@ -487,6 +500,12 @@ export const mcpOAuthCallbackRoute = async (
     return reply.code(400).send({ error: 'Invalid state parameter' });
   }
 
+  // Extract userId from auth cookie (the callback is opened in the user's browser)
+  const userId = (req as any).authUser?.id;
+  if (!userId) {
+    return reply.code(401).send({ error: 'Authentication required — please sign in and try again' });
+  }
+
   const config = getMCPAuthConfig(mcpId);
   if (!config) {
     return reply.code(404).send({ error: `Unknown MCP: ${mcpId}` });
@@ -501,7 +520,7 @@ export const mcpOAuthCallbackRoute = async (
     }
 
     if (config.type === 'local') {
-      saveGoogleCredentials({
+      await saveGoogleCredentials(userId, {
         access_token: tokens.accessToken,
         refresh_token: tokens.refreshToken || '',
         scope: tokens.scope || '',
@@ -510,7 +529,7 @@ export const mcpOAuthCallbackRoute = async (
       });
     }
 
-    markConnectorConnected(mcpId);
+    await markConnectorConnected(userId, mcpId);
     console.log(`[MCP OAuth] ${mcpId} connected successfully`);
 
     return reply.type('text/html').send(`
@@ -521,7 +540,7 @@ export const mcpOAuthCallbackRoute = async (
       </body></html>
     `);
   } catch (err) {
-    console.error(`[MCP OAuth] Token exchange failed for ${mcpId}:`, err);
+    console.error(`[MCP OAuth] Token exchange failed for ${mcpId}:`, (err as Error)?.message || 'Unknown error');
     return reply.type('text/html').send(`
       <html><body>
         <h2>Authentication failed</h2>
@@ -556,10 +575,19 @@ interface UpdateCustomMCPBody {
   clientSecret?: string;
 }
 
+// Helper to sanitize custom MCP responses (Phase 6)
+const sanitizeCustomMCP = (mcp: any) => {
+  const { clientSecret, ...rest } = mcp;
+  return { ...rest, hasClientSecret: !!clientSecret };
+};
+
 export const addCustomMCPRoute = async (
   req: FastifyRequest<{ Body: AddCustomMCPBody }>,
   reply: FastifyReply
 ) => {
+  const userId = (req as any).authUser?.id;
+  const username = (req as any).authUser?.slug;
+  if (!userId) return reply.code(401).send({ error: 'Authentication required' });
   const { name, url, command, args, env, clientId, clientSecret } = req.body || {};
 
   if (!name) {
@@ -575,8 +603,8 @@ export const addCustomMCPRoute = async (
   }
 
   try {
-    const config = addCustomMCP({ name, url, command, args, env, clientId, clientSecret });
-    markConnectorConnected(id);
+    const config = addCustomMCP(username, { name, url, command, args, env, clientId, clientSecret });
+    await markConnectorConnected(userId, id);
 
     // Register dynamically with OpenCode on the active session
     const client = getActiveClient();
@@ -615,7 +643,7 @@ export const addCustomMCPRoute = async (
       }
     }
 
-    return { success: true, mcp: config };
+    return { success: true, mcp: sanitizeCustomMCP(config) };
   } catch (err) {
     console.error('[MCP] Add custom MCP error:', err);
     return reply.code(500).send({ error: 'Failed to add custom MCP' });
@@ -626,7 +654,10 @@ export const getCustomMCPsRoute = async (
   req: FastifyRequest,
   reply: FastifyReply
 ) => {
-  const mcps = getCustomMCPs();
+  const userId = (req as any).authUser?.id;
+  const username = (req as any).authUser?.slug;
+  if (!userId) return reply.code(401).send({ error: 'Authentication required' });
+  const mcps = getCustomMCPs(username).map(sanitizeCustomMCP);
   return { mcps };
 };
 
@@ -635,18 +666,21 @@ export const updateCustomMCPRoute = async (
   reply: FastifyReply
 ) => {
   const { id } = req.params;
+  const userId = (req as any).authUser?.id;
+  const username = (req as any).authUser?.slug;
+  if (!userId) return reply.code(401).send({ error: 'Authentication required' });
   const { name, url, command, args, env, clientId, clientSecret } = req.body || {};
 
-  if (!isCustomMCP(id)) {
+  if (!isCustomMCP(username, id)) {
     return reply.code(404).send({ error: `Custom MCP not found: ${id}` });
   }
 
-  const updated = updateCustomMCP(id, { name, url, command, args, env, clientId, clientSecret });
+  const updated = updateCustomMCP(username, id, { name, url, command, args, env, clientId, clientSecret });
   if (!updated) {
     return reply.code(500).send({ error: 'Failed to update custom MCP' });
   }
 
-  return { success: true, mcp: updated };
+  return { success: true, mcp: sanitizeCustomMCP(updated) };
 };
 
 export const deleteCustomMCPRoute = async (
@@ -654,8 +688,11 @@ export const deleteCustomMCPRoute = async (
   reply: FastifyReply
 ) => {
   const { id } = req.params;
+  const userId = (req as any).authUser?.id;
+  const username = (req as any).authUser?.slug;
+  if (!userId) return reply.code(401).send({ error: 'Authentication required' });
 
-  if (!isCustomMCP(id)) {
+  if (!isCustomMCP(username, id)) {
     return reply.code(400).send({ error: `Cannot delete: "${id}" is not a custom MCP` });
   }
 
@@ -669,8 +706,8 @@ export const deleteCustomMCPRoute = async (
     }
   }
 
-  removeCustomMCP(id);
-  disconnectConnector(id);
+  removeCustomMCP(username, id);
+  await disconnectConnector(userId, id);
 
   console.log(`[MCP] Deleted custom MCP: ${id}`);
   return { success: true };
@@ -714,6 +751,7 @@ export const mcpImageProxyRoute = async (
   req: FastifyRequest<{ Querystring: { url?: string } }>,
   reply: FastifyReply,
 ) => {
+  const userId = (req as any).authUser?.id;
   const { url } = req.query;
   if (!url) {
     return reply.code(400).send({ error: 'url query parameter required' });
@@ -724,7 +762,7 @@ export const mcpImageProxyRoute = async (
 
     // For Google/Stitch image URLs, attach the API key
     if (url.includes('googleapis.com') || url.includes('googleusercontent.com')) {
-      const authData = getConnectorAuthData('stitch');
+      const authData = await getConnectorAuthData(userId, 'stitch');
       const apiKey = authData?.credentials?.apiKey as string | undefined;
       if (apiKey) {
         headers['X-Goog-Api-Key'] = apiKey;

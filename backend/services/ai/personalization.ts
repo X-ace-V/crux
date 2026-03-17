@@ -4,13 +4,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import {
-  DAILY_SUMMARIES_DIR,
-  LEGACY_PERSONALIZED_PROFILE_PATH,
-  PROFILES_DIR,
-  WORKSTYLE_PROFILE_PATH,
-  PERSONAL_CONTENTS_PROFILE_PATH,
-} from '../../config.js';
+import { getUserPaths } from '../../config.js';
 import { callLLM, parseMdFile, SUMMARY_MODELS } from './dailySummary.js';
 import { getProviderKey } from '../storage/apiKeys.js';
 
@@ -19,6 +13,23 @@ import { getProviderKey } from '../storage/apiKeys.js';
 // ============================================
 
 const inFlight = new Set<string>();
+
+// ============================================
+// Per-user path resolution
+// ============================================
+
+/** Resolve profile-related paths — per-user when userId provided, else global */
+/** Resolve profile-related paths — per-user (username required) */
+const resolveProfilePaths = (username?: string | null) => {
+  if (!username) throw new Error('[PERSONALIZATION] username is required for per-user storage');
+  const paths = getUserPaths(username);
+  return {
+    dailySummariesDir: paths.dailySummariesDir,
+    profilesDir: paths.profilesDir,
+    workstyleProfilePath: paths.workstyleProfilePath,
+    personalContentsProfilePath: paths.personalContentsProfilePath,
+  };
+};
 
 // ============================================
 // Profile configurations
@@ -135,7 +146,7 @@ Output the UPDATED profile in the same Markdown format:
 const PROFILES: ProfileConfig[] = [
   {
     name: 'workstyle',
-    filePath: WORKSTYLE_PROFILE_PATH,
+    filePath: '', // resolved dynamically via resolveProfilePaths
     sectionKey: 'workstylePatterns',
     maxTokens: 3072,
     bootstrapThreshold: 200,
@@ -144,7 +155,7 @@ const PROFILES: ProfileConfig[] = [
   },
   {
     name: 'personal-contents',
-    filePath: PERSONAL_CONTENTS_PROFILE_PATH,
+    filePath: '', // resolved dynamically via resolveProfilePaths
     sectionKey: 'personalPatterns',
     maxTokens: 2048,
     bootstrapThreshold: 200,
@@ -161,29 +172,7 @@ const PROFILES: ProfileConfig[] = [
  * One-time migration: copy old personalized.md → workstyle.md
  * Only runs if legacy file exists and workstyle.md does not.
  */
-const migrateLegacyProfile = (): void => {
-  try {
-    if (
-      fs.existsSync(LEGACY_PERSONALIZED_PROFILE_PATH) &&
-      !fs.existsSync(WORKSTYLE_PROFILE_PATH)
-    ) {
-      // Ensure profiles directory exists
-      if (!fs.existsSync(PROFILES_DIR)) {
-        fs.mkdirSync(PROFILES_DIR, { recursive: true });
-      }
-
-      const legacyContent = fs.readFileSync(LEGACY_PERSONALIZED_PROFILE_PATH, 'utf-8').trim();
-      if (legacyContent.length > 0) {
-        fs.writeFileSync(WORKSTYLE_PROFILE_PATH, legacyContent, 'utf-8');
-        // Remove legacy file so it doesn't sit around as a duplicate
-        fs.renameSync(LEGACY_PERSONALIZED_PROFILE_PATH, LEGACY_PERSONALIZED_PROFILE_PATH + '.bak');
-        console.log('[PERSONALIZATION] Migrated legacy personalized.md → profiles/workstyle.md (old file renamed to .bak)');
-      }
-    }
-  } catch (err) {
-    console.error('[PERSONALIZATION] Legacy migration failed:', err);
-  }
-};
+// Legacy migration removed — fresh per-user profiles only
 
 // ============================================
 // Pattern extraction
@@ -196,10 +185,11 @@ const migrateLegacyProfile = (): void => {
 const extractPatternsForSection = (
   files: string[],
   sectionKey: 'workstylePatterns' | 'personalPatterns',
+  summariesDir: string,
 ): string[] => {
   const patterns: string[] = [];
   for (const file of files) {
-    const content = fs.readFileSync(path.join(DAILY_SUMMARIES_DIR, file), 'utf-8');
+    const content = fs.readFileSync(path.join(summariesDir, file), 'utf-8');
     const sections = parseMdFile(content);
 
     const sectionContent = sections[sectionKey].trim();
@@ -325,23 +315,31 @@ const generateSingleProfile = async (
   profile: ProfileConfig,
   provider: string,
   model: string,
+  userId?: string | null,
 ): Promise<void> => {
+  const guardKey = userId ? `${profile.name}:${userId}` : profile.name;
   // Per-profile in-flight guard
-  if (inFlight.has(profile.name)) {
+  if (inFlight.has(guardKey)) {
     console.log(`[PERSONALIZATION] ${profile.name} generation already in flight, skipping`);
     return;
   }
-  inFlight.add(profile.name);
+  inFlight.add(guardKey);
+
+  // Resolve paths (per-user or global)
+  const resolved = resolveProfilePaths(userId);
+  const profileFilePath = profile.name === 'workstyle'
+    ? resolved.workstyleProfilePath
+    : resolved.personalContentsProfilePath;
 
   try {
     console.log(`[PERSONALIZATION] Starting ${profile.name} profile generation...`);
 
-    if (!fs.existsSync(DAILY_SUMMARIES_DIR)) {
+    if (!fs.existsSync(resolved.dailySummariesDir)) {
       console.log(`[PERSONALIZATION] No daily summaries directory, skipping ${profile.name}`);
       return;
     }
 
-    const allFiles = fs.readdirSync(DAILY_SUMMARIES_DIR)
+    const allFiles = fs.readdirSync(resolved.dailySummariesDir)
       .filter(f => f.endsWith('.md'))
       .sort();
 
@@ -351,15 +349,15 @@ const generateSingleProfile = async (
     }
 
     // Check existing profile
-    const existingProfile = fs.existsSync(profile.filePath)
-      ? fs.readFileSync(profile.filePath, 'utf-8').trim()
+    const existingProfile = fs.existsSync(profileFilePath)
+      ? fs.readFileSync(profileFilePath, 'utf-8').trim()
       : '';
 
     let result: string | null;
 
     if (!existingProfile || existingProfile.length < profile.bootstrapThreshold) {
       // ── Bootstrap mode: no usable profile, use ALL summaries (chunked) ──
-      const allPatterns = extractPatternsForSection(allFiles, profile.sectionKey);
+      const allPatterns = extractPatternsForSection(allFiles, profile.sectionKey, resolved.dailySummariesDir);
 
       if (allPatterns.length === 0) {
         console.log(`[PERSONALIZATION] No ${profile.sectionKey} found in any daily summary, skipping`);
@@ -371,7 +369,7 @@ const generateSingleProfile = async (
     } else {
       // ── Progressive mode: only use LATEST day's summary ──
       const latestFile = allFiles[allFiles.length - 1];
-      const latestPatterns = extractPatternsForSection([latestFile], profile.sectionKey);
+      const latestPatterns = extractPatternsForSection([latestFile], profile.sectionKey, resolved.dailySummariesDir);
 
       if (latestPatterns.length === 0) {
         console.log(`[PERSONALIZATION] No new ${profile.sectionKey} in latest day, skipping ${profile.name}`);
@@ -398,16 +396,16 @@ const generateSingleProfile = async (
     }
 
     // Ensure profiles directory exists
-    if (!fs.existsSync(PROFILES_DIR)) {
-      fs.mkdirSync(PROFILES_DIR, { recursive: true });
+    if (!fs.existsSync(resolved.profilesDir)) {
+      fs.mkdirSync(resolved.profilesDir, { recursive: true });
     }
 
-    fs.writeFileSync(profile.filePath, result, 'utf-8');
+    fs.writeFileSync(profileFilePath, result, 'utf-8');
     console.log(`[PERSONALIZATION] ${profile.name} profile written (${result.length} chars)`);
   } catch (err) {
     console.error(`[PERSONALIZATION] Error generating ${profile.name} profile:`, err);
   } finally {
-    inFlight.delete(profile.name);
+    inFlight.delete(guardKey);
   }
 };
 
@@ -437,10 +435,11 @@ const findAvailableProvider = (): { provider: string; model: string } | null => 
 export const checkAndGeneratePersonalization = async (
   provider?: string,
   model?: string,
+  userId?: string | null,
 ): Promise<void> => {
   try {
-    // One-time legacy migration
-    migrateLegacyProfile();
+    // Resolve paths (per-user)
+    const resolved = resolveProfilePaths(userId);
 
     // Determine provider/model if not supplied
     let resolvedProvider = provider;
@@ -457,12 +456,12 @@ export const checkAndGeneratePersonalization = async (
     }
 
     // Check if daily summaries directory exists
-    if (!fs.existsSync(DAILY_SUMMARIES_DIR)) {
+    if (!fs.existsSync(resolved.dailySummariesDir)) {
       return;
     }
 
     // Find the latest daily summary file
-    const files = fs.readdirSync(DAILY_SUMMARIES_DIR)
+    const files = fs.readdirSync(resolved.dailySummariesDir)
       .filter(f => f.endsWith('.md'))
       .sort();
 
@@ -470,14 +469,18 @@ export const checkAndGeneratePersonalization = async (
       return;
     }
 
-    const latestFile = path.join(DAILY_SUMMARIES_DIR, files[files.length - 1]);
+    const latestFile = path.join(resolved.dailySummariesDir, files[files.length - 1]);
     const latestSummaryMtime = fs.statSync(latestFile).mtimeMs;
 
     // Generate each profile if stale
     for (const profile of PROFILES) {
+      const profileFilePath = profile.name === 'workstyle'
+        ? resolved.workstyleProfilePath
+        : resolved.personalContentsProfilePath;
+
       let profileMtime = 0;
-      if (fs.existsSync(profile.filePath)) {
-        profileMtime = fs.statSync(profile.filePath).mtimeMs;
+      if (fs.existsSync(profileFilePath)) {
+        profileMtime = fs.statSync(profileFilePath).mtimeMs;
       }
 
       if (profileMtime >= latestSummaryMtime) {
@@ -485,7 +488,7 @@ export const checkAndGeneratePersonalization = async (
         continue;
       }
 
-      await generateSingleProfile(profile, resolvedProvider, resolvedModel);
+      await generateSingleProfile(profile, resolvedProvider, resolvedModel, userId);
     }
   } catch (err) {
     console.error('[PERSONALIZATION] Staleness check failed:', err);

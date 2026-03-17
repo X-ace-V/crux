@@ -1,6 +1,6 @@
 // services/database.ts — SQLite backend (better-sqlite3)
 import Database from 'better-sqlite3';
-import { SQLITE_PATH } from '../../config.js';
+import { getUserPaths } from '../../config.js';
 import { ensureParentDir } from './storage.js';
 
 // ============================================
@@ -44,6 +44,7 @@ export interface Message {
 
 export interface ChatSession {
   id: string;
+  userId: string | null;
   title: string | null;
   mode: 'sandbox' | 'opencode';
   folderPath: string | null;
@@ -110,6 +111,7 @@ const createTables = () => {
   db.exec(`
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,
+      user_id TEXT,
       title TEXT,
       mode TEXT NOT NULL DEFAULT 'sandbox',
       folder_path TEXT,
@@ -150,6 +152,17 @@ const createTables = () => {
     CREATE INDEX IF NOT EXISTS idx_message_parts_message ON message_parts(session_id, message_id);
     CREATE INDEX IF NOT EXISTS idx_sessions_needs_summary ON sessions(needs_summary) WHERE needs_summary = 1;
   `);
+
+  // Migration: add user_id column if missing (for existing databases)
+  try {
+    db.exec(`ALTER TABLE sessions ADD COLUMN user_id TEXT`);
+    console.log('[DATABASE] Added user_id column to sessions table');
+  } catch {
+    // Column already exists — ignore
+  }
+
+  // Index on user_id (must come after ALTER in case column was just added)
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);`);
 };
 
 // ============================================
@@ -246,6 +259,7 @@ const loadMessages = (sessionId: string): Message[] => {
 /** Convert a session DB row + messages into ChatSession */
 const rowToSession = (row: any, messages: Message[]): ChatSession => ({
   id: row.id,
+  userId: row.user_id ?? null,
   title: row.title,
   mode: row.mode,
   folderPath: row.folder_path,
@@ -276,8 +290,8 @@ let stmts: {
 const prepareStatements = () => {
   stmts = {
     insertSession: db.prepare(`
-      INSERT INTO sessions (id, title, mode, folder_path, sandbox_path, opencode_session_id, opencode_project_id, needs_summary, created_at, updated_at)
-      VALUES (@id, @title, @mode, @folderPath, @sandboxPath, @opencodeSessionId, @opencodeProjectId, @needsSummary, @createdAt, @updatedAt)
+      INSERT INTO sessions (id, user_id, title, mode, folder_path, sandbox_path, opencode_session_id, opencode_project_id, needs_summary, created_at, updated_at)
+      VALUES (@id, @userId, @title, @mode, @folderPath, @sandboxPath, @opencodeSessionId, @opencodeProjectId, @needsSummary, @createdAt, @updatedAt)
     `),
     getSession: db.prepare(`SELECT * FROM sessions WHERE id = ?`),
     getAllSessions: db.prepare(`SELECT * FROM sessions ORDER BY created_at DESC`),
@@ -303,9 +317,21 @@ const prepareStatements = () => {
 // Public API (same signatures as before)
 // ============================================
 
-export const initDatabase = async (): Promise<void> => {
-  ensureParentDir(SQLITE_PATH);
-  db = new Database(SQLITE_PATH);
+/**
+ * Initialize per-user SQLite database.
+ * @param username — the user's slug (folder name under Crux/)
+ */
+export const initDatabase = async (username?: string): Promise<void> => {
+  // If already initialized for this user, skip
+  if (db) return;
+
+  if (!username) {
+    throw new Error('[DATABASE] initDatabase requires a username (per-user SQLite)');
+  }
+
+  const sqlitePath = getUserPaths(username).sqlitePath;
+  ensureParentDir(sqlitePath);
+  db = new Database(sqlitePath);
 
   // Performance: WAL mode + busy timeout for concurrency
   db.pragma('journal_mode = WAL');
@@ -315,18 +341,20 @@ export const initDatabase = async (): Promise<void> => {
   createTables();
   prepareStatements();
 
-  console.log('[DATABASE] SQLite initialized at', SQLITE_PATH);
+  console.log('[DATABASE] SQLite initialized at', sqlitePath);
 };
 
 export const createSession = async (
   id: string,
   mode: 'sandbox' | 'opencode',
   folderPath: string | null = null,
-  sandboxPath: string | null = null
+  sandboxPath: string | null = null,
+  userId: string | null = null
 ): Promise<ChatSession> => {
   const now = new Date().toISOString();
   stmts.insertSession.run({
     id,
+    userId,
     title: null,
     mode,
     folderPath,
@@ -340,7 +368,7 @@ export const createSession = async (
 
   console.log(`[DATABASE] Created session: ${id}`);
   return {
-    id, title: null, mode, folderPath, sandboxPath,
+    id, userId, title: null, mode, folderPath, sandboxPath,
     opencodeSessionId: null, opencodeProjectId: null,
     createdAt: now, updatedAt: now, messages: [],
   };

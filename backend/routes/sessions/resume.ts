@@ -8,7 +8,7 @@ import {
 import { startEventListener } from '../../listeners/index.js';
 import { globalState, SessionState } from '../../state.js';
 import { getSession, updateSession } from '../../services/storage/database.js';
-import { SANDBOXES_DIR } from '../../config.js';
+import { getUserPaths } from '../../config.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
 import { getProviderKey } from '../../services/storage/apiKeys.js';
 import {
@@ -39,7 +39,8 @@ export const resumeSessionRoute = async (
     return reply.code(400).send({ error: 'provider and model are required' });
   }
 
-  const apiKey = getProviderKey(provider);
+  const resumeSlug = (req as any).authUser?.slug;
+  const apiKey = getProviderKey(provider, resumeSlug);
   if (!apiKey) {
     return reply.code(400).send({
       error: `No API key configured for "${provider}". Add one in Settings > Models.`,
@@ -104,9 +105,14 @@ export const resumeSessionRoute = async (
 
     // Create new session via SessionManager
     // Use stored sandboxPath from DB if available (preserves files for adopted sessions)
+    const username = (req as any).authUser?.slug;
+    if (!userId || !username) {
+      return reply.code(401).send({ error: 'Authentication required' });
+    }
     sessionState = await smCreateSession({
       sessionId,
       userId,
+      username,
       folderPath: isSandbox ? null : folderPath,
       sandboxMode: isSandbox,
       sandboxPath: isSandbox ? (dbSession.sandboxPath ?? undefined) : undefined,

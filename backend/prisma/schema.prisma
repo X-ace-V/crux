@@ -8,15 +8,17 @@ datasource db {
 }
 
 model User {
-  id            String    @id @default(cuid())
-  email         String    @unique
-  emailVerified Boolean   @default(false)
-  name          String?
-  image         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  sessions      Session[]
-  accounts      Account[]
+  id              String               @id @default(cuid())
+  email           String               @unique
+  emailVerified   Boolean              @default(false)
+  name            String?
+  slug            String?              @unique
+  image           String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  sessions        Session[]
+  accounts        Account[]
+  mcpConnections  UserMcpConnection[]
 }
 
 model Session {
@@ -56,6 +58,61 @@ model Verification {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 }
+
+// ============================================
+// MCP Connector Configs (seeded, platform-wide)
+// ============================================
+
+model McpConnectorConfig {
+  id               String   @id
+  name             String
+  url              String?
+  authType         String   @map("auth_type")
+  transportType    String   @default("remote") @map("transport_type")
+  clientIdEnc      String?  @map("client_id_enc")
+  clientSecretEnc  String?  @map("client_secret_enc")
+  authorizationUrl String?  @map("authorization_url")
+  tokenUrl         String?  @map("token_url")
+  scopes           String?
+  extraAuthParams  String?  @map("extra_auth_params")
+  tokenContentType String?  @map("token_content_type")
+  command          String?
+  envTemplate      String?  @map("env_template")
+  isBuiltIn        Boolean  @default(true) @map("is_built_in")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  connections UserMcpConnection[]
+
+  @@map("mcp_connector_configs")
+}
+
+// ============================================
+// Per-User MCP Connection State
+// ============================================
+
+model UserMcpConnection {
+  id           String    @id @default(cuid())
+  userId       String    @map("user_id")
+  connectorId  String    @map("connector_id")
+  connected    Boolean   @default(false)
+  connectedAt  DateTime? @map("connected_at")
+  accountEmail String?   @map("account_email")
+  authDataEnc  String?   @map("auth_data_enc")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connector McpConnectorConfig @relation(fields: [connectorId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, connectorId])
+  @@index([userId])
+  @@map("user_mcp_connections")
+}
+
+// ============================================
+// Telegram Links
+// ============================================
 
 model TelegramLink {
   linkToken           String    @id @map("link_token")

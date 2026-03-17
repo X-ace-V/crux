@@ -18,13 +18,17 @@ interface ServiceParams {
 
 /**
  * GET /api/connectors
- * Returns all connectors and their connection status
+ * Returns all connectors and their connection status.
+ * Phase 6: authData is NOT included — only safe fields returned.
  */
 export const getConnectorsRoute = async (
   req: FastifyRequest,
   reply: FastifyReply
 ) => {
-  const connectors = getAllConnectors();
+  const userId = (req as any).authUser?.id;
+  if (!userId) return reply.code(401).send({ error: 'Authentication required' });
+
+  const connectors = await getAllConnectors(userId);
   return { connectors };
 };
 
@@ -37,8 +41,10 @@ export const disconnectRoute = async (
   reply: FastifyReply
 ) => {
   const { service } = req.params;
+  const userId = (req as any).authUser?.id;
+  if (!userId) return reply.code(401).send({ error: 'Authentication required' });
 
-  const success = disconnectConnector(service);
+  const success = await disconnectConnector(userId, service);
 
   if (success) {
     return { success: true, message: `${service} disconnected` };
@@ -56,7 +62,10 @@ export const getStatusRoute = async (
   reply: FastifyReply
 ) => {
   const { service } = req.params;
-  const connected = isConnectorConnected(service);
+  const userId = (req as any).authUser?.id;
+  if (!userId) return reply.code(401).send({ error: 'Authentication required' });
+
+  const connected = await isConnectorConnected(userId, service);
 
   return {
     service,

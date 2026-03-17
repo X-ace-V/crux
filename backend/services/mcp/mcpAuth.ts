@@ -1,14 +1,16 @@
-// services/mcpAuth.ts
+// services/mcp/mcpAuth.ts
 // Handles different MCP authentication mechanisms
+// MCP configs loaded from Neon Postgres at startup; custom MCPs per-user
 
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { state } from '../../state.js';
 import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } from './connectors.js';
-import { CUSTOM_MCPS_PATH, CRUX_DATA_DIR } from '../../config.js';
+import { getUserPaths, CRUX_DATA_DIR } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
+import { prisma } from '../../lib/prisma.js';
+import { decrypt } from '../../lib/encryption.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -21,25 +23,19 @@ export interface MCPAuthConfig {
   name: string;
   url?: string;
   authType: MCPAuthType;
-  // Local vs remote MCP
   type?: 'local' | 'remote';
-  // For local MCPs (stdio transport)
   command?: string[];
-  // Environment variables for local MCPs
   env?: Record<string, string>;
-  // For custom_oauth (MCPs that don't support DCR like GitHub)
   clientId?: string;
   clientSecret?: string;
   authorizationUrl?: string;
   tokenUrl?: string;
   scopes?: string[];
-  // Extra query params for authorization URL (e.g. Google needs access_type, prompt, response_type)
   extraAuthParams?: Record<string, string>;
-  // Token endpoint content type — Google requires 'form' (application/x-www-form-urlencoded)
   tokenContentType?: 'json' | 'form';
 }
 
-// Custom MCP config stored in data/custom-mcps.json
+// Custom MCP config stored per-user
 export interface CustomMCPConfig {
   id: string;
   name: string;
@@ -54,132 +50,111 @@ export interface CustomMCPConfig {
   addedAt: string;
 }
 
-// MCP configurations with their auth requirements
-export const MCP_AUTH_CONFIGS: Record<string, MCPAuthConfig> = {
-  github: {
-    id: 'github',
-    name: 'GitHub',
-    url: 'https://api.githubcopilot.com/mcp/',
-    authType: 'custom_oauth',
-    clientId: process.env.GITHUB_CLIENT_ID,
-    clientSecret: process.env.GITHUB_CLIENT_SECRET,
-    authorizationUrl: 'https://github.com/login/oauth/authorize',
-    tokenUrl: 'https://github.com/login/oauth/access_token',
-    scopes: ['repo', 'read:org', 'read:user'],
-  },
-  notion: {
-    id: 'notion',
-    name: 'Notion',
-    url: 'https://mcp.notion.com/mcp',
-    authType: 'opencode_oauth', // Notion supports DCR, OpenCode handles it
-  },
-  context7: {
-    id: 'context7',
-    name: 'Context7',
-    url: 'https://mcp.context7.com/mcp',
-    authType: 'none', // No auth required
-  },
-  canva: {
-    id: 'canva',
-    name: 'Canva',
-    url: 'https://mcp.canva.com/mcp',
-    authType: 'opencode_oauth', // Canva supports DCR, OpenCode handles it
-  },
-  excalidraw: {
-    id: 'excalidraw',
-    name: 'Excalidraw',
-    url: 'https://mcp.excalidraw.com/mcp',
-    authType: 'none',
-  },
-  stitch: {
-    id: 'stitch',
-    name: 'Stitch',
-    url: 'https://stitch.googleapis.com/mcp',
-    authType: 'api_key',
-  },
-  'chrome-browser': {
-    id: 'chrome-browser',
-    name: 'Chrome Browser',
-    // Proxied through our backend to fix SSE 400→405 compatibility
-    url: `http://127.0.0.1:3000/api/chrome-mcp`,
-    authType: 'none',
-    type: 'remote',
-  },
-  remotion: {
-    id: 'remotion',
-    name: 'Remotion',
-    url: process.env.REMOTION_MCP_URL || 'https://still-feather-l5mwy.run.mcp-use.com/mcp',
-    authType: 'none',
-    type: 'remote',
-  },
-  framer: {
-    id: 'framer',
-    name: 'Framer',
-    // URL is user-specific, stored in connectors.json as credentials.mcpUrl
-    authType: 'mcp_url',
-    type: 'remote',
-  },
-  gmail: {
-    id: 'gmail',
-    name: 'Google Workspace',
-    authType: 'custom_oauth',
-    type: 'local',
-    command: ['npx', 'tsx', path.resolve(__dirname, '..', '..', 'google-workspace', 'index.ts')],
-    clientId: process.env.GOOGLE_CLIENT_ID,
-    clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-    authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
-    tokenUrl: 'https://oauth2.googleapis.com/token',
-    scopes: [
-      'https://www.googleapis.com/auth/gmail.modify',
-      'https://www.googleapis.com/auth/gmail.send',
-      'https://www.googleapis.com/auth/gmail.compose',
-      'https://www.googleapis.com/auth/gmail.settings.basic',
-      'https://www.googleapis.com/auth/calendar.readonly',
-      'https://www.googleapis.com/auth/calendar.events',
-      'https://www.googleapis.com/auth/spreadsheets',
-      'https://www.googleapis.com/auth/drive',
-      'https://www.googleapis.com/auth/presentations',
-    ],
-    extraAuthParams: { access_type: 'offline', prompt: 'consent', response_type: 'code' },
-    tokenContentType: 'form',
-  },
+// In-memory cache of MCP auth configs (populated from Neon at startup)
+let mcpAuthConfigs: Record<string, MCPAuthConfig> = {};
+
+// ============================================
+// Startup: Load configs from Neon
+// ============================================
+
+/**
+ * Load all MCP connector configs from Neon, decrypt secrets, and populate in-memory cache.
+ * Called once at server startup.
+ */
+export const loadMCPAuthConfigs = async (): Promise<void> => {
+  try {
+    const configs = await prisma.mcpConnectorConfig.findMany();
+
+    for (const config of configs) {
+      let clientId: string | undefined;
+      let clientSecret: string | undefined;
+
+      if (config.clientIdEnc) {
+        try { clientId = decrypt(config.clientIdEnc); } catch { console.warn(`[MCPAuth] Failed to decrypt clientId for ${config.id}`); }
+      }
+      if (config.clientSecretEnc) {
+        try { clientSecret = decrypt(config.clientSecretEnc); } catch { console.warn(`[MCPAuth] Failed to decrypt clientSecret for ${config.id}`); }
+      }
+
+      const authConfig: MCPAuthConfig = {
+        id: config.id,
+        name: config.name,
+        url: config.url ?? undefined,
+        authType: config.authType as MCPAuthType,
+        type: (config.transportType as 'local' | 'remote') ?? 'remote',
+        clientId,
+        clientSecret,
+        authorizationUrl: config.authorizationUrl ?? undefined,
+        tokenUrl: config.tokenUrl ?? undefined,
+        scopes: config.scopes ? JSON.parse(config.scopes) : undefined,
+        extraAuthParams: config.extraAuthParams ? JSON.parse(config.extraAuthParams) : undefined,
+        tokenContentType: config.tokenContentType as 'json' | 'form' | undefined,
+        command: config.command ? JSON.parse(config.command) : undefined,
+        env: config.envTemplate ? JSON.parse(config.envTemplate) : undefined,
+      };
+
+      // Fix gmail command path to be absolute
+      if (config.id === 'gmail' && authConfig.command) {
+        authConfig.command = ['npx', 'tsx', path.resolve(__dirname, '..', '..', 'google-workspace', 'index.ts')];
+      }
+
+      mcpAuthConfigs[config.id] = authConfig;
+    }
+
+    console.log(`[MCPAuth] Loaded ${configs.length} MCP config(s) from Neon`);
+  } catch (err) {
+    console.error('[MCPAuth] Failed to load configs from Neon, falling back to empty:', err);
+  }
 };
+
+/**
+ * Proxy object that exposes mcpAuthConfigs for backward compatibility.
+ * Code that does `MCP_AUTH_CONFIGS[id]` or `Object.entries(MCP_AUTH_CONFIGS)` still works.
+ */
+export const MCP_AUTH_CONFIGS = new Proxy({} as Record<string, MCPAuthConfig>, {
+  get(_target, prop: string) { return mcpAuthConfigs[prop]; },
+  set(_target, prop: string, value) { mcpAuthConfigs[prop] = value; return true; },
+  has(_target, prop: string) { return prop in mcpAuthConfigs; },
+  ownKeys() { return Object.keys(mcpAuthConfigs); },
+  getOwnPropertyDescriptor(_target, prop: string) {
+    if (prop in mcpAuthConfigs) {
+      return { configurable: true, enumerable: true, value: mcpAuthConfigs[prop] };
+    }
+    return undefined;
+  },
+  deleteProperty(_target, prop: string) { delete mcpAuthConfigs[prop]; return true; },
+});
 
 // Get auth config for an MCP
 export const getMCPAuthConfig = (mcpId: string): MCPAuthConfig | null => {
-  return MCP_AUTH_CONFIGS[mcpId] || null;
+  return mcpAuthConfigs[mcpId] || null;
 };
 
-// Check if MCP requires custom OAuth (not supported by OpenCode auto-flow)
+// Check if MCP requires custom OAuth
 export const requiresCustomOAuth = (mcpId: string): boolean => {
-  const config = MCP_AUTH_CONFIGS[mcpId];
+  const config = mcpAuthConfigs[mcpId];
   return config?.authType === 'custom_oauth';
 };
 
 // Check if MCP requires any authentication
-// mcp_url auth is baked into the URL itself — no separate OAuth/API-key flow needed
 export const requiresAuth = (mcpId: string): boolean => {
-  const config = MCP_AUTH_CONFIGS[mcpId];
+  const config = mcpAuthConfigs[mcpId];
   return config?.authType !== 'none' && config?.authType !== 'mcp_url';
 };
 
 /**
  * Generate OAuth URL for MCPs that need custom OAuth (like GitHub)
- * Returns the URL to redirect user for authorization
  */
 export const generateCustomOAuthUrl = (mcpId: string, callbackUrl: string): string | null => {
-  const config = MCP_AUTH_CONFIGS[mcpId];
+  const config = mcpAuthConfigs[mcpId];
 
-  if (!config || config.authType !== 'custom_oauth') {
-    return null;
-  }
-
+  if (!config || config.authType !== 'custom_oauth') return null;
   if (!config.clientId || !config.authorizationUrl) {
     console.error(`[MCPAuth] Missing OAuth config for ${mcpId}`);
     return null;
   }
 
-  const state = Buffer.from(JSON.stringify({
+  const statePayload = Buffer.from(JSON.stringify({
     mcp: mcpId,
     timestamp: Date.now(),
   })).toString('base64');
@@ -187,13 +162,12 @@ export const generateCustomOAuthUrl = (mcpId: string, callbackUrl: string): stri
   const url = new URL(config.authorizationUrl);
   url.searchParams.set('client_id', config.clientId);
   url.searchParams.set('redirect_uri', callbackUrl);
-  url.searchParams.set('state', state);
+  url.searchParams.set('state', statePayload);
 
   if (config.scopes?.length) {
     url.searchParams.set('scope', config.scopes.join(' '));
   }
 
-  // Append extra auth params (e.g. access_type, prompt for Google)
   if (config.extraAuthParams) {
     for (const [key, value] of Object.entries(config.extraAuthParams)) {
       url.searchParams.set(key, value);
@@ -205,19 +179,16 @@ export const generateCustomOAuthUrl = (mcpId: string, callbackUrl: string): stri
 };
 
 /**
- * Exchange authorization code for access token (for custom OAuth MCPs)
+ * Exchange authorization code for access token
  */
 export const exchangeCodeForToken = async (
   mcpId: string,
   code: string,
   callbackUrl: string
 ): Promise<{ accessToken: string; refreshToken?: string; tokenType?: string; scope?: string; expiresIn?: number } | null> => {
-  const config = MCP_AUTH_CONFIGS[mcpId];
+  const config = mcpAuthConfigs[mcpId];
 
-  if (!config || config.authType !== 'custom_oauth') {
-    return null;
-  }
-
+  if (!config || config.authType !== 'custom_oauth') return null;
   if (!config.clientId || !config.clientSecret || !config.tokenUrl) {
     console.error(`[MCPAuth] Missing OAuth config for token exchange: ${mcpId}`);
     return null;
@@ -245,22 +216,13 @@ export const exchangeCodeForToken = async (
         : JSON.stringify(params),
     });
 
-    const data = await response.json() as {
-      access_token?: string;
-      refresh_token?: string;
-      token_type?: string;
-      scope?: string;
-      expires_in?: number;
-      error?: string;
-      error_description?: string;
-    };
+    const data = await response.json() as any;
 
     if (data.error || !data.access_token) {
       console.error(`[MCPAuth] Token exchange failed for ${mcpId}:`, data.error_description || data.error);
       return null;
     }
 
-    console.log(`[MCPAuth] Token exchange successful for ${mcpId}`);
     return {
       accessToken: data.access_token,
       refreshToken: data.refresh_token,
@@ -269,13 +231,13 @@ export const exchangeCodeForToken = async (
       expiresIn: data.expires_in,
     };
   } catch (err) {
-    console.error(`[MCPAuth] Token exchange error for ${mcpId}:`, err);
+    console.error(`[MCPAuth] Token exchange error for ${mcpId}:`, (err as Error)?.message || 'Unknown error');
     return null;
   }
 };
 
 /**
- * Authenticate MCP using OpenCode's built-in OAuth (for MCPs that support DCR)
+ * Authenticate MCP using OpenCode's built-in OAuth
  */
 export const authenticateViaOpenCode = async (mcpId: string): Promise<boolean> => {
   if (!state.client) {
@@ -283,18 +245,14 @@ export const authenticateViaOpenCode = async (mcpId: string): Promise<boolean> =
     return false;
   }
 
-  const config = MCP_AUTH_CONFIGS[mcpId];
+  const config = mcpAuthConfigs[mcpId];
   if (!config || config.authType !== 'opencode_oauth') {
     console.error(`[MCPAuth] ${mcpId} doesn't use OpenCode OAuth`);
     return false;
   }
 
   try {
-    console.log(`[MCPAuth] Starting OpenCode OAuth for ${mcpId}`);
-    await state.client.mcp.auth.authenticate({
-      path: { name: mcpId },
-    });
-    console.log(`[MCPAuth] OpenCode OAuth completed for ${mcpId}`);
+    await state.client.mcp.auth.authenticate({ path: { name: mcpId } });
     return true;
   } catch (err) {
     console.error(`[MCPAuth] OpenCode OAuth error for ${mcpId}:`, err);
@@ -304,50 +262,47 @@ export const authenticateViaOpenCode = async (mcpId: string): Promise<boolean> =
 
 // ============================================
 // Google Workspace Credential Storage
-// Credentials are stored inline in connectors.json.
-// When the MCP process is spawned, temp files are written
-// (the MCP reads credentials from file paths via env vars).
 // ============================================
 
 const GOOGLE_CONNECTOR_ID = 'gmail';
 
 /**
- * Save Google credentials into connectors.json under the gmail connector's authData
+ * Save Google credentials — requires userId for per-user storage
  */
-export const saveGoogleCredentials = (tokens: {
+export const saveGoogleCredentials = async (userId: string, tokens: {
   access_token: string;
   refresh_token: string;
   scope: string;
   token_type: string;
   expiry_date: number;
-}): void => {
+}): Promise<void> => {
+  const config = mcpAuthConfigs[GOOGLE_CONNECTOR_ID];
   const oauthKeys = {
     installed: {
-      client_id: process.env.GOOGLE_CLIENT_ID || '',
-      client_secret: process.env.GOOGLE_CLIENT_SECRET || '',
+      client_id: config?.clientId || '',
+      client_secret: config?.clientSecret || '',
       redirect_uris: ['http://localhost'],
     },
   };
 
-  saveConnectorAuthData(GOOGLE_CONNECTOR_ID, {
+  await saveConnectorAuthData(userId, GOOGLE_CONNECTOR_ID, {
     oauthKeys,
     credentials: tokens,
   });
 
-  console.log('[MCPAuth] Saved Google credentials to connectors.json');
+  console.log('[MCPAuth] Saved Google credentials');
 };
 
-/** Check if Google credentials exist in connectors.json */
-export const hasGoogleWorkspaceCredentials = (): boolean => {
-  return hasConnectorAuthData(GOOGLE_CONNECTOR_ID);
+/** Check if Google credentials exist — requires userId */
+export const hasGoogleWorkspaceCredentials = async (userId: string): Promise<boolean> => {
+  return hasConnectorAuthData(userId, GOOGLE_CONNECTOR_ID);
 };
 
 /**
- * Write Google credentials from connectors.json to temp files and return paths.
- * The MCP process reads credentials from file paths via env vars.
+ * Write Google credentials to temp files and return paths — requires userId
  */
-export const getGoogleWorkspaceCredentialPaths = (): { oauthKeysPath: string; credentialsPath: string } => {
-  const authData = getConnectorAuthData(GOOGLE_CONNECTOR_ID);
+export const getGoogleWorkspaceCredentialPaths = async (userId: string): Promise<{ oauthKeysPath: string; credentialsPath: string }> => {
+  const authData = await getConnectorAuthData(userId, GOOGLE_CONNECTOR_ID);
   const tmpDir = path.join(CRUX_DATA_DIR, 'google-workspace');
   if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
 
@@ -365,35 +320,31 @@ export const getGoogleWorkspaceCredentialPaths = (): { oauthKeysPath: string; cr
 };
 
 // ============================================
-// Custom MCP Persistence
+// Custom MCP Persistence (per-user)
 // ============================================
 
-/** Load custom MCPs from disk. Returns empty object if file doesn't exist. */
-const loadCustomMCPs = (): Record<string, CustomMCPConfig> => {
-  return safeReadJSON<Record<string, CustomMCPConfig>>(CUSTOM_MCPS_PATH, {});
+/** Load custom MCPs from per-user path */
+const loadCustomMCPs = (userId: string): Record<string, CustomMCPConfig> => {
+  const paths = getUserPaths(userId);
+  return safeReadJSON<Record<string, CustomMCPConfig>>(paths.customMcpsPath, {});
 };
 
-/** Save custom MCPs to disk. */
-const saveCustomMCPs = (data: Record<string, CustomMCPConfig>): void => {
-  safeWriteJSON(CUSTOM_MCPS_PATH, data);
+/** Save custom MCPs to per-user path */
+const saveCustomMCPs = (userId: string, data: Record<string, CustomMCPConfig>): void => {
+  const paths = getUserPaths(userId);
+  safeWriteJSON(paths.customMcpsPath, data);
 };
-
-let _customMCPsInitialized = false;
 
 /**
- * Load custom MCPs from disk and merge into MCP_AUTH_CONFIGS.
- * Idempotent — only reads from disk once.
+ * Load custom MCPs from disk and merge into in-memory config.
  */
-export const initCustomMCPs = (): void => {
-  if (_customMCPsInitialized) return;
-  _customMCPsInitialized = true;
-
-  const customMCPs = loadCustomMCPs();
+export const initCustomMCPs = (userId: string): void => {
+  const customMCPs = loadCustomMCPs(userId);
   const count = Object.keys(customMCPs).length;
   if (count === 0) return;
 
   for (const [id, config] of Object.entries(customMCPs)) {
-    MCP_AUTH_CONFIGS[id] = {
+    mcpAuthConfigs[id] = {
       id: config.id,
       name: config.name,
       url: config.url,
@@ -405,17 +356,16 @@ export const initCustomMCPs = (): void => {
       env: config.env,
     };
   }
-  console.log(`[MCPAuth] Loaded ${count} custom MCP(s) from disk:`, Object.keys(customMCPs));
+  console.log(`[MCPAuth] Loaded ${count} custom MCP(s) for user ${userId}`);
 };
 
-/** Slugify a name into a valid MCP ID */
 const slugify = (name: string): string =>
   name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 /**
- * Add a new custom MCP. Persists to disk and merges into MCP_AUTH_CONFIGS.
+ * Add a new custom MCP — per-user
  */
-export const addCustomMCP = (opts: {
+export const addCustomMCP = (userId: string, opts: {
   name: string;
   url?: string;
   command?: string;
@@ -431,49 +381,33 @@ export const addCustomMCP = (opts: {
   const command = isLocal ? [opts.command!, ...(opts.args || [])] : undefined;
 
   const config: CustomMCPConfig = {
-    id,
-    name: opts.name,
-    url: opts.url,
-    type,
-    authType,
-    clientId: opts.clientId,
-    clientSecret: opts.clientSecret,
-    command,
-    env: opts.env,
-    isCustom: true,
-    addedAt: new Date().toISOString(),
+    id, name: opts.name, url: opts.url, type, authType,
+    clientId: opts.clientId, clientSecret: opts.clientSecret,
+    command, env: opts.env, isCustom: true, addedAt: new Date().toISOString(),
   };
 
-  // Persist
-  const all = loadCustomMCPs();
+  const all = loadCustomMCPs(userId);
   all[id] = config;
-  saveCustomMCPs(all);
+  saveCustomMCPs(userId, all);
 
-  // Merge into in-memory config
-  MCP_AUTH_CONFIGS[id] = {
-    id,
-    name: opts.name,
-    url: opts.url,
-    type,
-    authType,
-    clientId: opts.clientId,
-    clientSecret: opts.clientSecret,
-    command,
-    env: opts.env,
+  mcpAuthConfigs[id] = {
+    id, name: opts.name, url: opts.url, type, authType,
+    clientId: opts.clientId, clientSecret: opts.clientSecret,
+    command, env: opts.env,
   };
 
-  console.log(`[MCPAuth] Added custom MCP: ${id} (${type})`);
+  console.log(`[MCPAuth] Added custom MCP: ${id} (${type}) for user ${userId}`);
   return config;
 };
 
 /**
- * Update an existing custom MCP.
+ * Update an existing custom MCP — per-user
  */
-export const updateCustomMCP = (
-  id: string,
-  updates: { name?: string; url?: string; command?: string; args?: string[]; env?: Record<string, string>; clientId?: string; clientSecret?: string }
-): CustomMCPConfig | null => {
-  const all = loadCustomMCPs();
+export const updateCustomMCP = (userId: string, id: string, updates: {
+  name?: string; url?: string; command?: string; args?: string[];
+  env?: Record<string, string>; clientId?: string; clientSecret?: string;
+}): CustomMCPConfig | null => {
+  const all = loadCustomMCPs(userId);
   if (!all[id]) return null;
 
   const existing = all[id];
@@ -488,58 +422,50 @@ export const updateCustomMCP = (
   }
   if (updates.env !== undefined) existing.env = updates.env;
 
-  // Recalculate authType and type
   existing.authType = existing.clientId && existing.clientSecret ? 'custom_oauth' : 'none';
   existing.type = existing.command?.length ? 'local' : 'remote';
 
   all[id] = existing;
-  saveCustomMCPs(all);
+  saveCustomMCPs(userId, all);
 
-  // Update in-memory config
-  MCP_AUTH_CONFIGS[id] = {
-    id: existing.id,
-    name: existing.name,
-    url: existing.url,
-    type: existing.type,
-    authType: existing.authType,
-    clientId: existing.clientId,
-    clientSecret: existing.clientSecret,
-    command: existing.command,
-    env: existing.env,
+  mcpAuthConfigs[id] = {
+    id: existing.id, name: existing.name, url: existing.url,
+    type: existing.type, authType: existing.authType,
+    clientId: existing.clientId, clientSecret: existing.clientSecret,
+    command: existing.command, env: existing.env,
   };
 
-  console.log(`[MCPAuth] Updated custom MCP: ${id}`);
+  console.log(`[MCPAuth] Updated custom MCP: ${id} for user ${userId}`);
   return existing;
 };
 
 /**
- * Remove a custom MCP from persistence and in-memory config.
+ * Remove a custom MCP — per-user
  */
-export const removeCustomMCP = (id: string): boolean => {
-  const all = loadCustomMCPs();
+export const removeCustomMCP = (userId: string, id: string): boolean => {
+  const all = loadCustomMCPs(userId);
   if (!all[id]) return false;
 
   delete all[id];
-  saveCustomMCPs(all);
+  saveCustomMCPs(userId, all);
+  delete mcpAuthConfigs[id];
 
-  delete MCP_AUTH_CONFIGS[id];
-
-  console.log(`[MCPAuth] Removed custom MCP: ${id}`);
+  console.log(`[MCPAuth] Removed custom MCP: ${id} for user ${userId}`);
   return true;
 };
 
 /**
- * Get all custom MCPs for listing.
+ * Get all custom MCPs for listing — per-user
  */
-export const getCustomMCPs = (): CustomMCPConfig[] => {
-  const all = loadCustomMCPs();
+export const getCustomMCPs = (userId: string): CustomMCPConfig[] => {
+  const all = loadCustomMCPs(userId);
   return Object.values(all);
 };
 
 /**
- * Check if an MCP ID belongs to a user-added custom MCP.
+ * Check if an MCP ID belongs to a user-added custom MCP — per-user
  */
-export const isCustomMCP = (id: string): boolean => {
-  const all = loadCustomMCPs();
+export const isCustomMCP = (userId: string, id: string): boolean => {
+  const all = loadCustomMCPs(userId);
   return !!all[id];
 };

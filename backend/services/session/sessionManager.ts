@@ -8,8 +8,9 @@ import path from 'path';
 import {
   OPENCODE_BASE_PORT,
   MAX_CONCURRENT_SESSIONS,
-  SANDBOXES_DIR,
+  getUserPaths,
 } from '../../config.js';
+import { ensureUserDataDir } from '../storage/storage.js';
 import {
   globalState,
   createSessionState,
@@ -68,22 +69,24 @@ const releasePort = (port: number): void => {
  */
 export const createSession = async (opts: {
   sessionId: string;
-  userId?: string | null;
+  userId: string;
+  username: string;
   folderPath?: string | null;
   sandboxMode: boolean;
   sandboxPath?: string | null;
   provider?: string;
   model?: string;
 }): Promise<SessionState> => {
-  const { sessionId, userId = null, folderPath = null, sandboxMode, sandboxPath: explicitSandboxPath, provider, model } = opts;
+  const { sessionId, userId, username, folderPath = null, sandboxMode, sandboxPath: explicitSandboxPath, provider, model } = opts;
 
   // Allocate a unique port
   const port = await allocatePort();
 
-  // Determine sandbox path if sandbox mode
+  // Determine sandbox path if sandbox mode (always per-user)
   let sandboxPath: string | null = null;
   if (sandboxMode) {
-    sandboxPath = explicitSandboxPath || path.join(SANDBOXES_DIR, crypto.randomUUID());
+    const sandboxBaseDir = getUserPaths(username).sandboxesDir;
+    sandboxPath = explicitSandboxPath || path.join(sandboxBaseDir, crypto.randomUUID());
     fs.mkdirSync(sandboxPath, { recursive: true });
   }
 
@@ -96,6 +99,7 @@ export const createSession = async (opts: {
     sandboxPath,
   );
   sessionState.userId = userId;
+  sessionState.username = username;
   if (model) sessionState.currentModel = model;
   if (provider) sessionState.currentProvider = provider;
 
@@ -109,8 +113,8 @@ export const createSession = async (opts: {
   // Create SDK client
   createClient(sessionState, serverUrl);
 
-  // Authenticate all stored provider keys
-  const storedKeys = getAllProviderKeys();
+  // Authenticate all stored provider keys (per-user)
+  const storedKeys = getAllProviderKeys(username);
 
   // Fallback: if no stored keys, try GEMINI_API_KEY env var
   if (storedKeys.length === 0 && process.env.GEMINI_API_KEY) {

@@ -51,9 +51,9 @@ User message:`;
 let titleModel: ChatGoogleGenerativeAI | null = null;
 let titleModelKey: string | null = null;
 
-const getTitleModel = (): ChatGoogleGenerativeAI => {
+const getTitleModel = (username?: string): ChatGoogleGenerativeAI => {
   // Use stored Google key, fallback to env var
-  const apiKey = getProviderKey('google') || process.env.GEMINI_API_KEY;
+  const apiKey = getProviderKey('google', username) || process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new Error('No Google API key configured. Add one in Settings > Models.');
   }
@@ -72,9 +72,9 @@ const getTitleModel = (): ChatGoogleGenerativeAI => {
   return titleModel;
 };
 
-export const generateTitle = async (userMessage: string): Promise<string> => {
+export const generateTitle = async (userMessage: string, username?: string): Promise<string> => {
   try {
-    const model = getTitleModel();
+    const model = getTitleModel(username);
     const response = await model.invoke(`${TITLE_PROMPT} ${userMessage}`);
 
     let title = typeof response.content === 'string' 

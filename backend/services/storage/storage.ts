@@ -5,13 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import {
   CRUX_DATA_DIR,
-  SANDBOXES_DIR,
-  UPLOADS_PATH,
-  SKILLS_STORE_PATH,
-  DAILY_SUMMARIES_DIR,
-  PROFILES_DIR,
-  CHANNELS_DIR,
-  WHATSAPP_AUTH_DIR,
+  getUserPaths,
 } from '../../config.js';
 
 /**
@@ -26,27 +20,39 @@ export const ensureParentDir = (filePath: string): void => {
 };
 
 /**
- * Ensure the Crux data directory and all standard subdirectories exist.
- * Idempotent — safe to call multiple times.
+ * Ensure the root Crux data directory exists (just the root, no subdirs).
+ * Called once at startup so that per-user dirs can be created inside it.
  */
-export const ensureCruxDataDir = (): void => {
+export const ensureCruxRootDir = (): void => {
+  if (!fs.existsSync(CRUX_DATA_DIR)) {
+    fs.mkdirSync(CRUX_DATA_DIR, { recursive: true });
+    console.log(`[STORAGE] Created Crux root: ${CRUX_DATA_DIR}`);
+  }
+};
+
+/**
+ * Ensure per-user data directory and all standard subdirectories exist.
+ * Called on user sign-in / start-session. Idempotent.
+ */
+export const ensureUserDataDir = (username: string): void => {
+  const paths = getUserPaths(username);
   const dirs = [
-    CRUX_DATA_DIR,
-    SANDBOXES_DIR,
-    UPLOADS_PATH,
-    SKILLS_STORE_PATH,
-    DAILY_SUMMARIES_DIR,
-    PROFILES_DIR,
-    CHANNELS_DIR,
-    WHATSAPP_AUTH_DIR,
+    paths.userDir,
+    paths.sandboxesDir,
+    paths.uploadsPath,
+    paths.skillsStorePath,
+    paths.dailySummariesDir,
+    paths.profilesDir,
+    paths.channelsDir,
+    paths.whatsappAuthDir,
   ];
 
   for (const dir of dirs) {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
-      console.log(`[STORAGE] Created directory: ${dir}`);
     }
   }
+  console.log(`[STORAGE] Ensured user directory: ${paths.userDir}`);
 };
 
 /**

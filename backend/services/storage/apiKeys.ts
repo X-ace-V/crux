@@ -1,6 +1,6 @@
 // services/apiKeys.ts
 
-import { MODELS_PATH } from '../../config.js';
+import { getUserPaths } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from './storage.js';
 
 const VALID_PROVIDERS = [
@@ -18,20 +18,26 @@ interface StoredKey {
 
 type ModelsData = Record<string, StoredKey>;
 
-const loadModels = (): ModelsData => {
-  return safeReadJSON<ModelsData>(MODELS_PATH, {});
+/** Resolve the models.json path — per-user (username required) */
+const getModelsPath = (username?: string): string => {
+  if (!username) throw new Error('[ApiKeys] username is required for per-user storage');
+  return getUserPaths(username).modelsPath;
 };
 
-const saveModels = (data: ModelsData): void => {
-  safeWriteJSON(MODELS_PATH, data);
+const loadModels = (userId?: string): ModelsData => {
+  return safeReadJSON<ModelsData>(getModelsPath(userId), {});
+};
+
+const saveModels = (data: ModelsData, userId?: string): void => {
+  safeWriteJSON(getModelsPath(userId), data);
 };
 
 export const isValidProvider = (id: string): id is ProviderId => {
   return VALID_PROVIDERS.includes(id as ProviderId);
 };
 
-export const getStoredProviders = (): Array<{ id: string; hasKey: boolean; savedAt?: string }> => {
-  const data = loadModels();
+export const getStoredProviders = (userId?: string): Array<{ id: string; hasKey: boolean; savedAt?: string }> => {
+  const data = loadModels(userId);
   return VALID_PROVIDERS.map((id) => ({
     id,
     hasKey: !!data[id]?.apiKey,
@@ -39,36 +45,36 @@ export const getStoredProviders = (): Array<{ id: string; hasKey: boolean; saved
   }));
 };
 
-export const getProviderKey = (providerId: string): string | null => {
-  const data = loadModels();
+export const getProviderKey = (providerId: string, userId?: string): string | null => {
+  const data = loadModels(userId);
   return data[providerId]?.apiKey || null;
 };
 
-export const hasProviderKey = (providerId: string): boolean => {
-  return !!getProviderKey(providerId);
+export const hasProviderKey = (providerId: string, userId?: string): boolean => {
+  return !!getProviderKey(providerId, userId);
 };
 
-export const saveProviderKey = (providerId: string, apiKey: string): void => {
-  const data = loadModels();
+export const saveProviderKey = (providerId: string, apiKey: string, userId?: string): void => {
+  const data = loadModels(userId);
   data[providerId] = {
     apiKey,
     savedAt: new Date().toISOString(),
   };
-  saveModels(data);
+  saveModels(data, userId);
   console.log(`[ApiKeys] Saved key for ${providerId}`);
 };
 
-export const deleteProviderKey = (providerId: string): boolean => {
-  const data = loadModels();
+export const deleteProviderKey = (providerId: string, userId?: string): boolean => {
+  const data = loadModels(userId);
   if (!data[providerId]) return false;
   delete data[providerId];
-  saveModels(data);
+  saveModels(data, userId);
   console.log(`[ApiKeys] Deleted key for ${providerId}`);
   return true;
 };
 
-export const getAllProviderKeys = (): Array<{ id: string; apiKey: string }> => {
-  const data = loadModels();
+export const getAllProviderKeys = (userId?: string): Array<{ id: string; apiKey: string }> => {
+  const data = loadModels(userId);
   return Object.entries(data)
     .filter(([, value]) => !!value.apiKey)
     .map(([id, value]) => ({ id, apiKey: value.apiKey }));

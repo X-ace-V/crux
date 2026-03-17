@@ -1,6 +1,10 @@
 // channels/telegram/telegramConfig.ts
 
-import { TELEGRAM_CONFIG_PATH } from '../../config.js';
+import path from 'path';
+import { CRUX_DATA_DIR } from '../../config.js';
+
+// Telegram config at Crux root (device-level, not per-user)
+const TELEGRAM_CONFIG_PATH = path.join(CRUX_DATA_DIR, 'telegram-config.json');
 import { safeReadJSON, safeWriteJSON } from '../../services/storage/storage.js';
 
 export interface TelegramConfig {

@@ -13,6 +13,7 @@ import {
 } from './sessions/sessions.js';
 import { uploadImageRoute } from './upload.js';
 import { resumeSessionRoute } from './sessions/resume.js';
+import { startSessionRoute } from './sessions/startSession.js';
 import {
   getConnectorsRoute,
   disconnectRoute,
@@ -67,6 +68,7 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   // Auth routes (must be registered before other routes so /api/auth/* is matched)
   registerAuthRoutes(fastify);
   fastify.get('/api/events', eventsRoute);
+  fastify.post('/api/start-session', startSessionRoute);
   fastify.post('/api/init', initRoute);
   fastify.post('/api/chat', chatRoute);
   fastify.post('/api/chat/cancel', cancelRoute);

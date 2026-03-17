@@ -351,7 +351,8 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
         sessionState.currentModel,
         sessionState.currentProvider,
         info.cost || 0,
-        { total, input, output, reasoning, cache: { read: cacheRead, write: cacheWrite } }
+        { total, input, output, reasoning, cache: { read: cacheRead, write: cacheWrite } },
+        sessionState.username || undefined,
       );
     }
 

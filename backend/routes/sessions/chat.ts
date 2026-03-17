@@ -41,7 +41,8 @@ async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Pr
   }
 
   // For custom MCPs, register the transport config first
-  if (isCustomMCP(mcpId)) {
+  const userId = sessionState.userId;
+  if (userId && isCustomMCP(userId, mcpId)) {
     const authConfig = getMCPAuthConfig(mcpId);
     if (authConfig) {
       const mcpAddConfig: any = {
@@ -214,7 +215,8 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     return reply.code(400).send({ error: 'provider and model are required' });
   }
 
-  if (!hasProviderKey(provider)) {
+  const chatSlug = (req as any).authUser?.slug;
+  if (!hasProviderKey(provider, chatSlug)) {
     return reply.code(400).send({
       error: `No API key configured for "${provider}". Add one in Settings > Models.`,
     });
@@ -260,8 +262,12 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
       console.log(`[CHAT] Spawning new OpenCode server for session: ${sessionId}`);
       try {
+        const chatUserId = (req as any).authUser?.id || '';
+        const chatUsername = (req as any).authUser?.slug || '';
         const newState = await smCreateSession({
           sessionId,
+          userId: chatUserId,
+          username: chatUsername,
           sandboxMode: true,
           provider,
           model,
@@ -269,7 +275,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
         // Inject sandbox system prompt
         if (newState.client && newState.opencodeSession) {
-          const storedKeys = getAllProviderKeys();
+          const storedKeys = getAllProviderKeys(chatSlug);
           const firstProvider = storedKeys.length > 0 ? storedKeys[0].id : provider;
           const defaultModel = getDefaultModelForProvider(firstProvider) || model;
           const sandboxPrompt = generateSandboxSystemPrompt(defaultModel, firstProvider);
@@ -305,7 +311,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
   }
 
   // Ensure provider is authenticated before sending prompt
-  const providerKey = getProviderKey(provider);
+  const providerKey = getProviderKey(provider, chatSlug);
   if (providerKey && activeState.client) {
     try {
       await authenticate(activeState, provider, providerKey);
@@ -419,7 +425,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
     // Generate title async if first message
     if (isFirstMessage) {
-      generateTitle(message).then(async (title) => {
+      generateTitle(message, chatSlug).then(async (title) => {
         await updateSession(sessionId, { title });
         sendSSE('session_updated', { sessionId, title });
       });

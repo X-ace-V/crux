@@ -11,7 +11,7 @@ import {
   getMessages,
 } from '../../services/storage/database.js';
 import { stopSession as smStopSession, getSession as smGetSession } from '../../services/session/sessionManager.js';
-import { SANDBOXES_DIR } from '../../config.js';
+import { getUserPaths } from '../../config.js';
 
 // GET /api/sessions - List all sessions
 export const listSessionsRoute = async (
@@ -150,11 +150,14 @@ export const deleteSessionRoute = async (
       actualSandboxPath = dbSession?.sandboxPath ?? null;
     }
 
-    // Final fallback: reconstruct from session ID (for old sessions without stored sandboxPath)
+    // Final fallback: reconstruct from session ID (check per-user dir first, then global)
     if (!actualSandboxPath) {
-      const fallbackPath = path.join(SANDBOXES_DIR, id);
-      if (fs.existsSync(fallbackPath)) {
-        actualSandboxPath = fallbackPath;
+      const username = (req as any).authUser?.slug;
+      if (username) {
+        const userFallback = path.join(getUserPaths(username).sandboxesDir, id);
+        if (fs.existsSync(userFallback)) {
+          actualSandboxPath = userFallback;
+        }
       }
     }
 

@@ -9,32 +9,21 @@ import { fileURLToPath } from 'url';
 import {
   PORT,
   CRUX_DATA_DIR,
-  LEGACY_DATA_DIR,
-  SQLITE_PATH,
-  SANDBOXES_DIR,
 } from './config.js';
 import { registerRoutes } from './routes/index.js';
-import { initDatabase } from './services/storage/database.js';
-import crypto from 'crypto';
 import { globalState } from './state.js';
-import { generateSandboxSystemPrompt } from './services/session/systemPrompt.js';
-import { getAllProviderKeys } from './services/storage/apiKeys.js';
 import { warmUpWhisper } from './services/localWhisper.js';
-import { getDynamicDefaults } from './config/modelConfig.js';
-import { ensureCruxDataDir } from './services/storage/storage.js';
+import { ensureCruxRootDir } from './services/storage/storage.js';
 import { requireAuth } from './auth/authMiddleware.js';
 import {
-  createSession as smCreateSession,
   stopAllSessions,
 } from './services/session/sessionManager.js';
-import { startEventListener } from './listeners/index.js';
-import { catchUpPendingSummaries, markAllSessionsDirty } from './services/ai/dailySummary.js';
-import { getAllSessions } from './services/storage/database.js';
-import { checkAndGeneratePersonalization } from './services/ai/personalization.js';
+import { markAllSessionsDirty } from './services/ai/dailySummary.js';
 import { startChromeBridge, stopChromeBridge } from './services/mcp/chromeBridge.js';
-import { isConnectorConnected } from './services/mcp/connectors.js';
+import { isConnectorConnectedGlobal } from './services/mcp/connectors.js';
+import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
+import { ensureEncryptionKey } from './lib/encryption.js';
 
-import { WhatsAppService } from './channels/whatsapp/whatsappService.js';
 import { TelegramService } from './channels/telegram/telegramService.js';
 import { registerAdapter, getAdapter } from './channels/channelRouter.js';
 
@@ -74,198 +63,56 @@ registerRoutes(fastify);
 warmUpWhisper();
 
 // ============================================
-// Data Directory Setup + Migration
+// Startup — minimal setup (no user data until auth)
 // ============================================
 
-// Ensure Crux data directory and subdirectories exist
-ensureCruxDataDir();
+// Initialize encryption key (auto-generates if missing)
+ensureEncryptionKey();
+
+// Ensure only the root Crux directory exists (no subdirs — those are per-user)
+ensureCruxRootDir();
 console.log(`[SERVER] Crux data directory: ${CRUX_DATA_DIR}`);
 
-// One-time migration from old backend/data/ to CRUX_DATA_DIR
-const migrateFromLegacyData = () => {
-  // Only migrate if CRUX_DATA_DIR has no crux.db but old data/ does
-  if (fs.existsSync(SQLITE_PATH)) {
-    console.log('[MIGRATION] Crux data already exists, skipping migration');
-    return;
-  }
+// Load MCP connector configs from Neon (decrypts secrets)
+// Auto-seed if Neon table is empty but old env vars exist
+import { prisma } from './lib/prisma.js';
+import { encrypt } from './lib/encryption.js';
+const configCount = await prisma.mcpConnectorConfig.count();
+if (configCount === 0 && (process.env.GITHUB_CLIENT_ID || process.env.GOOGLE_CLIENT_ID || process.env.NOTION_CLIENT_ID)) {
+  console.log('[SERVER] MCP connector configs table is empty but OAuth env vars found — auto-seeding...');
+  const seedConfigs = [
+    { id: 'github', name: 'GitHub', url: 'https://api.githubcopilot.com/mcp/', authType: 'custom_oauth', clientIdEnv: 'GITHUB_CLIENT_ID', clientSecretEnv: 'GITHUB_CLIENT_SECRET', authorizationUrl: 'https://github.com/login/oauth/authorize', tokenUrl: 'https://github.com/login/oauth/access_token', scopes: '["repo","read:org","read:user"]' },
+    { id: 'notion', name: 'Notion', url: 'https://mcp.notion.com/mcp', authType: 'opencode_oauth' },
+    { id: 'context7', name: 'Context7', url: 'https://mcp.context7.com/mcp', authType: 'none' },
+    { id: 'canva', name: 'Canva', url: 'https://mcp.canva.com/mcp', authType: 'opencode_oauth' },
+    { id: 'excalidraw', name: 'Excalidraw', url: 'https://mcp.excalidraw.com/mcp', authType: 'none' },
+    { id: 'stitch', name: 'Stitch', url: 'https://stitch.googleapis.com/mcp', authType: 'api_key' },
+    { id: 'chrome-browser', name: 'Chrome Browser', url: 'http://127.0.0.1:3000/api/chrome-mcp', authType: 'none' },
+    { id: 'remotion', name: 'Remotion Video', url: process.env.REMOTION_MCP_URL || 'https://still-feather-l5mwy.run.mcp-use.com/mcp', authType: 'none' },
+    { id: 'framer', name: 'Framer', authType: 'mcp_url' },
+    { id: 'gmail', name: 'Google Workspace', authType: 'custom_oauth', transportType: 'local', clientIdEnv: 'GOOGLE_CLIENT_ID', clientSecretEnv: 'GOOGLE_CLIENT_SECRET', authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth', tokenUrl: 'https://oauth2.googleapis.com/token', scopes: '["https://www.googleapis.com/auth/gmail.modify","https://www.googleapis.com/auth/gmail.send","https://www.googleapis.com/auth/calendar.events","https://www.googleapis.com/auth/spreadsheets","https://www.googleapis.com/auth/drive","https://www.googleapis.com/auth/presentations"]', extraAuthParams: '{"access_type":"offline","prompt":"consent","response_type":"code"}', tokenContentType: 'form', command: '["npx","tsx","google-workspace/index.ts"]' },
+  ] as const;
 
-  if (!fs.existsSync(LEGACY_DATA_DIR)) {
-    console.log('[MIGRATION] No legacy data/ directory found, nothing to migrate');
-    return;
-  }
-
-  console.log(`[MIGRATION] Migrating data from ${LEGACY_DATA_DIR} to ${CRUX_DATA_DIR}...`);
-
-  // Files to copy
-  const filesToCopy = [
-    'db.json',
-    'models.json',
-    'connectors.json',
-    'custom-mcps.json',
-    'custom-skills.json',
-    'usage.json',
-    'total-usage.json',
-    'registered-projects.json',
-  ];
-
-  for (const fileName of filesToCopy) {
-    const src = path.join(LEGACY_DATA_DIR, fileName);
-    const dest = path.join(CRUX_DATA_DIR, fileName);
-    if (fs.existsSync(src)) {
-      try {
-        fs.copyFileSync(src, dest);
-        console.log(`[MIGRATION] Copied ${fileName}`);
-      } catch (err) {
-        console.error(`[MIGRATION] Failed to copy ${fileName}:`, err);
-      }
-    }
-  }
-
-  // Directories to copy recursively
-  const dirsToCopy = ['skills-store', 'uploads'];
-  for (const dirName of dirsToCopy) {
-    const src = path.join(LEGACY_DATA_DIR, dirName);
-    const dest = path.join(CRUX_DATA_DIR, dirName);
-    if (fs.existsSync(src)) {
-      try {
-        copyDirRecursive(src, dest);
-        console.log(`[MIGRATION] Copied ${dirName}/`);
-      } catch (err) {
-        console.error(`[MIGRATION] Failed to copy ${dirName}/:`, err);
-      }
-    }
-  }
-
-  console.log('[MIGRATION] Data migration complete. Old data/ directory preserved.');
-};
-
-const copyDirRecursive = (src: string, dest: string): void => {
-  if (!fs.existsSync(dest)) {
-    fs.mkdirSync(dest, { recursive: true });
-  }
-  const entries = fs.readdirSync(src, { withFileTypes: true });
-  for (const entry of entries) {
-    const srcPath = path.join(src, entry.name);
-    const destPath = path.join(dest, entry.name);
-    if (entry.isDirectory()) {
-      copyDirRecursive(srcPath, destPath);
-    } else {
-      fs.copyFileSync(srcPath, destPath);
-    }
-  }
-};
-
-migrateFromLegacyData();
-
-// Initialize database
-await initDatabase();
-
-// Catch up any sessions that were never summarized (e.g., after crash),
-// then regenerate personalized profile if stale or missing
-catchUpPendingSummaries()
-  .then(() => checkAndGeneratePersonalization())
-  .catch(err => console.error('[SERVER] Catch-up / personalization failed:', err));
-
-// ============================================
-// Orphan Sandbox Cleanup
-// ============================================
-
-const cleanupOrphanedSandboxes = async () => {
-  if (!fs.existsSync(SANDBOXES_DIR)) return;
-  try {
-    const allSessions = await getAllSessions();
-    // Build set of known sandbox folder paths (normalized for comparison)
-    const knownPaths = new Set(
-      allSessions
-        .map(s => s.sandboxPath)
-        .filter(Boolean)
-        .map(p => path.resolve(p!))
-    );
-    const entries = fs.readdirSync(SANDBOXES_DIR, { withFileTypes: true });
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const fullPath = path.resolve(path.join(SANDBOXES_DIR, entry.name));
-      if (knownPaths.has(fullPath)) continue;
-      try {
-        fs.rmSync(fullPath, { recursive: true, force: true });
-        console.log(`[CLEANUP] Removed orphaned sandbox: ${entry.name}`);
-      } catch (err) {
-        console.warn(`[CLEANUP] Failed to remove orphaned sandbox ${entry.name}:`, err);
-      }
-    }
-  } catch (err) {
-    console.error('[CLEANUP] Orphan cleanup failed:', err);
-  }
-};
-
-await cleanupOrphanedSandboxes();
-
-// ============================================
-// Auto-start Sandbox Session
-// ============================================
-
-const startSandboxMode = async () => {
-  try {
-    // Use a temporary boot ID — gets reassigned to a real session UUID on first chat
-    const bootSessionId = `boot-${crypto.randomUUID()}`;
-
-    // Create session via SessionManager (folder = sandboxes/{randomUUID}/)
-    const sessionState = await smCreateSession({
-      sessionId: bootSessionId,
-      sandboxMode: true,
+  for (const cfg of seedConfigs) {
+    const clientIdEnc = ('clientIdEnv' in cfg && cfg.clientIdEnv && process.env[cfg.clientIdEnv]) ? encrypt(process.env[cfg.clientIdEnv]!) : null;
+    const clientSecretEnc = ('clientSecretEnv' in cfg && cfg.clientSecretEnv && process.env[cfg.clientSecretEnv]) ? encrypt(process.env[cfg.clientSecretEnv]!) : null;
+    await prisma.mcpConnectorConfig.upsert({
+      where: { id: cfg.id },
+      create: { id: cfg.id, name: cfg.name, url: ('url' in cfg ? cfg.url : null) ?? null, authType: cfg.authType, transportType: ('transportType' in cfg ? cfg.transportType : 'remote') ?? 'remote', clientIdEnc, clientSecretEnc, authorizationUrl: ('authorizationUrl' in cfg ? cfg.authorizationUrl : null) ?? null, tokenUrl: ('tokenUrl' in cfg ? cfg.tokenUrl : null) ?? null, scopes: ('scopes' in cfg ? cfg.scopes : null) ?? null, extraAuthParams: ('extraAuthParams' in cfg ? cfg.extraAuthParams : null) ?? null, tokenContentType: ('tokenContentType' in cfg ? cfg.tokenContentType : null) ?? null, command: ('command' in cfg ? cfg.command : null) ?? null, isBuiltIn: true },
+      update: {},
     });
-
-    console.log(`[SERVER] Boot sandbox created: ${bootSessionId} → ${sessionState.sandboxPath}`);
-
-    // Determine default model from configured keys
-    const storedKeys = getAllProviderKeys();
-    const { provider: firstProvider, model: defaultModel } = getDynamicDefaults(() => storedKeys);
-
-    // Inject sandbox system prompt (only if a provider is configured)
-    if (sessionState.client && sessionState.opencodeSession && firstProvider && defaultModel) {
-      sessionState.currentProvider = firstProvider;
-      sessionState.currentModel = defaultModel;
-      const sandboxPrompt = generateSandboxSystemPrompt(defaultModel, firstProvider);
-      await sessionState.client.session.prompt({
-        path: { id: sessionState.opencodeSession.id },
-        body: {
-          noReply: true,
-          parts: [{ type: 'text', text: sandboxPrompt }],
-        },
-      });
-      console.log('[SERVER] Sandbox system prompt injected');
-    }
-
-    // Set as active session
-    globalState.activeSessionId = bootSessionId;
-
-    // Start listening to events
-    startEventListener(sessionState);
-    console.log('[SERVER] OpenCode sandbox mode active');
-  } catch (error) {
-    console.error('[SERVER] Failed to start sandbox mode:', error);
   }
-};
+  console.log('[SERVER] Auto-seeded MCP connector configs. You can remove GITHUB_CLIENT_ID/SECRET, GOOGLE_CLIENT_ID/SECRET, NOTION_CLIENT_ID/SECRET from .env');
+}
 
-await startSandboxMode();
+await loadMCPAuthConfigs();
 
-// Auto-start Chrome bridge if previously connected
-if (isConnectorConnected('chrome-browser')) {
+// Auto-start Chrome bridge if previously connected by any user
+const chromeBridgeConnected = await isConnectorConnectedGlobal('chrome-browser');
+if (chromeBridgeConnected) {
   startChromeBridge().catch(err => {
     console.warn('[SERVER] Chrome bridge auto-start failed:', err?.message);
   });
-}
-
-// Auto-start WhatsApp channel adapter if enabled
-if (process.env.WHATSAPP_ENABLED === 'true') {
-  try {
-    const whatsapp = new WhatsAppService();
-    registerAdapter(whatsapp);
-    await whatsapp.initialize();
-    console.log('[SERVER] WhatsApp channel adapter started');
-  } catch (err) {
-    console.warn('[SERVER] WhatsApp auto-start failed:', (err as Error)?.message);
-  }
 }
 
 // Auto-start Telegram bot if token is configured
@@ -289,7 +136,6 @@ const gracefulShutdown = async (signal: string) => {
   const activeIds = Array.from(globalState.sessions.keys());
   await markAllSessionsDirty(activeIds);
   await stopAllSessions();
-  try { const wa = getAdapter('whatsapp'); if (wa) await wa.shutdown(); } catch {}
   try { const tg = getAdapter('telegram'); if (tg) await tg.shutdown(); } catch {}
   try { await stopChromeBridge(); } catch {}
   await fastify.close();

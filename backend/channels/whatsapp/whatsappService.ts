@@ -2,7 +2,11 @@
 // WhatsApp adapter using Baileys (WhiskeySockets/Baileys)
 
 import fs from 'fs';
-import { WHATSAPP_AUTH_DIR } from '../../config.js';
+import path from 'path';
+import { CRUX_DATA_DIR } from '../../config.js';
+
+// WhatsApp auth at Crux root (device-level, not per-user)
+const WHATSAPP_AUTH_DIR = path.join(CRUX_DATA_DIR, 'whatsapp-auth');
 import { sendSSE } from '../../services/sse.js';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../types.js';
 

@@ -477,8 +477,13 @@ const handleDynamicProjectCommand = async (
 
     const sessionId = `channel-${crypto.randomUUID()}`;
 
+    const chUser = getUser(msg.channelType, msg.channelUserId);
+    const cruxUserId = chUser?.cruxUserId || '';
+    const cruxUsername = chUser?.cruxUserId || 'channel-user';
     const sessionState = await smCreateSession({
       sessionId,
+      userId: cruxUserId,
+      username: cruxUsername,
       folderPath: project.path,
       sandboxMode: false,
     });
@@ -630,8 +635,11 @@ const handleContinueCommand = async (
     }
 
     // Create session state via session manager
+    const chUser = getUser(msg.channelType, msg.channelUserId);
     const sessionState = await smCreateSession({
       sessionId,
+      userId: chUser?.cruxUserId || '',
+      username: chUser?.cruxUserId || 'channel-user',
       folderPath: isSandbox ? null : match.folderPath,
       sandboxMode: isSandbox,
       sandboxPath: isSandbox ? (match.sandboxPath ?? undefined) : undefined,
@@ -727,9 +735,13 @@ const handleMcpCommand = async (
   msg: ChannelMessage,
   adapter: ChannelAdapter,
 ): Promise<void> => {
+  // Resolve crux userId for connector queries
+  const channelUser = getUser(msg.channelType, msg.channelUserId);
+  const mcpUserId = channelUser?.cruxUserId || undefined;
+
   if (cmd.subcommand === 'list' || !cmd.subcommand) {
     // List all available MCPs
-    const mcps = getAllMCPList();
+    const mcps = await getAllMCPList(mcpUserId);
 
     if (mcps.length === 0) {
       await adapter.sendTextMessage(msg.channelUserId, 'No MCPs available.');
@@ -751,13 +763,13 @@ const handleMcpCommand = async (
   // Combine subcommand + args to handle multi-word names like "google workspace"
   const rawInput = [cmd.subcommand, cmd.args].filter(Boolean).join(' ').trim();
 
-  // Resolve the MCP ID from user input (fuzzy match by ID or name)
-  const mcpId = resolveMCPId(rawInput);
-
   const user = getUser(msg.channelType, msg.channelUserId);
   const sessionState = user?.cruxSessionId
     ? smGetSession(user.cruxSessionId)
     : null;
+
+  // Resolve the MCP ID from user input (fuzzy match by ID or name)
+  const mcpId = await resolveMCPId(rawInput, sessionState?.userId || undefined);
 
   if (!sessionState || !sessionState.client) {
     await adapter.sendTextMessage(
@@ -786,11 +798,12 @@ const handleMcpCommand = async (
 
   try {
     const client = sessionState.client;
-    const alreadyConnected = isConnectorConnected(mcpId);
+    const channelUserId = sessionState.userId || '';
+    const alreadyConnected = await isConnectorConnected(channelUserId, mcpId);
 
     // Check credentials for OAuth MCPs
     if (authConfig.type === 'local' && authConfig.authType === 'custom_oauth') {
-      if (!hasGoogleWorkspaceCredentials()) {
+      if (!await hasGoogleWorkspaceCredentials(channelUserId)) {
         await adapter.sendTextMessage(
           msg.channelUserId,
           `*${authConfig.name}* requires OAuth setup first.\nPlease connect it from the web UI to complete the Google sign-in, then try /mcp ${mcpId} again.`,
@@ -800,7 +813,7 @@ const handleMcpCommand = async (
     }
 
     if (authConfig.authType === 'api_key') {
-      const authData = getConnectorAuthData(mcpId);
+      const authData = await getConnectorAuthData(channelUserId, mcpId);
       if (!authData?.credentials?.apiKey) {
         await adapter.sendTextMessage(
           msg.channelUserId,
@@ -833,7 +846,7 @@ const handleMcpCommand = async (
 
     // Register MCP with the opencode session if not already connected
     if (!alreadyConnected) {
-      await registerMCPWithSession(client, mcpId, authConfig);
+      await registerMCPWithSession(client, mcpId, authConfig, channelUserId);
     }
 
     // Connect
@@ -841,7 +854,7 @@ const handleMcpCommand = async (
     await client.mcp.connect({ path: { name: mcpId } });
 
     sessionState.activeMcpId = mcpId;
-    markConnectorConnected(mcpId);
+    await markConnectorConnected(channelUserId, mcpId);
 
     await adapter.sendTextMessage(
       msg.channelUserId,
@@ -862,9 +875,9 @@ const handleMcpCommand = async (
  * Supports: exact ID match, exact name match (case-insensitive),
  * and partial name match (e.g. "google" → "gmail").
  */
-const resolveMCPId = (input: string): string | null => {
+const resolveMCPId = async (input: string, userId?: string): Promise<string | null> => {
   const lower = input.toLowerCase();
-  const mcps = getAllMCPList();
+  const mcps = await getAllMCPList(userId);
 
   // 1. Exact ID match
   const byId = mcps.find((m) => m.id.toLowerCase() === lower);
@@ -894,10 +907,11 @@ const registerMCPWithSession = async (
   client: any,
   mcpId: string,
   authConfig: ReturnType<typeof getMCPAuthConfig>,
+  userId?: string,
 ): Promise<void> => {
   try {
-    if (mcpId === 'gmail') {
-      const paths = getGoogleWorkspaceCredentialPaths();
+    if (mcpId === 'gmail' && userId) {
+      const paths = await getGoogleWorkspaceCredentialPaths(userId);
       await client.mcp.add({
         body: {
           name: 'gmail',
@@ -913,8 +927,8 @@ const registerMCPWithSession = async (
         },
       });
       console.log(`[CHANNEL] Registered Gmail MCP with credential paths`);
-    } else if (mcpId === 'stitch') {
-      const authData = getConnectorAuthData('stitch');
+    } else if (mcpId === 'stitch' && userId) {
+      const authData = await getConnectorAuthData(userId, 'stitch');
       const stitchApiKey = authData?.credentials?.apiKey as string | undefined;
       if (stitchApiKey) {
         await client.mcp.add({
@@ -931,8 +945,8 @@ const registerMCPWithSession = async (
         });
         console.log(`[CHANNEL] Registered Stitch MCP with API key`);
       }
-    } else if (mcpId === 'framer') {
-      const authData = getConnectorAuthData('framer');
+    } else if (mcpId === 'framer' && userId) {
+      const authData = await getConnectorAuthData(userId, 'framer');
       const framerUrl = authData?.credentials?.mcpUrl as string | undefined;
       if (framerUrl) {
         await client.mcp.add({
@@ -1187,6 +1201,8 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
   try {
     const sessionState = await smCreateSession({
       sessionId,
+      userId: user?.cruxUserId || '',
+      username: user?.cruxUserId || 'channel-user',
       sandboxMode: true,
     });
 

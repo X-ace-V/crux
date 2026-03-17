@@ -1,7 +1,7 @@
 // services/usage/usageDatabase.ts
-// Standalone JSON file storage for usage analytics (like projectRegistry, custom MCPs)
+// Standalone JSON file storage for usage analytics
 
-import { USAGE_PATH, TOTAL_USAGE_PATH } from '../../config.js';
+import { getUserPaths } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 
 // ============================================
@@ -54,15 +54,29 @@ export interface TotalUsageData {
 }
 
 // ============================================
+// Path Resolution
+// ============================================
+
+const getUsagePath = (username?: string): string => {
+  if (!username) throw new Error('[UsageDB] username is required for per-user storage');
+  return getUserPaths(username).usagePath;
+};
+
+const getTotalUsagePath = (username?: string): string => {
+  if (!username) throw new Error('[UsageDB] username is required for per-user storage');
+  return getUserPaths(username).totalUsagePath;
+};
+
+// ============================================
 // File I/O
 // ============================================
 
-const loadUsageData = (): UsageData => {
-  return safeReadJSON<UsageData>(USAGE_PATH, { records: [] });
+const loadUsageData = (userId?: string): UsageData => {
+  return safeReadJSON<UsageData>(getUsagePath(userId), { records: [] });
 };
 
-const saveUsageData = (data: UsageData): void => {
-  safeWriteJSON(USAGE_PATH, data);
+const saveUsageData = (data: UsageData, userId?: string): void => {
+  safeWriteJSON(getUsagePath(userId), data);
 };
 
 // ============================================
@@ -79,16 +93,16 @@ const defaultTotalUsage = (): TotalUsageData => ({
   byModel: {},
 });
 
-export const loadTotalUsage = (): TotalUsageData => {
-  return safeReadJSON<TotalUsageData>(TOTAL_USAGE_PATH, defaultTotalUsage());
+export const loadTotalUsage = (userId?: string): TotalUsageData => {
+  return safeReadJSON<TotalUsageData>(getTotalUsagePath(userId), defaultTotalUsage());
 };
 
-const saveTotalUsage = (data: TotalUsageData): void => {
-  safeWriteJSON(TOTAL_USAGE_PATH, data);
+const saveTotalUsage = (data: TotalUsageData, userId?: string): void => {
+  safeWriteJSON(getTotalUsagePath(userId), data);
 };
 
-const updateTotalUsage = (record: UsageRecord): void => {
-  const totals = loadTotalUsage();
+const updateTotalUsage = (record: UsageRecord, userId?: string): void => {
+  const totals = loadTotalUsage(userId);
 
   totals.totalCost += record.cost;
   totals.totalTokens += record.tokens.total;
@@ -121,38 +135,38 @@ const updateTotalUsage = (record: UsageRecord): void => {
     };
   }
 
-  saveTotalUsage(totals);
+  saveTotalUsage(totals, userId);
 };
 
 // ============================================
 // CRUD Operations
 // ============================================
 
-export const addUsageRecord = (record: UsageRecord): void => {
-  const data = loadUsageData();
+export const addUsageRecord = (record: UsageRecord, userId?: string): void => {
+  const data = loadUsageData(userId);
   data.records.push(record);
-  saveUsageData(data);
-  updateTotalUsage(record);
+  saveUsageData(data, userId);
+  updateTotalUsage(record, userId);
   console.log(`[UsageDB] Recorded usage: model=${record.model}, cost=${record.cost}, tokens=${record.tokens.total}`);
 };
 
-export const getAllUsageRecords = (): UsageRecord[] => {
-  const data = loadUsageData();
+export const getAllUsageRecords = (userId?: string): UsageRecord[] => {
+  const data = loadUsageData(userId);
   return data.records;
 };
 
-export const getUsageRecordsBySession = (sessionId: string): UsageRecord[] => {
-  const data = loadUsageData();
+export const getUsageRecordsBySession = (sessionId: string, userId?: string): UsageRecord[] => {
+  const data = loadUsageData(userId);
   return data.records.filter((r) => r.sessionId === sessionId);
 };
 
-export const getUsageRecordsByModel = (model: string): UsageRecord[] => {
-  const data = loadUsageData();
+export const getUsageRecordsByModel = (model: string, userId?: string): UsageRecord[] => {
+  const data = loadUsageData(userId);
   return data.records.filter((r) => r.model === model);
 };
 
-export const clearUsageRecords = (): void => {
-  saveUsageData({ records: [] });
-  saveTotalUsage(defaultTotalUsage());
+export const clearUsageRecords = (userId?: string): void => {
+  saveUsageData({ records: [] }, userId);
+  saveTotalUsage(defaultTotalUsage(), userId);
   console.log('[UsageDB] All usage records cleared');
 };

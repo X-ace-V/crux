@@ -23,11 +23,16 @@ const authOptions: BetterAuthOptions = {
     maxPasswordLength: 128,
     password: {
       async hash(password: string) {
+        // Validate strength only during sign-up (hashing a new password)
         const error = validatePasswordStrength(password);
         if (error) throw new Error(error);
-        // Use default hashing (scrypt) by importing from better-auth
         const { hashPassword } = await import("better-auth/crypto");
         return hashPassword(password);
+      },
+      async verify({ password, hash }) {
+        // Sign-in: just compare — no strength validation
+        const { verifyPassword } = await import("better-auth/crypto");
+        return verifyPassword({ password, hash });
       },
     },
   },
