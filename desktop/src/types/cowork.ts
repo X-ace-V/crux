@@ -1,5 +1,26 @@
 // types/cowork.ts
 
+// --- Channel Error Types ---
+export type ChannelErrorCode =
+  | 'CONNECTION_LOST'
+  | 'LOGGED_OUT'
+  | 'AUTH_FAILED'
+  | 'QR_TIMEOUT'
+  | 'MAX_RECONNECT'
+  | 'SEND_FAILED'
+  | 'MEDIA_DOWNLOAD_FAILED'
+  | 'RATE_LIMITED'
+  | 'SESSION_FAILED'
+  | 'BOT_POLLING_ERROR'
+  | 'INIT_FAILED';
+
+export interface ChannelErrorPayload {
+  code: ChannelErrorCode;
+  channel: 'whatsapp' | 'telegram';
+  message: string;
+  recoverable: boolean;
+}
+
 // --- Tool Status & Display Types ---
 export type ToolStatus = 'pending' | 'running' | 'completed' | 'error';
 export type DisplayType = 'terminal' | 'file' | 'diff' | 'list' | 'search' | 'web' | 'todo' | 'mcp_app' | 'raw' | 'default';

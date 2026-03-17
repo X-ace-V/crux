@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type {
   ToolEvent,
   FileDiff,
+  ChannelErrorPayload,
   SSEAgentStreamEvent,
   SSEAgentToolEvent,
   SSEFileChangeEvent,
@@ -36,6 +37,8 @@ interface UseCoworkSSEReturn {
   sessionUpdates: SSESessionUpdatedEvent | null;
   /** Which session the current streaming data belongs to */
   streamingForSessionId: string | null;
+  channelError: ChannelErrorPayload | null;
+  clearChannelError: () => void;
   clearToolEvents: () => void;
   clearFileDiffs: () => void;
   clearThinkingSteps: () => void;
@@ -69,6 +72,8 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
   const [error, setError] = useState<string | null>(null);
   const [sessionUpdates, setSessionUpdates] = useState<SSESessionUpdatedEvent | null>(null);
   const [streamingForSessionId, setStreamingForSessionId] = useState<string | null>(null);
+  const [channelError, setChannelError] = useState<ChannelErrorPayload | null>(null);
+  const channelErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -201,6 +206,15 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       console.log('[SSE] Session updated:', data.sessionId, data.title);
       setSessionUpdates(data);
     });
+
+    eventSource.addEventListener('channel_error', (e) => {
+      const data: ChannelErrorPayload = JSON.parse(e.data);
+      console.warn('[SSE] Channel error:', data.channel, data.code, data.message);
+      setChannelError(data);
+      // Auto-clear after 5 seconds
+      if (channelErrorTimerRef.current) clearTimeout(channelErrorTimerRef.current);
+      channelErrorTimerRef.current = setTimeout(() => setChannelError(null), 5000);
+    });
   }, [enabled]);
 
   // --- Lifecycle ---
@@ -217,6 +231,9 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       }
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
+      }
+      if (channelErrorTimerRef.current) {
+        clearTimeout(channelErrorTimerRef.current);
       }
     };
   }, [enabled, connect]);
@@ -239,6 +256,14 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     setSessionUpdates(null);
   }, []);
 
+  const clearChannelError = useCallback(() => {
+    setChannelError(null);
+    if (channelErrorTimerRef.current) {
+      clearTimeout(channelErrorTimerRef.current);
+      channelErrorTimerRef.current = null;
+    }
+  }, []);
+
   const resetState = useCallback(() => {
     setToolEvents([]);
     setFileDiffs([]);
@@ -251,6 +276,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     setSessionUpdates(null);
     setStreamingForSessionId(null);
     setIsLoading(false);
+    setChannelError(null);
   }, []);
 
   const setToolEventsState = useCallback((events: ToolEvent[]) => {
@@ -277,6 +303,8 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     error,
     sessionUpdates,
     streamingForSessionId,
+    channelError,
+    clearChannelError,
     clearToolEvents,
     clearFileDiffs,
     clearThinkingSteps,

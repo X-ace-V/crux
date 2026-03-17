@@ -9,6 +9,7 @@ import {
   useRef,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useCoworkSSE } from '../hooks/useCoworkSSE';
 import { useSessionStore } from '../hooks/useSessionStore';
 import {
@@ -463,12 +464,37 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     clearError,
   };
 
+  const channelLabel = sse.channelError?.channel === 'whatsapp' ? 'WhatsApp' : 'Telegram';
+
   return (
     <CoworkContext.Provider value={value}>
       <RouteInfoContext.Provider value={setRouteInfo}>
         {children}
         {apiKeyError && <ApiKeyToast onClose={() => setApiKeyError(null)} />}
       </RouteInfoContext.Provider>
+      {sse.channelError && createPortal(
+        <div
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 animate-fade-in flex items-center gap-3 px-4 py-3 rounded-lg border border-red-500/40 bg-neutral-900/95 shadow-lg backdrop-blur-sm max-w-md"
+          role="alert"
+        >
+          <svg className="w-5 h-5 text-red-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span className="text-sm text-neutral-200">
+            {channelLabel}: {sse.channelError.message}
+          </span>
+          <button
+            onClick={sse.clearChannelError}
+            className="ml-auto text-neutral-400 hover:text-neutral-200 transition-colors"
+            aria-label="Dismiss"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>,
+        document.body,
+      )}
     </CoworkContext.Provider>
   );
 };
