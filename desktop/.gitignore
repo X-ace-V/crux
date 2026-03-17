@@ -12,6 +12,10 @@ dist
 dist-ssr
 *.local
 
+# Environment variables
+.env
+.env.*
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -23,7 +27,4 @@ dist-ssr
 *.sln
 *.sw?
 
-z.md
 z.html
-z1.html
-z2.html
