@@ -6,6 +6,7 @@ import {
   createSession,
   getSession,
   getAllSessions,
+  getSessionsPaginated,
   updateSession,
   deleteSession,
   getMessages,
@@ -13,27 +14,33 @@ import {
 import { stopSession as smStopSession, getSession as smGetSession } from '../../services/session/sessionManager.js';
 import { getUserPaths } from '../../config.js';
 
-// GET /api/sessions - List all sessions
+// GET /api/sessions - List sessions (paginated)
 export const listSessionsRoute = async (
-  req: FastifyRequest,
+  req: FastifyRequest<{ Querystring: { limit?: string; cursor?: string } }>,
   reply: FastifyReply
 ) => {
   try {
-    const sessions = await getAllSessions();
+    const rawLimit = Math.min(Math.max(parseInt(req.query.limit || '20', 10) || 20, 1), 100);
+    const cursor = req.query.cursor || undefined;
 
-    // Return lightweight list (without full messages)
-    const sessionList = sessions.map((s) => ({
+    const { sessions, hasMore } = await getSessionsPaginated(rawLimit, cursor);
+
+    const sessionList = sessions.map((s: any) => ({
       id: s.id,
       title: s.title,
       mode: s.mode,
       folderPath: s.folderPath,
       createdAt: s.createdAt,
       updatedAt: s.updatedAt,
-      messageCount: s.messages.length,
+      messageCount: s.messageCount ?? 0,
       isActive: !!smGetSession(s.id),
     }));
 
-    return { sessions: sessionList };
+    const nextCursor = hasMore && sessionList.length > 0
+      ? sessionList[sessionList.length - 1].createdAt
+      : null;
+
+    return { sessions: sessionList, nextCursor, hasMore };
   } catch (error) {
     console.error('[SESSIONS] List error:', error);
     return reply.code(500).send({ error: 'Failed to list sessions' });

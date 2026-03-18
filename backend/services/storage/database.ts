@@ -387,6 +387,34 @@ export const getAllSessions = async (): Promise<ChatSession[]> => {
   return rows.map(row => rowToSession(row, []));
 };
 
+export const getSessionsPaginated = async (
+  limit: number,
+  cursor?: string
+): Promise<{ sessions: ChatSession[]; hasMore: boolean }> => {
+  let rows: any[];
+  if (cursor) {
+    rows = db.prepare(
+      `SELECT s.*, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count
+       FROM sessions s WHERE s.created_at < ? ORDER BY s.created_at DESC LIMIT ?`
+    ).all(cursor, limit + 1) as any[];
+  } else {
+    rows = db.prepare(
+      `SELECT s.*, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count
+       FROM sessions s ORDER BY s.created_at DESC LIMIT ?`
+    ).all(limit + 1) as any[];
+  }
+
+  const hasMore = rows.length > limit;
+  if (hasMore) rows.pop();
+
+  const sessions = rows.map(row => ({
+    ...rowToSession(row, []),
+    messageCount: row.message_count as number,
+  }));
+
+  return { sessions, hasMore };
+};
+
 export const updateSession = async (
   id: string,
   updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'opencodeProjectId' | 'folderPath' | 'mode' | 'needsSummary' | 'sandboxPath'>>

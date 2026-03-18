@@ -14,7 +14,7 @@ export const OPENCODE_CMD = IS_WINDOWS ? 'opencode.cmd' : 'opencode';
 
 // Multi-session port config
 export const OPENCODE_BASE_PORT = 4000;
-export const MAX_CONCURRENT_SESSIONS = 10;
+export const MAX_CONCURRENT_SESSIONS = 5;
 
 // Chrome Browser MCP (mcp-chrome-bridge) configuration
 export const CHROME_BRIDGE_PORT = 12306;
