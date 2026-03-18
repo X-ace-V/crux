@@ -70,6 +70,7 @@ export interface MessageState {
   fileDiffs: Map<string, FileDiffPart>;
   hasTextStarted: boolean;
   isComplete: boolean;
+  agentName: string | null;
 }
 
 // ============================================
@@ -101,6 +102,8 @@ export interface SessionState {
   mappingAttempted: Set<string>;
   // Per-session pending diffs (moved from sessionHandlers module scope)
   pendingDiffs: Array<{ path: string; diffString: string | undefined; timestamp: number }>;
+  // Currently active agent (swarm tracking)
+  activeAgent: string;
   // Event listener abort controller
   eventAbortController: AbortController | null;
 }
@@ -148,6 +151,7 @@ export const createSessionState = (
   currentAssistantMessageId: null,
   mappingAttempted: new Set(),
   pendingDiffs: [],
+  activeAgent: 'build',
   eventAbortController: null,
 });
 

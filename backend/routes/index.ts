@@ -63,6 +63,7 @@ import { transcribeRoute } from './audio.js';
 import { registerAuthRoutes } from './auth/auth.js';
 import { listFilesRoute, readFileRoute } from './files.js';
 import { registerChannelRoutes } from './channels.js';
+import { listAgentsRoute, liveAgentsRoute } from './agents.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   // Auth routes (must be registered before other routes so /api/auth/* is matched)
@@ -82,6 +83,10 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/sessions/:id/messages', getMessagesRoute);
   fastify.post('/api/sessions/:id/resume', resumeSessionRoute);
   fastify.post('/api/upload/image', uploadImageRoute);
+
+  // --- Agent Routes ---
+  fastify.get('/api/agents', listAgentsRoute);
+  fastify.get('/api/agents/live', liveAgentsRoute);
 
   // --- Connector Status Routes (legacy) ---
   fastify.get('/api/connectors', getConnectorsRoute);

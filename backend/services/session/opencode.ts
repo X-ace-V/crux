@@ -11,6 +11,7 @@ import { fileURLToPath } from 'url';
 import { buildMCPConfig } from '../mcp/mcp.js';
 import { buildProviderModelConfig } from '../../config/modelConfig.js';
 import { getAllProviderKeys } from '../storage/apiKeys.js';
+import { buildAgentConfig } from '../../config/agentRegistry.js';
 
 // Map provider IDs to standard environment variable names
 const PROVIDER_ENV_MAP: Record<string, string> = {
@@ -135,6 +136,8 @@ const buildFullModeConfig = () => ({
   mcp: buildMCPConfig(),
   // Provider model configs (thinkingBudget, etc.) to prevent empty responses
   provider: buildProviderModelConfig(),
+  // Agent swarm definitions (build orchestrator + specialist subagents)
+  agent: buildAgentConfig(),
   // Increase MCP tool timeout for slow generative tools (e.g. Stitch)
   experimental: { mcp_timeout: 120000 },
 });
@@ -165,6 +168,8 @@ const buildSandboxModeConfig = () => ({
   mcp: buildMCPConfig(),
   // Provider model configs (thinkingBudget, etc.) to prevent empty responses
   provider: buildProviderModelConfig(),
+  // Agent swarm definitions (build orchestrator + specialist subagents)
+  agent: buildAgentConfig(),
   // Increase MCP tool timeout for slow generative tools (e.g. Stitch)
   experimental: { mcp_timeout: 120000 },
 });

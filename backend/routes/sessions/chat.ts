@@ -25,6 +25,7 @@ import {
 import { startEventListener } from '../../listeners/index.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
+import { getAgentIds } from '../../config/agentRegistry.js';
 import { isCustomMCP, getMCPAuthConfig } from '../../services/mcp/mcpAuth.js';
 import type { SessionState } from '../../state.js';
 import fs from 'fs';
@@ -221,6 +222,13 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
   if (!hasProviderKey(provider, chatSlug)) {
     return reply.code(400).send({
       error: `API key is not set`,
+    });
+  }
+
+  // Validate agent name against registry
+  if (!getAgentIds().has(agent)) {
+    return reply.code(400).send({
+      error: `Invalid agent: "${agent}". Valid agents: ${Array.from(getAgentIds()).join(', ')}`,
     });
   }
 

@@ -311,6 +311,33 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
       streamStatus: 'complete',
     });
   }
+
+  // AGENT SWITCH — SDK activated a subagent
+  else if (part.type === 'agent') {
+    const agentName = part.name || part.agent || 'build';
+    sessionState.activeAgent = agentName;
+    console.log(`[AGENT] Switched to agent: ${agentName}`);
+
+    sendSSE('agent_switch', {
+      agentName,
+      messageId: messageId,
+      sessionId: sessionId,
+    });
+  }
+
+  // SUBTASK — Build agent dispatched a subtask to a specialist
+  else if (part.type === 'subtask') {
+    const agentName = part.agent || 'unknown';
+    const description = part.description || '';
+    console.log(`[AGENT] Subtask dispatched to ${agentName}: ${description.substring(0, 80)}`);
+
+    sendSSE('agent_subtask', {
+      agentName,
+      description,
+      messageId: messageId,
+      sessionId: sessionId,
+    });
+  }
 };
 
 /**
@@ -365,6 +392,7 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
       cost: info.cost,
       tokens: info.tokens,
       finish: info.finish,
+      agent: (info as any).mode || sessionState.activeAgent || 'build',
       contentType: 'system',
       streamStatus: 'complete',
     });

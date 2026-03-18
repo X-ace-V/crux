@@ -94,6 +94,7 @@ const createEmptyMessageState = (messageId: string, sessionId: string): MessageS
   fileDiffs: new Map(),
   hasTextStarted: false,
   isComplete: false,
+  agentName: null,
 });
 
 /**
