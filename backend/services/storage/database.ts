@@ -389,20 +389,32 @@ export const getAllSessions = async (): Promise<ChatSession[]> => {
 
 export const getSessionsPaginated = async (
   limit: number,
-  cursor?: string
-): Promise<{ sessions: ChatSession[]; hasMore: boolean }> => {
-  let rows: any[];
+  cursor?: string,
+  search?: string
+): Promise<{ sessions: (ChatSession & { messageCount: number; firstMessage: string | null })[]; hasMore: boolean }> => {
+  const baseSelect = `SELECT s.*,
+    (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count,
+    (SELECT m.content FROM messages m WHERE m.session_id = s.id AND m.role = 'user' ORDER BY m.rowid ASC LIMIT 1) AS first_message
+    FROM sessions s`;
+
+  const conditions: string[] = [];
+  const params: any[] = [];
+
   if (cursor) {
-    rows = db.prepare(
-      `SELECT s.*, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count
-       FROM sessions s WHERE s.created_at < ? ORDER BY s.created_at DESC LIMIT ?`
-    ).all(cursor, limit + 1) as any[];
-  } else {
-    rows = db.prepare(
-      `SELECT s.*, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count
-       FROM sessions s ORDER BY s.created_at DESC LIMIT ?`
-    ).all(limit + 1) as any[];
+    conditions.push('s.created_at < ?');
+    params.push(cursor);
   }
+  if (search) {
+    conditions.push('s.title LIKE ?');
+    params.push(`%${search}%`);
+  }
+
+  const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '';
+  params.push(limit + 1);
+
+  const rows = db.prepare(
+    `${baseSelect}${where} ORDER BY s.created_at DESC LIMIT ?`
+  ).all(...params) as any[];
 
   const hasMore = rows.length > limit;
   if (hasMore) rows.pop();
@@ -410,6 +422,7 @@ export const getSessionsPaginated = async (
   const sessions = rows.map(row => ({
     ...rowToSession(row, []),
     messageCount: row.message_count as number,
+    firstMessage: (row.first_message as string) ?? null,
   }));
 
   return { sessions, hasMore };

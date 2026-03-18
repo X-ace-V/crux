@@ -14,16 +14,17 @@ import {
 import { stopSession as smStopSession, getSession as smGetSession } from '../../services/session/sessionManager.js';
 import { getUserPaths } from '../../config.js';
 
-// GET /api/sessions - List sessions (paginated)
+// GET /api/sessions - List sessions (paginated, searchable)
 export const listSessionsRoute = async (
-  req: FastifyRequest<{ Querystring: { limit?: string; cursor?: string } }>,
+  req: FastifyRequest<{ Querystring: { limit?: string; cursor?: string; search?: string } }>,
   reply: FastifyReply
 ) => {
   try {
     const rawLimit = Math.min(Math.max(parseInt(req.query.limit || '20', 10) || 20, 1), 100);
     const cursor = req.query.cursor || undefined;
+    const search = req.query.search?.trim() || undefined;
 
-    const { sessions, hasMore } = await getSessionsPaginated(rawLimit, cursor);
+    const { sessions, hasMore } = await getSessionsPaginated(rawLimit, cursor, search);
 
     const sessionList = sessions.map((s: any) => ({
       id: s.id,
@@ -33,6 +34,7 @@ export const listSessionsRoute = async (
       createdAt: s.createdAt,
       updatedAt: s.updatedAt,
       messageCount: s.messageCount ?? 0,
+      firstMessage: s.firstMessage ?? null,
       isActive: !!smGetSession(s.id),
     }));
 
