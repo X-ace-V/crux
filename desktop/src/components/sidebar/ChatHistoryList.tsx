@@ -14,20 +14,26 @@ interface ChatSession {
   updatedAt?: string;
 }
 
+const PAGE_SIZE = 20;
+
 const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ChatSession | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const { sessionId: activeSessionId } = useParams<{ sessionId: string }>();
   const { tabs, switchTab, addTab, closeTab } = useTabs();
   const hasFetchedRef = useRef(false);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   // Fetch sessions only once on first expand (not on every toggle or route change)
   useEffect(() => {
     if (isExpanded && !hasFetchedRef.current) {
       hasFetchedRef.current = true;
-      fetchSessions();
+      fetchSessionsPage(true);
     }
   }, [isExpanded]);
 
@@ -77,36 +83,56 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
     return () => window.removeEventListener('keydown', handleKey);
   }, [deleteTarget]);
 
-  const fetchSessions = async () => {
+  // IntersectionObserver for infinite scroll
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasMore && !isLoadingMore) {
+          fetchSessionsPage(false);
+        }
+      },
+      { threshold: 0.1 }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMore, isLoadingMore, nextCursor]);
+
+  const fetchSessionsPage = async (initial: boolean = true) => {
     try {
-      setIsLoading(true);
-
-      const allSessions: ChatSession[] = [];
-
-      try {
-        const { data: coworkData } = await api.get('/sessions');
-        const coworkSessions = (coworkData.sessions || []).map((s: ChatSession) => ({
-          ...s,
-          created_at: s.createdAt,
-          title: s.title || 'New conversation',
-        }));
-        allSessions.push(...coworkSessions);
-      } catch {
-        // non-critical
+      if (initial) {
+        setIsLoading(true);
+      } else {
+        setIsLoadingMore(true);
       }
 
-      // Sort by created_at descending (newest first)
-      allSessions.sort((a, b) => {
-        const dateA = new Date(a.created_at || a.createdAt || 0).getTime();
-        const dateB = new Date(b.created_at || b.createdAt || 0).getTime();
-        return dateB - dateA;
+      const cursor = initial ? undefined : (nextCursor ?? undefined);
+      const { data: coworkData } = await api.get('/sessions', {
+        params: { limit: PAGE_SIZE, cursor },
       });
 
-      setSessions(allSessions);
+      const page = (coworkData.sessions || []).map((s: ChatSession) => ({
+        ...s,
+        created_at: s.createdAt,
+        title: s.title || 'New conversation',
+      }));
+
+      if (initial) {
+        setSessions(page);
+      } else {
+        setSessions(prev => [...prev, ...page]);
+      }
+
+      setNextCursor(coworkData.nextCursor ?? null);
+      setHasMore(coworkData.hasMore ?? false);
     } catch (error) {
       console.error('Error fetching sessions:', error);
     } finally {
       setIsLoading(false);
+      setIsLoadingMore(false);
     }
   };
 
@@ -170,28 +196,37 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
           ) : sessions.length === 0 ? (
             <div className="text-sm font-family-satoshi text-[#808080] px-2 py-2">No chats yet</div>
           ) : (
-            sessions.map((session) => (
-              <div
-                key={session.id}
-                onClick={() => handleSessionClick(session)}
-                className={`
-                  group flex items-center text-left text-sm px-2 py-2 rounded-lg transition-colors cursor-pointer
-                  ${activeSessionId === session.id
-                    ? 'bg-accent dark:bg-accent-dark-hover text-gray-900 dark:text-white'
-                    : 'text-gray-700 dark:text-gray-300 hover:bg-accent-hover dark:hover:bg-accent-dark-tint'
-                  }
-                `}
-              >
-                <span className="truncate flex-1">{session.title || 'New conversation'}</span>
-                <button
-                  onClick={(e) => handleDeleteClick(e, session)}
-                  className="ml-1 flex-shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
-                  title="Delete chat"
+            <>
+              {sessions.map((session) => (
+                <div
+                  key={session.id}
+                  onClick={() => handleSessionClick(session)}
+                  className={`
+                    group flex items-center text-left text-sm px-2 py-2 rounded-lg transition-colors cursor-pointer
+                    ${activeSessionId === session.id
+                      ? 'bg-accent dark:bg-accent-dark-hover text-gray-900 dark:text-white'
+                      : 'text-gray-700 dark:text-gray-300 hover:bg-accent-hover dark:hover:bg-accent-dark-tint'
+                    }
+                  `}
                 >
-                  <img src={deleteIcon} alt="Delete" className="w-4 h-4" />
-                </button>
-              </div>
-            ))
+                  <span className="truncate flex-1">{session.title || 'New conversation'}</span>
+                  <button
+                    onClick={(e) => handleDeleteClick(e, session)}
+                    className="ml-1 flex-shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+                    title="Delete chat"
+                  >
+                    <img src={deleteIcon} alt="Delete" className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+              {/* Sentinel for infinite scroll */}
+              <div ref={sentinelRef} className="h-1" />
+              {isLoadingMore && (
+                <div className="flex justify-center py-2">
+                  <div className="w-4 h-4 border-2 border-gray-300 dark:border-gray-600 border-t-gray-600 dark:border-t-gray-300 rounded-full animate-spin" />
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
