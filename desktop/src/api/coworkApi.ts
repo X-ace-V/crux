@@ -41,18 +41,19 @@ export const startSession = async (): Promise<{
 // --- Session CRUD APIs ---
 
 /**
- * Fetch sessions (paginated, for sidebar)
+ * Fetch sessions (paginated, searchable, for sidebar)
  */
 export const fetchSessions = async (
   limit?: number,
-  cursor?: string
+  cursor?: string,
+  search?: string
 ): Promise<{
   sessions: ChatSessionSummary[];
   nextCursor: string | null;
   hasMore: boolean;
 }> => {
   const { data } = await api.get('/sessions', {
-    params: { limit, cursor },
+    params: { limit, cursor, search },
   });
   return data;
 };

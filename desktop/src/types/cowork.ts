@@ -179,6 +179,7 @@ export interface ChatSessionSummary {
   createdAt: string;
   updatedAt: string;
   messageCount: number;
+  firstMessage?: string | null;
   isActive?: boolean;
 }
 

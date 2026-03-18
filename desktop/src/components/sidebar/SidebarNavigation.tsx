@@ -1,6 +1,7 @@
-import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import { useEnvironment } from '../../context/EnvironmentContext';
+import SearchModal from './SearchModal';
 import NewChatWhite from '../../assets/new-chat-white.svg';
 import NewChatBlack from '../../assets/new-chat-black.svg';
 import SearchWhite from '../../assets/search-white.svg';
@@ -12,12 +13,13 @@ interface SidebarNavigationProps {
 
 const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
   const { theme } = useTheme();
-  const navigate = useNavigate();
   const isDark = theme === 'dark';
 
   const { closeSidePanel } = useEnvironment();
   const newChatIcon = isDark ? NewChatWhite : NewChatBlack;
   const searchIcon = isDark ? SearchWhite : SearchBlack;
+
+  const [searchOpen, setSearchOpen] = useState(false);
 
   const handleNewChat = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -61,19 +63,23 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
   );
 
   return (
-    <div className="flex flex-col gap-2 px-2 w-full">
-      <NavItem
-        icon={newChatIcon}
-        label="New chat"
-        onClick={handleNewChat}
-      />
+    <>
+      <div className="flex flex-col gap-2 px-2 w-full">
+        <NavItem
+          icon={newChatIcon}
+          label="New chat"
+          onClick={handleNewChat}
+        />
 
-      <NavItem
-        icon={searchIcon}
-        label="Search chats"
-        onClick={(e) => { e.stopPropagation(); navigate('/search'); }}
-      />
-    </div>
+        <NavItem
+          icon={searchIcon}
+          label="Search chats"
+          onClick={(e) => { e.stopPropagation(); setSearchOpen(true); }}
+        />
+      </div>
+
+      <SearchModal isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
+    </>
   );
 };
 
