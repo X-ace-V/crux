@@ -80,6 +80,7 @@ export type InlineBlock =
   | { type: 'reasoning'; steps: ThinkingStep[] }
   | { type: 'tools'; items: { name: string; status: string; id: string; detail?: string }[] }
   | { type: 'text'; content: string }
+  | { type: 'agent_switch'; agentName: string; displayName: string; color: string; description?: string }
 
 export interface Message {
   role: 'user' | 'agent';

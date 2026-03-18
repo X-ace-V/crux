@@ -119,6 +119,45 @@ const ToolsSection = ({
   );
 };
 
+// --- Agent Switch Section ---
+const AgentSwitchSection = ({
+  displayName,
+  color,
+  description,
+  isStreaming,
+  isLastBlock,
+}: {
+  displayName: string;
+  color: string;
+  description?: string;
+  isStreaming: boolean;
+  isLastBlock: boolean;
+}) => {
+  const isActive = isStreaming && isLastBlock;
+
+  return (
+    <div className="flex items-center gap-2 py-1">
+      <div className="flex items-center gap-1.5">
+        <div
+          className={`w-2 h-2 rounded-full shrink-0 ${isActive ? 'animate-pulse' : ''}`}
+          style={{ backgroundColor: color }}
+        />
+        <span
+          className={`text-sm font-semibold font-family-satoshi ${isActive ? 'animate-text-shimmer' : ''}`}
+          style={{ color }}
+        >
+          {displayName}
+        </span>
+      </div>
+      {description && (
+        <span className="text-xs text-[#808080] dark:text-[#808080] truncate max-w-[300px]">
+          {description.length > 80 ? description.slice(0, 80) + '...' : description}
+        </span>
+      )}
+    </div>
+  );
+};
+
 // --- Text Section ---
 const TextSection = ({ content, mcpApps }: { content: string; mcpApps?: McpAppData[] }) => {
   if (!content) return null;
@@ -159,6 +198,20 @@ const InlineSteps = ({ blocks, isStreaming = false, mcpApps }: InlineStepsProps)
             <div key={`tools-${index}`} className={spacingClass}>
               <ToolsSection
                 items={block.items}
+                isStreaming={isStreaming}
+                isLastBlock={isLastBlock}
+              />
+            </div>
+          );
+        }
+
+        if (block.type === 'agent_switch') {
+          return (
+            <div key={`agent-${index}`} className={spacingClass}>
+              <AgentSwitchSection
+                displayName={block.displayName}
+                color={block.color}
+                description={block.description}
                 isStreaming={isStreaming}
                 isLastBlock={isLastBlock}
               />

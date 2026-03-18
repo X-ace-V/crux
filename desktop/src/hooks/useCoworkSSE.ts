@@ -11,6 +11,8 @@ import type {
   SSEMessageCompleteEvent,
   SSEErrorEvent,
   SSESessionUpdatedEvent,
+  SSEAgentSwitchEvent,
+  SSEAgentSubtaskEvent,
 } from '../types/cowork';
 import type { ThinkingStep } from '../types/chat';
 import type { SessionStore } from './useSessionStore';
@@ -145,6 +147,20 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       const data = JSON.parse(e.data);
       if (!data.sessionId) return;
       storeRef.current.processThinkingComplete(data.sessionId);
+    });
+
+    eventSource.addEventListener('agent_switch', (e) => {
+      const data: SSEAgentSwitchEvent = JSON.parse(e.data);
+      if (!data.sessionId) return;
+      console.log('[SSE] Agent switch:', data.agentName);
+      storeRef.current.processAgentSwitch(data.sessionId, data.agentName);
+    });
+
+    eventSource.addEventListener('agent_subtask', (e) => {
+      const data: SSEAgentSubtaskEvent = JSON.parse(e.data);
+      if (!data.sessionId) return;
+      console.log('[SSE] Agent subtask:', data.agentName, data.description?.substring(0, 50));
+      storeRef.current.processAgentSubtask(data.sessionId, data.agentName, data.description);
     });
 
     eventSource.addEventListener('file_change', (e) => {

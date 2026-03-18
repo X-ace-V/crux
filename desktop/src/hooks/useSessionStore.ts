@@ -39,11 +39,29 @@ export interface SessionLiveState {
 
   // Inline block accumulation state
   inlineBlocks: InlineBlock[];
-  lastBlockType: 'reasoning' | 'tools' | 'text' | null;
+  lastBlockType: 'reasoning' | 'tools' | 'text' | 'agent_switch' | null;
   frozenTextContents: string[];
+
+  // Active agent tracking
+  activeAgent: string | null;
 }
 
 const STREAM_SEPARATOR = '\n\n---\n\n';
+
+// Agent metadata for inline UI rendering (colors + display names)
+const AGENT_INFO: Record<string, { displayName: string; color: string }> = {
+  build: { displayName: 'Build', color: '#3B82F6' },
+  planner: { displayName: 'Planner', color: '#10B981' },
+  reviewer: { displayName: 'Code Reviewer', color: '#F59E0B' },
+  simplifier: { displayName: 'Simplifier', color: '#8B5CF6' },
+  researcher: { displayName: 'Researcher', color: '#06B6D4' },
+  debugger: { displayName: 'Debugger', color: '#EF4444' },
+  finance: { displayName: 'Finance Analyst', color: '#D97706' },
+};
+
+function getAgentInfo(agentName: string): { displayName: string; color: string } {
+  return AGENT_INFO[agentName] || { displayName: agentName, color: '#6B7280' };
+}
 
 function createEmptyState(): SessionLiveState {
   return {
@@ -64,6 +82,7 @@ function createEmptyState(): SessionLiveState {
     inlineBlocks: [],
     lastBlockType: null,
     frozenTextContents: [],
+    activeAgent: null,
   };
 }
 
@@ -894,6 +913,7 @@ export const useSessionStore = () => {
     s.inlineBlocks = [];
     s.lastBlockType = null;
     s.frozenTextContents = [];
+    s.activeAgent = null;
 
     // Final MCP app sync (remotion deferred until idle)
     syncMcpAppEventsToMessages(s);
@@ -912,6 +932,77 @@ export const useSessionStore = () => {
     if (isActive(sessionId) && syncRef.current) {
       syncRef.current.setIsThinkingComplete(true);
     }
+  }, []);
+
+  const processAgentSwitch = useCallback((sessionId: string, agentName: string) => {
+    let s = mapRef.current.get(sessionId);
+    if (!s) {
+      mapRef.current.set(sessionId, createEmptyState());
+      s = mapRef.current.get(sessionId)!;
+    }
+
+    s.activeAgent = agentName;
+
+    // Don't add a duplicate inline block if the last block is already this agent
+    const lastBlock = s.inlineBlocks[s.inlineBlocks.length - 1];
+    if (lastBlock && lastBlock.type === 'agent_switch' && lastBlock.agentName === agentName) {
+      return;
+    }
+
+    // Freeze text if transitioning from text
+    if (s.lastBlockType === 'text' && s.streamingText) {
+      const frozenTotal = s.frozenTextContents.join('');
+      const currentTextContent = s.streamingText.slice(frozenTotal.length);
+      if (currentTextContent) {
+        s.frozenTextContents = [...s.frozenTextContents, currentTextContent];
+      }
+    }
+
+    const info = getAgentInfo(agentName);
+    s.inlineBlocks = [...s.inlineBlocks, {
+      type: 'agent_switch',
+      agentName,
+      displayName: info.displayName,
+      color: info.color,
+    }];
+    s.lastBlockType = 'agent_switch';
+    s.isAgentWorking = true;
+
+    syncInlineBlocksToMessages(s);
+    syncActiveAfterStream(sessionId, s);
+  }, []);
+
+  const processAgentSubtask = useCallback((sessionId: string, agentName: string, description: string) => {
+    let s = mapRef.current.get(sessionId);
+    if (!s) {
+      mapRef.current.set(sessionId, createEmptyState());
+      s = mapRef.current.get(sessionId)!;
+    }
+
+    s.activeAgent = agentName;
+
+    // Freeze text if transitioning from text
+    if (s.lastBlockType === 'text' && s.streamingText) {
+      const frozenTotal = s.frozenTextContents.join('');
+      const currentTextContent = s.streamingText.slice(frozenTotal.length);
+      if (currentTextContent) {
+        s.frozenTextContents = [...s.frozenTextContents, currentTextContent];
+      }
+    }
+
+    const info = getAgentInfo(agentName);
+    s.inlineBlocks = [...s.inlineBlocks, {
+      type: 'agent_switch',
+      agentName,
+      displayName: info.displayName,
+      color: info.color,
+      description,
+    }];
+    s.lastBlockType = 'agent_switch';
+    s.isAgentWorking = true;
+
+    syncInlineBlocksToMessages(s);
+    syncActiveAfterStream(sessionId, s);
   }, []);
 
   const processError = useCallback((sessionId: string, _message: string) => {
@@ -941,6 +1032,7 @@ export const useSessionStore = () => {
     s.inlineBlocks = [];
     s.lastBlockType = null;
     s.frozenTextContents = [];
+    s.activeAgent = null;
   }, []);
 
   return {
@@ -962,6 +1054,8 @@ export const useSessionStore = () => {
     processFileChangeEvent,
     processIdleEvent,
     processThinkingComplete,
+    processAgentSwitch,
+    processAgentSubtask,
     processError,
   };
 };

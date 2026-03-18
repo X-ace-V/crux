@@ -112,6 +112,19 @@ export interface SSEMessageCompleteEvent {
   finish?: string;
 }
 
+export interface SSEAgentSwitchEvent {
+  agentName: string;
+  messageId: string;
+  sessionId: string;
+}
+
+export interface SSEAgentSubtaskEvent {
+  agentName: string;
+  description: string;
+  messageId: string;
+  sessionId: string;
+}
+
 export interface SSESessionStatusEvent {
   status: any;
 }
