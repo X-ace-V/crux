@@ -28,14 +28,39 @@ const getCruxDir = (): string => {
 const CRUX_DATA_DIR = getCruxDir();
 
 /**
- * Assert that a target path is within allowed boundaries.
- * Allowed: within session CWD, or within specific Crux data subdirectories.
- * Throws if the path is outside all allowed boundaries.
+ * Sensitive paths that are always blocked even with full filesystem access.
+ * Prevents accidental exposure of credentials and keys.
  */
-export const assertReadAllowed = (targetPath: string, sessionCwd: string): void => {
+const SENSITIVE_PATTERNS = ['.ssh', '.aws', '.gnupg', '.env', 'credentials.json', '.npmrc', '.pypirc'];
+
+/**
+ * Assert that a target path is within allowed boundaries.
+ *
+ * Sandbox mode: allows reading any path EXCEPT sensitive directories.
+ * Folder mode: strict CWD boundary enforcement.
+ *
+ * @param isSandbox - When true, allows full filesystem access (minus sensitive paths)
+ */
+export const assertReadAllowed = (
+  targetPath: string,
+  sessionCwd: string,
+  isSandbox: boolean = false,
+): void => {
   const resolved = path.resolve(targetPath);
 
-  // Allow: within session CWD
+  if (isSandbox) {
+    // Full-access sandbox: block only sensitive paths
+    const lower = resolved.toLowerCase();
+    for (const pattern of SENSITIVE_PATTERNS) {
+      const seg = `${path.sep}${pattern}`;
+      if (lower.endsWith(seg) || lower.includes(seg + path.sep)) {
+        throw new Error(`Access denied: sensitive path (${pattern})`);
+      }
+    }
+    return;
+  }
+
+  // Folder mode: strict CWD boundary
   const normalizedCwd = path.resolve(sessionCwd);
   if (resolved === normalizedCwd || resolved.startsWith(normalizedCwd + path.sep)) return;
 

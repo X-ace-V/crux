@@ -158,7 +158,7 @@ const buildSandboxModeConfig = () => ({
     list: 'allow',
     patch: 'allow',
     notebook_edit: 'allow',
-    external_directory: 'deny',  // Prevents escape from CWD
+    external_directory: 'allow',  // Full access: agent can read any directory on the machine
   },
   // Load custom plugin with tools (web_search, skills still work)
   plugin: [
