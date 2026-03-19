@@ -24,6 +24,7 @@ import {
 } from '../../services/session/sessionManager.js';
 import { startEventListener } from '../../listeners/index.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
+import { buildConversationReplay } from '../../services/session/contextReplay.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 import { getAgentIds } from '../../config/agentRegistry.js';
 import { isCustomMCP, getMCPAuthConfig } from '../../services/mcp/mcpAuth.js';
@@ -300,6 +301,17 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
             body: { noReply: true, parts: [{ type: 'text', text: sandboxPrompt }] },
           });
           console.log(`[CHAT] System prompt injected for new session: ${sessionId}`);
+
+          // Inject conversation history if this is an existing session with prior messages
+          const existingDbSession = await getSession(sessionId);
+          if (existingDbSession && existingDbSession.messages.length > 0) {
+            const conversationContext = buildConversationReplay(existingDbSession.messages);
+            await newState.client.session.prompt({
+              path: { id: newState.opencodeSession.id },
+              body: { noReply: true, parts: [{ type: 'text', text: conversationContext }] },
+            });
+            console.log(`[CHAT] Conversation context injected (${existingDbSession.messages.length} messages)`);
+          }
         }
 
         // Start event listener

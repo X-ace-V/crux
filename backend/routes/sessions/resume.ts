@@ -10,6 +10,7 @@ import { globalState, SessionState } from '../../state.js';
 import { getSession, updateSession } from '../../services/storage/database.js';
 import { getUserPaths } from '../../config.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
+import { buildConversationReplay } from '../../services/session/contextReplay.js';
 import { getProviderKey } from '../../services/storage/apiKeys.js';
 import {
   createSession as smCreateSession,
@@ -164,6 +165,16 @@ export const resumeSessionRoute = async (
             },
           });
           console.log(`[RESUME] System prompt injected (${isSandbox ? 'sandbox' : 'full'} mode)`);
+
+          // Inject conversation history for context continuity
+          if (dbSession.messages.length > 0) {
+            const conversationContext = buildConversationReplay(dbSession.messages);
+            await sessionState.client.session.prompt({
+              path: { id: opencodeSessionId },
+              body: { noReply: true, parts: [{ type: 'text', text: conversationContext }] },
+            });
+            console.log(`[RESUME] Conversation context injected (${dbSession.messages.length} messages)`);
+          }
         }
 
         await updateSession(sessionId, { opencodeSessionId, opencodeProjectId });
@@ -190,6 +201,16 @@ export const resumeSessionRoute = async (
           },
         });
         console.log(`[RESUME] System prompt injected (${isSandbox ? 'sandbox' : 'full'} mode)`);
+
+          // Inject conversation history for context continuity
+          if (dbSession.messages.length > 0) {
+            const conversationContext = buildConversationReplay(dbSession.messages);
+            await sessionState.client.session.prompt({
+              path: { id: opencodeSessionId },
+              body: { noReply: true, parts: [{ type: 'text', text: conversationContext }] },
+            });
+            console.log(`[RESUME] Conversation context injected (${dbSession.messages.length} messages)`);
+          }
       }
 
       await updateSession(sessionId, { opencodeSessionId, opencodeProjectId });
