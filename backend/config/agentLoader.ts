@@ -1,5 +1,5 @@
 // config/agentLoader.ts
-// File-based agent loader: reads .agents/*.md files with YAML frontmatter,
+// File-based agent loader: reads .agents/<name>/<name>.md files with YAML frontmatter,
 // produces SDK-compatible AgentConfig objects with correct field names
 // (prompt, permission, steps — not the deprecated systemPrompt/tools/maxSteps).
 
@@ -103,9 +103,8 @@ function validateFrontmatter(fm: AgentFrontmatter, filePath: string): void {
 }
 
 // ── SDK-provided agents ──
-// These agents are built into the OpenCode SDK (build = orchestrator, planner = architecture).
-// We don't define config for them, but we include their IDs for validation purposes.
-
+// These agents are built into the OpenCode SDK and shouldn't be redefined.
+// We include their IDs so chat.ts validation accepts them alongside our custom agents.
 const SDK_AGENT_IDS = ['build', 'planner'];
 
 // ── Loading ──
@@ -115,8 +114,26 @@ let cachedMap: Map<string, CruxAgentDefinition> | null = null;
 let cachedIds: Set<string> | null = null;
 
 /**
- * Read all .md files from backend/.agents/, parse frontmatter + body,
- * and return an array of CruxAgentDefinition.
+ * Find the agent .md file inside a subdirectory.
+ * Looks for <dirName>.md first, then falls back to the first .md file found.
+ */
+function findAgentFile(dirPath: string, dirName: string): string | null {
+  const preferredFile = path.join(dirPath, `${dirName}.md`);
+  if (fs.existsSync(preferredFile)) return preferredFile;
+
+  const mdFiles = fs.readdirSync(dirPath).filter(f => f.endsWith('.md'));
+  return mdFiles.length > 0 ? path.join(dirPath, mdFiles[0]) : null;
+}
+
+/**
+ * Read all agent definitions from backend/.agents/<name>/<name>.md,
+ * parse YAML frontmatter + markdown body, return CruxAgentDefinition[].
+ *
+ * Directory structure:
+ *   .agents/
+ *     build/build.md
+ *     reviewer/reviewer.md
+ *     ...
  */
 export function loadAgents(): CruxAgentDefinition[] {
   if (cachedDefinitions) return cachedDefinitions;
@@ -130,18 +147,26 @@ export function loadAgents(): CruxAgentDefinition[] {
     return cachedDefinitions;
   }
 
-  const files = fs.readdirSync(agentsDir).filter(f => f.endsWith('.md')).sort();
+  const entries = fs.readdirSync(agentsDir, { withFileTypes: true });
+  const subdirs = entries.filter(e => e.isDirectory()).map(e => e.name).sort();
   const definitions: CruxAgentDefinition[] = [];
 
-  for (const file of files) {
-    const filePath = path.join(agentsDir, file);
-    const content = fs.readFileSync(filePath, 'utf-8');
+  for (const dirName of subdirs) {
+    const dirPath = path.join(agentsDir, dirName);
+    const agentFile = findAgentFile(dirPath, dirName);
+
+    if (!agentFile) {
+      console.warn(`[AGENTS] No .md file found in .agents/${dirName}/, skipping`);
+      continue;
+    }
+
+    const content = fs.readFileSync(agentFile, 'utf-8');
+    const relPath = `${dirName}/${path.basename(agentFile)}`;
 
     try {
       const { frontmatter, body } = parseFrontmatterAndBody(content);
-      validateFrontmatter(frontmatter, file);
+      validateFrontmatter(frontmatter, relPath);
 
-      // Build SDK-compatible AgentConfig
       const config: AgentConfig = {};
       if (body) config.prompt = body;
       if (frontmatter.description) config.description = frontmatter.description;
@@ -160,16 +185,15 @@ export function loadAgents(): CruxAgentDefinition[] {
         config,
       });
     } catch (err) {
-      console.error(`[AGENTS] Failed to parse ${file}:`, (err as Error).message);
+      console.error(`[AGENTS] Failed to parse ${relPath}:`, (err as Error).message);
     }
   }
 
   cachedDefinitions = definitions;
   cachedMap = new Map(definitions.map(d => [d.id, d]));
-  // Include SDK-provided agent IDs so validation in chat.ts accepts them
   cachedIds = new Set([...SDK_AGENT_IDS, ...definitions.map(d => d.id)]);
 
-  console.log(`[AGENTS] Loaded ${definitions.length} custom agents from .agents/: ${definitions.map(d => d.id).join(', ')}`);
+  console.log(`[AGENTS] Loaded ${definitions.length} agents from .agents/: ${definitions.map(d => d.id).join(', ')}`);
   console.log(`[AGENTS] SDK-provided agents: ${SDK_AGENT_IDS.join(', ')}`);
   return cachedDefinitions;
 }
