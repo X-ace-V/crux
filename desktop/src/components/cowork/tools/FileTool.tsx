@@ -1,5 +1,6 @@
 import CoworkCodeViewer from './CoworkCodeViewer';
 import { parseFileContent, getLanguageFromPath } from '../../../utils/fileContentParser';
+import { cleanPath } from './getToolSummary';
 
 export type FileActionType = 'read' | 'write' | 'web';
 
@@ -23,9 +24,9 @@ const FileTool = ({ type, target, content }: FileToolProps) => {
 
   return (
     <div className="w-full rounded-xl bg-black text-[#A0A0A0] p-2.5 font-mono text-[11px] flex flex-col gap-1.5">
-      <div className="flex items-center text-[#A0A0A0] text-[12px]">
-        <span>{headerPrefix} : </span>
-        <span className="ml-2 text-white/90 truncate text-[12px]">{`${target}`}</span>
+      <div className="flex items-center text-[#A0A0A0] text-[12px] min-w-0 overflow-hidden">
+        <span className="shrink-0">{headerPrefix} : </span>
+        <span className="ml-2 text-white/90 truncate text-[12px]">{cleanPath(target)}</span>
       </div>
       <div className="max-h-36.25 overflow-hidden relative">
         <CoworkCodeViewer content={displayContent} language={language} />

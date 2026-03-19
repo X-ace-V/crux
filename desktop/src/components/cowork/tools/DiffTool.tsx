@@ -1,4 +1,5 @@
 import DiffViewer from './DiffViewer';
+import { cleanPath } from './getToolSummary';
 
 interface DiffToolProps {
   filename: string;
@@ -11,10 +12,10 @@ const DiffTool = ({ filename, diffContent, onSeeFullDiff }: DiffToolProps) => {
     <div className="w-full rounded-xl bg-white dark:bg-[#212121] text-black/60 dark:text-[#A0A0A0] p-2.5 font-mono text-[11px] flex flex-col gap-2">
 
       {/* Header */}
-      <div className="flex items-center justify-between text-black/40 dark:text-[#A0A0A0]">
-        <div className="flex items-center">
-          <span>Diff : </span>
-          <span className="ml-2 text-black/85 dark:text-white/90 truncate text-[12px]">{`${filename}`}</span>
+      <div className="flex items-center justify-between text-black/40 dark:text-[#A0A0A0] min-w-0">
+        <div className="flex items-center min-w-0 overflow-hidden">
+          <span className="shrink-0">Diff : </span>
+          <span className="ml-2 text-black/85 dark:text-white/90 truncate text-[12px]">{cleanPath(filename)}</span>
         </div>
       </div>
 

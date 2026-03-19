@@ -57,7 +57,7 @@ const CoworkEnvironment = () => {
       {/* Scrollable Feed Area */}
       <div
         ref={scrollRef}
-        className={`flex-1 overflow-y-auto pb-4 space-y-2 custom-scrollbar ${isMobile ? 'px-4' : 'px-10'}`}
+        className={`flex-1 overflow-y-auto overflow-x-hidden pb-4 space-y-2 custom-scrollbar ${isMobile ? 'px-4' : 'px-10'}`}
         style={{
           paddingTop: '60px',
           maskImage: 'linear-gradient(to bottom, transparent 0px, transparent 40px, black 60px, black 100%)',
