@@ -7,6 +7,9 @@ import path from 'path';
 import { getUserPaths } from '../../config.js';
 import { callLLM, parseMdFile, SUMMARY_MODELS } from './dailySummary.js';
 import { getProviderKey } from '../storage/apiKeys.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('PERSONALIZATION');
 
 // ============================================
 // Per-profile in-flight guards
@@ -21,7 +24,7 @@ const inFlight = new Set<string>();
 /** Resolve profile-related paths — per-user when userId provided, else global */
 /** Resolve profile-related paths — per-user (username required) */
 const resolveProfilePaths = (username?: string | null) => {
-  if (!username) throw new Error('[PERSONALIZATION] username is required for per-user storage');
+  if (!username) throw new Error('username is required for per-user storage');
   const paths = getUserPaths(username);
   return {
     dailySummariesDir: paths.dailySummariesDir,
@@ -267,29 +270,29 @@ const chunkedBootstrap = async (
 
   if (chunks.length === 1) {
     // Everything fits in one chunk — single-call (no merge needed)
-    console.log(`[PERSONALIZATION] Bootstrap ${profile.name} — single chunk (${chunks[0].length} chars)`);
+    log.debug(`Bootstrap ${profile.name} — single chunk (${chunks[0].length} chars)`);
     const userContent = `Here are the raw observations collected over ${allPatterns.length} day(s):\n\n${chunks[0]}`;
     return callLLM(provider, model, profile.bootstrapPrompt, userContent, profile.maxTokens);
   }
 
   // ── Stage 1: Summarize each chunk independently ──
-  console.log(`[PERSONALIZATION] Bootstrap ${profile.name} — ${chunks.length} chunks (two-stage)`);
+  log.info(`Bootstrap ${profile.name} — ${chunks.length} chunks (two-stage)`);
   const chunkSummaries: string[] = [];
 
   for (let i = 0; i < chunks.length; i++) {
-    console.log(`[PERSONALIZATION] ${profile.name} chunk ${i + 1}/${chunks.length} (${chunks[i].length} chars)`);
+    log.debug(`${profile.name} chunk ${i + 1}/${chunks.length} (${chunks[i].length} chars)`);
     const userContent = `Here are the raw observations (batch ${i + 1} of ${chunks.length}):\n\n${chunks[i]}`;
     const summary = await callLLM(provider, model, profile.bootstrapPrompt, userContent, profile.maxTokens);
 
     if (summary) {
       chunkSummaries.push(summary);
     } else {
-      console.warn(`[PERSONALIZATION] ${profile.name} chunk ${i + 1} returned null, skipping`);
+      log.warn(`${profile.name} chunk ${i + 1} returned null, skipping`);
     }
   }
 
   if (chunkSummaries.length === 0) {
-    console.error(`[PERSONALIZATION] All chunks returned null for ${profile.name}`);
+    log.error(`All chunks returned null for ${profile.name}`);
     return null;
   }
 
@@ -299,7 +302,7 @@ const chunkedBootstrap = async (
   }
 
   // ── Stage 2: Merge chunk summaries into final profile ──
-  console.log(`[PERSONALIZATION] ${profile.name} merging ${chunkSummaries.length} chunk summaries`);
+  log.debug(`${profile.name} merging ${chunkSummaries.length} chunk summaries`);
   const mergeInput = chunkSummaries
     .map((s, i) => `--- Partial Profile ${i + 1} ---\n${s}`)
     .join('\n\n');
@@ -320,7 +323,7 @@ const generateSingleProfile = async (
   const guardKey = userId ? `${profile.name}:${userId}` : profile.name;
   // Per-profile in-flight guard
   if (inFlight.has(guardKey)) {
-    console.log(`[PERSONALIZATION] ${profile.name} generation already in flight, skipping`);
+    log.debug(`${profile.name} generation already in flight, skipping`);
     return;
   }
   inFlight.add(guardKey);
@@ -332,10 +335,10 @@ const generateSingleProfile = async (
     : resolved.personalContentsProfilePath;
 
   try {
-    console.log(`[PERSONALIZATION] Starting ${profile.name} profile generation...`);
+    log.info(`Starting ${profile.name} profile generation...`);
 
     if (!fs.existsSync(resolved.dailySummariesDir)) {
-      console.log(`[PERSONALIZATION] No daily summaries directory, skipping ${profile.name}`);
+      log.debug(`No daily summaries directory, skipping ${profile.name}`);
       return;
     }
 
@@ -344,7 +347,7 @@ const generateSingleProfile = async (
       .sort();
 
     if (allFiles.length === 0) {
-      console.log(`[PERSONALIZATION] No daily summary files found, skipping ${profile.name}`);
+      log.debug(`No daily summary files found, skipping ${profile.name}`);
       return;
     }
 
@@ -360,11 +363,11 @@ const generateSingleProfile = async (
       const allPatterns = extractPatternsForSection(allFiles, profile.sectionKey, resolved.dailySummariesDir);
 
       if (allPatterns.length === 0) {
-        console.log(`[PERSONALIZATION] No ${profile.sectionKey} found in any daily summary, skipping`);
+        log.debug(`No ${profile.sectionKey} found in any daily summary, skipping`);
         return;
       }
 
-      console.log(`[PERSONALIZATION] Bootstrap ${profile.name} — patterns from ${allPatterns.length} day(s)`);
+      log.info(`Bootstrap ${profile.name} — patterns from ${allPatterns.length} day(s)`);
       result = await chunkedBootstrap(profile, allPatterns, provider, model);
     } else {
       // ── Progressive mode: only use LATEST day's summary ──
@@ -372,25 +375,25 @@ const generateSingleProfile = async (
       const latestPatterns = extractPatternsForSection([latestFile], profile.sectionKey, resolved.dailySummariesDir);
 
       if (latestPatterns.length === 0) {
-        console.log(`[PERSONALIZATION] No new ${profile.sectionKey} in latest day, skipping ${profile.name}`);
+        log.debug(`No new ${profile.sectionKey} in latest day, skipping ${profile.name}`);
         return;
       }
 
-      console.log(`[PERSONALIZATION] Progressive ${profile.name} — comparing latest day against existing profile`);
+      log.info(`Progressive ${profile.name} — comparing latest day against existing profile`);
       const systemPrompt = profile.progressivePrompt;
       const userContent = `## CURRENT PROFILE\n\n${existingProfile}\n\n---\n\n## NEW OBSERVATIONS\n\n${latestPatterns.join('\n\n')}`;
       result = await callLLM(provider, model, systemPrompt, userContent, profile.maxTokens);
     }
 
     if (!result) {
-      console.error(`[PERSONALIZATION] LLM returned null for ${profile.name}, profile not updated`);
+      log.error(`LLM returned null for ${profile.name}, profile not updated`);
       return;
     }
 
     // Safety: only overwrite if new profile is at least 50% as long
     if (existingProfile && result.length < existingProfile.length * 0.5) {
-      console.warn(
-        `[PERSONALIZATION] New ${profile.name} (${result.length} chars) much shorter than existing (${existingProfile.length} chars), keeping existing`,
+      log.warn(
+        `New ${profile.name} (${result.length} chars) much shorter than existing (${existingProfile.length} chars), keeping existing`,
       );
       return;
     }
@@ -401,9 +404,9 @@ const generateSingleProfile = async (
     }
 
     fs.writeFileSync(profileFilePath, result, 'utf-8');
-    console.log(`[PERSONALIZATION] ${profile.name} profile written (${result.length} chars)`);
+    log.info(`${profile.name} profile written (${result.length} chars)`);
   } catch (err) {
-    console.error(`[PERSONALIZATION] Error generating ${profile.name} profile:`, err);
+    log.error(`Error generating ${profile.name} profile:`, err);
   } finally {
     inFlight.delete(guardKey);
   }
@@ -448,7 +451,7 @@ export const checkAndGeneratePersonalization = async (
     if (!resolvedProvider || !resolvedModel) {
       const available = findAvailableProvider();
       if (!available) {
-        console.log('[PERSONALIZATION] No API key available for any provider, skipping');
+        log.debug('No API key available for any provider, skipping');
         return;
       }
       resolvedProvider = available.provider;
@@ -484,13 +487,13 @@ export const checkAndGeneratePersonalization = async (
       }
 
       if (profileMtime >= latestSummaryMtime) {
-        console.log(`[PERSONALIZATION] ${profile.name} profile is up to date, skipping`);
+        log.debug(`${profile.name} profile is up to date, skipping`);
         continue;
       }
 
       await generateSingleProfile(profile, resolvedProvider, resolvedModel, userId);
     }
   } catch (err) {
-    console.error('[PERSONALIZATION] Staleness check failed:', err);
+    log.error('Staleness check failed:', err);
   }
 };

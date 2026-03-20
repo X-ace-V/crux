@@ -17,6 +17,9 @@ import {
   unlinkTelegramByTelegramUser,
 } from '../../services/storage/database.js';
 import { ensureApprovedUser } from '../pairingStore.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('TELEGRAM');
 
 interface SendQueueEntry {
   fn: () => Promise<void>;
@@ -57,14 +60,14 @@ export class TelegramService implements ChannelAdapter {
 
     // Handle polling errors (e.g. 409 conflict from concurrent instances) without crashing
     this.bot.catch((err: any) => {
-      console.error('[TELEGRAM] Bot error:', err?.message || err);
+      log.error('Bot error:', err?.message || err);
       sendChannelError('telegram', 'BOT_POLLING_ERROR');
     });
 
     // Launch with long polling (non-blocking — runs in background)
     // Catch polling errors (e.g. 409 from overlapping instances during dev restart)
     this.bot.launch().catch((err: any) => {
-      console.error('[TELEGRAM] Polling stopped:', err?.message || err);
+      log.error('Polling stopped:', err?.message || err);
       this.connected = false;
       sendChannelError('telegram', 'INIT_FAILED');
     });
@@ -74,7 +77,7 @@ export class TelegramService implements ChannelAdapter {
     try {
       botInfo = await this.bot.telegram.getMe();
     } catch (err) {
-      console.error('[TELEGRAM] getMe() failed:', err);
+      log.error('getMe() failed:', err);
       sendChannelError('telegram', 'INIT_FAILED');
       throw err;
     }
@@ -88,7 +91,7 @@ export class TelegramService implements ChannelAdapter {
     };
     saveTelegramConfig(config);
 
-    console.log(`[TELEGRAM] Bot started: @${this.botUsername}`);
+    log.info(`Bot started: @${this.botUsername}`);
     sendSSE('telegram_status', { status: 'connected', botUsername: this.botUsername });
   }
 
@@ -112,9 +115,9 @@ export class TelegramService implements ChannelAdapter {
           sendSSE('telegram_linked', { linkToken: token, telegramUserId });
 
           ctx.reply('Connected to Crux AI! You can start chatting now.').catch(() => {});
-          console.log(`[TELEGRAM] Deep-link paired: ${displayName} (${telegramUserId}) via token ${token}`);
+          log.info(`Deep-link paired: ${displayName} (${telegramUserId}) via token ${token}`);
         } catch (err) {
-          console.error('[TELEGRAM] Deep-link /start failed:', err);
+          log.error('Deep-link /start failed:', err);
           ctx.reply('Something went wrong. Please try again from the web interface.').catch(() => {});
         }
         return;
@@ -146,7 +149,7 @@ export class TelegramService implements ChannelAdapter {
       sendSSE('telegram_unlinked', { telegramUserId });
 
       ctx.reply('Your Crux account has been unlinked. Send any message to link again.').catch(() => {});
-      console.log(`[TELEGRAM] User ${displayName} (${telegramUserId}) unlinked via /logout`);
+      log.info(`User ${displayName} (${telegramUserId}) unlinked via /logout`);
     });
 
     // Handle text messages (gated by auth)
@@ -172,8 +175,8 @@ export class TelegramService implements ChannelAdapter {
         timestamp: ctx.message.date * 1000,
       };
 
-      console.log(
-        `[TELEGRAM] Message from ${displayName} (${userId}): ${text.substring(0, 50)}${text.length > 50 ? '...' : ''}`,
+      log.debug(
+        `Message from ${displayName} (${userId}): ${text.substring(0, 50)}${text.length > 50 ? '...' : ''}`,
       );
       this.onMessage(channelMsg);
     });
@@ -212,7 +215,7 @@ export class TelegramService implements ChannelAdapter {
 
         this.onMessage(channelMsg);
       } catch (err) {
-        console.error('[TELEGRAM] Failed to download photo:', err);
+        log.error('Failed to download photo:', err);
         sendChannelError('telegram', 'MEDIA_DOWNLOAD_FAILED');
       }
     });
@@ -251,7 +254,7 @@ export class TelegramService implements ChannelAdapter {
 
         this.onMessage(channelMsg);
       } catch (err) {
-        console.error('[TELEGRAM] Failed to download document:', err);
+        log.error('Failed to download document:', err);
         sendChannelError('telegram', 'MEDIA_DOWNLOAD_FAILED');
       }
     });
@@ -293,14 +296,14 @@ export class TelegramService implements ChannelAdapter {
     }
 
     ctx.reply(message, options).catch((err: any) => {
-      console.error(`[TELEGRAM] Failed to send auth prompt to ${telegramUserId}:`, err?.message || err);
+      log.error(`Failed to send auth prompt to ${telegramUserId}:`, err?.message || err);
     });
 
-    console.log(`[TELEGRAM] Auth prompt sent to ${displayName} (${telegramUserId})`);
+    log.debug(`Auth prompt sent to ${displayName} (${telegramUserId})`);
   }
 
   async shutdown(): Promise<void> {
-    console.log('[TELEGRAM] Shutting down bot...');
+    log.info('Shutting down bot...');
     try {
       this.bot.stop();
     } catch {}
@@ -375,7 +378,7 @@ export class TelegramService implements ChannelAdapter {
     });
   }
 
-  // ── Rate-limiting send queue (1 msg/sec/chat) ──
+  // -- Rate-limiting send queue (1 msg/sec/chat) --
 
   private enqueueSend(chatId: string, fn: () => Promise<void>): Promise<void> {
     return new Promise<void>((resolve, reject) => {

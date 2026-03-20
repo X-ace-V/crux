@@ -23,6 +23,7 @@ import { startChromeBridge, stopChromeBridge } from './services/mcp/chromeBridge
 import { isConnectorConnectedGlobal } from './services/mcp/connectors.js';
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
+import { createLogger } from './utils/logger.js';
 
 import { TelegramService } from './channels/telegram/telegramService.js';
 import { registerAdapter, getAdapter } from './channels/channelRouter.js';
@@ -30,7 +31,10 @@ import { registerAdapter, getAdapter } from './channels/channelRouter.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const fastify = Fastify({ logger: true });
+const log = createLogger('SERVER');
+const httpLog = createLogger('HTTP');
+
+const fastify = Fastify({ logger: false });
 
 await fastify.register(cors, {
   origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
@@ -56,6 +60,19 @@ fastify.addHook('onRequest', async (req, reply) => {
   await requireAuth(req, reply);                      // Gate everything else
 });
 
+// Request/response logging (replaces Fastify's pino JSON output)
+fastify.addHook('onResponse', async (req, reply) => {
+  const status = reply.statusCode;
+  const ms = Math.round(reply.elapsedTime);
+  if (status >= 500) {
+    httpLog.error(`${req.method} ${req.url} ${status} ${ms}ms`);
+  } else if (status >= 400) {
+    httpLog.warn(`${req.method} ${req.url} ${status} ${ms}ms`);
+  } else {
+    httpLog.info(`${req.method} ${req.url} ${status} ${ms}ms`);
+  }
+});
+
 // Register routes
 registerRoutes(fastify);
 
@@ -71,7 +88,7 @@ ensureEncryptionKey();
 
 // Ensure only the root Crux directory exists (no subdirs — those are per-user)
 ensureCruxRootDir();
-console.log(`[SERVER] Crux data directory: ${CRUX_DATA_DIR}`);
+log.info(`Crux data directory: ${CRUX_DATA_DIR}`);
 
 // Load built-in MCP configs from static registry + env vars
 loadMCPAuthConfigs();
@@ -80,7 +97,7 @@ loadMCPAuthConfigs();
 const chromeBridgeConnected = await isConnectorConnectedGlobal('chrome-browser');
 if (chromeBridgeConnected) {
   startChromeBridge().catch(err => {
-    console.warn('[SERVER] Chrome bridge auto-start failed:', err?.message);
+    log.warn('Chrome bridge auto-start failed:', err?.message);
   });
 }
 
@@ -90,9 +107,9 @@ if (process.env.TELEGRAM_BOT_TOKEN) {
     const telegram = new TelegramService(process.env.TELEGRAM_BOT_TOKEN);
     registerAdapter(telegram);
     await telegram.initialize();
-    console.log('[SERVER] Telegram bot adapter started');
+    log.info('Telegram bot adapter started');
   } catch (err) {
-    console.warn('[SERVER] Telegram auto-start failed:', (err as Error)?.message);
+    log.warn('Telegram auto-start failed:', (err as Error)?.message);
   }
 }
 
@@ -101,7 +118,7 @@ if (process.env.TELEGRAM_BOT_TOKEN) {
 // ============================================
 
 const gracefulShutdown = async (signal: string) => {
-  console.log(`[SERVER] Received ${signal}, shutting down...`);
+  log.info(`Received ${signal}, shutting down...`);
   const activeIds = Array.from(globalState.sessions.keys());
   await markAllSessionsDirty(activeIds);
   await stopAllSessions();
@@ -115,24 +132,24 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
 process.on('uncaughtException', (err) => {
-  console.error('[SERVER] Uncaught Exception:', err);
+  log.error('Uncaught Exception:', err);
 });
 process.on('unhandledRejection', (reason) => {
-  console.error('[SERVER] Unhandled Rejection:', reason);
+  log.error('Unhandled Rejection:', reason);
 });
 
 // Diagnostic: log every exit, even signal kills (except SIGKILL)
 process.on('exit', (code) => {
-  console.log(`[SERVER] Process exiting with code: ${code}`);
+  log.info(`Process exiting with code: ${code}`);
 });
 process.on('SIGHUP', () => {
-  console.log('[SERVER] Received SIGHUP');
+  log.info('Received SIGHUP');
 });
 process.on('SIGUSR1', () => {
-  console.log('[SERVER] Received SIGUSR1');
+  log.info('Received SIGUSR1');
 });
 process.on('SIGUSR2', () => {
-  console.log('[SERVER] Received SIGUSR2 (nodemon/tsx restart signal)');
+  log.info('Received SIGUSR2 (nodemon/tsx restart signal)');
 });
 
 // ============================================
@@ -141,8 +158,8 @@ process.on('SIGUSR2', () => {
 
 try {
   await fastify.listen({ port: PORT });
-  console.log(`[SERVER] Running on http://localhost:${PORT}`);
+  log.info(`Running on http://localhost:${PORT}`);
 } catch (err) {
-  fastify.log.error(err);
+  log.error('Failed to start server:', err);
   process.exit(1);
 }

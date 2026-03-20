@@ -3,6 +3,10 @@
 // Runs the whisper-tiny model locally — no API keys, no cost, no provider dependency.
 // Model is downloaded and cached on first use (~40MB).
 
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('WHISPER');
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let pipelineFn: any;
 
@@ -36,16 +40,16 @@ async function getTranscriber(): Promise<any> {
   isLoading = true;
   try {
     const pFn = await loadPipeline();
-    console.log(`[Whisper] Loading model: ${MODEL_ID} ...`);
+    log.info(`Loading model: ${MODEL_ID} ...`);
     const start = Date.now();
     transcriber = await pFn('automatic-speech-recognition', MODEL_ID, {
       dtype: 'fp32',
     });
-    console.log(`[Whisper] Model loaded in ${Date.now() - start}ms`);
+    log.info(`Model loaded in ${Date.now() - start}ms`);
     return transcriber;
   } catch (err) {
     loadError = err as Error;
-    console.error('[Whisper] Failed to load model:', err);
+    log.error('Failed to load model:', err);
     throw err;
   } finally {
     isLoading = false;
@@ -82,7 +86,7 @@ function decodeWav(wavBuffer: Buffer): Float32Array {
     if (size % 2 !== 0) offset++;
   }
 
-  throw new Error('[Whisper] Could not find data chunk in WAV');
+  throw new Error('Could not find data chunk in WAV');
 }
 
 /**
@@ -105,7 +109,7 @@ export async function transcribeLocal(wavBuffer: Buffer): Promise<string> {
   });
 
   const text = (result as any).text?.trim() || '';
-  console.log(`[Whisper] Transcribed in ${Date.now() - start}ms: "${text}"`);
+  log.debug(`Transcribed in ${Date.now() - start}ms: "${text}"`);
   return text;
 }
 

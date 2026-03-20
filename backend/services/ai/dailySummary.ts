@@ -9,6 +9,9 @@ import axios from 'axios';
 import { getUserPaths } from '../../config.js';
 import { getSession, getSessionsNeedingSummary, updateSession } from '../storage/database.js';
 import { getProviderKey } from '../storage/apiKeys.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('DAILY_SUMMARY');
 
 // ============================================
 // Provider API endpoints & models (kept from v1)
@@ -48,7 +51,7 @@ const callOpenAICompatible = async (
   maxTokens: number = 1024,
 ): Promise<string | null> => {
   try {
-    console.log(`[DAILY_SUMMARY] Calling: ${endpoint} model=${model} max_tokens=${maxTokens}`);
+    log.debug(`Calling: ${endpoint} model=${model} max_tokens=${maxTokens}`);
     const { data } = await axios.post(endpoint, {
       model,
       max_tokens: maxTokens,
@@ -63,13 +66,13 @@ const callOpenAICompatible = async (
 
     const result = data?.choices?.[0]?.message?.content?.trim() || null;
     if (!result) {
-      console.warn(`[DAILY_SUMMARY] Empty content. choices[0]: ${JSON.stringify(data?.choices?.[0]).slice(0, 500)}`);
+      log.warn(`Empty content. choices[0]: ${JSON.stringify(data?.choices?.[0]).slice(0, 500)}`);
     }
     return result;
   } catch (err: any) {
     const status = err.response?.status || 'unknown';
     const errBody = typeof err.response?.data === 'string' ? err.response.data : JSON.stringify(err.response?.data || '');
-    console.error(`[DAILY_SUMMARY] LLM call failed (${status}): ${errBody.slice(0, 500)}`);
+    log.error(`LLM call failed (${status}): ${errBody.slice(0, 500)}`);
     return null;
   }
 };
@@ -82,7 +85,7 @@ const callAnthropic = async (
   maxTokens: number = 1024,
 ): Promise<string | null> => {
   try {
-    console.log(`[DAILY_SUMMARY] Calling Anthropic model=${model} max_tokens=${maxTokens}`);
+    log.debug(`Calling Anthropic model=${model} max_tokens=${maxTokens}`);
     const { data } = await axios.post(PROVIDER_ENDPOINTS.anthropic, {
       model,
       max_tokens: maxTokens,
@@ -100,7 +103,7 @@ const callAnthropic = async (
   } catch (err: any) {
     const status = err.response?.status || 'unknown';
     const errBody = typeof err.response?.data === 'string' ? err.response.data : JSON.stringify(err.response?.data || '');
-    console.error(`[DAILY_SUMMARY] Anthropic call failed (${status}): ${errBody.slice(0, 500)}`);
+    log.error(`Anthropic call failed (${status}): ${errBody.slice(0, 500)}`);
     return null;
   }
 };
@@ -115,13 +118,13 @@ export const callLLM = async (
 ): Promise<string | null> => {
   const apiKey = getProviderKey(provider, userId || undefined);
   if (!apiKey) {
-    console.warn(`[DAILY_SUMMARY] No API key for provider "${provider}"`);
+    log.warn(`No API key for provider "${provider}"`);
     return null;
   }
 
   const model = SUMMARY_MODELS[provider] || sessionModel;
   if (model !== sessionModel) {
-    console.log(`[DAILY_SUMMARY] Using summary model "${model}" instead of session model "${sessionModel}"`);
+    log.debug(`Using summary model "${model}" instead of session model "${sessionModel}"`);
   }
 
   if (provider === 'anthropic') {
@@ -130,7 +133,7 @@ export const callLLM = async (
 
   const endpoint = PROVIDER_ENDPOINTS[provider];
   if (!endpoint) {
-    console.warn(`[DAILY_SUMMARY] Unknown provider "${provider}"`);
+    log.warn(`Unknown provider "${provider}"`);
     return null;
   }
   return callOpenAICompatible(endpoint, apiKey, model, systemPrompt, content, maxTokens);
@@ -171,7 +174,7 @@ const withMdLock = <T>(fn: () => Promise<T>): Promise<T> => {
 
 /** Resolve the daily summaries directory — per-user (username required) */
 const resolveSummariesDir = (username?: string | null): string => {
-  if (!username) throw new Error('[DAILY_SUMMARY] username is required for per-user storage');
+  if (!username) throw new Error('username is required for per-user storage');
   return getUserPaths(username).dailySummariesDir;
 };
 
@@ -416,7 +419,7 @@ const mergeSummaryIntoDay = async (
 
   const md = buildMdFile(date, sections);
   fs.writeFileSync(filePath, md, 'utf-8');
-  console.log(`[DAILY_SUMMARY] Merged summary into ${filePath}`);
+  log.debug(`Merged summary into ${filePath}`);
 });
 
 // ============================================
@@ -431,7 +434,7 @@ export const generateSessionSummary = async (
 ): Promise<void> => {
   // Dedup — skip if already generating for this session
   if (inFlightSummaries.has(sessionId)) {
-    console.log(`[DAILY_SUMMARY] Already generating for session ${sessionId}, skipping`);
+    log.debug(`Already generating for session ${sessionId}, skipping`);
     return;
   }
   inFlightSummaries.add(sessionId);
@@ -439,14 +442,14 @@ export const generateSessionSummary = async (
   try {
     const session = await getSession(sessionId);
     if (!session) {
-      console.log(`[DAILY_SUMMARY] No DB record for session ${sessionId}, skipping`);
+      log.debug(`No DB record for session ${sessionId}, skipping`);
       return;
     }
 
     // Count user messages
     const userMessages = session.messages.filter(m => m.role === 'user');
     if (userMessages.length === 0) {
-      console.log(`[DAILY_SUMMARY] 0 user messages in session ${sessionId}, clearing flag`);
+      log.debug(`0 user messages in session ${sessionId}, clearing flag`);
       await updateSession(sessionId, { needsSummary: false }).catch(() => {});
       return;
     }
@@ -454,19 +457,19 @@ export const generateSessionSummary = async (
     // Build transcript
     const transcript = buildTranscript(session.messages);
     if (!transcript) {
-      console.log(`[DAILY_SUMMARY] Empty transcript for session ${sessionId}, clearing flag`);
+      log.debug(`Empty transcript for session ${sessionId}, clearing flag`);
       await updateSession(sessionId, { needsSummary: false }).catch(() => {});
       return;
     }
 
-    console.log(`[DAILY_SUMMARY] Generating summary for session ${sessionId} (${userMessages.length} user msgs, ${transcript.length} chars)`);
+    log.info(`Generating summary for session ${sessionId} (${userMessages.length} user msgs, ${transcript.length} chars)`);
 
     // Call LLM
     const raw = await callLLM(provider, model, SESSION_SUMMARY_PROMPT, transcript);
 
     let data: SummaryData;
     if (raw) {
-      console.log(`[DAILY_SUMMARY] LLM response: ${raw.slice(0, 300)}`);
+      log.debug(`LLM response: ${raw.slice(0, 300)}`);
       data = parseLLMResponse(raw);
     } else {
       // Fallback summary
@@ -478,7 +481,7 @@ export const generateSessionSummary = async (
         personalPatterns: [],
         keyInteractions: [],
       };
-      console.log(`[DAILY_SUMMARY] Using fallback summary (LLM returned null)`);
+      log.warn(`Using fallback summary (LLM returned null)`);
     }
 
     // Use session's creation date in LOCAL time for the file name
@@ -494,20 +497,20 @@ export const generateSessionSummary = async (
     if (date !== today) {
       import('./personalization.js').then(mod => {
         mod.checkAndGeneratePersonalization(provider, model, userId).catch((err: unknown) => {
-          console.error('[DAILY_SUMMARY] Personalization generation failed:', err);
+          log.error('Personalization generation failed:', err);
         });
       });
     }
 
     // Clear flag
     await updateSession(sessionId, { needsSummary: false }).catch(err => {
-      console.error(`[DAILY_SUMMARY] Failed to clear needsSummary for ${sessionId}:`, err);
+      log.error(`Failed to clear needsSummary for ${sessionId}:`, err);
     });
 
-    console.log(`[DAILY_SUMMARY] Summary complete for session ${sessionId} (date: ${date})`);
+    log.info(`Summary complete for session ${sessionId} (date: ${date})`);
   } catch (err) {
     // needsSummary stays true — will be retried on next startup
-    console.error(`[DAILY_SUMMARY] Error generating summary for ${sessionId}:`, err);
+    log.error(`Error generating summary for ${sessionId}:`, err);
   } finally {
     inFlightSummaries.delete(sessionId);
   }
@@ -522,11 +525,11 @@ export const catchUpPendingSummaries = async (): Promise<void> => {
     const pending = await getSessionsNeedingSummary();
 
     if (pending.length === 0) {
-      console.log('[DAILY_SUMMARY] No pending summaries on startup');
+      log.info('No pending summaries on startup');
       return;
     }
 
-    console.log(`[DAILY_SUMMARY] Catch-up: ${pending.length} session(s) need summaries`);
+    log.info(`Catch-up: ${pending.length} session(s) need summaries`);
 
     const summaryPromises: Promise<void>[] = [];
     for (const session of pending) {
@@ -546,16 +549,16 @@ export const catchUpPendingSummaries = async (): Promise<void> => {
 
       summaryPromises.push(
         generateSessionSummary(session.id, provider, model, session.userId ?? null).catch(err => {
-          console.error(`[DAILY_SUMMARY] Catch-up failed for ${session.id}:`, err);
+          log.error(`Catch-up failed for ${session.id}:`, err);
         })
       );
     }
 
     // Wait for all summaries to complete before returning
     await Promise.all(summaryPromises);
-    console.log(`[DAILY_SUMMARY] Catch-up complete: ${pending.length} session(s) processed`);
+    log.info(`Catch-up complete: ${pending.length} session(s) processed`);
   } catch (err) {
-    console.error('[DAILY_SUMMARY] Catch-up scan failed:', err);
+    log.error('Catch-up scan failed:', err);
   }
 };
 
@@ -574,9 +577,9 @@ export const markAllSessionsDirty = async (sessionIds: string[]): Promise<void> 
       if (!hasUserMessages) continue;
 
       await updateSession(id, { needsSummary: true });
-      console.log(`[DAILY_SUMMARY] Marked session ${id} as needsSummary on shutdown`);
+      log.debug(`Marked session ${id} as needsSummary on shutdown`);
     } catch (err) {
-      console.error(`[DAILY_SUMMARY] Failed to mark session ${id} dirty:`, err);
+      log.error(`Failed to mark session ${id} dirty:`, err);
     }
   }
 };

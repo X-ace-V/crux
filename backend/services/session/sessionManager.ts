@@ -27,6 +27,9 @@ import { getAllProviderKeys } from '../storage/apiKeys.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 import { generateSessionSummary } from '../ai/dailySummary.js';
 import { getSession as getDbSession } from '../storage/database.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('SESSION_MGR');
 
 /**
  * Test if a TCP port is available
@@ -108,7 +111,7 @@ export const createSession = async (opts: {
 
   // Spawn OpenCode server on the allocated port
   const serverUrl = await startOpencodeServer(sessionState, cwd, sandboxMode);
-  console.log(`[SESSION_MGR] OpenCode server for ${sessionId} at ${serverUrl} (port ${port})`);
+  log.info(`OpenCode server for ${sessionId} at ${serverUrl} (port ${port})`);
 
   // Create SDK client
   createClient(sessionState, serverUrl);
@@ -119,7 +122,7 @@ export const createSession = async (opts: {
   // Fallback: if no stored keys, try GEMINI_API_KEY env var
   if (storedKeys.length === 0 && process.env.GEMINI_API_KEY) {
     storedKeys.push({ id: 'google', apiKey: process.env.GEMINI_API_KEY });
-    console.log('[SESSION_MGR] No stored keys, using GEMINI_API_KEY env var as fallback');
+    log.debug('No stored keys, using GEMINI_API_KEY env var as fallback');
   }
 
   // Authenticate all providers in parallel
@@ -133,9 +136,9 @@ export const createSession = async (opts: {
   );
   for (const result of authResults) {
     if (result.status === 'fulfilled') {
-      console.log(`[SESSION_MGR] Authenticated provider: ${result.value} for session ${sessionId}`);
+      log.info(`Authenticated provider: ${result.value} for session ${sessionId}`);
     } else {
-      console.error(`[SESSION_MGR] Failed to authenticate provider:`, result.reason);
+      log.error(`Failed to authenticate provider:`, result.reason);
     }
   }
 
@@ -143,7 +146,7 @@ export const createSession = async (opts: {
   const opcodeSession = await retryWithBackoff(async () => {
     return await createOpencodeSession(sessionState, 'Session');
   }, 10, 500);
-  console.log(`[SESSION_MGR] OpenCode session created: ${opcodeSession.id} for ${sessionId}`);
+  log.info(`OpenCode session created: ${opcodeSession.id} for ${sessionId}`);
 
   // Register in global state
   globalState.sessions.set(sessionId, sessionState);
@@ -188,7 +191,7 @@ export const reassignSessionId = (oldId: string, newId: string): boolean => {
     globalState.activeSessionId = newId;
   }
 
-  console.log(`[SESSION_MGR] Reassigned session ID: ${oldId} -> ${newId}`);
+  log.debug(`Reassigned session ID: ${oldId} -> ${newId}`);
   return true;
 };
 
@@ -207,7 +210,7 @@ export const stopSession = async (sessionId: string): Promise<void> => {
       sessionState.currentProvider,
       sessionState.currentModel,
       sessionState.userId,
-    ).catch(err => console.error(`[SESSION_MGR] Summary failed:`, err));
+    ).catch(err => log.error(`Summary failed:`, err));
   }
 
   // Abort event listener
@@ -230,7 +233,7 @@ export const stopSession = async (sessionId: string): Promise<void> => {
     globalState.activeSessionId = null;
   }
 
-  console.log(`[SESSION_MGR] Stopped session: ${sessionId}`);
+  log.info(`Stopped session: ${sessionId}`);
 };
 
 /**
@@ -241,7 +244,7 @@ export const stopAllSessions = async (): Promise<void> => {
   for (const sessionId of sessionIds) {
     await stopSession(sessionId);
   }
-  console.log(`[SESSION_MGR] All sessions stopped`);
+  log.info(`All sessions stopped`);
 };
 
 /**
@@ -267,7 +270,7 @@ const retryWithBackoff = async <T>(
     } catch (err) {
       lastError = err as Error;
       const delay = initialDelayMs * Math.pow(1.5, i);
-      console.log(`[SESSION_MGR] Retry ${i + 1}/${maxRetries} in ${Math.round(delay)}ms...`);
+      log.debug(`Retry ${i + 1}/${maxRetries} in ${Math.round(delay)}ms...`);
       await new Promise(resolve => setTimeout(resolve, delay));
     }
   }

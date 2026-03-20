@@ -19,6 +19,9 @@ import {
 } from '../services/storage/database.js';
 import { ensureApprovedUser } from '../channels/pairingStore.js';
 import { WhatsAppService } from '../channels/whatsapp/whatsappService.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('CHANNEL');
 
 
 export const registerChannelRoutes = (fastify: FastifyInstance): void => {
@@ -73,7 +76,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       } catch (err) {
         removeAdapter('whatsapp');
         const message = (err as Error)?.message || 'Failed to start WhatsApp';
-        console.error('[WHATSAPP] Connect failed:', message);
+        log.error('WhatsApp connect failed:', message);
         return reply.code(500).send({ error: message });
       }
     },
@@ -94,7 +97,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       removeAdapter('whatsapp');
 
       sendSSE('whatsapp_status', { status: 'disconnected' });
-      console.log('[WHATSAPP] Disconnected and logged out via API');
+      log.info('WhatsApp disconnected and logged out via API');
 
       return { success: true };
     },
@@ -129,7 +132,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       } catch (err) {
         removeAdapter('telegram');
         const message = (err as Error)?.message || 'Failed to start Telegram bot';
-        console.error('[TELEGRAM] Connect failed:', message);
+        log.error('Telegram connect failed:', message);
         return reply.code(400).send({ error: message });
       }
     },
@@ -290,7 +293,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       clearTelegramConfig();
 
       sendSSE('telegram_status', { status: 'disconnected' });
-      console.log('[TELEGRAM] Disconnected via API');
+      log.info('Telegram disconnected via API');
 
       return { success: true };
     },

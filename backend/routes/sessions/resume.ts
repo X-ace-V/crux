@@ -18,7 +18,10 @@ import {
   canCreateNewSession,
 } from '../../services/session/sessionManager.js';
 import { generateSessionSummary } from '../../services/ai/dailySummary.js';
+import { createLogger } from '../../utils/logger.js';
 import path from 'path';
+
+const log = createLogger('RESUME');
 
 interface ResumeParams {
   id: string;
@@ -60,7 +63,7 @@ export const resumeSessionRoute = async (
           outgoingState.currentProvider,
           outgoingState.currentModel,
           outgoingState.userId,
-        ).catch(err => console.error(`[RESUME] Summary failed for outgoing session:`, err));
+        ).catch(err => log.error('Summary failed for outgoing session:', err));
       }
     }
 
@@ -86,7 +89,7 @@ export const resumeSessionRoute = async (
       sessionState.currentModel = model;
       sessionState.currentProvider = provider;
 
-      console.log(`[RESUME] Session ${sessionId} already running, set as active`);
+      log.info(`Session ${sessionId} already running, set as active`);
       return {
         success: true,
         sessionId,
@@ -131,10 +134,10 @@ export const resumeSessionRoute = async (
     let opencodeProjectId: string | null = storedProjectId;
     let isResumedSession = false;
 
-    console.log(`[RESUME] Stored OpenCode data - sessionId: ${storedOpencodeSessionId}, projectId: ${storedProjectId}`);
+    log.debug(`Stored OpenCode data - sessionId: ${storedOpencodeSessionId}, projectId: ${storedProjectId}`);
 
     if (storedOpencodeSessionId) {
-      console.log(`[RESUME] Attempting to resume OpenCode session: ${storedOpencodeSessionId}`);
+      log.debug(`Attempting to resume OpenCode session: ${storedOpencodeSessionId}`);
 
       const existingSession = await getOpencodeSession(sessionState, storedOpencodeSessionId);
 
@@ -143,10 +146,10 @@ export const resumeSessionRoute = async (
         opencodeProjectId = (existingSession as any).projectID || storedProjectId;
         isResumedSession = true;
         sessionState.opencodeSession = existingSession;
-        console.log(`[RESUME] Successfully resumed OpenCode session: ${opencodeSessionId}`);
+        log.info(`Successfully resumed OpenCode session: ${opencodeSessionId}`);
       } else {
         // Session not found — create fresh
-        console.log(`[RESUME] OpenCode session not found, creating fresh session`);
+        log.info('OpenCode session not found, creating fresh session');
         const newSession = await createOpencodeSession(sessionState);
         opencodeSessionId = newSession.id;
         opencodeProjectId = (newSession as any).projectID || null;
@@ -164,7 +167,7 @@ export const resumeSessionRoute = async (
               parts: [{ type: 'text', text: systemPrompt }],
             },
           });
-          console.log(`[RESUME] System prompt injected (${isSandbox ? 'sandbox' : 'full'} mode)`);
+          log.debug(`System prompt injected (${isSandbox ? 'sandbox' : 'full'} mode)`);
 
           // Inject conversation history for context continuity
           if (dbSession.messages.length > 0) {
@@ -173,16 +176,16 @@ export const resumeSessionRoute = async (
               path: { id: opencodeSessionId },
               body: { noReply: true, parts: [{ type: 'text', text: conversationContext }] },
             });
-            console.log(`[RESUME] Conversation context injected (${dbSession.messages.length} messages)`);
+            log.debug(`Conversation context injected (${dbSession.messages.length} messages)`);
           }
         }
 
         await updateSession(sessionId, { opencodeSessionId, opencodeProjectId });
-        console.log(`[RESUME] Updated DB with new OpenCode session: ${opencodeSessionId}`);
+        log.debug(`Updated DB with new OpenCode session: ${opencodeSessionId}`);
       }
     } else {
       // No stored session — create new
-      console.log(`[RESUME] No stored OpenCode session, creating new`);
+      log.info('No stored OpenCode session, creating new');
       const newSession = await createOpencodeSession(sessionState);
       opencodeSessionId = newSession.id;
       opencodeProjectId = (newSession as any).projectID || null;
@@ -200,7 +203,7 @@ export const resumeSessionRoute = async (
             parts: [{ type: 'text', text: systemPrompt }],
           },
         });
-        console.log(`[RESUME] System prompt injected (${isSandbox ? 'sandbox' : 'full'} mode)`);
+        log.debug(`System prompt injected (${isSandbox ? 'sandbox' : 'full'} mode)`);
 
           // Inject conversation history for context continuity
           if (dbSession.messages.length > 0) {
@@ -209,18 +212,18 @@ export const resumeSessionRoute = async (
               path: { id: opencodeSessionId },
               body: { noReply: true, parts: [{ type: 'text', text: conversationContext }] },
             });
-            console.log(`[RESUME] Conversation context injected (${dbSession.messages.length} messages)`);
+            log.debug(`Conversation context injected (${dbSession.messages.length} messages)`);
           }
       }
 
       await updateSession(sessionId, { opencodeSessionId, opencodeProjectId });
-      console.log(`[RESUME] Stored new OpenCode session: ${opencodeSessionId}`);
+      log.debug(`Stored new OpenCode session: ${opencodeSessionId}`);
     }
 
     // Start listening to events
     startEventListener(sessionState);
 
-    console.log(`[RESUME] Session ${sessionId} resumed (${isSandbox ? 'sandbox' : 'folder'} mode)`);
+    log.info(`Session ${sessionId} resumed (${isSandbox ? 'sandbox' : 'folder'} mode)`);
 
     return {
       success: true,
@@ -235,7 +238,7 @@ export const resumeSessionRoute = async (
         : 'Fresh OpenCode session created',
     };
   } catch (error) {
-    req.log.error(error);
+    log.error('Resume failed:', error);
     return reply.code(500).send({ error: (error as Error).message });
   }
 };

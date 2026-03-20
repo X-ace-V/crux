@@ -1,10 +1,13 @@
 // services/sse.ts
 import { globalState } from '../state.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('SSE');
 
 export const sendSSE = (type: string, data: Record<string, any>): void => {
-  console.log('[SSE] Sending:', type, data);
+  log.debug('Sending:', type, data);
   if (globalState.sseClients.size === 0) {
-    console.log('[SSE] No response stream available!');
+    log.debug('No response stream available');
     return;
   }
 
@@ -15,7 +18,7 @@ export const sendSSE = (type: string, data: Record<string, any>): void => {
       client.write(payload);
     } catch (err) {
       // Dead connection — remove it
-      console.warn('[SSE] Removing dead client');
+      log.warn('Removing dead client');
       globalState.sseClients.delete(client);
     }
   }

@@ -12,6 +12,9 @@ import { buildMCPConfig } from '../mcp/mcp.js';
 import { buildProviderModelConfig } from '../../config/modelConfig.js';
 import { getAllProviderKeys } from '../storage/apiKeys.js';
 import { buildAgentConfig } from '../../config/agentRegistry.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('OPENCODE');
 
 // Map provider IDs to standard environment variable names
 const PROVIDER_ENV_MAP: Record<string, string> = {
@@ -68,7 +71,7 @@ const isSrtAvailable = (): boolean => {
     execSync(`${srtBin} echo test`, { stdio: 'pipe', timeout: 5000 });
     srtAvailable = true;
   } catch {
-    console.warn('[SRT] sandbox-runtime not available, falling back to application-level restrictions');
+    log.warn('sandbox-runtime not available, falling back to application-level restrictions');
     srtAvailable = false;
   }
   return srtAvailable;
@@ -181,7 +184,7 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
   return new Promise((resolve, reject) => {
     const port = sessionState.port;
     const useSrt = isSrtAvailable();
-    console.log(`[SERVER] Spawning ${OPENCODE_CMD} on port ${port}... (${sandboxMode ? 'SANDBOX' : 'FULL'} mode${useSrt ? ' + SRT' : ''})`);
+    log.info(`Spawning ${OPENCODE_CMD} on port ${port}... (${sandboxMode ? 'SANDBOX' : 'FULL'} mode${useSrt ? ' + SRT' : ''})`);
 
     // Use different config based on mode
     const config = sandboxMode ? buildSandboxModeConfig() : buildFullModeConfig();
@@ -239,12 +242,12 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
 
     proc.stderr?.on('data', (data: Buffer) => {
       const sanitized = sanitizeLogMessage(data.toString());
-      console.error(`[CLI ERROR] (session ${sessionState.sessionId}): ${sanitized}`);
+      log.error(`CLI error (session ${sessionState.sessionId}): ${sanitized}`);
       sendSSE('log', { type: 'CLI_ERROR', message: sanitized, sessionId: sessionState.sessionId });
     });
 
     proc.on('close', (code: number | null) => {
-      console.log(`[CLI] Process for session ${sessionState.sessionId} exited with code ${code}`);
+      log.info(`Process for session ${sessionState.sessionId} exited with code ${code}`);
       sendSSE('system', { message: `CLI exited with code ${code}`, sessionId: sessionState.sessionId });
       if (!resolved && code !== 0) {
         resolved = true;
@@ -277,7 +280,7 @@ export const createClient = (sessionState: SessionState, serverUrl: string): Ope
     clientConfig.headers = {
       'Authorization': `Basic ${credentials}`
     };
-    console.log('[CLIENT] Using Basic Auth for OpenCode server');
+    log.info('Using Basic Auth for OpenCode server');
   }
 
   sessionState.client = createOpencodeClient(clientConfig);
@@ -364,7 +367,7 @@ export const getSession = async (sessionState: SessionState, sessionId: string):
     return res.data || res;
   } catch (error: any) {
     // Session not found or other error
-    console.log(`[OPENCODE] Session ${sessionId} not found:`, error.message);
+    log.debug(`Session ${sessionId} not found:`, error.message);
     return null;
   }
 };

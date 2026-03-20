@@ -10,6 +10,9 @@ import {
   getSessionUsageRecords,
 } from '../../services/usage/usage.js';
 import { clearUsageRecords } from '../../services/usage/usageDatabase.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('USAGE');
 
 // GET /api/usage — overall usage summary (total + per-model breakdown)
 export const getUsageSummaryRoute = async (
@@ -21,7 +24,7 @@ export const getUsageSummaryRoute = async (
     const summary = getTotalUsage(username);
     return { usage: summary };
   } catch (error) {
-    console.error('[USAGE] Summary error:', error);
+    log.error('Summary error:', error);
     return reply.code(500).send({ error: 'Failed to get usage summary' });
   }
 };
@@ -36,7 +39,7 @@ export const getTotalUsageRoute = async (
     const totals = getStoredTotalUsage(username);
     return { usage: totals };
   } catch (error) {
-    console.error('[USAGE] Total usage error:', error);
+    log.error('Total usage error:', error);
     return reply.code(500).send({ error: 'Failed to get total usage' });
   }
 };
@@ -58,7 +61,7 @@ export const getSessionUsageRoute = async (
     const records = getSessionUsageRecords(sessionId, username);
     return { usage: summary, records };
   } catch (error) {
-    console.error('[USAGE] Session usage error:', error);
+    log.error('Session usage error:', error);
     return reply.code(500).send({ error: 'Failed to get session usage' });
   }
 };
@@ -79,7 +82,7 @@ export const getModelUsageRoute = async (
     const summary = getModelUsage(model, username);
     return { usage: summary };
   } catch (error) {
-    console.error('[USAGE] Model usage error:', error);
+    log.error('Model usage error:', error);
     return reply.code(500).send({ error: 'Failed to get model usage' });
   }
 };
@@ -94,7 +97,7 @@ export const clearUsageRoute = async (
     clearUsageRecords(username);
     return { success: true };
   } catch (error) {
-    console.error('[USAGE] Clear error:', error);
+    log.error('Clear error:', error);
     return reply.code(500).send({ error: 'Failed to clear usage data' });
   }
 };

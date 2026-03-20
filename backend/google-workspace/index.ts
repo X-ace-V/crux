@@ -16,18 +16,21 @@ import { SHEETS_TOOL_DEFINITIONS, handleSheetsToolCall } from './sheets/tools.js
 import { DRIVE_TOOL_DEFINITIONS, handleDriveToolCall } from './drive/tools.js';
 import { DOCS_TOOL_DEFINITIONS, handleDocsToolCall } from './docs/tools.js';
 import { SLIDES_TOOL_DEFINITIONS, handleSlidesToolCall } from './slides/tools.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('GOOGLE');
 
 // ── Read credential paths from env (support both new and legacy names) ──
 const oauthKeysPath = process.env.GOOGLE_WORKSPACE_OAUTH_PATH || process.env.GMAIL_OAUTH_PATH;
 const credentialsPath = process.env.GOOGLE_WORKSPACE_CREDENTIALS_PATH || process.env.GMAIL_CREDENTIALS_PATH;
 
 if (!oauthKeysPath || !credentialsPath) {
-  console.error('[Google Workspace MCP] Missing GOOGLE_WORKSPACE_OAUTH_PATH or GOOGLE_WORKSPACE_CREDENTIALS_PATH env vars');
+  log.error('Missing GOOGLE_WORKSPACE_OAUTH_PATH or GOOGLE_WORKSPACE_CREDENTIALS_PATH env vars');
   process.exit(1);
 }
 
 if (!fs.existsSync(oauthKeysPath) || !fs.existsSync(credentialsPath)) {
-  console.error('[Google Workspace MCP] Credential files not found');
+  log.error('Credential files not found');
   process.exit(1);
 }
 
@@ -39,7 +42,7 @@ const clientId = oauthKeys.installed?.client_id || oauthKeys.web?.client_id;
 const clientSecret = oauthKeys.installed?.client_secret || oauthKeys.web?.client_secret;
 
 if (!clientId || !clientSecret) {
-  console.error('[Google Workspace MCP] Invalid OAuth keys file — missing client_id or client_secret');
+  log.error('Invalid OAuth keys file — missing client_id or client_secret');
   process.exit(1);
 }
 
@@ -111,10 +114,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error('[Google Workspace MCP] Server running on stdio');
+  log.info('Server running on stdio');
 }
 
 main().catch((err) => {
-  console.error('[Google Workspace MCP] Fatal error:', err);
+  log.error('Fatal error:', err);
   process.exit(1);
 });

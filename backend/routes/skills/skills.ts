@@ -20,6 +20,9 @@ import {
   removeSkillFromProjects,
 } from '../../services/skills/customSkills.js';
 import { getRegisteredProjects } from '../../services/skills/projectRegistry.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('SKILLS');
 
 // ============================================
 // POST /api/skills/custom — Upload a skill
@@ -131,7 +134,7 @@ export const addCustomSkillRoute = async (
     if (err.message?.includes('already exists')) {
       return reply.code(409).send({ error: err.message });
     }
-    console.error('[Skills] Add custom skill error:', err);
+    log.error('Add custom skill error:', err);
     return reply.code(500).send({ error: err.message || 'Failed to add custom skill' });
   }
 };
@@ -238,7 +241,7 @@ export const deleteCustomSkillRoute = async (
   // Remove from store and registry
   removeCustomSkill(id, username);
 
-  console.log(`[Skills] Deleted custom skill: ${id}`);
+  log.info(`Deleted custom skill: ${id}`);
   return { success: true };
 };
 
@@ -278,7 +281,7 @@ export const updateSkillContentRoute = async (
     if (err.message?.includes('must')) {
       return reply.code(400).send({ error: err.message });
     }
-    console.error('[Skills] Update content error:', err);
+    log.error('Update content error:', err);
     return reply.code(500).send({ error: err.message || 'Failed to update skill content' });
   }
 };

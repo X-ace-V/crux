@@ -13,6 +13,9 @@ import {
 } from '../../services/storage/database.js';
 import { stopSession as smStopSession, getSession as smGetSession } from '../../services/session/sessionManager.js';
 import { getUserPaths } from '../../config.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('SESSIONS');
 
 // GET /api/sessions - List sessions (paginated, searchable)
 export const listSessionsRoute = async (
@@ -44,7 +47,7 @@ export const listSessionsRoute = async (
 
     return { sessions: sessionList, nextCursor, hasMore };
   } catch (error) {
-    console.error('[SESSIONS] List error:', error);
+    log.error('List error:', error);
     return reply.code(500).send({ error: 'Failed to list sessions' });
   }
 };
@@ -76,7 +79,7 @@ export const createSessionRoute = async (
     const session = await createSession(id, mode, folderPath);
     return { session, created: true };
   } catch (error) {
-    console.error('[SESSIONS] Create error:', error);
+    log.error('Create error:', error);
     return reply.code(500).send({ error: 'Failed to create session' });
   }
 };
@@ -101,7 +104,7 @@ export const getSessionRoute = async (
 
     return { session };
   } catch (error) {
-    console.error('[SESSIONS] Get error:', error);
+    log.error('Get error:', error);
     return reply.code(500).send({ error: 'Failed to get session' });
   }
 };
@@ -130,7 +133,7 @@ export const updateSessionRoute = async (
 
     return { session };
   } catch (error) {
-    console.error('[SESSIONS] Update error:', error);
+    log.error('Update error:', error);
     return reply.code(500).send({ error: 'Failed to update session' });
   }
 };
@@ -150,7 +153,7 @@ export const deleteSessionRoute = async (
     // Stop the OpenCode server if running
     if (sessionState) {
       await smStopSession(id);
-      console.log(`[SESSIONS] Stopped running session: ${id}`);
+      log.info(`Stopped running session: ${id}`);
     }
 
     // If we didn't get sandboxPath from running state, check the DB
@@ -173,7 +176,7 @@ export const deleteSessionRoute = async (
     // Clean up sandbox directory
     if (actualSandboxPath && fs.existsSync(actualSandboxPath)) {
       fs.rmSync(actualSandboxPath, { recursive: true, force: true });
-      console.log(`[SESSIONS] Cleaned up sandbox dir: ${actualSandboxPath}`);
+      log.info(`Cleaned up sandbox dir: ${actualSandboxPath}`);
     }
 
     const deleted = await deleteSession(id);
@@ -184,7 +187,7 @@ export const deleteSessionRoute = async (
 
     return { success: true };
   } catch (error) {
-    console.error('[SESSIONS] Delete error:', error);
+    log.error('Delete error:', error);
     return reply.code(500).send({ error: 'Failed to delete session' });
   }
 };
@@ -206,7 +209,7 @@ export const getMessagesRoute = async (
     const messages = await getMessages(id);
     return { messages };
   } catch (error) {
-    console.error('[SESSIONS] Get messages error:', error);
+    log.error('Get messages error:', error);
     return reply.code(500).send({ error: 'Failed to get messages' });
   }
 };

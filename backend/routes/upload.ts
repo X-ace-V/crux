@@ -5,6 +5,9 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import { getUserPaths } from '../config.js';
 import { getSession as smGetSession } from '../services/session/sessionManager.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('UPLOAD');
 
 const ALLOWED_MIME_TYPES: Record<string, string> = {
   'image/png': '.png',
@@ -80,7 +83,7 @@ export const uploadImageRoute = async (
       sandboxFilePath = path.join(sessionState.sandboxPath, data.filename);
       fs.writeFileSync(sandboxFilePath, buffer);
       filePath = sandboxFilePath;
-      console.log(`[UPLOAD] Saved to sandbox: ${sandboxFilePath}`);
+      log.debug(`Saved to sandbox: ${sandboxFilePath}`);
     } else {
       // Folder mode: write to uploads directory (per-user if available)
       const username = (req as any).authUser?.slug;
@@ -105,14 +108,14 @@ export const uploadImageRoute = async (
     // Store metadata for later retrieval
     uploadedImages.set(id, uploadedImage);
 
-    console.log(`[UPLOAD] Saved: ${uniqueName} (${data.mimetype}, ${buffer.length} bytes, image: ${isImage})`);
+    log.info(`Saved: ${uniqueName} (${data.mimetype}, ${buffer.length} bytes, image: ${isImage})`);
 
     return {
       success: true,
       ...uploadedImage,
     };
   } catch (error) {
-    console.error('[UPLOAD] Error:', error);
+    log.error('Upload failed:', error);
     return reply.code(500).send({ error: 'Upload failed' });
   }
 };
@@ -122,14 +125,14 @@ export const uploadImageRoute = async (
  */
 export const getImageAsBase64 = async (id: string): Promise<{ data: string; mimeType: string } | null> => {
   const image = uploadedImages.get(id);
-  
+
   if (!image) {
-    console.warn(`[UPLOAD] Image not found in memory: ${id}`);
+    log.warn(`Image not found in memory: ${id}`);
     return null;
   }
 
   if (!fs.existsSync(image.path)) {
-    console.warn(`[UPLOAD] Image file missing: ${image.path}`);
+    log.warn(`Image file missing: ${image.path}`);
     return null;
   }
 

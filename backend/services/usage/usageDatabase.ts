@@ -3,6 +3,9 @@
 
 import { getUserPaths } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('USAGE');
 
 // ============================================
 // Types
@@ -147,7 +150,7 @@ export const addUsageRecord = (record: UsageRecord, userId?: string): void => {
   data.records.push(record);
   saveUsageData(data, userId);
   updateTotalUsage(record, userId);
-  console.log(`[UsageDB] Recorded usage: model=${record.model}, cost=${record.cost}, tokens=${record.tokens.total}`);
+  log.debug(`Recorded: model=${record.model}, cost=${record.cost}, tokens=${record.tokens.total}`);
 };
 
 export const getAllUsageRecords = (userId?: string): UsageRecord[] => {
@@ -168,5 +171,5 @@ export const getUsageRecordsByModel = (model: string, userId?: string): UsageRec
 export const clearUsageRecords = (userId?: string): void => {
   saveUsageData({ records: [] }, userId);
   saveTotalUsage(defaultTotalUsage(), userId);
-  console.log('[UsageDB] All usage records cleared');
+  log.info('All usage records cleared');
 };

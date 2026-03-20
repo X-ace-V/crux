@@ -4,6 +4,9 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { getAgentDefinitions } from '../config/agentRegistry.js';
 import { globalState } from '../state.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('AGENTS');
 
 /**
  * GET /api/agents — List all agent definitions from the static registry
@@ -40,7 +43,7 @@ export const liveAgentsRoute = async (_req: FastifyRequest, reply: FastifyReply)
         return { source: 'live', agents: liveAgents };
       }
     } catch (err) {
-      console.warn('[AGENTS] Failed to query live agents, falling back to registry:', (err as Error).message);
+      log.warn('Failed to query live agents, falling back to registry:', (err as Error).message);
     }
   }
 

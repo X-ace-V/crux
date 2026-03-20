@@ -4,6 +4,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { loadCustomSkillsRegistry } from './customSkills.js';
 import { getUserPaths } from '../../config.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('SKILLS');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,7 +26,7 @@ export interface Skill {
  */
 const parseFrontmatter = (content: string): { name: string; description: string; body: string } => {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
-  
+
   if (!match) {
     return { name: '', description: '', body: content };
   }
@@ -56,7 +59,7 @@ export const loadSkill = (skillName: string): Skill | null => {
       const resolvedBody = body.replaceAll('{{SKILL_DIR}}', builtInDir.replaceAll('\\', '/'));
       return { name: name || skillName, description, content: resolvedBody };
     } catch (error) {
-      console.error(`[SKILLS] Failed to load built-in ${skillName}:`, error);
+      log.error(`Failed to load built-in ${skillName}:`, error);
       return null;
     }
   }
@@ -73,12 +76,12 @@ export const loadSkill = (skillName: string): Skill | null => {
       const resolvedBody = body.replaceAll('{{SKILL_DIR}}', customDir.replaceAll('\\', '/'));
       return { name: name || skillName, description, content: resolvedBody, isCustom: true };
     } catch (error) {
-      console.error(`[SKILLS] Failed to load custom ${skillName}:`, error);
+      log.error(`Failed to load custom ${skillName}:`, error);
       return null;
     }
   }
 
-  console.warn(`[SKILLS] Skill not found: ${skillName}`);
+  log.warn(`Skill not found: ${skillName}`);
   return null;
 };
 
@@ -101,7 +104,7 @@ export const loadSkillForSession = (skillName: string, sessionCwd: string): Skil
   // Custom skill lookup would go here if custom skills gain username context
 
   if (!sourceDir) {
-    console.warn(`[SKILLS] Skill not found: ${skillName}`);
+    log.warn(`Skill not found: ${skillName}`);
     return null;
   }
 
@@ -121,7 +124,7 @@ export const loadSkillForSession = (skillName: string, sessionCwd: string): Skil
 
     return { name: name || skillName, description, content: resolvedBody, isCustom };
   } catch (error) {
-    console.error(`[SKILLS] Failed to load skill for session ${skillName}:`, error);
+    log.error(`Failed to load skill for session ${skillName}:`, error);
     return null;
   }
 };
@@ -171,7 +174,7 @@ export const loadAllSkills = (userId?: string): Skill[] => {
         const resolvedBody = body.replaceAll('{{SKILL_DIR}}', skillDir.replaceAll('\\', '/'));
         skills.push({ name: name || dir, description, content: resolvedBody });
       } catch (error) {
-        console.error(`[SKILLS] Failed to load built-in ${dir}:`, error);
+        log.error(`Failed to load built-in ${dir}:`, error);
       }
     }
   }
@@ -196,10 +199,10 @@ export const loadAllSkills = (userId?: string): Skill[] => {
         isCustom: true,
       });
     } catch (error) {
-      console.error(`[SKILLS] Failed to load custom ${id}:`, error);
+      log.error(`Failed to load custom ${id}:`, error);
     }
   }
 
-  console.log(`[SKILLS] Loaded ${skills.length} skills (${Object.keys(registry).length} custom)`);
+  log.info(`Loaded ${skills.length} skills (${Object.keys(registry).length} custom)`);
   return skills;
 };

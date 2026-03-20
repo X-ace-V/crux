@@ -10,6 +10,9 @@ import {
 } from '../services/storage/apiKeys.js';
 import { authenticate } from '../services/session/opencode.js';
 import { globalState } from '../state.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('MODELS');
 
 const PROVIDER_NAMES: Record<string, string> = {
   openai: 'Open AI',
@@ -164,9 +167,9 @@ export const saveProviderKeyRoute = async (
     if (ss.client) {
       try {
         await authenticate(ss, id, apiKey.trim());
-        console.log(`[Models] Authenticated ${id} on session ${ss.sessionId}`);
+        log.info(`Authenticated ${id} on session ${ss.sessionId}`);
       } catch (err) {
-        console.error(`[Models] authenticate() failed for ${id} on session ${ss.sessionId}:`, err);
+        log.error(`authenticate() failed for ${id} on session ${ss.sessionId}:`, err);
       }
     }
   }

@@ -2,6 +2,9 @@
 
 import { getUserPaths } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from './storage.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('API_KEYS');
 
 const VALID_PROVIDERS = [
   'openai', 'anthropic', 'google', 'deepseek',
@@ -20,7 +23,7 @@ type ModelsData = Record<string, StoredKey>;
 
 /** Resolve the models.json path — per-user (username required) */
 const getModelsPath = (username?: string): string => {
-  if (!username) throw new Error('[ApiKeys] username is required for per-user storage');
+  if (!username) throw new Error('username is required for per-user storage');
   return getUserPaths(username).modelsPath;
 };
 
@@ -61,7 +64,7 @@ export const saveProviderKey = (providerId: string, apiKey: string, userId?: str
     savedAt: new Date().toISOString(),
   };
   saveModels(data, userId);
-  console.log(`[ApiKeys] Saved key for ${providerId}`);
+  log.info(`Saved key for ${providerId}`);
 };
 
 export const deleteProviderKey = (providerId: string, userId?: string): boolean => {
@@ -69,7 +72,7 @@ export const deleteProviderKey = (providerId: string, userId?: string): boolean 
   if (!data[providerId]) return false;
   delete data[providerId];
   saveModels(data, userId);
-  console.log(`[ApiKeys] Deleted key for ${providerId}`);
+  log.info(`Deleted key for ${providerId}`);
   return true;
 };
 

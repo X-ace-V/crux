@@ -2,6 +2,9 @@
 import Database from 'better-sqlite3';
 import { getUserPaths } from '../../config.js';
 import { ensureParentDir } from './storage.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('DATABASE');
 
 // ============================================
 // Types (unchanged — kept for all consumers)
@@ -156,7 +159,7 @@ const createTables = () => {
   // Migration: add user_id column if missing (for existing databases)
   try {
     db.exec(`ALTER TABLE sessions ADD COLUMN user_id TEXT`);
-    console.log('[DATABASE] Added user_id column to sessions table');
+    log.info('Added user_id column to sessions table');
   } catch {
     // Column already exists — ignore
   }
@@ -341,7 +344,7 @@ export const initDatabase = async (username?: string): Promise<void> => {
   createTables();
   prepareStatements();
 
-  console.log('[DATABASE] SQLite initialized at', sqlitePath);
+  log.info('SQLite initialized at', sqlitePath);
 };
 
 export const createSession = async (
@@ -366,7 +369,7 @@ export const createSession = async (
     updatedAt: now,
   });
 
-  console.log(`[DATABASE] Created session: ${id}`);
+  log.debug(`Created session: ${id}`);
   return {
     id, userId, title: null, mode, folderPath, sandboxPath,
     opencodeSessionId: null, opencodeProjectId: null,
@@ -449,7 +452,7 @@ export const updateSession = async (
 
   db.prepare(`UPDATE sessions SET ${setClauses.join(', ')} WHERE id = @id`).run(params);
 
-  console.log(`[DATABASE] Updated session: ${id}`);
+  log.debug(`Updated session: ${id}`);
   const updatedRow = stmts.getSession.get(id) as any;
   return updatedRow ? rowToSession(updatedRow, []) : null;
 };
@@ -457,7 +460,7 @@ export const updateSession = async (
 export const deleteSession = async (id: string): Promise<boolean> => {
   const result = stmts.deleteSession.run(id);
   if (result.changes === 0) return false;
-  console.log(`[DATABASE] Deleted session: ${id}`);
+  log.debug(`Deleted session: ${id}`);
   return true;
 };
 
@@ -469,7 +472,7 @@ export const addMessage = async (
 ): Promise<Message | null> => {
   const row = stmts.getSession.get(sessionId) as any;
   if (!row) {
-    console.error(`[DATABASE] addMessage: Session not found: ${sessionId}`);
+    log.error(`addMessage: Session not found: ${sessionId}`);
     return null;
   }
 
@@ -509,7 +512,7 @@ export const addMessage = async (
 
   db.prepare(`UPDATE sessions SET updated_at = ? WHERE id = ?`).run(now, sessionId);
 
-  console.log(`[DATABASE] Added ${message.role} message: ${message.id}`);
+  log.debug(`Added ${message.role} message: ${message.id}`);
   return fullMessage;
 };
 
@@ -519,7 +522,7 @@ export const addMessages = async (
 ): Promise<Message[]> => {
   const row = stmts.getSession.get(sessionId) as any;
   if (!row) {
-    console.error(`[DATABASE] addMessages: Session not found: ${sessionId}`);
+    log.error(`addMessages: Session not found: ${sessionId}`);
     return [];
   }
 
@@ -567,7 +570,7 @@ export const addMessages = async (
 
   batchInsert();
 
-  console.log(`[DATABASE] Added ${messages.length} messages: [${messages.map(m => m.id).join(', ')}]`);
+  log.debug(`Added ${messages.length} messages: [${messages.map(m => m.id).join(', ')}]`);
   return result;
 };
 
@@ -580,7 +583,7 @@ export const updateAssistantMessage = async (
   messageId: string,
   finalText: string
 ): Promise<Message | null> => {
-  console.log(`[DATABASE] updateAssistantMessage:`, {
+  log.debug(`updateAssistantMessage:`, {
     sessionId, messageId, finalTextLength: finalText?.length || 0,
   });
 
@@ -589,13 +592,13 @@ export const updateAssistantMessage = async (
   ).run(finalText, sessionId, messageId);
 
   if (result.changes === 0) {
-    console.error(`[DATABASE] updateAssistantMessage: Message not found: ${messageId}`);
+    log.error(`updateAssistantMessage: Message not found: ${messageId}`);
     return null;
   }
 
   db.prepare(`UPDATE sessions SET updated_at = ? WHERE id = ?`).run(new Date().toISOString(), sessionId);
 
-  console.log(`[DATABASE] Message ${messageId} updated successfully`);
+  log.debug(`Message ${messageId} updated successfully`);
   // Return a minimal message object
   const row = db.prepare(
     `SELECT * FROM messages WHERE session_id = ? AND id = ?`
@@ -613,7 +616,7 @@ export const appendMessagePart = async (
   part: StoredMessagePart
 ): Promise<boolean> => {
   if (!sessionId || !messageId || !part) {
-    console.error(`[DATABASE] appendMessagePart invalid input:`, { sessionId, messageId, partId: part?.id });
+    log.error(`appendMessagePart invalid input:`, { sessionId, messageId, partId: part?.id });
     return false;
   }
 
@@ -623,7 +626,7 @@ export const appendMessagePart = async (
   ).get(sessionId, messageId) as any;
 
   if (!msgRow) {
-    console.warn(`[DATABASE] appendMessagePart: Message not found: ${messageId}`);
+    log.warn(`appendMessagePart: Message not found: ${messageId}`);
     return false;
   }
 
@@ -675,11 +678,11 @@ export const getLastEmptyAssistantMessageId = async (
   `).get(sessionId) as any;
 
   if (row) {
-    console.log(`[DATABASE] Found last empty assistant: ${row.id}`);
+    log.debug(`Found last empty assistant: ${row.id}`);
     return row.id;
   }
 
-  console.log(`[DATABASE] No empty assistant message found in session: ${sessionId}`);
+  log.debug(`No empty assistant message found in session: ${sessionId}`);
   return null;
 };
 
@@ -705,7 +708,7 @@ export const updateLastEmptyAssistantMessage = async (
   finalReasoning?: string,
   parts?: StoredMessagePart[]
 ): Promise<Message | null> => {
-  console.log(`[DATABASE] updateLastEmptyAssistantMessage called:`, {
+  log.debug(`updateLastEmptyAssistantMessage called:`, {
     sessionId,
     finalTextLength: finalText?.length || 0,
     finalReasoningLength: finalReasoning?.length || 0,
@@ -722,12 +725,12 @@ export const updateLastEmptyAssistantMessage = async (
   `).get(sessionId) as any;
 
   if (!msgRow) {
-    console.warn(`[DATABASE] No empty assistant message found in session: ${sessionId}`);
+    log.warn(`No empty assistant message found in session: ${sessionId}`);
     return null;
   }
 
   const messageId = msgRow.id;
-  console.log(`[DATABASE] Found empty assistant message: ${messageId}`);
+  log.debug(`Found empty assistant message: ${messageId}`);
 
   const doUpdate = db.transaction(() => {
     // Update finals
@@ -754,7 +757,7 @@ export const updateLastEmptyAssistantMessage = async (
           timestamp: part.timestamp || 0,
         });
       }
-      console.log(`[DATABASE] Merged parts: ${parts.length}`);
+      log.debug(`Merged parts: ${parts.length}`);
     }
 
     db.prepare(`UPDATE sessions SET updated_at = ? WHERE id = ?`).run(new Date().toISOString(), sessionId);
@@ -771,7 +774,7 @@ export const updateLastEmptyAssistantMessage = async (
   ).all(sessionId, messageId) as any[];
 
   const result = rowToMessage(row, partRows);
-  console.log(`[DATABASE] Message saved:`, {
+  log.debug(`Message saved:`, {
     id: result.id,
     finalTextLength: result.finalText?.length || 0,
     partsCount: result.parts?.length || 0,

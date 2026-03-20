@@ -2,6 +2,9 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { globalState } from '../state.js';
 import { sendSystem } from '../services/sse.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('SSE');
 
 export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
   // CRITICAL: Tell Fastify we're handling the response ourselves
@@ -20,11 +23,11 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
 
   // Add to the set of active SSE clients (supports multiple browser windows)
   globalState.sseClients.add(raw);
-  console.log(`[SSE] Client connected (${globalState.sseClients.size} active)`);
+  log.info(`Client connected (${globalState.sseClients.size} active)`);
   sendSystem('Backend Connected');
 
   req.raw.on('close', () => {
     globalState.sseClients.delete(raw);
-    console.log(`[SSE] Client disconnected (${globalState.sseClients.size} active)`);
+    log.info(`Client disconnected (${globalState.sseClients.size} active)`);
   });
 };

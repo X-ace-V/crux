@@ -7,9 +7,12 @@ import { skillsTools } from './skills-tools.js';
 import { sessionHistoryTools } from './session-history-tools.js';
 import { personalizationTools } from './personalization-tools.js';
 import { generativeUiTools } from './generative-ui-tools.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('CUSTOM_TOOLS');
 
 export const CustomToolsPlugin: Plugin = async () => {
-  console.log('[Custom PLUGIN] Image vision: enabled (auto-injects via chat.message hook)');
+  log.info('Image vision: enabled (auto-injects via chat.message hook)');
 
   return {
     tool: {

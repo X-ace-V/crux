@@ -5,6 +5,9 @@
 import fs from 'fs/promises';
 import axios from 'axios';
 import path from 'path';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('IMAGE');
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg']);
 
@@ -58,7 +61,7 @@ async function readLocalImage(filePath: string, directory: string): Promise<{ ur
   try {
     // Reject absolute paths — only allow relative paths within CWD
     if (path.isAbsolute(filePath)) {
-      console.warn(`[IMAGE] Absolute path rejected: ${filePath}`);
+      log.warn(`Absolute path rejected: ${filePath}`);
       return null;
     }
 
@@ -67,7 +70,7 @@ async function readLocalImage(filePath: string, directory: string): Promise<{ ur
 
     // Prevent path traversal outside the session directory
     if (!resolved.startsWith(normalizedCwd + path.sep) && resolved !== normalizedCwd) {
-      console.warn(`[IMAGE] Path traversal rejected: ${filePath}`);
+      log.warn(`Path traversal rejected: ${filePath}`);
       return null;
     }
 
@@ -78,14 +81,14 @@ async function readLocalImage(filePath: string, directory: string): Promise<{ ur
     const buffer = await fs.readFile(resolved);
     const base64 = buffer.toString('base64');
 
-    console.log(`[IMAGE] Loaded local image: ${path.basename(resolved)} (${mime}, ${Math.round(buffer.length / 1024)}KB)`);
+    log.debug(`Loaded local image: ${path.basename(resolved)} (${mime}, ${Math.round(buffer.length / 1024)}KB)`);
     return {
       url: `data:${mime};base64,${base64}`,
       mime,
       name: path.basename(resolved),
     };
   } catch {
-    console.warn(`[IMAGE] Could not read: ${filePath}`);
+    log.warn(`Could not read: ${filePath}`);
     return null;
   }
 }
@@ -105,14 +108,14 @@ async function fetchRemoteImage(url: string): Promise<{ url: string; mime: strin
     const base64 = Buffer.from(buffer).toString('base64');
     const name = url.split('/').pop()?.split('?')[0] || 'image';
 
-    console.log(`[IMAGE] Fetched remote image: ${url} (${mime}, ${Math.round(buffer.byteLength / 1024)}KB)`);
+    log.debug(`Fetched remote image: ${url} (${mime}, ${Math.round(buffer.byteLength / 1024)}KB)`);
     return {
       url: `data:${mime};base64,${base64}`,
       mime,
       name,
     };
   } catch {
-    console.warn(`[IMAGE] Could not fetch: ${url}`);
+    log.warn(`Could not fetch: ${url}`);
     return null;
   }
 }
@@ -134,7 +137,7 @@ export const imageMessageHook = async (
     (p: any) => p.type === 'file' && (p.mime?.startsWith('image/') || p.url?.startsWith('data:image/'))
   );
   if (hasExistingImages) {
-    console.log('[IMAGE] Skipping auto-injection — images already present in prompt');
+    log.debug('Skipping auto-injection — images already present in prompt');
     return;
   }
 
@@ -146,7 +149,7 @@ export const imageMessageHook = async (
   const refs = extractImageReferences(fullText);
   if (refs.length === 0) return;
 
-  console.log(`[IMAGE] Found ${refs.length} image reference(s) in message:`, refs);
+  log.debug(`Found ${refs.length} image reference(s) in message:`, refs);
 
   // Resolve project directory from the first text part or cwd
   const directory = process.cwd();
@@ -180,6 +183,6 @@ export const imageMessageHook = async (
     } else {
       output.parts.push(...injected);
     }
-    console.log(`[IMAGE] Injected ${injected.length} image(s) into prompt`);
+    log.info(`Injected ${injected.length} image(s) into prompt`);
   }
 };

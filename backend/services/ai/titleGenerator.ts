@@ -1,6 +1,9 @@
 // services/titleGenerator.ts
 import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
 import { getProviderKey } from '../storage/apiKeys.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('TITLE');
 
 const TITLE_PROMPT = `You are a title generator. You output ONLY a thread title. Nothing else.
 
@@ -77,8 +80,8 @@ export const generateTitle = async (userMessage: string, username?: string): Pro
     const model = getTitleModel(username);
     const response = await model.invoke(`${TITLE_PROMPT} ${userMessage}`);
 
-    let title = typeof response.content === 'string' 
-      ? response.content 
+    let title = typeof response.content === 'string'
+      ? response.content
       : '';
 
     // Clean up the title
@@ -93,10 +96,10 @@ export const generateTitle = async (userMessage: string, username?: string): Pro
       title = 'New conversation';
     }
 
-    console.log(`[TITLE] Generated: "${title}" from: "${userMessage.slice(0, 30)}..."`);
+    log.info(`Generated: "${title}" from: "${userMessage.slice(0, 30)}..."`);
     return title;
   } catch (error) {
-    console.error('[TITLE] Generation failed:', error);
+    log.error('Generation failed:', error);
     return 'New conversation';
   }
 };

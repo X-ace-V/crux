@@ -10,9 +10,12 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import axios from 'axios';
 import { IS_WINDOWS, CHROME_BRIDGE_PORT } from '../../config.js';
+import { createLogger } from '../../utils/logger.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const log = createLogger('CHROME');
 
 const getNativeHostManifestPath = (): string => {
   const home = os.homedir();
@@ -79,21 +82,21 @@ export const registerNativeHost = (): Promise<void> => {
   return new Promise((resolve, reject) => {
     const cliPath = path.resolve(__dirname, '..', '..', 'node_modules', 'mcp-chrome-bridge', 'dist', 'cli.js');
 
-    console.log('[ChromeBridge] Registering native messaging host...');
+    log.info('Registering native messaging host...');
 
     execFile('node', [cliPath, 'register', '--detect'], { timeout: 15000 }, (err, stdout, stderr) => {
-      if (stdout) console.log('[ChromeBridge]', stdout.replace(/\x1b\[[0-9;]*m/g, '').trim());
-      if (stderr) console.warn('[ChromeBridge:err]', stderr.trim());
+      if (stdout) log.debug(stdout.replace(/\x1b\[[0-9;]*m/g, '').trim());
+      if (stderr) log.warn(stderr.trim());
 
       if (err) {
-        console.error('[ChromeBridge] Registration failed:', err?.message);
+        log.error('Registration failed:', err?.message);
         // Don't reject — registration failure is non-fatal (might already be registered)
         resolve();
         return;
       }
 
       registered = true;
-      console.log('[ChromeBridge] Native messaging host registered');
+      log.info('Native messaging host registered');
       resolve();
     });
   });
@@ -113,9 +116,9 @@ export const killBridgeProcess = (): Promise<void> => {
 
     exec(cmd, { timeout: 5000, shell: IS_WINDOWS ? 'cmd.exe' : '/bin/sh' }, (err) => {
       if (err) {
-        console.log(`[ChromeBridge] No process to kill on port ${CHROME_BRIDGE_PORT} (or already dead)`);
+        log.debug(`No process to kill on port ${CHROME_BRIDGE_PORT} (or already dead)`);
       } else {
-        console.log(`[ChromeBridge] Killed bridge process on port ${CHROME_BRIDGE_PORT}`);
+        log.info(`Killed bridge process on port ${CHROME_BRIDGE_PORT}`);
       }
       resolve();
     });
@@ -148,5 +151,5 @@ export const startChromeBridge = async (): Promise<void> => {
  * Chrome manages the native messaging host lifecycle.
  */
 export const stopChromeBridge = async (): Promise<void> => {
-  console.log('[ChromeBridge] Stop requested (no-op — Chrome manages the bridge process)');
+  log.debug('Stop requested (no-op — Chrome manages the bridge process)');
 };

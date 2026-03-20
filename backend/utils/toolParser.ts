@@ -1,5 +1,9 @@
 // utils/toolParser.ts
 
+import { createLogger } from './logger.js';
+
+const log = createLogger('TOOL_PARSER');
+
 const tryParseJSON = (str: string): any => {
   try { return JSON.parse(str); } catch { return null; }
 };
@@ -163,7 +167,7 @@ export const parseToolData = (
       }
 
       const projectUrl = projectId ? `https://stitch.withgoogle.com/projects/${projectId}` : '';
-      console.log(`[STITCH PARSER] projectId extraction: candidates=${JSON.stringify(candidateNames).substring(0, 300)}, projectId=${projectId || 'NONE'}`);
+      log.debug(`Stitch projectId extraction: candidates=${JSON.stringify(candidateNames).substring(0, 300)}, projectId=${projectId || 'NONE'}`);
 
       if (firstImageUrl || allScreens.length > 0 || singleCode) {
         parsed.displayType = 'mcp_app';
@@ -178,7 +182,7 @@ export const parseToolData = (
           title: 'Stitch',
           textContent: typeof output === 'string' ? output : '',
         };
-        console.log(`[STITCH PARSER] ${toolName}: screens=${allScreens.length}, imageUrl=${firstImageUrl ? 'YES' : 'NO'}, codeUrl=${allScreens[0]?.codeUrl ? 'YES' : 'NO'}, code=${singleCode ? 'YES' : 'NO'}, projectId=${projectId || 'NONE'}`);
+        log.debug(`${toolName}: screens=${allScreens.length}, imageUrl=${firstImageUrl ? 'YES' : 'NO'}, codeUrl=${allScreens[0]?.codeUrl ? 'YES' : 'NO'}, code=${singleCode ? 'YES' : 'NO'}, projectId=${projectId || 'NONE'}`);
         return parsed;
       }
     }
@@ -358,7 +362,7 @@ export const parseToolData = (
         todos: output?.todos || output?.items || (Array.isArray(output) ? output : []),
       };
       break;
-    
+
     case 'web_search':
       parsed.displayType = 'web';
       parsed.data = {
@@ -419,9 +423,9 @@ const parseWebSearchResults = (output: any): any[] => {
 
   const results: any[] = [];
   const lines = output.split('\n');
-  
+
   let currentResult: any = null;
-  
+
   for (const line of lines) {
     // Match pattern: [1] Title
     const titleMatch = line.match(/^\[(\d+)\]\s+(.+)$/);
@@ -450,7 +454,7 @@ const parseWebSearchResults = (output: any): any[] => {
   }
 
   if (currentResult) results.push(currentResult);
-  
+
   return results;
 };
 
@@ -459,7 +463,7 @@ const parseWebSearchResults = (output: any): any[] => {
  */
 const parseSkillCount = (output: any): number => {
   if (!output || typeof output !== 'string') return 0;
-  
+
   const match = output.match(/Available Skills \((\d+)\)/);
   return match ? parseInt(match[1]) : 0;
 };
@@ -472,9 +476,9 @@ const parseSkillsList = (output: any): any[] => {
 
   const skills: any[] = [];
   const lines = output.split('\n');
-  
+
   let currentSkill: any = null;
-  
+
   for (const line of lines) {
     // Match pattern: 1. skill-name
     const skillMatch = line.match(/^(\d+)\.\s+(.+)$/);
@@ -495,6 +499,6 @@ const parseSkillsList = (output: any): any[] => {
   }
 
   if (currentSkill) skills.push(currentSkill);
-  
+
   return skills;
 };

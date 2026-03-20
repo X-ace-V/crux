@@ -20,6 +20,8 @@ import {
 } from '../utils/messageStateHelpers.js';
 import { getCurrentAssistantMessageId, resetMessageTracking } from './messageHandlers.js';
 import { onSessionIdle as channelOnSessionIdle } from '../channels/channelRouter.js';
+import { createLogger } from '../utils/logger.js';
+const log = createLogger('SESSION');
 
 export interface SessionStatusProperties {
   status?: any;
@@ -47,7 +49,7 @@ const getMessageIdForDiff = (sessionState: SessionState): string | null => {
 
 export const handleSessionStatus = (properties: SessionStatusProperties, sessionState: SessionState): void => {
   const status = properties.status || properties;
-  console.log(`[SESSION STATUS] (${sessionState.sessionId}): ${JSON.stringify(status)}`);
+  log.debug(`(${sessionState.sessionId}): ${JSON.stringify(status)}`);
 
   // Clear pending diffs on session start
   if (status === 'started' || status?.state === 'started') {
@@ -63,12 +65,12 @@ export const handleSessionStatus = (properties: SessionStatusProperties, session
  */
 export const handleSessionIdle = async (sessionState: SessionState): Promise<void> => {
   const sessionId = sessionState.sessionId;
-  console.log(`[SESSION IDLE] (${sessionId})`);
+  log.info(`Session idle (${sessionId})`);
 
   if (sessionId) {
     const pendingMessageIds = getPendingMessageIds(sessionState);
 
-    console.log(`[SESSION IDLE] Saving ${pendingMessageIds.length} pending messages`);
+    log.info(`Saving ${pendingMessageIds.length} pending messages`);
 
     for (const sdkMessageId of pendingMessageIds) {
       try {
@@ -80,8 +82,8 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
         const finalReasoning = getFinalReasoning(sdkMessageId, sessionState);
         const allParts = getAllParts(sdkMessageId, sessionState);
 
-        console.log(
-          `[SAVING] Message: ${sdkMessageId}\n` +
+        log.debug(
+          `Saving message: ${sdkMessageId}\n` +
           `  - Text: ${finalText.length} chars\n` +
           `  - Reasoning: ${finalReasoning.length} chars\n` +
           `  - Parts: ${allParts.length}`
@@ -97,19 +99,19 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
         );
 
         if (savedMessage) {
-          console.log(`[SAVED] Message ${sdkMessageId} -> DB ID: ${savedMessage.id}`);
+          log.debug(`Saved message ${sdkMessageId} -> DB ID: ${savedMessage.id}`);
         } else {
-          console.warn(`[SAVED] No message was updated for session: ${sessionId}`);
+          log.warn(`No message was updated for session: ${sessionId}`);
         }
 
       } catch (err) {
-        console.error(`[DB] Failed to save message ${sdkMessageId}:`, err);
+        log.error(`Failed to save message ${sdkMessageId}:`, err);
       }
     }
 
     // Deliver response to messaging channels (before clearing pending messages)
     await channelOnSessionIdle(sessionState).catch(err => {
-      console.error('[SESSION IDLE] Channel delivery error:', err);
+      log.error('Channel delivery error:', err);
     });
 
     // Clear all pending messages from memory
@@ -136,19 +138,19 @@ export const handleSessionDiff = (properties: SessionDiffProperties, sessionStat
   const filePath = properties.path;
   const diffString = properties.diff;
 
-  console.log(`[FILE CHANGE]: ${filePath}`);
-
   if (!filePath) {
-    console.warn('[FILE CHANGE] No file path provided, skipping');
+    log.debug('File change: no path, skipping');
     return;
   }
+
+  log.debug(`File change: ${filePath}`);
 
   const sessionId = sessionState.sessionId;
   const messageId = getMessageIdForDiff(sessionState);
 
   // If no messageId yet, queue the diff
   if (!messageId) {
-    console.warn(`[FILE CHANGE] No messageId available, queuing diff for: ${filePath}`);
+    log.debug(`No messageId available, queuing diff for: ${filePath}`);
     sessionState.pendingDiffs.push({
       path: filePath,
       diffString,
@@ -185,8 +187,8 @@ const processDiff = (
   // Use ULID for part ID to ensure proper chronological sorting
   const partId = ulid();
 
-  console.log(`[FILE CHANGE] Processing diff for message: ${sdkMessageId}, path: ${filePath}`);
-  console.log(`[FILE CHANGE] Parsed diff:`, parsedDiff ? {
+  log.debug(`Processing diff for message: ${sdkMessageId}, path: ${filePath}`);
+  log.debug('Parsed diff:', parsedDiff ? {
     operation: parsedDiff.operation,
     summary: parsedDiff.summary,
     hunksCount: parsedDiff.hunks.length,
@@ -205,7 +207,7 @@ const processDiff = (
       sessionState,
     );
 
-    console.log(`[FILE CHANGE] Added diff part: ${fileDiffPart.id}, order: ${fileDiffPart.order}`);
+    log.debug(`Added diff part: ${fileDiffPart.id}, order: ${fileDiffPart.order}`);
 
     // Store to DB incrementally using mapped DB messageId
     if (sessionId) {
@@ -222,9 +224,9 @@ const processDiff = (
           raw: fileDiffPart.raw,
           timestamp: fileDiffPart.timestamp,
           order: fileDiffPart.order,
-        }).catch((err) => console.error('[DB] Failed to append file diff:', err));
+        }).catch((err) => log.error('Failed to append file diff:', err));
       } else {
-        console.log(`[FILE CHANGE] No DB mapping yet for ${sdkMessageId}, will save at session.idle`);
+        log.debug(`No DB mapping yet for ${sdkMessageId}, will save at session.idle`);
       }
     }
   }
@@ -245,7 +247,7 @@ const processDiff = (
 export const processQueuedDiffs = (sdkMessageId: string, sessionId: string | null, sessionState: SessionState): void => {
   if (sessionState.pendingDiffs.length === 0) return;
 
-  console.log(`[FILE CHANGE] Processing ${sessionState.pendingDiffs.length} queued diffs for message: ${sdkMessageId}`);
+  log.debug(`Processing ${sessionState.pendingDiffs.length} queued diffs for message: ${sdkMessageId}`);
 
   for (const pending of sessionState.pendingDiffs) {
     processDiff(pending.path, pending.diffString, sdkMessageId, sessionId, sessionState);
@@ -262,5 +264,5 @@ export const resetSessionTracking = (sessionState: SessionState): void => {
   sessionState.pendingDiffs = [];
   clearAllMessageIdMappings(sessionState);
   resetMessageTracking(sessionState);
-  console.log(`[SESSION] Session tracking reset for ${sessionState.sessionId}`);
+  log.debug(`Session tracking reset for ${sessionState.sessionId}`);
 };

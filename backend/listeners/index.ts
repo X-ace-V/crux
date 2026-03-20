@@ -3,6 +3,9 @@ import { SessionState, globalState } from '../state.js';
 import { sendSSE, sendError } from '../services/sse.js';
 import { handleMessagePartUpdated, handleMessageUpdated, resetMessageTracking } from './messageHandlers.js';
 import { handleSessionStatus, handleSessionIdle, handleSessionDiff } from './sessionHandlers.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('LISTENER');
 
 interface EventProperties {
   [key: string]: any;
@@ -46,12 +49,12 @@ export const startEventListener = async (sessionState: SessionState): Promise<vo
 
   try {
     const events = await sessionState.client.event.subscribe();
-    console.log(`[LISTENER] Subscribed for session ${sessionState.sessionId}.`);
+    log.info(`Subscribed for session ${sessionState.sessionId}.`);
 
     for await (const event of events.stream as AsyncIterable<Event>) {
       // Check if aborted
       if (abortController.signal.aborted) {
-        console.log(`[LISTENER] Aborted for session ${sessionState.sessionId}`);
+        log.info(`Aborted for session ${sessionState.sessionId}`);
         break;
       }
 
@@ -72,7 +75,7 @@ export const startEventListener = async (sessionState: SessionState): Promise<vo
 
         case 'session.idle':
           handleSessionIdle(sessionState).catch((err) => {
-            console.error('[SESSION IDLE ERROR]', err);
+            log.error('Session idle error:', err);
             sendError(err.message);
           });
           break;
@@ -101,17 +104,17 @@ export const startEventListener = async (sessionState: SessionState): Promise<vo
 
         default:
           if (!type.startsWith('session.') && !type.startsWith('server.')) {
-            console.log(`[UNHANDLED]: ${type}`, properties);
+            log.debug(`Unhandled event: ${type}`, properties);
           }
       }
     }
   } catch (err) {
     // Don't log abort errors as crashes
     if (abortController.signal.aborted) {
-      console.log(`[LISTENER] Cleanly stopped for session ${sessionState.sessionId}`);
+      log.info(`Cleanly stopped for session ${sessionState.sessionId}`);
       return;
     }
-    console.error(`[LISTENER CRASH] Session ${sessionState.sessionId}:`, err);
+    log.error(`Crash for session ${sessionState.sessionId}:`, err);
     sendError((err as Error).message);
   }
 };
@@ -119,7 +122,7 @@ export const startEventListener = async (sessionState: SessionState): Promise<vo
 // --- Todo Updated Handler ---
 function handleTodoUpdated(properties: TodoUpdatedProperties): void {
   const todos = properties.todos || [];
-  console.log(`[TODO UPDATED]: ${todos.length} items`);
+  log.debug(`Todo updated: ${todos.length} items`);
 
   sendSSE('todo_updated', {
     sessionId: properties.sessionID,
@@ -135,7 +138,7 @@ function handleTodoUpdated(properties: TodoUpdatedProperties): void {
 // --- File Edited Handler ---
 function handleFileEdited(properties: FileEditedProperties, sessionState: SessionState): void {
   const filePath = properties.file;
-  console.log(`[FILE EDITED]: ${filePath}`);
+  log.debug(`File edited: ${filePath}`);
 
   sendSSE('file_edited', {
     path: filePath,

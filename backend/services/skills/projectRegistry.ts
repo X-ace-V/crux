@@ -4,6 +4,9 @@
 import path from 'path';
 import { getUserPaths } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('PROJECTS');
 
 export interface RegisteredProject {
   path: string;
@@ -17,7 +20,7 @@ interface RegisteredProjectsData {
 
 /** Resolve the registry path — per-user (username required) */
 const getRegistryPath = (username?: string): string => {
-  if (!username) throw new Error('[ProjectRegistry] username is required for per-user storage');
+  if (!username) throw new Error('username is required for per-user storage');
   return getUserPaths(username).registeredProjectsPath;
 };
 
@@ -48,7 +51,7 @@ export const registerProject = (folderPath: string, userId?: string): Registered
   }
 
   saveRegistry(data, userId);
-  console.log(`[ProjectRegistry] Registered project: ${name} (${normalized})`);
+  log.info(`Registered project: ${name} (${normalized})`);
   return existing || data.projects[data.projects.length - 1];
 };
 
@@ -73,6 +76,6 @@ export const removeProject = (folderPath: string, userId?: string): boolean => {
 
   data.projects.splice(index, 1);
   saveRegistry(data, userId);
-  console.log(`[ProjectRegistry] Removed project: ${normalized}`);
+  log.info(`Removed project: ${normalized}`);
   return true;
 };

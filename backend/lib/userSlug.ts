@@ -3,6 +3,9 @@
 // Slug is stored in the User.slug column in Neon for consistency.
 
 import { prisma } from './prisma.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('AUTH');
 
 /**
  * Slugify a name: lowercase, replace non-alphanumeric with hyphens, trim hyphens.
@@ -44,6 +47,6 @@ export const resolveUserSlug = async (userId: string): Promise<string> => {
     data: { slug },
   });
 
-  console.log(`[USER_SLUG] Assigned slug "${slug}" to user ${userId}`);
+  log.info(`Assigned slug "${slug}" to user ${userId}`);
   return slug;
 };

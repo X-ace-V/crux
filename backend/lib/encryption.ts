@@ -3,6 +3,9 @@
 // Uses Node.js built-in crypto — zero external dependencies
 
 import crypto from 'crypto';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('ENCRYPTION');
 
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12; // GCM standard
@@ -20,9 +23,10 @@ export const ensureEncryptionKey = (): void => {
   if (!keyHex) {
     // Auto-generate and warn if missing (development convenience)
     const generated = crypto.randomBytes(32).toString('hex');
-    console.warn('[ENCRYPTION] ENCRYPTION_KEY not set. Auto-generated for this session:');
-    console.warn(`[ENCRYPTION] ENCRYPTION_KEY=${generated}`);
-    console.warn('[ENCRYPTION] Add this to your .env file to persist encrypted data across restarts.');
+    log.warn(
+      `ENCRYPTION_KEY not set. Auto-generated for this session: ENCRYPTION_KEY=${generated} — ` +
+      'Add this to your .env file to persist encrypted data across restarts.'
+    );
     process.env.ENCRYPTION_KEY = generated;
     encryptionKey = Buffer.from(generated, 'hex');
     return;
@@ -36,7 +40,7 @@ export const ensureEncryptionKey = (): void => {
   }
 
   encryptionKey = Buffer.from(keyHex, 'hex');
-  console.log('[ENCRYPTION] Encryption key loaded');
+  log.info('Encryption key loaded');
 };
 
 /**

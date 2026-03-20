@@ -17,6 +17,9 @@ import { generateSandboxSystemPrompt } from '../../services/session/systemPrompt
 import { getAllProviderKeys } from '../../services/storage/apiKeys.js';
 import { getDynamicDefaults } from '../../config/modelConfig.js';
 import { buildMCPConfig } from '../../services/mcp/mcp.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('START_SESSION');
 
 // Prevent concurrent start-session calls from creating duplicate sandboxes
 const startingUsers = new Set<string>();
@@ -83,7 +86,7 @@ export const startSessionRoute = async (
       sandboxMode: true,
     });
 
-    console.log(`[START_SESSION] Boot sandbox created for ${username}: ${bootSessionId} → ${sessionState.sandboxPath}`);
+    log.info(`Boot sandbox created for ${username}: ${bootSessionId} → ${sessionState.sandboxPath}`);
 
     // 5. Determine default model from configured keys
     const storedKeys = getAllProviderKeys(username);
@@ -101,7 +104,7 @@ export const startSessionRoute = async (
           parts: [{ type: 'text', text: sandboxPrompt }],
         },
       });
-      console.log(`[START_SESSION] Sandbox system prompt injected for ${username}`);
+      log.debug(`Sandbox system prompt injected for ${username}`);
     }
 
     // 7. Set as active session
@@ -119,7 +122,7 @@ export const startSessionRoute = async (
     };
   } catch (err) {
     startingUsers.delete(userId);
-    console.error(`[START_SESSION] Failed for ${username}:`, err);
+    log.error(`Failed for ${username}:`, err);
     return reply.code(500).send({ error: 'Failed to start session' });
   }
 };

@@ -10,6 +10,9 @@ const WHATSAPP_AUTH_DIR = path.join(CRUX_DATA_DIR, 'whatsapp-auth');
 import { sendSSE } from '../../services/sse.js';
 import { sendChannelError } from '../errors/channelErrors.js';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../types.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('WHATSAPP');
 
 // Baileys is a CJS library; dynamic import for ESM compat
 let makeWASocket: any;
@@ -71,12 +74,12 @@ export class WhatsAppService implements ChannelAdapter {
   }
 
   async initialize(): Promise<void> {
-    console.log('[WHATSAPP] Initializing...');
+    log.info('Initializing...');
 
     try {
       await loadBaileys();
     } catch (err) {
-      console.error('[WHATSAPP] Failed to load Baileys:', err);
+      log.error('Failed to load Baileys:', err);
       sendChannelError('whatsapp', 'INIT_FAILED');
       throw err;
     }
@@ -93,15 +96,15 @@ export class WhatsAppService implements ChannelAdapter {
         level: 'silent',
         info: () => {},
         debug: () => {},
-        warn: (...args: any[]) => console.warn('[WHATSAPP]', ...args),
-        error: (...args: any[]) => console.error('[WHATSAPP]', ...args),
+        warn: (...args: any[]) => log.warn('Baileys:', ...args),
+        error: (...args: any[]) => log.error('Baileys:', ...args),
         trace: () => {},
         child: () => ({
           level: 'silent',
           info: () => {},
           debug: () => {},
-          warn: (...args: any[]) => console.warn('[WHATSAPP]', ...args),
-          error: (...args: any[]) => console.error('[WHATSAPP]', ...args),
+          warn: (...args: any[]) => log.warn('Baileys:', ...args),
+          error: (...args: any[]) => log.error('Baileys:', ...args),
           trace: () => {},
           child: () => ({}),
         }),
@@ -114,7 +117,7 @@ export class WhatsAppService implements ChannelAdapter {
 
       if (qr) {
         this.currentQR = qr;
-        console.log('[WHATSAPP] QR code generated — scan via the app');
+        log.info('QR code generated — scan via the app');
         sendSSE('whatsapp_qr', { qr });
       }
 
@@ -125,11 +128,11 @@ export class WhatsAppService implements ChannelAdapter {
         const statusCode = lastDisconnect?.error?.output?.statusCode;
         const reason = lastDisconnect?.error?.output?.payload?.error;
 
-        console.log(`[WHATSAPP] Connection closed: ${reason || statusCode || 'unknown'}`);
+        log.info(`Connection closed: ${reason || statusCode || 'unknown'}`);
 
         if (statusCode === DisconnectReason?.loggedOut) {
           // Auth invalidated — clear saved auth and re-initialize for fresh QR
-          console.log('[WHATSAPP] Logged out. Clearing auth and generating fresh QR...');
+          log.info('Logged out. Clearing auth and generating fresh QR...');
           sendSSE('whatsapp_status', { status: 'logged_out' });
           sendChannelError('whatsapp', 'LOGGED_OUT');
           this.socket = null;
@@ -140,12 +143,12 @@ export class WhatsAppService implements ChannelAdapter {
           // Reconnect with exponential backoff
           this.reconnectAttempts++;
           const delay = Math.min(1000 * Math.pow(1.5, this.reconnectAttempts), 30000);
-          console.log(`[WHATSAPP] Reconnecting in ${Math.round(delay)}ms (attempt ${this.reconnectAttempts})`);
+          log.info(`Reconnecting in ${Math.round(delay)}ms (attempt ${this.reconnectAttempts})`);
           sendSSE('whatsapp_status', { status: 'reconnecting', attempt: this.reconnectAttempts });
           sendChannelError('whatsapp', 'CONNECTION_LOST', undefined, true);
           setTimeout(() => this.initialize(), delay);
         } else {
-          console.error('[WHATSAPP] Max reconnection attempts reached');
+          log.error('Max reconnection attempts reached');
           sendSSE('whatsapp_status', { status: 'disconnected' });
           sendChannelError('whatsapp', 'MAX_RECONNECT');
         }
@@ -155,7 +158,7 @@ export class WhatsAppService implements ChannelAdapter {
         this.connected = true;
         this.currentQR = null;
         this.reconnectAttempts = 0;
-        console.log('[WHATSAPP] Connected successfully');
+        log.info('Connected successfully');
         sendSSE('whatsapp_status', { status: 'connected' });
       }
     });
@@ -203,9 +206,9 @@ export class WhatsAppService implements ChannelAdapter {
             text = caption || `Sent a file: ${filename}`;
             fileAttachment = { buffer, mimetype, filename };
 
-            console.log(`[WHATSAPP] Media received from ${displayName}: ${filename} (${mimetype})`);
+            log.debug(`Media received from ${displayName}: ${filename} (${mimetype})`);
           } catch (err) {
-            console.error(`[WHATSAPP] Failed to download media from ${displayName}:`, err);
+            log.error(`Failed to download media from ${displayName}:`, err);
             sendChannelError('whatsapp', 'MEDIA_DOWNLOAD_FAILED');
           }
         }
@@ -223,7 +226,7 @@ export class WhatsAppService implements ChannelAdapter {
           fileAttachment,
         };
 
-        console.log(`[WHATSAPP] Message from ${displayName}: ${text.substring(0, 50)}${text.length > 50 ? '...' : ''}`);
+        log.debug(`Message from ${displayName}: ${text.substring(0, 50)}${text.length > 50 ? '...' : ''}`);
 
         if (this.onMessage) {
           this.onMessage(channelMsg);
@@ -234,7 +237,7 @@ export class WhatsAppService implements ChannelAdapter {
 
   async shutdown(): Promise<void> {
     if (this.socket) {
-      console.log('[WHATSAPP] Shutting down...');
+      log.info('Shutting down...');
       this.socket.end(undefined);
       this.socket = null;
       this.connected = false;
@@ -243,11 +246,11 @@ export class WhatsAppService implements ChannelAdapter {
 
   async logout(): Promise<void> {
     if (this.socket) {
-      console.log('[WHATSAPP] Logging out...');
+      log.info('Logging out...');
       try {
         await this.socket.logout();
       } catch (err) {
-        console.warn('[WHATSAPP] Logout call failed, forcing shutdown:', err);
+        log.warn('Logout call failed, forcing shutdown:', err);
       }
       this.socket.end(undefined);
       this.socket = null;
@@ -261,10 +264,10 @@ export class WhatsAppService implements ChannelAdapter {
     try {
       if (fs.existsSync(WHATSAPP_AUTH_DIR)) {
         fs.rmSync(WHATSAPP_AUTH_DIR, { recursive: true, force: true });
-        console.log('[WHATSAPP] Auth state cleared');
+        log.info('Auth state cleared');
       }
     } catch (err) {
-      console.error('[WHATSAPP] Failed to clear auth state:', err);
+      log.error('Failed to clear auth state:', err);
     }
   }
 

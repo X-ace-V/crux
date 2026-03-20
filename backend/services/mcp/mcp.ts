@@ -1,6 +1,9 @@
 // services/mcp.ts
 import { isConnectorConnected } from './connectors.js';
 import { MCP_AUTH_CONFIGS, initCustomMCPs, isCustomMCP } from './mcpAuth.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('MCP');
 
 export interface MCPServerConfig {
   type: 'remote' | 'local';

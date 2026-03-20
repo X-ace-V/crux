@@ -28,9 +28,12 @@ import { buildConversationReplay } from '../../services/session/contextReplay.js
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 import { getAgentIds } from '../../config/agentRegistry.js';
 import { isCustomMCP, getMCPAuthConfig } from '../../services/mcp/mcpAuth.js';
+import { createLogger } from '../../utils/logger.js';
 import type { SessionState } from '../../state.js';
 import fs from 'fs';
 import path from 'path';
+
+const log = createLogger('CHAT');
 
 /**
  * Connect a single MCP on-demand if not already connected for this session.
@@ -40,7 +43,7 @@ async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Pr
   if (!sessionState.client) return;
 
   if (sessionState.connectedMcpIds.has(mcpId)) {
-    console.log(`[CHAT] MCP ${mcpId} already connected, reusing`);
+    log.debug(`MCP ${mcpId} already connected, reusing`);
     return;
   }
 
@@ -69,7 +72,7 @@ async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Pr
   await sessionState.client.mcp.connect({ path: { name: mcpId } });
   sessionState.connectedMcpIds.add(mcpId);
   sessionState.activeMcpId = mcpId;
-  console.log(`[CHAT] Connected MCP on-demand: ${mcpId}`);
+  log.info(`Connected MCP on-demand: ${mcpId}`);
 }
 
 interface ChatImage {
@@ -125,9 +128,9 @@ async function buildPromptParts(
           mime: imageData.mimeType,
         });
 
-        console.log(`[CHAT] Added image: ${img.id} (${imageData.mimeType})`);
+        log.debug(`Added image: ${img.id} (${imageData.mimeType})`);
       } else {
-        console.warn(`[CHAT] Failed to load image: ${img.id}`);
+        log.warn(`Failed to load image: ${img.id}`);
       }
     }
   }
@@ -181,8 +184,8 @@ export const cancelRoute = async (req: FastifyRequest<{ Body: CancelBody }>, rep
 
   const sessionState = smGetSession(sessionId);
   if (!sessionState || !sessionState.client || !sessionState.opencodeSession?.id) {
-    console.warn(`[CANCEL] 404 — sessionId=${sessionId}, found=${!!sessionState}, client=${!!sessionState?.client}, opcSession=${!!sessionState?.opencodeSession}, opcId=${sessionState?.opencodeSession?.id || 'null'}`);
-    console.warn(`[CANCEL] Active sessions: [${Array.from(globalState.sessions.keys()).join(', ')}]`);
+    log.warn(`404 — sessionId=${sessionId}, found=${!!sessionState}, client=${!!sessionState?.client}, opcSession=${!!sessionState?.opencodeSession}, opcId=${sessionState?.opencodeSession?.id || 'null'}`);
+    log.warn(`Active sessions: [${Array.from(globalState.sessions.keys()).join(', ')}]`);
     return reply.code(404).send({ error: 'No active session found' });
   }
 
@@ -190,10 +193,10 @@ export const cancelRoute = async (req: FastifyRequest<{ Body: CancelBody }>, rep
     await sessionState.client.session.abort({
       path: { id: sessionState.opencodeSession.id },
     });
-    console.log(`[CHAT] Cancelled generation for session: ${sessionId}`);
+    log.info(`Cancelled generation for session: ${sessionId}`);
     return { success: true };
   } catch (error) {
-    console.error('[CHAT] Cancel error:', error);
+    log.error('Cancel error:', error);
     return reply.code(500).send({ error: (error as Error).message });
   }
 };
@@ -260,14 +263,14 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         // Case 1: Virgin boot server — adopt it with this session's UUID
         reassignSessionId(fallback.sessionId, sessionId);
         activeState = smGetSession(sessionId)!;
-        console.log(`[CHAT] Adopted boot server as session: ${sessionId} (folder: ${activeState.sandboxPath})`);
+        log.info(`Adopted boot server as session: ${sessionId} (folder: ${activeState.sandboxPath})`);
 
         // Connect the selected MCP on-demand if specified
         if (mcpId && activeState.client) {
           try {
             await connectMcpIfNeeded(activeState, mcpId);
           } catch (err) {
-            console.warn(`[CHAT] Failed to connect MCP ${mcpId}:`, err);
+            log.warn(`Failed to connect MCP ${mcpId}:`, err);
           }
         }
       }
@@ -279,7 +282,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         return reply.code(503).send({ error: 'Maximum concurrent sessions reached. Close a session first.' });
       }
 
-      console.log(`[CHAT] Spawning new OpenCode server for session: ${sessionId}`);
+      log.info(`Spawning new OpenCode server for session: ${sessionId}`);
       try {
         const chatUserId = (req as any).authUser?.id || '';
         const chatUsername = (req as any).authUser?.slug || '';
@@ -302,7 +305,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
             path: { id: newState.opencodeSession.id },
             body: { noReply: true, parts: [{ type: 'text', text: sandboxPrompt }] },
           });
-          console.log(`[CHAT] System prompt injected for new session: ${sessionId}`);
+          log.debug(`System prompt injected for new session: ${sessionId}`);
 
           // Inject conversation history if this is an existing session with prior messages
           const existingDbSession = await getSession(sessionId);
@@ -312,7 +315,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
               path: { id: newState.opencodeSession.id },
               body: { noReply: true, parts: [{ type: 'text', text: conversationContext }] },
             });
-            console.log(`[CHAT] Conversation context injected (${existingDbSession.messages.length} messages)`);
+            log.debug(`Conversation context injected (${existingDbSession.messages.length} messages)`);
           }
         }
 
@@ -324,13 +327,13 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           try {
             await connectMcpIfNeeded(newState, mcpId);
           } catch (err) {
-            console.warn(`[CHAT] Failed to connect MCP ${mcpId}:`, err);
+            log.warn(`Failed to connect MCP ${mcpId}:`, err);
           }
         }
 
         activeState = newState;
       } catch (err) {
-        console.error(`[CHAT] Failed to spawn server for ${sessionId}:`, err);
+        log.error(`Failed to spawn server for ${sessionId}:`, err);
         return reply.code(503).send({ error: 'Failed to start OpenCode server. Please try again.' });
       }
     }
@@ -346,7 +349,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     try {
       await authenticate(activeState, provider, providerKey);
     } catch (err) {
-      console.error(`[CHAT] Failed to authenticate ${provider}:`, err);
+      log.error(`Failed to authenticate ${provider}:`, err);
     }
   }
 
@@ -359,7 +362,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     if (!session) {
       const mode = activeState.isSandboxMode ? 'sandbox' : 'opencode';
       session = await createSession(sessionId, mode, activeState.folderPath, activeState.sandboxPath);
-      console.log(`[CHAT] Created new ${mode} DB session: ${sessionId}`);
+      log.info(`Created new ${mode} DB session: ${sessionId}`);
 
       // Store OpenCode session ID and projectID for resumption (fire-and-forget, non-critical)
       if (activeState.opencodeSession) {
@@ -368,9 +371,9 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           opencodeSessionId: activeState.opencodeSession.id,
           opencodeProjectId,
         }).catch(err => {
-          console.error(`[CHAT] Failed to link OpenCode session:`, err);
+          log.error(`Failed to link OpenCode session:`, err);
         });
-        console.log(`[CHAT] Linked to OpenCode session: ${activeState.opencodeSession.id}, projectId: ${opencodeProjectId}`);
+        log.debug(`Linked to OpenCode session: ${activeState.opencodeSession.id}, projectId: ${opencodeProjectId}`);
       }
     }
 
@@ -393,7 +396,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           uploaded.path = sandboxFilePath;
           uploaded.isImage = !!uploaded.mimeType.startsWith('image/');
           try { fs.unlinkSync(uploadsPath); } catch (_) { /* ignore if already gone */ }
-          console.log(`[CHAT] Deferred sandbox move: ${sandboxFilePath}`);
+          log.debug(`Deferred sandbox move: ${sandboxFilePath}`);
         }
       }
     }
@@ -414,12 +417,12 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         path: { id: activeState.opencodeSession.id },
         body: { noReply: true, parts: [{ type: 'text', text: updatedPrompt }] },
       }).catch(err => {
-        console.error(`[CHAT] System prompt re-injection failed:`, err);
+        log.error(`System prompt re-injection failed:`, err);
       });
-      console.log(`[CHAT] System prompt re-injected for model change: ${provider}/${model}`);
+      log.debug(`System prompt re-injected for model change: ${provider}/${model}`);
     }
     updateSession(sessionId, { needsSummary: true }).catch(err => {
-      console.error(`[CHAT] Failed to set needsSummary:`, err);
+      log.error(`Failed to set needsSummary:`, err);
     });
 
     // Store user + assistant placeholder in a single DB write
@@ -447,11 +450,11 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       try {
         await connectMcpIfNeeded(activeState, mcpId);
       } catch (err) {
-        console.warn(`[CHAT] Failed to connect MCP ${mcpId}:`, err);
+        log.warn(`Failed to connect MCP ${mcpId}:`, err);
       }
     }
 
-    console.log(`[CHAT] Sending prompt to ${activeState.opencodeSession.id} with model: ${provider}/${model}, agent: ${agent}, images: ${images?.length || 0}`);
+    log.info(`Sending prompt to ${activeState.opencodeSession.id} with model: ${provider}/${model}, agent: ${agent}, images: ${images?.length || 0}`);
 
     // Generate title async if first message
     if (isFirstMessage) {
@@ -478,7 +481,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         },
       })
       .then((response: any) => {
-        console.log('[PROMPT RESPONSE]:', JSON.stringify(response).substring(0, 500));
+        log.debug('Prompt response:', JSON.stringify(response).substring(0, 200));
 
         if (response?.parts) {
           let finalText = '';
@@ -502,13 +505,13 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         }
       })
       .catch((err: Error) => {
-        console.error('[PROMPT ERROR]', err);
+        log.error('Prompt error:', err);
         sendSSE('error', { sessionId, message: err.message });
       });
 
     return { status: 'processing', sessionId };
   } catch (error) {
-    console.error('[CHAT] Error:', error);
+    log.error('Error:', error);
     return reply.code(500).send({ error: (error as Error).message });
   }
 };

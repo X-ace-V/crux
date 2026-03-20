@@ -12,6 +12,9 @@ import {
   createSession as smCreateSession,
   canCreateNewSession,
 } from '../../services/session/sessionManager.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('INIT');
 
 interface InitBody {
   folderPath: string;
@@ -70,11 +73,11 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
       model,
     });
 
-    console.log(`[INIT] OpenCode server running, session created`);
+    log.info('OpenCode server running, session created');
 
     // Create database session (with userId for per-user isolation)
     await createDbSession(newSessionId, 'opencode', folderPath, null, userId);
-    console.log(`[INIT] New database session created: ${newSessionId}`);
+    log.debug(`New database session created: ${newSessionId}`);
 
     // Store the OpenCode session ID and projectID in the database for resumption
     const opencodeProjectId = (sessionState.opencodeSession as any)?.projectID || null;
@@ -83,7 +86,7 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
       opencodeSessionId: sessionState.opencodeSession!.id,
       opencodeProjectId,
     });
-    console.log(`[INIT] Stored OpenCode session ID: ${sessionState.opencodeSession!.id}, projectID: ${opencodeProjectId}`);
+    log.debug(`Stored OpenCode session ID: ${sessionState.opencodeSession!.id}, projectID: ${opencodeProjectId}`);
 
     // Set as active session
     globalState.activeSessionId = newSessionId;
@@ -98,13 +101,13 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
           parts: [{ type: 'text', text: systemPrompt }],
         },
       });
-      console.log('[INIT] System prompt injected');
+      log.debug('System prompt injected');
     }
 
     // Start listening to events
     startEventListener(sessionState);
 
-    console.log(`[INIT] Folder connected: ${folderPath}`);
+    log.info(`Folder connected: ${folderPath}`);
 
     return {
       success: true,
@@ -115,7 +118,7 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
       mode: 'opencode',
     };
   } catch (error) {
-    req.log.error(error);
+    log.error('Init failed:', error);
     return reply.code(500).send({ error: (error as Error).message });
   }
 };

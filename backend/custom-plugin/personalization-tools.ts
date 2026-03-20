@@ -5,6 +5,9 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { assertReadAllowed } from './path-guard.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('PERSONALIZATION');
 
 /**
  * Resolve platform-specific Crux data directory (mirrors config.ts logic)
@@ -52,7 +55,7 @@ export const personalizationTools = {
         return 'No workstyle profile available yet. It will be generated after enough session data is collected.';
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
-        console.error('[GET_WORKSTYLE_PROFILE] Error:', message);
+        log.error('Error:', message);
         return `Failed to retrieve workstyle profile: ${message}`;
       }
     },
@@ -72,7 +75,7 @@ export const personalizationTools = {
         return 'No personal-contents profile available yet. It will be generated after enough session data is collected.';
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
-        console.error('[GET_PERSONAL_PROFILE] Error:', message);
+        log.error('Error:', message);
         return `Failed to retrieve personal-contents profile: ${message}`;
       }
     },

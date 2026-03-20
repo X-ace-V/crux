@@ -2,6 +2,9 @@ import type { FastifyRequest, FastifyReply } from "fastify";
 import { fromNodeHeaders } from "better-auth/node";
 import { auth } from "./auth.js";
 import { resolveUserSlug } from "../lib/userSlug.js";
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('AUTH');
 
 export const requireAuth = async (req: FastifyRequest, reply: FastifyReply) => {
   const session = await auth.api.getSession({
@@ -19,6 +22,6 @@ export const requireAuth = async (req: FastifyRequest, reply: FastifyReply) => {
     const slug = await resolveUserSlug(session.user.id);
     (req as any).authUser.slug = slug;
   } catch (err) {
-    console.error('[AUTH] Failed to resolve user slug:', err);
+    log.error('Failed to resolve user slug:', err);
   }
 };

@@ -4,6 +4,9 @@
 import { prisma } from '../../lib/prisma.js';
 import { encrypt, decrypt } from '../../lib/encryption.js';
 import { getMCPAuthConfig, getAllMCPConfigs } from './mcpAuth.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('MCP_CONN');
 
 // --- Types ---
 
@@ -95,7 +98,7 @@ export const markConnectorConnected = async (
       accountEmail: accountInfo ?? undefined,
     },
   });
-  console.log(`[Connectors] ${id} marked as connected for user ${userId}`);
+  log.debug(`${id} marked as connected for user ${userId}`);
 };
 
 /**
@@ -135,7 +138,7 @@ export const saveConnectorAuthData = async (
       authDataEnc: encrypted,
     },
   });
-  console.log(`[Connectors] Saved auth data for ${id} (user ${userId})`);
+  log.debug(`Saved auth data for ${id} (user ${userId})`);
 };
 
 /**
@@ -154,7 +157,7 @@ export const getConnectorAuthData = async (
   try {
     return JSON.parse(decrypt(conn.authDataEnc));
   } catch (err) {
-    console.error(`[Connectors] Failed to decrypt auth data for ${id}:`, err);
+    log.error(`Failed to decrypt auth data for ${id}:`, err);
     return undefined;
   }
 };
@@ -181,7 +184,7 @@ export const disconnectConnector = async (userId: string, id: string): Promise<b
         authDataEnc: null,
       },
     });
-    console.log(`[Connectors] ${id} disconnected for user ${userId}`);
+    log.info(`${id} disconnected for user ${userId}`);
     return true;
   } catch {
     return false;

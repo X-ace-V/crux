@@ -12,9 +12,12 @@ import { getMCPAuthConfig, requiresAuth, MCP_AUTH_CONFIGS, isCustomMCP, addCusto
 import { CHROME_BRIDGE_PORT, CHROME_EXTENSION_RELEASES_URL } from '../../config.js';
 import { startChromeBridge, stopChromeBridge, checkBridgeHealth, killBridgeProcess, waitForBridge } from '../../services/mcp/chromeBridge.js';
 import { getSession as smGetSession, getActiveSession } from '../../services/session/sessionManager.js';
+import { createLogger } from '../../utils/logger.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const log = createLogger('MCP');
 
 /**
  * Get the client from the active session (or null)
@@ -69,7 +72,7 @@ export const getMCPStatusRoute = async (
     const status = await client.mcp.status();
     return { status: status.data };
   } catch (err) {
-    console.error('[MCP] Status error:', err);
+    log.error('Status error:', err);
     return reply.code(500).send({ error: 'Failed to get MCP status' });
   }
 };
@@ -107,7 +110,7 @@ export const connectMCPRoute = async (
   if (config.authType === 'api_key') {
     if (apiKey) {
       await saveConnectorAuthData(userId, id, { credentials: { apiKey } });
-      console.log(`[MCP] Saved API key for ${id}`);
+      log.info(`Saved API key for ${id}`);
     } else {
       const existing = await getConnectorAuthData(userId, id);
       if (!existing?.credentials?.apiKey) {
@@ -138,7 +141,7 @@ export const connectMCPRoute = async (
         });
       }
       await saveConnectorAuthData(userId, id, { credentials: { mcpUrl } });
-      console.log(`[MCP] Saved MCP URL for ${id}`);
+      log.info(`Saved MCP URL for ${id}`);
     } else {
       const existing = await getConnectorAuthData(userId, id);
       if (!existing?.credentials?.mcpUrl) {
@@ -164,7 +167,7 @@ export const connectMCPRoute = async (
 
     // Fast path: if this MCP is already the active one, skip all expensive operations
     if (activeSession.activeMcpId === id && alreadyConnected) {
-      console.log(`[MCP] ${id} is already the active MCP, skipping re-connect`);
+      log.debug(`${id} is already the active MCP, skipping re-connect`);
       return { success: true, mcpId: id, connected: {} };
     }
 
@@ -172,7 +175,7 @@ export const connectMCPRoute = async (
     if (activeSession.activeMcpId && activeSession.activeMcpId !== id) {
       try {
         await client.mcp.disconnect({ path: { name: activeSession.activeMcpId } });
-        console.log(`[MCP] Disconnected previous active: ${activeSession.activeMcpId}`);
+        log.info(`Disconnected previous active: ${activeSession.activeMcpId}`);
       } catch {
         // Ignore — may not be connected
       }
@@ -194,7 +197,7 @@ export const connectMCPRoute = async (
               maxRedirects: 5,
             });
             const contentType = (probe.headers['content-type'] as string) || '';
-            console.log(`[MCP] URL probe for ${id}: status=${probe.status}, content-type=${contentType}`);
+            log.debug(`URL probe for ${id}: status=${probe.status}, content-type=${contentType}`);
 
             if (contentType.includes('text/html')) {
               return reply.code(400).send({
@@ -203,7 +206,7 @@ export const connectMCPRoute = async (
               });
             }
           } catch (probeErr: any) {
-            console.warn(`[MCP] URL probe failed for ${id}:`, probeErr?.message);
+            log.warn(`URL probe failed for ${id}:`, probeErr?.message);
             const msg = probeErr?.name === 'AbortError'
               ? 'The MCP server did not respond in time. The URL may be incorrect or the server may be down.'
               : 'Could not reach the MCP server. The URL may be invalid or the server may be down.';
@@ -232,16 +235,16 @@ export const connectMCPRoute = async (
           });
         }
         await killBridgeProcess();
-        console.log(`[MCP] Waiting for bridge to respawn...`);
+        log.debug(`Waiting for bridge to respawn...`);
         const bridgeBack = await waitForBridge(15000);
         if (!bridgeBack) {
           return reply.code(500).send({
             error: 'Chrome bridge did not restart. Make sure the Chrome extension is active.',
           });
         }
-        console.log(`[MCP] Bridge respawned successfully`);
+        log.info(`Bridge respawned successfully`);
       } catch (err: any) {
-        console.error(`[MCP] Chrome bridge error:`, err?.message || err);
+        log.error(`Chrome bridge error:`, err?.message || err);
         return reply.code(500).send({
           error: `Failed to start Chrome bridge: ${err?.message || 'Unknown error'}`,
         });
@@ -312,24 +315,24 @@ export const connectMCPRoute = async (
       await client.mcp.add({
         body: { name: id, config: enableConfig },
       });
-      console.log(`[MCP] Registered ${id} with enabled:true`);
+      log.info(`Registered ${id} with enabled:true`);
     }
 
     // Authenticate after add() so the MCP exists in OpenCode's registry
     if (requiresAuth(id) && !alreadyConnected && config.type !== 'local') {
-      console.log(`[MCP] ${id} requires auth, calling mcp.auth.authenticate()...`);
+      log.debug(`${id} requires auth, calling mcp.auth.authenticate()...`);
       try {
         const authResult = await client.mcp.auth.authenticate({
           path: { name: id },
         });
-        console.log(`[MCP] ${id} auth result:`, authResult.data);
+        log.debug(`${id} auth result:`, authResult.data);
       } catch (authErr: any) {
-        console.error(`[MCP] ${id} auth error:`, authErr?.message || authErr);
+        log.error(`${id} auth error:`, authErr?.message || authErr);
       }
     }
 
-    // Connect the MCP transport
-    console.log(`[MCP] Connecting ${id}...`);
+    // Connect the MCP
+    log.info(`Connecting ${id}...`);
     const result = await client.mcp.connect({
       path: { name: id },
     });
@@ -339,11 +342,11 @@ export const connectMCPRoute = async (
     activeSession.connectedMcpIds.add(id);
     await markConnectorConnected(userId, id);
 
-    console.log(`[MCP] Connected: ${id} (active MCP), result:`, JSON.stringify(result.data));
+    log.info(`Connected: ${id} (active MCP), result:`, JSON.stringify(result.data));
 
     return { success: true, mcpId: id, connected: result.data };
   } catch (err: any) {
-    console.error(`[MCP] Connect error for ${id}:`, err?.message || err);
+    log.error(`Connect error for ${id}:`, err?.message || err);
 
     if (isCustomMCP(username, id)) {
       const authConfig = getMCPAuthConfig(id);
@@ -404,10 +407,10 @@ export const disconnectMCPRoute = async (
 
     await disconnectConnector(userId, id);
 
-    console.log(`[MCP] Disconnected: ${id}`);
+    log.info(`Disconnected: ${id}`);
     return { success: true, mcpId: id, disconnected: result.data };
   } catch (err) {
-    console.error(`[MCP] Disconnect error for ${id}:`, err);
+    log.error(`Disconnect error for ${id}:`, err);
     return reply.code(500).send({ error: `Failed to disconnect MCP: ${id}` });
   }
 };
@@ -453,7 +456,7 @@ export const mcpOAuthCallbackRoute = async (
   const { code, state: stateParam, error } = req.query;
 
   if (error) {
-    console.error('[MCP OAuth] Auth error:', error);
+    log.error('OAuth auth error:', error);
     return reply.type('text/html').send(`
       <html><body>
         <h2>Authentication failed</h2>
@@ -505,7 +508,7 @@ export const mcpOAuthCallbackRoute = async (
     }
 
     await markConnectorConnected(userId, mcpId);
-    console.log(`[MCP OAuth] ${mcpId} connected successfully`);
+    log.info(`OAuth: ${mcpId} connected successfully`);
 
     return reply.type('text/html').send(`
       <html><body>
@@ -515,7 +518,7 @@ export const mcpOAuthCallbackRoute = async (
       </body></html>
     `);
   } catch (err) {
-    console.error(`[MCP OAuth] Token exchange failed for ${mcpId}:`, (err as Error)?.message || 'Unknown error');
+    log.error(`OAuth: Token exchange failed for ${mcpId}:`, (err as Error)?.message || 'Unknown error');
     return reply.type('text/html').send(`
       <html><body>
         <h2>Authentication failed</h2>
@@ -584,7 +587,7 @@ export const addCustomMCPRoute = async (
     // MCP will be registered on-demand when the user connects it via connectMCPRoute
     return { success: true, mcp: sanitizeCustomMCP(config) };
   } catch (err) {
-    console.error('[MCP] Add custom MCP error:', err);
+    log.error('Add custom MCP error:', err);
     return reply.code(500).send({ error: 'Failed to add custom MCP' });
   }
 };
@@ -648,7 +651,7 @@ export const deleteCustomMCPRoute = async (
   removeCustomMCP(username, id);
   await disconnectConnector(userId, id);
 
-  console.log(`[MCP] Deleted custom MCP: ${id}`);
+  log.info(`Deleted custom MCP: ${id}`);
   return { success: true };
 };
 
@@ -677,7 +680,7 @@ export const remotionCompileRoute = async (
     reply.header('Cache-Control', 'no-cache');
     return reply.send(html);
   } catch (err: any) {
-    console.error('[MCP] Remotion compile error:', err?.message || err);
+    log.error('Remotion compile error:', err?.message || err);
     return reply.code(422).send({ error: `Compilation failed: ${err?.message || 'Unknown error'}` });
   }
 };
@@ -724,7 +727,7 @@ export const mcpImageProxyRoute = async (
 
     return reply.send(response.data);
   } catch (err: any) {
-    console.error('[MCP] Image proxy error:', err?.message || err);
+    log.error('Image proxy error:', err?.message || err);
     return reply.code(500).send({ error: 'Failed to proxy image' });
   }
 };
@@ -753,6 +756,8 @@ export const chromeBridgeHealthRoute = async (
 // This proxy intercepts GET → returns 405, forwards POST/DELETE to the bridge.
 
 const BRIDGE_MCP_URL = `http://127.0.0.1:${CHROME_BRIDGE_PORT}/mcp`;
+
+const proxyLog = createLogger('CHROME_PROXY');
 
 /**
  * Register Chrome bridge MCP proxy routes.
@@ -820,7 +825,7 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
       }
       return reply.send(Buffer.concat(chunks).toString());
     } catch (err: any) {
-      console.error('[ChromeMcpProxy] POST error:', err?.message);
+      proxyLog.error('POST error:', err?.message);
       return reply.code(502).send({ error: 'Bridge proxy error' });
     }
   });
@@ -842,10 +847,10 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
       reply.code(bridgeRes.status);
       return reply.send(typeof bridgeRes.data === 'string' ? bridgeRes.data : JSON.stringify(bridgeRes.data));
     } catch (err: any) {
-      console.error('[ChromeMcpProxy] DELETE error:', err?.message);
+      proxyLog.error('DELETE error:', err?.message);
       return reply.code(502).send({ error: 'Bridge proxy error' });
     }
   });
 
-  console.log('[MCP] Chrome bridge MCP proxy registered at /api/chrome-mcp');
+  log.info('Chrome bridge MCP proxy registered at /api/chrome-mcp');
 };

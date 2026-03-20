@@ -19,6 +19,9 @@ import {
 } from '../utils/messageStateHelpers.js';
 import { processQueuedDiffs } from './sessionHandlers.js';
 import { recordUsage } from '../services/usage/usage.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('MESSAGE');
 
 export interface MessagePartProperties {
   part?: any;
@@ -62,11 +65,11 @@ const ensureMessageIdMapping = async (sdkMessageId: string, sessionId: string, s
 
   if (dbMessageId) {
     registerMessageIdMapping(sdkMessageId, dbMessageId, sessionState);
-    console.log(`[MAPPING] SDK: ${sdkMessageId} -> DB: ${dbMessageId}`);
+    log.debug(`ID mapping: SDK ${sdkMessageId} -> DB ${dbMessageId}`);
     return dbMessageId;
   }
 
-  console.warn(`[MAPPING] Failed to find DB message for SDK: ${sdkMessageId}`);
+  log.warn(`Failed to find DB message for SDK: ${sdkMessageId}`);
   return null;
 };
 
@@ -88,7 +91,7 @@ const savePartToDatabase = async (
     if (mappedId) {
       dbMessageId = mappedId;
     } else {
-      console.warn(`[DB SAVE] No mapping for ${sdkMessageId}, save will likely fail`);
+      log.warn(`No mapping for ${sdkMessageId}, save will likely fail`);
       return false;
     }
   }
@@ -96,11 +99,11 @@ const savePartToDatabase = async (
   try {
     const success = await appendMessagePart(sessionId, dbMessageId, part);
     if (success) {
-      console.log(`[DB SAVE] Saved ${part.type} part to message: ${dbMessageId}`);
+      log.debug(`DB saved ${part.type} part to message: ${dbMessageId}`);
     }
     return success;
   } catch (err) {
-    console.error(`[DB SAVE] Failed to save ${part.type} part:`, err);
+    log.error(`Failed to save ${part.type} part:`, err);
     return false;
   }
 };
@@ -132,7 +135,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
 
   // Register SDK->DB mapping on first encounter
   if (isNewAssistantMessage && sessionId) {
-    console.log(`[MESSAGE] New assistant message detected: ${messageId}`);
+    log.debug(`New assistant message detected: ${messageId}`);
 
     // Ensure mapping exists before any DB operations
     await ensureMessageIdMapping(messageId, sessionId, sessionState);
@@ -150,7 +153,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
   if (part.type === 'reasoning' && part.text) {
     const reasoningPart = addReasoningPart(messageId, partId, part.text, sessionState);
 
-    console.log(`[REASONING]: ${part.text.substring(0, 50)}...`);
+    log.debug(`Reasoning: ${part.text.substring(0, 50)}...`);
 
     // Store to DB incrementally (using mapped ID)
     if (sessionId) {
@@ -182,7 +185,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
     const textPart = addTextPart(messageId, partId, part.text, sessionState);
     const textJustStarted = msgState.textParts.size === 1 && isNewPart;
 
-    console.log(`[TEXT]: ${part.text.substring(0, 50)}...`);
+    log.debug(`Text: ${part.text.substring(0, 50)}...`);
 
     // Store to DB incrementally (using mapped ID)
     if (sessionId) {
@@ -225,11 +228,11 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
     const metadata = part.state?.metadata;
     const title = part.state?.title;
 
-    console.log(`[TOOL]: ${toolName} - ${status}`);
+    log.info(`Tool: ${toolName} - ${status}`);
 
     // Debug logging for MCP App responses (Excalidraw, etc.)
     if (toolName.includes('excalidraw') || toolName === 'create_view' || toolName === 'read_me' || toolName.includes('canva') || toolName.includes('design') || toolName.includes('stitch')) {
-      console.log('[MCP APP DEBUG] Full part.state:', JSON.stringify(part.state, null, 2));
+      log.debug('MCP app full part.state:', JSON.stringify(part.state, null, 2));
     }
 
     const parsed = parseToolData(toolName, input, output, status, metadata);
@@ -266,7 +269,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
       savePartToDatabase(sessionId, messageId, toolPartForDb, sessionState);
 
       if (status === 'completed' || status === 'error') {
-        console.log(`[TOOL COMPLETE] ${toolName}: output size = ${
+        log.debug(`Tool complete - ${toolName}: output size = ${
           typeof output === 'string' ? output.length : JSON.stringify(output).length
         } bytes`);
       }
@@ -316,7 +319,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
   else if (part.type === 'agent') {
     const agentName = part.name || part.agent || 'build';
     sessionState.activeAgent = agentName;
-    console.log(`[AGENT] Switched to agent: ${agentName}`);
+    log.info(`Switched to agent: ${agentName}`);
 
     sendSSE('agent_switch', {
       agentName,
@@ -329,7 +332,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
   else if (part.type === 'subtask') {
     const agentName = part.agent || 'unknown';
     const description = part.description || '';
-    console.log(`[AGENT] Subtask dispatched to ${agentName}: ${description.substring(0, 80)}`);
+    log.info(`Subtask dispatched to ${agentName}: ${description.substring(0, 80)}`);
 
     sendSSE('agent_subtask', {
       agentName,
@@ -356,8 +359,6 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
 
   // Mark assistant messages as complete when done
   if (info.role === 'assistant' && info.time?.completed && info.id) {
-    console.log(`[MESSAGE COMPLETE]: ${info.id}`);
-
     markMessageComplete(info.id, sessionState);
 
     // Record usage analytics
@@ -371,6 +372,12 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
       const cacheRead = t?.cache?.read || 0;
       const cacheWrite = t?.cache?.write || 0;
       const total = t?.total || (input + output + reasoning);
+
+      // Colored token summary
+      const model = sessionState.currentModel || 'unknown';
+      const totalK = (total / 1000).toFixed(1);
+      const cost = (info.cost || 0).toFixed(4);
+      log.success(`Complete | ${model} | ${totalK}k tokens (in:${input} out:${output}${reasoning ? ` reason:${reasoning}` : ''}) | $${cost}`);
 
       recordUsage(
         sessionId,
@@ -413,7 +420,7 @@ export const resetMessageTracking = (sessionState: SessionState): void => {
   sessionState.messageRoles.clear();
   sessionState.currentAssistantMessageId = null;
   sessionState.mappingAttempted.clear();
-  console.log(`[MESSAGE] Message tracking reset for session ${sessionState.sessionId}`);
+  log.debug(`Message tracking reset for session ${sessionState.sessionId}`);
 };
 
 /**
@@ -421,5 +428,5 @@ export const resetMessageTracking = (sessionState: SessionState): void => {
  */
 export const setCurrentAssistantMessageId = (messageId: string, sessionState: SessionState): void => {
   sessionState.currentAssistantMessageId = messageId;
-  console.log(`[MESSAGE] Assistant message ID set manually: ${messageId}`);
+  log.debug(`Assistant message ID set manually: ${messageId}`);
 };

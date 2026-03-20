@@ -7,6 +7,9 @@ import path from 'path';
 import os from 'os';
 import { z } from 'zod';
 import { assertReadAllowed } from './path-guard.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('SESSION_HISTORY');
 
 /**
  * Resolve the daily-summaries directory (same logic as config.ts)
@@ -81,7 +84,7 @@ export const sessionHistoryTools = {
         return results.join('\n\n---\n\n');
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
-        console.error('[RECALL_SESSIONS] Error:', message);
+        log.error('Error:', message);
         return `Failed to retrieve session history: ${message}`;
       }
     },

@@ -10,9 +10,12 @@ import { state } from '../../state.js';
 import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } from './connectors.js';
 import { getUserPaths, CRUX_DATA_DIR } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
+import { createLogger } from '../../utils/logger.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const log = createLogger('MCP_AUTH');
 
 // Auth types for different MCPs
 export type MCPAuthType = 'opencode_oauth' | 'custom_oauth' | 'api_key' | 'mcp_url' | 'none';
@@ -158,14 +161,14 @@ export const loadMCPAuthConfigs = (): void => {
       config.clientId = process.env[envMapping.clientIdEnv];
       config.clientSecret = process.env[envMapping.clientSecretEnv];
       if (connector.authType === 'custom_oauth' && (!config.clientId || !config.clientSecret)) {
-        console.warn(`[MCPAuth] Missing env vars for ${connector.id}: ${envMapping.clientIdEnv} / ${envMapping.clientSecretEnv}`);
+        log.warn(`Missing env vars for ${connector.id}: ${envMapping.clientIdEnv} / ${envMapping.clientSecretEnv}`);
       }
     }
 
     mcpAuthConfigs[connector.id] = config;
   }
 
-  console.log(`[MCPAuth] Loaded ${BUILTIN_CONNECTORS.length} built-in MCP config(s)`);
+  log.info(`Loaded ${BUILTIN_CONNECTORS.length} built-in MCP config(s)`);
 };
 
 /**
@@ -214,7 +217,7 @@ export const generateCustomOAuthUrl = (mcpId: string, callbackUrl: string): stri
 
   if (!config || config.authType !== 'custom_oauth') return null;
   if (!config.clientId || !config.authorizationUrl) {
-    console.error(`[MCPAuth] Missing OAuth config for ${mcpId}`);
+    log.error(`Missing OAuth config for ${mcpId}`);
     return null;
   }
 
@@ -238,7 +241,7 @@ export const generateCustomOAuthUrl = (mcpId: string, callbackUrl: string): stri
     }
   }
 
-  console.log(`[MCPAuth] Generated OAuth URL for ${mcpId}`);
+  log.debug(`Generated OAuth URL for ${mcpId}`);
   return url.toString();
 };
 
@@ -254,7 +257,7 @@ export const exchangeCodeForToken = async (
 
   if (!config || config.authType !== 'custom_oauth') return null;
   if (!config.clientId || !config.clientSecret || !config.tokenUrl) {
-    console.error(`[MCPAuth] Missing OAuth config for token exchange: ${mcpId}`);
+    log.error(`Missing OAuth config for token exchange: ${mcpId}`);
     return null;
   }
 
@@ -281,7 +284,7 @@ export const exchangeCodeForToken = async (
     );
 
     if (data.error || !data.access_token) {
-      console.error(`[MCPAuth] Token exchange failed for ${mcpId}:`, data.error_description || data.error);
+      log.error(`Token exchange failed for ${mcpId}:`, data.error_description || data.error);
       return null;
     }
 
@@ -293,7 +296,7 @@ export const exchangeCodeForToken = async (
       expiresIn: data.expires_in,
     };
   } catch (err) {
-    console.error(`[MCPAuth] Token exchange error for ${mcpId}:`, (err as Error)?.message || 'Unknown error');
+    log.error(`Token exchange error for ${mcpId}:`, (err as Error)?.message || 'Unknown error');
     return null;
   }
 };
@@ -303,13 +306,13 @@ export const exchangeCodeForToken = async (
  */
 export const authenticateViaOpenCode = async (mcpId: string): Promise<boolean> => {
   if (!state.client) {
-    console.error('[MCPAuth] OpenCode client not initialized');
+    log.error('OpenCode client not initialized');
     return false;
   }
 
   const config = mcpAuthConfigs[mcpId];
   if (!config || config.authType !== 'opencode_oauth') {
-    console.error(`[MCPAuth] ${mcpId} doesn't use OpenCode OAuth`);
+    log.error(`${mcpId} doesn't use OpenCode OAuth`);
     return false;
   }
 
@@ -317,7 +320,7 @@ export const authenticateViaOpenCode = async (mcpId: string): Promise<boolean> =
     await state.client.mcp.auth.authenticate({ path: { name: mcpId } });
     return true;
   } catch (err) {
-    console.error(`[MCPAuth] OpenCode OAuth error for ${mcpId}:`, err);
+    log.error(`OpenCode OAuth error for ${mcpId}:`, err);
     return false;
   }
 };
@@ -352,7 +355,7 @@ export const saveGoogleCredentials = async (userId: string, tokens: {
     credentials: tokens,
   });
 
-  console.log('[MCPAuth] Saved Google credentials');
+  log.info('Saved Google credentials');
 };
 
 /** Check if Google credentials exist — requires userId */
@@ -418,7 +421,7 @@ export const initCustomMCPs = (userId: string): void => {
       env: config.env,
     };
   }
-  console.log(`[MCPAuth] Loaded ${count} custom MCP(s) for user ${userId}`);
+  log.debug(`Loaded ${count} custom MCP(s) for user ${userId}`);
 };
 
 const slugify = (name: string): string =>
@@ -458,7 +461,7 @@ export const addCustomMCP = (userId: string, opts: {
     command, env: opts.env,
   };
 
-  console.log(`[MCPAuth] Added custom MCP: ${id} (${type}) for user ${userId}`);
+  log.info(`Added custom MCP: ${id} (${type}) for user ${userId}`);
   return config;
 };
 
@@ -497,7 +500,7 @@ export const updateCustomMCP = (userId: string, id: string, updates: {
     command: existing.command, env: existing.env,
   };
 
-  console.log(`[MCPAuth] Updated custom MCP: ${id} for user ${userId}`);
+  log.info(`Updated custom MCP: ${id} for user ${userId}`);
   return existing;
 };
 
@@ -512,7 +515,7 @@ export const removeCustomMCP = (userId: string, id: string): boolean => {
   saveCustomMCPs(userId, all);
   delete mcpAuthConfigs[id];
 
-  console.log(`[MCPAuth] Removed custom MCP: ${id} for user ${userId}`);
+  log.info(`Removed custom MCP: ${id} for user ${userId}`);
   return true;
 };
 

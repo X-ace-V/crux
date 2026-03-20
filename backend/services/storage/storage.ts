@@ -7,6 +7,9 @@ import {
   CRUX_DATA_DIR,
   getUserPaths,
 } from '../../config.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('STORAGE');
 
 /**
  * Ensure the parent directory of a file path exists.
@@ -26,7 +29,7 @@ export const ensureParentDir = (filePath: string): void => {
 export const ensureCruxRootDir = (): void => {
   if (!fs.existsSync(CRUX_DATA_DIR)) {
     fs.mkdirSync(CRUX_DATA_DIR, { recursive: true });
-    console.log(`[STORAGE] Created Crux root: ${CRUX_DATA_DIR}`);
+    log.info(`Created Crux root: ${CRUX_DATA_DIR}`);
   }
 };
 
@@ -52,7 +55,7 @@ export const ensureUserDataDir = (username: string): void => {
       fs.mkdirSync(dir, { recursive: true });
     }
   }
-  console.log(`[STORAGE] Ensured user directory: ${paths.userDir}`);
+  log.debug(`Ensured user directory: ${paths.userDir}`);
 };
 
 /**
@@ -67,7 +70,7 @@ export const safeReadJSON = <T>(filePath: string, defaultValue: T): T => {
     const raw = fs.readFileSync(filePath, 'utf-8');
     return JSON.parse(raw) as T;
   } catch (err) {
-    console.warn(`[STORAGE] Failed to read ${filePath}, using default:`, err);
+    log.warn(`Failed to read ${filePath}, using default:`, err);
     return defaultValue;
   }
 };
@@ -82,6 +85,6 @@ export const safeWriteJSON = (filePath: string, data: any): void => {
     ensureParentDir(filePath);
     fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
   } catch (err) {
-    console.error(`[STORAGE] Failed to write ${filePath}:`, err);
+    log.error(`Failed to write ${filePath}:`, err);
   }
 };

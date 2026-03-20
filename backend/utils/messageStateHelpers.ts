@@ -8,6 +8,9 @@ import {
   ToolCallPart,
   FileDiffPart,
 } from '../state.js';
+import { createLogger } from './logger.js';
+
+const log = createLogger('STATE');
 
 // ============================================
 // Helper to get the session state to operate on.
@@ -29,7 +32,7 @@ const getTarget = (sessionState?: SessionState) => {
 export const registerMessageIdMapping = (sdkMessageId: string, dbMessageId: string, sessionState?: SessionState): void => {
   const target = getTarget(sessionState);
   target.sdkToDbMessageId.set(sdkMessageId, dbMessageId);
-  console.log(`[STATE] Registered messageId mapping: ${sdkMessageId} -> ${dbMessageId}`);
+  log.debug(`Registered messageId mapping: ${sdkMessageId} -> ${dbMessageId}`);
 };
 
 /**
@@ -76,7 +79,7 @@ export const clearMessageIdMapping = (sdkMessageId: string, sessionState?: Sessi
 export const clearAllMessageIdMappings = (sessionState?: SessionState): void => {
   const target = getTarget(sessionState);
   target.sdkToDbMessageId.clear();
-  console.log(`[STATE] Cleared all messageId mappings`);
+  log.debug(`Cleared all messageId mappings`);
 };
 
 // Message State Management
@@ -112,7 +115,7 @@ export const getMessageState = (messageId: string, sessionId?: string, sessionSt
     );
     target.messageStates.set(messageId, msgState);
     target.pendingMessageIds.add(messageId);
-    console.log(`[STATE] Created new message state for: ${messageId}`);
+    log.debug(`Created new message state for: ${messageId}`);
   }
 
   return msgState;
@@ -137,7 +140,7 @@ export const addReasoningPart = (
     // Update existing
     part.text = text;
     part.timestamp = Date.now();
-    console.log(`[STATE] Updated reasoning part: ${partId}, length: ${text.length}`);
+    log.debug(`Updated reasoning part: ${partId}, length: ${text.length}`);
   } else {
     // Create new - order will be derived from part ID (ULID) during retrieval
     part = {
@@ -149,7 +152,7 @@ export const addReasoningPart = (
     };
     msgState.reasoningParts.set(partId, part);
     msgState.parts.push(part);
-    console.log(`[STATE] Added new reasoning part: ${partId}`);
+    log.debug(`Added new reasoning part: ${partId}`);
   }
 
   return part;
@@ -169,7 +172,7 @@ export const addTextPart = (
   // Mark that text has started (signals "done thinking")
   if (!msgState.hasTextStarted) {
     msgState.hasTextStarted = true;
-    console.log(`[STATE] Text streaming started for message: ${messageId}`);
+    log.debug(`Text streaming started for message: ${messageId}`);
   }
 
   let part = msgState.textParts.get(partId);
@@ -189,7 +192,7 @@ export const addTextPart = (
     };
     msgState.textParts.set(partId, part);
     msgState.parts.push(part);
-    console.log(`[STATE] Added new text part: ${partId}`);
+    log.debug(`Added new text part: ${partId}`);
   }
 
   return part;
@@ -227,9 +230,9 @@ export const addToolCallPart = (
 
     // Debug: check if stitch parsedData has normalized screens
     if (tool.includes('stitch') && parsedData?.screens?.length > 0) {
-      console.log(`[STATE DEBUG] ${tool} parsedData.screens[0]:`, JSON.stringify(parsedData.screens[0] ?? null).substring(0, 200));
+      log.debug(`${tool} parsedData.screens[0]:`, JSON.stringify(parsedData.screens[0] ?? null).substring(0, 200));
     }
-    console.log(`[STATE] Updated tool: ${tool} (${prevStatus} -> ${status}), hasOutput: ${Object.keys(output).length > 0}`);
+    log.debug(`Updated tool: ${tool} (${prevStatus} -> ${status}), hasOutput: ${Object.keys(output).length > 0}`);
   } else {
     // Create new tool call part - order will be derived from part ID (ULID) during retrieval
     part = {
@@ -249,7 +252,7 @@ export const addToolCallPart = (
     msgState.toolCalls.set(partId, part);
     msgState.parts.push(part);
 
-    console.log(`[STATE] Added new tool: ${tool} (${status}), messageId: ${messageId}`);
+    log.debug(`Added new tool: ${tool} (${status}), messageId: ${messageId}`);
   }
 
   return part;
@@ -272,7 +275,7 @@ export const addFileDiffPart = (
 ): FileDiffPart => {
   const msgState = getMessageState(messageId, undefined, sessionState);
 
-  console.log(`[STATE] addFileDiffPart:`, {
+  log.debug(`addFileDiffPart:`, {
     messageId,
     partId,
     path: filePath,
@@ -310,7 +313,7 @@ export const addFileDiffPart = (
     existingByPath.raw = mergedRaw;
     existingByPath.timestamp = Date.now();
 
-    console.log(`[STATE] Updated existing diff for: ${filePath}, hunks: ${mergedHunks.length}`);
+    log.debug(`Updated existing diff for: ${filePath}, hunks: ${mergedHunks.length}`);
     return existingByPath;
   }
 
@@ -330,7 +333,7 @@ export const addFileDiffPart = (
   msgState.fileDiffs.set(partId, part);
   msgState.parts.push(part);
 
-  console.log(`[STATE] Added new diff: ${filePath}`);
+  log.debug(`Added new diff: ${filePath}`);
   return part;
 };
 
@@ -394,7 +397,7 @@ export const getAllParts = (messageId: string, sessionState?: SessionState): Arr
   const msgState = target.messageStates.get(messageId);
 
   if (!msgState) {
-    console.log(`[STATE] getAllParts: No message state found for ${messageId}`);
+    log.debug(`getAllParts: No message state found for ${messageId}`);
     return [];
   }
 
@@ -412,7 +415,7 @@ export const getAllParts = (messageId: string, sessionState?: SessionState): Arr
   // Sort by part ID (ULID) - ULIDs are lexicographically sortable in chronological order
   const sortedParts = uniqueParts.sort((a, b) => a.id.localeCompare(b.id));
 
-  console.log(`[STATE] getAllParts for ${messageId}:`, {
+  log.debug(`getAllParts for ${messageId}:`, {
     totalInArray: msgState.parts.length,
     uniqueCount: sortedParts.length,
     byType: {
@@ -443,7 +446,7 @@ export const clearMessageState = (messageId: string, sessionState?: SessionState
  */
 export const clearAllPendingMessages = (sessionState?: SessionState): void => {
   const target = getTarget(sessionState);
-  console.log(`[STATE] Clearing ${target.pendingMessageIds.size} pending messages`);
+  log.debug(`Clearing ${target.pendingMessageIds.size} pending messages`);
 
   for (const messageId of target.pendingMessageIds) {
     target.messageStates.delete(messageId);

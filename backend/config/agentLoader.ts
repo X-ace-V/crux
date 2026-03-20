@@ -7,6 +7,9 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { parse as parseYaml } from 'yaml';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('AGENTS');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -140,7 +143,7 @@ export function loadAgents(): CruxAgentDefinition[] {
 
   const agentsDir = path.resolve(__dirname, '../.agents');
   if (!fs.existsSync(agentsDir)) {
-    console.warn(`[AGENTS] .agents/ directory not found at ${agentsDir}`);
+    log.warn(`.agents/ directory not found at ${agentsDir}`);
     cachedDefinitions = [];
     cachedMap = new Map();
     cachedIds = new Set();
@@ -156,7 +159,7 @@ export function loadAgents(): CruxAgentDefinition[] {
     const agentFile = findAgentFile(dirPath, dirName);
 
     if (!agentFile) {
-      console.warn(`[AGENTS] No .md file found in .agents/${dirName}/, skipping`);
+      log.warn(`No .md file found in .agents/${dirName}/, skipping`);
       continue;
     }
 
@@ -185,7 +188,7 @@ export function loadAgents(): CruxAgentDefinition[] {
         config,
       });
     } catch (err) {
-      console.error(`[AGENTS] Failed to parse ${relPath}:`, (err as Error).message);
+      log.error(`Failed to parse ${relPath}:`, (err as Error).message);
     }
   }
 
@@ -193,8 +196,8 @@ export function loadAgents(): CruxAgentDefinition[] {
   cachedMap = new Map(definitions.map(d => [d.id, d]));
   cachedIds = new Set([...SDK_AGENT_IDS, ...definitions.map(d => d.id)]);
 
-  console.log(`[AGENTS] Loaded ${definitions.length} agents from .agents/: ${definitions.map(d => d.id).join(', ')}`);
-  console.log(`[AGENTS] SDK-provided agents: ${SDK_AGENT_IDS.join(', ')}`);
+  log.info(`Loaded ${definitions.length} agents from .agents/: ${definitions.map(d => d.id).join(', ')}`);
+  log.info(`SDK-provided agents: ${SDK_AGENT_IDS.join(', ')}`);
   return cachedDefinitions;
 }
 
@@ -213,7 +216,7 @@ export const buildAgentConfig = (): Record<string, AgentConfig> => {
 
   // Log agent config summary so we can verify what's being injected into the SDK
   for (const [id, cfg] of Object.entries(config)) {
-    console.log(`[AGENTS] Config for "${id}": mode=${cfg.mode}, steps=${cfg.steps ?? '-'}, permission=${JSON.stringify(cfg.permission ?? {})}, prompt=${cfg.prompt ? cfg.prompt.substring(0, 60) + '...' : 'none'}`);
+    log.debug(`Config for "${id}": mode=${cfg.mode}, steps=${cfg.steps ?? '-'}, permission=${JSON.stringify(cfg.permission ?? {})}, prompt=${cfg.prompt ? cfg.prompt.substring(0, 60) + '...' : 'none'}`);
   }
 
   return config;

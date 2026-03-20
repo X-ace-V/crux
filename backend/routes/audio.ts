@@ -2,6 +2,9 @@
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { transcribeLocal } from '../services/localWhisper.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('AUDIO');
 
 export const transcribeRoute = async (
   req: FastifyRequest,
@@ -10,12 +13,12 @@ export const transcribeRoute = async (
   try {
     const data = await req.file();
     if (!data) {
-      console.error('[Transcribe] No file in request');
+      log.error('No file in request');
       return reply.code(400).send({ error: 'No audio file uploaded' });
     }
 
     const buffer = await data.toBuffer();
-    console.log(`[Transcribe] Audio: ${buffer.length} bytes, mime: ${data.mimetype}`);
+    log.debug(`Audio: ${buffer.length} bytes, mime: ${data.mimetype}`);
 
     if (buffer.length < 100) {
       return reply.code(400).send({ error: 'Audio too short' });
@@ -23,10 +26,10 @@ export const transcribeRoute = async (
 
     const text = await transcribeLocal(buffer);
 
-    console.log(`[Transcribe] "${text}"`);
+    log.info(`Transcribed: "${text}"`);
     return reply.send({ text });
   } catch (error) {
-    console.error('[Transcribe] Error:', error);
+    log.error('Transcription failed:', error);
     return reply.code(500).send({ error: 'Transcription failed' });
   }
 };

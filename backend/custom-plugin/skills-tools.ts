@@ -5,6 +5,9 @@ import { z } from 'zod';
 import { loadAllSkills, loadSkillForSession } from '../services/skills/skills.js';
 import type { ToolContext } from '@opencode-ai/plugin/tool';
 import { loadCustomSkillsRegistry } from '../services/skills/customSkills.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('SKILLS_TOOLS');
 
 /**
  * Skills tools for OpenCode plugin
@@ -41,7 +44,7 @@ After finding a skill, use the use_skill tool to load its full instructions.`,
         return `Available Skills (${skills.length}):\n\n${skillsList}\n\nUse the use_skill tool with a skill name to load its full instructions.`;
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
-        console.error('[FIND_SKILLS] Error:', message);
+        log.error('Error:', message);
         return `Failed to load skills: ${message}`;
       }
     },
@@ -71,7 +74,7 @@ First use find_skills to see available skills, then use this tool with the skill
         return `# Skill: ${skill.name}\n\n${skill.content}\n\n---\nYou have now loaded the "${skill.name}" skill. Follow the instructions above to complete the task.`;
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
-        console.error('[USE_SKILL] Error:', message);
+        log.error('Error:', message);
         return `Failed to load skill "${skill_name}": ${message}`;
       }
     },

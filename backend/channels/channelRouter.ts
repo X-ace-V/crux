@@ -66,6 +66,9 @@ import type {
   ChannelSessionBinding,
 } from './types.js';
 import { sendChannelError } from './errors/channelErrors.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('CHANNEL');
 
 // ---------------------------------------------------------------------------
 // Adapter registry
@@ -116,7 +119,7 @@ export const registerAdapter = (adapter: ChannelAdapter): void => {
     // Future: handle interactive button presses
   };
 
-  console.log(`[CHANNEL] Registered adapter: ${adapter.channelType}`);
+  log.info(`Registered adapter: ${adapter.channelType}`);
 };
 
 /**
@@ -177,9 +180,9 @@ export const onSessionIdle = async (sessionState: SessionState): Promise<void> =
     // Send created files back via the channel (images/small files)
     await sendCreatedFiles(sessionState, allParts, combinedText, binding, adapter);
 
-    console.log(`[CHANNEL] Delivered response to ${binding.channelType}:${binding.channelUserId} (${chunks.length} chunks)`);
+    log.debug(`Delivered response to ${binding.channelType}:${binding.channelUserId} (${chunks.length} chunks)`);
   } catch (err) {
-    console.error(`[CHANNEL] Failed to deliver response to ${binding.channelUserId}:`, err);
+    log.error(`Failed to deliver response to ${binding.channelUserId}:`, err);
   } finally {
     // Mark session as no longer busy and drain any buffered messages
     busySessions.delete(sessionId);
@@ -198,7 +201,7 @@ const enqueueMessage = (msg: ChannelMessage): void => {
   const queueKey = `${msg.channelType}:${msg.channelUserId}`;
   const prev = userQueues.get(queueKey) ?? Promise.resolve();
   const next = prev.then(() => handleIncomingMessage(msg)).catch((err) => {
-    console.error(`[CHANNEL] Error processing message from ${queueKey}:`, err);
+    log.error(`Error processing message from ${queueKey}:`, err);
   });
   userQueues.set(queueKey, next);
 };
@@ -219,7 +222,7 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   if (msg.channelType === 'telegram') {
     const linked = await getLinkedTelegramUser(msg.channelUserId);
     if (!linked) {
-      console.log(`[CHANNEL] Telegram user ${msg.channelUserId} not linked — dropping message`);
+      log.debug(`Telegram user ${msg.channelUserId} not linked — dropping message`);
       return;
     }
     ensureApprovedUser('telegram', msg.channelUserId, msg.displayName, linked.userId);
@@ -379,7 +382,7 @@ const handleProjectsCommand = async (
   const lines = ['*Registered Projects*', ''];
   projects.forEach((p, i) => {
     lines.push(`${i + 1}. ${p.name}`);
-    lines.push(`   📁 ${path.basename(p.path)}`);
+    lines.push(`   \u{1F4C1} ${path.basename(p.path)}`);
   });
   lines.push('', 'Use /<folder-name> to open a project session.');
 
@@ -458,12 +461,12 @@ const handleDynamicProjectCommand = async (
 
     await adapter.sendTextMessage(
       msg.channelUserId,
-      `Connected to *${project.name}*\n📁 ${path.basename(project.path)}`,
+      `Connected to *${project.name}*\n\u{1F4C1} ${path.basename(project.path)}`,
     );
 
-    console.log(`[CHANNEL] Project session created: ${sessionId} -> ${project.path}`);
+    log.info(`Project session created: ${sessionId} -> ${project.path}`);
   } catch (err) {
-    console.error(`[CHANNEL] Failed to create project session for ${project.name}:`, err);
+    log.error(`Failed to create project session for ${project.name}:`, err);
     await adapter.sendTextMessage(
       msg.channelUserId,
       `Failed to connect to project "${project.name}". Please try again.`,
@@ -502,7 +505,7 @@ const handleSessionsCommand = async (
 
     await adapter.sendTextMessage(msg.channelUserId, lines.join('\n'));
   } catch (err) {
-    console.error(`[CHANNEL] Failed to list sessions:`, err);
+    log.error('Failed to list sessions:', err);
     await adapter.sendTextMessage(msg.channelUserId, 'Failed to retrieve sessions.');
   }
 };
@@ -622,9 +625,9 @@ const handleContinueCommand = async (
       `Resumed: *${match.title || 'Untitled'}*`,
     );
 
-    console.log(`[CHANNEL] Resumed session ${sessionId} for ${msg.channelUserId}`);
+    log.info(`Resumed session ${sessionId} for ${msg.channelUserId}`);
   } catch (err) {
-    console.error(`[CHANNEL] Failed to resume session:`, err);
+    log.error('Failed to resume session:', err);
     await adapter.sendTextMessage(msg.channelUserId, 'Failed to resume session. Please try again.');
   }
 };
@@ -650,7 +653,7 @@ const handleExitCommand = async (
       'Session ended. Send any message to start a new one.',
     );
   } catch (err) {
-    console.error(`[CHANNEL] Failed to exit session:`, err);
+    log.error('Failed to exit session:', err);
     await adapter.sendTextMessage(msg.channelUserId, 'Failed to exit session.');
   }
 };
@@ -681,9 +684,9 @@ const handleMcpCommand = async (
 
     const lines = ['*Available MCPs*', ''];
     mcps.forEach((m) => {
-      const status = m.connected ? '🟢' : '⚪';
-      const auth = m.requiresAuth ? '🔐' : '';
-      lines.push(`${status} *${m.id}* — ${m.name} ${auth}`);
+      const status = m.connected ? '\u{1F7E2}' : '\u26AA';
+      const auth = m.requiresAuth ? '\u{1F510}' : '';
+      lines.push(`${status} *${m.id}* \u2014 ${m.name} ${auth}`);
     });
     lines.push('', 'Use /mcp <id> to connect (e.g. /mcp gmail).');
 
@@ -758,7 +761,7 @@ const handleMcpCommand = async (
     if (sessionState.activeMcpId && sessionState.activeMcpId !== mcpId) {
       try {
         await client.mcp.disconnect({ path: { name: sessionState.activeMcpId } });
-        console.log(`[CHANNEL] Disconnected previous MCP: ${sessionState.activeMcpId}`);
+        log.debug(`Disconnected previous MCP: ${sessionState.activeMcpId}`);
       } catch {
         // Ignore — may not have been connected
       }
@@ -769,9 +772,9 @@ const handleMcpCommand = async (
     if (requiresAuth(mcpId) && !alreadyConnected && authConfig.type !== 'local') {
       try {
         await client.mcp.auth.authenticate({ path: { name: mcpId } });
-        console.log(`[CHANNEL] MCP auth completed for ${mcpId}`);
+        log.debug(`MCP auth completed for ${mcpId}`);
       } catch (authErr: any) {
-        console.error(`[CHANNEL] MCP auth error for ${mcpId}:`, authErr?.message);
+        log.error(`MCP auth error for ${mcpId}:`, authErr?.message);
       }
     }
 
@@ -781,7 +784,7 @@ const handleMcpCommand = async (
     }
 
     // Connect
-    console.log(`[CHANNEL] Connecting MCP ${mcpId}...`);
+    log.debug(`Connecting MCP ${mcpId}...`);
     await client.mcp.connect({ path: { name: mcpId } });
 
     sessionState.activeMcpId = mcpId;
@@ -791,9 +794,9 @@ const handleMcpCommand = async (
       msg.channelUserId,
       `Connected MCP: *${authConfig.name}*`,
     );
-    console.log(`[CHANNEL] MCP connected: ${mcpId} for session ${sessionState.sessionId}`);
+    log.info(`MCP connected: ${mcpId} for session ${sessionState.sessionId}`);
   } catch (err: any) {
-    console.error(`[CHANNEL] Failed to connect MCP ${mcpId}:`, err?.message || err);
+    log.error(`Failed to connect MCP ${mcpId}:`, err?.message || err);
     await adapter.sendTextMessage(
       msg.channelUserId,
       `Failed to connect "${authConfig.name}". Try /mcp list.`,
@@ -857,7 +860,7 @@ const registerMCPWithSession = async (
           },
         },
       });
-      console.log(`[CHANNEL] Registered Gmail MCP with credential paths`);
+      log.debug('Registered Gmail MCP with credential paths');
     } else if (mcpId === 'stitch' && userId) {
       const authData = await getConnectorAuthData(userId, 'stitch');
       const stitchApiKey = authData?.credentials?.apiKey as string | undefined;
@@ -874,7 +877,7 @@ const registerMCPWithSession = async (
             },
           },
         });
-        console.log(`[CHANNEL] Registered Stitch MCP with API key`);
+        log.debug('Registered Stitch MCP with API key');
       }
     } else if (mcpId === 'framer' && userId) {
       const authData = await getConnectorAuthData(userId, 'framer');
@@ -891,13 +894,13 @@ const registerMCPWithSession = async (
             },
           },
         });
-        console.log(`[CHANNEL] Registered Framer MCP with URL`);
+        log.debug('Registered Framer MCP with URL');
       }
     }
     // Other MCPs (context7, excalidraw, etc.) are added on-demand by the connect handler
   } catch (err) {
     // May already be registered — log and continue
-    console.warn(`[CHANNEL] MCP registration for ${mcpId} (may already exist):`, err);
+    log.warn(`MCP registration for ${mcpId} (may already exist):`, err);
   }
 };
 
@@ -936,7 +939,7 @@ const sendToAI = async (
       const buf = promptBuffer.get(sessionId) ?? [];
       buf.push({ msg, adapter });
       promptBuffer.set(sessionId, buf);
-      console.log(`[CHANNEL] Session ${sessionId} busy — buffered message (${buf.length} in queue)`);
+      log.debug(`Session ${sessionId} busy — buffered message (${buf.length} in queue)`);
       return;
     }
 
@@ -945,7 +948,7 @@ const sendToAI = async (
 
     await firePrompt(sessionState, msg, adapter);
   } catch (err) {
-    console.error(`[CHANNEL] sendToAI error:`, err);
+    log.error('sendToAI error:', err);
     await adapter.sendTextMessage(
       msg.channelUserId,
       'Something went wrong. Please try again.',
@@ -979,7 +982,7 @@ const firePrompt = async (
   const providerKey = storedKeys.find((k) => k.id === provider);
   if (providerKey) {
     await authenticate(sessionState, provider, providerKey.apiKey).catch((err) => {
-      console.error(`[CHANNEL] Auth failed for ${provider}:`, err);
+      log.error(`Auth failed for ${provider}:`, err);
     });
   }
 
@@ -1015,7 +1018,7 @@ const firePrompt = async (
       // Write file to session directory
       const fileDest = path.join(sessionPath, filename);
       fs.writeFileSync(fileDest, buffer);
-      console.log(`[CHANNEL] Saved attachment to ${fileDest}`);
+      log.debug(`Saved attachment to ${fileDest}`);
     }
 
     if (mimetype.startsWith('image/')) {
@@ -1058,7 +1061,7 @@ const firePrompt = async (
       },
     })
     .catch((err: Error) => {
-      console.error(`[CHANNEL] Prompt error for ${msg.channelUserId}:`, err);
+      log.error(`Prompt error for ${msg.channelUserId}:`, err);
       sendChannelError(msg.channelType as 'whatsapp' | 'telegram', 'SESSION_FAILED');
       // On error, release busy lock so buffered messages can proceed
       busySessions.delete(sessionState.sessionId);
@@ -1069,7 +1072,7 @@ const firePrompt = async (
       ).catch(() => {});
     });
 
-  console.log(`[CHANNEL] Prompt sent for ${msg.channelType}:${msg.channelUserId} -> session ${sessionState.sessionId}`);
+  log.debug(`Prompt sent for ${msg.channelType}:${msg.channelUserId} -> session ${sessionState.sessionId}`);
 };
 
 /**
@@ -1087,7 +1090,7 @@ const drainPromptBuffer = (sessionId: string): void => {
   const next = buf.shift()!;
   if (buf.length === 0) promptBuffer.delete(sessionId);
 
-  console.log(`[CHANNEL] Draining prompt buffer for ${sessionId} (${buf.length} remaining)`);
+  log.debug(`Draining prompt buffer for ${sessionId} (${buf.length} remaining)`);
 
   // Mark busy again and fire
   busySessions.add(sessionId);
@@ -1099,13 +1102,13 @@ const drainPromptBuffer = (sessionId: string): void => {
   if (sessionState?.client && sessionState.opencodeSession?.id) {
     next.adapter.sendTypingIndicator(next.msg.channelUserId).catch(() => {});
     firePrompt(sessionState, next.msg, next.adapter).catch((err) => {
-      console.error(`[CHANNEL] Drain firePrompt error:`, err);
+      log.error('Drain firePrompt error:', err);
       busySessions.delete(sessionId);
       drainPromptBuffer(sessionId);
     });
   } else {
     // Session died — discard buffer
-    console.warn(`[CHANNEL] Session ${sessionId} no longer alive, discarding ${buf.length + 1} buffered messages`);
+    log.warn(`Session ${sessionId} no longer alive, discarding ${buf.length + 1} buffered messages`);
     busySessions.delete(sessionId);
     promptBuffer.delete(sessionId);
   }
@@ -1138,7 +1141,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
       sandboxMode: true,
     });
 
-    console.log(`[CHANNEL] Created session ${sessionId} for ${msg.channelType}:${msg.channelUserId}`);
+    log.info(`Created session ${sessionId} for ${msg.channelType}:${msg.channelUserId}`);
 
     // Inject system prompt
     const storedKeys = getAllProviderKeys();
@@ -1172,7 +1175,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
 
     return sessionState;
   } catch (err) {
-    console.error(`[CHANNEL] Failed to create session for ${msg.channelUserId}:`, err);
+    log.error(`Failed to create session for ${msg.channelUserId}:`, err);
     return null;
   }
 };
@@ -1200,7 +1203,7 @@ const exitCurrentSession = async (
   try {
     await stopSession(sessionId);
   } catch (err) {
-    console.error(`[CHANNEL] Error stopping session ${sessionId}:`, err);
+    log.error(`Error stopping session ${sessionId}:`, err);
   }
 
   globalState.channelSessions.delete(sessionId);
@@ -1279,7 +1282,7 @@ const sendCreatedFiles = async (
       // Enforce session directory boundary
       const normalizedBase = path.resolve(basePath);
       if (!path.resolve(absPath).startsWith(normalizedBase + path.sep) && path.resolve(absPath) !== normalizedBase) {
-        console.warn(`[CHANNEL] Blocked file outside session boundary: ${path.basename(absPath)}`);
+        log.warn(`Blocked file outside session boundary: ${path.basename(absPath)}`);
         return false;
       }
 
@@ -1298,10 +1301,10 @@ const sendCreatedFiles = async (
 
       await adapter.sendFile(binding.channelUserId, buffer, mimetype, filename, filename);
       sentFiles.add(absPath);
-      console.log(`[CHANNEL] Sent file: ${filename} (${stats.size} bytes)`);
+      log.debug(`Sent file: ${filename} (${stats.size} bytes)`);
       return true;
     } catch (err) {
-      console.error(`[CHANNEL] Failed to send file ${filePath}:`, err);
+      log.error(`Failed to send file ${filePath}:`, err);
       return false;
     }
   };
@@ -1368,7 +1371,7 @@ const sendCreatedFiles = async (
       }
     } catch (err) {
       // Non-critical — ignore scan errors
-      console.error(`[CHANNEL] Fallback file scan error:`, err);
+      log.error('Fallback file scan error:', err);
     }
   }
 };
