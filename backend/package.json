@@ -22,7 +22,7 @@
     "@modelcontextprotocol/sdk": "^1.27.0",
     "@neondatabase/serverless": "^1.0.2",
     "@opencode-ai/plugin": "^1.1.49",
-    "@opencode-ai/sdk": "^1.1.26",
+    "@opencode-ai/sdk": "^1.2.27",
     "@prisma/adapter-neon": "^7.4.2",
     "@prisma/client": "^7.4.2",
     "@tavily/core": "^0.7.1",

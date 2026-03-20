@@ -53,17 +53,29 @@ async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Pr
   const userId = sessionState.userId;
   const authConfig = getMCPAuthConfig(mcpId);
   if (authConfig) {
+    const isLocal = authConfig.type === 'local';
     const mcpAddConfig: any = {
       enabled: true,
-      ...(authConfig.type === 'local'
+      ...(isLocal
         ? { type: 'local', command: authConfig.command, timeout: 300000 }
-        : { type: 'remote', url: authConfig.url, oauth: false }),
+        : { type: 'remote', url: authConfig.url }),
     };
     if (authConfig.env && Object.keys(authConfig.env).length > 0) {
       mcpAddConfig.environment = authConfig.env;
     }
-    if (authConfig.authType === 'custom_oauth' && authConfig.clientId && authConfig.clientSecret) {
-      mcpAddConfig.oauth = { clientId: authConfig.clientId, clientSecret: authConfig.clientSecret };
+    // custom_oauth remote MCPs: inject stored access token, not clientId/clientSecret
+    if (authConfig.authType === 'custom_oauth' && !isLocal && userId) {
+      mcpAddConfig.oauth = false;
+      const { getConnectorAuthData } = await import('../../services/mcp/connectors.js');
+      const authData = await getConnectorAuthData(userId, mcpId);
+      const accessToken = authData?.credentials?.accessToken as string | undefined;
+      if (accessToken) {
+        mcpAddConfig.headers = { Authorization: `Bearer ${accessToken}` };
+      }
+    } else if (authConfig.authType === 'opencode_oauth') {
+      // Let OpenCode handle OAuth internally — don't set oauth:false
+    } else {
+      mcpAddConfig.oauth = false;
     }
     await sessionState.client.mcp.add({
       body: { name: mcpId, config: mcpAddConfig },

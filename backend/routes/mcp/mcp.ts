@@ -2,22 +2,82 @@
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import path from 'path';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import axios from 'axios';
 import { globalState } from '../../state.js';
 import { getConnectedMCPList, getAllMCPList } from '../../services/mcp/mcp.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../../services/mcp/connectors.js';
-import { getMCPAuthConfig, requiresAuth, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP, generateCustomOAuthUrl, exchangeCodeForToken, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, saveGoogleCredentials } from '../../services/mcp/mcpAuth.js';
+import { getMCPAuthConfig, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP, generateCustomOAuthUrl, exchangeCodeForToken, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, saveGoogleCredentials } from '../../services/mcp/mcpAuth.js';
 
 import { CHROME_BRIDGE_PORT, CHROME_EXTENSION_RELEASES_URL } from '../../config.js';
 import { startChromeBridge, stopChromeBridge, checkBridgeHealth, killBridgeProcess, waitForBridge } from '../../services/mcp/chromeBridge.js';
 import { getSession as smGetSession, getActiveSession } from '../../services/session/sessionManager.js';
 import { createLogger } from '../../utils/logger.js';
+import { sendSSE } from '../../services/sse.js';
+import type { SessionState } from '../../state.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const log = createLogger('MCP');
+
+// ── OpenCode OAuth helpers (DCR + PKCE) ──
+// The OpenCode SDK's auth.start() doesn't work in server context — it's designed
+// for CLI usage. We implement the MCP OAuth spec ourselves: DCR for client
+// registration, PKCE authorization code flow for user consent.
+
+interface PendingOAuthFlow {
+  mcpId: string;
+  codeVerifier: string;
+  clientId: string;
+  clientSecret?: string;
+  tokenEndpoint: string;
+  redirectUri: string;
+}
+
+const pendingOAuthFlows = new Map<string, PendingOAuthFlow>();
+const oauthMetadataCache = new Map<string, any>();
+
+async function fetchOAuthMetadata(mcpServerUrl: string): Promise<any> {
+  const baseUrl = new URL(mcpServerUrl).origin;
+  const cached = oauthMetadataCache.get(baseUrl);
+  if (cached) return cached;
+
+  const metadataUrl = `${baseUrl}/.well-known/oauth-authorization-server`;
+  const response = await axios.get(metadataUrl, { timeout: 5000 });
+  oauthMetadataCache.set(baseUrl, response.data);
+  return response.data;
+}
+
+async function performDCR(
+  registrationEndpoint: string,
+  redirectUri: string,
+  mcpName: string,
+): Promise<{ clientId: string; clientSecret?: string }> {
+  const response = await axios.post(registrationEndpoint, {
+    client_name: `Crux - ${mcpName}`,
+    redirect_uris: [redirectUri],
+    grant_types: ['authorization_code', 'refresh_token'],
+    response_types: ['code'],
+    token_endpoint_auth_method: 'none',
+  }, { timeout: 10000 });
+
+  return {
+    clientId: response.data.client_id,
+    clientSecret: response.data.client_secret,
+  };
+}
+
+function generatePKCE(): { codeVerifier: string; codeChallenge: string } {
+  const codeVerifier = crypto.randomBytes(32).toString('base64url');
+  const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+  return { codeVerifier, codeChallenge };
+}
+
+function getOAuthCallbackUrl(): string {
+  return `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/mcp/opencode-oauth/callback`;
+}
 
 /**
  * Get the client from the active session (or null)
@@ -26,6 +86,45 @@ const getActiveClient = () => {
   const active = getActiveSession();
   return active?.client ?? null;
 };
+
+async function notifyAgentOfToolChange(
+  activeSession: SessionState,
+  mcpId: string,
+  mcpName: string,
+  action: 'connected' | 'disconnected',
+): Promise<void> {
+  const client = activeSession.client;
+  const opcSessionId = activeSession.opencodeSession?.id;
+  if (!client || !opcSessionId) return;
+
+  try {
+    let toolList = '';
+    if (action === 'connected') {
+      try {
+        const result = await client.tool.ids();
+        const allTools: string[] = (result.data as string[]) || [];
+        const mcpTools = allTools.filter(t => t.startsWith(`mcp_${mcpId}_`) || t.startsWith(`${mcpId}_`));
+        if (mcpTools.length > 0) {
+          toolList = `\nAvailable tools:\n${mcpTools.map(t => `- ${t}`).join('\n')}`;
+        }
+      } catch { /* tool.ids() is experimental — proceed without list */ }
+    }
+
+    const text = action === 'connected'
+      ? `[System] MCP "${mcpName}" has been connected. You now have access to ${mcpName} tools.${toolList}\nUse these tools when the user asks for ${mcpName}-related tasks.`
+      : `[System] MCP "${mcpName}" has been disconnected. Its tools are no longer available.`;
+
+    await client.session.prompt({
+      path: { id: opcSessionId },
+      body: { noReply: true, parts: [{ type: 'text', text }] },
+    });
+    console.log(`[MCP] Agent notified: ${mcpName} ${action}`);
+  } catch (err) {
+    console.warn(`[MCP] Failed to notify agent of tool change:`, (err as Error)?.message);
+  }
+
+  sendSSE('mcp_tools_changed', { mcpId, action, sessionId: activeSession.sessionId });
+}
 
 /**
  * GET /api/mcp/available
@@ -153,13 +252,36 @@ export const connectMCPRoute = async (
     }
   }
 
-  // Local MCPs with custom_oauth need credentials on disk before spawning
-  if (config.type === 'local' && config.authType === 'custom_oauth' && !await hasGoogleWorkspaceCredentials(userId)) {
-    return reply.code(400).send({
-      error: 'auth_required',
-      authUrl: `/api/mcp/${id}/oauth/start`,
-      message: 'OAuth authentication required. Redirect the user to the authUrl.',
-    });
+  // custom_oauth MCPs need OAuth before connecting.
+  // Local (gmail): check for credentials on disk.
+  // Remote (github): check if user has completed OAuth via isConnectorConnected.
+  if (config.authType === 'custom_oauth') {
+    const needsAuth = config.type === 'local'
+      ? !await hasGoogleWorkspaceCredentials(userId)
+      : !await isConnectorConnected(userId, id);
+
+    if (needsAuth) {
+      return reply.code(400).send({
+        error: 'auth_required',
+        authUrl: `/api/mcp/${id}/oauth/start`,
+        message: 'OAuth authentication required. Redirect the user to the authUrl.',
+      });
+    }
+  }
+
+  // opencode_oauth MCPs (Notion, Canva): check if user has tokens.
+  // If not, redirect to the same /oauth/start route (which does DCR + PKCE).
+  if (config.authType === 'opencode_oauth') {
+    const authData = await getConnectorAuthData(userId, id);
+    const hasTokens = !!(authData?.credentials?.accessToken);
+
+    if (!hasTokens) {
+      return reply.code(400).send({
+        error: 'auth_required',
+        authUrl: `/api/mcp/${id}/oauth/start`,
+        message: `OAuth authentication required for ${config.name}. Redirect the user to the authUrl.`,
+      });
+    }
   }
 
   try {
@@ -253,7 +375,7 @@ export const connectMCPRoute = async (
 
     // Register the MCP with enabled:true so tools are discoverable after connect.
     // MCPs are NOT pre-registered at startup — they're added on-demand here.
-    // Must happen before auth.authenticate() which needs the MCP to exist.
+    // Must happen before connect().
     // Skip if already connected in this session (avoid redundant re-add).
     if (!activeSession.connectedMcpIds.has(id)) {
 
@@ -300,15 +422,41 @@ export const connectMCPRoute = async (
         };
       } else {
         // Standard MCPs — build from static auth config
+        const isLocal = config.type === 'local';
         enableConfig = {
           enabled: true,
-          oauth: false,
-          ...(config.type === 'local'
+          ...(isLocal
             ? { type: 'local', command: config.command, timeout: 300000 }
             : { type: 'remote', url: config.url }),
         };
-        if (config.authType === 'custom_oauth' && config.clientId && config.clientSecret) {
-          enableConfig.oauth = { clientId: config.clientId, clientSecret: config.clientSecret };
+
+        if (config.authType === 'custom_oauth' && !isLocal) {
+          // custom_oauth remote MCPs: inject stored access token as Authorization header.
+          // The SDK's OAuth flow is CLI-only and doesn't work from server context.
+          enableConfig.oauth = false;
+          const authData = await getConnectorAuthData(userId, id);
+          const accessToken = authData?.credentials?.accessToken as string | undefined;
+          if (accessToken) {
+            enableConfig.headers = { Authorization: `Bearer ${accessToken}` };
+            console.log(`[MCP] ${id}: injecting stored Bearer token for custom_oauth`);
+          } else {
+            console.warn(`[MCP] ${id}: no stored access token found — connection may fail`);
+          }
+        } else if (config.authType === 'opencode_oauth') {
+          // opencode_oauth MCPs (Notion, Canva): we handle OAuth ourselves via DCR + PKCE.
+          // Tokens are stored in our DB, injected as Authorization header.
+          enableConfig.oauth = false;
+          const authData = await getConnectorAuthData(userId, id);
+          const accessToken = authData?.credentials?.accessToken as string | undefined;
+          if (accessToken) {
+            enableConfig.headers = { Authorization: `Bearer ${accessToken}` };
+            console.log(`[MCP] ${id}: injecting stored Bearer token for opencode_oauth`);
+          } else {
+            console.warn(`[MCP] ${id}: no stored access token found — connection may fail`);
+          }
+        } else {
+          // No auth needed (authType: 'none', 'api_key', 'mcp_url' — already gated above)
+          enableConfig.oauth = false;
         }
       }
 
@@ -318,20 +466,7 @@ export const connectMCPRoute = async (
       log.info(`Registered ${id} with enabled:true`);
     }
 
-    // Authenticate after add() so the MCP exists in OpenCode's registry
-    if (requiresAuth(id) && !alreadyConnected && config.type !== 'local') {
-      log.debug(`${id} requires auth, calling mcp.auth.authenticate()...`);
-      try {
-        const authResult = await client.mcp.auth.authenticate({
-          path: { name: id },
-        });
-        log.debug(`${id} auth result:`, authResult.data);
-      } catch (authErr: any) {
-        log.error(`${id} auth error:`, authErr?.message || authErr);
-      }
-    }
-
-    // Connect the MCP
+    // Connect the MCP transport (oauth: false — we handle auth ourselves).
     log.info(`Connecting ${id}...`);
     const result = await client.mcp.connect({
       path: { name: id },
@@ -343,6 +478,8 @@ export const connectMCPRoute = async (
     await markConnectorConnected(userId, id);
 
     log.info(`Connected: ${id} (active MCP), result:`, JSON.stringify(result.data));
+
+    await notifyAgentOfToolChange(activeSession, id, config.name, 'connected');
 
     return { success: true, mcpId: id, connected: result.data };
   } catch (err: any) {
@@ -407,6 +544,9 @@ export const disconnectMCPRoute = async (
 
     await disconnectConnector(userId, id);
 
+    const mcpConfig = getMCPAuthConfig(id);
+    await notifyAgentOfToolChange(activeSession, id, mcpConfig?.name || id, 'disconnected');
+
     log.info(`Disconnected: ${id}`);
     return { success: true, mcpId: id, disconnected: result.data };
   } catch (err) {
@@ -421,6 +561,7 @@ export const disconnectMCPRoute = async (
 
 /**
  * GET /api/mcp/:id/oauth/start
+ * Handles both custom_oauth and opencode_oauth MCPs.
  */
 export const mcpOAuthStartRoute = async (
   req: FastifyRequest<{ Params: MCPParams }>,
@@ -428,22 +569,59 @@ export const mcpOAuthStartRoute = async (
 ) => {
   const { id } = req.params;
   const userId = (req as any).authUser?.id;
-  const username = (req as any).authUser?.slug;
   if (!userId) return reply.code(401).send({ error: 'Authentication required' });
   const config = getMCPAuthConfig(id);
 
-  if (!config || config.authType !== 'custom_oauth') {
-    return reply.code(404).send({ error: `MCP ${id} does not use custom OAuth` });
+  if (!config || (config.authType !== 'custom_oauth' && config.authType !== 'opencode_oauth')) {
+    return reply.code(404).send({ error: `MCP ${id} does not use OAuth` });
   }
 
-  const callbackUrl = `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/mcp/oauth/callback`;
-  const url = generateCustomOAuthUrl(id, callbackUrl);
-
-  if (!url) {
-    return reply.code(500).send({ error: 'Failed to generate OAuth URL' });
+  // custom_oauth: use pre-configured client credentials
+  if (config.authType === 'custom_oauth') {
+    const callbackUrl = `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/mcp/oauth/callback`;
+    const url = generateCustomOAuthUrl(id, callbackUrl);
+    if (!url) {
+      return reply.code(500).send({ error: 'Failed to generate OAuth URL' });
+    }
+    return reply.redirect(url);
   }
 
-  return reply.redirect(url);
+  // opencode_oauth: DCR + PKCE, then redirect to the provider's authorization endpoint
+  try {
+    const metadata = await fetchOAuthMetadata(config.url!);
+    const redirectUri = getOAuthCallbackUrl();
+    const dcr = await performDCR(metadata.registration_endpoint, redirectUri, config.name);
+    const { codeVerifier, codeChallenge } = generatePKCE();
+    const stateNonce = crypto.randomBytes(16).toString('hex');
+    const statePayload = Buffer.from(JSON.stringify({ mcp: id, nonce: stateNonce })).toString('base64');
+
+    pendingOAuthFlows.set(stateNonce, {
+      mcpId: id,
+      codeVerifier,
+      clientId: dcr.clientId,
+      clientSecret: dcr.clientSecret,
+      tokenEndpoint: metadata.token_endpoint,
+      redirectUri,
+    });
+
+    const params = new URLSearchParams({
+      response_type: 'code',
+      client_id: dcr.clientId,
+      redirect_uri: redirectUri,
+      code_challenge: codeChallenge,
+      code_challenge_method: 'S256',
+      state: statePayload,
+    });
+    const authUrl = `${metadata.authorization_endpoint}?${params.toString()}`;
+
+    console.log(`[MCP] ${id} opencode_oauth: redirecting to authorization endpoint`);
+    return reply.redirect(authUrl);
+  } catch (err: any) {
+    console.error(`[MCP] ${id} OAuth start failed:`, err?.message);
+    return reply.code(500).send({
+      error: `Failed to initiate OAuth for ${config.name}: ${err?.message || 'Unknown error'}`,
+    });
+  }
 };
 
 /**
@@ -505,6 +683,16 @@ export const mcpOAuthCallbackRoute = async (
         token_type: tokens.tokenType || 'Bearer',
         expiry_date: tokens.expiresIn ? Date.now() + tokens.expiresIn * 1000 : Date.now() + 3600 * 1000,
       });
+    } else {
+      // Remote custom_oauth MCPs — store tokens for use when connecting
+      await saveConnectorAuthData(userId, mcpId, {
+        credentials: {
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken || '',
+          tokenType: tokens.tokenType || 'Bearer',
+          expiresAt: tokens.expiresIn ? Date.now() + tokens.expiresIn * 1000 : undefined,
+        },
+      });
     }
 
     await markConnectorConnected(userId, mcpId);
@@ -519,6 +707,107 @@ export const mcpOAuthCallbackRoute = async (
     `);
   } catch (err) {
     log.error(`OAuth: Token exchange failed for ${mcpId}:`, (err as Error)?.message || 'Unknown error');
+    return reply.type('text/html').send(`
+      <html><body>
+        <h2>Authentication failed</h2>
+        <p>Could not exchange authorization code for tokens.</p>
+        <script>setTimeout(() => window.close(), 3000);</script>
+      </body></html>
+    `);
+  }
+};
+
+/**
+ * GET /api/mcp/opencode-oauth/callback
+ * OAuth callback for opencode_oauth MCPs (Notion, Canva).
+ * Exchanges the authorization code for tokens using our DCR credentials + PKCE.
+ */
+export const opencodeOAuthCallbackRoute = async (
+  req: FastifyRequest<{ Querystring: { code?: string; state?: string; error?: string } }>,
+  reply: FastifyReply,
+) => {
+  const { code, state: stateParam, error } = req.query;
+
+  if (error) {
+    console.error('[MCP OpenCode OAuth] Auth error:', error);
+    return reply.type('text/html').send(`
+      <html><body>
+        <h2>Authentication failed</h2>
+        <p>${error}</p>
+        <script>setTimeout(() => window.close(), 3000);</script>
+      </body></html>
+    `);
+  }
+
+  if (!code || !stateParam) {
+    return reply.code(400).send({ error: 'Missing authorization code or state' });
+  }
+
+  let mcpId: string;
+  let stateNonce: string;
+  try {
+    const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
+    mcpId = decoded.mcp;
+    stateNonce = decoded.nonce;
+  } catch {
+    return reply.code(400).send({ error: 'Invalid state parameter' });
+  }
+
+  const pending = pendingOAuthFlows.get(stateNonce);
+  if (!pending) {
+    return reply.code(400).send({ error: 'Invalid or expired OAuth state. Please try connecting again.' });
+  }
+  pendingOAuthFlows.delete(stateNonce);
+
+  const userId = (req as any).authUser?.id;
+  if (!userId) {
+    return reply.code(401).send({ error: 'Authentication required — please sign in and try again' });
+  }
+
+  const config = getMCPAuthConfig(mcpId);
+
+  try {
+    const tokenResponse = await axios.post(
+      pending.tokenEndpoint,
+      new URLSearchParams({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: pending.redirectUri,
+        client_id: pending.clientId,
+        code_verifier: pending.codeVerifier,
+      }).toString(),
+      {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        timeout: 10000,
+      },
+    );
+
+    const { access_token, refresh_token, expires_in, token_type } = tokenResponse.data;
+
+    await saveConnectorAuthData(userId, mcpId, {
+      credentials: {
+        accessToken: access_token,
+        refreshToken: refresh_token || '',
+        tokenType: token_type || 'Bearer',
+        expiresAt: expires_in ? Date.now() + expires_in * 1000 : undefined,
+        dcrClientId: pending.clientId,
+        dcrClientSecret: pending.clientSecret,
+        tokenEndpoint: pending.tokenEndpoint,
+      },
+    });
+
+    await markConnectorConnected(userId, mcpId);
+    console.log(`[MCP OpenCode OAuth] ${mcpId} authorized successfully`);
+
+    return reply.type('text/html').send(`
+      <html><body>
+        <h2>${config?.name || mcpId} connected successfully!</h2>
+        <p>You can close this window and click connect again.</p>
+        <script>setTimeout(() => window.close(), 1500);</script>
+      </body></html>
+    `);
+  } catch (err) {
+    console.error(`[MCP OpenCode OAuth] Token exchange failed for ${mcpId}:`, (err as Error)?.message);
     return reply.type('text/html').send(`
       <html><body>
         <h2>Authentication failed</h2>

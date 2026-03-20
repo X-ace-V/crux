@@ -768,16 +768,6 @@ const handleMcpCommand = async (
       sessionState.activeMcpId = null;
     }
 
-    // Run opencode_oauth auth if needed (remote MCPs)
-    if (requiresAuth(mcpId) && !alreadyConnected && authConfig.type !== 'local') {
-      try {
-        await client.mcp.auth.authenticate({ path: { name: mcpId } });
-        log.debug(`MCP auth completed for ${mcpId}`);
-      } catch (authErr: any) {
-        log.error(`MCP auth error for ${mcpId}:`, authErr?.message);
-      }
-    }
-
     // Register MCP with the opencode session if not already connected
     if (!alreadyConnected) {
       await registerMCPWithSession(client, mcpId, authConfig, channelUserId);
@@ -896,8 +886,33 @@ const registerMCPWithSession = async (
         });
         log.debug('Registered Framer MCP with URL');
       }
+    } else if (authConfig) {
+      // Generic fallback for all other MCPs (context7, excalidraw, notion, canva, etc.)
+      const isLocal = authConfig.type === 'local';
+      const enableConfig: any = {
+        enabled: true,
+        ...(isLocal
+          ? { type: 'local', command: authConfig.command, timeout: 300000 }
+          : { type: 'remote', url: authConfig.url }),
+      };
+      // Let opencode_oauth MCPs handle auth internally; disable for the rest
+      if (authConfig.authType !== 'opencode_oauth') {
+        enableConfig.oauth = false;
+      }
+      // Inject stored access token for custom_oauth remote MCPs
+      if (authConfig.authType === 'custom_oauth' && !isLocal && userId) {
+        enableConfig.oauth = false;
+        const authData = await getConnectorAuthData(userId, mcpId);
+        const accessToken = authData?.credentials?.accessToken as string | undefined;
+        if (accessToken) {
+          enableConfig.headers = { Authorization: `Bearer ${accessToken}` };
+        }
+      }
+      await client.mcp.add({
+        body: { name: mcpId, config: enableConfig },
+      });
+      console.log(`[CHANNEL] Registered ${mcpId} MCP (generic)`);
     }
-    // Other MCPs (context7, excalidraw, etc.) are added on-demand by the connect handler
   } catch (err) {
     // May already be registered — log and continue
     log.warn(`MCP registration for ${mcpId} (may already exist):`, err);
