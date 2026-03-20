@@ -4,6 +4,7 @@ import type { ChildProcess } from 'child_process';
 import type { Session } from '@opencode-ai/sdk';
 import { createOpencodeClient } from '@opencode-ai/sdk';
 import type { ChannelSessionBinding } from './channels/types.js';
+import type { TokenBreakdown } from './utils/tokenEstimator.js';
 
 // Infer client type from SDK
 export type OpencodeClient = ReturnType<typeof createOpencodeClient>;
@@ -106,6 +107,8 @@ export interface SessionState {
   activeAgent: string;
   // Event listener abort controller
   eventAbortController: AbortController | null;
+  // Token breakdown for the last prompt (filled before sending, enriched on completion)
+  lastTokenBreakdown: TokenBreakdown | null;
 }
 
 // ============================================
@@ -153,6 +156,7 @@ export const createSessionState = (
   pendingDiffs: [],
   activeAgent: 'build',
   eventAbortController: null,
+  lastTokenBreakdown: null,
 });
 
 // Global state singleton

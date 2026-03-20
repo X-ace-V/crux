@@ -20,6 +20,7 @@ import {
 import { processQueuedDiffs } from './sessionHandlers.js';
 import { recordUsage } from '../services/usage/usage.js';
 import { createLogger } from '../utils/logger.js';
+import { logTokenDistribution } from '../utils/tokenEstimator.js';
 
 const log = createLogger('MESSAGE');
 
@@ -361,6 +362,9 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
   if (info.role === 'assistant' && info.time?.completed && info.id) {
     markMessageComplete(info.id, sessionState);
 
+    // Grab token breakdown before it gets cleared
+    const breakdown = sessionState.lastTokenBreakdown;
+
     // Record usage analytics
     const sessionId = sessionState.sessionId;
     if (sessionId && (info.cost !== undefined || info.tokens !== undefined)) {
@@ -378,6 +382,17 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
       const totalK = (total / 1000).toFixed(1);
       const cost = (info.cost || 0).toFixed(4);
       log.success(`Complete | ${model} | ${totalK}k tokens (in:${input} out:${output}${reasoning ? ` reason:${reasoning}` : ''}) | $${cost}`);
+
+      // Token distribution breakdown
+      if (breakdown) {
+        breakdown.actualInput = input;
+        breakdown.actualOutput = output;
+        breakdown.actualReasoning = reasoning;
+        breakdown.cacheRead = cacheRead;
+        breakdown.cacheWrite = cacheWrite;
+        logTokenDistribution(breakdown);
+        sessionState.lastTokenBreakdown = null;
+      }
 
       recordUsage(
         sessionId,
@@ -402,6 +417,17 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
       agent: (info as any).mode || sessionState.activeAgent || 'build',
       contentType: 'system',
       streamStatus: 'complete',
+      ...(breakdown && {
+        tokenBreakdown: {
+          systemPrompt: breakdown.systemPrompt,
+          conversationHistory: breakdown.conversationHistory,
+          userMessage: breakdown.userMessage,
+          images: breakdown.images,
+          agentInstructions: breakdown.agentInstructions,
+          toolsAndOverhead: breakdown.toolsAndOverhead || 0,
+          estimatedInput: breakdown.estimatedInput,
+        },
+      }),
     });
   }
 };

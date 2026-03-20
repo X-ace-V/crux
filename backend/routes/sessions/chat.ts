@@ -26,9 +26,10 @@ import { startEventListener } from '../../listeners/index.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
 import { buildConversationReplay } from '../../services/session/contextReplay.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
-import { getAgentIds } from '../../config/agentRegistry.js';
+import { getAgentIds, getAgentDefinition } from '../../config/agentRegistry.js';
 import { isCustomMCP, getMCPAuthConfig } from '../../services/mcp/mcpAuth.js';
 import { createLogger } from '../../utils/logger.js';
+import { createBreakdown, countToolTokens } from '../../utils/tokenEstimator.js';
 import type { SessionState } from '../../state.js';
 import fs from 'fs';
 import path from 'path';
@@ -466,6 +467,42 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
     // Build prompt parts with images
     const parts = await buildPromptParts(message, images);
+
+    // Measure token distribution before sending
+    const currentSystemPrompt = activeState.isSandboxMode
+      ? generateSandboxSystemPrompt(model, provider)
+      : generateSystemPrompt(activeState.folderPath!, model, provider);
+    const existingSession = await getSession(sessionId);
+    const conversationReplay = existingSession && existingSession.messages.length > 2
+      ? buildConversationReplay(existingSession.messages.slice(0, -2))
+      : undefined;
+    const agentDef = getAgentDefinition(agent);
+    const tokenBreakdown = createBreakdown({
+      systemPrompt: currentSystemPrompt,
+      conversationReplay,
+      userParts: parts,
+      agentPrompt: agentDef?.config?.prompt,
+    });
+    tokenBreakdown.connectedMcpCount = activeState.connectedMcpIds.size;
+
+    // Fetch actual tool definitions from OpenCode and count tokens per tool
+    if (activeState.client) {
+      try {
+        const toolsRes: any = await activeState.client.tool.list({
+          query: { provider, model },
+        });
+        const tools = toolsRes?.data || toolsRes || [];
+        if (Array.isArray(tools) && tools.length > 0) {
+          const { details, total } = countToolTokens(tools);
+          tokenBreakdown.toolDetails = details;
+          tokenBreakdown.totalToolTokens = total;
+        }
+      } catch {
+        // tool.list may not be available on all OpenCode versions — fall back to estimates
+      }
+    }
+
+    activeState.lastTokenBreakdown = tokenBreakdown;
 
     // Don't await - let it run in background, events will stream
     activeState.client!.session
