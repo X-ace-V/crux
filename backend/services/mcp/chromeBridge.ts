@@ -4,6 +4,8 @@
 // Our job: (1) register the native host manifest, (2) check if it's alive.
 
 import { execFile, exec } from 'child_process';
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import axios from 'axios';
@@ -12,7 +14,24 @@ import { IS_WINDOWS, CHROME_BRIDGE_PORT } from '../../config.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-let registered = false;
+const getNativeHostManifestPath = (): string => {
+  const home = os.homedir();
+  if (IS_WINDOWS) {
+    return ''; // Windows uses registry, not a manifest file
+  }
+  if (process.platform === 'darwin') {
+    return path.join(home, 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts', 'com.chromemcp.nativehost.json');
+  }
+  return path.join(home, '.config', 'google-chrome', 'NativeMessagingHosts', 'com.chromemcp.nativehost.json');
+};
+
+const isAlreadyRegistered = (): boolean => {
+  const manifestPath = getNativeHostManifestPath();
+  if (!manifestPath) return false;
+  return fs.existsSync(manifestPath);
+};
+
+let registered = isAlreadyRegistered();
 
 /**
  * Quick check if the bridge HTTP server responds on port 12306.
@@ -90,7 +109,7 @@ export const killBridgeProcess = (): Promise<void> => {
   return new Promise((resolve) => {
     const cmd = IS_WINDOWS
       ? `for /f "tokens=5" %a in ('netstat -ano ^| findstr :${CHROME_BRIDGE_PORT} ^| findstr LISTENING') do taskkill /PID %a /F`
-      : `lsof -ti:${CHROME_BRIDGE_PORT} | xargs -r kill -9`;
+      : `lsof -ti:${CHROME_BRIDGE_PORT} -sTCP:LISTEN | xargs kill -9`;
 
     exec(cmd, { timeout: 5000, shell: IS_WINDOWS ? 'cmd.exe' : '/bin/sh' }, (err) => {
       if (err) {

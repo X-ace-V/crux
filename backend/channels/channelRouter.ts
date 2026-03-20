@@ -849,7 +849,7 @@ const registerMCPWithSession = async (
           config: {
             type: 'local',
             command: ['npx', 'tsx', path.resolve(__dirname, '..', 'google-workspace', 'index.ts')],
-            enabled: false,
+            enabled: true,
             environment: {
               GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,
               GOOGLE_WORKSPACE_CREDENTIALS_PATH: paths.credentialsPath,
@@ -868,7 +868,7 @@ const registerMCPWithSession = async (
             config: {
               type: 'remote',
               url: 'https://stitch.googleapis.com/mcp',
-              enabled: false,
+              enabled: true,
               headers: { 'X-Goog-Api-Key': stitchApiKey },
               oauth: false,
             },
@@ -886,7 +886,7 @@ const registerMCPWithSession = async (
             config: {
               type: 'remote',
               url: framerUrl,
-              enabled: false,
+              enabled: true,
               oauth: false,
             },
           },
@@ -894,8 +894,7 @@ const registerMCPWithSession = async (
         console.log(`[CHANNEL] Registered Framer MCP with URL`);
       }
     }
-    // Other MCPs (context7, excalidraw, etc.) use config from buildMCPConfig
-    // and don't need special registration
+    // Other MCPs (context7, excalidraw, etc.) are added on-demand by the connect handler
   } catch (err) {
     // May already be registered — log and continue
     console.warn(`[CHANNEL] MCP registration for ${mcpId} (may already exist):`, err);

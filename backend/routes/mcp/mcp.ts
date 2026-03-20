@@ -62,7 +62,7 @@ export const getMCPStatusRoute = async (
 ) => {
   const client = getActiveClient();
   if (!client) {
-    return reply.code(400).send({ error: 'OpenCode client not initialized' });
+    return { status: {} };
   }
 
   try {
@@ -179,95 +179,8 @@ export const connectMCPRoute = async (
       activeSession.activeMcpId = null;
     }
 
-    if (requiresAuth(id) && !alreadyConnected && config.type !== 'local') {
-      console.log(`[MCP] ${id} requires auth and not connected, calling mcp.auth.authenticate()...`);
-      try {
-        const authResult = await client.mcp.auth.authenticate({
-          path: { name: id },
-        });
-        console.log(`[MCP] ${id} auth result:`, authResult.data);
-      } catch (authErr: any) {
-        console.error(`[MCP] ${id} auth error:`, authErr?.message || authErr);
-      }
-    } else if (alreadyConnected) {
-      console.log(`[MCP] ${id} already authenticated, skipping auth`);
-    }
-
-    // Only register/re-register MCPs if they haven't been connected before
+    // First-time connect: validate URL and set up Chrome bridge before registering
     if (!alreadyConnected) {
-      // For Gmail, dynamically re-register with env vars
-      if (id === 'gmail') {
-        const paths = await getGoogleWorkspaceCredentialPaths(userId);
-        try {
-          await client.mcp.add({
-            body: {
-              name: 'gmail',
-              config: {
-                type: 'local',
-                command: ['npx', 'tsx', path.resolve(__dirname, '..', '..', 'google-workspace', 'index.ts')],
-                enabled: false,
-                environment: {
-                  GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,
-                  GOOGLE_WORKSPACE_CREDENTIALS_PATH: paths.credentialsPath,
-                },
-              },
-            },
-          });
-          console.log(`[MCP] Registered Gmail MCP with credential paths`);
-        } catch (err) {
-          console.warn(`[MCP] Gmail MCP re-register (may already exist):`, err);
-        }
-      }
-
-      // For Stitch, dynamically register with API key header
-      if (id === 'stitch') {
-        const authData = await getConnectorAuthData(userId, 'stitch');
-        const stitchApiKey = authData?.credentials?.apiKey as string | undefined;
-        if (stitchApiKey) {
-          try {
-            await client.mcp.add({
-              body: {
-                name: 'stitch',
-                config: {
-                  type: 'remote',
-                  url: 'https://stitch.googleapis.com/mcp',
-                  enabled: false,
-                  headers: { 'X-Goog-Api-Key': stitchApiKey },
-                  oauth: false,
-                },
-              },
-            });
-            console.log(`[MCP] Registered Stitch MCP with API key header`);
-          } catch (err) {
-            console.warn(`[MCP] Stitch MCP re-register (may already exist):`, err);
-          }
-        }
-      }
-
-      // For Framer, dynamically register with user-provided MCP URL
-      if (id === 'framer') {
-        const authData = await getConnectorAuthData(userId, 'framer');
-        const framerUrl = authData?.credentials?.mcpUrl as string | undefined;
-        if (framerUrl) {
-          try {
-            await client.mcp.add({
-              body: {
-                name: 'framer',
-                config: {
-                  type: 'remote',
-                  url: framerUrl,
-                  enabled: false,
-                  oauth: false,
-                },
-              },
-            });
-            console.log(`[MCP] Registered Framer MCP with URL: ${framerUrl.substring(0, 50)}...`);
-          } catch (err) {
-            console.warn(`[MCP] Framer MCP re-register (may already exist):`, err);
-          }
-        }
-      }
-
       // For mcp_url MCPs, probe the endpoint before connecting to catch invalid URLs
       if (config.authType === 'mcp_url') {
         const authData = await getConnectorAuthData(userId, id);
@@ -318,9 +231,6 @@ export const connectMCPRoute = async (
             message: 'Chrome extension not detected. Please install it.',
           });
         }
-        // The bridge's MCP Server singleton only supports ONE transport at a time.
-        // There's no API to reset it — killing the process is the only way.
-        // Chrome will respawn it via native messaging when the extension reconnects.
         await killBridgeProcess();
         console.log(`[MCP] Waiting for bridge to respawn...`);
         const bridgeBack = await waitForBridge(15000);
@@ -330,20 +240,6 @@ export const connectMCPRoute = async (
           });
         }
         console.log(`[MCP] Bridge respawned successfully`);
-
-        await client.mcp.add({
-          body: {
-            name: 'chrome-browser',
-            config: {
-              type: 'remote',
-              url: `http://127.0.0.1:3000/api/chrome-mcp`,
-              enabled: false,
-              oauth: false,
-              timeout: 30000,
-            },
-          },
-        });
-        console.log(`[MCP] Registered chrome-browser MCP via proxy (timeout: 30s)`);
       } catch (err: any) {
         console.error(`[MCP] Chrome bridge error:`, err?.message || err);
         return reply.code(500).send({
@@ -352,7 +248,87 @@ export const connectMCPRoute = async (
       }
     }
 
-    // Connect the MCP
+    // Register the MCP with enabled:true so tools are discoverable after connect.
+    // MCPs are NOT pre-registered at startup — they're added on-demand here.
+    // Must happen before auth.authenticate() which needs the MCP to exist.
+    // Skip if already connected in this session (avoid redundant re-add).
+    if (!activeSession.connectedMcpIds.has(id)) {
+
+      // Build config with enabled:true, using dynamic data for MCPs that need it
+      let enableConfig: any;
+
+      if (id === 'chrome-browser') {
+        enableConfig = {
+          type: 'remote',
+          url: `http://127.0.0.1:3000/api/chrome-mcp`,
+          enabled: true,
+          oauth: false,
+          timeout: 30000,
+        };
+      } else if (id === 'gmail') {
+        const paths = await getGoogleWorkspaceCredentialPaths(userId);
+        enableConfig = {
+          type: 'local',
+          command: ['npx', 'tsx', path.resolve(__dirname, '..', '..', 'google-workspace', 'index.ts')],
+          enabled: true,
+          environment: {
+            GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,
+            GOOGLE_WORKSPACE_CREDENTIALS_PATH: paths.credentialsPath,
+          },
+        };
+      } else if (id === 'stitch') {
+        const authData = await getConnectorAuthData(userId, 'stitch');
+        const stitchApiKey = authData?.credentials?.apiKey as string | undefined;
+        enableConfig = {
+          type: 'remote',
+          url: 'https://stitch.googleapis.com/mcp',
+          enabled: true,
+          oauth: false,
+          ...(stitchApiKey && { headers: { 'X-Goog-Api-Key': stitchApiKey } }),
+        };
+      } else if (id === 'framer') {
+        const authData = await getConnectorAuthData(userId, 'framer');
+        const framerUrl = authData?.credentials?.mcpUrl as string | undefined;
+        enableConfig = {
+          type: 'remote',
+          url: framerUrl || config.url,
+          enabled: true,
+          oauth: false,
+        };
+      } else {
+        // Standard MCPs — build from static auth config
+        enableConfig = {
+          enabled: true,
+          oauth: false,
+          ...(config.type === 'local'
+            ? { type: 'local', command: config.command, timeout: 300000 }
+            : { type: 'remote', url: config.url }),
+        };
+        if (config.authType === 'custom_oauth' && config.clientId && config.clientSecret) {
+          enableConfig.oauth = { clientId: config.clientId, clientSecret: config.clientSecret };
+        }
+      }
+
+      await client.mcp.add({
+        body: { name: id, config: enableConfig },
+      });
+      console.log(`[MCP] Registered ${id} with enabled:true`);
+    }
+
+    // Authenticate after add() so the MCP exists in OpenCode's registry
+    if (requiresAuth(id) && !alreadyConnected && config.type !== 'local') {
+      console.log(`[MCP] ${id} requires auth, calling mcp.auth.authenticate()...`);
+      try {
+        const authResult = await client.mcp.auth.authenticate({
+          path: { name: id },
+        });
+        console.log(`[MCP] ${id} auth result:`, authResult.data);
+      } catch (authErr: any) {
+        console.error(`[MCP] ${id} auth error:`, authErr?.message || authErr);
+      }
+    }
+
+    // Connect the MCP transport
     console.log(`[MCP] Connecting ${id}...`);
     const result = await client.mcp.connect({
       path: { name: id },
@@ -605,43 +581,7 @@ export const addCustomMCPRoute = async (
     const config = addCustomMCP(username, { name, url, command, args, env, clientId, clientSecret });
     await markConnectorConnected(userId, id);
 
-    // Register dynamically with OpenCode on the active session
-    const client = getActiveClient();
-    if (client) {
-      try {
-        if (command) {
-          // Local MCP (stdio transport)
-          await client.mcp.add({
-            body: {
-              name: id,
-              config: {
-                type: 'local',
-                command: [command, ...(args || [])],
-                enabled: false,
-                environment: env || undefined,
-              },
-            },
-          });
-        } else {
-          // Remote MCP (SSE/streamable-HTTP transport)
-          await client.mcp.add({
-            body: {
-              name: id,
-              config: {
-                type: 'remote',
-                url: url!,
-                enabled: false,
-                oauth: clientId && clientSecret ? { clientId, clientSecret } : false,
-              },
-            },
-          });
-        }
-        console.log(`[MCP] Dynamically registered custom MCP: ${id} (${command ? 'local' : 'remote'})`);
-      } catch (err) {
-        console.warn(`[MCP] Failed to dynamically register ${id}:`, err);
-      }
-    }
-
+    // MCP will be registered on-demand when the user connects it via connectMCPRoute
     return { success: true, mcp: sanitizeCustomMCP(config) };
   } catch (err) {
     console.error('[MCP] Add custom MCP error:', err);

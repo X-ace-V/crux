@@ -44,24 +44,26 @@ async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Pr
     return;
   }
 
-  // For custom MCPs, register the transport config first
+  // Register with enabled:true so tools are discoverable after connect.
+  // MCPs are NOT pre-registered at startup — they're added on-demand here.
   const userId = sessionState.userId;
-  if (userId && isCustomMCP(userId, mcpId)) {
-    const authConfig = getMCPAuthConfig(mcpId);
-    if (authConfig) {
-      const mcpAddConfig: any = {
-        enabled: false,
-        ...(authConfig.type === 'local'
-          ? { type: 'local', command: authConfig.command, timeout: 300000 }
-          : { type: 'remote', url: authConfig.url, oauth: false }),
-      };
-      if (authConfig.env && Object.keys(authConfig.env).length > 0) {
-        mcpAddConfig.environment = authConfig.env;
-      }
-      await sessionState.client.mcp.add({
-        body: { name: mcpId, config: mcpAddConfig },
-      }).catch(() => { /* may already exist */ });
+  const authConfig = getMCPAuthConfig(mcpId);
+  if (authConfig) {
+    const mcpAddConfig: any = {
+      enabled: true,
+      ...(authConfig.type === 'local'
+        ? { type: 'local', command: authConfig.command, timeout: 300000 }
+        : { type: 'remote', url: authConfig.url, oauth: false }),
+    };
+    if (authConfig.env && Object.keys(authConfig.env).length > 0) {
+      mcpAddConfig.environment = authConfig.env;
     }
+    if (authConfig.authType === 'custom_oauth' && authConfig.clientId && authConfig.clientSecret) {
+      mcpAddConfig.oauth = { clientId: authConfig.clientId, clientSecret: authConfig.clientSecret };
+    }
+    await sessionState.client.mcp.add({
+      body: { name: mcpId, config: mcpAddConfig },
+    }).catch(() => {});
   }
 
   await sessionState.client.mcp.connect({ path: { name: mcpId } });

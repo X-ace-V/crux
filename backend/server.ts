@@ -114,6 +114,27 @@ const gracefulShutdown = async (signal: string) => {
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
+process.on('uncaughtException', (err) => {
+  console.error('[SERVER] Uncaught Exception:', err);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[SERVER] Unhandled Rejection:', reason);
+});
+
+// Diagnostic: log every exit, even signal kills (except SIGKILL)
+process.on('exit', (code) => {
+  console.log(`[SERVER] Process exiting with code: ${code}`);
+});
+process.on('SIGHUP', () => {
+  console.log('[SERVER] Received SIGHUP');
+});
+process.on('SIGUSR1', () => {
+  console.log('[SERVER] Received SIGUSR1');
+});
+process.on('SIGUSR2', () => {
+  console.log('[SERVER] Received SIGUSR2 (nodemon/tsx restart signal)');
+});
+
 // ============================================
 // Start Server
 // ============================================
