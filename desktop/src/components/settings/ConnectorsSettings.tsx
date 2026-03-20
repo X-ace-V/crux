@@ -15,6 +15,7 @@ import WebWhite from "../../assets/web-white.svg";
 import WebBlack from "../../assets/web-black.svg";
 import WhatsAppIcon from "../../assets/whatsapp.svg";
 import TelegramIcon from "../../assets/telegram.svg";
+import DiscordIcon from "../../assets/discord.svg";
 import WhatsAppQRModal from "./WhatsAppQRModal";
 import TelegramQRModal from "./TelegramQRModal";
 import { fetchAllMCPs, connectMCP, disconnectMCP, getMCPStatus } from "../../api/coworkApi";
@@ -82,6 +83,10 @@ const ConnectorsSettings = () => {
   const [telegramLinked, setTelegramLinked] = useState(false);
   const [telegramUnlinking, setTelegramUnlinking] = useState(false);
 
+  // Discord state
+  const [discordConnected, setDiscordConnected] = useState(false);
+  const [discordConnecting, setDiscordConnecting] = useState(false);
+
   // --- Fetch MCPs on mount ---
   const loadMCPs = useCallback(async () => {
     try {
@@ -100,6 +105,7 @@ const ConnectorsSettings = () => {
     try {
       const { data } = await api.get("/channels/status");
       setWhatsappConnected(data.whatsapp?.connected ?? false);
+      setDiscordConnected(data.discord?.connected ?? false);
 
       // Check Telegram account link status
       try {
@@ -361,6 +367,55 @@ const ConnectorsSettings = () => {
               }`}
             >
               {telegramUnlinking ? "..." : telegramLinked ? "Disconnect" : "Connect"}
+            </button>
+          </div>
+
+          {/* Discord */}
+          <div className="flex items-center justify-between py-3">
+            <div className="flex items-center gap-4">
+              <div
+                className="w-10 h-10 rounded-lg flex items-center justify-center"
+                style={{
+                  backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
+                  boxShadow: !isDark ? '0 1px 4px rgba(0,0,0,0.10)' : undefined,
+                }}
+              >
+                <img src={DiscordIcon} alt="Discord" className="w-6 h-6" />
+              </div>
+              <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
+                Discord
+              </span>
+            </div>
+            <button
+              onClick={async () => {
+                if (discordConnected) {
+                  setDiscordConnecting(true);
+                  try {
+                    await api.post("/channels/discord/disconnect");
+                    setDiscordConnected(false);
+                    showToast("Disconnected", "error");
+                  } catch {}
+                  setDiscordConnecting(false);
+                } else {
+                  setDiscordConnecting(true);
+                  try {
+                    await api.post("/channels/discord/connect");
+                    setDiscordConnected(true);
+                    showToast("Discord connected!");
+                  } catch (err: any) {
+                    showToast(err?.response?.data?.error || "Failed to connect Discord", "error");
+                  }
+                  setDiscordConnecting(false);
+                }
+              }}
+              disabled={discordConnecting}
+              className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
+                discordConnected
+                  ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
+                  : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
+              }`}
+            >
+              {discordConnecting ? "..." : discordConnected ? "Disconnect" : "Connect"}
             </button>
           </div>
         </div>

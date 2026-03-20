@@ -42,6 +42,7 @@
     "@tailwindcss/typography": "^0.5.19",
     "@tailwindcss/vite": "^4.1.18",
     "axios": "^1.13.6",
+    "discord.js": "^14.25.1",
     "katex": "^0.16.27",
     "qrcode.react": "^4.2.0",
     "react": "^19.2.0",

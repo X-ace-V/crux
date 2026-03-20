@@ -13,7 +13,7 @@ import DesktopWhite from '../assets/desktop-white.svg';
 import DesktopBlack from '../assets/desktop-black.svg';
 
 const ChatPage = () => {
-  const { isOpen, openEnvironment, toggleEnvironment, computerTab, setComputerTab } = useEnvironment();
+  const { isOpen, openEnvironment, closeSidePanel, toggleEnvironment, computerTab, setComputerTab } = useEnvironment();
   const isMobile = useIsMobile();
   const isCompact = useIsCompact(); // < 1024px: both mobile + tablet
   const { theme } = useTheme();
@@ -29,6 +29,14 @@ const ChatPage = () => {
 
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen;
+
+  // Close environment panel when switching to a new/empty session
+  const sessionId = coworkContext.sessionId;
+  useEffect(() => {
+    if (!isChatMode && isOpen) {
+      closeSidePanel();
+    }
+  }, [sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Desktop panel width classes (only used when >= 1024px)
   const panelWidthClass = isCompact
