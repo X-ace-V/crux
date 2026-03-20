@@ -1,7 +1,7 @@
 // channels/types.ts
 // Shared interfaces for the messaging channel system (WhatsApp, Telegram, etc.)
 
-export type ChannelType = 'whatsapp' | 'telegram';
+export type ChannelType = 'whatsapp' | 'telegram' | 'discord';
 
 export type UserStatus = 'pending' | 'approved' | 'blocked';
 

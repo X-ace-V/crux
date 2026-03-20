@@ -27,7 +27,7 @@ import {
   updateSession,
 } from '../services/storage/database.js';
 import { getAllProviderKeys } from '../services/storage/apiKeys.js';
-import { getDynamicDefaults } from '../config/modelConfig.js';
+import { getDynamicDefaults, getDefaultModelForProvider, PROVIDER_MODEL_MAP } from '../config/modelConfig.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../services/session/systemPrompt.js';
 import {
   getFinalText,
@@ -41,7 +41,7 @@ import {
   bindSession,
   ensureApprovedUser,
 } from './pairingStore.js';
-import { getLinkedTelegramUser } from '../services/storage/database.js';
+import { getLinkedTelegramUser, initDatabase } from '../services/storage/database.js';
 import { getRegisteredProjects } from '../services/skills/projectRegistry.js';
 import { getAllMCPList } from '../services/mcp/mcp.js';
 import {
@@ -64,6 +64,7 @@ import type {
   ChannelMessage,
   ChannelType,
   ChannelSessionBinding,
+  MenuItem,
 } from './types.js';
 import { sendChannelError } from './errors/channelErrors.js';
 import { createLogger } from '../utils/logger.js';
@@ -115,8 +116,10 @@ export const registerAdapter = (adapter: ChannelAdapter): void => {
     enqueueMessage(msg);
   };
 
-  adapter.onButtonPress = (_userId: string, _buttonId: string) => {
-    // Future: handle interactive button presses
+  adapter.onButtonPress = (userId: string, buttonId: string) => {
+    handleButtonPress(adapter, userId, buttonId).catch(err => {
+      log.error('Button press error:', err);
+    });
   };
 
   log.info(`Registered adapter: ${adapter.channelType}`);
@@ -263,9 +266,21 @@ const executeCommand = async (
       await adapter.sendTextMessage(msg.channelUserId, generateStartText());
       break;
 
-    case 'help':
-      await adapter.sendTextMessage(msg.channelUserId, generateHelpText());
+    case 'help': {
+      const helpItems: MenuItem[] = [
+        { id: 'cmd:projects', title: 'Projects', description: 'List project folders' },
+        { id: 'cmd:sessions', title: 'Sessions', description: 'Recent sessions' },
+        { id: 'cmd:provider', title: 'Provider', description: 'Switch AI provider' },
+        { id: 'cmd:model', title: 'Model', description: 'Switch AI model' },
+        { id: 'cmd:current', title: 'Current', description: 'Current provider & model' },
+        { id: 'cmd:mcp list', title: 'MCP', description: 'Connect an MCP' },
+        { id: 'cmd:status', title: 'Status', description: 'Session info' },
+        { id: 'cmd:session new', title: 'New Session', description: 'Start new session' },
+        { id: 'cmd:exit', title: 'Exit', description: 'Exit current session' },
+      ];
+      await adapter.sendMenu(msg.channelUserId, 'Crux AI — Commands', 'Tap a command or type it directly.', 'Commands', helpItems);
       break;
+    }
 
     case 'status': {
       const user = getUser(msg.channelType, msg.channelUserId);
@@ -309,19 +324,24 @@ const executeCommand = async (
       break;
     }
 
-    case 'model': {
+    case 'current': {
       const user = getUser(msg.channelType, msg.channelUserId);
-      const sessionState = user?.cruxSessionId
-        ? smGetSession(user.cruxSessionId)
-        : null;
-      if (sessionState?.currentModel) {
-        await adapter.sendTextMessage(
-          msg.channelUserId,
-          `Current model: *${sessionState.currentProvider}/${sessionState.currentModel}*`,
-        );
+      const ss = user?.cruxSessionId ? smGetSession(user.cruxSessionId) : null;
+      if (ss?.currentProvider && ss?.currentModel) {
+        await adapter.sendTextMessage(msg.channelUserId, `*Provider:* ${ss.currentProvider}\n*Model:* ${ss.currentModel}`);
       } else {
-        await adapter.sendTextMessage(msg.channelUserId, 'No model configured yet.');
+        await adapter.sendTextMessage(msg.channelUserId, 'No provider/model active yet. Send a message to start a session.');
       }
+      break;
+    }
+
+    case 'provider': {
+      await handleProviderCommand(cmd, msg, adapter);
+      break;
+    }
+
+    case 'model': {
+      await handleModelCommand(cmd, msg, adapter);
       break;
     }
 
@@ -361,6 +381,191 @@ const executeCommand = async (
 // ---------------------------------------------------------------------------
 // Command handlers
 // ---------------------------------------------------------------------------
+
+/**
+ * /provider [name] — Switch AI provider or show selectable menu
+ */
+const handleProviderCommand = async (
+  cmd: ReturnType<typeof parseCommand>,
+  msg: ChannelMessage,
+  adapter: ChannelAdapter,
+): Promise<void> => {
+  const user = getUser(msg.channelType, msg.channelUserId);
+  const sessionState = user?.cruxSessionId ? smGetSession(user.cruxSessionId) : null;
+  const resolvedUsername = sessionState?.username
+    || user?.cruxUserId
+    || [...globalState.sessions.values()].find(s => s.username)?.username
+    || 'channel-user';
+  const storedKeys = getAllProviderKeys(resolvedUsername);
+  const configuredProviders = storedKeys.map(k => k.id);
+
+  // No API keys configured at all
+  if (configuredProviders.length === 0) {
+    await adapter.sendTextMessage(msg.channelUserId, 'No AI providers configured. Please set up API keys in the web interface.');
+    return;
+  }
+
+  // Direct selection: /provider google
+  if (cmd.subcommand) {
+    const match = configuredProviders.find(p => p.toLowerCase() === cmd.subcommand.toLowerCase())
+      || configuredProviders.find(p => p.toLowerCase().includes(cmd.subcommand.toLowerCase()));
+
+    if (!match) {
+      await adapter.sendTextMessage(msg.channelUserId, `Unknown provider: "${cmd.subcommand}"\nConfigured: ${configuredProviders.join(', ')}`);
+      return;
+    }
+
+    await switchProvider(match, msg, adapter, sessionState, storedKeys);
+    return;
+  }
+
+  // No argument — show current + selectable menu
+  const current = sessionState?.currentProvider || 'none';
+  const items = configuredProviders.map(p => ({
+    id: `provider:${p}`,
+    title: p === current ? `${p} (current)` : p,
+  }));
+
+  await adapter.sendMenu(msg.channelUserId, 'Switch Provider', `Current: *${current}*`, 'Select', items);
+};
+
+/**
+ * /model [name] — Switch AI model or show selectable menu
+ */
+const handleModelCommand = async (
+  cmd: ReturnType<typeof parseCommand>,
+  msg: ChannelMessage,
+  adapter: ChannelAdapter,
+): Promise<void> => {
+  const user = getUser(msg.channelType, msg.channelUserId);
+  const sessionState = user?.cruxSessionId ? smGetSession(user.cruxSessionId) : null;
+  const currentProvider = sessionState?.currentProvider;
+  const currentModel = sessionState?.currentModel;
+
+  if (!currentProvider) {
+    await adapter.sendTextMessage(msg.channelUserId, 'No provider active. Use /provider to set one first.');
+    return;
+  }
+
+  const models = PROVIDER_MODEL_MAP[currentProvider] || [];
+
+  // Direct selection: /model gemini-2.5-pro
+  if (cmd.subcommand) {
+    const match = models.find(m => m.toLowerCase() === cmd.subcommand.toLowerCase())
+      || models.find(m => m.toLowerCase().includes(cmd.subcommand.toLowerCase()));
+
+    if (!match) {
+      await adapter.sendTextMessage(msg.channelUserId, `Unknown model: "${cmd.subcommand}"\nAvailable for ${currentProvider}: ${models.join(', ')}`);
+      return;
+    }
+
+    await switchModel(match, msg, adapter, sessionState);
+    return;
+  }
+
+  // No argument — show current + selectable menu
+  if (models.length === 0) {
+    await adapter.sendTextMessage(msg.channelUserId, `No models configured for ${currentProvider}.`);
+    return;
+  }
+
+  const items = models.map(m => ({
+    id: `model:${m}`,
+    title: m === currentModel ? `${m} (current)` : m,
+  }));
+
+  await adapter.sendMenu(msg.channelUserId, 'Switch Model', `Provider: *${currentProvider}*\nCurrent: *${currentModel || 'default'}*`, 'Select', items);
+};
+
+const switchProvider = async (
+  providerId: string,
+  msg: ChannelMessage,
+  adapter: ChannelAdapter,
+  sessionState: SessionState | null | undefined,
+  storedKeys: { id: string; apiKey: string }[],
+): Promise<void> => {
+  const defaultModel = getDefaultModelForProvider(providerId);
+  if (!defaultModel) {
+    await adapter.sendTextMessage(msg.channelUserId, `No models available for ${providerId}.`);
+    return;
+  }
+
+  if (sessionState) {
+    const key = storedKeys.find(k => k.id === providerId);
+    if (key) {
+      await authenticate(sessionState, providerId, key.apiKey).catch(err => {
+        log.error(`Auth failed switching to ${providerId}:`, err);
+      });
+    }
+    sessionState.currentProvider = providerId;
+    sessionState.currentModel = defaultModel;
+  }
+
+  await adapter.sendTextMessage(
+    msg.channelUserId,
+    `Switched to *${providerId}* / *${defaultModel}*`,
+  );
+};
+
+const switchModel = async (
+  modelId: string,
+  msg: ChannelMessage,
+  adapter: ChannelAdapter,
+  sessionState: SessionState | null | undefined,
+): Promise<void> => {
+  if (sessionState) {
+    sessionState.currentModel = modelId;
+  }
+
+  await adapter.sendTextMessage(
+    msg.channelUserId,
+    `Switched to model: *${modelId}*`,
+  );
+};
+
+/**
+ * Handle interactive button presses (provider/model selection menus)
+ */
+const handleButtonPress = async (
+  adapter: ChannelAdapter,
+  userId: string,
+  buttonId: string,
+): Promise<void> => {
+  const [action, value] = buttonId.split(':', 2);
+  if (!action || !value) return;
+
+  // Find the channel user by scanning all channel types for this userId
+  const channelType = adapter.channelType;
+  const user = getUser(channelType, userId);
+  const sessionState = user?.cruxSessionId ? smGetSession(user.cruxSessionId) : null;
+
+  if (action === 'provider') {
+    const resolvedUsername = sessionState?.username
+      || user?.cruxUserId
+      || [...globalState.sessions.values()].find(s => s.username)?.username
+      || 'channel-user';
+    const storedKeys = getAllProviderKeys(resolvedUsername);
+    const fakeMsg: ChannelMessage = {
+      channelType, channelUserId: userId, displayName: '', text: '',
+      isCommand: false, rawMessageId: '', timestamp: Date.now(),
+    };
+    await switchProvider(value, fakeMsg, adapter, sessionState, storedKeys);
+  } else if (action === 'model') {
+    const fakeMsg: ChannelMessage = {
+      channelType, channelUserId: userId, displayName: '', text: '',
+      isCommand: false, rawMessageId: '', timestamp: Date.now(),
+    };
+    await switchModel(value, fakeMsg, adapter, sessionState);
+  } else if (action === 'cmd') {
+    // Help menu button pressed — execute the command
+    const fakeMsg: ChannelMessage = {
+      channelType, channelUserId: userId, displayName: '', text: `/${value}`,
+      isCommand: true, rawMessageId: `btn-${Date.now()}`, timestamp: Date.now(),
+    };
+    const parsed = parseCommand(fakeMsg.text);
+    await executeCommand(parsed, fakeMsg, adapter);
+  }
+};
 
 /**
  * /projects — List registered project folders
@@ -413,7 +618,8 @@ const handleDynamicProjectCommand = async (
 
     const chUser = getUser(msg.channelType, msg.channelUserId);
     const cruxUserId = chUser?.cruxUserId || '';
-    const cruxUsername = chUser?.cruxUserId || 'channel-user';
+    const fallbackUser = [...globalState.sessions.values()].find(s => s.username)?.username || 'channel-user';
+    const cruxUsername = chUser?.cruxUserId || fallbackUser;
     const sessionState = await smCreateSession({
       sessionId,
       userId: cruxUserId,
@@ -426,7 +632,7 @@ const handleDynamicProjectCommand = async (
     await dbCreateSession(sessionId, 'opencode', project.path);
 
     // Inject system prompt
-    const storedKeys = getAllProviderKeys();
+    const storedKeys = getAllProviderKeys(cruxUsername);
     const { provider, model } = getDynamicDefaults(() => storedKeys);
 
     if (sessionState.client && sessionState.opencodeSession && provider && model) {
@@ -557,7 +763,11 @@ const handleContinueCommand = async (
     const sessionId = match.id;
     const isSandbox = !match.folderPath;
 
-    const storedKeys = getAllProviderKeys();
+    const continueUser = getUser(msg.channelType, msg.channelUserId);
+    const continueUsername = continueUser?.cruxUserId
+      || [...globalState.sessions.values()].find(s => s.username)?.username
+      || 'channel-user';
+    const storedKeys = getAllProviderKeys(continueUsername);
     const { provider, model } = getDynamicDefaults(() => storedKeys);
 
     if (!provider || !model) {
@@ -939,7 +1149,7 @@ const sendToAI = async (
     // Resolve or create session
     const sessionState = await resolveSession(msg);
     if (!sessionState || !sessionState.client || !sessionState.opencodeSession?.id) {
-      sendChannelError(msg.channelType as 'whatsapp' | 'telegram', 'SESSION_FAILED');
+      sendChannelError(msg.channelType as 'whatsapp' | 'telegram' | 'discord', 'SESSION_FAILED');
       await adapter.sendTextMessage(
         msg.channelUserId,
         'Failed to initialize AI session. Please try again.',
@@ -981,7 +1191,7 @@ const firePrompt = async (
   adapter: ChannelAdapter,
 ): Promise<void> => {
   // Ensure provider is authenticated
-  const storedKeys = getAllProviderKeys();
+  const storedKeys = getAllProviderKeys(sessionState.username || undefined);
   const { provider, model } = getDynamicDefaults(() => storedKeys);
 
   if (!provider || !model) {
@@ -1077,7 +1287,7 @@ const firePrompt = async (
     })
     .catch((err: Error) => {
       log.error(`Prompt error for ${msg.channelUserId}:`, err);
-      sendChannelError(msg.channelType as 'whatsapp' | 'telegram', 'SESSION_FAILED');
+      sendChannelError(msg.channelType as 'whatsapp' | 'telegram' | 'discord', 'SESSION_FAILED');
       // On error, release busy lock so buffered messages can proceed
       busySessions.delete(sessionState.sessionId);
       drainPromptBuffer(sessionState.sessionId);
@@ -1149,17 +1359,21 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
   const sessionId = `channel-${crypto.randomUUID()}`;
 
   try {
+    // Resolve username: linked Crux user, or inherit from active web session
+    const fallbackUsername = [...globalState.sessions.values()].find(s => s.username)?.username || 'channel-user';
+    const resolvedUsername = user?.cruxUserId || fallbackUsername;
+
     const sessionState = await smCreateSession({
       sessionId,
       userId: user?.cruxUserId || '',
-      username: user?.cruxUserId || 'channel-user',
+      username: resolvedUsername,
       sandboxMode: true,
     });
 
     log.info(`Created session ${sessionId} for ${msg.channelType}:${msg.channelUserId}`);
 
     // Inject system prompt
-    const storedKeys = getAllProviderKeys();
+    const storedKeys = getAllProviderKeys(resolvedUsername);
     const { provider, model } = getDynamicDefaults(() => storedKeys);
 
     if (sessionState.client && sessionState.opencodeSession && provider && model) {
@@ -1174,6 +1388,9 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
 
     // Start event listener
     startEventListener(sessionState);
+
+    // Ensure DB is initialized for this user (may race ahead of web login)
+    await initDatabase(resolvedUsername);
 
     // Create DB session
     await dbCreateSession(sessionId, 'sandbox', null, sessionState.sandboxPath);

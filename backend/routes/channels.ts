@@ -19,6 +19,8 @@ import {
 } from '../services/storage/database.js';
 import { ensureApprovedUser } from '../channels/pairingStore.js';
 import { WhatsAppService } from '../channels/whatsapp/whatsappService.js';
+import { DiscordService } from '../channels/discord/discordService.js';
+import { clearDiscordConfig } from '../channels/discord/discordConfig.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('CHANNEL');
@@ -29,6 +31,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/channels/status', async (_req: FastifyRequest, _reply: FastifyReply) => {
     const whatsapp = getAdapter('whatsapp');
     const telegram = getAdapter('telegram') as TelegramService | undefined;
+    const discord = getAdapter('discord') as DiscordService | undefined;
     return {
       whatsapp: {
         enabled: !!whatsapp,
@@ -37,6 +40,11 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       telegram: {
         enabled: !!telegram,
         connected: telegram?.isConnected() ?? false,
+      },
+      discord: {
+        enabled: !!discord,
+        connected: discord?.isConnected() ?? false,
+        botUsername: discord?.getBotUsername?.() ?? null,
       },
     };
   });
@@ -304,13 +312,63 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     return { users: getAllUsers() };
   });
 
+  // --- Discord ---
+  fastify.post('/api/channels/discord/connect', {
+    preHandler: requireAuth,
+  }, async (req: FastifyRequest, reply: FastifyReply) => {
+    const { botToken } = (req.body as any) || {};
+    const token = botToken || process.env.DISCORD_BOT_TOKEN;
+
+    if (!token) {
+      return reply.code(400).send({ error: 'Bot token is required' });
+    }
+
+    // Check if already connected
+    const existing = getAdapter('discord');
+    if (existing?.isConnected()) {
+      return { success: true, status: 'already_connected', botUsername: (existing as DiscordService).getBotUsername() };
+    }
+
+    try {
+      const discord = new DiscordService(token);
+      registerAdapter(discord);
+      await discord.initialize();
+      log.info('Discord bot connected via API');
+      return { success: true, botUsername: discord.getBotUsername() };
+    } catch (err) {
+      return reply.code(500).send({ error: `Failed to connect Discord bot: ${(err as Error)?.message}` });
+    }
+  });
+
+  fastify.post('/api/channels/discord/disconnect', {
+    preHandler: requireAuth,
+  }, async (_req: FastifyRequest, _reply: FastifyReply) => {
+    const discord = getAdapter('discord');
+    if (!discord) {
+      return { success: true, status: 'not_connected' };
+    }
+
+    try {
+      await discord.shutdown();
+    } catch { /* ignore */ }
+    removeAdapter('discord');
+    clearDiscordConfig();
+
+    sendSSE('discord_status', { status: 'disconnected' });
+    log.info('Discord disconnected via API');
+
+    return { success: true };
+  });
+
   // --- Config ---
   fastify.get('/api/channels/config', async (_req: FastifyRequest, _reply: FastifyReply) => {
     const whatsapp = getAdapter('whatsapp');
     const telegram = getAdapter('telegram');
+    const discord = getAdapter('discord');
     return {
       whatsappEnabled: !!whatsapp,
       telegramEnabled: !!telegram,
+      discordEnabled: !!discord,
     };
   });
 };

@@ -26,6 +26,7 @@ import { ensureEncryptionKey } from './lib/encryption.js';
 import { createLogger } from './utils/logger.js';
 
 import { TelegramService } from './channels/telegram/telegramService.js';
+import { DiscordService } from './channels/discord/discordService.js';
 import { registerAdapter, getAdapter } from './channels/channelRouter.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -113,6 +114,18 @@ if (process.env.TELEGRAM_BOT_TOKEN) {
   }
 }
 
+// Auto-start Discord bot if token is configured
+if (process.env.DISCORD_BOT_TOKEN) {
+  try {
+    const discord = new DiscordService(process.env.DISCORD_BOT_TOKEN);
+    registerAdapter(discord);
+    await discord.initialize();
+    log.info('Discord bot adapter started');
+  } catch (err) {
+    log.warn('Discord auto-start failed:', (err as Error)?.message);
+  }
+}
+
 // ============================================
 // Graceful Shutdown
 // ============================================
@@ -123,6 +136,7 @@ const gracefulShutdown = async (signal: string) => {
   await markAllSessionsDirty(activeIds);
   await stopAllSessions();
   try { const tg = getAdapter('telegram'); if (tg) await tg.shutdown(); } catch {}
+  try { const dc = getAdapter('discord'); if (dc) await dc.shutdown(); } catch {}
   try { await stopChromeBridge(); } catch {}
   await fastify.close();
   process.exit(0);

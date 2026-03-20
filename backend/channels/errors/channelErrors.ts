@@ -17,7 +17,7 @@ export type ChannelErrorCode =
 
 export interface ChannelErrorPayload {
   code: ChannelErrorCode;
-  channel: 'whatsapp' | 'telegram';
+  channel: 'whatsapp' | 'telegram' | 'discord';
   message: string;
   recoverable: boolean;
 }
@@ -37,7 +37,7 @@ const ERROR_MESSAGES: Record<ChannelErrorCode, { message: string; recoverable: b
 };
 
 export const sendChannelError = (
-  channel: 'whatsapp' | 'telegram',
+  channel: 'whatsapp' | 'telegram' | 'discord',
   code: ChannelErrorCode,
   message?: string,
   recoverable?: boolean,

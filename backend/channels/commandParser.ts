@@ -4,7 +4,7 @@
 import type { ParsedCommand } from './types.js';
 import { getRegisteredProjects, type RegisteredProject } from '../services/skills/projectRegistry.js';
 
-const KNOWN_COMMANDS = ['start', 'help', 'status', 'mcp', 'model', 'session', 'projects', 'sessions', 'continue', 'exit'];
+const KNOWN_COMMANDS = ['start', 'help', 'status', 'mcp', 'model', 'provider', 'current', 'session', 'projects', 'sessions', 'continue', 'exit'];
 
 /**
  * Check if a message starts with a known slash command.
@@ -55,7 +55,9 @@ export const generateHelpText = (): string => {
     '/continue <title> -- Resume a session (fuzzy match)',
     '/exit -- Exit current session',
     '/mcp <name> -- Connect an MCP (or "list")',
-    '/model -- Current AI model',
+    '/provider [name] -- Switch AI provider',
+    '/model [name] -- Switch AI model',
+    '/current -- Show current provider & model',
     '/status -- Session info',
     '/help -- This message',
     '',

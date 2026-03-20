@@ -73,7 +73,7 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     authType: 'custom_oauth',
     authorizationUrl: 'https://github.com/login/oauth/authorize',
     tokenUrl: 'https://github.com/login/oauth/access_token',
-    scopes: ['repo', 'read:org', 'read:user'],
+    scopes: ['repo', 'read:org', 'read:user', 'workflow', 'project', 'gist', 'notifications', 'copilot'],
   },
   {
     id: 'notion',

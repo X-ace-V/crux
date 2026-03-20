@@ -79,7 +79,7 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
 };
 
 // Provider → model ID list mapping
-const PROVIDER_MODEL_MAP: Record<string, string[]> = {
+export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
   google: [
     'gemini-3.1-pro-preview', 'gemini-3-pro-preview', 'gemini-3-flash-preview',
     'gemini-2.5-pro', 'gemini-2.5-flash',
