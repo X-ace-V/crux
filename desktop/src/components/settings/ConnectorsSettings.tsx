@@ -19,6 +19,7 @@ import WhatsAppQRModal from "./WhatsAppQRModal";
 import TelegramQRModal from "./TelegramQRModal";
 import { fetchAllMCPs, connectMCP, disconnectMCP, getMCPStatus } from "../../api/coworkApi";
 import api, { API_ORIGIN } from "../../api/axiosClient";
+import { openExternalUrl } from "../../utils/openExternal";
 import type { MCPFullInfo, MCPStatusItem } from "../../types/cowork";
 import AddCustomMCPModal from "./AddCustomMCPModal";
 import EditCustomMCPModal from "./EditCustomMCPModal";
@@ -144,7 +145,7 @@ const ConnectorsSettings = () => {
           mcp.authType === 'mcp_url' ? apiKey : undefined
         );
         if (result.authUrl) {
-          window.open(`${API_ORIGIN}${result.authUrl}`, '_blank');
+          openExternalUrl(`${API_ORIGIN}${result.authUrl}`);
           setConnectingId(null);
           return;
         }
@@ -213,7 +214,7 @@ const ConnectorsSettings = () => {
         return;
       }
       if (result.authUrl) {
-        window.open(`${API_ORIGIN}${result.authUrl}`, '_blank');
+        openExternalUrl(`${API_ORIGIN}${result.authUrl}`);
         setApiKeyMcp(null);
         setApiKeyInput("");
         return;

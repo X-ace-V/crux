@@ -17,11 +17,14 @@ import WorkspaceBlack from '../../assets/workspace-black.svg';
 import WhatsAppIcon from '../../assets/whatsapp.svg';
 import TelegramIcon from '../../assets/telegram.svg';
 import { useCowork } from '../../context/CoworkContext';
-import { uploadImage, fetchAvailableMCPs, getMCPStatus, connectMCP, disconnectMCP } from '../../api/coworkApi';
+import { uploadImage, fetchAvailableMCPs, connectMCP } from '../../api/coworkApi';
 import type { ChatImage, MCPInfo } from '../../types/cowork';
 import useIsMobile from '../../hooks/useIsMobile';
 import WhatsAppQRModal from '../settings/WhatsAppQRModal';
 import TelegramQRModal from '../settings/TelegramQRModal';
+
+// Module-level map: survives component unmount (e.g. navigating to Settings and back)
+const sessionMcpMap = new Map<string, string>();
 
 interface WelcomeInputProps {
   isChatMode?: boolean;
@@ -57,23 +60,15 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
   // Available MCPs for cowork
   const [availableMcps, setAvailableMcps] = useState<MCPInfo[]>([]);
-  const [selectedMcp, setSelectedMcpState] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem('cowork_selected_mcp');
-    } catch {
-      return null;
-    }
-  });
+  const [selectedMcp, setSelectedMcpRaw] = useState<string | null>(null);
   const setSelectedMcp = useCallback((mcpId: string | null) => {
-    setSelectedMcpState(mcpId);
-    try {
-      if (mcpId) {
-        localStorage.setItem('cowork_selected_mcp', mcpId);
-      } else {
-        localStorage.removeItem('cowork_selected_mcp');
-      }
-    } catch { /* ignore */ }
-  }, []);
+    setSelectedMcpRaw(mcpId);
+    const sid = coworkContext?.sessionId;
+    if (sid) {
+      if (mcpId) sessionMcpMap.set(sid, mcpId);
+      else sessionMcpMap.delete(sid);
+    }
+  }, [coworkContext?.sessionId]);
   const [isCoworkPlusMenuOpen, setIsCoworkPlusMenuOpen] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [showWhatsAppQR, setShowWhatsAppQR] = useState(false);
@@ -121,20 +116,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     }
   }, []);
 
-  // Restore connected MCP state from server (falls back to localStorage)
-  const loadMCPStatus = useCallback(async () => {
-    try {
-      const { status } = await getMCPStatus();
-      // Find the first connected MCP
-      const connectedMcp = Object.entries(status).find(([, value]) => value.connected);
-      if (connectedMcp) {
-        setSelectedMcp(connectedMcp[0]);
-      }
-    } catch (err) {
-      console.error('[WelcomeInput] Failed to load MCP status:', err);
-    }
-  }, [setSelectedMcp]);
-
   const loadChannelStatus = useCallback(async () => {
     try {
       const { data } = await api.get('/channels/status');
@@ -147,9 +128,14 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
   useEffect(() => {
     loadAvailableMcps();
-    loadMCPStatus();
     loadChannelStatus();
-  }, [loadAvailableMcps, loadMCPStatus, loadChannelStatus]);
+  }, [loadAvailableMcps, loadChannelStatus]);
+
+  // Restore per-session MCP selection (new chats start clean)
+  const sessionId = coworkContext?.sessionId;
+  useEffect(() => {
+    setSelectedMcpRaw(sessionId ? sessionMcpMap.get(sessionId) ?? null : null);
+  }, [sessionId]);
 
   // Refresh MCPs whenever the plus menu opens (availability may have changed)
   useEffect(() => {
@@ -470,15 +456,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                     onTogglePlusMenu={() => setIsCoworkPlusMenuOpen(!isCoworkPlusMenuOpen)}
                     isPlusMenuOpen={isCoworkPlusMenuOpen}
                     selectedMcp={selectedMcp}
-                    onRemoveMcp={async () => {
-                      if (selectedMcp) {
-                        try {
-                          await disconnectMCP(selectedMcp);
-                          setSelectedMcp(null);
-                        } catch (err) {
-                          console.error('[WelcomeInput] Failed to disconnect MCP:', err);
-                        }
-                      }
+                    onRemoveMcp={() => {
+                      setSelectedMcp(null);
                     }}
                   />
 
