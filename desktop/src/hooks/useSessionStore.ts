@@ -909,6 +909,7 @@ export const useSessionStore = () => {
     if (!s) return;
 
     s.isAgentWorking = false;
+    s.isLoading = false;
     s.currentMessageId = null;
 
     // Clear accumulation state for next message

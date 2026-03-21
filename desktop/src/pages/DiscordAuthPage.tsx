@@ -1,0 +1,121 @@
+// pages/DiscordAuthPage.tsx
+
+import { useEffect, useRef, useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { getSession } from '../api/authApi';
+import api from '../api/axiosClient';
+
+type AuthState = 'checking' | 'linking' | 'success' | 'error';
+
+const DISCORD_BLUE = '#5865F2';
+
+const DiscordAuthPage = () => {
+  const { token } = useParams<{ token: string }>();
+  const navigate = useNavigate();
+  const [state, setState] = useState<AuthState>('checking');
+  const [errorMessage, setErrorMessage] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [botUsername, setBotUsername] = useState('');
+  const [botId, setBotId] = useState('');
+  const calledRef = useRef(false);
+
+  useEffect(() => {
+    if (!token) {
+      setState('error');
+      setErrorMessage('No token provided.');
+      return;
+    }
+
+    if (calledRef.current) return;
+    calledRef.current = true;
+
+    const linkAccount = async () => {
+      const session = await getSession();
+      if (!session) {
+        sessionStorage.setItem('discord_auth_redirect', `/discord-auth/${token}`);
+        navigate('/auth/login', { replace: true });
+        return;
+      }
+
+      setState('linking');
+      try {
+        const { data } = await api.get('/channels/discord/auth', {
+          params: { token },
+        });
+        setDisplayName(data.displayName || '');
+        setBotUsername(data.botUsername || '');
+        setBotId(data.botId || '');
+        setState('success');
+      } catch (err: any) {
+        setErrorMessage(err.response?.data?.error || 'Failed to link account.');
+        setState('error');
+      }
+    };
+
+    linkAccount();
+  }, [token, navigate]);
+
+  const botDMLink = botId ? `https://discord.com/users/${botId}` : '';
+
+  return (
+    <div className="flex items-center justify-center h-screen w-screen bg-[#FAF9F5] font-family-satoshi">
+      <div className="w-full max-w-md p-8 text-center">
+        {state === 'checking' && (
+          <p className="text-lg text-[#525252]">Checking authentication...</p>
+        )}
+
+        {state === 'linking' && (
+          <p className="text-lg text-[#525252]">Linking your Discord account...</p>
+        )}
+
+        {state === 'success' && (
+          <div>
+            <div className="text-5xl mb-4">&#x2705;</div>
+            <h1 className="text-3xl font-bold text-black mb-4">Discord Linked!</h1>
+            <p className="text-[#525252] mb-2">
+              {displayName
+                ? `Your account "${displayName}" is now connected.`
+                : 'Your Discord account is now connected.'}
+            </p>
+            <p className="text-[#525252] mb-8">
+              Go to Discord and DM the bot to start chatting.
+            </p>
+            <div className="flex flex-col gap-3 items-center">
+              {botDMLink && (
+                <a
+                  href={botDMLink}
+                  className="px-6 py-3 text-white rounded-lg font-semibold hover:opacity-90 transition-colors inline-block"
+                  style={{ backgroundColor: DISCORD_BLUE }}
+                >
+                  Open {botUsername || 'CRUX'} on Discord
+                </a>
+              )}
+              <button
+                onClick={() => navigate('/', { replace: true })}
+                className="px-6 py-3 bg-black text-white rounded-lg font-semibold hover:bg-black/80 transition-colors cursor-pointer"
+              >
+                Go to Dashboard
+              </button>
+            </div>
+          </div>
+        )}
+
+        {state === 'error' && (
+          <div>
+            <div className="text-5xl mb-4">&#x274C;</div>
+            <h1 className="text-3xl font-bold text-black mb-4">Link Failed</h1>
+            <p className="text-red-600 mb-8">{errorMessage}</p>
+            <button
+              onClick={() => navigate('/', { replace: true })}
+              className="px-6 py-3 bg-black text-white rounded-lg font-semibold hover:bg-black/80 transition-colors cursor-pointer"
+            >
+              Go to Dashboard
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default DiscordAuthPage;

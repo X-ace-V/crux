@@ -18,13 +18,16 @@ const ChatPage = () => {
   const isCompact = useIsCompact(); // < 1024px: both mobile + tablet
   const { theme } = useTheme();
 
-  const desktopIcon = theme === 'dark' ? DesktopWhite : DesktopBlack;
+  const isDark = theme === 'dark';
+  const desktopIcon = isDark ? DesktopWhite : DesktopBlack;
 
   const coworkContext = useCowork();
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
   const messages = coworkContext.messages;
   const isLoading = coworkContext.isLoading;
+  const isConnected = coworkContext.isConnected;
+  const chatError = coworkContext.error;
   const fileDiffs = coworkContext.fileDiffs;
 
   const isChatMode = messages.length > 0 || isLoading;
@@ -113,6 +116,26 @@ const ChatPage = () => {
       onDrop={handleDrop}
     >
       <DropOverlay visible={isDragging} />
+
+      {/* Network error banner */}
+      {(isConnected === false || chatError === 'network') && (
+        <div className="absolute top-0 left-0 right-0 z-30 pointer-events-none flex flex-col items-center pt-8 px-4">
+          <div
+            className="pointer-events-auto flex items-center gap-2.5 py-3.5 px-5 font-family-satoshi text-sm font-medium"
+            style={{
+              backgroundColor: isDark ? 'rgba(130, 130, 14, 0.70)' : 'rgba(255, 255, 0, 0.25)',
+              border: '1.5px solid #F8E117',
+              borderRadius: 10,
+              color: isDark ? '#e2e210' : '#8a7a00',
+            }}
+          >
+            <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
+            </svg>
+            Network Issue! Please connect to a network
+          </div>
+        </div>
+      )}
 
       {/* 1. CHAT AREA — always full width when compact */}
       <div className={`

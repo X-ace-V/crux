@@ -375,17 +375,23 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           return;
         }
 
-        session.setError(message);
         session.setIsLoading(false);
 
-        session.setMessages((prev) => [
-          ...prev,
-          {
-            role: 'agent',
-            content: `Error: ${message}`,
-            isStreaming: false,
-          },
-        ]);
+        // Network/server errors: show banner, keep the user message visible
+        const isNetworkError = /network|timeout|ECONNREFUSED|Internal Server Error|ERR_INTERNET|fetch failed/i.test(message);
+        if (isNetworkError) {
+          session.setError('network');
+        } else {
+          session.setError(message);
+          session.setMessages((prev) => [
+            ...prev,
+            {
+              role: 'agent',
+              content: `Error: ${message}`,
+              isStreaming: false,
+            },
+          ]);
+        }
       }
     },
     [session.sessionId, coworkMode, selectedModel, session.navigate, isOverlayMode, store]
@@ -393,33 +399,50 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
   const cancelGeneration = useCallback(async () => {
     const isBusy = sse.isAgentWorking || session.isLoading;
-    console.log('[Cowork] cancelGeneration called, guards:', { isAgentWorking: sse.isAgentWorking, isLoading: session.isLoading, sessionId: session.sessionId, isCancelling });
     if (!isBusy || !session.sessionId || isCancelling) return;
 
+    // Reset UI immediately — don't wait for backend
     setIsCancelling(true);
-    try {
-      await cancelGenerationApi(session.sessionId);
-      console.log('[Cowork] Cancel API call succeeded');
-      // Immediately reset state — backend is idle now, don't wait for SSE event
-      if (cancelFallbackRef.current) {
-        clearTimeout(cancelFallbackRef.current);
-        cancelFallbackRef.current = null;
-      }
-      sse.resetState();
-      session.setIsLoading(false);
-    } catch (err) {
-      console.error('[Cowork] Cancel generation error:', err);
-      // On error, force-reset so user isn't stuck with the stop button
-      sse.resetState();
-      session.setIsLoading(false);
-    } finally {
-      setIsCancelling(false);
+    sse.resetState();
+    session.setIsLoading(false);
+    if (cancelFallbackRef.current) {
+      clearTimeout(cancelFallbackRef.current);
+      cancelFallbackRef.current = null;
     }
-  }, [sse.isAgentWorking, session.isLoading, session.sessionId, isCancelling, sse.resetState, session.setIsLoading]);
+
+    // Also update the store so it's consistent
+    const storeState = store.getState(session.sessionId);
+    if (storeState) {
+      storeState.isLoading = false;
+      storeState.isAgentWorking = false;
+    }
+
+    // Fire cancel API in background (don't block UI)
+    cancelGenerationApi(session.sessionId).catch((err) => {
+      console.error('[Cowork] Cancel API error:', err);
+    }).finally(() => {
+      setIsCancelling(false);
+    });
+  }, [sse.isAgentWorking, session.isLoading, session.sessionId, isCancelling, sse.resetState, session.setIsLoading, store]);
 
   const clearError = useCallback(() => {
     session.setError(null);
   }, []);
+
+  // --- Response timeout: if loading for 45s with no SSE connection, show error ---
+  useEffect(() => {
+    if (!session.isLoading || sse.isConnected) return;
+
+    const timeout = setTimeout(() => {
+      if (session.isLoading && !sse.isConnected) {
+        session.setError('Network error — cannot reach the AI provider. Check your internet connection.');
+        session.setIsLoading(false);
+        sse.resetState();
+      }
+    }, 10000); // 10s if SSE is disconnected (network is clearly down)
+
+    return () => clearTimeout(timeout);
+  }, [session.isLoading, sse.isConnected]);
 
   // --- Combine errors ---
   const combinedError = session.error || sse.error;

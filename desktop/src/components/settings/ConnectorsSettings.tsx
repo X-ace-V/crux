@@ -18,6 +18,7 @@ import TelegramIcon from "../../assets/telegram.svg";
 import DiscordIcon from "../../assets/discord.svg";
 import WhatsAppQRModal from "./WhatsAppQRModal";
 import TelegramQRModal from "./TelegramQRModal";
+import DiscordLinkModal from "./DiscordLinkModal";
 import { fetchAllMCPs, connectMCP, disconnectMCP, getMCPStatus } from "../../api/coworkApi";
 import api, { API_ORIGIN } from "../../api/axiosClient";
 import { openExternalUrl } from "../../utils/openExternal";
@@ -84,8 +85,9 @@ const ConnectorsSettings = () => {
   const [telegramUnlinking, setTelegramUnlinking] = useState(false);
 
   // Discord state
-  const [discordConnected, setDiscordConnected] = useState(false);
-  const [discordConnecting, setDiscordConnecting] = useState(false);
+  const [showDiscordLink, setShowDiscordLink] = useState(false);
+  const [discordLinked, setDiscordLinked] = useState(false);
+  const [discordUnlinking, setDiscordUnlinking] = useState(false);
 
   // --- Fetch MCPs on mount ---
   const loadMCPs = useCallback(async () => {
@@ -105,15 +107,18 @@ const ConnectorsSettings = () => {
     try {
       const { data } = await api.get("/channels/status");
       setWhatsappConnected(data.whatsapp?.connected ?? false);
-      setDiscordConnected(data.discord?.connected ?? false);
 
       // Check Telegram account link status
       try {
         const { data: tgData } = await api.get("/channels/telegram/link/me");
         setTelegramLinked(tgData.linked ?? false);
-      } catch {
-        // non-critical
-      }
+      } catch { /* non-critical */ }
+
+      // Check Discord account link status
+      try {
+        const { data: dcData } = await api.get("/channels/discord/link/me");
+        setDiscordLinked(dcData.linked ?? false);
+      } catch { /* non-critical */ }
     } catch {
       // non-critical
     }
@@ -388,34 +393,26 @@ const ConnectorsSettings = () => {
             </div>
             <button
               onClick={async () => {
-                if (discordConnected) {
-                  setDiscordConnecting(true);
+                if (discordLinked) {
+                  setDiscordUnlinking(true);
                   try {
-                    await api.post("/channels/discord/disconnect");
-                    setDiscordConnected(false);
+                    await api.delete("/channels/discord/link/me");
+                    setDiscordLinked(false);
                     showToast("Disconnected", "error");
                   } catch {}
-                  setDiscordConnecting(false);
+                  setDiscordUnlinking(false);
                 } else {
-                  setDiscordConnecting(true);
-                  try {
-                    await api.post("/channels/discord/connect");
-                    setDiscordConnected(true);
-                    showToast("Discord connected!");
-                  } catch (err: any) {
-                    showToast(err?.response?.data?.error || "Failed to connect Discord", "error");
-                  }
-                  setDiscordConnecting(false);
+                  setShowDiscordLink(true);
                 }
               }}
-              disabled={discordConnecting}
+              disabled={discordUnlinking}
               className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
-                discordConnected
+                discordLinked
                   ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
                   : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
               }`}
             >
-              {discordConnecting ? "..." : discordConnected ? "Disconnect" : "Connect"}
+              {discordUnlinking ? "..." : discordLinked ? "Disconnect" : "Connect"}
             </button>
           </div>
         </div>
@@ -517,6 +514,17 @@ const ConnectorsSettings = () => {
         onConnected={() => {
           setTelegramLinked(true);
           setShowTelegramQR(false);
+          showToast("Connected");
+        }}
+      />
+
+      {/* Discord Link Modal */}
+      <DiscordLinkModal
+        isOpen={showDiscordLink}
+        onClose={() => setShowDiscordLink(false)}
+        onConnected={() => {
+          setDiscordLinked(true);
+          setShowDiscordLink(false);
           showToast("Connected");
         }}
       />
