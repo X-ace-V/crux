@@ -28,7 +28,7 @@ interface UseCoworkSSEOptions {
 }
 
 interface UseCoworkSSEReturn {
-  isConnected: boolean;
+  isConnected: boolean | null;
   toolEvents: ToolEvent[];
   fileDiffs: FileDiff[];
   thinkingSteps: ThinkingStep[];
@@ -63,7 +63,8 @@ interface UseCoworkSSEReturn {
 export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn => {
   const { enabled = true, store } = options;
 
-  const [isConnected, setIsConnected] = useState(false);
+  const [isConnected, setIsConnected] = useState<boolean | null>(null);
+  const hasConnectedOnce = useRef(false);
   const [toolEvents, setToolEvents] = useState<ToolEvent[]>([]);
   const [fileDiffs, setFileDiffs] = useState<FileDiff[]>([]);
   const [thinkingSteps, setThinkingSteps] = useState<ThinkingStep[]>([]);
@@ -98,13 +99,18 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
 
     eventSource.onopen = () => {
       console.log('[SSE] Connected');
+      hasConnectedOnce.current = true;
       setIsConnected(true);
       setError(null);
     };
 
     eventSource.onerror = (err) => {
       console.error('[SSE] Connection error:', err);
-      setIsConnected(false);
+      // Only show disconnected state after we've connected at least once
+      // to avoid flashing the network banner during initial startup
+      if (hasConnectedOnce.current) {
+        setIsConnected(false);
+      }
 
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);

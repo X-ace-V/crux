@@ -17,7 +17,7 @@ import WorkspaceBlack from '../../assets/workspace-black.svg';
 import WhatsAppIcon from '../../assets/whatsapp.svg';
 import TelegramIcon from '../../assets/telegram.svg';
 import { useCowork } from '../../context/CoworkContext';
-import { uploadImage, fetchAvailableMCPs, connectMCP } from '../../api/coworkApi';
+import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP } from '../../api/coworkApi';
 import type { ChatImage, MCPInfo } from '../../types/cowork';
 import useIsMobile from '../../hooks/useIsMobile';
 import WhatsAppQRModal from '../settings/WhatsAppQRModal';
@@ -363,7 +363,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           onSelectMcp={(mcpId) => {
             setIsCoworkPlusMenuOpen(false);
             setSelectedMcp(mcpId);
-            connectMCP(mcpId).catch((err) => {
+            connectMCP(mcpId, undefined, undefined, sessionId || undefined).catch((err) => {
               console.error('[WelcomeInput] Failed to connect MCP:', err);
               setSelectedMcp(null);
             });
@@ -457,6 +457,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                     isPlusMenuOpen={isCoworkPlusMenuOpen}
                     selectedMcp={selectedMcp}
                     onRemoveMcp={() => {
+                      if (selectedMcp) {
+                        disconnectMCP(selectedMcp, sessionId || undefined, true).catch((err) => {
+                          console.error('[WelcomeInput] Failed to disconnect MCP:', err);
+                        });
+                      }
                       setSelectedMcp(null);
                     }}
                   />

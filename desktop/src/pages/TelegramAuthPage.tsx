@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getSession } from '../api/authApi';
 import api from '../api/axiosClient';
+import logoBlack from '../assets/logo-black.svg';
 
 type AuthState = 'checking' | 'linking' | 'success' | 'error';
 
@@ -55,26 +56,28 @@ const TelegramAuthPage = () => {
   const telegramLink = botUsername ? `https://t.me/${botUsername}` : '';
 
   return (
-    <div className="flex items-center justify-center h-screen w-screen bg-[#FAF9F5] font-family-satoshi">
-      <div className="w-full max-w-md p-8 text-center">
-        {state === 'checking' && (
-          <p className="text-lg text-[#525252]">Checking authentication...</p>
-        )}
-
-        {state === 'linking' && (
-          <p className="text-lg text-[#525252]">Linking your Telegram account...</p>
+    <div className="flex flex-col min-h-screen bg-[#FAF9F5] font-family-satoshi">
+      <div className="p-6">
+        <img src={logoBlack} alt="Crux" className="h-11" />
+      </div>
+      <div className="flex-1 flex flex-col items-center justify-center pb-20">
+        {(state === 'checking' || state === 'linking') && (
+          <p className="text-[15px] text-[#6B6B6B]">
+            {state === 'checking' ? 'Checking authentication...' : 'Linking your Telegram account...'}
+          </p>
         )}
 
         {state === 'success' && (
-          <div>
-            <div className="text-5xl mb-4">&#x2705;</div>
-            <h1 className="text-3xl font-bold text-black mb-4">Telegram Linked!</h1>
-            <p className="text-[#525252] mb-2">
+          <>
+            <h1 className="text-[34px] font-black text-[#1A1A1A] mb-2 text-center">
+              Telegram Linked!
+            </h1>
+            <p className="text-[15px] text-[#6B6B6B] text-center mb-1">
               {displayName
                 ? `Your account "${displayName}" is now connected.`
                 : 'Your Telegram account is now connected.'}
             </p>
-            <p className="text-[#525252] mb-8">
+            <p className="text-[15px] text-[#6B6B6B] text-center mb-8">
               Go back to Telegram and start chatting.
             </p>
             <div className="flex flex-col gap-3 items-center">
@@ -93,21 +96,22 @@ const TelegramAuthPage = () => {
                 Go to Dashboard
               </button>
             </div>
-          </div>
+          </>
         )}
 
         {state === 'error' && (
-          <div>
-            <div className="text-5xl mb-4">&#x274C;</div>
-            <h1 className="text-3xl font-bold text-black mb-4">Link Failed</h1>
-            <p className="text-red-600 mb-8">{errorMessage}</p>
+          <>
+            <h1 className="text-[34px] font-black text-[#1A1A1A] mb-2 text-center">
+              Authorization Failed
+            </h1>
+            <p className="text-[15px] text-red-600 text-center mb-8">{errorMessage}</p>
             <button
               onClick={() => navigate('/', { replace: true })}
               className="px-6 py-3 bg-black text-white rounded-lg font-semibold hover:bg-black/80 transition-colors cursor-pointer"
             >
               Go to Dashboard
             </button>
-          </div>
+          </>
         )}
       </div>
     </div>

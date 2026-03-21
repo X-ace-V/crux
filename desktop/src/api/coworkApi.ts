@@ -240,7 +240,7 @@ export const getMCPStatus = async (): Promise<MCPStatusResponse> => {
 /**
  * Connect an MCP to the OpenCode session
  */
-export const connectMCP = async (mcpId: string, apiKey?: string, mcpUrl?: string): Promise<{
+export const connectMCP = async (mcpId: string, apiKey?: string, mcpUrl?: string, sessionId?: string): Promise<{
   authUrl?: string;
   apiKeyRequired?: boolean;
   mcpUrlRequired?: boolean;
@@ -249,11 +249,12 @@ export const connectMCP = async (mcpId: string, apiKey?: string, mcpUrl?: string
   extensionUrl?: string;
 }> => {
   try {
-    const body = (apiKey || mcpUrl)
-      ? { ...(apiKey && { apiKey }), ...(mcpUrl && { mcpUrl }) }
-      : undefined;
+    const body: Record<string, string> = {};
+    if (apiKey) body.apiKey = apiKey;
+    if (mcpUrl) body.mcpUrl = mcpUrl;
+    if (sessionId) body.sessionId = sessionId;
 
-    const { data } = await api.post(`/mcp/${mcpId}/connect`, body);
+    const { data } = await api.post(`/mcp/${mcpId}/connect`, Object.keys(body).length > 0 ? body : undefined);
 
     if (data.error === 'extension_required') {
       return { extensionRequired: true, extensionUrl: data.extensionUrl };
@@ -280,8 +281,11 @@ export const connectMCP = async (mcpId: string, apiKey?: string, mcpUrl?: string
 /**
  * Disconnect an MCP from the OpenCode session
  */
-export const disconnectMCP = async (mcpId: string): Promise<void> => {
-  await api.post(`/mcp/${mcpId}/disconnect`);
+export const disconnectMCP = async (mcpId: string, sessionId?: string, sessionOnly?: boolean): Promise<void> => {
+  const body: Record<string, any> = {};
+  if (sessionId) body.sessionId = sessionId;
+  if (sessionOnly) body.sessionOnly = true;
+  await api.post(`/mcp/${mcpId}/disconnect`, Object.keys(body).length > 0 ? body : undefined);
 };
 
 /**
