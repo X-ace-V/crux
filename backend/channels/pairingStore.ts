@@ -1,120 +1,93 @@
 // channels/pairingStore.ts
-// JSON-backed user store for messaging channels
+// Channel user store backed by Prisma (Neon Postgres)
 
-import path from 'path';
-import { CRUX_DATA_DIR } from '../config.js';
-
-// Pairing store is at Crux root level (maps channel users → Crux accounts, shared)
-const PAIRING_STORE_PATH = path.join(CRUX_DATA_DIR, 'pairing-store.json');
-import { safeReadJSON, safeWriteJSON } from '../services/storage/storage.js';
+import { prisma } from '../lib/prisma.js';
 import type {
   ChannelType,
   ChannelUser,
-  PairingStoreData,
 } from './types.js';
 
-const DEFAULT_STORE: PairingStoreData = {
-  users: {},
-};
-
-const userKey = (channelType: ChannelType, channelUserId: string): string =>
-  `${channelType}:${channelUserId}`;
-
 // ---------------------------------------------------------------------------
-// Load / Save
+// Helpers
 // ---------------------------------------------------------------------------
 
-export const loadPairingStore = (): PairingStoreData =>
-  safeReadJSON<PairingStoreData>(PAIRING_STORE_PATH, DEFAULT_STORE);
-
-export const savePairingStore = (data: PairingStoreData): void =>
-  safeWriteJSON(PAIRING_STORE_PATH, data);
+const toChannelUser = (row: any): ChannelUser => ({
+  channelType: row.channelType as ChannelType,
+  channelUserId: row.channelUserId,
+  displayName: row.displayName || '',
+  status: (row.status as 'pending' | 'approved' | 'blocked') || 'pending',
+  cruxSessionId: row.sessionId || null,
+  cruxUserId: row.cruxUserId || null,
+  createdAt: new Date(row.createdAt).getTime(),
+  lastMessageAt: new Date(row.lastMessageAt).getTime(),
+});
 
 // ---------------------------------------------------------------------------
 // User lookups
 // ---------------------------------------------------------------------------
 
-export const getUser = (
+export const getUser = async (
   channelType: ChannelType,
   channelUserId: string,
-): ChannelUser | null => {
-  const store = loadPairingStore();
-  return store.users[userKey(channelType, channelUserId)] ?? null;
+): Promise<ChannelUser | null> => {
+  const row = await prisma.channelLink.findUnique({
+    where: { channelType_channelUserId: { channelType, channelUserId } },
+  });
+  return row ? toChannelUser(row) : null;
 };
 
-export const getAllUsers = (): ChannelUser[] => {
-  const store = loadPairingStore();
-  return Object.values(store.users);
+export const getAllUsers = async (): Promise<ChannelUser[]> => {
+  const rows = await prisma.channelLink.findMany();
+  return rows.map(toChannelUser);
 };
 
 // ---------------------------------------------------------------------------
 // User creation / update helpers
 // ---------------------------------------------------------------------------
 
-const ensureUser = (
-  channelType: ChannelType,
-  channelUserId: string,
-  displayName: string,
-): { store: PairingStoreData; user: ChannelUser; key: string } => {
-  const store = loadPairingStore();
-  const key = userKey(channelType, channelUserId);
-  let user = store.users[key];
-
-  if (!user) {
-    user = {
-      channelType,
-      channelUserId,
-      displayName,
-      status: 'pending',
-      cruxSessionId: null,
-      cruxUserId: null,
-      createdAt: Date.now(),
-      lastMessageAt: Date.now(),
-    };
-    store.users[key] = user;
-  } else {
-    user.displayName = displayName;
-    user.lastMessageAt = Date.now();
-  }
-
-  return { store, user, key };
-};
-
-export const ensureApprovedUser = (
+export const ensureApprovedUser = async (
   channelType: ChannelType,
   channelUserId: string,
   displayName: string,
   cruxUserId: string | null,
-): ChannelUser => {
-  const { store, user } = ensureUser(channelType, channelUserId, displayName);
-  user.status = 'approved';
-  if (cruxUserId) user.cruxUserId = cruxUserId;
-  savePairingStore(store);
-  return user;
+): Promise<ChannelUser> => {
+  const row = await prisma.channelLink.upsert({
+    where: { channelType_channelUserId: { channelType, channelUserId } },
+    create: {
+      channelType,
+      channelUserId,
+      displayName,
+      status: 'approved',
+      cruxUserId,
+    },
+    update: {
+      displayName,
+      status: 'approved',
+      lastMessageAt: new Date(),
+      ...(cruxUserId ? { cruxUserId } : {}),
+    },
+  });
+  return toChannelUser(row);
 };
 
 // ---------------------------------------------------------------------------
 // Session binding
 // ---------------------------------------------------------------------------
 
-export const bindSession = (
+export const bindSession = async (
   channelType: ChannelType,
   channelUserId: string,
   cruxSessionId: string,
-): void => {
-  const store = loadPairingStore();
-  const key = userKey(channelType, channelUserId);
-  const user = store.users[key];
-  if (user) {
-    user.cruxSessionId = cruxSessionId;
-    savePairingStore(store);
-  }
+): Promise<void> => {
+  await prisma.channelLink.updateMany({
+    where: { channelType, channelUserId },
+    data: { sessionId: cruxSessionId || null },
+  });
 };
 
-export const getUserBySessionId = (sessionId: string): ChannelUser | null => {
-  const store = loadPairingStore();
-  for (const user of Object.values(store.users)) {
-    if (user.cruxSessionId === sessionId) return user;
-  }
-  return null;
+export const getUserBySessionId = async (sessionId: string): Promise<ChannelUser | null> => {
+  const row = await prisma.channelLink.findFirst({
+    where: { sessionId },
+  });
+  return row ? toChannelUser(row) : null;
 };

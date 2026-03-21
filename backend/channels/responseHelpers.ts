@@ -1,0 +1,176 @@
+// channels/responseHelpers.ts
+// File detection and sending after AI responses
+
+import fs from 'fs';
+import path from 'path';
+import type { SessionState } from '../state.js';
+import type { ChannelSessionBinding, ChannelAdapter } from './types.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('CHANNEL');
+
+const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+const SENDABLE_EXTENSIONS = new Set([
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg',
+  '.pdf', '.txt', '.csv', '.json', '.xml',
+  '.js', '.ts', '.tsx', '.jsx', '.py', '.html', '.css', '.md',
+  '.zip', '.tar', '.gz', '.tgz',
+  '.doc', '.docx', '.xls', '.xlsx', '.pptx',
+]);
+
+export const extToMime = (ext: string): string => {
+  const map: Record<string, string> = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.svg': 'image/svg+xml',
+    '.pdf': 'application/pdf',
+    '.doc': 'application/msword',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.xls': 'application/vnd.ms-excel',
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.ppt': 'application/vnd.ms-powerpoint',
+    '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    '.zip': 'application/zip',
+    '.tar': 'application/x-tar',
+    '.gz': 'application/gzip',
+    '.tgz': 'application/gzip',
+    '.txt': 'text/plain',
+    '.csv': 'text/csv',
+    '.json': 'application/json',
+    '.xml': 'application/xml',
+    '.js': 'text/javascript',
+    '.ts': 'text/typescript',
+    '.tsx': 'text/typescript',
+    '.jsx': 'text/javascript',
+    '.py': 'text/x-python',
+    '.html': 'text/html',
+    '.css': 'text/css',
+    '.md': 'text/markdown',
+  };
+  return map[ext] || 'application/octet-stream';
+};
+
+export const extractAndSendPaths = async (
+  text: string,
+  trySendFile: (p: string) => Promise<boolean>,
+): Promise<void> => {
+  const backtickPathRegex = /`(\/(?:Users|home|tmp|var|opt|Library)[^`]+\.[a-zA-Z0-9]+)`/g;
+  let match: RegExpExecArray | null;
+  while ((match = backtickPathRegex.exec(text)) !== null) {
+    await trySendFile(match[1]);
+  }
+
+  const simplePathRegex = /(\/(?:Users|home|tmp|var|opt|Library)\/[^\s,`'"*?<>|]+\.[a-zA-Z0-9]+)/g;
+  while ((match = simplePathRegex.exec(text)) !== null) {
+    await trySendFile(match[1]);
+  }
+};
+
+export const sendCreatedFiles = async (
+  sessionState: SessionState,
+  allParts: any[],
+  combinedText: string,
+  binding: ChannelSessionBinding,
+  adapter: ChannelAdapter,
+): Promise<void> => {
+  const basePath = sessionState.sandboxPath || sessionState.folderPath;
+  const sentFiles = new Set<string>();
+
+  const trySendFile = async (filePath: string): Promise<boolean> => {
+    try {
+      const absPath = path.isAbsolute(filePath)
+        ? filePath
+        : basePath ? path.join(basePath, filePath) : null;
+
+      if (!absPath || !basePath) return false;
+      if (sentFiles.has(absPath)) return false;
+
+      const normalizedBase = path.resolve(basePath);
+      if (!path.resolve(absPath).startsWith(normalizedBase + path.sep) && path.resolve(absPath) !== normalizedBase) {
+        log.warn(`Blocked file outside session boundary: ${path.basename(absPath)}`);
+        return false;
+      }
+
+      if (!fs.existsSync(absPath)) return false;
+
+      const stats = fs.statSync(absPath);
+      if (!stats.isFile()) return false;
+      if (stats.size > MAX_FILE_SIZE || stats.size === 0) return false;
+
+      const ext = path.extname(absPath).toLowerCase();
+      if (!SENDABLE_EXTENSIONS.has(ext)) return false;
+
+      const buffer = fs.readFileSync(absPath);
+      const filename = path.basename(absPath);
+      const mimetype = extToMime(ext);
+
+      await adapter.sendFile(binding.channelUserId, buffer, mimetype, filename, filename);
+      sentFiles.add(absPath);
+      log.debug(`Sent file: ${filename} (${stats.size} bytes)`);
+      return true;
+    } catch (err) {
+      log.error(`Failed to send file ${filePath}:`, err);
+      return false;
+    }
+  };
+
+  // 1. file_diff parts with operation 'created'
+  const createdDiffs = allParts.filter(
+    (p: any) => p.type === 'file_diff' && p.operation === 'created' && p.path,
+  );
+  for (const diff of createdDiffs) {
+    await trySendFile(diff.path);
+  }
+
+  // 2. Extract file paths from tool inputs
+  const toolParts = allParts.filter((p: any) => p.type === 'tool');
+  for (const tool of toolParts) {
+    const input = tool.input || {};
+    const filePath = input.file_path || input.path || input.filePath || '';
+    if (filePath) await trySendFile(filePath);
+
+    if (tool.tool === 'bash' && input.command) {
+      extractAndSendPaths(input.command, trySendFile);
+    }
+  }
+
+  // 3. Extract absolute file paths from AI text
+  if (combinedText) {
+    await extractAndSendPaths(combinedText, trySendFile);
+  }
+
+  // 4. Fallback: scan for mentioned filenames in session directory
+  if (sentFiles.size === 0 && basePath) {
+    try {
+      const filenameRegex = /[\w./-]+\.([a-zA-Z0-9]{2,5})\b/g;
+      const mentionedFilenames = new Set<string>();
+      let fnMatch: RegExpExecArray | null;
+      const searchText = combinedText + ' ' + allParts
+        .filter((p: any) => p.type === 'tool')
+        .map((p: any) => {
+          const fp = p.input?.file_path || p.input?.path || p.input?.filePath || '';
+          const cmd = p.input?.command || '';
+          return `${fp} ${cmd}`;
+        })
+        .join(' ');
+
+      while ((fnMatch = filenameRegex.exec(searchText)) !== null) {
+        const fname = path.basename(fnMatch[0]);
+        const ext = path.extname(fname).toLowerCase();
+        if (SENDABLE_EXTENSIONS.has(ext)) {
+          mentionedFilenames.add(fname);
+        }
+      }
+
+      for (const fname of mentionedFilenames) {
+        const fullPath = path.join(basePath, fname);
+        await trySendFile(fullPath);
+      }
+    } catch (err) {
+      log.error('Fallback file scan error:', err);
+    }
+  }
+};

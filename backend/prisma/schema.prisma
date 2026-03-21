@@ -99,3 +99,20 @@ model TelegramLink {
   @@index([status])
   @@map("telegram_links")
 }
+
+model ChannelLink {
+  id              String    @id @default(cuid())
+  channelType     String    @map("channel_type")         // 'discord' | 'whatsapp' | 'telegram'
+  channelUserId   String    @map("channel_user_id")       // Platform user ID
+  displayName     String?   @map("display_name")
+  cruxUserId      String?   @map("crux_user_id")          // Linked Crux account
+  status          String    @default("approved")           // 'pending' | 'approved' | 'blocked'
+  sessionId       String?   @map("session_id")             // Active session binding
+  createdAt       DateTime  @default(now()) @map("created_at")
+  lastMessageAt   DateTime  @default(now()) @map("last_message_at")
+
+  @@unique([channelType, channelUserId])
+  @@index([cruxUserId])
+  @@index([sessionId])
+  @@map("channel_links")
+}

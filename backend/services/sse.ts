@@ -31,3 +31,28 @@ export const sendError = (message: string): void => {
 export const sendSystem = (message: string): void => {
   sendSSE('system', { message });
 };
+
+// Heartbeat — keeps SSE connections alive and lets frontend detect stale connections
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+export const startSSEHeartbeat = (intervalMs = 15000): void => {
+  if (heartbeatTimer) return;
+  heartbeatTimer = setInterval(() => {
+    if (globalState.sseClients.size === 0) return;
+    const payload = `:heartbeat ${Date.now()}\n\n`;
+    for (const client of globalState.sseClients) {
+      try {
+        client.write(payload);
+      } catch {
+        globalState.sseClients.delete(client);
+      }
+    }
+  }, intervalMs);
+};
+
+export const stopSSEHeartbeat = (): void => {
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+};

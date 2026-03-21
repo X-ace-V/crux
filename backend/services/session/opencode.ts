@@ -4,7 +4,7 @@ import { createOpencodeClient } from '@opencode-ai/sdk';
 import type { Session } from '@opencode-ai/sdk';
 import fs from 'fs';
 import { OPENCODE_CMD, CRUX_DATA_DIR } from '../../config.js';
-import { SessionState, OpencodeClient } from '../../state.js';
+import { globalState, SessionState, OpencodeClient } from '../../state.js';
 import { sendSSE } from '../sse.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -247,8 +247,19 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
     });
 
     proc.on('close', (code: number | null) => {
-      log.info(`Process for session ${sessionState.sessionId} exited with code ${code}`);
-      sendSSE('system', { message: `CLI exited with code ${code}`, sessionId: sessionState.sessionId });
+      log.warn(`OpenCode server exited (code ${code}) for session ${sessionState.sessionId}`);
+      sendSSE('system', { message: `OpenCode process exited (code: ${code})`, sessionId: sessionState.sessionId });
+
+      // Mark session as dead so resolveSession can detect it
+      sessionState.serverProcess = null;
+      sessionState.client = null;
+
+      // Release port back to the pool
+      globalState.usedPorts.delete(sessionState.port);
+
+      // Remove from global sessions
+      globalState.sessions.delete(sessionState.sessionId);
+
       if (!resolved && code !== 0) {
         resolved = true;
         reject(new Error(`OpenCode server exited with code ${code}`));

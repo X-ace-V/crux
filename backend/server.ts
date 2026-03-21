@@ -25,6 +25,7 @@ import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
 import { createLogger } from './utils/logger.js';
 
+import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
 import { TelegramService } from './channels/telegram/telegramService.js';
 import { DiscordService } from './channels/discord/discordService.js';
 import { registerAdapter, getAdapter } from './channels/channelRouter.js';
@@ -135,6 +136,7 @@ const gracefulShutdown = async (signal: string) => {
   const activeIds = Array.from(globalState.sessions.keys());
   await markAllSessionsDirty(activeIds);
   await stopAllSessions();
+  stopSSEHeartbeat();
   try { const tg = getAdapter('telegram'); if (tg) await tg.shutdown(); } catch {}
   try { const dc = getAdapter('discord'); if (dc) await dc.shutdown(); } catch {}
   try { await stopChromeBridge(); } catch {}
@@ -147,6 +149,8 @@ process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
 process.on('uncaughtException', (err) => {
   log.error('Uncaught Exception:', err);
+  // Attempt cleanup before crashing
+  gracefulShutdown('uncaughtException').catch(() => process.exit(1));
 });
 process.on('unhandledRejection', (reason) => {
   log.error('Unhandled Rejection:', reason);
@@ -172,6 +176,7 @@ process.on('SIGUSR2', () => {
 
 try {
   await fastify.listen({ port: PORT });
+  startSSEHeartbeat();
   log.info(`Running on http://localhost:${PORT}`);
 } catch (err) {
   log.error('Failed to start server:', err);

@@ -58,10 +58,20 @@ export class TelegramService implements ChannelAdapter {
   async initialize(): Promise<void> {
     this.setupMessageHandler();
 
-    // Handle polling errors (e.g. 409 conflict from concurrent instances) without crashing
+    // Handle polling errors — classify as fatal or transient
     this.bot.catch((err: any) => {
-      log.error('Bot error:', err?.message || err);
-      sendChannelError('telegram', 'BOT_POLLING_ERROR');
+      const msg = err?.message || String(err);
+      log.error('Bot error:', msg);
+
+      // Fatal errors: mark as disconnected
+      const isFatal = /401|403|409|ETELEGRAM.*Unauthorized|bot was blocked/i.test(msg);
+      if (isFatal) {
+        this.connected = false;
+        sendChannelError('telegram', 'AUTH_FAILED');
+        sendSSE('telegram_status', { status: 'disconnected', reason: msg });
+      } else {
+        sendChannelError('telegram', 'BOT_POLLING_ERROR');
+      }
     });
 
     // Launch with long polling (non-blocking — runs in background)
@@ -111,7 +121,7 @@ export class TelegramService implements ChannelAdapter {
             return;
           }
 
-          ensureApprovedUser('telegram', telegramUserId, displayName, link.userId);
+          await ensureApprovedUser('telegram', telegramUserId, displayName, link.userId);
           sendSSE('telegram_linked', { linkToken: token, telegramUserId });
 
           ctx.reply('Connected to Crux AI! You can start chatting now.').catch(() => {});

@@ -917,3 +917,87 @@ export const completeTelegramAuthToken = async (
     return undefined;
   }
 };
+
+// ============================================
+// Discord Link Functions (uses ChannelLink model)
+// ============================================
+
+export interface DiscordLink {
+  id: string;
+  discordUserId: string;
+  displayName: string | null;
+  cruxUserId: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export const getLinkedDiscordUser = async (discordUserId: string): Promise<DiscordLink | null> => {
+  const row = await prisma.channelLink.findUnique({
+    where: { channelType_channelUserId: { channelType: 'discord', channelUserId: discordUserId } },
+  });
+  if (!row || row.status !== 'approved' || !row.cruxUserId) return null;
+  return {
+    id: row.id, discordUserId: row.channelUserId, displayName: row.displayName,
+    cruxUserId: row.cruxUserId, status: row.status, createdAt: row.createdAt.toISOString(),
+  };
+};
+
+export const getLinkedDiscordByCruxUser = async (cruxUserId: string): Promise<DiscordLink | null> => {
+  const row = await prisma.channelLink.findFirst({
+    where: { channelType: 'discord', cruxUserId, status: 'approved' },
+  });
+  if (!row) return null;
+  return {
+    id: row.id, discordUserId: row.channelUserId, displayName: row.displayName,
+    cruxUserId: row.cruxUserId, status: row.status, createdAt: row.createdAt.toISOString(),
+  };
+};
+
+export const createDiscordLink = async (userId: string): Promise<{ linkToken: string }> => {
+  const linkToken = generateLinkToken();
+  await prisma.channelLink.upsert({
+    where: { channelType_channelUserId: { channelType: 'discord', channelUserId: `pending:${linkToken}` } },
+    create: { channelType: 'discord', channelUserId: `pending:${linkToken}`, cruxUserId: userId, status: 'pending' },
+    update: {},
+  });
+  return { linkToken };
+};
+
+export const completeDiscordLink = async (
+  linkToken: string, discordUserId: string, displayName: string,
+): Promise<DiscordLink | null> => {
+  const pending = await prisma.channelLink.findUnique({
+    where: { channelType_channelUserId: { channelType: 'discord', channelUserId: `pending:${linkToken}` } },
+  });
+  // Only accept tokens that have been verified via the web auth page
+  if (!pending || pending.status !== 'verified') return null;
+
+  const age = Date.now() - new Date(pending.createdAt).getTime();
+  if (age > 10 * 60 * 1000) {
+    await prisma.channelLink.delete({ where: { id: pending.id } });
+    return null;
+  }
+
+  await prisma.channelLink.delete({ where: { id: pending.id } });
+
+  const row = await prisma.channelLink.upsert({
+    where: { channelType_channelUserId: { channelType: 'discord', channelUserId: discordUserId } },
+    create: { channelType: 'discord', channelUserId: discordUserId, displayName, cruxUserId: pending.cruxUserId, status: 'approved' },
+    update: { displayName, cruxUserId: pending.cruxUserId, status: 'approved', lastMessageAt: new Date() },
+  });
+
+  return {
+    id: row.id, discordUserId: row.channelUserId, displayName: row.displayName,
+    cruxUserId: row.cruxUserId, status: row.status, createdAt: row.createdAt.toISOString(),
+  };
+};
+
+export const unlinkDiscordByCruxUser = async (cruxUserId: string): Promise<boolean> => {
+  const result = await prisma.channelLink.deleteMany({ where: { channelType: 'discord', cruxUserId, status: 'approved' } });
+  return result.count > 0;
+};
+
+export const unlinkDiscordByDiscordUser = async (discordUserId: string): Promise<boolean> => {
+  const result = await prisma.channelLink.deleteMany({ where: { channelType: 'discord', channelUserId: discordUserId, status: 'approved' } });
+  return result.count > 0;
+};

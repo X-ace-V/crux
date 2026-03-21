@@ -16,6 +16,8 @@ import {
   completeTelegramAuthToken,
   getLinkedTelegramByCruxUser,
   unlinkTelegramByCruxUser,
+  getLinkedDiscordByCruxUser,
+  unlinkDiscordByCruxUser,
 } from '../services/storage/database.js';
 import { ensureApprovedUser } from '../channels/pairingStore.js';
 import { WhatsAppService } from '../channels/whatsapp/whatsappService.js';
@@ -267,7 +269,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       }
 
       // Create approved pairing store entry
-      ensureApprovedUser('telegram', telegramUserId, link.telegramDisplayName || 'Telegram User', user.id);
+      await ensureApprovedUser('telegram', telegramUserId, link.telegramDisplayName || 'Telegram User', user.id);
 
       // Notify the user on Telegram
       const telegram = getAdapter('telegram') as TelegramService | undefined;
@@ -309,7 +311,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
 
   // --- Users ---
   fastify.get('/api/channels/users', async (_req: FastifyRequest, _reply: FastifyReply) => {
-    return { users: getAllUsers() };
+    return { users: await getAllUsers() };
   });
 
   // --- Discord ---
@@ -358,6 +360,150 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     log.info('Discord disconnected via API');
 
     return { success: true };
+  });
+
+  // Discord OAuth linking — user clicks Connect, redirects to Discord, comes back linked
+  fastify.get('/api/channels/discord/oauth/start', {
+    preHandler: requireAuth,
+  }, async (req: FastifyRequest, reply: FastifyReply) => {
+    const userId = (req as any).authUser?.id;
+    if (!userId) return reply.code(401).send({ error: 'Auth required' });
+
+    const clientId = process.env.DISCORD_CLIENT_ID;
+    if (!clientId) return reply.code(500).send({ error: 'DISCORD_CLIENT_ID not configured' });
+
+    const redirectUri = `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/channels/discord/oauth/callback`;
+    const state = Buffer.from(JSON.stringify({ userId, ts: Date.now() })).toString('base64');
+
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'identify',
+      state,
+    });
+
+    return reply.redirect(`https://discord.com/api/oauth2/authorize?${params.toString()}`);
+  });
+
+  // Discord OAuth callback — exchanges code for user info, completes link
+  fastify.get('/api/channels/discord/oauth/callback', async (req: FastifyRequest, reply: FastifyReply) => {
+    const { code, state: stateParam, error: oauthError } = req.query as {
+      code?: string; state?: string; error?: string;
+    };
+
+    if (oauthError || !code || !stateParam) {
+      return reply.type('text/html').send(`
+        <html><body>
+          <h2>Discord authorization failed</h2>
+          <p>${oauthError || 'Missing authorization code'}</p>
+          <script>setTimeout(() => window.close(), 3000);</script>
+        </body></html>
+      `);
+    }
+
+    let userId: string;
+    try {
+      const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
+      userId = decoded.userId;
+      const age = Date.now() - decoded.ts;
+      if (age > 10 * 60 * 1000) {
+        return reply.type('text/html').send(`
+          <html><body><h2>Link expired</h2><p>Please try again.</p>
+          <script>setTimeout(() => window.close(), 3000);</script></body></html>
+        `);
+      }
+    } catch {
+      return reply.type('text/html').send(`
+        <html><body><h2>Invalid request</h2>
+        <script>setTimeout(() => window.close(), 3000);</script></body></html>
+      `);
+    }
+
+    const clientId = process.env.DISCORD_CLIENT_ID!;
+    const clientSecret = process.env.DISCORD_CLIENT_SECRET!;
+    const redirectUri = `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/channels/discord/oauth/callback`;
+
+    try {
+      // Exchange code for access token
+      const { default: axios } = await import('axios');
+      const tokenRes = await axios.post('https://discord.com/api/oauth2/token',
+        new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: redirectUri,
+        }).toString(),
+        { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } },
+      );
+
+      const accessToken = tokenRes.data.access_token;
+
+      // Get Discord user info
+      const userRes = await axios.get('https://discord.com/api/users/@me', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+
+      const discordUserId = userRes.data.id;
+      const displayName = userRes.data.global_name || userRes.data.username;
+
+      // Create the approved link in the database
+      const { prisma: p } = await import('../lib/prisma.js');
+      await p.channelLink.upsert({
+        where: { channelType_channelUserId: { channelType: 'discord', channelUserId: discordUserId } },
+        create: { channelType: 'discord', channelUserId: discordUserId, displayName, cruxUserId: userId, status: 'approved' },
+        update: { displayName, cruxUserId: userId, status: 'approved', lastMessageAt: new Date() },
+      });
+
+      await ensureApprovedUser('discord', discordUserId, displayName, userId);
+
+      sendSSE('discord_linked', { discordUserId, displayName });
+      log.info(`Discord OAuth linked: ${displayName} (${discordUserId}) -> Crux user ${userId}`);
+
+      // Show success page that auto-closes (modal polls /link/me to detect)
+      return reply.type('text/html').send(`
+        <html><body>
+          <h2>Discord connected!</h2>
+          <p>You can close this window.</p>
+          <script>setTimeout(() => window.close(), 1500);</script>
+        </body></html>
+      `);
+    } catch (err) {
+      log.error('Discord OAuth callback failed:', (err as Error)?.message);
+      return reply.type('text/html').send(`
+        <html><body>
+          <h2>Connection failed</h2>
+          <p>Could not complete Discord authorization. Please try again.</p>
+          <script>setTimeout(() => window.close(), 3000);</script>
+        </body></html>
+      `);
+    }
+  });
+
+  fastify.get('/api/channels/discord/link/me', {
+    preHandler: requireAuth,
+  }, async (req: FastifyRequest, _reply: FastifyReply) => {
+    const userId = (req as any).authUser?.id;
+    if (!userId) return { linked: false };
+
+    const link = await getLinkedDiscordByCruxUser(userId);
+    return {
+      linked: !!link,
+      discordUserId: link?.discordUserId ?? null,
+      displayName: link?.displayName ?? null,
+    };
+  });
+
+  fastify.delete('/api/channels/discord/link/me', {
+    preHandler: requireAuth,
+  }, async (req: FastifyRequest, _reply: FastifyReply) => {
+    const userId = (req as any).authUser?.id;
+    if (!userId) return { success: false };
+
+    const result = await unlinkDiscordByCruxUser(userId);
+    if (result) sendSSE('discord_unlinked', { userId });
+    return { success: result };
   });
 
   // --- Config ---
