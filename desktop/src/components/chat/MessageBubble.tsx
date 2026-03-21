@@ -60,6 +60,9 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
   }
   // Cards without markers (or unmatched markers) still render in the fallback section
   const fallbackMcpApps = message.mcpApps?.filter(app => !inlineRenderedIds.has(app.id)) || [];
+  // Split: web_search cards render ABOVE text, others render below
+  const webSearchApps = fallbackMcpApps.filter(app => app.appType === 'web_search');
+  const otherFallbackApps = fallbackMcpApps.filter(app => app.appType !== 'web_search');
 
   return (
     <div className="flex flex-col w-full justify-start mb-6 group">
@@ -68,12 +71,13 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
         {hasInlineBlocks ? (
           <>
             {/* Inline stacked rendering: reasoning, tools, text in chronological order */}
-            <InlineSteps blocks={message.inlineBlocks!} isStreaming={message.isStreaming} mcpApps={message.mcpApps} />
+            {/* webSearchApps are injected before the first text block inside InlineSteps */}
+            <InlineSteps blocks={message.inlineBlocks!} isStreaming={message.isStreaming} mcpApps={message.mcpApps} webSearchApps={webSearchApps} />
 
-            {/* MCP App cards without markers rendered after inline blocks (fallback) */}
-            {fallbackMcpApps.length > 0 && (
+            {/* Other MCP App cards without markers rendered after inline blocks */}
+            {otherFallbackApps.length > 0 && (
               <div className="my-3 flex flex-col gap-3">
-                {fallbackMcpApps.map((app) => (
+                {otherFallbackApps.map((app) => (
                   <McpAppCard key={app.id} app={app} />
                 ))}
               </div>
@@ -90,10 +94,10 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
               />
             )}
 
-            {/* MCP App cards */}
-            {message.mcpApps && message.mcpApps.length > 0 && (
+            {/* Web search cards — render ABOVE text content */}
+            {webSearchApps.length > 0 && (
               <div className="my-3 flex flex-col gap-3">
-                {message.mcpApps.map((app) => (
+                {webSearchApps.map((app) => (
                   <McpAppCard key={app.id} app={app} />
                 ))}
               </div>
@@ -103,6 +107,15 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
             {message.content && (
               <div className="animate-fade-in">
                 <MarkdownRenderer content={message.content} />
+              </div>
+            )}
+
+            {/* Other MCP App cards — render after content */}
+            {otherFallbackApps.length > 0 && (
+              <div className="my-3 flex flex-col gap-3">
+                {otherFallbackApps.map((app) => (
+                  <McpAppCard key={app.id} app={app} />
+                ))}
               </div>
             )}
           </>

@@ -72,8 +72,8 @@ const CoworkEnvironment = () => {
               </div>
             ) : (
               toolEvents.map((event) => {
-                // Skip mcp_app events (rendered inline in chat)
-                if (event.displayType === 'mcp_app') return null;
+                // Skip mcp_app events (rendered inline in chat) — except web_search which also shows as a log
+                if (event.displayType === 'mcp_app' && event.data?.appType !== 'web_search') return null;
 
                 // Diff tool keeps its own specialized UI
                 if (event.displayType === 'diff') {

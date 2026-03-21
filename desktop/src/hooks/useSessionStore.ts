@@ -245,7 +245,7 @@ function syncStreamingTextToMessages(s: SessionLiveState): void {
 }
 
 function syncToolEventsToMessages(s: SessionLiveState): void {
-  const relevantTools = s.toolEvents.filter((t) => t.displayType !== 'mcp_app');
+  const relevantTools = s.toolEvents.filter((t) => t.displayType !== 'mcp_app' || t.data?.appType === 'web_search');
   if (relevantTools.length === 0) return;
   if (s.messages.length === 0) return;
 
@@ -307,6 +307,11 @@ function syncMcpAppEventsToMessages(s: SessionLiveState): void {
     html: e.data.html || '',
     description: e.data.description || '',
     markerId: e.data.markerId || '',
+    // Web search fields
+    query: e.data.query || '',
+    topic: e.data.topic || '',
+    results: e.data.results || undefined,
+    images: e.data.images || undefined,
   }));
 
   // Remotion: merge ALL create_video events' files into a single card.
@@ -355,6 +360,7 @@ function syncMcpAppEventsToMessages(s: SessionLiveState): void {
   for (const app of nonRemotionApps) {
     const key = app.appType === 'remotion' ? 'remotion'
       : app.appType === 'generative_ui' ? `gen-ui-${app.markerId || app.id}`
+      : app.appType === 'web_search' ? `web-search-${app.query || app.id}`
       : (app.imageUrl || app.thumbnailUrl || app.elements || app.id);
     const existing = seen.get(key);
     if (!existing) {

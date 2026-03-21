@@ -3,6 +3,7 @@ import type { InlineBlock, ThinkingStep, McpAppData } from '../../types/chat';
 import { useEnvironment } from '../../context/EnvironmentContext';
 import { useTheme } from '../../context/ThemeContext';
 import MarkdownRenderer from './MarkdownRenderer';
+import McpAppCard from './McpAppCard';
 import CruxLogoLoader from './CruxLogoLoader';
 import ChevronDown from '../../assets/chevron-down.svg';
 import ChevronDownWhite from '../../assets/chevron-down-white.svg';
@@ -11,6 +12,7 @@ interface InlineStepsProps {
   blocks: InlineBlock[];
   isStreaming?: boolean;
   mcpApps?: McpAppData[];
+  webSearchApps?: McpAppData[];
 }
 
 // --- Reasoning Section ---
@@ -169,7 +171,10 @@ const TextSection = ({ content, mcpApps }: { content: string; mcpApps?: McpAppDa
 };
 
 // --- Main Component ---
-const InlineSteps = ({ blocks, isStreaming = false, mcpApps }: InlineStepsProps) => {
+const InlineSteps = ({ blocks, isStreaming = false, mcpApps, webSearchApps }: InlineStepsProps) => {
+  // Track whether we've injected web search cards (inject before first text block)
+  let webSearchInjected = false;
+
   return (
     <div className="flex flex-col">
       {blocks.map((block, index) => {
@@ -220,8 +225,19 @@ const InlineSteps = ({ blocks, isStreaming = false, mcpApps }: InlineStepsProps)
         }
 
         if (block.type === 'text') {
+          // Inject web search image cards BEFORE the first text block
+          const shouldInjectWebSearch = !webSearchInjected && webSearchApps && webSearchApps.length > 0;
+          if (shouldInjectWebSearch) webSearchInjected = true;
+
           return (
             <div key={`text-${index}`} className={spacingClass}>
+              {shouldInjectWebSearch && (
+                <div className="my-3 flex flex-col gap-3">
+                  {webSearchApps!.map((app) => (
+                    <McpAppCard key={app.id} app={app} />
+                  ))}
+                </div>
+              )}
               <TextSection content={block.content} mcpApps={mcpApps} />
             </div>
           );

@@ -322,6 +322,11 @@ export const useCoworkSession = (sse: SSEDeps) => {
                 html: (p as any).parsedData?.html || '',
                 description: (p as any).parsedData?.description || '',
                 markerId: (p as any).parsedData?.markerId || '',
+                // Web search fields
+                query: (p as any).parsedData?.query || '',
+                topic: (p as any).parsedData?.topic || '',
+                results: (p as any).parsedData?.results || undefined,
+                images: (p as any).parsedData?.images || undefined,
               }));
             }
           }

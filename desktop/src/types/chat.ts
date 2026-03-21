@@ -33,9 +33,23 @@ export interface StitchScreen {
   height?: number;
 }
 
+export interface WebSearchResult {
+  title: string;
+  url: string;
+  content: string;
+  publishedDate?: string;
+  domain: string;
+  favicon: string;
+}
+
+export interface WebSearchImage {
+  url: string;
+  description?: string;
+}
+
 export interface McpAppData {
   id: string;
-  appType?: 'excalidraw' | 'canva' | 'stitch' | 'remotion' | 'generative_ui';
+  appType?: 'excalidraw' | 'canva' | 'stitch' | 'remotion' | 'generative_ui' | 'web_search';
   elements: string;   // JSON string of Excalidraw elements
   toolName: string;
   textContent?: string;
@@ -56,6 +70,11 @@ export interface McpAppData {
   html?: string;
   description?: string;
   markerId?: string;
+  // Web search fields
+  query?: string;
+  topic?: string;
+  results?: WebSearchResult[];
+  images?: WebSearchImage[];
   // Remotion-specific fields
   sourceCode?: string;
   files?: Record<string, string>;
