@@ -27,15 +27,22 @@ import type {
  * Initialize the user's backend session.
  * Creates per-user data directories, SQLite DB, and boot sandbox.
  * Must be called once after authentication before any other API calls.
+ * Deduplicated: concurrent calls share the same in-flight request.
  */
-export const startSession = async (): Promise<{
+let _startSessionPromise: Promise<{ sessionId: string; sandboxPath: string; username: string; alreadyActive: boolean }> | null = null;
+
+export const startSession = (): Promise<{
   sessionId: string;
   sandboxPath: string;
   username: string;
   alreadyActive: boolean;
 }> => {
-  const { data } = await api.post('/start-session');
-  return data;
+  if (!_startSessionPromise) {
+    _startSessionPromise = api.post('/start-session')
+      .then(({ data }) => data)
+      .finally(() => { _startSessionPromise = null; });
+  }
+  return _startSessionPromise;
 };
 
 // --- Session CRUD APIs ---
