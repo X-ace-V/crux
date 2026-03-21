@@ -14,6 +14,7 @@ import { CHROME_BRIDGE_PORT, CHROME_EXTENSION_RELEASES_URL } from '../../config.
 import { startChromeBridge, stopChromeBridge, checkBridgeHealth, killBridgeProcess, waitForBridge } from '../../services/mcp/chromeBridge.js';
 import { getSession as smGetSession, getActiveSession } from '../../services/session/sessionManager.js';
 import { createLogger } from '../../utils/logger.js';
+import { authSuccessRedirect, authErrorRedirect } from '../../utils/authPages.js';
 import { sendSSE } from '../../services/sse.js';
 import type { SessionState } from '../../state.js';
 
@@ -197,16 +198,17 @@ interface MCPParams {
  * Connect an MCP server (enable its tools)
  */
 export const connectMCPRoute = async (
-  req: FastifyRequest<{ Params: MCPParams; Body?: { apiKey?: string; mcpUrl?: string } }>,
+  req: FastifyRequest<{ Params: MCPParams; Body?: { apiKey?: string; mcpUrl?: string; sessionId?: string } }>,
   reply: FastifyReply
 ) => {
   const { id } = req.params;
-  const { apiKey, mcpUrl } = (req.body as any) || {};
+  const { apiKey, mcpUrl, sessionId } = (req.body as any) || {};
   const userId = (req as any).authUser?.id;
   const username = (req as any).authUser?.slug;
   if (!userId) return reply.code(401).send({ error: 'Authentication required' });
 
-  const activeSession = getActiveSession();
+  // Use the caller's session if provided, otherwise fall back to the global active session
+  const activeSession = sessionId ? smGetSession(sessionId) || getActiveSession() : getActiveSession();
   const client = activeSession?.client;
   if (!client) {
     return reply.code(400).send({ error: 'OpenCode client not initialized' });
@@ -526,15 +528,17 @@ export const connectMCPRoute = async (
  * Disconnect an MCP server (disable its tools)
  */
 export const disconnectMCPRoute = async (
-  req: FastifyRequest<{ Params: MCPParams }>,
+  req: FastifyRequest<{ Params: MCPParams; Body?: { sessionId?: string; sessionOnly?: boolean } }>,
   reply: FastifyReply
 ) => {
   const { id } = req.params;
+  const { sessionId, sessionOnly } = (req.body as any) || {};
   const userId = (req as any).authUser?.id;
   const username = (req as any).authUser?.slug;
   if (!userId) return reply.code(401).send({ error: 'Authentication required' });
 
-  const activeSession = getActiveSession();
+  // Use the caller's session if provided, otherwise fall back to the global active session
+  const activeSession = sessionId ? smGetSession(sessionId) || getActiveSession() : getActiveSession();
   const client = activeSession?.client;
   if (!client) {
     return reply.code(400).send({ error: 'OpenCode client not initialized' });
@@ -550,11 +554,15 @@ export const disconnectMCPRoute = async (
     }
     activeSession.connectedMcpIds.delete(id);
 
-    if (id === 'chrome-browser') {
+    if (id === 'chrome-browser' && !sessionOnly) {
       try { await stopChromeBridge(); } catch {}
     }
 
-    await disconnectConnector(userId, id);
+    // Only disconnect from the user's account if not session-only
+    // (session-only = user clicked "x" in chat, not "Disconnect" in settings)
+    if (!sessionOnly) {
+      await disconnectConnector(userId, id);
+    }
 
     const mcpConfig = getMCPAuthConfig(id);
     await notifyAgentOfToolChange(activeSession, id, mcpConfig?.name || id, 'disconnected');
@@ -648,13 +656,7 @@ export const mcpOAuthCallbackRoute = async (
 
   if (error) {
     log.error('OAuth auth error:', error);
-    return reply.type('text/html').send(`
-      <html><body>
-        <h2>Authentication failed</h2>
-        <p>${error}</p>
-        <script>setTimeout(() => window.close(), 3000);</script>
-      </body></html>
-    `);
+    return reply.redirect(authErrorRedirect(error));
   }
 
   if (!code || !stateParam) {
@@ -711,22 +713,10 @@ export const mcpOAuthCallbackRoute = async (
     await markConnectorConnected(userId, mcpId);
     log.info(`OAuth: ${mcpId} connected successfully`);
 
-    return reply.type('text/html').send(`
-      <html><body>
-        <h2>${config.name} connected successfully!</h2>
-        <p>You can close this window.</p>
-        <script>setTimeout(() => window.close(), 1500);</script>
-      </body></html>
-    `);
+    return reply.redirect(authSuccessRedirect());
   } catch (err) {
     log.error(`OAuth: Token exchange failed for ${mcpId}:`, (err as Error)?.message || 'Unknown error');
-    return reply.type('text/html').send(`
-      <html><body>
-        <h2>Authentication failed</h2>
-        <p>Could not exchange authorization code for tokens.</p>
-        <script>setTimeout(() => window.close(), 3000);</script>
-      </body></html>
-    `);
+    return reply.redirect(authErrorRedirect('Could not exchange authorization code for tokens.'));
   }
 };
 
@@ -743,13 +733,7 @@ export const opencodeOAuthCallbackRoute = async (
 
   if (error) {
     console.error('[MCP OpenCode OAuth] Auth error:', error);
-    return reply.type('text/html').send(`
-      <html><body>
-        <h2>Authentication failed</h2>
-        <p>${error}</p>
-        <script>setTimeout(() => window.close(), 3000);</script>
-      </body></html>
-    `);
+    return reply.redirect(authErrorRedirect(error));
   }
 
   if (!code || !stateParam) {
@@ -813,22 +797,10 @@ export const opencodeOAuthCallbackRoute = async (
     await markConnectorConnected(userId, mcpId);
     console.log(`[MCP OpenCode OAuth] ${mcpId} authorized successfully`);
 
-    return reply.type('text/html').send(`
-      <html><body>
-        <h2>${config?.name || mcpId} connected successfully!</h2>
-        <p>You can close this window and click connect again.</p>
-        <script>setTimeout(() => window.close(), 1500);</script>
-      </body></html>
-    `);
+    return reply.redirect(authSuccessRedirect());
   } catch (err) {
     console.error(`[MCP OpenCode OAuth] Token exchange failed for ${mcpId}:`, (err as Error)?.message);
-    return reply.type('text/html').send(`
-      <html><body>
-        <h2>Authentication failed</h2>
-        <p>Could not exchange authorization code for tokens.</p>
-        <script>setTimeout(() => window.close(), 3000);</script>
-      </body></html>
-    `);
+    return reply.redirect(authErrorRedirect('Could not exchange authorization code for tokens.'));
   }
 };
 

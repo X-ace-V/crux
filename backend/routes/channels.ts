@@ -25,6 +25,7 @@ import { DiscordService } from '../channels/discord/discordService.js';
 import { clearDiscordConfig } from '../channels/discord/discordConfig.js';
 import { createLogger } from '../utils/logger.js';
 import { rl } from '../middleware/rateLimit.js';
+import { authSuccessRedirect, authErrorRedirect } from '../utils/authPages.js';
 
 const log = createLogger('CHANNEL');
 
@@ -398,13 +399,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     };
 
     if (oauthError || !code || !stateParam) {
-      return reply.type('text/html').send(`
-        <html><body>
-          <h2>Discord authorization failed</h2>
-          <p>${oauthError || 'Missing authorization code'}</p>
-          <script>setTimeout(() => window.close(), 3000);</script>
-        </body></html>
-      `);
+      return reply.redirect(authErrorRedirect(oauthError || 'Missing authorization code'));
     }
 
     let userId: string;
@@ -413,16 +408,10 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       userId = decoded.userId;
       const age = Date.now() - decoded.ts;
       if (age > 10 * 60 * 1000) {
-        return reply.type('text/html').send(`
-          <html><body><h2>Link expired</h2><p>Please try again.</p>
-          <script>setTimeout(() => window.close(), 3000);</script></body></html>
-        `);
+        return reply.redirect(authErrorRedirect('Link expired. Please try again.'));
       }
     } catch {
-      return reply.type('text/html').send(`
-        <html><body><h2>Invalid request</h2>
-        <script>setTimeout(() => window.close(), 3000);</script></body></html>
-      `);
+      return reply.redirect(authErrorRedirect('Invalid request.'));
     }
 
     const clientId = process.env.DISCORD_CLIENT_ID!;
@@ -467,22 +456,10 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       log.info(`Discord OAuth linked: ${displayName} (${discordUserId}) -> Crux user ${userId}`);
 
       // Show success page that auto-closes (modal polls /link/me to detect)
-      return reply.type('text/html').send(`
-        <html><body>
-          <h2>Discord connected!</h2>
-          <p>You can close this window.</p>
-          <script>setTimeout(() => window.close(), 1500);</script>
-        </body></html>
-      `);
+      return reply.redirect(authSuccessRedirect());
     } catch (err) {
       log.error('Discord OAuth callback failed:', (err as Error)?.message);
-      return reply.type('text/html').send(`
-        <html><body>
-          <h2>Connection failed</h2>
-          <p>Could not complete Discord authorization. Please try again.</p>
-          <script>setTimeout(() => window.close(), 3000);</script>
-        </body></html>
-      `);
+      return reply.redirect(authErrorRedirect('Could not complete Discord authorization. Please try again.'));
     }
   });
 

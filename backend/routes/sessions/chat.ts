@@ -63,8 +63,8 @@ async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Pr
     if (authConfig.env && Object.keys(authConfig.env).length > 0) {
       mcpAddConfig.environment = authConfig.env;
     }
-    // custom_oauth remote MCPs: inject stored access token, not clientId/clientSecret
-    if (authConfig.authType === 'custom_oauth' && !isLocal && userId) {
+    // custom_oauth and opencode_oauth MCPs: inject stored access token as Bearer header
+    if ((authConfig.authType === 'custom_oauth' || authConfig.authType === 'opencode_oauth') && !isLocal && userId) {
       mcpAddConfig.oauth = false;
       const { getConnectorAuthData } = await import('../../services/mcp/connectors.js');
       const authData = await getConnectorAuthData(userId, mcpId);
@@ -72,8 +72,6 @@ async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Pr
       if (accessToken) {
         mcpAddConfig.headers = { Authorization: `Bearer ${accessToken}` };
       }
-    } else if (authConfig.authType === 'opencode_oauth') {
-      // Let OpenCode handle OAuth internally — don't set oauth:false
     } else {
       mcpAddConfig.oauth = false;
     }
@@ -86,6 +84,34 @@ async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Pr
   sessionState.connectedMcpIds.add(mcpId);
   sessionState.activeMcpId = mcpId;
   log.info(`Connected MCP on-demand: ${mcpId}`);
+
+  // Notify the agent that new tools are available
+  const opcSessionId = sessionState.opencodeSession?.id;
+  if (opcSessionId) {
+    try {
+      let toolList = '';
+      try {
+        const result = await sessionState.client.tool.ids();
+        const allTools: string[] = (result.data as string[]) || [];
+        const mcpTools = allTools.filter(t => t.startsWith(`mcp_${mcpId}_`) || t.startsWith(`${mcpId}_`));
+        if (mcpTools.length > 0) {
+          toolList = `\nAvailable tools:\n${mcpTools.map(t => `- ${t}`).join('\n')}`;
+        }
+      } catch { /* tool.ids() is experimental */ }
+
+      const mcpName = authConfig?.name || mcpId;
+      await sessionState.client.session.prompt({
+        path: { id: opcSessionId },
+        body: {
+          noReply: true,
+          parts: [{ type: 'text', text: `[System] MCP "${mcpName}" has been connected. You now have access to ${mcpName} tools.${toolList}\nUse these tools when the user asks for ${mcpName}-related tasks.` }],
+        },
+      });
+      log.debug(`Agent notified: ${mcpId} connected`);
+    } catch (err) {
+      log.warn(`Failed to notify agent of MCP connect:`, (err as Error)?.message);
+    }
+  }
 }
 
 interface ChatImage {

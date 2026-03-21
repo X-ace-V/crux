@@ -10,6 +10,7 @@ import {
   updateSession,
   deleteSession,
   getMessages,
+  initDatabase,
 } from '../../services/storage/database.js';
 import { stopSession as smStopSession, getSession as smGetSession } from '../../services/session/sessionManager.js';
 import { getUserPaths } from '../../config.js';
@@ -42,6 +43,14 @@ export const listSessionsRoute = async (
   reply: FastifyReply
 ) => {
   try {
+    // Ensure DB is initialized (frontend requests sessions before any chat happens)
+    const username = (req as any).authUser?.slug;
+    if (username) {
+      await initDatabase(username);
+    } else {
+      return { sessions: [], nextCursor: null, hasMore: false };
+    }
+
     const rawLimit = Math.min(Math.max(parseInt(req.query.limit || '20', 10) || 20, 1), 100);
     const cursor = req.query.cursor || undefined;
     const search = req.query.search?.trim() || undefined;
