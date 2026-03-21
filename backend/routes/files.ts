@@ -97,6 +97,14 @@ export const listFilesRoute = async (
   reply: FastifyReply,
 ) => {
   const { sessionId } = request.params;
+
+  // Ownership check
+  const dbSession = await getDbSession(sessionId);
+  const requestingUserId = (request as any).authUser?.id;
+  if (dbSession?.userId && requestingUserId && dbSession.userId !== requestingUserId) {
+    return reply.status(403).send({ error: 'Access denied' });
+  }
+
   const rootDir = await resolveSessionRoot(sessionId);
 
   if (!rootDir) {
@@ -169,6 +177,13 @@ export const readFileRoute = async (
 
   if (!filePath) {
     return reply.status(400).send({ error: 'Missing "path" query parameter' });
+  }
+
+  // Ownership check
+  const dbSession = await getDbSession(sessionId);
+  const requestingUserId = (request as any).authUser?.id;
+  if (dbSession?.userId && requestingUserId && dbSession.userId !== requestingUserId) {
+    return reply.status(403).send({ error: 'Access denied' });
   }
 
   const rootDir = await resolveSessionRoot(sessionId);

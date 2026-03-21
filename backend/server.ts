@@ -3,6 +3,7 @@ import 'dotenv/config';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
+import rateLimit from '@fastify/rate-limit';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -24,6 +25,7 @@ import { isConnectorConnectedGlobal } from './services/mcp/connectors.js';
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
 import { createLogger } from './utils/logger.js';
+import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
 
 import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
 import { TelegramService } from './channels/telegram/telegramService.js';
@@ -48,6 +50,22 @@ await fastify.register(multipart, {
   limits: {
     fileSize: 10 * 1024 * 1024, // 10MB max
   },
+});
+
+// ============================================
+// Rate Limiting — global DDoS protection + per-route overrides
+// ============================================
+await fastify.register(rateLimit, {
+  max: GLOBAL_RATE_LIMIT.max,
+  timeWindow: GLOBAL_RATE_LIMIT.timeWindow,
+  keyGenerator: rateLimitKeyGenerator,
+  allowList: [],
+  errorResponseBuilder: (_req, context) => ({
+    statusCode: 429,
+    error: 'Too Many Requests',
+    message: `Rate limit exceeded — try again in ${Math.ceil((context.ttl || 60000) / 1000)}s`,
+    retryAfter: Math.ceil((context.ttl || 60000) / 1000),
+  }),
 });
 
 // ============================================

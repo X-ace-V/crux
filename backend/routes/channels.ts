@@ -24,13 +24,14 @@ import { WhatsAppService } from '../channels/whatsapp/whatsappService.js';
 import { DiscordService } from '../channels/discord/discordService.js';
 import { clearDiscordConfig } from '../channels/discord/discordConfig.js';
 import { createLogger } from '../utils/logger.js';
+import { rl } from '../middleware/rateLimit.js';
 
 const log = createLogger('CHANNEL');
 
 
 export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   // --- Status ---
-  fastify.get('/api/channels/status', async (_req: FastifyRequest, _reply: FastifyReply) => {
+  fastify.get('/api/channels/status', { config: { rateLimit: rl('unauthenticated') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
     const whatsapp = getAdapter('whatsapp');
     const telegram = getAdapter('telegram') as TelegramService | undefined;
     const discord = getAdapter('discord') as DiscordService | undefined;
@@ -52,7 +53,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   });
 
   // --- WhatsApp QR ---
-  fastify.get('/api/channels/whatsapp/qr', async (_req: FastifyRequest, _reply: FastifyReply) => {
+  fastify.get('/api/channels/whatsapp/qr', { config: { rateLimit: rl('unauthenticated') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
     const whatsapp = getAdapter('whatsapp') as WhatsAppService | undefined;
     if (!whatsapp) {
       return { qr: null, status: 'disabled' };
@@ -66,6 +67,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   // --- WhatsApp Connect (re-initialize adapter for fresh QR) ---
   fastify.post(
     '/api/channels/whatsapp/connect',
+    { config: { rateLimit: rl('unauthenticated') } },
     async (_req: FastifyRequest, reply: FastifyReply) => {
       const existing = getAdapter('whatsapp');
       if (existing?.isConnected()) {
@@ -95,6 +97,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   // --- WhatsApp Disconnect ---
   fastify.post(
     '/api/channels/whatsapp/disconnect',
+    { config: { rateLimit: rl('unauthenticated') } },
     async (_req: FastifyRequest, _reply: FastifyReply) => {
       const whatsapp = getAdapter('whatsapp') as WhatsAppService | undefined;
       if (!whatsapp) {
@@ -116,6 +119,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   // --- Telegram Connect (Bot API) ---
   fastify.post(
     '/api/channels/telegram/connect',
+    { config: { rateLimit: rl('unauthenticated') } },
     async (_req: FastifyRequest, reply: FastifyReply) => {
       const botToken = process.env.TELEGRAM_BOT_TOKEN;
       if (!botToken) {
@@ -149,7 +153,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   );
 
   // --- Telegram Bot Link ---
-  fastify.get('/api/channels/telegram/qr', async (_req: FastifyRequest, _reply: FastifyReply) => {
+  fastify.get('/api/channels/telegram/qr', { config: { rateLimit: rl('unauthenticated') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
     const telegram = getAdapter('telegram') as TelegramService | undefined;
     if (!telegram || !telegram.isConnected()) {
       return { botUsername: null, botLink: null, status: 'disconnected' };
@@ -165,7 +169,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   // --- Telegram Deep-Link Pairing ---
   fastify.post(
     '/api/channels/telegram/link',
-    { preHandler: requireAuth },
+    { preHandler: requireAuth, config: { rateLimit: rl('write') } },
     async (req: FastifyRequest, reply: FastifyReply) => {
       const telegram = getAdapter('telegram') as TelegramService | undefined;
       if (!telegram || !telegram.isConnected()) {
@@ -186,7 +190,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
 
   fastify.get<{ Querystring: { token: string } }>(
     '/api/channels/telegram/link/status',
-    { preHandler: requireAuth },
+    { preHandler: requireAuth, config: { rateLimit: rl('read') } },
     async (req, reply) => {
       const { token } = req.query;
       if (!token) {
@@ -212,7 +216,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   // --- Telegram Link Status (for current user) ---
   fastify.get(
     '/api/channels/telegram/link/me',
-    { preHandler: requireAuth },
+    { preHandler: requireAuth, config: { rateLimit: rl('read') } },
     async (req, _reply) => {
       const user = (req as any).authUser;
       const link = await getLinkedTelegramByCruxUser(user.id);
@@ -226,7 +230,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   // --- Telegram Unlink (current user) ---
   fastify.delete(
     '/api/channels/telegram/link/me',
-    { preHandler: requireAuth },
+    { preHandler: requireAuth, config: { rateLimit: rl('write') } },
     async (req, _reply) => {
       const user = (req as any).authUser;
       await unlinkTelegramByCruxUser(user.id);
@@ -237,7 +241,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   // --- Telegram Auth (Flow B: Telegram → Web) ---
   fastify.get<{ Querystring: { token: string } }>(
     '/api/channels/telegram/auth',
-    { preHandler: requireAuth },
+    { preHandler: requireAuth, config: { rateLimit: rl('write') } },
     async (req, reply) => {
       const { token } = req.query;
       if (!token) {
@@ -290,6 +294,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   // --- Telegram Disconnect ---
   fastify.post(
     '/api/channels/telegram/disconnect',
+    { config: { rateLimit: rl('unauthenticated') } },
     async (_req: FastifyRequest, _reply: FastifyReply) => {
       const telegram = getAdapter('telegram');
       if (!telegram) {
@@ -310,13 +315,13 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   );
 
   // --- Users ---
-  fastify.get('/api/channels/users', async (_req: FastifyRequest, _reply: FastifyReply) => {
+  fastify.get('/api/channels/users', { config: { rateLimit: rl('unauthenticated') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
     return { users: await getAllUsers() };
   });
 
   // --- Discord ---
   fastify.post('/api/channels/discord/connect', {
-    preHandler: requireAuth,
+    preHandler: requireAuth, config: { rateLimit: rl('write') },
   }, async (req: FastifyRequest, reply: FastifyReply) => {
     const { botToken } = (req.body as any) || {};
     const token = botToken || process.env.DISCORD_BOT_TOKEN;
@@ -343,7 +348,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   });
 
   fastify.post('/api/channels/discord/disconnect', {
-    preHandler: requireAuth,
+    preHandler: requireAuth, config: { rateLimit: rl('write') },
   }, async (_req: FastifyRequest, _reply: FastifyReply) => {
     const discord = getAdapter('discord');
     if (!discord) {
@@ -364,7 +369,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
 
   // Discord OAuth linking — user clicks Connect, redirects to Discord, comes back linked
   fastify.get('/api/channels/discord/oauth/start', {
-    preHandler: requireAuth,
+    preHandler: requireAuth, config: { rateLimit: rl('write') },
   }, async (req: FastifyRequest, reply: FastifyReply) => {
     const userId = (req as any).authUser?.id;
     if (!userId) return reply.code(401).send({ error: 'Auth required' });
@@ -387,7 +392,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   });
 
   // Discord OAuth callback — exchanges code for user info, completes link
-  fastify.get('/api/channels/discord/oauth/callback', async (req: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/channels/discord/oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, async (req: FastifyRequest, reply: FastifyReply) => {
     const { code, state: stateParam, error: oauthError } = req.query as {
       code?: string; state?: string; error?: string;
     };
@@ -482,7 +487,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   });
 
   fastify.get('/api/channels/discord/link/me', {
-    preHandler: requireAuth,
+    preHandler: requireAuth, config: { rateLimit: rl('read') },
   }, async (req: FastifyRequest, _reply: FastifyReply) => {
     const userId = (req as any).authUser?.id;
     if (!userId) return { linked: false };
@@ -496,7 +501,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   });
 
   fastify.delete('/api/channels/discord/link/me', {
-    preHandler: requireAuth,
+    preHandler: requireAuth, config: { rateLimit: rl('write') },
   }, async (req: FastifyRequest, _reply: FastifyReply) => {
     const userId = (req as any).authUser?.id;
     if (!userId) return { success: false };
@@ -507,7 +512,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   });
 
   // --- Config ---
-  fastify.get('/api/channels/config', async (_req: FastifyRequest, _reply: FastifyReply) => {
+  fastify.get('/api/channels/config', { config: { rateLimit: rl('unauthenticated') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
     const whatsapp = getAdapter('whatsapp');
     const telegram = getAdapter('telegram');
     const discord = getAdapter('discord');

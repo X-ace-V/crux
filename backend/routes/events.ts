@@ -4,10 +4,20 @@ import { globalState } from '../state.js';
 import { sendSystem, sendSSE } from '../services/sse.js';
 import { getAdapter } from '../channels/channelRouter.js';
 import { createLogger } from '../utils/logger.js';
+import { acquireSSESlot, releaseSSESlot } from '../middleware/rateLimit.js';
 
 const log = createLogger('SSE');
 
 export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
+  const clientIp = req.ip;
+
+  // Connection-based rate limiting: max 5 concurrent SSE streams per IP
+  if (!acquireSSESlot(clientIp)) {
+    log.warn(`SSE connection limit reached for IP ${clientIp}`);
+    reply.code(429).send({ error: 'Too many SSE connections' });
+    return;
+  }
+
   // CRITICAL: Tell Fastify we're handling the response ourselves
   reply.hijack();
 
@@ -37,6 +47,7 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
 
   req.raw.on('close', () => {
     globalState.sseClients.delete(raw);
+    releaseSSESlot(clientIp);
     log.info(`Client disconnected (${globalState.sseClients.size} active)`);
   });
 };

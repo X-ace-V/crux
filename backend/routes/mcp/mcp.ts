@@ -34,10 +34,22 @@ interface PendingOAuthFlow {
   clientSecret?: string;
   tokenEndpoint: string;
   redirectUri: string;
+  createdAt: number;
 }
 
+const OAUTH_FLOW_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const pendingOAuthFlows = new Map<string, PendingOAuthFlow>();
 const oauthMetadataCache = new Map<string, any>();
+
+// Periodic cleanup of expired OAuth flows (prevents memory leaks from abandoned flows)
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, flow] of pendingOAuthFlows) {
+    if (now - flow.createdAt > OAUTH_FLOW_TTL_MS) {
+      pendingOAuthFlows.delete(key);
+    }
+  }
+}, 5 * 60 * 1000); // Run every 5 minutes
 
 async function fetchOAuthMetadata(mcpServerUrl: string): Promise<any> {
   const baseUrl = new URL(mcpServerUrl).origin;
@@ -602,6 +614,7 @@ export const mcpOAuthStartRoute = async (
       clientSecret: dcr.clientSecret,
       tokenEndpoint: metadata.token_endpoint,
       redirectUri,
+      createdAt: Date.now(),
     });
 
     const params = new URLSearchParams({
@@ -754,7 +767,8 @@ export const opencodeOAuthCallbackRoute = async (
   }
 
   const pending = pendingOAuthFlows.get(stateNonce);
-  if (!pending) {
+  if (!pending || Date.now() - pending.createdAt > OAUTH_FLOW_TTL_MS) {
+    if (pending) pendingOAuthFlows.delete(stateNonce);
     return reply.code(400).send({ error: 'Invalid or expired OAuth state. Please try connecting again.' });
   }
   pendingOAuthFlows.delete(stateNonce);
@@ -986,6 +1000,31 @@ export const mcpImageProxyRoute = async (
   const { url } = req.query;
   if (!url) {
     return reply.code(400).send({ error: 'url query parameter required' });
+  }
+
+  // SSRF protection: block private/internal IPs and non-HTTP schemes
+  try {
+    const parsed = new URL(url);
+    if (!['http:', 'https:'].includes(parsed.protocol)) {
+      return reply.code(400).send({ error: 'Only HTTP/HTTPS URLs are allowed' });
+    }
+    const hostname = parsed.hostname;
+    // Block localhost, private ranges, link-local, cloud metadata
+    const blocked =
+      hostname === 'localhost' ||
+      hostname === '[::1]' ||
+      /^127\./.test(hostname) ||
+      /^10\./.test(hostname) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(hostname) ||
+      /^192\.168\./.test(hostname) ||
+      /^169\.254\./.test(hostname) ||
+      /^0\./.test(hostname) ||
+      hostname === 'metadata.google.internal';
+    if (blocked) {
+      return reply.code(403).send({ error: 'Requests to internal addresses are not allowed' });
+    }
+  } catch {
+    return reply.code(400).send({ error: 'Invalid URL' });
   }
 
   try {

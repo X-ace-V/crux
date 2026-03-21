@@ -65,97 +65,105 @@ import { registerAuthRoutes } from './auth/auth.js';
 import { listFilesRoute, readFileRoute } from './files.js';
 import { registerChannelRoutes } from './channels.js';
 import { listAgentsRoute, liveAgentsRoute } from './agents.js';
+import { rl } from '../middleware/rateLimit.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   // Auth routes (must be registered before other routes so /api/auth/* is matched)
   registerAuthRoutes(fastify);
-  fastify.get('/api/events', eventsRoute);
-  fastify.post('/api/start-session', startSessionRoute);
-  fastify.post('/api/init', initRoute);
-  fastify.post('/api/chat', chatRoute);
-  fastify.post('/api/chat/cancel', cancelRoute);
 
-  // Session routes
-  fastify.get('/api/sessions', listSessionsRoute);
-  fastify.post('/api/sessions', createSessionRoute);
-  fastify.get('/api/sessions/:id', getSessionRoute);
-  fastify.patch('/api/sessions/:id', updateSessionRoute);
-  fastify.delete('/api/sessions/:id', deleteSessionRoute);
-  fastify.get('/api/sessions/:id/messages', getMessagesRoute);
-  fastify.post('/api/sessions/:id/resume', resumeSessionRoute);
-  fastify.post('/api/upload/image', uploadImageRoute);
+  // SSE — rate limiting handled inside the handler (connection-based, not request-based)
+  fastify.get('/api/events', { config: { rateLimit: false } }, eventsRoute);
 
-  // --- Agent Routes ---
-  fastify.get('/api/agents', listAgentsRoute);
-  fastify.get('/api/agents/live', liveAgentsRoute);
+  // --- Heavy tier: process-spawning endpoints ---
+  fastify.post('/api/start-session', { config: { rateLimit: rl('heavy') } }, startSessionRoute);
+  fastify.post('/api/init', { config: { rateLimit: rl('heavy') } }, initRoute);
+
+  // --- Chat tier ---
+  fastify.post('/api/chat', { config: { rateLimit: rl('chat') } }, chatRoute);
+  fastify.post('/api/chat/cancel', { config: { rateLimit: rl('chat') } }, cancelRoute);
+
+  // --- Session routes ---
+  fastify.get('/api/sessions', { config: { rateLimit: rl('read') } }, listSessionsRoute);
+  fastify.post('/api/sessions', { config: { rateLimit: rl('write') } }, createSessionRoute);
+  fastify.get('/api/sessions/:id', { config: { rateLimit: rl('read') } }, getSessionRoute);
+  fastify.patch('/api/sessions/:id', { config: { rateLimit: rl('write') } }, updateSessionRoute);
+  fastify.delete('/api/sessions/:id', { config: { rateLimit: rl('write') } }, deleteSessionRoute);
+  fastify.get('/api/sessions/:id/messages', { config: { rateLimit: rl('read') } }, getMessagesRoute);
+  fastify.post('/api/sessions/:id/resume', { config: { rateLimit: rl('heavy') } }, resumeSessionRoute);
+
+  // --- Upload tier ---
+  fastify.post('/api/upload/image', { config: { rateLimit: rl('upload') } }, uploadImageRoute);
+
+  // --- Agent Routes (read) ---
+  fastify.get('/api/agents', { config: { rateLimit: rl('read') } }, listAgentsRoute);
+  fastify.get('/api/agents/live', { config: { rateLimit: rl('read') } }, liveAgentsRoute);
 
   // --- Connector Status Routes (legacy) ---
-  fastify.get('/api/connectors', getConnectorsRoute);
-  fastify.post('/api/connectors/:service/disconnect', disconnectRoute);
-  fastify.get('/api/connectors/:service/status', getStatusRoute);
+  fastify.get('/api/connectors', { config: { rateLimit: rl('read') } }, getConnectorsRoute);
+  fastify.post('/api/connectors/:service/disconnect', { config: { rateLimit: rl('write') } }, disconnectRoute);
+  fastify.get('/api/connectors/:service/status', { config: { rateLimit: rl('read') } }, getStatusRoute);
 
   // --- MCP Routes ---
-  // OpenCode handles OAuth for all MCPs using configured credentials
-  fastify.get('/api/mcp/available', getAvailableMCPsRoute);   // Connected MCPs only
-  fastify.get('/api/mcp/all', getAllMCPsRoute);               // All MCPs with status
-  fastify.get('/api/mcp/status', getMCPStatusRoute);          // OpenCode MCP status
+  fastify.get('/api/mcp/available', { config: { rateLimit: rl('read') } }, getAvailableMCPsRoute);
+  fastify.get('/api/mcp/all', { config: { rateLimit: rl('read') } }, getAllMCPsRoute);
+  fastify.get('/api/mcp/status', { config: { rateLimit: rl('read') } }, getMCPStatusRoute);
 
   // MCP image proxy (must be before :id wildcard routes)
-  fastify.get('/api/mcp/image-proxy', mcpImageProxyRoute);
+  fastify.get('/api/mcp/image-proxy', { config: { rateLimit: rl('proxy') } }, mcpImageProxyRoute);
 
   // Remotion compile route (must be before :id wildcard routes)
-  fastify.post('/api/mcp/remotion-compile', remotionCompileRoute);
+  fastify.post('/api/mcp/remotion-compile', { config: { rateLimit: rl('heavy') } }, remotionCompileRoute);
 
   // Chrome bridge health route (must be before :id wildcard routes)
-  fastify.get('/api/mcp/chrome-browser/health', chromeBridgeHealthRoute);
+  fastify.get('/api/mcp/chrome-browser/health', { config: { rateLimit: rl('read') } }, chromeBridgeHealthRoute);
 
   // Chrome bridge MCP proxy (intercepts GET→405 so OpenCode doesn't fail on SSE)
   registerChromeMcpProxy(fastify);
 
   // Custom MCP management (must be before :id wildcard routes)
-  fastify.get('/api/mcp/custom', getCustomMCPsRoute);          // List custom MCPs
-  fastify.post('/api/mcp/custom', addCustomMCPRoute);          // Add custom MCP
-  fastify.put('/api/mcp/custom/:id', updateCustomMCPRoute);    // Update custom MCP
-  fastify.delete('/api/mcp/custom/:id', deleteCustomMCPRoute); // Delete custom MCP
+  fastify.get('/api/mcp/custom', { config: { rateLimit: rl('read') } }, getCustomMCPsRoute);
+  fastify.post('/api/mcp/custom', { config: { rateLimit: rl('write') } }, addCustomMCPRoute);
+  fastify.put('/api/mcp/custom/:id', { config: { rateLimit: rl('write') } }, updateCustomMCPRoute);
+  fastify.delete('/api/mcp/custom/:id', { config: { rateLimit: rl('write') } }, deleteCustomMCPRoute);
 
   // Unified MCP OAuth routes (must be before :id wildcard routes)
-  fastify.get('/api/mcp/oauth/callback', mcpOAuthCallbackRoute);                // custom_oauth callback
-  fastify.get('/api/mcp/opencode-oauth/callback', opencodeOAuthCallbackRoute);  // opencode_oauth callback (DCR + PKCE)
-  fastify.get('/api/mcp/:id/oauth/start', mcpOAuthStartRoute);                  // Start OAuth for a specific MCP
+  fastify.get('/api/mcp/oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, mcpOAuthCallbackRoute);
+  fastify.get('/api/mcp/opencode-oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, opencodeOAuthCallbackRoute);
+  fastify.get('/api/mcp/:id/oauth/start', { config: { rateLimit: rl('write') } }, mcpOAuthStartRoute);
 
   // Connect/disconnect (plus menu — actually loads/unloads tools, one at a time)
-  fastify.post('/api/mcp/:id/connect', connectMCPRoute);      // Connect MCP (triggers OAuth if needed)
-  fastify.post('/api/mcp/:id/disconnect', disconnectMCPRoute); // Disconnect MCP
+  fastify.post('/api/mcp/:id/connect', { config: { rateLimit: rl('write') } }, connectMCPRoute);
+  fastify.post('/api/mcp/:id/disconnect', { config: { rateLimit: rl('write') } }, disconnectMCPRoute);
 
   // --- Skills Routes ---
-  fastify.get('/api/skills/all', getAllSkillsRoute);                // All skills (built-in + custom)
-  fastify.get('/api/skills/projects', getSkillProjectsRoute);      // Registered project folders
-  fastify.get('/api/skills/custom', getCustomSkillsRoute);         // List custom skills
-  fastify.post('/api/skills/custom', addCustomSkillRoute);         // Upload custom skill
-  fastify.get('/api/skills/custom/:id', getCustomSkillRoute);      // Get single custom skill
-  fastify.put('/api/skills/custom/:id', updateCustomSkillRoute);   // Update custom skill metadata
-  fastify.put('/api/skills/custom/:id/content', updateSkillContentRoute); // Update SKILL.md content
-  fastify.delete('/api/skills/custom/:id', deleteCustomSkillRoute); // Delete custom skill
-  fastify.get('/api/skills/:name/content', getSkillContentRoute);  // Get skill content by name (wildcard last)
+  fastify.get('/api/skills/all', { config: { rateLimit: rl('read') } }, getAllSkillsRoute);
+  fastify.get('/api/skills/projects', { config: { rateLimit: rl('read') } }, getSkillProjectsRoute);
+  fastify.get('/api/skills/custom', { config: { rateLimit: rl('read') } }, getCustomSkillsRoute);
+  fastify.post('/api/skills/custom', { config: { rateLimit: rl('upload') } }, addCustomSkillRoute);
+  fastify.get('/api/skills/custom/:id', { config: { rateLimit: rl('read') } }, getCustomSkillRoute);
+  fastify.put('/api/skills/custom/:id', { config: { rateLimit: rl('write') } }, updateCustomSkillRoute);
+  fastify.put('/api/skills/custom/:id/content', { config: { rateLimit: rl('write') } }, updateSkillContentRoute);
+  fastify.delete('/api/skills/custom/:id', { config: { rateLimit: rl('write') } }, deleteCustomSkillRoute);
+  fastify.get('/api/skills/:name/content', { config: { rateLimit: rl('read') } }, getSkillContentRoute);
 
   // --- Usage Routes ---
-  fastify.get('/api/usage', getUsageSummaryRoute);                         // Overall usage summary
-  fastify.get('/api/usage/total', getTotalUsageRoute);                     // Stored total usage (fast read)
-  fastify.get('/api/usage/sessions/:sessionId', getSessionUsageRoute);     // Usage for a session
-  fastify.get('/api/usage/models/:model', getModelUsageRoute);             // Usage for a model
-  fastify.delete('/api/usage', clearUsageRoute);                           // Clear all usage data
+  fastify.get('/api/usage', { config: { rateLimit: rl('read') } }, getUsageSummaryRoute);
+  fastify.get('/api/usage/total', { config: { rateLimit: rl('read') } }, getTotalUsageRoute);
+  fastify.get('/api/usage/sessions/:sessionId', { config: { rateLimit: rl('read') } }, getSessionUsageRoute);
+  fastify.get('/api/usage/models/:model', { config: { rateLimit: rl('read') } }, getModelUsageRoute);
+  fastify.delete('/api/usage', { config: { rateLimit: rl('write') } }, clearUsageRoute);
 
   // --- Model Provider Routes ---
-  fastify.get('/api/models/providers', getProvidersRoute);
-  fastify.post('/api/models/providers/:id/key', saveProviderKeyRoute);
-  fastify.delete('/api/models/providers/:id/key', deleteProviderKeyRoute);
+  fastify.get('/api/models/providers', { config: { rateLimit: rl('read') } }, getProvidersRoute);
+  fastify.post('/api/models/providers/:id/key', { config: { rateLimit: rl('write') } }, saveProviderKeyRoute);
+  fastify.delete('/api/models/providers/:id/key', { config: { rateLimit: rl('write') } }, deleteProviderKeyRoute);
 
   // --- Audio Transcription ---
-  fastify.post('/api/audio/transcribe', transcribeRoute);
+  fastify.post('/api/audio/transcribe', { config: { rateLimit: rl('upload') } }, transcribeRoute);
 
   // --- Project File Routes ---
-  fastify.get('/api/sessions/:sessionId/files', listFilesRoute);
-  fastify.get('/api/sessions/:sessionId/file', readFileRoute);
+  fastify.get('/api/sessions/:sessionId/files', { config: { rateLimit: rl('read') } }, listFilesRoute);
+  fastify.get('/api/sessions/:sessionId/file', { config: { rateLimit: rl('read') } }, readFileRoute);
 
   // --- Channel Integration Routes ---
   registerChannelRoutes(fastify);

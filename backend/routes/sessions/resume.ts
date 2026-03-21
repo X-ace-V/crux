@@ -67,10 +67,14 @@ export const resumeSessionRoute = async (
       }
     }
 
-    // Fetch session from database
+    // Fetch session from database + verify ownership
     const dbSession = await getSession(sessionId);
     if (!dbSession) {
       return reply.code(404).send({ error: 'Session not found' });
+    }
+    const requestingUserId = (req as any).authUser?.id;
+    if (dbSession.userId && requestingUserId && dbSession.userId !== requestingUserId) {
+      return reply.code(403).send({ error: 'Access denied' });
     }
 
     const { folderPath, mode } = dbSession;

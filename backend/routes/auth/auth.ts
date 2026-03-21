@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { auth } from "../../auth/auth.js";
 import { requireAuth } from "../../auth/authMiddleware.js";
+import { rl } from '../../middleware/rateLimit.js';
 
 const validatePasswordStrength = (password: string): string | null => {
   if (password.length < 8) return "Password must be at least 8 characters";
@@ -16,6 +17,7 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
   fastify.route({
     method: ["GET", "POST"],
     url: "/api/auth/*",
+    config: { rateLimit: rl('auth') },
     async handler(request, reply) {
       // Intercept sign-up: validate password strength before Better Auth processes it
       if (request.url.includes('/sign-up/email') && request.method === 'POST') {
@@ -62,7 +64,7 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
   // Browser-friendly page for social sign-in.
   // Serves a tiny HTML page that POSTs to better-auth from the browser,
   // ensuring cookies (state) are set properly on the browser context.
-  fastify.get("/api/auth/login/google", async (request, reply) => {
+  fastify.get("/api/auth/login/google", { config: { rateLimit: rl('auth') } }, async (request, reply) => {
     const callbackURL = process.env.CORS_ORIGIN || "http://localhost:5173";
     reply.type("text/html").send(`<!DOCTYPE html>
 <html><body><p>Redirecting to Google...</p><script>
@@ -81,7 +83,7 @@ fetch('/api/auth/sign-in/social', {
   // Protected route: returns current user profile
   fastify.get(
     "/api/auth/me",
-    { preHandler: requireAuth },
+    { preHandler: requireAuth, config: { rateLimit: rl('read') } },
     async (req, reply) => {
       reply.send({
         user: (req as any).authUser,

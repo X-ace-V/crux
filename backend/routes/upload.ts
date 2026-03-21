@@ -17,6 +17,38 @@ const ALLOWED_MIME_TYPES: Record<string, string> = {
   'image/webp': '.webp',
 };
 
+// Sandbox mode allows additional safe document types but blocks executables
+const SANDBOX_ALLOWED_MIME_TYPES: Record<string, string> = {
+  ...ALLOWED_MIME_TYPES,
+  'application/pdf': '.pdf',
+  'text/plain': '.txt',
+  'text/csv': '.csv',
+  'text/markdown': '.md',
+  'application/json': '.json',
+  'application/xml': '.xml',
+  'text/xml': '.xml',
+  'text/html': '.html',
+  'text/css': '.css',
+  'text/javascript': '.js',
+  'application/javascript': '.js',
+  'application/typescript': '.ts',
+  'application/zip': '.zip',
+  'application/gzip': '.gz',
+  'audio/mpeg': '.mp3',
+  'audio/wav': '.wav',
+  'video/mp4': '.mp4',
+  'video/webm': '.webm',
+};
+
+// Dangerous extensions blocked even if MIME type is spoofed
+const BLOCKED_EXTENSIONS = new Set([
+  '.exe', '.bat', '.cmd', '.com', '.msi', '.scr', '.pif',
+  '.sh', '.bash', '.csh', '.ksh', '.zsh',
+  '.ps1', '.psm1', '.psd1', '.vbs', '.vbe', '.wsf', '.wsh',
+  '.dll', '.sys', '.drv', '.ocx',
+  '.reg', '.inf', '.lnk',
+]);
+
 // Upload directory is now per-user — created by ensureUserDataDir on start-session
 
 export interface UploadedImage {
@@ -62,10 +94,23 @@ export const uploadImageRoute = async (
 
     const isImage = !!ALLOWED_MIME_TYPES[data.mimetype];
 
-    // Only restrict MIME type in folder mode (non-sandbox)
+    // Block dangerous file extensions regardless of mode
+    const fileExt = path.extname(data.filename).toLowerCase();
+    if (BLOCKED_EXTENSIONS.has(fileExt)) {
+      return reply.code(400).send({
+        error: `File type "${fileExt}" is not allowed for security reasons`,
+      });
+    }
+
+    // Validate MIME type based on mode
+    if (isSandbox && !SANDBOX_ALLOWED_MIME_TYPES[data.mimetype]) {
+      return reply.code(400).send({
+        error: `Invalid file type. Allowed in sandbox: images, documents, code, and media files`,
+      });
+    }
     if (!isSandbox && !isImage) {
       return reply.code(400).send({
-        error: `Invalid file type. Allowed: ${Object.keys(ALLOWED_MIME_TYPES).join(', ')}`
+        error: `Invalid file type. Allowed: ${Object.keys(ALLOWED_MIME_TYPES).join(', ')}`,
       });
     }
 

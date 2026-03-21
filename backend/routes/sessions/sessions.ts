@@ -17,6 +17,25 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('SESSIONS');
 
+/** Verify session belongs to the requesting user. Returns session or sends 403/404. */
+const verifyOwnership = async (
+  req: FastifyRequest,
+  reply: FastifyReply,
+  sessionId: string,
+) => {
+  const session = await getSession(sessionId);
+  if (!session) {
+    reply.code(404).send({ error: 'Session not found' });
+    return null;
+  }
+  const userId = (req as any).authUser?.id;
+  if (session.userId && userId && session.userId !== userId) {
+    reply.code(403).send({ error: 'Access denied' });
+    return null;
+  }
+  return session;
+};
+
 // GET /api/sessions - List sessions (paginated, searchable)
 export const listSessionsRoute = async (
   req: FastifyRequest<{ Querystring: { limit?: string; cursor?: string; search?: string } }>,
@@ -96,11 +115,8 @@ export const getSessionRoute = async (
   const { id } = req.params;
 
   try {
-    const session = await getSession(id);
-
-    if (!session) {
-      return reply.code(404).send({ error: 'Session not found' });
-    }
+    const session = await verifyOwnership(req, reply, id);
+    if (!session) return;
 
     return { session };
   } catch (error) {
@@ -125,8 +141,10 @@ export const updateSessionRoute = async (
   const updates = req.body;
 
   try {
-    const session = await updateSession(id, updates);
+    const owned = await verifyOwnership(req, reply, id);
+    if (!owned) return;
 
+    const session = await updateSession(id, updates);
     if (!session) {
       return reply.code(404).send({ error: 'Session not found' });
     }
@@ -146,6 +164,9 @@ export const deleteSessionRoute = async (
   const { id } = req.params;
 
   try {
+    const owned = await verifyOwnership(req, reply, id);
+    if (!owned) return;
+
     // Resolve the actual sandbox path before stopping the session (which clears state)
     const sessionState = smGetSession(id);
     let actualSandboxPath: string | null = sessionState?.sandboxPath ?? null;
@@ -200,11 +221,8 @@ export const getMessagesRoute = async (
   const { id } = req.params;
 
   try {
-    const session = await getSession(id);
-
-    if (!session) {
-      return reply.code(404).send({ error: 'Session not found' });
-    }
+    const session = await verifyOwnership(req, reply, id);
+    if (!session) return;
 
     const messages = await getMessages(id);
     return { messages };
