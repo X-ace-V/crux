@@ -989,10 +989,23 @@ export const mcpImageProxyRoute = async (
   }
 
   try {
+    // Extract origin domain for Referer header
+    let urlOrigin = '';
+    try { urlOrigin = new URL(url).origin; } catch { /* ignore */ }
+
     const headers: Record<string, string> = {
-      // Browser-like User-Agent to prevent 403s from wikimedia, wikitravel, etc.
+      // Full browser-like headers to bypass bot protection (Cloudflare, etc.)
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+      'Accept-Encoding': 'gzip, deflate, br',
+      'Sec-CH-UA': '"Chromium";v="131", "Not_A Brand";v="24", "Google Chrome";v="131"',
+      'Sec-CH-UA-Mobile': '?0',
+      'Sec-CH-UA-Platform': '"Windows"',
+      'Sec-Fetch-Dest': 'image',
+      'Sec-Fetch-Mode': 'no-cors',
+      'Sec-Fetch-Site': 'cross-site',
+      ...(urlOrigin ? { 'Referer': urlOrigin + '/' } : {}),
     };
 
     // For Google/Stitch image URLs, attach the API key
@@ -1009,6 +1022,7 @@ export const mcpImageProxyRoute = async (
       responseType: 'stream',
       validateStatus: () => true,
       timeout: 10000,
+      maxRedirects: 10,
     });
 
     if (response.status < 200 || response.status >= 300) {

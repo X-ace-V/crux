@@ -471,7 +471,7 @@ export const generateSessionSummary = async (
     log.info(`Generating summary for session ${sessionId} (${userMessages.length} user msgs, ${transcript.length} chars)`);
 
     // Call LLM
-    const raw = await callLLM(provider, model, SESSION_SUMMARY_PROMPT, transcript);
+    const raw = await callLLM(provider, model, SESSION_SUMMARY_PROMPT, transcript, 1024, userId);
 
     let data: SummaryData;
     if (raw) {
