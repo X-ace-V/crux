@@ -263,6 +263,34 @@ export const parseToolData = (
     return parsed;
   }
 
+  // Detect web_search_images tool responses (rich search with images)
+  if (toolName === 'web_search_images') {
+    const outputData = typeof output === 'string' ? tryParseJSON(output) : output;
+    if (outputData && outputData.success) {
+      parsed.displayType = 'mcp_app';
+      parsed.data = {
+        appType: 'web_search',
+        query: outputData.query || input?.query || '',
+        topic: outputData.topic || input?.topic || 'general',
+        results: (outputData.results || []).map((r: any) => ({
+          title: r.title || '',
+          url: r.url || '',
+          content: r.content || '',
+          publishedDate: r.publishedDate || '',
+          domain: r.domain || '',
+          favicon: r.favicon || '',
+        })),
+        images: (outputData.images || []).map((img: any) => ({
+          url: img.url || '',
+          description: img.description || '',
+        })),
+        toolName,
+        textContent: typeof output === 'string' ? output : '',
+      };
+      return parsed;
+    }
+  }
+
   switch (toolName) {
     case 'bash':
       parsed.displayType = 'terminal';

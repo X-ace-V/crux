@@ -374,7 +374,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     // Create DB session if it doesn't exist
     if (!session) {
       const mode = activeState.isSandboxMode ? 'sandbox' : 'opencode';
-      session = await createSession(sessionId, mode, activeState.folderPath, activeState.sandboxPath);
+      session = await createSession(sessionId, mode, activeState.folderPath, activeState.sandboxPath, activeState.username);
       log.info(`Created new ${mode} DB session: ${sessionId}`);
 
       // Store OpenCode session ID and projectID for resumption (fire-and-forget, non-critical)

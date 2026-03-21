@@ -57,12 +57,12 @@ export const resumeSessionRoute = async (
     if (outgoingSessionId && outgoingSessionId !== sessionId) {
       const outgoingState = smGetSession(outgoingSessionId);
       const outgoingDb = await getSession(outgoingSessionId).catch(() => null);
-      if (outgoingDb?.needsSummary && outgoingState) {
+      if (outgoingDb?.needsSummary && outgoingState && outgoingState.username) {
         generateSessionSummary(
           outgoingSessionId,
           outgoingState.currentProvider,
           outgoingState.currentModel,
-          outgoingState.userId,
+          outgoingState.username,
         ).catch(err => log.error('Summary failed for outgoing session:', err));
       }
     }

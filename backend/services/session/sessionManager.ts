@@ -204,12 +204,12 @@ export const stopSession = async (sessionId: string): Promise<void> => {
 
   // Fire-and-forget summary generation before cleanup
   const dbSession = await getDbSession(sessionId).catch(() => null);
-  if (dbSession?.needsSummary) {
+  if (dbSession?.needsSummary && sessionState.username) {
     generateSessionSummary(
       sessionId,
       sessionState.currentProvider,
       sessionState.currentModel,
-      sessionState.userId,
+      sessionState.username,
     ).catch(err => log.error(`Summary failed:`, err));
   }
 

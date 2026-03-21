@@ -989,7 +989,11 @@ export const mcpImageProxyRoute = async (
   }
 
   try {
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = {
+      // Browser-like User-Agent to prevent 403s from wikimedia, wikitravel, etc.
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+    };
 
     // For Google/Stitch image URLs, attach the API key
     if (url.includes('googleapis.com') || url.includes('googleusercontent.com')) {
@@ -1004,6 +1008,7 @@ export const mcpImageProxyRoute = async (
       headers,
       responseType: 'stream',
       validateStatus: () => true,
+      timeout: 10000,
     });
 
     if (response.status < 200 || response.status >= 300) {
@@ -1012,7 +1017,8 @@ export const mcpImageProxyRoute = async (
 
     const contentType = (response.headers['content-type'] as string) || 'image/png';
     reply.header('Content-Type', contentType);
-    reply.header('Cache-Control', 'public, max-age=3600');
+    // Cache web search images longer (24h) since they rarely change
+    reply.header('Cache-Control', 'public, max-age=86400');
 
     return reply.send(response.data);
   } catch (err: any) {

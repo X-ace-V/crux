@@ -5,6 +5,7 @@ import { parseToolData } from '../utils/toolParser.js';
 import {
   appendMessagePart,
   getLastEmptyAssistantMessageId,
+  addMessage,
 } from '../services/storage/database.js';
 import {
   getMessageState,
@@ -70,7 +71,23 @@ const ensureMessageIdMapping = async (sdkMessageId: string, sessionId: string, s
     return dbMessageId;
   }
 
-  log.warn(`Failed to find DB message for SDK: ${sdkMessageId}`);
+  // No empty assistant message found — auto-create one for multi-turn agent flows
+  // (e.g., task tool triggers a second assistant response)
+  const newId = `auto-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const created = await addMessage(sessionId, {
+    id: newId,
+    role: 'assistant',
+    content: '',
+    parts: [],
+  });
+
+  if (created) {
+    registerMessageIdMapping(sdkMessageId, newId, sessionState);
+    log.debug(`Auto-created DB message ${newId} for SDK ${sdkMessageId}`);
+    return newId;
+  }
+
+  log.warn(`Failed to create DB message for SDK: ${sdkMessageId}`);
   return null;
 };
 

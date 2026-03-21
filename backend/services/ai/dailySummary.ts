@@ -432,6 +432,12 @@ export const generateSessionSummary = async (
   model: string,
   userId: string | null,
 ): Promise<void> => {
+  // Skip if no userId — can't write per-user summary file
+  if (!userId) {
+    log.debug(`No userId for session ${sessionId}, skipping summary`);
+    return;
+  }
+
   // Dedup — skip if already generating for this session
   if (inFlightSummaries.has(sessionId)) {
     log.debug(`Already generating for session ${sessionId}, skipping`);
@@ -533,6 +539,12 @@ export const catchUpPendingSummaries = async (): Promise<void> => {
 
     const summaryPromises: Promise<void>[] = [];
     for (const session of pending) {
+      // Skip sessions without userId — can't resolve per-user storage path
+      if (!session.userId) {
+        log.debug(`Skipping summary for ${session.id}: no userId`);
+        continue;
+      }
+
       // Use a default provider/model — the session's original provider may not matter
       // since we use cheap summary models anyway. Try google first, then any available.
       const providers = ['google', 'openai', 'anthropic', 'deepseek', 'grok', 'qwen'];
@@ -548,7 +560,7 @@ export const catchUpPendingSummaries = async (): Promise<void> => {
       }
 
       summaryPromises.push(
-        generateSessionSummary(session.id, provider, model, session.userId ?? null).catch(err => {
+        generateSessionSummary(session.id, provider, model, session.userId).catch(err => {
           log.error(`Catch-up failed for ${session.id}:`, err);
         })
       );

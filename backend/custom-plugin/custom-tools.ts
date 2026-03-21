@@ -7,6 +7,7 @@ import { skillsTools } from './skills-tools.js';
 import { sessionHistoryTools } from './session-history-tools.js';
 import { personalizationTools } from './personalization-tools.js';
 import { generativeUiTools } from './generative-ui-tools.js';
+import { webSearchImagesTools } from './web-search-images.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('CUSTOM_TOOLS');
@@ -24,6 +25,8 @@ export const CustomToolsPlugin: Plugin = async () => {
       ...personalizationTools,
       // Generative UI tools (render_visualization)
       ...generativeUiTools,
+      // Rich web search with images (web_search_images)
+      ...webSearchImagesTools,
     },
 
     // Auto-detect image file paths/URLs in user messages and inject them
