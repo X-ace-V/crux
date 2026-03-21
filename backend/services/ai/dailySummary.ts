@@ -497,16 +497,12 @@ export const generateSessionSummary = async (
     // Merge into day file (per-user when userId available)
     await mergeSummaryIntoDay(date, sessionId, session.title, data, userId);
 
-    // Day-change detection: if this summary is for a past date, that day is complete
-    const now = new Date();
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    if (date !== today) {
-      import('./personalization.js').then(mod => {
-        mod.checkAndGeneratePersonalization(provider, model, userId).catch((err: unknown) => {
-          log.error('Personalization generation failed:', err);
-        });
+    // Trigger profile generation after every summary (not just past-date sessions)
+    import('./personalization.js').then(mod => {
+      mod.checkAndGeneratePersonalization(provider, model, userId).catch((err: unknown) => {
+        log.error('Personalization generation failed:', err);
       });
-    }
+    });
 
     // Clear flag
     await updateSession(sessionId, { needsSummary: false }).catch(err => {
@@ -552,7 +548,7 @@ export const catchUpPendingSummaries = async (): Promise<void> => {
       let model = 'gemini-2.5-flash';
 
       for (const p of providers) {
-        if (getProviderKey(p)) {
+        if (getProviderKey(p, session.userId || undefined)) {
           provider = p;
           model = SUMMARY_MODELS[p] || model;
           break;

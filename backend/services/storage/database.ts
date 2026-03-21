@@ -345,6 +345,13 @@ export const initDatabase = async (username?: string): Promise<void> => {
   prepareStatements();
 
   log.info('SQLite initialized at', sqlitePath);
+
+  // Fire-and-forget: catch up any pending summaries from previous runs
+  import('../ai/dailySummary.js').then(mod => {
+    mod.catchUpPendingSummaries().catch(err => {
+      log.error('Catch-up summaries failed:', err);
+    });
+  });
 };
 
 export const createSession = async (

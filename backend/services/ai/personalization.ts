@@ -265,6 +265,7 @@ const chunkedBootstrap = async (
   allPatterns: string[],
   provider: string,
   model: string,
+  userId?: string | null,
 ): Promise<string | null> => {
   const chunks = chunkPatterns(allPatterns);
 
@@ -272,7 +273,7 @@ const chunkedBootstrap = async (
     // Everything fits in one chunk — single-call (no merge needed)
     log.debug(`Bootstrap ${profile.name} — single chunk (${chunks[0].length} chars)`);
     const userContent = `Here are the raw observations collected over ${allPatterns.length} day(s):\n\n${chunks[0]}`;
-    return callLLM(provider, model, profile.bootstrapPrompt, userContent, profile.maxTokens);
+    return callLLM(provider, model, profile.bootstrapPrompt, userContent, profile.maxTokens, userId);
   }
 
   // ── Stage 1: Summarize each chunk independently ──
@@ -282,7 +283,7 @@ const chunkedBootstrap = async (
   for (let i = 0; i < chunks.length; i++) {
     log.debug(`${profile.name} chunk ${i + 1}/${chunks.length} (${chunks[i].length} chars)`);
     const userContent = `Here are the raw observations (batch ${i + 1} of ${chunks.length}):\n\n${chunks[i]}`;
-    const summary = await callLLM(provider, model, profile.bootstrapPrompt, userContent, profile.maxTokens);
+    const summary = await callLLM(provider, model, profile.bootstrapPrompt, userContent, profile.maxTokens, userId);
 
     if (summary) {
       chunkSummaries.push(summary);
@@ -307,7 +308,7 @@ const chunkedBootstrap = async (
     .map((s, i) => `--- Partial Profile ${i + 1} ---\n${s}`)
     .join('\n\n');
 
-  return callLLM(provider, model, MERGE_PROMPT, mergeInput, profile.maxTokens);
+  return callLLM(provider, model, MERGE_PROMPT, mergeInput, profile.maxTokens, userId);
 };
 
 // ============================================
@@ -368,7 +369,7 @@ const generateSingleProfile = async (
       }
 
       log.info(`Bootstrap ${profile.name} — patterns from ${allPatterns.length} day(s)`);
-      result = await chunkedBootstrap(profile, allPatterns, provider, model);
+      result = await chunkedBootstrap(profile, allPatterns, provider, model, userId);
     } else {
       // ── Progressive mode: only use LATEST day's summary ──
       const latestFile = allFiles[allFiles.length - 1];
@@ -382,7 +383,7 @@ const generateSingleProfile = async (
       log.info(`Progressive ${profile.name} — comparing latest day against existing profile`);
       const systemPrompt = profile.progressivePrompt;
       const userContent = `## CURRENT PROFILE\n\n${existingProfile}\n\n---\n\n## NEW OBSERVATIONS\n\n${latestPatterns.join('\n\n')}`;
-      result = await callLLM(provider, model, systemPrompt, userContent, profile.maxTokens);
+      result = await callLLM(provider, model, systemPrompt, userContent, profile.maxTokens, userId);
     }
 
     if (!result) {
@@ -419,10 +420,10 @@ const generateSingleProfile = async (
 /**
  * Find an available provider/model for LLM calls.
  */
-const findAvailableProvider = (): { provider: string; model: string } | null => {
+const findAvailableProvider = (userId?: string | null): { provider: string; model: string } | null => {
   const providers = ['google', 'openai', 'anthropic', 'deepseek', 'grok', 'qwen'];
   for (const p of providers) {
-    if (getProviderKey(p)) {
+    if (getProviderKey(p, userId || undefined)) {
       return { provider: p, model: SUMMARY_MODELS[p] || 'gemini-2.5-flash' };
     }
   }
@@ -449,7 +450,7 @@ export const checkAndGeneratePersonalization = async (
     let resolvedModel = model;
 
     if (!resolvedProvider || !resolvedModel) {
-      const available = findAvailableProvider();
+      const available = findAvailableProvider(userId);
       if (!available) {
         log.debug('No API key available for any provider, skipping');
         return;
