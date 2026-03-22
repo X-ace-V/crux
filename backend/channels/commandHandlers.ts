@@ -625,7 +625,7 @@ const handleMcpCommand = async (
     const lines = ['*Available MCPs*', ''];
     mcps.forEach((m) => {
       const status = m.connected ? '\u{1F7E2}' : '\u26AA';
-      const auth = m.requiresAuth ? '\u{1F510}' : '';
+      const auth = m.authType && m.authType !== 'none' ? '\u{1F510}' : '';
       lines.push(`${status} *${m.id}* \u2014 ${m.name} ${auth}`);
     });
     lines.push('', 'Use /mcp <id> to connect (e.g. /mcp gmail).');

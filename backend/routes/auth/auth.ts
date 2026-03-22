@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { auth } from "../../auth/auth.js";
 import { requireAuth } from "../../auth/authMiddleware.js";
 import { rl } from '../../middleware/rateLimit.js';
+import { sanitizeUser, sanitizeAuthSession } from '../../utils/sanitizeResponse.js';
 
 const validatePasswordStrength = (password: string): string | null => {
   if (password.length < 8) return "Password must be at least 8 characters";
@@ -54,7 +55,18 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
 
       if (response.body) {
         const text = await response.text();
-        reply.send(text);
+        // Sanitize sensitive fields from Better Auth responses
+        try {
+          const json = JSON.parse(text);
+          if (json.user) json.user = sanitizeUser(json.user);
+          if (json.session) json.session = sanitizeAuthSession(json.session);
+          // Sign-up response has token at top level
+          if (json.token) delete json.token;
+          reply.send(JSON.stringify(json));
+        } catch {
+          // Not JSON (e.g. HTML redirect) — send as-is
+          reply.send(text);
+        }
       } else {
         reply.send();
       }
@@ -86,8 +98,8 @@ fetch('/api/auth/sign-in/social', {
     { preHandler: requireAuth, config: { rateLimit: rl('read') } },
     async (req, reply) => {
       reply.send({
-        user: (req as any).authUser,
-        session: (req as any).authSession,
+        user: sanitizeUser((req as any).authUser),
+        session: sanitizeAuthSession((req as any).authSession),
       });
     }
   );

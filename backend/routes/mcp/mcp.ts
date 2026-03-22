@@ -828,10 +828,10 @@ interface UpdateCustomMCPBody {
   clientSecret?: string;
 }
 
-// Helper to sanitize custom MCP responses (Phase 6)
+// Helper to sanitize custom MCP responses — strip internal fields
 const sanitizeCustomMCP = (mcp: any) => {
-  const { clientSecret, ...rest } = mcp;
-  return { ...rest, hasClientSecret: !!clientSecret };
+  const { clientSecret, command, ...rest } = mcp;
+  return rest;
 };
 
 export const addCustomMCPRoute = async (

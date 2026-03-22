@@ -27,11 +27,16 @@ export interface MCPInfo {
   id: string;
   name: string;
   connected: boolean;
-  requiresAuth: boolean;
   authType?: string;
   isCustom?: boolean;
   available?: boolean;
 }
+
+/** Map internal auth types to client-safe values (strip "opencode" references) */
+const sanitizeAuthType = (authType: string): string => {
+  if (authType === 'opencode_oauth') return 'oauth';
+  return authType;
+};
 
 
 /**
@@ -61,8 +66,7 @@ export const getConnectedMCPList = async (userId?: string, username?: string): P
       id,
       name: authConfig.name,
       connected: true,
-      requiresAuth: authConfig.authType !== 'none',
-      authType: authConfig.authType,
+      authType: sanitizeAuthType(authConfig.authType),
     };
     if (username && isCustomMCP(username, id)) info.isCustom = true;
     connectedMCPs.push(info);
@@ -85,8 +89,7 @@ export const getAllMCPList = async (userId?: string, username?: string): Promise
       id,
       name: authConfig.name,
       connected,
-      requiresAuth: authConfig.authType !== 'none',
-      authType: authConfig.authType,
+      authType: sanitizeAuthType(authConfig.authType),
     };
     if (username && isCustomMCP(username, id)) info.isCustom = true;
     allMCPs.push(info);

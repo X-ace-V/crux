@@ -42,7 +42,6 @@ export const startSessionRoute = async (
     if (existing && existing.userId === userId) {
       return {
         sessionId: existingSessionId,
-        sandboxPath: existing.sandboxPath,
         username,
         alreadyActive: true,
       };
@@ -57,7 +56,7 @@ export const startSessionRoute = async (
     if (nowActive) {
       const s = smGetSession(nowActive);
       if (s && s.userId === userId) {
-        return { sessionId: nowActive, sandboxPath: s.sandboxPath, username, alreadyActive: true };
+        return { sessionId: nowActive, username, alreadyActive: true };
       }
     }
     return reply.code(409).send({ error: 'Session already starting' });
@@ -116,7 +115,6 @@ export const startSessionRoute = async (
     startingUsers.delete(userId);
     return {
       sessionId: bootSessionId,
-      sandboxPath: sessionState.sandboxPath,
       username,
       alreadyActive: false,
     };

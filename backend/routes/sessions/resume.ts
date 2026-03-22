@@ -97,8 +97,6 @@ export const resumeSessionRoute = async (
       return {
         success: true,
         sessionId,
-        opencodeSessionId: sessionState.opencodeSession.id,
-        opencodeProjectId: (sessionState.opencodeSession as any).projectID || null,
         mode: isSandbox ? 'sandbox' : 'opencode',
         folderPath: folderPath || null,
         resumed: true,
@@ -232,14 +230,12 @@ export const resumeSessionRoute = async (
     return {
       success: true,
       sessionId,
-      opencodeSessionId,
-      opencodeProjectId,
       mode: isSandbox ? 'sandbox' : 'opencode',
       folderPath: folderPath || null,
       resumed: isResumedSession,
       message: isResumedSession
-        ? 'Session resumed with full OpenCode context'
-        : 'Fresh OpenCode session created',
+        ? 'Session resumed with full context'
+        : 'Fresh session created',
     };
   } catch (error) {
     log.error('Resume failed:', error);

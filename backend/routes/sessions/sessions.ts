@@ -15,6 +15,7 @@ import {
 import { stopSession as smStopSession, getSession as smGetSession } from '../../services/session/sessionManager.js';
 import { getUserPaths } from '../../config.js';
 import { createLogger } from '../../utils/logger.js';
+import { sanitizeSession } from '../../utils/sanitizeResponse.js';
 
 const log = createLogger('SESSIONS');
 
@@ -101,11 +102,11 @@ export const createSessionRoute = async (
     // Check if session already exists
     const existing = await getSession(id);
     if (existing) {
-      return { session: existing, created: false };
+      return { session: sanitizeSession(existing), created: false };
     }
 
     const session = await createSession(id, mode, folderPath);
-    return { session, created: true };
+    return { session: sanitizeSession(session), created: true };
   } catch (error) {
     log.error('Create error:', error);
     return reply.code(500).send({ error: 'Failed to create session' });
@@ -127,7 +128,7 @@ export const getSessionRoute = async (
     const session = await verifyOwnership(req, reply, id);
     if (!session) return;
 
-    return { session };
+    return { session: sanitizeSession(session) };
   } catch (error) {
     log.error('Get error:', error);
     return reply.code(500).send({ error: 'Failed to get session' });
@@ -158,7 +159,7 @@ export const updateSessionRoute = async (
       return reply.code(404).send({ error: 'Session not found' });
     }
 
-    return { session };
+    return { session: sanitizeSession(session) };
   } catch (error) {
     log.error('Update error:', error);
     return reply.code(500).send({ error: 'Failed to update session' });
