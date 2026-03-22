@@ -29,11 +29,10 @@ import type {
  * Must be called once after authentication before any other API calls.
  * Deduplicated: concurrent calls share the same in-flight request.
  */
-let _startSessionPromise: Promise<{ sessionId: string; sandboxPath: string; username: string; alreadyActive: boolean }> | null = null;
+let _startSessionPromise: Promise<{ sessionId: string; username: string; alreadyActive: boolean }> | null = null;
 
 export const startSession = (): Promise<{
   sessionId: string;
-  sandboxPath: string;
   username: string;
   alreadyActive: boolean;
 }> => {
@@ -211,9 +210,9 @@ export const fetchAllMCPs = async (): Promise<MCPFullInfo[]> => {
 };
 
 /**
- * Get OAuth URL for an MCP (or trigger OpenCode OAuth for opencode_oauth types)
+ * Get OAuth URL for an MCP
  * - custom_oauth: Returns { url: "https://..." } - frontend opens popup
- * - opencode_oauth: Backend opens browser, returns { success: true }
+ * - oauth: Backend opens browser, returns { success: true }
  * - none: Should not be called
  */
 export const getMCPAuthUrl = async (mcpId: string): Promise<MCPAuthUrlResponse> => {

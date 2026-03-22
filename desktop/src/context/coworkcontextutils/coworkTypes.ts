@@ -8,7 +8,6 @@ import type { Message, ThinkingStep, Attachment } from '../../types/chat';
 export interface CoworkContextType {
   // Session State
   sessionId: string | null;
-  opencodeSessionId: string | null;
   sessionTitle: string | null;
   folderPath: string | null;
   folderName: string | null;

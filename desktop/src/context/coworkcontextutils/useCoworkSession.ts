@@ -48,7 +48,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
 
   // Session State
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [opencodeSessionId, setOpencodeSessionId] = useState<string | null>(null);
   const [sessionTitle, setSessionTitle] = useState<string | null>(null);
   const [folderPath, setFolderPath] = useState<string | null>(null);
   const [folderName, setFolderName] = useState<string | null>(null);
@@ -118,7 +117,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
         setSessionId(id);
         setSessionTitle(session.title);
         setFolderPath(session.folderPath);
-        setOpencodeSessionId(session.opencodeSessionId);
 
         // Dispatch title event so tabs update atomically (sessionId + title paired)
         if (session.title) {
@@ -510,8 +508,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
     // Session state
     sessionId,
     setSessionId,
-    opencodeSessionId,
-    setOpencodeSessionId,
     sessionTitle,
     folderPath,
     setFolderPath,

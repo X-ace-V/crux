@@ -14,7 +14,6 @@ export interface AuthUser {
   id: string;
   name: string | null;
   email: string;
-  emailVerified: boolean;
   image: string | null;
   createdAt: string;
   updatedAt: string;
@@ -22,7 +21,6 @@ export interface AuthUser {
 
 export interface AuthSession {
   id: string;
-  token: string;
   expiresAt: string;
   userId: string;
 }

@@ -262,7 +262,6 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
           // Set new session state
           session.setSessionId(response.sessionId);
-          session.setOpencodeSessionId(response.opencodeSessionId || null);
           session.setFolderPath(path);
           session.setFolderName(name);
 
@@ -293,7 +292,6 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   );
 
   const disconnectFolder = useCallback(() => {
-    session.setOpencodeSessionId(null);
     session.setFolderPath(null);
     session.setFolderName(null);
     session.setError(null);
@@ -454,7 +452,6 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   // --- Context Value ---
   const value: CoworkContextType = {
     sessionId: session.sessionId,
-    opencodeSessionId: session.opencodeSessionId,
     sessionTitle: session.sessionTitle,
     folderPath: session.folderPath,
     folderName: session.folderName,

@@ -165,7 +165,6 @@ export interface InitRequest {
 export interface InitResponse {
   success: boolean;
   sessionId: string;
-  opencodeSessionId?: string;
   error?: string;
 }
 
@@ -245,7 +244,7 @@ export interface ChatSessionFull {
   title: string | null;
   mode: 'sandbox' | 'opencode';
   folderPath: string | null;
-  opencodeSessionId: string | null;
+  isSandbox?: boolean;
   createdAt: string;
   updatedAt: string;
   messages: StoredMessage[];
@@ -282,7 +281,6 @@ export interface ResumeResponse {
   sessionId: string;
   mode: 'sandbox' | 'opencode';
   folderPath?: string;
-  opencodeSessionId?: string;
   message: string;
 }
 
@@ -306,7 +304,7 @@ export interface MCPInfo {
 }
 
 // MCP full info (from /api/mcp/all)
-export type MCPAuthType = 'custom_oauth' | 'opencode_oauth' | 'api_key' | 'mcp_url' | 'none';
+export type MCPAuthType = 'custom_oauth' | 'oauth' | 'api_key' | 'mcp_url' | 'none';
 
 export interface MCPFullInfo {
   id: string;
