@@ -8,12 +8,30 @@ interface ChatStreamProps {
   isLoading?: boolean;
   /** Ref to the external scroll container (in ChatPage) */
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
+  /** Current session ID — used to detect session switches */
+  sessionId?: string | null;
 }
 
-const ChatStream = ({ messages, isLoading = false, scrollContainerRef }: ChatStreamProps) => {
+const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId }: ChatStreamProps) => {
   const bottomRef = useRef<HTMLDivElement>(null);
   const isUserNearBottom = useRef(true);
   const prevMessageCount = useRef(messages.length);
+  const prevSessionIdRef = useRef(sessionId);
+  const isSessionSwitch = useRef(false);
+
+  // Detect session switches — suppress auto-scroll on switch
+  useEffect(() => {
+    if (prevSessionIdRef.current !== sessionId) {
+      isSessionSwitch.current = true;
+      isUserNearBottom.current = false; // Don't auto-scroll on switch
+      prevMessageCount.current = messages.length; // Reset count to prevent "new message" detection
+      prevSessionIdRef.current = sessionId;
+      // Clear the flag after render so streaming resumes auto-scroll behavior
+      requestAnimationFrame(() => {
+        isSessionSwitch.current = false;
+      });
+    }
+  }, [sessionId, messages.length]);
 
   // Track scroll position on the external scroll container
   useEffect(() => {
@@ -32,6 +50,9 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef }: ChatStr
 
   // Auto-scroll only when user is near bottom, or when a new user message is sent
   useEffect(() => {
+    // Skip auto-scroll during session switch (ChatPage restores saved position)
+    if (isSessionSwitch.current) return;
+
     const isNewUserMessage =
       messages.length > prevMessageCount.current &&
       messages[messages.length - 1]?.role === 'user';

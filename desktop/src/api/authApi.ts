@@ -111,10 +111,16 @@ export const getSession = async (): Promise<SessionResponse | null> => {
 };
 
 /**
- * Sign out and clear session cookie
+ * Sign out: stops user's backend sessions, clears auth cookie
  */
 export const signOut = async (): Promise<void> => {
-  await authClient.post('/sign-out');
+  try {
+    // Call logout endpoint which stops OpenCode sessions + signs out
+    await authClient.post('/logout');
+  } catch {
+    // Fallback: direct sign-out if logout endpoint fails
+    await authClient.post('/sign-out');
+  }
 };
 
 /**

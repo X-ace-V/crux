@@ -44,6 +44,9 @@ export interface SessionLiveState {
 
   // Active agent tracking
   activeAgent: string | null;
+
+  // UI state preservation
+  scrollPosition: number;
 }
 
 const STREAM_SEPARATOR = '\n\n---\n\n';
@@ -83,6 +86,7 @@ function createEmptyState(): SessionLiveState {
     lastBlockType: null,
     frozenTextContents: [],
     activeAgent: null,
+    scrollPosition: -1, // -1 means "scroll to bottom" (fresh session)
   };
 }
 
@@ -266,18 +270,8 @@ function syncToolEventsToMessages(s: SessionLiveState): void {
   s.messages[lastIdx] = { ...lastMsg, activeToolCalls: toolCalls };
 }
 
-function syncMcpAppEventsToMessages(s: SessionLiveState): void {
-  const mcpAppEvents = s.toolEvents.filter(
-    (t) => t.displayType === 'mcp_app' && t.status === 'completed'
-  );
-  if (mcpAppEvents.length === 0) return;
-  if (s.messages.length === 0) return;
-
-  const lastIdx = s.messages.length - 1;
-  const lastMsg = s.messages[lastIdx];
-  if (lastMsg.role !== 'agent') return;
-
-  const allMcpApps = mcpAppEvents.map((e) => ({
+function toMcpApp(e: ToolEvent) {
+  return {
     id: e.id,
     appType: e.data.appType || 'excalidraw',
     elements: e.data.elements || '',
@@ -312,14 +306,60 @@ function syncMcpAppEventsToMessages(s: SessionLiveState): void {
     topic: e.data.topic || '',
     results: e.data.results || undefined,
     images: e.data.images || undefined,
-  }));
+  };
+}
 
-  // Remotion: merge ALL create_video events' files into a single card.
-  // Defer until agent is idle so all files/metadata are finalized before rendering.
-  const remotionApps = s.isAgentWorking
-    ? []
-    : allMcpApps.filter((a) => a.appType === 'remotion');
-  const nonRemotionApps = allMcpApps.filter((a) => a.appType !== 'remotion');
+function deduplicateApps(apps: ReturnType<typeof toMcpApp>[]) {
+  const seen = new Map<string, typeof apps[0]>();
+  for (const app of apps) {
+    const key = app.appType === 'remotion' ? 'remotion'
+      : app.appType === 'generative_ui' ? `gen-ui-${app.markerId || app.id}`
+      : app.appType === 'web_search' ? `web-search-${app.query || app.id}`
+      : (app.imageUrl || app.thumbnailUrl || app.elements || app.id);
+    const existing = seen.get(key);
+    if (!existing) {
+      seen.set(key, app);
+    } else {
+      const existingScore = (existing.screens?.length || 0) + (existing.code ? 1 : 0);
+      const newScore = (app.screens?.length || 0) + (app.code ? 1 : 0);
+      if (newScore > existingScore) seen.set(key, app);
+    }
+  }
+  return Array.from(seen.values());
+}
+
+function syncMcpAppEventsToMessages(s: SessionLiveState): void {
+  const mcpAppEvents = s.toolEvents.filter(
+    (t) => t.displayType === 'mcp_app' && t.status === 'completed'
+  );
+  if (mcpAppEvents.length === 0) return;
+  if (s.messages.length === 0) return;
+
+  // Build a Set of all tool event IDs already synced to any message
+  // to avoid re-processing events that are already attached
+  const alreadySynced = new Set<string>();
+  for (const msg of s.messages) {
+    if (msg.mcpApps) {
+      for (const app of msg.mcpApps) {
+        alreadySynced.add(app.id);
+      }
+    }
+  }
+
+  // Find only NEW events that haven't been synced yet
+  const newEvents = mcpAppEvents.filter((e) => !alreadySynced.has(e.id));
+  if (newEvents.length === 0) return;
+
+  // Attach new events to the LAST agent message (the one currently streaming/just completed)
+  const lastIdx = s.messages.length - 1;
+  const lastMsg = s.messages[lastIdx];
+  if (lastMsg.role !== 'agent') return;
+
+  let apps = newEvents.map(toMcpApp);
+
+  // Remotion: merge ALL create_video events' files into a single card (defer until idle)
+  const remotionApps = s.isAgentWorking ? [] : apps.filter((a) => a.appType === 'remotion');
+  const nonRemotionApps = apps.filter((a) => a.appType !== 'remotion');
 
   if (remotionApps.length > 0) {
     const mergedFiles: Record<string, string> = {};
@@ -332,10 +372,7 @@ function syncMcpAppEventsToMessages(s: SessionLiveState): void {
     const latest = successEvents.length > 0
       ? successEvents[successEvents.length - 1]
       : remotionApps[remotionApps.length - 1];
-    let bestDuration = 0;
-    let bestFps = 0;
-    let bestWidth = 0;
-    let bestHeight = 0;
+    let bestDuration = 0, bestFps = 0, bestWidth = 0, bestHeight = 0;
     for (const app of remotionApps) {
       if ((app.durationInFrames || 0) > bestDuration) bestDuration = app.durationInFrames || 0;
       if ((app.fps || 0) > bestFps) bestFps = app.fps || 0;
@@ -355,30 +392,19 @@ function syncMcpAppEventsToMessages(s: SessionLiveState): void {
     });
   }
 
-  // Deduplicate non-remotion
-  const seen = new Map<string, typeof nonRemotionApps[0]>();
-  for (const app of nonRemotionApps) {
-    const key = app.appType === 'remotion' ? 'remotion'
-      : app.appType === 'generative_ui' ? `gen-ui-${app.markerId || app.id}`
-      : app.appType === 'web_search' ? `web-search-${app.query || app.id}`
-      : (app.imageUrl || app.thumbnailUrl || app.elements || app.id);
-    const existing = seen.get(key);
-    if (!existing) {
-      seen.set(key, app);
-    } else {
-      const existingScore = (existing.screens?.length || 0) + (existing.code ? 1 : 0);
-      const newScore = (app.screens?.length || 0) + (app.code ? 1 : 0);
-      if (newScore > existingScore) seen.set(key, app);
-    }
-  }
-  const mcpApps = Array.from(seen.values());
+  const newApps = deduplicateApps(nonRemotionApps);
+  if (newApps.length === 0) return;
 
-  const existingKey = (lastMsg.mcpApps || []).map((a: any) => `${a.id}:${a.appType === 'remotion' ? Object.keys(a.files || {}).length : ''}`).join(',');
-  const newKey = mcpApps.map((a) => `${a.id}:${a.appType === 'remotion' ? Object.keys(a.files || {}).length : ''}`).join(',');
+  // Merge with existing mcpApps on the last message (preserves previously synced apps)
+  const existing = lastMsg.mcpApps || [];
+  const merged = deduplicateApps([...existing, ...newApps]);
+
+  const existingKey = existing.map((a: any) => `${a.id}:${a.appType === 'remotion' ? Object.keys(a.files || {}).length : ''}`).join(',');
+  const newKey = merged.map((a) => `${a.id}:${a.appType === 'remotion' ? Object.keys(a.files || {}).length : ''}`).join(',');
   if (existingKey === newKey) return;
 
   s.messages = [...s.messages];
-  s.messages[lastIdx] = { ...lastMsg, mcpApps };
+  s.messages[lastIdx] = { ...lastMsg, mcpApps: merged };
 }
 
 function syncInlineBlocksToMessages(s: SessionLiveState): void {
@@ -390,6 +416,7 @@ function syncInlineBlocksToMessages(s: SessionLiveState): void {
     s.messages = [...msgs];
     s.messages[s.messages.length - 1] = {
       ...lastMsg,
+      messageId: lastMsg.messageId || s.currentMessageId || undefined,
       inlineBlocks: [...s.inlineBlocks],
     };
     return;
@@ -402,6 +429,7 @@ function syncInlineBlocksToMessages(s: SessionLiveState): void {
       {
         role: 'agent',
         content: '',
+        messageId: s.currentMessageId || undefined,
         isStreaming: true,
         isAgentMode: true,
         inlineBlocks: [...s.inlineBlocks],
@@ -473,6 +501,20 @@ export const useSessionStore = () => {
 
   const removeSession = useCallback((sessionId: string) => {
     mapRef.current.delete(sessionId);
+  }, []);
+
+  const saveScrollPosition = useCallback((sessionId: string, position: number) => {
+    const s = mapRef.current.get(sessionId);
+    if (s) s.scrollPosition = position;
+  }, []);
+
+  const getScrollPosition = useCallback((sessionId: string): number => {
+    return mapRef.current.get(sessionId)?.scrollPosition ?? -1;
+  }, []);
+
+  const clearAll = useCallback(() => {
+    mapRef.current.clear();
+    activeSessionIdRef.current = null;
   }, []);
 
   const setMessages = useCallback((sessionId: string, messages: Message[]) => {
@@ -1050,6 +1092,9 @@ export const useSessionStore = () => {
     getState,
     initSession,
     removeSession,
+    saveScrollPosition,
+    getScrollPosition,
+    clearAll,
     setMessages,
     setSessionState,
     pushToReact,

@@ -104,6 +104,7 @@ export type InlineBlock =
 export interface Message {
   role: 'user' | 'agent';
   content: string;
+  messageId?: string;
   isStreaming?: boolean;
   thinkingSteps?: ThinkingStep[];
   isAgentMode?: boolean;

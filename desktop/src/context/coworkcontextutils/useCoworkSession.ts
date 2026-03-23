@@ -71,7 +71,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
   const resetAllState = useCallback(() => {
     console.log('[Cowork] Resetting all state');
     setSessionId(null);
-    setOpencodeSessionId(null);
     setSessionTitle(null);
     setFolderPath(null);
     setFolderName(null);
@@ -418,15 +417,13 @@ export const useCoworkSession = (sse: SSEDeps) => {
     // (don't wait for useEffect that calls setActiveSession)
     sse.store.setActiveSessionId(id);
 
-    // Reset SSE React state first
-    sse.resetState();
-
+    // Directly set all state from store — no resetState() to avoid flicker
     setSessionId(id);
     setSessionTitle(storeState.sessionTitle);
     setMessages(storeState.messages);
     setIsLoading(false);
 
-    // Push all store state to React (includes streaming state if session is working)
+    // Push all store state to React atomically (includes streaming state if session is working)
     sse.store.pushToReact(id);
 
     lastLoadedSessionRef.current = id;

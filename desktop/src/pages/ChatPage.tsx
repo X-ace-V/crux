@@ -23,12 +23,43 @@ const ChatPage = () => {
 
   const coworkContext = useCowork();
   const chatScrollRef = useRef<HTMLDivElement>(null);
+  const prevSessionIdRef = useRef<string | null>(null);
+  const scrollPositions = useRef<Map<string, number>>(new Map());
 
   const messages = coworkContext.messages;
   const isLoading = coworkContext.isLoading;
   const isConnected = coworkContext.isConnected;
   const chatError = coworkContext.error;
   const fileDiffs = coworkContext.fileDiffs;
+
+  // Save scroll position when switching away, restore when switching to
+  useEffect(() => {
+    const currentId = coworkContext.sessionId;
+    const prevId = prevSessionIdRef.current;
+
+    // Save scroll position for the session we're leaving
+    if (prevId && prevId !== currentId && chatScrollRef.current) {
+      scrollPositions.current.set(prevId, chatScrollRef.current.scrollTop);
+    }
+
+    // Restore scroll position for the session we're switching to
+    if (currentId && currentId !== prevId) {
+      // Wait for messages to render, then restore scroll
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const el = chatScrollRef.current;
+          if (!el) return;
+          const saved = scrollPositions.current.get(currentId);
+          if (saved !== undefined) {
+            el.scrollTop = saved;
+          }
+          // If no saved position (fresh session), ChatStream's auto-scroll handles it
+        });
+      });
+    }
+
+    prevSessionIdRef.current = currentId;
+  }, [coworkContext.sessionId]);
 
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen;
@@ -152,7 +183,7 @@ const ChatPage = () => {
               WebkitMaskImage: 'linear-gradient(to bottom, black calc(100% - 150px), transparent calc(100% - 60px))'
             }}
           >
-            <ChatStream messages={messages} isLoading={isLoading} scrollContainerRef={chatScrollRef} />
+            <ChatStream messages={messages} isLoading={isLoading} scrollContainerRef={chatScrollRef} sessionId={coworkContext.sessionId} />
           </div>
         )}
 
