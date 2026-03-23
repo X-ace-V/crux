@@ -72,8 +72,10 @@ export const resumeSessionRoute = async (
     if (!dbSession) {
       return reply.code(404).send({ error: 'Session not found' });
     }
-    const requestingUserId = (req as any).authUser?.id;
-    if (dbSession.userId && requestingUserId && dbSession.userId !== requestingUserId) {
+    // Sessions store username (slug) as userId, not the CUID
+    const userSlug = (req as any).authUser?.slug;
+    const userCuid = (req as any).authUser?.id;
+    if (dbSession.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid) {
       return reply.code(403).send({ error: 'Access denied' });
     }
 

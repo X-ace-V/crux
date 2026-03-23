@@ -3,6 +3,11 @@ import { auth } from "../../auth/auth.js";
 import { requireAuth } from "../../auth/authMiddleware.js";
 import { rl } from '../../middleware/rateLimit.js';
 import { sanitizeUser, sanitizeAuthSession } from '../../utils/sanitizeResponse.js';
+import { stopUserSessions } from '../../services/session/sessionManager.js';
+import { globalState } from '../../state.js';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('AUTH');
 
 const validatePasswordStrength = (password: string): string | null => {
   if (password.length < 8) return "Password must be at least 8 characters";
@@ -101,6 +106,47 @@ fetch('/api/auth/sign-in/social', {
         user: sanitizeUser((req as any).authUser),
         session: sanitizeAuthSession((req as any).authSession),
       });
+    }
+  );
+
+  // Logout: stop user's sessions, disconnect SSE, then sign out
+  fastify.post(
+    "/api/auth/logout",
+    { preHandler: requireAuth, config: { rateLimit: rl('auth') } },
+    async (req, reply) => {
+      const userId = (req as any).authUser?.id;
+
+      // Stop all OpenCode sessions for this user
+      if (userId) {
+        const stopped = await stopUserSessions(userId);
+        log.info(`Logout cleanup: stopped ${stopped} session(s) for user ${userId}`);
+      }
+
+      // Remove user's SSE connections
+      // (SSE clients will disconnect when the frontend navigates away,
+      //  but we clean the active session reference immediately)
+      globalState.activeSessionId = null;
+
+      // Forward to Better Auth sign-out to clear the session cookie
+      const url = new URL(
+        '/api/auth/sign-out',
+        `http://${req.headers.host}`
+      );
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([key, value]) => {
+        if (value) headers.append(key, String(value));
+      });
+      const signOutReq = new Request(url.toString(), {
+        method: 'POST',
+        headers,
+      });
+      const response = await auth.handler(signOutReq);
+
+      reply.status(response.status);
+      response.headers.forEach((value, key) => {
+        reply.header(key, value);
+      });
+      reply.send({ success: true });
     }
   );
 };

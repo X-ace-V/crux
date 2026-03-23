@@ -248,6 +248,21 @@ export const stopAllSessions = async (): Promise<void> => {
 };
 
 /**
+ * Stop all sessions belonging to a specific user (for logout cleanup)
+ */
+export const stopUserSessions = async (userId: string): Promise<number> => {
+  let stopped = 0;
+  for (const [sessionId, state] of globalState.sessions) {
+    if (state.userId === userId) {
+      await stopSession(sessionId);
+      stopped++;
+    }
+  }
+  if (stopped > 0) log.info(`Stopped ${stopped} session(s) for user ${userId}`);
+  return stopped;
+};
+
+/**
  * Check if we can create a new session
  */
 export const canCreateNewSession = (): boolean => {

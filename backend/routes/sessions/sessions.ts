@@ -30,8 +30,10 @@ const verifyOwnership = async (
     reply.code(404).send({ error: 'Session not found' });
     return null;
   }
-  const userId = (req as any).authUser?.id;
-  if (session.userId && userId && session.userId !== userId) {
+  // Sessions store username (slug) as userId, not the CUID
+  const userSlug = (req as any).authUser?.slug;
+  const userCuid = (req as any).authUser?.id;
+  if (session.userId && userSlug && session.userId !== userSlug && session.userId !== userCuid) {
     reply.code(403).send({ error: 'Access denied' });
     return null;
   }

@@ -98,10 +98,11 @@ export const listFilesRoute = async (
 ) => {
   const { sessionId } = request.params;
 
-  // Ownership check
+  // Ownership check — sessions store slug as userId
   const dbSession = await getDbSession(sessionId);
-  const requestingUserId = (request as any).authUser?.id;
-  if (dbSession?.userId && requestingUserId && dbSession.userId !== requestingUserId) {
+  const userSlug = (request as any).authUser?.slug;
+  const userCuid = (request as any).authUser?.id;
+  if (dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid) {
     return reply.status(403).send({ error: 'Access denied' });
   }
 
@@ -179,10 +180,11 @@ export const readFileRoute = async (
     return reply.status(400).send({ error: 'Missing "path" query parameter' });
   }
 
-  // Ownership check
+  // Ownership check — sessions store slug as userId
   const dbSession = await getDbSession(sessionId);
-  const requestingUserId = (request as any).authUser?.id;
-  if (dbSession?.userId && requestingUserId && dbSession.userId !== requestingUserId) {
+  const userSlug = (request as any).authUser?.slug;
+  const userCuid = (request as any).authUser?.id;
+  if (dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid) {
     return reply.status(403).send({ error: 'Access denied' });
   }
 
