@@ -25,6 +25,7 @@ const getRegistryPath = (username?: string): string => {
 };
 
 const loadRegistry = (userId?: string): RegisteredProjectsData => {
+  if (!userId) return { projects: [] };
   return safeReadJSON<RegisteredProjectsData>(getRegistryPath(userId), { projects: [] });
 };
 

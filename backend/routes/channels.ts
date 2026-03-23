@@ -54,7 +54,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   });
 
   // --- WhatsApp QR ---
-  fastify.get('/api/channels/whatsapp/qr', { config: { rateLimit: rl('unauthenticated') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
+  fastify.get('/api/channels/whatsapp/qr', { config: { rateLimit: rl('polling') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
     const whatsapp = getAdapter('whatsapp') as WhatsAppService | undefined;
     if (!whatsapp) {
       return { qr: null, status: 'disabled' };
@@ -66,10 +66,13 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   });
 
   // --- WhatsApp Connect (re-initialize adapter for fresh QR) ---
+  // Requires auth so we can link the WhatsApp device to the Crux user
   fastify.post(
     '/api/channels/whatsapp/connect',
-    { config: { rateLimit: rl('unauthenticated') } },
-    async (_req: FastifyRequest, reply: FastifyReply) => {
+    { preHandler: requireAuth, config: { rateLimit: rl('write') } },
+    async (req: FastifyRequest, reply: FastifyReply) => {
+      const userId = (req as any).authUser?.id;
+
       const existing = getAdapter('whatsapp');
       if (existing?.isConnected()) {
         return { status: 'already_connected' };
@@ -83,6 +86,8 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
 
       try {
         const whatsapp = new WhatsAppService();
+        // Store the Crux user ID so incoming messages can be auto-linked
+        if (userId) (whatsapp as any).pendingCruxUserId = userId;
         registerAdapter(whatsapp);
         await whatsapp.initialize();
         return { status: 'waiting_for_scan' };
@@ -154,7 +159,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   );
 
   // --- Telegram Bot Link ---
-  fastify.get('/api/channels/telegram/qr', { config: { rateLimit: rl('unauthenticated') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
+  fastify.get('/api/channels/telegram/qr', { config: { rateLimit: rl('polling') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
     const telegram = getAdapter('telegram') as TelegramService | undefined;
     if (!telegram || !telegram.isConnected()) {
       return { botUsername: null, botLink: null, status: 'disconnected' };

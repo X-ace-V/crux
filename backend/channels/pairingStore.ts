@@ -46,6 +46,15 @@ export const getUser = async (
   return user;
 };
 
+export const invalidateUserCache = (channelType: ChannelType, channelUserId: string): void => {
+  userCache.delete(`${channelType}:${channelUserId}`);
+};
+
+export const seedUserCache = (user: ChannelUser): void => {
+  const key = `${user.channelType}:${user.channelUserId}`;
+  userCache.set(key, { user, expiresAt: Date.now() + USER_CACHE_TTL });
+};
+
 export const getAllUsers = async (): Promise<ChannelUser[]> => {
   const rows = await prisma.channelLink.findMany();
   return rows.map(toChannelUser);

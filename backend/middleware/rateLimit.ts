@@ -37,6 +37,8 @@ const TIERS = {
   write:           { max: 30, timeWindow: '1 minute' },
   /** Unauthenticated endpoints: channels, OAuth callbacks */
   unauthenticated: { max: 20, timeWindow: '1 minute' },
+  /** Polling endpoints (QR codes, status checks) — high frequency expected */
+  polling:         { max: 120, timeWindow: '1 minute' },
 } as const;
 
 export type RateLimitTier = keyof typeof TIERS;

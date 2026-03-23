@@ -17,10 +17,13 @@ import {
   createSession as dbCreateSession,
   addMessages,
   initDatabase,
+  getSession as getDbSession,
+  updateSession,
 } from '../services/storage/database.js';
 import { getAllProviderKeys } from '../services/storage/apiKeys.js';
 import { getDynamicDefaults } from '../config/modelConfig.js';
 import { generateSandboxSystemPrompt } from '../services/session/systemPrompt.js';
+import { buildConversationReplay } from '../services/session/contextReplay.js';
 import {
   getFinalText,
   getAllParts,
@@ -28,7 +31,7 @@ import {
 } from '../utils/messageStateHelpers.js';
 import { formatAIResponse, splitMessage } from './responseFormatter.js';
 import { isCommand, parseCommand } from './commandParser.js';
-import { getUser, bindSession, ensureApprovedUser } from './pairingStore.js';
+import { getUser, bindSession, ensureApprovedUser, invalidateUserCache, seedUserCache } from './pairingStore.js';
 import { getLinkedTelegramUser, getLinkedDiscordUser } from '../services/storage/database.js';
 import { executeCommand, handleButtonPress } from './commandHandlers.js';
 import { sendCreatedFiles } from './responseHelpers.js';
@@ -211,12 +214,38 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
   },
   whatsapp: async (msg) => {
     const user = await getUser('whatsapp', msg.channelUserId);
-    if (!user?.cruxUserId) {
-      log.debug(`WhatsApp user ${msg.channelUserId} not linked — dropping message`);
-      return false;
+
+    if (user?.cruxUserId) {
+      ensureApprovedUser('whatsapp', msg.channelUserId, msg.displayName, user.cruxUserId).catch(() => {});
+      return true;
     }
-    ensureApprovedUser('whatsapp', msg.channelUserId, msg.displayName, user.cruxUserId).catch(() => {});
-    return true;
+
+    // Auto-link: if no channelLink exists but the WhatsApp adapter has a pending Crux user
+    // (set during /api/channels/whatsapp/connect by the authenticated web user)
+    const wa = adapters.get('whatsapp');
+    const pendingCruxUserId = (wa as any)?.pendingCruxUserId as string | undefined;
+    if (pendingCruxUserId) {
+      log.info(`Auto-linking WhatsApp ${msg.channelUserId} to Crux user ${pendingCruxUserId}`);
+      // Fire-and-forget the DB write
+      ensureApprovedUser('whatsapp', msg.channelUserId, msg.displayName, pendingCruxUserId).catch(() => {});
+      delete (wa as any).pendingCruxUserId;
+      // Seed cache directly so resolveSession finds it without a DB round-trip
+      const now = Date.now();
+      seedUserCache({
+        channelType: 'whatsapp',
+        channelUserId: msg.channelUserId,
+        displayName: msg.displayName,
+        status: 'approved',
+        cruxSessionId: null,
+        cruxUserId: pendingCruxUserId,
+        createdAt: now,
+        lastMessageAt: now,
+      });
+      return true;
+    }
+
+    log.debug(`WhatsApp user ${msg.channelUserId} not linked — dropping message`);
+    return false;
   },
   discord: async (msg) => {
     const linked = await getLinkedDiscordUser(msg.channelUserId);
@@ -503,6 +532,9 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
 
     log.info(`Created session ${sessionId} for ${msg.channelType}:${msg.channelUserId}`);
 
+    await initDatabase(resolvedUsername);
+    await dbCreateSession(sessionId, 'sandbox', null, sessionState.sandboxPath, resolvedUsername);
+
     if (sessionState.client && sessionState.opencodeSession && provider && model) {
       sessionState.currentProvider = provider;
       sessionState.currentModel = model;
@@ -511,10 +543,23 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
         path: { id: sessionState.opencodeSession.id },
         body: { noReply: true, parts: [{ type: 'text', text: sysPrompt }] },
       });
-    }
 
-    await initDatabase(resolvedUsername);
-    await dbCreateSession(sessionId, 'sandbox', null, sessionState.sandboxPath, resolvedUsername);
+      // Inject conversation history if resuming an existing session (matches web chat behavior)
+      const existingDbSession = await getDbSession(sessionId);
+      if (existingDbSession && existingDbSession.messages.length > 0) {
+        const conversationContext = buildConversationReplay(existingDbSession.messages);
+        await sessionState.client.session.prompt({
+          path: { id: sessionState.opencodeSession.id },
+          body: { noReply: true, parts: [{ type: 'text', text: conversationContext }] },
+        });
+      }
+
+      // Link OpenCode session ID to DB (matches web chat behavior)
+      updateSession(sessionId, {
+        opencodeSessionId: sessionState.opencodeSession.id,
+        opencodeProjectId: (sessionState.opencodeSession as any).projectID || null,
+      }).catch(() => {});
+    }
 
     await bindSession(msg.channelType, msg.channelUserId, sessionId);
 

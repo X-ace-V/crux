@@ -56,6 +56,23 @@ const __dirname = path.dirname(__filename);
 const log = createLogger('CHANNEL');
 
 // ---------------------------------------------------------------------------
+// Shared context resolver — avoids redundant DB queries across commands
+// ---------------------------------------------------------------------------
+
+interface ChannelContext {
+  user: Awaited<ReturnType<typeof getUser>>;
+  sessionState: SessionState | null;
+  slug: string | null;
+}
+
+const resolveChannelContext = async (channelType: string, channelUserId: string): Promise<ChannelContext> => {
+  const user = await getUser(channelType as any, channelUserId);
+  const sessionState = (user?.cruxSessionId ? smGetSession(user.cruxSessionId) : null) ?? null;
+  const slug = sessionState?.username || await resolveSlug(user?.cruxUserId ?? null);
+  return { user, sessionState, slug };
+};
+
+// ---------------------------------------------------------------------------
 // Command dispatcher
 // ---------------------------------------------------------------------------
 
@@ -64,6 +81,9 @@ export const executeCommand = async (
   msg: ChannelMessage,
   adapter: ChannelAdapter,
 ): Promise<void> => {
+  // Resolve context once — all commands reuse this (no redundant DB queries)
+  const ctx = await resolveChannelContext(msg.channelType, msg.channelUserId);
+
   switch (cmd.command) {
     case 'start':
       await adapter.sendTextMessage(msg.channelUserId, generateStartText());
@@ -87,30 +107,28 @@ export const executeCommand = async (
     }
 
     case 'status': {
-      const user = await getUser(msg.channelType, msg.channelUserId);
-      const sessionState = user?.cruxSessionId ? smGetSession(user.cruxSessionId) : null;
       await adapter.sendTextMessage(
         msg.channelUserId,
         generateStatusText(
-          user?.status === 'approved',
-          user?.cruxSessionId || null,
-          sessionState?.currentModel || '',
-          sessionState?.currentProvider || '',
+          ctx.user?.status === 'approved',
+          ctx.user?.cruxSessionId || null,
+          ctx.sessionState?.currentModel || '',
+          ctx.sessionState?.currentProvider || '',
         ),
       );
       break;
     }
 
     case 'projects':
-      await handleProjectsCommand(msg, adapter);
+      await handleProjectsCommand(msg, adapter, ctx);
       break;
 
     case 'sessions':
-      await handleSessionsCommand(msg, adapter);
+      await handleSessionsCommand(msg, adapter, ctx);
       break;
 
     case 'continue':
-      await handleContinueCommand(cmd, msg, adapter);
+      await handleContinueCommand(cmd, msg, adapter, ctx);
       break;
 
     case 'exit':
@@ -118,9 +136,8 @@ export const executeCommand = async (
       break;
 
     case 'cancel': {
-      const user = await getUser(msg.channelType, msg.channelUserId);
-      if (user?.cruxSessionId) {
-        const cleared = clearSessionBuffer(user.cruxSessionId);
+      if (ctx.user?.cruxSessionId) {
+        const cleared = clearSessionBuffer(ctx.user.cruxSessionId);
         await adapter.sendTextMessage(msg.channelUserId, cleared > 0 ? `Cancelled ${cleared} queued message(s).` : 'No queued messages to cancel.');
       } else {
         await adapter.sendTextMessage(msg.channelUserId, 'No active session.');
@@ -133,10 +150,8 @@ export const executeCommand = async (
       break;
 
     case 'current': {
-      const user = await getUser(msg.channelType, msg.channelUserId);
-      const ss = user?.cruxSessionId ? smGetSession(user.cruxSessionId) : null;
-      if (ss?.currentProvider && ss?.currentModel) {
-        await adapter.sendTextMessage(msg.channelUserId, `*Provider:* ${ss.currentProvider}\n*Model:* ${ss.currentModel}`);
+      if (ctx.sessionState?.currentProvider && ctx.sessionState?.currentModel) {
+        await adapter.sendTextMessage(msg.channelUserId, `*Provider:* ${ctx.sessionState.currentProvider}\n*Model:* ${ctx.sessionState.currentModel}`);
       } else {
         await adapter.sendTextMessage(msg.channelUserId, 'No provider/model active yet. Send a message to start a session.');
       }
@@ -144,27 +159,25 @@ export const executeCommand = async (
     }
 
     case 'provider':
-      await handleProviderCommand(cmd, msg, adapter);
+      await handleProviderCommand(cmd, msg, adapter, ctx);
       break;
 
     case 'model':
-      await handleModelCommand(cmd, msg, adapter);
+      await handleModelCommand(cmd, msg, adapter, ctx);
       break;
 
     case 'session': {
       if (cmd.subcommand === 'new') {
-        const user = await getUser(msg.channelType, msg.channelUserId);
-        if (user?.cruxSessionId) {
-          globalState.channelSessions.delete(user.cruxSessionId);
+        if (ctx.user?.cruxSessionId) {
+          globalState.channelSessions.delete(ctx.user.cruxSessionId);
           await bindSession(msg.channelType, msg.channelUserId, '');
         }
         await adapter.sendTextMessage(msg.channelUserId, 'New session will start with your next message.');
       } else {
-        const user = await getUser(msg.channelType, msg.channelUserId);
         await adapter.sendTextMessage(
           msg.channelUserId,
-          user?.cruxSessionId
-            ? `Session ID: \`${user.cruxSessionId.substring(0, 8)}...\``
+          ctx.user?.cruxSessionId
+            ? `Session ID: \`${ctx.user.cruxSessionId.substring(0, 8)}...\``
             : 'No active session. Send a message to start one.',
         );
       }
@@ -191,39 +204,37 @@ export const handleButtonPress = async (
   userId: string,
   buttonId: string,
 ): Promise<void> => {
-  const [action, value] = buttonId.split(':', 2);
-  if (!action || !value) return;
+  try {
+    const [action, value] = buttonId.split(':', 2);
+    if (!action || !value) return;
 
-  const channelType = adapter.channelType;
-  const user = await getUser(channelType, userId);
-  const sessionState = user?.cruxSessionId ? smGetSession(user.cruxSessionId) : null;
+    const channelType = adapter.channelType;
+    const ctx = await resolveChannelContext(channelType, userId);
 
-  // Ensure DB is initialized for any button action that may need it
-  const slug = await resolveSlug(user?.cruxUserId ?? null);
-  if (slug) await initDatabase(slug);
+    // Ensure DB is ready
+    if (ctx.slug) {
+      await initDatabase(ctx.slug);
+    }
 
-  if (action === 'provider') {
-    const resolvedUsername = sessionState?.username || slug;
-    if (!resolvedUsername) return;
-    const storedKeys = getAllProviderKeys(resolvedUsername);
     const fakeMsg: ChannelMessage = {
       channelType, channelUserId: userId, displayName: '', text: '',
-      isCommand: false, rawMessageId: '', timestamp: Date.now(),
+      isCommand: false, rawMessageId: `btn-${Date.now()}`, timestamp: Date.now(),
     };
-    await switchProvider(value, fakeMsg, adapter, sessionState, storedKeys);
-  } else if (action === 'model') {
-    const fakeMsg: ChannelMessage = {
-      channelType, channelUserId: userId, displayName: '', text: '',
-      isCommand: false, rawMessageId: '', timestamp: Date.now(),
-    };
-    await switchModel(value, fakeMsg, adapter, sessionState);
-  } else if (action === 'cmd') {
-    const fakeMsg: ChannelMessage = {
-      channelType, channelUserId: userId, displayName: '', text: `/${value}`,
-      isCommand: true, rawMessageId: `btn-${Date.now()}`, timestamp: Date.now(),
-    };
-    const parsed = parseCommand(fakeMsg.text);
-    await executeCommand(parsed, fakeMsg, adapter);
+
+    if (action === 'provider') {
+      if (!ctx.slug) return;
+      const storedKeys = getAllProviderKeys(ctx.slug);
+      await switchProvider(value, fakeMsg, adapter, ctx.sessionState, storedKeys);
+    } else if (action === 'model') {
+      await switchModel(value, fakeMsg, adapter, ctx.sessionState);
+    } else if (action === 'cmd') {
+      fakeMsg.text = `/${value}`;
+      fakeMsg.isCommand = true;
+      const parsed = parseCommand(fakeMsg.text);
+      await executeCommand(parsed, fakeMsg, adapter);
+    }
+  } catch (err) {
+    log.error(`Button press failed for ${userId}/${buttonId}:`, err);
   }
 };
 
@@ -235,10 +246,9 @@ const handleProviderCommand = async (
   cmd: ReturnType<typeof parseCommand>,
   msg: ChannelMessage,
   adapter: ChannelAdapter,
+  ctx?: ChannelContext,
 ): Promise<void> => {
-  const user = await getUser(msg.channelType, msg.channelUserId);
-  const sessionState = user?.cruxSessionId ? smGetSession(user.cruxSessionId) : null;
-  const resolvedUsername = sessionState?.username;
+  const { sessionState, slug: resolvedUsername } = ctx || await resolveChannelContext(msg.channelType, msg.channelUserId);
   if (!resolvedUsername) {
     await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
     return;
@@ -277,9 +287,9 @@ const handleModelCommand = async (
   cmd: ReturnType<typeof parseCommand>,
   msg: ChannelMessage,
   adapter: ChannelAdapter,
+  ctx?: ChannelContext,
 ): Promise<void> => {
-  const user = await getUser(msg.channelType, msg.channelUserId);
-  const sessionState = user?.cruxSessionId ? smGetSession(user.cruxSessionId) : null;
+  const { sessionState } = ctx || await resolveChannelContext(msg.channelType, msg.channelUserId);
   const currentProvider = sessionState?.currentProvider;
   const currentModel = sessionState?.currentModel;
 
@@ -363,8 +373,10 @@ const switchModel = async (
 const handleProjectsCommand = async (
   msg: ChannelMessage,
   adapter: ChannelAdapter,
+  ctx?: ChannelContext,
 ): Promise<void> => {
-  const projects = getRegisteredProjects();
+  const { slug } = ctx || await resolveChannelContext(msg.channelType, msg.channelUserId);
+  const projects = getRegisteredProjects(slug || undefined);
 
   if (projects.length === 0) {
     await adapter.sendTextMessage(msg.channelUserId, 'No projects registered. Connect a folder from the web UI first.');
@@ -463,11 +475,10 @@ const handleDynamicProjectCommand = async (
 const handleSessionsCommand = async (
   msg: ChannelMessage,
   adapter: ChannelAdapter,
+  ctx?: ChannelContext,
 ): Promise<void> => {
   try {
-    // Ensure DB is initialized before querying sessions
-    const chUser = await getUser(msg.channelType, msg.channelUserId);
-    const slug = await resolveSlug(chUser?.cruxUserId ?? null);
+    const { slug } = ctx || await resolveChannelContext(msg.channelType, msg.channelUserId);
     if (!slug) {
       await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
       return;
@@ -505,6 +516,7 @@ const handleContinueCommand = async (
   cmd: ReturnType<typeof parseCommand>,
   msg: ChannelMessage,
   adapter: ChannelAdapter,
+  ctx?: ChannelContext,
 ): Promise<void> => {
   const searchTerm = [cmd.subcommand, cmd.args].filter(Boolean).join(' ').trim();
 
@@ -514,9 +526,7 @@ const handleContinueCommand = async (
   }
 
   try {
-    // Ensure DB is initialized before querying sessions
-    const continueChUser = await getUser(msg.channelType, msg.channelUserId);
-    const continueSlug = await resolveSlug(continueChUser?.cruxUserId ?? null);
+    const { user: continueUser, slug: continueSlug } = ctx || await resolveChannelContext(msg.channelType, msg.channelUserId);
     if (!continueSlug) {
       await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
       return;
@@ -541,17 +551,10 @@ const handleContinueCommand = async (
     const sessionId = match.id;
     const isSandbox = !match.folderPath;
 
-    const continueUser = await getUser(msg.channelType, msg.channelUserId);
-    const continueSlugForKeys = await resolveSlug(continueUser?.cruxUserId ?? null);
-    if (!continueSlugForKeys) {
-      await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
-      return;
-    }
     // Bind early so messages arriving during setup queue instead of creating duplicate sessions
     await bindSession(msg.channelType, msg.channelUserId, sessionId);
 
-    await initDatabase(continueSlugForKeys);
-    const storedKeys = getAllProviderKeys(continueSlugForKeys);
+    const storedKeys = getAllProviderKeys(continueSlug);
     const { provider, model } = getDynamicDefaults(() => storedKeys);
 
     if (!provider || !model) {
@@ -562,7 +565,7 @@ const handleContinueCommand = async (
     const sessionState = await smCreateSession({
       sessionId,
       userId: continueUser?.cruxUserId || '',
-      username: continueSlugForKeys,
+      username: continueSlug,
       folderPath: isSandbox ? null : match.folderPath,
       sandboxMode: isSandbox,
       sandboxPath: isSandbox ? (match.sandboxPath ?? undefined) : undefined,

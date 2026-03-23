@@ -32,7 +32,9 @@ const modelsCache = new Map<string, { data: ModelsData; expiresAt: number }>();
 const MODELS_CACHE_TTL = 10000;
 
 const loadModels = (userId?: string): ModelsData => {
-  const key = userId || '__global__';
+  if (!userId) return {};
+
+  const key = userId;
   const cached = modelsCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.data;
 
