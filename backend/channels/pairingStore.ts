@@ -26,14 +26,24 @@ const toChannelUser = (row: any): ChannelUser => ({
 // User lookups
 // ---------------------------------------------------------------------------
 
+// Short-lived cache to avoid redundant DB queries within the same message pipeline
+const userCache = new Map<string, { user: ChannelUser | null; expiresAt: number }>();
+const USER_CACHE_TTL = 5000;
+
 export const getUser = async (
   channelType: ChannelType,
   channelUserId: string,
 ): Promise<ChannelUser | null> => {
+  const key = `${channelType}:${channelUserId}`;
+  const cached = userCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.user;
+
   const row = await prisma.channelLink.findUnique({
     where: { channelType_channelUserId: { channelType, channelUserId } },
   });
-  return row ? toChannelUser(row) : null;
+  const user = row ? toChannelUser(row) : null;
+  userCache.set(key, { user, expiresAt: Date.now() + USER_CACHE_TTL });
+  return user;
 };
 
 export const getAllUsers = async (): Promise<ChannelUser[]> => {

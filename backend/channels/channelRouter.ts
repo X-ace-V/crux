@@ -9,14 +9,13 @@ import { globalState } from '../state.js';
 import {
   createSession as smCreateSession,
   getSession as smGetSession,
-  stopSession,
   canCreateNewSession,
 } from '../services/session/sessionManager.js';
 import { startEventListener } from '../listeners/index.js';
 import { authenticate } from '../services/session/opencode.js';
 import {
   createSession as dbCreateSession,
-  addMessage,
+  addMessages,
   initDatabase,
 } from '../services/storage/database.js';
 import { getAllProviderKeys } from '../services/storage/apiKeys.js';
@@ -41,6 +40,7 @@ import type {
   ChannelSessionBinding,
 } from './types.js';
 import { sendChannelError } from './errors/channelErrors.js';
+import { setAdaptersRef, startTypingLoop, cleanupSession, finalizeStream, STREAM_MESSAGE_MAX_LENGTH } from './channelProgress.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('CHANNEL');
@@ -50,6 +50,7 @@ const log = createLogger('CHANNEL');
 // ---------------------------------------------------------------------------
 
 const adapters = new Map<ChannelType, ChannelAdapter>();
+setAdaptersRef(adapters);
 
 const userQueues = new Map<string, Promise<void>>();
 
@@ -116,11 +117,18 @@ export const removeAdapter = (channelType: ChannelType): void => {
 
 export const onSessionIdle = async (sessionState: SessionState): Promise<void> => {
   const sessionId = sessionState.sessionId;
+
   const binding = globalState.channelSessions.get(sessionId);
-  if (!binding) return;
+  if (!binding) {
+    cleanupSession(sessionId);
+    return;
+  }
 
   const adapter = adapters.get(binding.channelType as ChannelType);
-  if (!adapter) return;
+  if (!adapter) {
+    cleanupSession(sessionId);
+    return;
+  }
 
   try {
     const pendingIds = getPendingMessageIds(sessionState);
@@ -137,24 +145,39 @@ export const onSessionIdle = async (sessionState: SessionState): Promise<void> =
     if (!combinedText && allParts.length === 0) {
       busySessions.delete(sessionId);
       drainPromptBuffer(sessionId);
+      cleanupSession(sessionId);
       return;
     }
 
     const formatted = formatAIResponse(combinedText, allParts);
-    const chunks = splitMessage(formatted);
 
-    for (const chunk of chunks) {
-      await adapter.sendTextMessage(binding.channelUserId, chunk);
+    const chunks = splitMessage(formatted, STREAM_MESSAGE_MAX_LENGTH);
+    const [streamChunk, ...remainingChunks] = chunks;
+    const finalizedStream = streamChunk
+      ? await finalizeStream(sessionId, streamChunk)
+      : false;
+
+    if (!finalizedStream) {
+      // No streaming happened (e.g. WhatsApp) — send normally
+      const fullChunks = splitMessage(formatted);
+      for (const chunk of fullChunks) {
+        await adapter.sendTextMessage(binding.channelUserId, chunk);
+      }
+    } else {
+      for (const chunk of remainingChunks) {
+        await adapter.sendTextMessage(binding.channelUserId, chunk);
+      }
     }
 
     await sendCreatedFiles(sessionState, allParts, combinedText, binding, adapter);
 
-    log.debug(`Delivered response to ${binding.channelType}:${binding.channelUserId} (${chunks.length} chunks)`);
+    log.debug(`Delivered response to ${binding.channelType}:${binding.channelUserId}`);
   } catch (err) {
     log.error(`Failed to deliver response to ${binding.channelUserId}:`, err);
   } finally {
     busySessions.delete(sessionId);
     drainPromptBuffer(sessionId);
+    cleanupSession(sessionId);
   }
 };
 
@@ -182,7 +205,8 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
       log.debug(`Telegram user ${msg.channelUserId} not linked — dropping message`);
       return false;
     }
-    await ensureApprovedUser('telegram', msg.channelUserId, msg.displayName, linked.userId);
+    // Fire-and-forget — don't block the message pipeline for a lastMessageAt update
+    ensureApprovedUser('telegram', msg.channelUserId, msg.displayName, linked.userId).catch(() => {});
     return true;
   },
   whatsapp: async (msg) => {
@@ -191,7 +215,7 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
       log.debug(`WhatsApp user ${msg.channelUserId} not linked — dropping message`);
       return false;
     }
-    await ensureApprovedUser('whatsapp', msg.channelUserId, msg.displayName, user.cruxUserId);
+    ensureApprovedUser('whatsapp', msg.channelUserId, msg.displayName, user.cruxUserId).catch(() => {});
     return true;
   },
   discord: async (msg) => {
@@ -200,7 +224,7 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
       log.debug(`Discord user ${msg.channelUserId} not linked — dropping message`);
       return false;
     }
-    await ensureApprovedUser('discord', msg.channelUserId, msg.displayName, linked.cruxUserId);
+    ensureApprovedUser('discord', msg.channelUserId, msg.displayName, linked.cruxUserId).catch(() => {});
     return true;
   },
 };
@@ -208,7 +232,6 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
 const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   if (processedMessages.has(msg.rawMessageId)) return;
   processedMessages.set(msg.rawMessageId, Date.now());
-  cleanupDedup();
 
   const adapter = adapters.get(msg.channelType);
   if (!adapter) return;
@@ -287,7 +310,13 @@ const firePrompt = async (
   msg: ChannelMessage,
   adapter: ChannelAdapter,
 ): Promise<void> => {
-  const storedKeys = getAllProviderKeys(sessionState.username || undefined);
+  if (!sessionState.username) {
+    busySessions.delete(sessionState.sessionId);
+    await adapter.sendTextMessage(msg.channelUserId, 'Account not linked. Please link your account from the Crux web interface.');
+    return;
+  }
+
+  const storedKeys = getAllProviderKeys(sessionState.username);
   const { provider, model } = getDynamicDefaults(() => storedKeys);
 
   if (!provider || !model) {
@@ -296,30 +325,35 @@ const firePrompt = async (
     return;
   }
 
-  const providerKey = storedKeys.find((k) => k.id === provider);
-  if (providerKey) {
-    await authenticate(sessionState, provider, providerKey.apiKey).catch((err) => {
-      log.error(`Auth failed for ${provider}:`, err);
-    });
+  // Skip redundant auth — session is already authenticated during creation (smCreateSession)
+  // Only re-auth if the provider changed since session creation
+  if (sessionState.currentProvider !== provider) {
+    const providerKey = storedKeys.find((k) => k.id === provider);
+    if (providerKey) {
+      await authenticate(sessionState, provider, providerKey.apiKey).catch((err) => {
+        log.error(`Auth failed for ${provider}:`, err);
+      });
+    }
   }
 
   sessionState.currentProvider = provider;
   sessionState.currentModel = model;
 
   const userMessageId = `user-${Date.now()}`;
-  await addMessage(sessionState.sessionId, {
-    id: userMessageId,
-    role: 'user',
-    content: msg.text,
-  });
-
   const assistantMessageId = `assistant-${Date.now()}`;
-  await addMessage(sessionState.sessionId, {
-    id: assistantMessageId,
-    role: 'assistant',
-    finalText: '',
-    parts: [],
-  });
+  await addMessages(sessionState.sessionId, [
+    {
+      id: userMessageId,
+      role: 'user',
+      content: msg.text,
+    },
+    {
+      id: assistantMessageId,
+      role: 'assistant',
+      finalText: '',
+      parts: [],
+    },
+  ]);
 
   const promptParts: any[] = [];
 
@@ -349,39 +383,45 @@ const firePrompt = async (
     promptParts.push({ type: 'text', text: msg.text });
   }
 
-  sessionState.client!.session
-    .prompt({
+  startTypingLoop(sessionState.sessionId);
+
+  // Await the prompt — don't fire-and-forget. This ensures busySessions is
+  // cleaned up correctly and drainPromptBuffer only runs after completion.
+  try {
+    await sessionState.client!.session.prompt({
       path: { id: sessionState.opencodeSession!.id },
       body: {
         parts: promptParts,
         model: { providerID: provider, modelID: model },
         agent: 'build',
       },
-    })
-    .catch((err: Error) => {
-      log.error(`Prompt error for ${msg.channelUserId}:`, err);
-      const errMsg = err.message || '';
-
-      // Parse error type for user-friendly message
-      let userMessage: string;
-      if (/401|Unauthorized|invalid.*key|authentication/i.test(errMsg)) {
-        userMessage = `Your API key for ${provider} is invalid or expired. Please update it in the web interface.`;
-      } else if (/429|rate.?limit|quota|too many/i.test(errMsg)) {
-        userMessage = `AI provider rate limit hit. Please wait a moment and try again.`;
-        sendChannelError(msg.channelType as 'whatsapp' | 'telegram' | 'discord', 'RATE_LIMITED');
-      } else if (/ECONNREFUSED|ENOTFOUND|network|timeout/i.test(errMsg)) {
-        userMessage = 'Cannot reach the AI provider. Check your internet connection.';
-      } else {
-        userMessage = `AI error: ${errMsg.substring(0, 200)}`;
-        sendChannelError(msg.channelType as 'whatsapp' | 'telegram' | 'discord', 'SESSION_FAILED');
-      }
-
-      busySessions.delete(sessionState.sessionId);
-      drainPromptBuffer(sessionState.sessionId);
-      adapter.sendTextMessage(msg.channelUserId, userMessage).catch(() => {});
     });
+    log.debug(`Prompt completed for ${msg.channelType}:${msg.channelUserId} -> session ${sessionState.sessionId}`);
+  } catch (err: any) {
+    log.error(`Prompt error for ${msg.channelUserId}:`, err);
+    const errMsg = err?.message || '';
 
-  log.debug(`Prompt sent for ${msg.channelType}:${msg.channelUserId} -> session ${sessionState.sessionId}`);
+    let userMessage: string;
+    if (/401|Unauthorized|invalid.*key|authentication/i.test(errMsg)) {
+      userMessage = `Your API key for ${provider} is invalid or expired. Please update it in the web interface.`;
+    } else if (/429|rate.?limit|quota|too many/i.test(errMsg)) {
+      userMessage = 'AI provider rate limit hit. Please wait a moment and try again.';
+      sendChannelError(msg.channelType as 'whatsapp' | 'telegram' | 'discord', 'RATE_LIMITED');
+    } else if (/ECONNREFUSED|ENOTFOUND|network|timeout|fetch failed/i.test(errMsg)) {
+      userMessage = 'AI service temporarily unavailable. Please try again.';
+    } else {
+      userMessage = `AI error: ${errMsg.substring(0, 200)}`;
+      sendChannelError(msg.channelType as 'whatsapp' | 'telegram' | 'discord', 'SESSION_FAILED');
+    }
+
+    cleanupSession(sessionState.sessionId);
+    adapter.sendTextMessage(msg.channelUserId, userMessage).catch(() => {});
+
+    // busySessions cleanup and drain happen in the finally of sendToAI's caller
+    // NOT here — onSessionIdle handles the normal path
+    busySessions.delete(sessionState.sessionId);
+    drainPromptBuffer(sessionState.sessionId);
+  }
 };
 
 const drainPromptBuffer = async (sessionId: string): Promise<void> => {
@@ -396,21 +436,19 @@ const drainPromptBuffer = async (sessionId: string): Promise<void> => {
 
   log.debug(`Draining prompt buffer for ${sessionId} (${buf.length} remaining)`);
 
-  busySessions.add(sessionId);
-
-  const user = await getUser(next.msg.channelType, next.msg.channelUserId);
-  const sessionState = user?.cruxSessionId ? smGetSession(user.cruxSessionId) : null;
+  // Use session directly from global state — don't re-fetch through pairing store
+  // which could return a different session if the user switched channels mid-drain
+  const sessionState = smGetSession(sessionId);
 
   if (sessionState?.client && sessionState.opencodeSession?.id && sessionState.serverProcess) {
+    busySessions.add(sessionId);
     next.adapter.sendTypingIndicator(next.msg.channelUserId).catch(() => {});
-    firePrompt(sessionState, next.msg, next.adapter).catch((err) => {
+    await firePrompt(sessionState, next.msg, next.adapter).catch((err) => {
       log.error('Drain firePrompt error:', err);
       busySessions.delete(sessionId);
-      drainPromptBuffer(sessionId);
     });
   } else {
     log.warn(`Session ${sessionId} no longer alive, discarding ${buf.length + 1} buffered messages`);
-    busySessions.delete(sessionId);
     promptBuffer.delete(sessionId);
   }
 };
@@ -425,6 +463,11 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
   if (user?.cruxSessionId) {
     const existing = smGetSession(user.cruxSessionId);
     if (existing?.client && existing.opencodeSession?.id && existing.serverProcess) {
+      // Backfill username if missing (sessions created before slug system)
+      if (!existing.username && user.cruxUserId) {
+        const slug = await resolveSlug(user.cruxUserId);
+        if (slug) existing.username = slug;
+      }
       return existing;
     }
     globalState.channelSessions.delete(user.cruxSessionId);
@@ -446,17 +489,19 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
       return null;
     }
 
+    const storedKeys = getAllProviderKeys(resolvedUsername);
+    const { provider, model } = getDynamicDefaults(() => storedKeys);
+
     const sessionState = await smCreateSession({
       sessionId,
       userId: user?.cruxUserId || '',
       username: resolvedUsername,
       sandboxMode: true,
+      provider,
+      model,
     });
 
     log.info(`Created session ${sessionId} for ${msg.channelType}:${msg.channelUserId}`);
-
-    const storedKeys = getAllProviderKeys(resolvedUsername);
-    const { provider, model } = getDynamicDefaults(() => storedKeys);
 
     if (sessionState.client && sessionState.opencodeSession && provider && model) {
       sessionState.currentProvider = provider;
@@ -468,10 +513,8 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
       });
     }
 
-    startEventListener(sessionState);
-
     await initDatabase(resolvedUsername);
-    await dbCreateSession(sessionId, 'sandbox', null, sessionState.sandboxPath);
+    await dbCreateSession(sessionId, 'sandbox', null, sessionState.sandboxPath, resolvedUsername);
 
     await bindSession(msg.channelType, msg.channelUserId, sessionId);
 
@@ -481,6 +524,10 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
       adapterKey: msg.channelType,
     };
     globalState.channelSessions.set(sessionId, binding);
+
+    // Start event listener AFTER binding is set (so channelOnSessionIdle can find the binding)
+    // and AFTER system prompt has settled (avoids catching noReply idle events)
+    startEventListener(sessionState);
 
     return sessionState;
   } catch (err) {

@@ -297,6 +297,28 @@ export class DiscordService implements ChannelAdapter {
     });
   }
 
+  async sendAndTrackMessage(userId: string, text: string): Promise<string | null> {
+    if (!this.connected) return null;
+    try {
+      const channelId = await this.getReplyChannel(userId);
+      const channel = await this.client.channels.fetch(channelId);
+      if (!channel || !channel.isTextBased()) return null;
+      const msg = await (channel as any).send(text.substring(0, 2000));
+      return msg.id;
+    } catch { return null; }
+  }
+
+  async editMessage(userId: string, messageId: string, newText: string): Promise<void> {
+    if (!this.connected) return;
+    try {
+      const channelId = await this.getReplyChannel(userId);
+      const channel = await this.client.channels.fetch(channelId);
+      if (!channel || !channel.isTextBased()) return;
+      const msg = await (channel as any).messages.fetch(messageId);
+      await msg.edit(newText.substring(0, 2000));
+    } catch { /* edit may fail */ }
+  }
+
   async sendTypingIndicator(userId: string): Promise<void> {
     if (!this.connected) return;
     try {

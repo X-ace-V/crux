@@ -328,6 +328,21 @@ export class TelegramService implements ChannelAdapter {
     });
   }
 
+  async sendAndTrackMessage(userId: string, text: string): Promise<string | null> {
+    if (!this.connected) return null;
+    try {
+      const msg = await this.bot.telegram.sendMessage(userId, text);
+      return String(msg.message_id);
+    } catch { return null; }
+  }
+
+  async editMessage(userId: string, messageId: string, newText: string): Promise<void> {
+    if (!this.connected) return;
+    try {
+      await this.bot.telegram.editMessageText(userId, Number(messageId), undefined, newText);
+    } catch { /* edit may fail if text unchanged or message too old */ }
+  }
+
   async sendTypingIndicator(userId: string): Promise<void> {
     if (!this.connected) return;
     try {

@@ -4,6 +4,7 @@ import { SessionState } from '../state.js';
 import { sendSSE } from '../services/sse.js';
 import { parseDiff } from '../utils/diffParser.js';
 import {
+  updateMessageFinals,
   updateLastEmptyAssistantMessage,
   appendMessagePart,
 } from '../services/storage/database.js';
@@ -77,31 +78,40 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
         // Process any queued diffs first
         processQueuedDiffs(sdkMessageId, sessionId, sessionState);
 
-        // Get accumulated data for this message (using SDK messageId for state lookup)
+        const dbMessageId = getDbMessageId(sdkMessageId, sessionState);
         const finalText = getFinalText(sdkMessageId, sessionState);
         const finalReasoning = getFinalReasoning(sdkMessageId, sessionState);
-        const allParts = getAllParts(sdkMessageId, sessionState);
 
         log.debug(
           `Saving message: ${sdkMessageId}\n` +
+          `  - DB ID: ${dbMessageId}\n` +
           `  - Text: ${finalText.length} chars\n` +
-          `  - Reasoning: ${finalReasoning.length} chars\n` +
-          `  - Parts: ${allParts.length}`
+          `  - Reasoning: ${finalReasoning.length} chars`
         );
 
-        // Finalize: set derived text fields + merge any parts that
-        // weren't saved incrementally (safety net)
-        const savedMessage = await updateLastEmptyAssistantMessage(
+        const updated = await updateMessageFinals(
           sessionId,
+          dbMessageId,
           finalText,
           finalReasoning || undefined,
-          allParts.length > 0 ? allParts : undefined
         );
 
-        if (savedMessage) {
-          log.debug(`Saved message ${sdkMessageId} -> DB ID: ${savedMessage.id}`);
+        if (updated) {
+          log.debug(`Saved message ${sdkMessageId} -> DB ID: ${dbMessageId}`);
         } else {
-          log.warn(`No message was updated for session: ${sessionId}`);
+          const allParts = getAllParts(sdkMessageId, sessionState);
+          const savedMessage = await updateLastEmptyAssistantMessage(
+            sessionId,
+            finalText,
+            finalReasoning || undefined,
+            allParts.length > 0 ? allParts : undefined,
+          );
+
+          if (savedMessage) {
+            log.warn(`Mapping fallback used for ${sdkMessageId} -> DB ID: ${savedMessage.id}`);
+          } else {
+            log.warn(`No message was updated for session: ${sessionId}`);
+          }
         }
 
       } catch (err) {

@@ -19,14 +19,22 @@ export const setCleanupSessionQueue = (fn: (sessionId: string) => void): void =>
   _cleanupSessionQueue = fn;
 };
 
+// Permanent cache — slugs never change once assigned
+const slugCache = new Map<string, string>();
+
 /**
  * Resolve Crux user slug from userId.
  * API keys and storage are organized by slug (e.g. 'shivansh'), not by user ID.
  */
 export const resolveSlug = async (cruxUserId: string | null): Promise<string | null> => {
   if (!cruxUserId) return null;
+  const cached = slugCache.get(cruxUserId);
+  if (cached) return cached;
+
   const cruxUser = await prisma.user.findUnique({ where: { id: cruxUserId }, select: { slug: true } });
-  return cruxUser?.slug || null;
+  const slug = cruxUser?.slug || null;
+  if (slug) slugCache.set(cruxUserId, slug);
+  return slug;
 };
 
 export const exitCurrentSession = async (

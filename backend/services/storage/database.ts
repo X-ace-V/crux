@@ -345,13 +345,6 @@ export const initDatabase = async (username?: string): Promise<void> => {
   prepareStatements();
 
   log.info('SQLite initialized at', sqlitePath);
-
-  // Fire-and-forget: catch up any pending summaries from previous runs
-  import('../ai/dailySummary.js').then(mod => {
-    mod.catchUpPendingSummaries().catch(err => {
-      log.error('Catch-up summaries failed:', err);
-    });
-  });
 };
 
 export const createSession = async (
@@ -627,27 +620,22 @@ export const appendMessagePart = async (
     return false;
   }
 
-  // Verify message exists
-  const msgRow = db.prepare(
-    `SELECT id FROM messages WHERE session_id = ? AND id = ?`
-  ).get(sessionId, messageId) as any;
+  try {
+    stmts.upsertPart.run({
+      sessionId,
+      messageId,
+      id: part.id,
+      type: part.type,
+      data: JSON.stringify(part),
+      partOrder: part.order || 0,
+      timestamp: part.timestamp || 0,
+    });
 
-  if (!msgRow) {
-    log.warn(`appendMessagePart: Message not found: ${messageId}`);
+    return true;
+  } catch (err) {
+    log.warn(`appendMessagePart failed for ${messageId}:`, err);
     return false;
   }
-
-  stmts.upsertPart.run({
-    sessionId,
-    messageId,
-    id: part.id,
-    type: part.type,
-    data: JSON.stringify(part),
-    partOrder: part.order || 0,
-    timestamp: part.timestamp || 0,
-  });
-
-  return true;
 };
 
 export const updateMessageFinals = async (
@@ -792,10 +780,8 @@ export const updateLastEmptyAssistantMessage = async (
 
 export const getSessionsNeedingSummary = async (): Promise<ChatSession[]> => {
   const rows = stmts.getSessionsNeedingSummary.all() as any[];
-  return rows.map(row => {
-    const messages = loadMessages(row.id);
-    return rowToSession(row, messages);
-  });
+  // Only load session metadata — messages are loaded lazily by generateSessionSummary
+  return rows.map(row => rowToSession(row, []));
 };
 
 // --- Telegram Link Table (Neon PostgreSQL via Prisma) ---
@@ -868,11 +854,18 @@ export const completeTelegramLink = async (
 
 // ── Flow B: Telegram → Web (new auth flow) ──
 
+const telegramLinkCache = new Map<string, { result: TelegramLink | null; expiresAt: number }>();
+
 export const getLinkedTelegramUser = async (telegramUserId: string): Promise<TelegramLink | null> => {
+  const cached = telegramLinkCache.get(telegramUserId);
+  if (cached && cached.expiresAt > Date.now()) return cached.result;
+
   const row = await prisma.telegramLink.findFirst({
     where: { telegramUserId, status: 'linked' },
   });
-  return row ? toTelegramLink(row) : null;
+  const result = row ? toTelegramLink(row) : null;
+  telegramLinkCache.set(telegramUserId, { result, expiresAt: Date.now() + 30000 });
+  return result;
 };
 
 export const getLinkedTelegramByCruxUser = async (cruxUserId: string): Promise<TelegramLink | null> => {
@@ -938,15 +931,25 @@ export interface DiscordLink {
   createdAt: string;
 }
 
+const discordLinkCache = new Map<string, { result: DiscordLink | null; expiresAt: number }>();
+
 export const getLinkedDiscordUser = async (discordUserId: string): Promise<DiscordLink | null> => {
+  const cached = discordLinkCache.get(discordUserId);
+  if (cached && cached.expiresAt > Date.now()) return cached.result;
+
   const row = await prisma.channelLink.findUnique({
     where: { channelType_channelUserId: { channelType: 'discord', channelUserId: discordUserId } },
   });
-  if (!row || row.status !== 'approved' || !row.cruxUserId) return null;
-  return {
+  if (!row || row.status !== 'approved' || !row.cruxUserId) {
+    discordLinkCache.set(discordUserId, { result: null, expiresAt: Date.now() + 30000 });
+    return null;
+  }
+  const result: DiscordLink = {
     id: row.id, discordUserId: row.channelUserId, displayName: row.displayName,
     cruxUserId: row.cruxUserId, status: row.status, createdAt: row.createdAt.toISOString(),
   };
+  discordLinkCache.set(discordUserId, { result, expiresAt: Date.now() + 30000 });
+  return result;
 };
 
 export const getLinkedDiscordByCruxUser = async (cruxUserId: string): Promise<DiscordLink | null> => {

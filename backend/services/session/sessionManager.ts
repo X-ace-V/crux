@@ -10,7 +10,6 @@ import {
   MAX_CONCURRENT_SESSIONS,
   getUserPaths,
 } from '../../config.js';
-import { ensureUserDataDir } from '../storage/storage.js';
 import {
   globalState,
   createSessionState,
@@ -24,7 +23,6 @@ import {
   killSessionServer,
 } from './opencode.js';
 import { getAllProviderKeys } from '../storage/apiKeys.js';
-import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 import { generateSessionSummary } from '../ai/dailySummary.js';
 import { getSession as getDbSession } from '../storage/database.js';
 import { createLogger } from '../../utils/logger.js';
@@ -116,7 +114,8 @@ export const createSession = async (opts: {
   // Create SDK client
   createClient(sessionState, serverUrl);
 
-  // Authenticate all stored provider keys (per-user)
+  // Authenticate stored provider keys.
+  // If a provider is already selected for this session, only auth that one.
   const storedKeys = getAllProviderKeys(username);
 
   // Fallback: if no stored keys, try GEMINI_API_KEY env var
@@ -125,9 +124,17 @@ export const createSession = async (opts: {
     log.debug('No stored keys, using GEMINI_API_KEY env var as fallback');
   }
 
-  // Authenticate all providers in parallel
+  const authKeys = provider
+    ? storedKeys.filter((key) => key.id === provider)
+    : storedKeys;
+
+  if (provider && authKeys.length === 0) {
+    log.warn(`No API key found for selected provider ${provider} in session ${sessionId}`);
+  }
+
+  // Authenticate the needed providers in parallel
   const authResults = await Promise.allSettled(
-    storedKeys.map(async ({ id, apiKey }) => {
+    authKeys.map(async ({ id, apiKey }) => {
       await retryWithBackoff(async () => {
         await authenticate(sessionState, id, apiKey);
       }, 10, 500);

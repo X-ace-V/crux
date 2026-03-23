@@ -88,6 +88,12 @@ export interface ChannelAdapter {
   /** Send a text message to a user */
   sendTextMessage(userId: string, text: string): Promise<void>;
 
+  /** Send a text message and return the platform message ID (for later editing) */
+  sendAndTrackMessage?(userId: string, text: string): Promise<string | null>;
+
+  /** Edit an existing message by platform message ID */
+  editMessage?(userId: string, messageId: string, newText: string): Promise<void>;
+
   /** Show typing/composing indicator */
   sendTypingIndicator(userId: string): Promise<void>;
 

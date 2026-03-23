@@ -22,6 +22,13 @@ import { processQueuedDiffs } from './sessionHandlers.js';
 import { recordUsage } from '../services/usage/usage.js';
 import { createLogger } from '../utils/logger.js';
 import { logTokenDistribution } from '../utils/tokenEstimator.js';
+import {
+  onChannelReasoning,
+  onChannelTextStarted,
+  onChannelToolUpdate,
+  onChannelAgentSwitch,
+  onChannelTextStream,
+} from '../channels/channelProgress.js';
 
 const log = createLogger('MESSAGE');
 
@@ -184,6 +191,8 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
       }, sessionState);
     }
 
+    onChannelReasoning(sessionState, part.text);
+
     // Send SSE - frontend should APPEND to thinking panel
     sendSSE('agent_reasoning', {
       id: partId,
@@ -229,7 +238,10 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
       thinkingComplete: textJustStarted,
     });
 
+    onChannelTextStream(sessionState, part.text);
+
     if (textJustStarted) {
+      onChannelTextStarted(sessionState);
       sendSSE('thinking_complete', {
         messageId: messageId,
         sessionId: sessionId,
@@ -293,6 +305,8 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
       }
     }
 
+    onChannelToolUpdate(sessionState, toolName, status, title);
+
     // Send SSE
     sendSSE('agent_tool', {
       ...parsed,
@@ -339,6 +353,8 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
     sessionState.activeAgent = agentName;
     log.info(`Switched to agent: ${agentName}`);
 
+    onChannelAgentSwitch(sessionState, agentName);
+
     sendSSE('agent_switch', {
       agentName,
       messageId: messageId,
@@ -351,6 +367,8 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
     const agentName = part.agent || 'unknown';
     const description = part.description || '';
     log.info(`Subtask dispatched to ${agentName}: ${description.substring(0, 80)}`);
+
+    onChannelAgentSwitch(sessionState, agentName, description);
 
     sendSSE('agent_subtask', {
       agentName,

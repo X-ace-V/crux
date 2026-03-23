@@ -27,12 +27,24 @@ const getModelsPath = (username?: string): string => {
   return getUserPaths(username).modelsPath;
 };
 
+// Short-lived cache to avoid re-reading models.json from disk on every call
+const modelsCache = new Map<string, { data: ModelsData; expiresAt: number }>();
+const MODELS_CACHE_TTL = 10000;
+
 const loadModels = (userId?: string): ModelsData => {
-  return safeReadJSON<ModelsData>(getModelsPath(userId), {});
+  const key = userId || '__global__';
+  const cached = modelsCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.data;
+
+  const data = safeReadJSON<ModelsData>(getModelsPath(userId), {});
+  modelsCache.set(key, { data, expiresAt: Date.now() + MODELS_CACHE_TTL });
+  return data;
 };
 
 const saveModels = (data: ModelsData, userId?: string): void => {
   safeWriteJSON(getModelsPath(userId), data);
+  // Invalidate cache on write
+  modelsCache.delete(userId || '__global__');
 };
 
 export const isValidProvider = (id: string): id is ProviderId => {

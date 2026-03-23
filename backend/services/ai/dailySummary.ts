@@ -531,18 +531,17 @@ export const catchUpPendingSummaries = async (): Promise<void> => {
       return;
     }
 
-    log.info(`Catch-up: ${pending.length} session(s) need summaries`);
+    // Filter to only sessions with a valid userId
+    const actionable = pending.filter(s => !!s.userId);
+    if (actionable.length === 0) {
+      log.info(`Catch-up: ${pending.length} session(s) flagged but none have userId, skipping`);
+      return;
+    }
 
-    const summaryPromises: Promise<void>[] = [];
-    for (const session of pending) {
-      // Skip sessions without userId — can't resolve per-user storage path
-      if (!session.userId) {
-        log.debug(`Skipping summary for ${session.id}: no userId`);
-        continue;
-      }
+    log.info(`Catch-up: processing ${actionable.length} of ${pending.length} session(s) sequentially`);
 
-      // Use a default provider/model — the session's original provider may not matter
-      // since we use cheap summary models anyway. Try google first, then any available.
+    // Process one at a time to avoid saturating the event loop and LLM rate limits
+    for (const session of actionable) {
       const providers = ['google', 'openai', 'anthropic', 'deepseek', 'grok', 'qwen'];
       let provider = 'google';
       let model = 'gemini-2.5-flash';
@@ -555,16 +554,12 @@ export const catchUpPendingSummaries = async (): Promise<void> => {
         }
       }
 
-      summaryPromises.push(
-        generateSessionSummary(session.id, provider, model, session.userId).catch(err => {
-          log.error(`Catch-up failed for ${session.id}:`, err);
-        })
-      );
+      await generateSessionSummary(session.id, provider, model, session.userId).catch(err => {
+        log.error(`Catch-up failed for ${session.id}:`, err);
+      });
     }
 
-    // Wait for all summaries to complete before returning
-    await Promise.all(summaryPromises);
-    log.info(`Catch-up complete: ${pending.length} session(s) processed`);
+    log.info(`Catch-up complete: ${actionable.length} session(s) processed`);
   } catch (err) {
     log.error('Catch-up scan failed:', err);
   }

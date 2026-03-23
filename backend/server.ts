@@ -196,6 +196,28 @@ try {
   await fastify.listen({ port: PORT });
   startSSEHeartbeat();
   log.info(`Running on http://localhost:${PORT}`);
+
+  // Background: catch up pending summaries + profiles (runs after server is fully ready)
+  // Delayed so it never interferes with first user request or channel message
+  setTimeout(async () => {
+    try {
+      // Find all user directories and init DB + catch-up for each
+      const entries = fs.readdirSync(CRUX_DATA_DIR, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        const dbPath = path.join(CRUX_DATA_DIR, entry.name, 'crux.db');
+        if (!fs.existsSync(dbPath)) continue;
+
+        const { initDatabase } = await import('./services/storage/database.js');
+        await initDatabase(entry.name);
+        const { catchUpPendingSummaries } = await import('./services/ai/dailySummary.js');
+        await catchUpPendingSummaries();
+        log.info(`Background catch-up complete for user: ${entry.name}`);
+      }
+    } catch (err) {
+      log.error('Background catch-up failed:', err);
+    }
+  }, 10000);
 } catch (err) {
   log.error('Failed to start server:', err);
   process.exit(1);

@@ -21,6 +21,7 @@ import {
   createSession as dbCreateSession,
   getAllSessions,
   updateSession,
+  initDatabase,
 } from '../services/storage/database.js';
 import { getAllProviderKeys } from '../services/storage/apiKeys.js';
 import { getDynamicDefaults, getDefaultModelForProvider, PROVIDER_MODEL_MAP } from '../config/modelConfig.js';
@@ -197,8 +198,12 @@ export const handleButtonPress = async (
   const user = await getUser(channelType, userId);
   const sessionState = user?.cruxSessionId ? smGetSession(user.cruxSessionId) : null;
 
+  // Ensure DB is initialized for any button action that may need it
+  const slug = await resolveSlug(user?.cruxUserId ?? null);
+  if (slug) await initDatabase(slug);
+
   if (action === 'provider') {
-    const resolvedUsername = sessionState?.username;
+    const resolvedUsername = sessionState?.username || slug;
     if (!resolvedUsername) return;
     const storedKeys = getAllProviderKeys(resolvedUsername);
     const fakeMsg: ChannelMessage = {
@@ -399,6 +404,10 @@ const handleDynamicProjectCommand = async (
       await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
       return;
     }
+
+    // Bind early so messages arriving during setup queue instead of creating duplicate sessions
+    await bindSession(msg.channelType, msg.channelUserId, sessionId);
+
     const sessionState = await smCreateSession({
       sessionId,
       userId: cruxUserId,
@@ -407,7 +416,8 @@ const handleDynamicProjectCommand = async (
       sandboxMode: false,
     });
 
-    await dbCreateSession(sessionId, 'opencode', project.path);
+    await initDatabase(cruxUsername);
+    await dbCreateSession(sessionId, 'opencode', project.path, null, cruxUsername);
 
     const storedKeys = getAllProviderKeys(cruxUsername);
     const { provider, model } = getDynamicDefaults(() => storedKeys);
@@ -424,7 +434,6 @@ const handleDynamicProjectCommand = async (
 
     startEventListener(sessionState);
 
-    await bindSession(msg.channelType, msg.channelUserId, sessionId);
     const binding: ChannelSessionBinding = {
       channelType: msg.channelType,
       channelUserId: msg.channelUserId,
@@ -456,6 +465,15 @@ const handleSessionsCommand = async (
   adapter: ChannelAdapter,
 ): Promise<void> => {
   try {
+    // Ensure DB is initialized before querying sessions
+    const chUser = await getUser(msg.channelType, msg.channelUserId);
+    const slug = await resolveSlug(chUser?.cruxUserId ?? null);
+    if (!slug) {
+      await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
+      return;
+    }
+    await initDatabase(slug);
+
     const sessions = await getAllSessions();
 
     if (sessions.length === 0) {
@@ -496,6 +514,15 @@ const handleContinueCommand = async (
   }
 
   try {
+    // Ensure DB is initialized before querying sessions
+    const continueChUser = await getUser(msg.channelType, msg.channelUserId);
+    const continueSlug = await resolveSlug(continueChUser?.cruxUserId ?? null);
+    if (!continueSlug) {
+      await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
+      return;
+    }
+    await initDatabase(continueSlug);
+
     const sessions = await getAllSessions();
     const match = sessions.find((s) => s.title?.toLowerCase().includes(searchTerm.toLowerCase()));
 
@@ -520,6 +547,10 @@ const handleContinueCommand = async (
       await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
       return;
     }
+    // Bind early so messages arriving during setup queue instead of creating duplicate sessions
+    await bindSession(msg.channelType, msg.channelUserId, sessionId);
+
+    await initDatabase(continueSlugForKeys);
     const storedKeys = getAllProviderKeys(continueSlugForKeys);
     const { provider, model } = getDynamicDefaults(() => storedKeys);
 
@@ -566,7 +597,6 @@ const handleContinueCommand = async (
 
     startEventListener(sessionState);
 
-    await bindSession(msg.channelType, msg.channelUserId, sessionId);
     const binding: ChannelSessionBinding = {
       channelType: msg.channelType,
       channelUserId: msg.channelUserId,
