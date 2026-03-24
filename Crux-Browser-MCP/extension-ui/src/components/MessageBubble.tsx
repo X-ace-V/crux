@@ -9,7 +9,7 @@ export default function MessageBubble({ message }: Props) {
   if (message.role === 'user') {
     return (
       <div className="flex justify-end mb-4 animate-fade-in">
-        <div className="max-w-[75%] px-4 py-2.5 rounded-[12px] bg-accent-surface dark:bg-accent-dark-surface text-light-text-primary dark:text-white text-sm font-satoshi whitespace-pre-wrap break-words">
+        <div className="max-w-[75%] px-4 py-2.5 rounded-xl bg-accent-surface dark:bg-accent-dark-surface text-light-text-primary dark:text-white text-sm font-satoshi whitespace-pre-wrap wrap-break-word">
           {message.content}
         </div>
       </div>

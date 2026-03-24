@@ -54,7 +54,7 @@ export default function ChatInput() {
   return (
     <div className="px-3 pb-3 pt-1">
       <div
-        className={`rounded-[16px] overflow-hidden transition-colors ${
+        className={`rounded-2xl overflow-hidden transition-colors ${
           isDark ? 'bg-dark-input' : 'bg-light-input'
         }`}
         style={isDark ? undefined : {
@@ -66,7 +66,7 @@ export default function ChatInput() {
         {images.length > 0 && (
           <div className="flex gap-2 px-4 pt-3 overflow-x-auto">
             {images.map((img, i) => (
-              <div key={i} className="relative flex-shrink-0 w-14 h-14 rounded-lg overflow-hidden group">
+              <div key={i} className="relative shrink-0 w-14 h-14 rounded-lg overflow-hidden group">
                 <img
                   src={URL.createObjectURL(img)}
                   alt={img.name}
@@ -136,7 +136,7 @@ export default function ChatInput() {
                 }}
                 title="Stop"
               >
-                <svg className="w-3 h-3" viewBox="0 0 24 24" fill={isDark ? '#141414' : '#3D3D3A'}>
+                <svg className="w-5 h-5" viewBox="0 0 24 24" fill={isDark ? '#141414' : '#3D3D3A'}>
                   <rect x="6" y="6" width="12" height="12" rx="2" />
                 </svg>
               </button>
