@@ -36,12 +36,11 @@ import {
   getGoogleWorkspaceCredentialPaths,
 } from '../services/mcp/mcpAuth.js';
 import {
-  isConnectorConnected,
   markConnectorConnected,
   getConnectorAuthData,
 } from '../services/mcp/connectors.js';
 import { exitCurrentSession, injectSystemPrompt, resolveSlug } from './sessionHelpers.js';
-import { clearSessionBuffer } from './channelRouter.js';
+import { clearSessionBuffer, markSessionNeedsTitle } from './channelRouter.js';
 import type {
   ChannelAdapter,
   ChannelMessage,
@@ -430,6 +429,7 @@ const handleDynamicProjectCommand = async (
 
     await initDatabase(cruxUsername);
     await dbCreateSession(sessionId, 'opencode', project.path, null, cruxUsername);
+    markSessionNeedsTitle(sessionId);
 
     const storedKeys = getAllProviderKeys(cruxUsername);
     const { provider, model } = getDynamicDefaults(() => storedKeys);
@@ -693,7 +693,6 @@ const handleMcpCommand = async (
   try {
     const client = sessionState.client;
     const channelUserId = sessionState.userId || '';
-    const alreadyConnected = await isConnectorConnected(channelUserId, mcpId);
 
     if (authConfig.type === 'local' && authConfig.authType === 'custom_oauth') {
       if (!await hasGoogleWorkspaceCredentials(channelUserId)) {
@@ -711,20 +710,49 @@ const handleMcpCommand = async (
     }
 
     if (sessionState.activeMcpId && sessionState.activeMcpId !== mcpId) {
+      const prevMcpId = sessionState.activeMcpId;
       try {
-        await client.mcp.disconnect({ path: { name: sessionState.activeMcpId } });
+        await client.mcp.disconnect({ path: { name: prevMcpId } });
       } catch { /* ignore */ }
+      sessionState.connectedMcpIds.delete(prevMcpId);
       sessionState.activeMcpId = null;
     }
 
-    if (!alreadyConnected) {
+    // Use per-session check (not DB) — each OpenCode server is fresh and
+    // needs client.mcp.add() even if the user connected this MCP before
+    if (!sessionState.connectedMcpIds.has(mcpId)) {
       await registerMCPWithSession(client, mcpId, authConfig, channelUserId);
     }
 
     await client.mcp.connect({ path: { name: mcpId } });
 
     sessionState.activeMcpId = mcpId;
+    sessionState.connectedMcpIds.add(mcpId);
     await markConnectorConnected(channelUserId, mcpId);
+
+    // Notify the AI that new tools are available (matches web flow)
+    const opcSessionId = sessionState.opencodeSession?.id;
+    if (opcSessionId) {
+      let toolList = '';
+      try {
+        const result = await client.tool.ids();
+        const allTools: string[] = (result.data as string[]) || [];
+        const mcpTools = allTools.filter((t: string) => t.startsWith(`mcp_${mcpId}_`) || t.startsWith(`${mcpId}_`));
+        if (mcpTools.length > 0) {
+          toolList = `\nAvailable tools:\n${mcpTools.map((t: string) => `- ${t}`).join('\n')}`;
+        }
+      } catch { /* tool.ids() is experimental */ }
+
+      await client.session.prompt({
+        path: { id: opcSessionId },
+        body: {
+          noReply: true,
+          parts: [{ type: 'text', text: `[System] MCP "${authConfig.name}" has been connected. You now have access to ${authConfig.name} tools.${toolList}\nUse these tools when the user asks for ${authConfig.name}-related tasks.` }],
+        },
+      }).catch((err: any) => {
+        log.warn(`Failed to notify agent of MCP connect:`, err?.message);
+      });
+    }
 
     await adapter.sendTextMessage(msg.channelUserId, `Connected MCP: *${authConfig.name}*`);
     log.info(`MCP connected: ${mcpId} for session ${sessionState.sessionId}`);

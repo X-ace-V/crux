@@ -230,6 +230,21 @@ export class TelegramService implements ChannelAdapter {
       }
     });
 
+    // Handle inline keyboard button presses (callback queries)
+    this.bot.on('callback_query', async (ctx) => {
+      if (!this.onButtonPress) return;
+
+      const userId = ctx.from.id.toString();
+      const data = (ctx.callbackQuery as any).data;
+      if (!data) return;
+
+      try {
+        await ctx.answerCbQuery();
+      } catch { /* ignore */ }
+
+      this.onButtonPress(userId, data);
+    });
+
     // Handle document attachments (gated by auth)
     this.bot.on('document', async (ctx) => {
       if (!this.onMessage) return;

@@ -44,6 +44,8 @@ import type {
 } from './types.js';
 import { sendChannelError } from './errors/channelErrors.js';
 import { setAdaptersRef, startTypingLoop, cleanupSession, finalizeStream, STREAM_MESSAGE_MAX_LENGTH } from './channelProgress.js';
+import { generateTitle } from '../services/ai/titleGenerator.js';
+import { sendSSE } from '../services/sse.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('CHANNEL');
@@ -59,6 +61,14 @@ const userQueues = new Map<string, Promise<void>>();
 
 const processedMessages = new Map<string, number>();
 const DEDUP_TTL = 5 * 60 * 1000;
+
+// Sessions that need a title generated on first user message (no DB query needed)
+const sessionsNeedingTitle = new Set<string>();
+
+/** Mark a session to get an AI-generated title on its first user message */
+export const markSessionNeedsTitle = (sessionId: string): void => {
+  sessionsNeedingTitle.add(sessionId);
+};
 
 // ---------------------------------------------------------------------------
 // Per-session prompt queue
@@ -384,6 +394,15 @@ const firePrompt = async (
     },
   ]);
 
+  // Generate title on first message (fire-and-forget, no blocking)
+  if (sessionsNeedingTitle.has(sessionState.sessionId)) {
+    sessionsNeedingTitle.delete(sessionState.sessionId);
+    generateTitle(msg.text, sessionState.username || undefined).then(async (title) => {
+      await updateSession(sessionState.sessionId, { title });
+      sendSSE('session_updated', { sessionId: sessionState.sessionId, title });
+    }).catch(() => {});
+  }
+
   const promptParts: any[] = [];
 
   if (msg.fileAttachment) {
@@ -531,6 +550,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
     });
 
     log.info(`Created session ${sessionId} for ${msg.channelType}:${msg.channelUserId}`);
+    sessionsNeedingTitle.add(sessionId);
 
     await initDatabase(resolvedUsername);
     await dbCreateSession(sessionId, 'sandbox', null, sessionState.sandboxPath, resolvedUsername);

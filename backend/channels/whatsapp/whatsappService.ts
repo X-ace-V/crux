@@ -64,6 +64,12 @@ export class WhatsAppService implements ChannelAdapter {
   private currentQR: string | null = null;
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 10;
+  private shuttingDown = false;
+  private initializing = false;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // In-memory menu state for numbered reply detection (no DB hit)
+  private pendingMenus = new Map<string, MenuItem[]>();
 
   isConnected(): boolean {
     return this.connected;
@@ -74,11 +80,26 @@ export class WhatsAppService implements ChannelAdapter {
   }
 
   async initialize(): Promise<void> {
+    if (this.initializing) {
+      log.warn('Already initializing — skipping duplicate call');
+      return;
+    }
+    this.initializing = true;
+    this.shuttingDown = false;
+
+    // Clean up any existing socket before creating a new one
+    if (this.socket) {
+      try { this.socket.ev.removeAllListeners(); } catch {}
+      try { this.socket.end(undefined); } catch {}
+      this.socket = null;
+    }
+
     log.info('Initializing...');
 
     try {
       await loadBaileys();
     } catch (err) {
+      this.initializing = false;
       log.error('Failed to load Baileys:', err);
       sendChannelError('whatsapp', 'INIT_FAILED');
       throw err;
@@ -111,8 +132,15 @@ export class WhatsAppService implements ChannelAdapter {
       },
     });
 
+    // Capture socket reference for closure — if initialize() is called again,
+    // this closure should not trigger reconnects for the replaced socket
+    const currentSocket = this.socket;
+
     // Connection updates
     this.socket.ev.on('connection.update', (update: any) => {
+      // Ignore events from a replaced socket
+      if (this.socket !== currentSocket) return;
+
       const { connection, lastDisconnect, qr } = update;
 
       if (qr) {
@@ -124,6 +152,10 @@ export class WhatsAppService implements ChannelAdapter {
       if (connection === 'close') {
         this.connected = false;
         this.currentQR = null;
+        this.initializing = false;
+
+        // Don't reconnect if shutdown was intentional
+        if (this.shuttingDown) return;
 
         const statusCode = lastDisconnect?.error?.output?.statusCode;
         const reason = lastDisconnect?.error?.output?.payload?.error;
@@ -131,22 +163,20 @@ export class WhatsAppService implements ChannelAdapter {
         log.info(`Connection closed: ${reason || statusCode || 'unknown'}`);
 
         if (statusCode === DisconnectReason?.loggedOut) {
-          // Auth invalidated — clear saved auth and re-initialize for fresh QR
           log.info('Logged out. Clearing auth and generating fresh QR...');
           sendSSE('whatsapp_status', { status: 'logged_out' });
           sendChannelError('whatsapp', 'LOGGED_OUT');
           this.socket = null;
           this.clearAuthState();
           this.reconnectAttempts = 0;
-          setTimeout(() => this.initialize(), 1500);
+          this.scheduleReconnect(1500);
         } else if (this.reconnectAttempts < this.maxReconnectAttempts) {
-          // Reconnect with exponential backoff
           this.reconnectAttempts++;
           const delay = Math.min(1000 * Math.pow(1.5, this.reconnectAttempts), 30000);
           log.info(`Reconnecting in ${Math.round(delay)}ms (attempt ${this.reconnectAttempts})`);
           sendSSE('whatsapp_status', { status: 'reconnecting', attempt: this.reconnectAttempts });
           sendChannelError('whatsapp', 'CONNECTION_LOST', undefined, true);
-          setTimeout(() => this.initialize(), delay);
+          this.scheduleReconnect(delay);
         } else {
           log.error('Max reconnection attempts reached');
           sendSSE('whatsapp_status', { status: 'disconnected' });
@@ -158,6 +188,7 @@ export class WhatsAppService implements ChannelAdapter {
         this.connected = true;
         this.currentQR = null;
         this.reconnectAttempts = 0;
+        this.initializing = false;
         log.info('Connected successfully');
         sendSSE('whatsapp_status', { status: 'connected' });
       }
@@ -183,6 +214,15 @@ export class WhatsAppService implements ChannelAdapter {
         const channelUserId = msg.key.remoteJid!;
         const displayName =
           msg.pushName || channelUserId.split('@')[0];
+
+        // Handle interactive list response (user selected from a list message)
+        const listResponse = msg.message?.listResponseMessage?.singleSelectReply?.selectedRowId;
+        if (listResponse) {
+          if (this.onButtonPress) {
+            this.onButtonPress(channelUserId, listResponse);
+          }
+          continue;
+        }
 
         // Extract text
         let text =
@@ -215,6 +255,23 @@ export class WhatsAppService implements ChannelAdapter {
 
         if (!text.trim() && !fileAttachment) continue;
 
+        // Check for numbered reply to a pending menu
+        const pendingMenu = this.pendingMenus.get(channelUserId);
+        if (pendingMenu && !fileAttachment && /^\d+$/.test(text.trim())) {
+          const idx = parseInt(text.trim(), 10) - 1;
+          if (idx >= 0 && idx < pendingMenu.length) {
+            this.pendingMenus.delete(channelUserId);
+            if (this.onButtonPress) {
+              this.onButtonPress(channelUserId, pendingMenu[idx].id);
+            }
+            continue;
+          }
+        }
+        // Any non-number message clears the pending menu
+        if (pendingMenu) {
+          this.pendingMenus.delete(channelUserId);
+        }
+
         const channelMsg: ChannelMessage = {
           channelType: 'whatsapp',
           channelUserId,
@@ -236,8 +293,17 @@ export class WhatsAppService implements ChannelAdapter {
   }
 
   async shutdown(): Promise<void> {
+    this.shuttingDown = true;
+    this.initializing = false;
+
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+
     if (this.socket) {
       log.info('Shutting down...');
+      try { this.socket.ev.removeAllListeners(); } catch {}
       this.socket.end(undefined);
       this.socket = null;
       this.connected = false;
@@ -245,6 +311,14 @@ export class WhatsAppService implements ChannelAdapter {
   }
 
   async logout(): Promise<void> {
+    this.shuttingDown = true;
+    this.initializing = false;
+
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+
     if (this.socket) {
       log.info('Logging out...');
       try {
@@ -252,12 +326,25 @@ export class WhatsAppService implements ChannelAdapter {
       } catch (err) {
         log.warn('Logout call failed, forcing shutdown:', err);
       }
+      try { this.socket.ev.removeAllListeners(); } catch {}
       this.socket.end(undefined);
       this.socket = null;
       this.connected = false;
       this.currentQR = null;
     }
     this.clearAuthState();
+  }
+
+  private scheduleReconnect(delay: number): void {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+    }
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.initialize().catch((err) => {
+        log.error('Reconnect failed:', err);
+      });
+    }, delay);
   }
 
   private clearAuthState(): void {
@@ -294,31 +381,25 @@ export class WhatsAppService implements ChannelAdapter {
     userId: string,
     title: string,
     body: string,
-    buttonText: string,
+    _buttonText: string,
     items: MenuItem[],
   ): Promise<void> {
     if (!this.socket) throw new Error('WhatsApp not connected');
 
-    // WhatsApp interactive list message
-    const listMessage = {
-      text: `*${title}*\n\n${body}`,
-      footer: `Tap "${buttonText}" to see options`,
-      title,
-      buttonText,
-      sections: [
-        {
-          title,
-          rows: items.map((item) => ({
-            title: item.title,
-            rowId: item.id,
-            description: item.description || '',
-          })),
-        },
-      ],
-    };
+    // Store menu for numbered reply detection
+    this.pendingMenus.set(userId, items);
+
+    // WhatsApp doesn't support interactive list messages reliably —
+    // send a numbered text menu instead
+    const lines = [`*${title}*`, '', body, ''];
+    items.forEach((item, i) => {
+      const desc = item.description ? ` — _${item.description}_` : '';
+      lines.push(`*${i + 1}.* ${item.title}${desc}`);
+    });
+    lines.push('', '_Reply with a number to select._');
 
     try {
-      await this.socket.sendMessage(userId, listMessage);
+      await this.socket.sendMessage(userId, { text: lines.join('\n') });
     } catch (err) {
       sendChannelError('whatsapp', 'SEND_FAILED');
       throw err;
