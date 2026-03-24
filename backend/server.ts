@@ -41,7 +41,15 @@ const httpLog = createLogger('HTTP');
 const fastify = Fastify({ logger: false });
 
 await fastify.register(cors, {
-  origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+  origin: (origin, cb) => {
+    const allowed = process.env.CORS_ORIGIN || 'http://localhost:5173';
+    // Allow: configured origin, chrome extensions (browser extension sidepanel), and no-origin (server-to-server)
+    if (!origin || origin === allowed || origin.startsWith('chrome-extension://')) {
+      cb(null, true);
+    } else {
+      cb(null, false);
+    }
+  },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
 });

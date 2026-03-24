@@ -44192,7 +44192,7 @@ ${sanitizedStack}` : message2
       if (message2.type === BACKGROUND_MESSAGE_TYPES.GET_SERVER_STATUS) {
         sendResponse({
           success: true,
-          serverStatus: currentServerStatus,
+          serverStatus: { ...currentServerStatus, port: 3000, isRunning: true },
           connected: nativePort !== null
         });
         return true;

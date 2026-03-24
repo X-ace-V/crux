@@ -66,6 +66,7 @@ import { listFilesRoute, readFileRoute } from './files.js';
 import { registerChannelRoutes } from './channels.js';
 import { listAgentsRoute, liveAgentsRoute } from './agents.js';
 import { rl } from '../middleware/rateLimit.js';
+import { registerBrowserExtensionRoutes } from './browser-extension/index.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   // Auth routes (must be registered before other routes so /api/auth/* is matched)
@@ -167,4 +168,7 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
 
   // --- Channel Integration Routes ---
   registerChannelRoutes(fastify);
+
+  // --- Browser Extension Agent Routes (/agent/*) ---
+  registerBrowserExtensionRoutes(fastify);
 };
