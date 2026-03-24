@@ -157,12 +157,15 @@ function handlePartUpdated(properties: Record<string, any>, agentSession: AgentS
     });
   }
 
-  // REASONING — thinking tokens (send as status so extension knows AI is thinking)
+  // REASONING — send full reasoning text so extension can parse labels
   else if (part.type === 'reasoning' && part.text) {
-    sendAgentSSE(sessionId, 'status', {
+    log.debug(`Reasoning event: ${part.text.substring(0, 80)}...`);
+
+    sendAgentSSE(sessionId, 'reasoning', {
+      id: part.id || `reasoning-${Date.now()}`,
       sessionId,
       requestId,
-      status: 'running',
+      text: part.text,
     });
   }
 }

@@ -1,0 +1,77 @@
+export interface Message {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  isStreaming?: boolean;
+  isFinal?: boolean;
+  inlineBlocks?: InlineBlock[];
+  createdAt: string;
+}
+
+export type InlineBlock =
+  | { type: 'text'; content: string }
+  | { type: 'tools'; items: ToolItem[] }
+  | { type: 'reasoning'; steps: ThinkingStep[] };
+
+export interface ThinkingStep {
+  id: string;
+  title: string;
+  subEvents: { type: 'status'; text: string }[];
+}
+
+export interface ToolItem {
+  id: string;
+  tool: string;
+  title: string;
+  status: 'pending' | 'running' | 'completed' | 'error';
+  input?: Record<string, unknown>;
+  output?: Record<string, unknown>;
+}
+
+export type ToolCall = ToolItem;
+
+export interface SSEEvent {
+  type: 'connected' | 'message' | 'usage' | 'status' | 'error' | 'heartbeat' | 'reasoning';
+  data: Record<string, unknown>;
+}
+
+export interface SSEMessageData {
+  id?: string;
+  sessionId?: string;
+  role?: 'user' | 'assistant';
+  content?: string;
+  messageType?: 'chat' | 'tool_use';
+  requestId?: string;
+  isStreaming?: boolean;
+  isFinal?: boolean;
+  metadata?: {
+    tool?: string;
+    status?: 'pending' | 'running' | 'completed' | 'error';
+    input?: Record<string, unknown>;
+    output?: Record<string, unknown>;
+    title?: string;
+  };
+  createdAt?: string;
+}
+
+export interface SSEReasoningData {
+  id?: string;
+  sessionId?: string;
+  requestId?: string;
+  text?: string;
+}
+
+export interface SSEUsageData {
+  sessionId?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalCostUsd?: number;
+  durationMs?: number;
+  numTurns?: number;
+}
+
+export interface SSEStatusData {
+  sessionId?: string;
+  requestId?: string;
+  status?: 'running' | 'completed' | 'cancelled' | 'error';
+}

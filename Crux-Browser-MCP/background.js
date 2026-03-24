@@ -44125,7 +44125,17 @@ ${sanitizedStack}` : message2
     chrome.runtime.onInstalled.addListener(() => {
       void ensureNativeConnected("onInstalled").catch(() => {
       });
+      // Auto-initialize semantic engine with default model (background download)
+      setTimeout(() => {
+        initializeDefaultSemanticEngine().catch((e) => {
+          console.warn("Auto-init semantic engine failed:", e);
+        });
+      }, 5000);
     });
+    // Open sidepanel directly when extension icon is clicked (no popup)
+    if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
+      chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+    }
     chrome.runtime.onMessage.addListener((message2, _sender, sendResponse) => {
       if (message2 && message2.type === "call_tool" && message2.name) {
         handleCallTool({ name: message2.name, args: message2.args }).then((res) => sendResponse({ success: true, result: res })).catch(

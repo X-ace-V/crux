@@ -1,0 +1,91 @@
+import { useEffect, useRef, useCallback } from 'react';
+import { BASE_URL, SSE_RECONNECT_DELAY, MAX_SSE_RETRIES } from '../lib/constants';
+import type { SSEEvent, SSEMessageData, SSEUsageData, SSEStatusData, SSEReasoningData } from '../types/chat';
+
+export interface SSEHandlers {
+  onMessage?: (data: SSEMessageData) => void;
+  onUsage?: (data: SSEUsageData) => void;
+  onStatus?: (data: SSEStatusData) => void;
+  onReasoning?: (data: SSEReasoningData) => void;
+  onError?: (data: { error: string }) => void;
+  onConnected?: (data: { sessionId: string }) => void;
+}
+
+export function useAgentSSE(
+  sessionId: string | null,
+  handlers: SSEHandlers,
+) {
+  const esRef = useRef<EventSource | null>(null);
+  const retriesRef = useRef(0);
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+
+  const close = useCallback(() => {
+    if (esRef.current) {
+      esRef.current.close();
+      esRef.current = null;
+    }
+    retriesRef.current = 0;
+  }, []);
+
+  useEffect(() => {
+    if (!sessionId) return;
+
+    function connect() {
+      const url = `${BASE_URL}/agent/chat/${sessionId}/stream`;
+      const es = new EventSource(url);
+      esRef.current = es;
+
+      es.onmessage = (event) => {
+        try {
+          const parsed: SSEEvent = JSON.parse(event.data);
+          const h = handlersRef.current;
+
+          switch (parsed.type) {
+            case 'connected':
+              retriesRef.current = 0;
+              h.onConnected?.(parsed.data as { sessionId: string });
+              break;
+            case 'message':
+              h.onMessage?.(parsed.data as SSEMessageData);
+              break;
+            case 'reasoning':
+              h.onReasoning?.(parsed.data as SSEReasoningData);
+              break;
+            case 'usage':
+              h.onUsage?.(parsed.data as SSEUsageData);
+              break;
+            case 'status':
+              h.onStatus?.(parsed.data as SSEStatusData);
+              break;
+            case 'error':
+              h.onError?.(parsed.data as { error: string });
+              break;
+            case 'heartbeat':
+              break;
+          }
+        } catch {
+          // ignore parse errors
+        }
+      };
+
+      es.onerror = () => {
+        es.close();
+        esRef.current = null;
+
+        if (retriesRef.current < MAX_SSE_RETRIES) {
+          retriesRef.current++;
+          setTimeout(connect, SSE_RECONNECT_DELAY);
+        }
+      };
+    }
+
+    connect();
+
+    return () => {
+      close();
+    };
+  }, [sessionId, close]);
+
+  return { close };
+}

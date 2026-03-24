@@ -23620,7 +23620,7 @@ const _sfc_main$d = /* @__PURE__ */ defineComponent({
               fontFamily: "var(--ac-font-heading)",
               color: "var(--ac-text-subtle)"
             }
-          }, " How can I help you code today? ", -1)
+          }, " Welcome", -1)
         ])])) : createCommentVNode("", true),
         (openBlock(true), createElementBlock(Fragment, null, renderList(__props.threads, (thread) => {
           return openBlock(), createBlock(_sfc_main$e, {
@@ -23961,7 +23961,7 @@ const _hoisted_19$4 = {
 };
 const _hoisted_20$4 = {
   class: "flex items-center gap-2 cursor-pointer",
-  title: "Use Claude Code Router for API routing"
+  title: "Use API Router for API routing"
 };
 const _hoisted_21$4 = ["checked"];
 const _hoisted_22$4 = {
@@ -24220,7 +24220,7 @@ const _sfc_main$b = /* @__PURE__ */ defineComponent({
             _cache[8] || (_cache[8] = createBaseVNode("span", {
               class: "text-xs",
               style: { color: "var(--ac-text, #1a1a1a)" }
-            }, " Use Claude Code Router ", -1))
+            }, " Use API Router ", -1))
           ])
         ])) : createCommentVNode("", true),
         showChromeMcpOption.value ? (openBlock(), createElementBlock("div", _hoisted_22$4, [
@@ -24963,7 +24963,7 @@ const _sfc_main$9 = /* @__PURE__ */ defineComponent({
                       checked: !localUseCustomPrompt.value,
                       onChange: _cache[3] || (_cache[3] = ($event) => localUseCustomPrompt.value = false)
                     }, null, 40, _hoisted_21$3),
-                    _cache[22] || (_cache[22] = createBaseVNode("span", { style: { color: "var(--ac-text, #1a1a1a)" } }, "Use preset (claude_code)", -1))
+                    _cache[22] || (_cache[22] = createBaseVNode("span", { style: { color: "var(--ac-text, #1a1a1a)" } }, "Use preset (crux_browser)", -1))
                   ]),
                   !localUseCustomPrompt.value ? (openBlock(), createElementBlock("div", _hoisted_22$3, [
                     createBaseVNode("label", _hoisted_23$3, [
@@ -25029,7 +25029,7 @@ const _sfc_main$9 = /* @__PURE__ */ defineComponent({
                     createBaseVNode("span", _hoisted_29$3, toDisplayString(__props.managementInfo.model), 1)
                   ])) : createCommentVNode("", true),
                   __props.managementInfo.claudeCodeVersion ? (openBlock(), createElementBlock("div", _hoisted_30$3, [
-                    _cache[27] || (_cache[27] = createBaseVNode("span", { style: { color: "var(--ac-text-muted, #6e6e6e)" } }, "Claude Code", -1)),
+                    _cache[27] || (_cache[27] = createBaseVNode("span", { style: { color: "var(--ac-text-muted, #6e6e6e)" } }, "Crux", -1)),
                     createBaseVNode("span", _hoisted_31$3, toDisplayString(__props.managementInfo.claudeCodeVersion), 1)
                   ])) : createCommentVNode("", true),
                   ((_d = __props.managementInfo.tools) == null ? void 0 : _d.length) ? (openBlock(), createElementBlock("div", _hoisted_32$3, [
@@ -26539,7 +26539,7 @@ const _sfc_main$4 = /* @__PURE__ */ defineComponent({
       const name = currentEngineName.value;
       switch (name) {
         case "claude":
-          return "Claude Code";
+          return "Crux";
         case "codex":
           return "Codex";
         case "cursor":
@@ -27286,7 +27286,7 @@ ${userInput}`;
               cancelling: unref(chat).cancelling.value,
               "can-cancel": !!unref(chat).currentRequestId.value,
               "can-send": unref(chat).canSend.value,
-              placeholder: "Ask Claude to write code...",
+              placeholder: "Ask Anything",
               "engine-name": currentEngineName.value,
               "selected-model": currentSessionModel.value,
               "available-models": currentAvailableModels.value,
