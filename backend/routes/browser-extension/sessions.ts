@@ -2,20 +2,36 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { agentState } from '../../services/browser-extension/agentState.js';
 import { destroyAgentSession } from '../../services/browser-extension/agentSessionManager.js';
+import {
+  listSessionsPaginated,
+  getSession as getDbSession,
+  deleteSessionFromDb,
+  deleteMessagesForSession,
+  getMessagesWithParts,
+} from '../../services/browser-extension/extensionDb.js';
 
 /**
- * GET /agent/sessions
+ * GET /agent/sessions?limit=20&cursor=...&search=...
+ * Lists sessions from persistent DB (not just in-memory).
  */
-export const listSessionsRoute = async (_req: FastifyRequest, _reply: FastifyReply) => {
-  const sessions = Array.from(agentState.sessions.values()).map(s => ({
-    id: s.id,
-    projectId: s.projectId,
-    name: s.name,
-    engineName: s.engineName,
-    createdAt: s.createdAt,
-    updatedAt: s.updatedAt,
-  }));
-  return { sessions };
+export const listSessionsRoute = async (
+  req: FastifyRequest<{ Querystring: { limit?: string; cursor?: string; search?: string } }>,
+  _reply: FastifyReply,
+) => {
+  const username = (req as any).authUser?.slug;
+  if (!username) return { sessions: [], hasMore: false };
+
+  const limit = Math.min(Math.max(parseInt(req.query.limit || '20', 10) || 20, 1), 100);
+  const cursor = req.query.cursor || undefined;
+  const search = req.query.search?.trim() || undefined;
+
+  const { sessions, hasMore } = listSessionsPaginated(username, limit, cursor, search);
+
+  const nextCursor = hasMore && sessions.length > 0
+    ? sessions[sessions.length - 1].updatedAt
+    : null;
+
+  return { sessions, nextCursor, hasMore };
 };
 
 /**
@@ -25,26 +41,37 @@ export const getSessionRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string } }>,
   reply: FastifyReply,
 ) => {
+  const username = (req as any).authUser?.slug;
   const { sessionId } = req.params;
-  const session = agentState.sessions.get(sessionId);
 
-  if (!session) {
-    return reply.code(404).send({ error: 'Session not found' });
+  // Check in-memory first (active session)
+  const memSession = agentState.sessions.get(sessionId);
+  if (memSession) {
+    return {
+      session: {
+        id: memSession.id,
+        projectId: memSession.projectId,
+        title: memSession.title,
+        name: memSession.name,
+        engineName: memSession.engineName,
+        model: memSession.model,
+        provider: memSession.provider,
+        messageCount: memSession.messages.length,
+        createdAt: memSession.createdAt,
+        updatedAt: memSession.updatedAt,
+      },
+    };
   }
 
-  return {
-    session: {
-      id: session.id,
-      projectId: session.projectId,
-      name: session.name,
-      engineName: session.engineName,
-      model: session.model,
-      provider: session.provider,
-      messageCount: session.messages.length,
-      createdAt: session.createdAt,
-      updatedAt: session.updatedAt,
-    },
-  };
+  // Fall back to DB
+  if (username) {
+    const dbSession = getDbSession(username, sessionId);
+    if (dbSession) {
+      return { session: dbSession };
+    }
+  }
+
+  return reply.code(404).send({ error: 'Session not found' });
 };
 
 /**
@@ -52,15 +79,21 @@ export const getSessionRoute = async (
  */
 export const deleteSessionRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string } }>,
-  reply: FastifyReply,
+  _reply: FastifyReply,
 ) => {
+  const username = (req as any).authUser?.slug;
   const { sessionId } = req.params;
 
-  if (!agentState.sessions.has(sessionId)) {
-    return reply.code(404).send({ error: 'Session not found' });
+  // Destroy in-memory session if active
+  if (agentState.sessions.has(sessionId)) {
+    await destroyAgentSession(sessionId);
   }
 
-  await destroyAgentSession(sessionId);
+  // Delete from DB
+  if (username) {
+    deleteSessionFromDb(username, sessionId);
+  }
+
   return { success: true };
 };
 
@@ -71,6 +104,7 @@ export const resetSessionRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string } }>,
   reply: FastifyReply,
 ) => {
+  const username = (req as any).authUser?.slug;
   const { sessionId } = req.params;
   const session = agentState.sessions.get(sessionId);
 
@@ -83,6 +117,11 @@ export const resetSessionRoute = async (
   session.streamBuffer = '';
   session.activeRequestId = null;
 
+  // Clear messages from DB too
+  if (username) {
+    deleteMessagesForSession(username, sessionId);
+  }
+
   return {
     session: {
       id: session.id,
@@ -94,26 +133,38 @@ export const resetSessionRoute = async (
 };
 
 /**
- * GET /agent/sessions/:sessionId/history
+ * GET /agent/sessions/:sessionId/history?limit=50&cursor=...
+ * Returns messages with cursor-based pagination.
  */
 export const historyRoute = async (
-  req: FastifyRequest<{ Params: { sessionId: string }; Querystring: { limit?: string } }>,
-  reply: FastifyReply,
+  req: FastifyRequest<{ Params: { sessionId: string }; Querystring: { limit?: string; cursor?: string } }>,
+  _reply: FastifyReply,
 ) => {
+  const username = (req as any).authUser?.slug;
   const { sessionId } = req.params;
-  const limit = parseInt(req.query.limit || '100', 10);
-  const session = agentState.sessions.get(sessionId);
+  const limit = Math.min(Math.max(parseInt(req.query.limit || '50', 10) || 50, 1), 200);
+  const cursor = req.query.cursor || undefined;
 
-  if (!session) {
-    return { messages: [] };
+  // Check in-memory first (active session with live messages)
+  const memSession = agentState.sessions.get(sessionId);
+  if (memSession && memSession.messages.length > 0) {
+    return { messages: memSession.messages, hasMore: false };
   }
 
-  return { messages: session.messages.slice(-limit) };
+  // Fall back to DB for historical sessions — include parts for full reconstruction
+  if (username) {
+    const { messages, hasMore } = getMessagesWithParts(username, sessionId, limit);
+    const nextCursor = hasMore && messages.length > 0
+      ? messages[messages.length - 1].createdAt
+      : null;
+    return { messages, nextCursor, hasMore };
+  }
+
+  return { messages: [], hasMore: false };
 };
 
 /**
  * GET /agent/sessions/:sessionId/claude-info
- * Returns engine management info (model, version, tools, etc.)
  */
 export const claudeInfoRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string } }>,
@@ -126,7 +177,6 @@ export const claudeInfoRoute = async (
     return reply.code(404).send({ error: 'Session not found' });
   }
 
-  // Get tool list if available
   let tools: string[] = [];
   if (session.opencodeState?.client) {
     try {

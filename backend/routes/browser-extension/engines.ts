@@ -3,17 +3,15 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { PROVIDER_MODEL_MAP } from '../../config/modelConfig.js';
 import { getAllProviderKeys } from '../../services/storage/apiKeys.js';
 import { getCliNameForProvider } from '../../services/browser-extension/cliPreferenceMap.js';
-import { resolveAgentUsername } from '../../services/browser-extension/agentState.js';
-
 /**
  * GET /agent/engines
  * Returns available AI engines/models for the browser extension.
  * Only includes providers that have stored API keys.
  */
 export const enginesRoute = async (req: FastifyRequest, reply: FastifyReply) => {
-  const username = resolveAgentUsername();
+  const username = (req as any).authUser?.slug;
   if (!username) {
-    return { engines: [], error: 'No user with API keys found. Please add API keys in the Crux desktop app.' };
+    return { engines: [], error: 'Authentication required. Please log in.' };
   }
 
   // Get all providers with stored keys for this user

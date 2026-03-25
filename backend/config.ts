@@ -21,7 +21,7 @@ export const CHROME_BRIDGE_PORT = 12306;
 
 // Browser Extension agent — dedicated OpenCode instances for the Chrome extension sidepanel
 export const AGENT_OPENCODE_BASE_PORT = 4100;
-export const MAX_AGENT_SESSIONS = 1;  // Browser extension: single session at a time
+export const MAX_AGENT_SESSIONS = 3;  // Browser extension: 2 active + 1 buffer for rotation
 
 export const CHROME_EXTENSION_RELEASES_URL = 'https://github.com/hangwin/mcp-chrome/releases';
 

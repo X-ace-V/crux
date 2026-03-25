@@ -37,9 +37,11 @@ export interface AgentSession {
   id: string;
   projectId: string;
   name: string;
+  title: string | null;     // AI-generated title (set after first message)
   engineName: string;       // "claude", "codex", "gemini", etc.
   provider: string;         // backend provider ID
   model: string;            // backend model ID
+  username: string;         // authenticated user's slug (for DB persistence)
   // OpenCode state (reuses existing SessionState)
   opencodeState: SessionState | null;
   // In-memory message history
@@ -48,6 +50,10 @@ export interface AgentSession {
   sseClients: Set<ServerResponse>;
   // Current request tracking
   activeRequestId: string | null;
+  // Stable assistant message ID tracking (like main backend's currentAssistantMessageId)
+  currentAssistantMessageId: string | null;
+  // SDK message ID → DB message ID mapping (like main backend's sdkToDbMessageId)
+  sdkToDbMessageId: Map<string, string>;
   // Accumulated text for streaming (reset per request)
   streamBuffer: string;
   createdAt: string;

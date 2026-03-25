@@ -6,7 +6,13 @@ import { resolveCliPreference } from '../../services/browser-extension/cliPrefer
 import { sendAgentSSE } from '../../services/browser-extension/agentSse.js';
 import { hasProviderKey, getAllProviderKeys } from '../../services/storage/apiKeys.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
-import { resolveAgentUsername } from '../../services/browser-extension/agentState.js';
+import {
+  saveMessage,
+  saveSession,
+  updateSessionTitle,
+  touchSession,
+} from '../../services/browser-extension/extensionDb.js';
+import { generateTitle } from '../../services/ai/titleGenerator.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('AGENT-CHAT');
@@ -26,7 +32,6 @@ interface ActBody {
 
 /**
  * POST /agent/chat/:sessionId/act
- * Send a message to the browser extension's dedicated OpenCode instance.
  */
 export const actRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string }; Body: ActBody }>,
@@ -45,15 +50,15 @@ export const actRoute = async (
     return reply.code(400).send({ error: 'instruction is required' });
   }
 
-  const requestId = clientRequestId || crypto.randomUUID();
-
-  // Resolve username for API key access
-  const username = resolveAgentUsername();
+  // Use authenticated user slug
+  const username = (req as any).authUser?.slug;
   if (!username) {
-    return reply.code(400).send({ error: 'No user with API keys found. Please add API keys in the Crux desktop app.' });
+    return reply.code(401).send({ error: 'Authentication required' });
   }
 
-  // Resolve provider and model from cliPreference
+  const requestId = clientRequestId || crypto.randomUUID();
+
+  // Resolve provider and model
   let provider: string;
   let model: string;
 
@@ -62,7 +67,6 @@ export const actRoute = async (
     provider = resolved.provider;
     model = resolved.model;
   } else {
-    // Fallback: pick first configured provider
     const keys = getAllProviderKeys(username);
     if (keys.length === 0) {
       return reply.code(400).send({ error: 'No API keys configured. Please add API keys in the Crux desktop app.' });
@@ -71,17 +75,15 @@ export const actRoute = async (
     model = getDefaultModelForProvider(provider) || '';
   }
 
-  // Check API key exists
   if (!hasProviderKey(provider, username)) {
     return reply.code(400).send({
       error: `No API key for provider "${provider}". Please add it in the Crux desktop app.`,
     });
   }
 
-  log.info(`Agent chat: session=${sessionId}, provider=${provider}, model=${model}`);
+  log.info(`Agent chat: session=${sessionId}, provider=${provider}, model=${model}, user=${username}`);
 
   try {
-    // Get or create the browser agent session
     const agentSession = await getOrCreateAgentSession(
       sessionId,
       projectId || 'default',
@@ -90,16 +92,34 @@ export const actRoute = async (
       username,
     );
 
+    // Tag username on session for downstream persistence
+    agentSession.username = username;
+
     const sessionState = agentSession.opencodeState;
     if (!sessionState?.client || !sessionState.opencodeSession) {
       return reply.code(503).send({ error: 'Agent session is starting up. Please try again.' });
     }
 
-    // Track active request
     agentSession.activeRequestId = requestId;
     agentSession.streamBuffer = '';
 
-    // Store user message in memory
+    // Determine if this is the first user message (for title generation)
+    const isFirstMessage = agentSession.messages.filter(m => m.role === 'user').length === 0;
+
+    // Persist session to DB FIRST (so FK constraint is satisfied for messages)
+    saveSession(username, {
+      id: agentSession.id,
+      projectId: agentSession.projectId,
+      title: agentSession.title,
+      opencodeSessionId: agentSession.opencodeState?.opencodeSession?.id || null,
+      engineName: agentSession.engineName,
+      model: agentSession.model,
+      provider: agentSession.provider,
+      createdAt: agentSession.createdAt,
+      updatedAt: new Date().toISOString(),
+    });
+
+    // Store user message
     const userMessage: AgentMessage = {
       id: `user-${Date.now()}`,
       sessionId,
@@ -110,7 +130,20 @@ export const actRoute = async (
     };
     agentSession.messages.push(userMessage);
 
-    // Add placeholder assistant message
+    // Persist user message to DB
+    saveMessage(username, {
+      id: userMessage.id,
+      sessionId,
+      role: 'user',
+      content: instruction,
+      messageType: 'chat',
+      requestId,
+      metadata: null,
+      isFinal: true,
+      createdAt: userMessage.createdAt,
+    });
+
+    // Placeholder assistant message
     const assistantMessage: AgentMessage = {
       id: `assistant-${Date.now()}`,
       sessionId,
@@ -123,14 +156,26 @@ export const actRoute = async (
     };
     agentSession.messages.push(assistantMessage);
 
-    // Send status: running
-    sendAgentSSE(sessionId, 'status', {
+    // Track the current assistant message ID (stable reference for event listener)
+    agentSession.currentAssistantMessageId = assistantMessage.id;
+
+    // Persist assistant placeholder to DB (so parts can reference it)
+    saveMessage(username, {
+      id: assistantMessage.id,
       sessionId,
+      role: 'assistant',
+      content: '',
+      messageType: 'chat',
       requestId,
-      status: 'running',
+      metadata: null,
+      isFinal: false,
+      createdAt: assistantMessage.createdAt,
     });
 
-    // Re-authenticate provider if needed
+    // Send status
+    sendAgentSSE(sessionId, 'status', { sessionId, requestId, status: 'running' });
+
+    // Re-authenticate provider
     const { authenticate } = await import('../../services/session/opencode.js');
     const { getProviderKey } = await import('../../services/storage/apiKeys.js');
     const providerKey = getProviderKey(provider, username);
@@ -142,31 +187,34 @@ export const actRoute = async (
       }
     }
 
-    // Fire prompt (non-blocking — events stream via agentEventListener)
+    // Fire prompt (non-blocking)
     sessionState.client.session
       .prompt({
         path: { id: sessionState.opencodeSession.id },
         body: {
           parts: [{ type: 'text', text: instruction }],
-          model: {
-            providerID: provider,
-            modelID: model,
-          },
+          model: { providerID: provider, modelID: model },
         },
       })
       .catch((err: Error) => {
         log.error('Agent prompt error:', err);
-        sendAgentSSE(sessionId, 'error', {
-          sessionId,
-          requestId,
-          error: err.message,
-        });
-        sendAgentSSE(sessionId, 'status', {
-          sessionId,
-          requestId,
-          status: 'error',
-        });
+        sendAgentSSE(sessionId, 'error', { sessionId, requestId, error: err.message });
+        sendAgentSSE(sessionId, 'status', { sessionId, requestId, status: 'error' });
       });
+
+    // Title generation on first message (async, non-blocking)
+    if (isFirstMessage) {
+      generateTitle(instruction, username)
+        .then((title) => {
+          agentSession.title = title;
+          updateSessionTitle(username, sessionId, title);
+          sendAgentSSE(sessionId, 'session_updated', { sessionId, title });
+          log.info(`Title generated for ${sessionId}: "${title}"`);
+        })
+        .catch((err) => {
+          log.warn('Title generation failed:', (err as Error).message);
+        });
+    }
 
     return { requestId };
   } catch (error) {
@@ -177,7 +225,6 @@ export const actRoute = async (
 
 /**
  * DELETE /agent/chat/:sessionId/cancel/:requestId
- * Cancel an active request.
  */
 export const cancelRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string; requestId: string } }>,
@@ -195,12 +242,7 @@ export const cancelRoute = async (
       path: { id: session.opencodeState.opencodeSession.id },
     });
 
-    sendAgentSSE(sessionId, 'status', {
-      sessionId,
-      requestId,
-      status: 'cancelled',
-    });
-
+    sendAgentSSE(sessionId, 'status', { sessionId, requestId, status: 'cancelled' });
     session.activeRequestId = null;
     session.streamBuffer = '';
 
@@ -212,20 +254,17 @@ export const cancelRoute = async (
 
 /**
  * GET /agent/chat/:projectId/messages
- * Load message history for a session.
  */
 export const messagesRoute = async (
   req: FastifyRequest<{ Params: { projectId: string }; Querystring: { limit?: string } }>,
-  reply: FastifyReply,
+  _reply: FastifyReply,
 ) => {
   const { projectId } = req.params;
   const limit = parseInt(req.query.limit || '100', 10);
 
-  // Find session by projectId (for now, look through all sessions)
   for (const [, session] of agentState.sessions) {
     if (session.projectId === projectId || session.id === projectId) {
-      const messages = session.messages.slice(-limit);
-      return { messages };
+      return { messages: session.messages.slice(-limit) };
     }
   }
 

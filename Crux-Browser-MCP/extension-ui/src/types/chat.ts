@@ -31,7 +31,7 @@ export interface ToolItem {
 export type ToolCall = ToolItem;
 
 export interface SSEEvent {
-  type: 'connected' | 'message' | 'usage' | 'status' | 'error' | 'heartbeat' | 'reasoning';
+  type: 'connected' | 'message' | 'usage' | 'status' | 'error' | 'heartbeat' | 'reasoning' | 'session_updated';
   data: Record<string, unknown>;
 }
 

@@ -13,6 +13,7 @@ import { DEFAULT_PROJECT_ID } from '../lib/constants';
 import type { Engine } from '../types/api';
 import type { Message, InlineBlock, ToolItem, ThinkingStep, SSEMessageData, SSEStatusData, SSEReasoningData } from '../types/chat';
 import { buildThinkingSteps } from '../lib/reasoning';
+import { buildInlineBlocksFromParts } from '../lib/partsToBlocks';
 
 // ── State ──
 interface ChatState {
@@ -23,6 +24,9 @@ interface ChatState {
   isStreaming: boolean;
   activeRequestId: string | null;
   error: string | null;
+  // Block accumulation tracking
+  lastBlockType: 'reasoning' | 'tools' | 'text' | null;
+  frozenTextLength: number; // length of text that's been "frozen" by reasoning/tool interruptions
 }
 
 const initialState: ChatState = {
@@ -33,6 +37,8 @@ const initialState: ChatState = {
   isStreaming: false,
   activeRequestId: null,
   error: null,
+  lastBlockType: null,
+  frozenTextLength: 0,
 };
 
 // ── Actions ──
@@ -49,21 +55,8 @@ type Action =
   | { type: 'SET_REQUEST_ID'; requestId: string | null }
   | { type: 'SET_ERROR'; error: string | null }
   | { type: 'MARK_COMPLETE' }
+  | { type: 'LOAD_SESSION'; sessionId: string; messages: Message[] }
   | { type: 'RESET' };
-
-/**
- * Rebuild inlineBlocks from scratch when text or tools update.
- * This ensures proper interleaving: tools that arrived before text
- * appear before the text block; tools after appear after.
- */
-function rebuildBlocks(existing: InlineBlock[], textContent: string): InlineBlock[] {
-  // Keep all non-text blocks as-is, update/add the text block at the end
-  const nonText = existing.filter((b) => b.type !== 'text');
-  if (textContent) {
-    return [...nonText, { type: 'text', content: textContent }];
-  }
-  return nonText;
-}
 
 function updateLastAssistant(messages: Message[], updater: (msg: Message) => Message): Message[] {
   const result = [...messages];
@@ -97,28 +90,61 @@ function reducer(state: ChatState, action: Action): ChatState {
         inlineBlocks: [],
         createdAt: new Date().toISOString(),
       };
-      return { ...state, messages: [...state.messages, msg], isStreaming: true };
+      return {
+        ...state,
+        messages: [...state.messages, msg],
+        isStreaming: true,
+        lastBlockType: null,
+        frozenTextLength: 0,
+      };
     }
 
     case 'UPDATE_TEXT': {
+      const fullText = action.content;
+      const isNewTextBlock = state.lastBlockType !== 'text';
+      const frozenLen = state.frozenTextLength;
+      const currentText = fullText.slice(frozenLen);
+
       const msgs = updateLastAssistant(state.messages, (m) => {
-        const blocks = rebuildBlocks(m.inlineBlocks || [], action.content);
-        return { ...m, content: action.content, inlineBlocks: blocks };
+        const blocks = [...(m.inlineBlocks || [])];
+
+        if (isNewTextBlock) {
+          // Create NEW text block (after reasoning/tools)
+          blocks.push({ type: 'text', content: currentText });
+        } else {
+          // Update LAST text block
+          const lastIdx = blocks.length - 1;
+          if (lastIdx >= 0 && blocks[lastIdx].type === 'text') {
+            blocks[lastIdx] = { type: 'text', content: currentText };
+          } else {
+            blocks.push({ type: 'text', content: currentText });
+          }
+        }
+        return { ...m, content: fullText, inlineBlocks: blocks };
       });
-      return { ...state, messages: msgs };
+      return { ...state, messages: msgs, lastBlockType: 'text' };
     }
 
     case 'UPSERT_TOOL': {
+      // Freeze current text if transitioning from text to tools
+      let frozenLen = state.frozenTextLength;
+      if (state.lastBlockType === 'text') {
+        const lastMsg = state.messages[state.messages.length - 1];
+        if (lastMsg?.role === 'assistant') {
+          frozenLen = lastMsg.content.length;
+        }
+      }
+
       const msgs = updateLastAssistant(state.messages, (m) => {
         const blocks = [...(m.inlineBlocks || [])];
-        // Find existing tools block containing this tool ID
+
+        // Scan ALL blocks for matching tool ID (status update)
         let found = false;
         for (let i = 0; i < blocks.length; i++) {
           const b = blocks[i];
           if (b.type === 'tools') {
             const idx = b.items.findIndex((t) => t.id === action.tool.id);
             if (idx >= 0) {
-              // Update existing tool status
               const items = [...b.items];
               items[idx] = action.tool;
               blocks[i] = { type: 'tools', items };
@@ -127,49 +153,67 @@ function reducer(state: ChatState, action: Action): ChatState {
             }
           }
         }
+
         if (!found) {
-          // New tool — find last tools block or create one
-          const lastToolsIdx = blocks.map((b, i) => b.type === 'tools' ? i : -1).filter(i => i >= 0).pop();
-          // Remove trailing text block temporarily
-          let textBlock: InlineBlock | null = null;
-          if (blocks.length > 0 && blocks[blocks.length - 1].type === 'text') {
-            textBlock = blocks.pop()!;
-          }
-          if (lastToolsIdx !== undefined && lastToolsIdx >= 0 && lastToolsIdx === blocks.length - 1) {
-            // Append to existing last tools block
-            const existing = blocks[lastToolsIdx] as { type: 'tools'; items: ToolItem[] };
-            blocks[lastToolsIdx] = { type: 'tools', items: [...existing.items, action.tool] };
+          if (state.lastBlockType === 'tools') {
+            // Append to last tools block
+            const lastIdx = blocks.length - 1;
+            if (lastIdx >= 0 && blocks[lastIdx].type === 'tools') {
+              const existing = blocks[lastIdx] as { type: 'tools'; items: ToolItem[] };
+              blocks[lastIdx] = { type: 'tools', items: [...existing.items, action.tool] };
+            } else {
+              blocks.push({ type: 'tools', items: [action.tool] });
+            }
           } else {
             // Create new tools block
             blocks.push({ type: 'tools', items: [action.tool] });
           }
-          // Re-add text block at end
-          if (textBlock) blocks.push(textBlock);
         }
         return { ...m, inlineBlocks: blocks };
       });
-      return { ...state, messages: msgs };
+      return { ...state, messages: msgs, lastBlockType: 'tools', frozenTextLength: frozenLen };
     }
 
     case 'UPDATE_REASONING': {
+      // Freeze current text if transitioning from text to reasoning
+      let frozenLen = state.frozenTextLength;
+      if (state.lastBlockType === 'text') {
+        const lastMsg = state.messages[state.messages.length - 1];
+        if (lastMsg?.role === 'assistant') {
+          frozenLen = lastMsg.content.length;
+        }
+      }
+
       const msgs = updateLastAssistant(state.messages, (m) => {
         const blocks = [...(m.inlineBlocks || [])];
-        // Find existing reasoning block and update it
-        const rIdx = blocks.findIndex((b) => b.type === 'reasoning');
-        if (rIdx >= 0) {
-          blocks[rIdx] = { type: 'reasoning', steps: action.steps };
-        } else {
-          // Insert reasoning before any text block
-          const textIdx = blocks.findIndex((b) => b.type === 'text');
-          if (textIdx >= 0) {
-            blocks.splice(textIdx, 0, { type: 'reasoning', steps: action.steps });
+
+        // Check if we should update existing reasoning block (by step ID)
+        const firstStepId = action.steps[0]?.id;
+        let existingIdx = -1;
+        if (firstStepId) {
+          existingIdx = blocks.findIndex(
+            (b) => b.type === 'reasoning' && b.steps.length > 0 && b.steps[0].id === firstStepId,
+          );
+        }
+
+        if (existingIdx >= 0) {
+          // Update existing reasoning block (resuming after tool)
+          blocks[existingIdx] = { type: 'reasoning', steps: action.steps };
+        } else if (state.lastBlockType === 'reasoning') {
+          // Update last reasoning block
+          const lastIdx = blocks.length - 1;
+          if (lastIdx >= 0 && blocks[lastIdx].type === 'reasoning') {
+            blocks[lastIdx] = { type: 'reasoning', steps: action.steps };
           } else {
             blocks.push({ type: 'reasoning', steps: action.steps });
           }
+        } else {
+          // Create new reasoning block
+          blocks.push({ type: 'reasoning', steps: action.steps });
         }
         return { ...m, inlineBlocks: blocks };
       });
-      return { ...state, messages: msgs };
+      return { ...state, messages: msgs, lastBlockType: 'reasoning', frozenTextLength: frozenLen };
     }
 
     case 'SET_STREAMING':
@@ -181,13 +225,27 @@ function reducer(state: ChatState, action: Action): ChatState {
       const msgs = updateLastAssistant(state.messages, (m) => ({
         ...m, isStreaming: false, isFinal: true,
       }));
-      return { ...state, messages: msgs, isStreaming: false, activeRequestId: null };
+      return { ...state, messages: msgs, isStreaming: false, activeRequestId: null, lastBlockType: null, frozenTextLength: 0 };
     }
 
+    case 'LOAD_SESSION':
+      return {
+        ...state,
+        sessionId: action.sessionId,
+        messages: action.messages,
+        isStreaming: false,
+        activeRequestId: null,
+        error: null,
+        lastBlockType: null,
+        frozenTextLength: 0,
+      };
+
     case 'RESET':
-      return { ...state, messages: [], isStreaming: false, activeRequestId: null, error: null };
+      return { ...initialState, engines: state.engines, selectedEngine: state.selectedEngine };
+
     case 'SET_ERROR':
       return { ...state, error: action.error, isStreaming: false };
+
     default:
       return state;
   }
@@ -200,6 +258,8 @@ interface ChatContextValue extends ChatState {
   startNewChat: () => Promise<void>;
   setEngine: (engineId: string, modelId: string) => void;
   loadEngines: () => Promise<void>;
+  loadSession: (sessionId: string) => Promise<void>;
+  deleteSession: (sessionId: string) => Promise<void>;
 }
 
 const ChatContext = createContext<ChatContextValue>(null!);
@@ -208,14 +268,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const api = useAgentAPI();
   const sendingRef = useRef(false);
-
-  // Track last user message to filter echoes
   const lastUserMsgRef = useRef<string>('');
 
   // SSE handlers
   const handleSSEMessage = useCallback((data: SSEMessageData) => {
     if (data.messageType === 'tool_use' && data.metadata?.tool) {
-      // Tool call event
       dispatch({
         type: 'UPSERT_TOOL',
         tool: {
@@ -228,11 +285,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         },
       });
     } else if (data.role === 'assistant' && data.content !== undefined) {
-      // Skip if content matches user's last message (echo from backend)
       if (data.content.trim() === lastUserMsgRef.current.trim()) return;
-      // Skip empty content on final events (already accumulated via streaming)
       if (data.isFinal && !data.content) return;
-      // Text content (full accumulated, not delta)
       dispatch({ type: 'UPDATE_TEXT', content: data.content });
     }
   }, []);
@@ -255,7 +309,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'SET_ERROR', error: data.error });
   }, []);
 
-  // Connect SSE
   useAgentSSE(state.sessionId, {
     onMessage: handleSSEMessage,
     onStatus: handleSSEStatus,
@@ -291,7 +344,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     sendingRef.current = true;
 
     try {
-      // Create session if needed
       let sid = state.sessionId;
       if (!sid) {
         const { session } = await api.createSession(
@@ -300,14 +352,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         );
         sid = session.id;
         dispatch({ type: 'SET_SESSION', sessionId: sid });
-        // Small delay for SSE to connect
         await new Promise((r) => setTimeout(r, 500));
       }
 
-      // Track for echo filtering
       lastUserMsgRef.current = text;
 
-      // Add user message
       const userMsg: Message = {
         id: `user-${Date.now()}`,
         role: 'user',
@@ -315,11 +364,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         createdAt: new Date().toISOString(),
       };
       dispatch({ type: 'ADD_USER_MESSAGE', message: userMsg });
-
-      // Start assistant placeholder
       dispatch({ type: 'START_ASSISTANT', id: `assistant-${Date.now()}` });
 
-      // Send to backend
       const { requestId } = await api.sendMessage(sid, {
         instruction: text,
         cliPreference: state.selectedEngine?.engineId,
@@ -333,7 +379,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   }, [state.sessionId, state.selectedEngine, api]);
 
-  // Cancel generation
   const cancelGeneration = useCallback(async () => {
     if (!state.sessionId || !state.activeRequestId) return;
     try {
@@ -344,19 +389,51 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   }, [state.sessionId, state.activeRequestId, api]);
 
-  // New chat
   const startNewChat = useCallback(async () => {
-    if (state.sessionId) {
-      try {
-        await api.resetSession(state.sessionId);
-      } catch {
-        // ignore
-      }
-    }
     dispatch({ type: 'RESET' });
-  }, [state.sessionId, api]);
+  }, []);
 
-  // Set engine
+  // Load historical session — reconstruct inlineBlocks from parts
+  const loadSession = useCallback(async (sessionId: string) => {
+    try {
+      const { messages } = await api.getHistory(sessionId);
+      const mapped: Message[] = (messages as any[]).map((m) => {
+        const parts = m.parts || [];
+        let inlineBlocks: InlineBlock[] | undefined;
+
+        if (m.role === 'assistant' && parts.length > 0) {
+          inlineBlocks = buildInlineBlocksFromParts(m.id, parts);
+        } else if (m.role === 'assistant' && m.content) {
+          inlineBlocks = [{ type: 'text', content: m.content }];
+        }
+
+        return {
+          id: m.id,
+          role: m.role === 'user' ? 'user' as const : 'assistant' as const,
+          content: m.content || m.final_text || m.finalText || '',
+          isStreaming: false,
+          isFinal: true,
+          inlineBlocks,
+          createdAt: m.createdAt || m.created_at || new Date().toISOString(),
+        };
+      });
+      dispatch({ type: 'LOAD_SESSION', sessionId, messages: mapped });
+    } catch (err) {
+      dispatch({ type: 'SET_ERROR', error: err instanceof Error ? err.message : 'Failed to load session' });
+    }
+  }, [api]);
+
+  const deleteSession = useCallback(async (sessionId: string) => {
+    try {
+      await api.deleteSession(sessionId);
+      if (state.sessionId === sessionId) {
+        dispatch({ type: 'RESET' });
+      }
+    } catch {
+      // ignore
+    }
+  }, [api, state.sessionId]);
+
   const setEngine = useCallback((engineId: string, modelId: string) => {
     dispatch({ type: 'SET_ENGINE', engineId, modelId });
   }, []);
@@ -368,6 +445,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     startNewChat,
     setEngine,
     loadEngines,
+    loadSession,
+    deleteSession,
   };
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;

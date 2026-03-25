@@ -4,9 +4,32 @@
 import type { SessionState } from '../../state.js';
 import { agentState, type AgentSession } from './agentState.js';
 import { sendAgentSSE } from './agentSse.js';
+import { saveMessage, touchSession, savePart, nextPartOrder, updateMessageFinalText } from './extensionDb.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('AGENT-EVT');
+
+/**
+ * Resolve the DB message ID for a given SDK message ID.
+ * Uses a stable mapping (like main backend's ensureMessageIdMapping + getDbMessageId).
+ * On first encounter, maps the SDK ID to the current assistant message ID set by chat.ts.
+ */
+function resolveDbMessageId(sdkMessageId: string, agentSession: AgentSession): string {
+  // Check existing mapping
+  if (sdkMessageId && agentSession.sdkToDbMessageId.has(sdkMessageId)) {
+    return agentSession.sdkToDbMessageId.get(sdkMessageId)!;
+  }
+
+  // No mapping yet — register using the stable currentAssistantMessageId
+  const dbId = agentSession.currentAssistantMessageId || `assistant-${Date.now()}`;
+
+  if (sdkMessageId) {
+    agentSession.sdkToDbMessageId.set(sdkMessageId, dbId);
+    log.debug(`Mapped SDK message ${sdkMessageId} → DB message ${dbId}`);
+  }
+
+  return dbId;
+}
 
 interface Event {
   type: string;
@@ -86,17 +109,21 @@ function handlePartUpdated(properties: Record<string, any>, agentSession: AgentS
 
   const sessionId = agentSession.id;
   const requestId = agentSession.activeRequestId;
+  const username = agentSession.username;
+
+  // Resolve the DB message ID using stable mapping (like main backend's ensureMessageIdMapping)
+  const sdkMessageId = part.messageID || part.id || '';
+  const messageId = resolveDbMessageId(sdkMessageId, agentSession);
 
   // TEXT — streaming assistant response
   if (part.type === 'text' && part.text) {
-    // part.text is the FULL accumulated text, not a delta
     agentSession.streamBuffer = part.text;
 
-    // Update last assistant message in memory
-    const lastMsg = agentSession.messages[agentSession.messages.length - 1];
-    if (lastMsg && lastMsg.role === 'assistant') {
-      lastMsg.content = part.text;
-      lastMsg.isStreaming = true;
+    // Update the correct in-memory message using the mapped ID
+    const targetMsg = agentSession.messages.find(m => m.id === messageId);
+    if (targetMsg && targetMsg.role === 'assistant') {
+      targetMsg.content = part.text;
+      targetMsg.isStreaming = true;
     }
 
     log.debug(`Text event: ${part.text.substring(0, 80)}...`);
@@ -112,6 +139,23 @@ function handlePartUpdated(properties: Record<string, any>, agentSession: AgentS
       isFinal: false,
       createdAt: new Date().toISOString(),
     });
+
+    // Persist text part to DB
+    if (username) {
+      try {
+        savePart(username, {
+          sessionId,
+          messageId,
+          id: part.id || `text-${Date.now()}`,
+          type: 'text',
+          data: { text: part.text },
+          partOrder: nextPartOrder(),
+          timestamp: Date.now(),
+        });
+      } catch (err) {
+        log.warn('Failed to persist text part:', (err as Error).message);
+      }
+    }
   }
 
   // TOOL — browser tool call in progress
@@ -124,12 +168,10 @@ function handlePartUpdated(properties: Record<string, any>, agentSession: AgentS
 
     log.debug(`Tool event: ${toolName} — ${status}`);
 
-    // Build a human-readable content string for tool calls
     let content: string;
     if (status === 'running' || status === 'pending') {
       content = `Using tool: ${title}...`;
     } else if (status === 'completed') {
-      const outputText = typeof output === 'string' ? output : JSON.stringify(output);
       content = `Tool ${title} completed.`;
     } else if (status === 'error') {
       content = `Tool ${title} failed.`;
@@ -137,8 +179,10 @@ function handlePartUpdated(properties: Record<string, any>, agentSession: AgentS
       content = `Tool: ${title} (${status})`;
     }
 
+    const toolId = part.id || `tool-${Date.now()}`;
+
     sendAgentSSE(sessionId, 'message', {
-      id: part.id || `tool-${Date.now()}`,
+      id: toolId,
       sessionId,
       role: 'assistant',
       content,
@@ -146,27 +190,57 @@ function handlePartUpdated(properties: Record<string, any>, agentSession: AgentS
       requestId,
       isStreaming: status === 'running' || status === 'pending',
       isFinal: false,
-      metadata: {
-        tool: toolName,
-        status,
-        input,
-        output: status === 'completed' ? output : undefined,
-        title,
-      },
+      metadata: { tool: toolName, status, input, output: status === 'completed' ? output : undefined, title },
       createdAt: new Date().toISOString(),
     });
+
+    // Persist tool part to DB
+    if (username) {
+      try {
+        savePart(username, {
+          sessionId,
+          messageId,
+          id: toolId,
+          type: 'tool',
+          data: { tool: toolName, status, input, output, title },
+          partOrder: nextPartOrder(),
+          timestamp: Date.now(),
+        });
+      } catch (err) {
+        log.warn('Failed to persist tool part:', (err as Error).message);
+      }
+    }
   }
 
-  // REASONING — send full reasoning text so extension can parse labels
+  // REASONING — send full reasoning text + persist
   else if (part.type === 'reasoning' && part.text) {
     log.debug(`Reasoning event: ${part.text.substring(0, 80)}...`);
 
+    const reasoningId = part.id || `reasoning-${Date.now()}`;
+
     sendAgentSSE(sessionId, 'reasoning', {
-      id: part.id || `reasoning-${Date.now()}`,
+      id: reasoningId,
       sessionId,
       requestId,
       text: part.text,
     });
+
+    // Persist reasoning part to DB
+    if (username) {
+      try {
+        savePart(username, {
+          sessionId,
+          messageId,
+          id: reasoningId,
+          type: 'reasoning',
+          data: { text: part.text },
+          partOrder: nextPartOrder(),
+          timestamp: Date.now(),
+        });
+      } catch (err) {
+        log.warn('Failed to persist reasoning part:', (err as Error).message);
+      }
+    }
   }
 }
 
@@ -185,12 +259,16 @@ function handleMessageUpdated(properties: Record<string, any>, agentSession: Age
     const finalContent = agentSession.streamBuffer;
     log.info(`Message complete: ${finalContent.substring(0, 80)}...`);
 
-    // Update in-memory state
-    const lastMsg = agentSession.messages[agentSession.messages.length - 1];
-    if (lastMsg && lastMsg.role === 'assistant') {
-      lastMsg.isStreaming = false;
-      lastMsg.isFinal = true;
-      lastMsg.content = finalContent;
+    // Resolve the correct DB message ID via mapping
+    const sdkMsgId = info.id || '';
+    const dbMessageId = resolveDbMessageId(sdkMsgId, agentSession);
+
+    // Update the correct in-memory message
+    const targetMsg = agentSession.messages.find(m => m.id === dbMessageId);
+    if (targetMsg && targetMsg.role === 'assistant') {
+      targetMsg.isStreaming = false;
+      targetMsg.isFinal = true;
+      targetMsg.content = finalContent;
     }
 
     // If no streaming events fired (response came all at once), send the content now
@@ -206,6 +284,16 @@ function handleMessageUpdated(properties: Record<string, any>, agentSession: Age
         isFinal: true,
         createdAt: new Date().toISOString(),
       });
+    }
+
+    // Update assistant message final text in DB
+    if (agentSession.username) {
+      try {
+        updateMessageFinalText(agentSession.username, sessionId, dbMessageId, finalContent);
+        touchSession(agentSession.username, sessionId);
+      } catch (err) {
+        log.warn('Failed to update final text:', (err as Error).message);
+      }
     }
 
     // Send usage data — extension expects specific fields with .toFixed() calls

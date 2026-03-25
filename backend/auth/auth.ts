@@ -44,7 +44,7 @@ const authOptions: BetterAuthOptions = {
     },
   },
 
-  trustedOrigins: ["http://localhost:5173"],
+  trustedOrigins: ["http://localhost:5173", "chrome-extension://*"],
 };
 
 export const auth = betterAuth(authOptions);

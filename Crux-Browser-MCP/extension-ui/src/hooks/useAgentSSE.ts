@@ -7,6 +7,7 @@ export interface SSEHandlers {
   onUsage?: (data: SSEUsageData) => void;
   onStatus?: (data: SSEStatusData) => void;
   onReasoning?: (data: SSEReasoningData) => void;
+  onSessionUpdated?: (data: { sessionId: string; title: string }) => void;
   onError?: (data: { error: string }) => void;
   onConnected?: (data: { sessionId: string }) => void;
 }
@@ -33,7 +34,7 @@ export function useAgentSSE(
 
     function connect() {
       const url = `${BASE_URL}/agent/chat/${sessionId}/stream`;
-      const es = new EventSource(url);
+      const es = new EventSource(url, { withCredentials: true });
       esRef.current = es;
 
       es.onmessage = (event) => {
@@ -57,6 +58,9 @@ export function useAgentSSE(
               break;
             case 'status':
               h.onStatus?.(parsed.data as SSEStatusData);
+              break;
+            case 'session_updated':
+              h.onSessionUpdated?.(parsed.data as { sessionId: string; title: string });
               break;
             case 'error':
               h.onError?.(parsed.data as { error: string });

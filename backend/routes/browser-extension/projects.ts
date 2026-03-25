@@ -138,17 +138,22 @@ export const createProjectSessionRoute = async (
   const sessionId = `agent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
   // Create a placeholder session entry — OpenCode is spawned lazily on first /act call
+  const username = (req as any).authUser?.slug || '';
   const session = {
     id: sessionId,
     projectId,
     name: name || 'Browser Session',
+    title: null as string | null,
     engineName: engineName || 'claude',
     provider: '',
     model: '',
+    username,
     opencodeState: null,
     messages: [],
     sseClients: new Set<any>(),
     activeRequestId: null,
+    currentAssistantMessageId: null,
+    sdkToDbMessageId: new Map(),
     streamBuffer: '',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
