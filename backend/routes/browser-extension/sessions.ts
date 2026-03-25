@@ -145,13 +145,9 @@ export const historyRoute = async (
   const limit = Math.min(Math.max(parseInt(req.query.limit || '50', 10) || 50, 1), 200);
   const cursor = req.query.cursor || undefined;
 
-  // Check in-memory first (active session with live messages)
-  const memSession = agentState.sessions.get(sessionId);
-  if (memSession && memSession.messages.length > 0) {
-    return { messages: memSession.messages, hasMore: false };
-  }
-
-  // Fall back to DB for historical sessions — include parts for full reconstruction
+  // Always use DB for history retrieval — in-memory AgentMessage objects
+  // don't carry parts (reasoning, tools), so the frontend can't reconstruct
+  // inlineBlocks from them. The DB path returns messages with full parts.
   if (username) {
     const { messages, hasMore } = getMessagesWithParts(username, sessionId, limit);
     const nextCursor = hasMore && messages.length > 0

@@ -117,6 +117,15 @@ function handlePartUpdated(properties: Record<string, any>, agentSession: AgentS
 
   // TEXT — streaming assistant response
   if (part.type === 'text' && part.text) {
+    // Skip user message echo — OpenCode echoes the user's prompt back as a text part.
+    // The frontend SSE handler already filters this (ChatContext.tsx), but we must also
+    // skip it here to prevent the echo from being persisted to the DB.
+    const lastUserMsg = [...agentSession.messages].reverse().find(m => m.role === 'user');
+    if (lastUserMsg && part.text.trim() === lastUserMsg.content.trim()) {
+      log.debug('Skipping user message echo');
+      return;
+    }
+
     agentSession.streamBuffer = part.text;
 
     // Update the correct in-memory message using the mapped ID

@@ -107,8 +107,16 @@ export interface ExtSessionListItem extends ExtSession {
 export function saveSession(username: string, session: ExtSession): void {
   const db = getDb(username);
   db.prepare(`
-    INSERT OR REPLACE INTO extension_sessions (id, project_id, title, opencode_session_id, engine_name, model, provider, created_at, updated_at)
+    INSERT INTO extension_sessions (id, project_id, title, opencode_session_id, engine_name, model, provider, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      project_id = excluded.project_id,
+      title = excluded.title,
+      opencode_session_id = excluded.opencode_session_id,
+      engine_name = excluded.engine_name,
+      model = excluded.model,
+      provider = excluded.provider,
+      updated_at = excluded.updated_at
   `).run(
     session.id, session.projectId, session.title, session.opencodeSessionId,
     session.engineName, session.model, session.provider, session.createdAt, session.updatedAt,
@@ -205,8 +213,14 @@ export interface ExtMessage {
 export function saveMessage(username: string, msg: ExtMessage): void {
   const db = getDb(username);
   db.prepare(`
-    INSERT OR REPLACE INTO extension_messages (id, session_id, role, content, message_type, request_id, metadata, is_final, created_at)
+    INSERT INTO extension_messages (id, session_id, role, content, message_type, request_id, metadata, is_final, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      content = excluded.content,
+      message_type = excluded.message_type,
+      request_id = excluded.request_id,
+      metadata = excluded.metadata,
+      is_final = excluded.is_final
   `).run(
     msg.id, msg.sessionId, msg.role, msg.content, msg.messageType,
     msg.requestId, msg.metadata, msg.isFinal ? 1 : 0, msg.createdAt,
@@ -277,8 +291,10 @@ let partOrderCounter = 0;
 export function savePart(username: string, part: ExtMessagePart): void {
   const db = getDb(username);
   db.prepare(`
-    INSERT OR REPLACE INTO extension_message_parts (session_id, message_id, id, type, data, part_order, timestamp)
+    INSERT INTO extension_message_parts (session_id, message_id, id, type, data, part_order, timestamp)
     VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(session_id, message_id, id) DO UPDATE SET
+      data = excluded.data, part_order = excluded.part_order, timestamp = excluded.timestamp
   `).run(
     part.sessionId, part.messageId, part.id, part.type,
     JSON.stringify(part.data), part.partOrder, part.timestamp,

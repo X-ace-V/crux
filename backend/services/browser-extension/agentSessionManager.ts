@@ -28,6 +28,7 @@ import {
   updateOpencodeSessionId,
   getMessagesPaginated,
 } from './extensionDb.js';
+import { killBridgeProcess, waitForBridge } from '../mcp/chromeBridge.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('AGENT-MGR');
@@ -355,6 +356,15 @@ export const getOrCreateAgentSession = async (
 
 async function connectChromeMcp(sessionState: SessionState): Promise<void> {
   if (!sessionState.client) return;
+
+  // Kill existing bridge so we get a fresh MCP transport.
+  // The bridge singleton only supports one connection at a time —
+  // Chrome will respawn it automatically via native messaging.
+  await killBridgeProcess();
+  const bridgeReady = await waitForBridge(15000, 500);
+  if (!bridgeReady) {
+    log.warn('Chrome bridge did not respawn within 15s — browser tools may not work');
+  }
 
   const chromeMcpConfig = {
     type: 'remote' as const,
