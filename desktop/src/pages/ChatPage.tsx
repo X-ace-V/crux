@@ -11,15 +11,18 @@ import useIsMobile from '../hooks/useIsMobile';
 import { useIsCompact } from '../hooks/useIsMobile';
 import DesktopWhite from '../assets/desktop-white.svg';
 import DesktopBlack from '../assets/desktop-black.svg';
+import DocsWhite from '../assets/docs-white.svg';
+import DocsBlack from '../assets/docs-black.svg';
 
 const ChatPage = () => {
-  const { isOpen, openEnvironment, closeSidePanel, toggleEnvironment, computerTab, setComputerTab } = useEnvironment();
+  const { isOpen, openEnvironment, closeSidePanel, computerTab, setComputerTab } = useEnvironment();
   const isMobile = useIsMobile();
   const isCompact = useIsCompact(); // < 1024px: both mobile + tablet
   const { theme } = useTheme();
 
   const isDark = theme === 'dark';
   const desktopIcon = isDark ? DesktopWhite : DesktopBlack;
+  const docsIcon = isDark ? DocsWhite : DocsBlack;
 
   const coworkContext = useCowork();
   const chatScrollRef = useRef<HTMLDivElement>(null);
@@ -208,41 +211,24 @@ const ChatPage = () => {
         /* Tablet + Mobile: full-screen overlay */
         isSplitScreen && (
           <div className="fixed top-9 left-0 right-0 bottom-0 z-[60] flex flex-col bg-light-bg dark:bg-dark-bg">
-            {/* Tab Bar with desktop icon to close */}
+            {/* Header with panel name and close icon */}
             <div className="h-9 shrink-0 flex items-center border-b border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20 bg-light-bg dark:bg-dark-bg">
-              <button
-                onClick={() => setComputerTab('files')}
-                className={`px-4 h-full text-xs font-medium transition-colors cursor-pointer ${
-                  computerTab === 'files'
-                    ? 'text-black dark:text-white border-b-2 border-black dark:border-white'
-                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
-                }`}
-              >
-                Files
-              </button>
-              <button
-                onClick={() => setComputerTab('logs')}
-                className={`px-4 h-full text-xs font-medium transition-colors cursor-pointer ${
-                  computerTab === 'logs'
-                    ? 'text-black dark:text-white border-b-2 border-black dark:border-white'
-                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
-                }`}
-              >
-                Logs
-              </button>
+              <span className="px-4 h-full flex items-center text-xs font-medium text-black dark:text-white">
+                {computerTab === 'files' ? 'Files' : 'Logs'}
+              </span>
 
               <div className="flex-1" />
 
-              {/* Desktop icon to close panel */}
+              {/* Close panel icon */}
               <button
-                onClick={toggleEnvironment}
+                onClick={closeSidePanel}
                 className="px-3 h-full flex items-center justify-center cursor-pointer opacity-60 hover:opacity-100 transition-opacity"
               >
-                <img src={desktopIcon} alt="Close" className="w-4.5 h-4.5" />
+                <img src={computerTab === 'files' ? docsIcon : desktopIcon} alt="Close" className="w-4.5 h-4.5" />
               </button>
             </div>
 
-            {/* Tab Content */}
+            {/* Panel Content */}
             <div className="flex-1 overflow-hidden">
               {computerTab === 'files' ? <CruxEnvironment /> : <CoworkEnvironment />}
             </div>
@@ -254,31 +240,7 @@ const ChatPage = () => {
           h-full transition-all duration-300 ease-in-out overflow-hidden shrink-0 flex flex-col
           ${panelWidthClass}
         `}>
-          {/* Tab Bar */}
-          <div className="h-9 shrink-0 flex items-center border-b border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20 bg-light-bg dark:bg-dark-bg">
-            <button
-              onClick={() => setComputerTab('files')}
-              className={`px-4 h-full text-xs font-medium transition-colors cursor-pointer ${
-                computerTab === 'files'
-                  ? 'text-black dark:text-white border-b-2 border-black dark:border-white'
-                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
-              }`}
-            >
-              Files
-            </button>
-            <button
-              onClick={() => setComputerTab('logs')}
-              className={`px-4 h-full text-xs font-medium transition-colors cursor-pointer ${
-                computerTab === 'logs'
-                  ? 'text-black dark:text-white border-b-2 border-black dark:border-white'
-                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
-              }`}
-            >
-              Logs
-            </button>
-          </div>
-
-          {/* Tab Content */}
+          {/* Panel Content */}
           <div className="flex-1 overflow-hidden">
             {computerTab === 'files' ? <CruxEnvironment /> : <CoworkEnvironment />}
           </div>

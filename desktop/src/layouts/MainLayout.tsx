@@ -5,6 +5,8 @@ import { useCowork } from '../context/CoworkContext';
 import { useTheme } from '../context/ThemeContext';
 import DesktopWhite from '../assets/desktop-white.svg';
 import DesktopBlack from '../assets/desktop-black.svg';
+import DocsWhite from '../assets/docs-white.svg';
+import DocsBlack from '../assets/docs-black.svg';
 import OverlayWhite from '../assets/overlay-white.svg';
 import OverlayBlack from '../assets/overlay-black.svg';
 import LogoWhite from '../assets/logo-white.svg';
@@ -13,16 +15,18 @@ import TitleBar from '../components/TitleBar';
 import useIsMobile from '../hooks/useIsMobile';
 
 const MainLayout = () => {
-  const { toggleEnvironment, isOpen, setOverlayMode, isSidebarExpanded, setSidebarExpanded } = useEnvironment();
-  const { sessionId } = useCowork();
+  const { toggleFiles, toggleLogs, isOpen, computerTab, setOverlayMode, isSidebarExpanded, setSidebarExpanded } = useEnvironment();
+  const { sessionId, fileDiffs, toolEvents } = useCowork();
   const { theme } = useTheme();
   const isMobile = useIsMobile();
   const location = useLocation();
 
   const desktopIcon = theme === 'dark' ? DesktopWhite : DesktopBlack;
+  const docsIcon = theme === 'dark' ? DocsWhite : DocsBlack;
   const overlayIcon = theme === 'dark' ? OverlayWhite : OverlayBlack;
   const logoIcon = theme === 'dark' ? LogoWhite : LogoBlack;
-  const showDesktopToggle = true;
+  const hasFiles = fileDiffs.length > 0 || toolEvents.some(e => e.displayType === 'file' || e.displayType === 'diff');
+  const hasLogs = toolEvents.length > 0;
   const isSettingsPage = location.pathname.startsWith('/settings');
 
   return (
@@ -64,16 +68,29 @@ const MainLayout = () => {
               </button>
             )}
 
-            {/* Desktop Toggle Button — hide on settings */}
-            {!isSettingsPage && showDesktopToggle && (
+            {/* File Toggle Button — opens files panel, only when files exist */}
+            {!isSettingsPage && hasFiles && !(isOpen && computerTab === 'logs') && (
               <button
-                onClick={toggleEnvironment}
+                onClick={toggleFiles}
                 className={`
                     w-5 h-5 flex items-center justify-center cursor-pointer transition-all duration-200
-                    ${isOpen ? 'opacity-100 hover:opacity-60' : 'opacity-40 hover:opacity-100'}
+                    ${isOpen && computerTab === 'files' ? 'opacity-100 hover:opacity-60' : 'opacity-40 hover:opacity-100'}
                 `}
               >
-                <img src={desktopIcon} alt="Toggle Env" className="w-full h-full" />
+                <img src={docsIcon} alt="Toggle Files" className="w-full h-full" />
+              </button>
+            )}
+
+            {/* Desktop Toggle Button — opens logs panel, only when logs exist */}
+            {!isSettingsPage && hasLogs && !(isOpen && computerTab === 'files') && (
+              <button
+                onClick={toggleLogs}
+                className={`
+                    w-5 h-5 flex items-center justify-center cursor-pointer transition-all duration-200
+                    ${isOpen && computerTab === 'logs' ? 'opacity-100 hover:opacity-60' : 'opacity-40 hover:opacity-100'}
+                `}
+              >
+                <img src={desktopIcon} alt="Toggle Logs" className="w-full h-full" />
               </button>
             )}
           </div>

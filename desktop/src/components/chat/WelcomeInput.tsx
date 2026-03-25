@@ -16,12 +16,14 @@ import WorkspaceWhite from '../../assets/workspace-white.svg';
 import WorkspaceBlack from '../../assets/workspace-black.svg';
 import WhatsAppIcon from '../../assets/whatsapp.svg';
 import TelegramIcon from '../../assets/telegram.svg';
+import DiscordIcon from '../../assets/discord.svg';
 import { useCowork } from '../../context/CoworkContext';
 import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP } from '../../api/coworkApi';
 import type { ChatImage, MCPInfo } from '../../types/cowork';
 import useIsMobile from '../../hooks/useIsMobile';
 import WhatsAppQRModal from '../settings/WhatsAppQRModal';
 import TelegramQRModal from '../settings/TelegramQRModal';
+import DiscordLinkModal from '../settings/DiscordLinkModal';
 
 // Module-level map: survives component unmount (e.g. navigating to Settings and back)
 const sessionMcpMap = new Map<string, string>();
@@ -73,8 +75,10 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [showWhatsAppQR, setShowWhatsAppQR] = useState(false);
   const [showTelegramQR, setShowTelegramQR] = useState(false);
+  const [showDiscordLink, setShowDiscordLink] = useState(false);
   const [whatsappConnected, setWhatsappConnected] = useState(false);
-  const [telegramConnected, setTelegramConnected] = useState(false);
+  const [telegramLinked, setTelegramLinked] = useState(false);
+  const [discordLinked, setDiscordLinked] = useState(false);
 
   // Toast state
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
@@ -120,7 +124,17 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     try {
       const { data } = await api.get('/channels/status');
       setWhatsappConnected(data.whatsapp?.connected ?? false);
-      setTelegramConnected(data.telegram?.connected ?? false);
+
+      // Check user link status for bot-token channels (always online on server)
+      try {
+        const { data: tgData } = await api.get('/channels/telegram/link/me');
+        setTelegramLinked(tgData.linked ?? false);
+      } catch { /* non-critical */ }
+
+      try {
+        const { data: dcData } = await api.get('/channels/discord/link/me');
+        setDiscordLinked(dcData.linked ?? false);
+      } catch { /* non-critical */ }
     } catch {
       // non-critical
     }
@@ -570,8 +584,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         </div>
       </div>
 
-      {/* WhatsApp & Telegram buttons – only on welcome screen when not connected, hidden on mobile */}
-      {!isChatMode && !isMobile && (!whatsappConnected || !telegramConnected) && (
+      {/* Channel buttons – only on welcome screen when not connected/linked, hidden on mobile */}
+      {!isChatMode && !isMobile && (!whatsappConnected || !telegramLinked || !discordLinked) && (
         <div className="flex items-center justify-center gap-2.5 mt-3 z-10">
           {!whatsappConnected && (
             <button
@@ -589,7 +603,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
               <span className="text-xs font-medium">Whatsapp</span>
             </button>
           )}
-          {!telegramConnected && (
+          {!telegramLinked && (
             <button
               onClick={() => setShowTelegramQR(true)}
               className={`
@@ -603,6 +617,22 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             >
               <img src={TelegramIcon} alt="Telegram" className="w-4 h-4" />
               <span className="text-xs font-medium">Telegram</span>
+            </button>
+          )}
+          {!discordLinked && (
+            <button
+              onClick={() => setShowDiscordLink(true)}
+              className={`
+                flex items-center justify-center gap-1.5 px-3 py-1.5 min-w-[110px] rounded-md cursor-pointer
+                transition-colors duration-200 bg-transparent
+                ${isDark
+                  ? 'border border-white/15 hover:border-white/30 text-white'
+                  : 'border border-black/15 hover:border-black/30 text-light-text-primary'
+                }
+              `}
+            >
+              <img src={DiscordIcon} alt="Discord" className="w-4 h-4" />
+              <span className="text-xs font-medium">Discord</span>
             </button>
           )}
         </div>
@@ -626,8 +656,20 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           isOpen={showTelegramQR}
           onClose={() => setShowTelegramQR(false)}
           onConnected={() => {
-            setTelegramConnected(true);
+            setTelegramLinked(true);
             setShowTelegramQR(false);
+            showToast("Connected");
+          }}
+        />,
+        document.body
+      )}
+      {createPortal(
+        <DiscordLinkModal
+          isOpen={showDiscordLink}
+          onClose={() => setShowDiscordLink(false)}
+          onConnected={() => {
+            setDiscordLinked(true);
+            setShowDiscordLink(false);
             showToast("Connected");
           }}
         />,

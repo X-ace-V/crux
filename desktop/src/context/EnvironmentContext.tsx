@@ -7,6 +7,8 @@ export type ComputerTab = 'files' | 'logs';
 interface EnvironmentContextType {
   isOpen: boolean;
   toggleEnvironment: () => void;
+  toggleFiles: () => void;
+  toggleLogs: () => void;
   openEnvironment: () => void;
   openFilesPanel: () => void;
   closeSidePanel: () => void;
@@ -47,6 +49,24 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
     setIsOpen(prev => !prev);
   }, []);
 
+  const toggleFiles = useCallback(() => {
+    if (isOpen && computerTab === 'files') {
+      setIsOpen(false);
+    } else {
+      setComputerTab('files');
+      setIsOpen(true);
+    }
+  }, [isOpen, computerTab]);
+
+  const toggleLogs = useCallback(() => {
+    if (isOpen && computerTab === 'logs') {
+      setIsOpen(false);
+    } else {
+      setComputerTab('logs');
+      setIsOpen(true);
+    }
+  }, [isOpen, computerTab]);
+
   const openEnvironment = useCallback(() => {
     setIsOpen(true);
   }, []);
@@ -70,6 +90,8 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
     <EnvironmentContext.Provider value={{
       isOpen,
       toggleEnvironment,
+      toggleFiles,
+      toggleLogs,
       openEnvironment,
       openFilesPanel,
       closeSidePanel,
