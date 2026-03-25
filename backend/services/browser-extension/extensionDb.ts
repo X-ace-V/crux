@@ -64,6 +64,16 @@ function getDb(username: string): Database.Database {
     );
 
     CREATE INDEX IF NOT EXISTS idx_ext_parts_message ON extension_message_parts(session_id, message_id);
+
+    CREATE TABLE IF NOT EXISTS uploaded_images (
+      id TEXT PRIMARY KEY,
+      filename TEXT NOT NULL,
+      original_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      path TEXT NOT NULL,
+      size INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
   `);
 
   // Migration: add opencode_session_id if missing
@@ -399,6 +409,44 @@ function mapMessageRow(row: any): ExtMessage {
     requestId: row.request_id,
     metadata: row.metadata,
     isFinal: !!row.is_final,
+    createdAt: row.created_at,
+  };
+}
+
+// ── Uploaded Images (persistent metadata) ──
+
+export interface StoredUploadedImage {
+  id: string;
+  filename: string;
+  originalName: string;
+  mimeType: string;
+  path: string;
+  size: number;
+  createdAt: string;
+}
+
+export function saveUploadedImage(username: string, img: StoredUploadedImage): void {
+  const db = getDb(username);
+  db.prepare(`
+    INSERT INTO uploaded_images (id, filename, original_name, mime_type, path, size, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      path = excluded.path,
+      size = excluded.size
+  `).run(img.id, img.filename, img.originalName, img.mimeType, img.path, img.size, img.createdAt);
+}
+
+export function getUploadedImageFromDb(username: string, id: string): StoredUploadedImage | null {
+  const db = getDb(username);
+  const row = db.prepare('SELECT * FROM uploaded_images WHERE id = ?').get(id) as any;
+  if (!row) return null;
+  return {
+    id: row.id,
+    filename: row.filename,
+    originalName: row.original_name,
+    mimeType: row.mime_type,
+    path: row.path,
+    size: row.size,
     createdAt: row.created_at,
   };
 }

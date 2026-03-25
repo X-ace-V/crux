@@ -5,6 +5,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import { getUserPaths } from '../config.js';
 import { getSession as smGetSession } from '../services/session/sessionManager.js';
+import { saveUploadedImage, getUploadedImageFromDb } from '../services/browser-extension/extensionDb.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('UPLOAD');
@@ -150,8 +151,24 @@ export const uploadImageRoute = async (
       sandboxFilePath,
     };
 
-    // Store metadata for later retrieval
+    // Store metadata in-memory (cache) and in DB (persistent)
     uploadedImages.set(id, uploadedImage);
+    const username = (req as any).authUser?.slug;
+    if (username) {
+      try {
+        saveUploadedImage(username, {
+          id,
+          filename: uniqueName,
+          originalName: data.filename,
+          mimeType: data.mimetype,
+          path: filePath,
+          size: buffer.length,
+          createdAt: new Date().toISOString(),
+        });
+      } catch (err) {
+        log.warn('Failed to persist upload metadata to DB:', (err as Error).message);
+      }
+    }
 
     log.info(`Saved: ${uniqueName} (${data.mimetype}, ${buffer.length} bytes, image: ${isImage})`);
 
@@ -166,13 +183,31 @@ export const uploadImageRoute = async (
 };
 
 /**
- * Read an uploaded image and return as base64
+ * Read an uploaded image and return as base64.
+ * Falls back to DB lookup if not in memory (after restart).
  */
-export const getImageAsBase64 = async (id: string): Promise<{ data: string; mimeType: string } | null> => {
-  const image = uploadedImages.get(id);
+export const getImageAsBase64 = async (id: string, username?: string): Promise<{ data: string; mimeType: string } | null> => {
+  let image = uploadedImages.get(id);
+
+  // Fall back to DB
+  if (!image && username) {
+    const dbImage = getUploadedImageFromDb(username, id);
+    if (dbImage) {
+      image = {
+        id: dbImage.id,
+        filename: dbImage.filename,
+        originalName: dbImage.originalName,
+        mimeType: dbImage.mimeType,
+        path: dbImage.path,
+        size: dbImage.size,
+        isImage: true,
+      };
+      uploadedImages.set(id, image);
+    }
+  }
 
   if (!image) {
-    log.warn(`Image not found in memory: ${id}`);
+    log.warn(`Image not found: ${id}`);
     return null;
   }
 

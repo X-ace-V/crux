@@ -1,7 +1,15 @@
+export interface ChatImage {
+  id: string;
+  name: string;
+  mimeType: string;
+  url?: string; // data URL for display (populated on upload or history load)
+}
+
 export interface Message {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  images?: ChatImage[];
   isStreaming?: boolean;
   isFinal?: boolean;
   inlineBlocks?: InlineBlock[];

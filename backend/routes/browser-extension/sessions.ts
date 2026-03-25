@@ -9,6 +9,7 @@ import {
   deleteMessagesForSession,
   getMessagesWithParts,
 } from '../../services/browser-extension/extensionDb.js';
+import { getImageAsBase64 } from '../upload.js';
 
 /**
  * GET /agent/sessions?limit=20&cursor=...&search=...
@@ -150,6 +151,29 @@ export const historyRoute = async (
   // inlineBlocks from them. The DB path returns messages with full parts.
   if (username) {
     const { messages, hasMore } = getMessagesWithParts(username, sessionId, limit);
+
+    // Enrich user messages that have images: resolve IDs → base64 data URLs.
+    // The extension CSP blocks http://localhost image loads, so we inline them.
+    for (const msg of messages) {
+      if (msg.role !== 'user' || !msg.metadata) continue;
+      try {
+        const meta = typeof msg.metadata === 'string' ? JSON.parse(msg.metadata) : msg.metadata;
+        if (!meta.images || !Array.isArray(meta.images)) continue;
+        const enriched = await Promise.all(
+          meta.images.map(async (img: any) => {
+            const data = await getImageAsBase64(img.id, username);
+            return {
+              id: img.id,
+              name: img.name || '',
+              mimeType: data?.mimeType || 'image/png',
+              url: data ? `data:${data.mimeType};base64,${data.data}` : undefined,
+            };
+          }),
+        );
+        (msg as any).images = enriched.filter((i: any) => i.url);
+      } catch { /* skip */ }
+    }
+
     const nextCursor = hasMore && messages.length > 0
       ? messages[messages.length - 1].createdAt
       : null;

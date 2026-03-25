@@ -27,6 +27,7 @@ export interface ActBody {
   cliPreference?: string;
   model?: string;
   projectId?: string;
+  images?: { id: string; name?: string }[];
 }
 
 export interface AgentMessage {

@@ -11,7 +11,7 @@ import { useAgentAPI } from '../hooks/useAgentAPI';
 import { useAgentSSE } from '../hooks/useAgentSSE';
 import { DEFAULT_PROJECT_ID } from '../lib/constants';
 import type { Engine } from '../types/api';
-import type { Message, InlineBlock, ToolItem, ThinkingStep, SSEMessageData, SSEStatusData, SSEReasoningData } from '../types/chat';
+import type { Message, InlineBlock, ChatImage, ToolItem, ThinkingStep, SSEMessageData, SSEStatusData, SSEReasoningData } from '../types/chat';
 import { buildThinkingSteps } from '../lib/reasoning';
 import { buildInlineBlocksFromParts } from '../lib/partsToBlocks';
 
@@ -256,7 +256,7 @@ function reducer(state: ChatState, action: Action): ChatState {
 
 // ── Context ──
 interface ChatContextValue extends ChatState {
-  sendMessage: (text: string) => Promise<void>;
+  sendMessage: (text: string, imageFiles?: File[]) => Promise<void>;
   cancelGeneration: () => Promise<void>;
   startNewChat: () => Promise<void>;
   setEngine: (engineId: string, modelId: string) => void;
@@ -342,8 +342,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Send message
-  const sendMessage = useCallback(async (text: string) => {
-    if (sendingRef.current || !text.trim()) return;
+  const sendMessage = useCallback(async (text: string, imageFiles?: File[]) => {
+    if (sendingRef.current || (!text.trim() && (!imageFiles || imageFiles.length === 0))) return;
     sendingRef.current = true;
 
     try {
@@ -360,10 +360,29 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
       lastUserMsgRef.current = text;
 
+      // Upload images and build ChatImage array with data URLs for display
+      let chatImages: ChatImage[] | undefined;
+      let imageRefs: { id: string; name?: string }[] | undefined;
+      if (imageFiles && imageFiles.length > 0) {
+        const uploads = await Promise.all(
+          imageFiles.map(async (file) => {
+            const result = await api.uploadImage(file);
+            const url = URL.createObjectURL(file);
+            return {
+              chatImage: { id: result.id, name: result.originalName, mimeType: result.mimeType, url },
+              ref: { id: result.id, name: result.originalName },
+            };
+          }),
+        );
+        chatImages = uploads.map((u) => u.chatImage);
+        imageRefs = uploads.map((u) => u.ref);
+      }
+
       const userMsg: Message = {
         id: `user-${Date.now()}`,
         role: 'user',
         content: text,
+        images: chatImages,
         createdAt: new Date().toISOString(),
       };
       dispatch({ type: 'ADD_USER_MESSAGE', message: userMsg });
@@ -373,6 +392,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         instruction: text,
         cliPreference: state.selectedEngine?.engineId,
         model: state.selectedEngine?.modelId,
+        images: imageRefs,
       });
       dispatch({ type: 'SET_REQUEST_ID', requestId });
     } catch (err) {
@@ -410,10 +430,22 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           inlineBlocks = [{ type: 'text', content: m.content }];
         }
 
+        // Images are enriched by the backend with base64 data URLs
+        let images: ChatImage[] | undefined;
+        if (m.role === 'user' && m.images && Array.isArray(m.images)) {
+          images = m.images.map((img: any) => ({
+            id: img.id,
+            name: img.name || '',
+            mimeType: img.mimeType || 'image/png',
+            url: img.url,
+          }));
+        }
+
         return {
           id: m.id,
           role: m.role === 'user' ? 'user' as const : 'assistant' as const,
           content: m.content || m.final_text || m.finalText || '',
+          images,
           isStreaming: false,
           isFinal: true,
           inlineBlocks,

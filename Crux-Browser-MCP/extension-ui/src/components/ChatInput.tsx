@@ -17,8 +17,7 @@ export default function ChatInput() {
   const handleSend = useCallback(() => {
     const trimmed = text.trim();
     if ((!trimmed && images.length === 0) || isStreaming) return;
-    // TODO: pass images along with message when backend supports it
-    sendMessage(trimmed);
+    sendMessage(trimmed, images.length > 0 ? images : undefined);
     setText('');
     setImages([]);
     reset();

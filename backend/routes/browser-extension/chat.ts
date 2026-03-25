@@ -13,9 +13,15 @@ import {
   touchSession,
 } from '../../services/browser-extension/extensionDb.js';
 import { generateTitle } from '../../services/ai/titleGenerator.js';
+import { getImageAsBase64 } from '../upload.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('AGENT-CHAT');
+
+interface ChatImage {
+  id: string;
+  name?: string;
+}
 
 interface ActBody {
   instruction: string;
@@ -28,6 +34,7 @@ interface ActBody {
   displayText?: string;
   clientMeta?: any;
   attachments?: any[];
+  images?: ChatImage[];
 }
 
 /**
@@ -44,6 +51,7 @@ export const actRoute = async (
     cliPreference,
     model: requestedModel,
     projectId,
+    images,
   } = req.body;
 
   if (!instruction || instruction.trim() === '') {
@@ -130,7 +138,7 @@ export const actRoute = async (
     };
     agentSession.messages.push(userMessage);
 
-    // Persist user message to DB
+    // Persist user message to DB (store image IDs in metadata)
     saveMessage(username, {
       id: userMessage.id,
       sessionId,
@@ -138,7 +146,7 @@ export const actRoute = async (
       content: instruction,
       messageType: 'chat',
       requestId,
-      metadata: null,
+      metadata: images && images.length > 0 ? JSON.stringify({ images }) : null,
       isFinal: true,
       createdAt: userMessage.createdAt,
     });
@@ -187,12 +195,29 @@ export const actRoute = async (
       }
     }
 
+    // Build prompt parts — images first (as base64 data URLs), then text
+    const promptParts: any[] = [];
+    if (images && images.length > 0) {
+      for (const img of images) {
+        const imageData = await getImageAsBase64(img.id, username);
+        if (imageData) {
+          promptParts.push({
+            type: 'file',
+            url: `data:${imageData.mimeType};base64,${imageData.data}`,
+            mime: imageData.mimeType,
+            name: img.name,
+          });
+        }
+      }
+    }
+    promptParts.push({ type: 'text', text: instruction });
+
     // Fire prompt (non-blocking)
     sessionState.client.session
       .prompt({
         path: { id: sessionState.opencodeSession.id },
         body: {
-          parts: [{ type: 'text', text: instruction }],
+          parts: promptParts,
           model: { providerID: provider, modelID: model },
         },
       })
