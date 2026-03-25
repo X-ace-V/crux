@@ -18,12 +18,15 @@ import WhatsAppIcon from '../../assets/whatsapp.svg';
 import TelegramIcon from '../../assets/telegram.svg';
 import DiscordIcon from '../../assets/discord.svg';
 import { useCowork } from '../../context/CoworkContext';
+import { useUser } from '../../context/UserContext';
 import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP } from '../../api/coworkApi';
 import type { ChatImage, MCPInfo } from '../../types/cowork';
 import useIsMobile from '../../hooks/useIsMobile';
 import WhatsAppQRModal from '../settings/WhatsAppQRModal';
 import TelegramQRModal from '../settings/TelegramQRModal';
 import DiscordLinkModal from '../settings/DiscordLinkModal';
+
+const MAX_FILES = 10;
 
 // Module-level map: survives component unmount (e.g. navigating to Settings and back)
 const sessionMcpMap = new Map<string, string>();
@@ -38,6 +41,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const isMobile = useIsMobile();
+  const { user } = useUser();
+  const firstName = user?.name?.split(' ')[0] || 'there';
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -84,11 +89,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showToast = (message: string, type: 'success' | 'error' = 'success') => {
+  const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
     setToast({ message, type });
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 3000);
-  };
+  }, []);
 
   // Use context for selectedModel (persisted + shared across components)
   const selectedModel = coworkContext?.selectedModel ?? null;
@@ -183,6 +188,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
   const processFiles = useCallback(async (files: File[]) => {
     for (const file of files) {
+      // Check limit before adding
+      const currentCount = selectedFiles.length;
+      if (currentCount >= MAX_FILES) {
+        showToast(`Maximum ${MAX_FILES} files allowed`, 'error');
+        break;
+      }
+
       const attachmentId = Math.random().toString(36).substring(7);
 
       // In folder mode, only allow images
@@ -192,11 +204,10 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       }
 
       // Add with uploading state
-      setSelectedFiles(prev => [...prev, {
-        id: attachmentId,
-        file,
-        uploading: true,
-      }]);
+      setSelectedFiles(prev => {
+        if (prev.length >= MAX_FILES) return prev;
+        return [...prev, { id: attachmentId, file, uploading: true }];
+      });
 
       // Upload to backend (pass sessionId for sandbox mode)
       try {
@@ -219,7 +230,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         console.error('[Upload] Failed:', file.name, err);
       }
     }
-  }, [isSandboxMode, coworkContext?.sessionId]);
+  }, [isSandboxMode, coworkContext?.sessionId, selectedFiles.length, showToast]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files) return;
@@ -240,6 +251,22 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const removeFile = (id: string) => {
     setSelectedFiles(prev => prev.filter(f => f.id !== id));
   };
+
+  // Clipboard paste — intercept image pastes
+  const handlePaste = useCallback((e: React.ClipboardEvent) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const pastedImages: File[] = [];
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) pastedImages.push(file);
+      }
+    }
+    if (pastedImages.length > 0) {
+      processFiles(pastedImages);
+    }
+  }, [processFiles]);
 
   const triggerFileUpload = () => {
     fileInputRef.current?.click();
@@ -354,12 +381,12 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         isMobile ? (
           <div className="flex-1 flex items-center justify-center">
             <h1 className="font-segoe text-3xl text-light-text-primary dark:text-white transition-colors duration-200 text-center z-0">
-              Welcome, mev
+              Welcome, {firstName}
             </h1>
           </div>
         ) : (
           <h1 className="font-segoe mb-8 text-4xl md:text-5xl text-light-text-primary dark:text-white transition-colors duration-200 text-center z-0">
-            Welcome, mev
+            Welcome, {firstName}
           </h1>
         )
       )}
@@ -430,6 +457,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             value={inputText}
             onChange={handleTextChange}
             onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
             disabled={isResuming}
             style={{ paddingLeft: '24px' }}
             className="

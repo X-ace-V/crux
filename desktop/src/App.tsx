@@ -11,6 +11,7 @@ import TelegramAuthPage from './pages/TelegramAuthPage';
 import DiscordAuthPage from './pages/DiscordAuthPage';
 import AuthCallbackPage from './pages/AuthCallbackPage';
 import { CoworkProvider } from './context/CoworkContext';
+import { UserProvider } from './context/UserContext';
 import RouteSync from './components/RouteSync';
 import TabSessionBridge from './components/TabSessionBridge';
 import { useEnvironment } from './context/EnvironmentContext';
@@ -80,11 +81,13 @@ function App() {
             {/* Protected routes */}
             <Route path="/" element={
               <AuthGuard>
-                <TabProvider>
-                  <CoworkProvider>
-                    <AppShell />
-                  </CoworkProvider>
-                </TabProvider>
+                <UserProvider>
+                  <TabProvider>
+                    <CoworkProvider>
+                      <AppShell />
+                    </CoworkProvider>
+                  </TabProvider>
+                </UserProvider>
               </AuthGuard>
             }>
               <Route index element={
