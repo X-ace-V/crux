@@ -1,18 +1,53 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { useChat } from '../context/ChatContext';
 import { useTheme } from '../context/ThemeContext';
 import { useAutoResize } from '../hooks/useAutoResize';
 import ModelSelector from './ModelSelector';
 
 const ACCEPTED_TYPES = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml';
+const MAX_IMAGES = 5;
 
-export default function ChatInput() {
+interface Props {
+  externalFiles?: File[] | null;
+  onExternalFilesProcessed?: () => void;
+}
+
+export default function ChatInput({ externalFiles, onExternalFilesProcessed }: Props) {
   const { sendMessage, cancelGeneration, isStreaming } = useChat();
   const { theme } = useTheme();
   const [text, setText] = useState('');
   const [images, setImages] = useState<File[]>([]);
+  const [toast, setToast] = useState<string | null>(null);
   const { textareaRef, resize, reset } = useAutoResize();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 3000);
+  }, []);
+
+  /** Add images with limit check */
+  const addImages = useCallback((newFiles: File[]) => {
+    setImages((prev) => {
+      const combined = [...prev, ...newFiles];
+      if (combined.length > MAX_IMAGES) {
+        showToast(`Maximum ${MAX_IMAGES} images allowed`);
+        return combined.slice(0, MAX_IMAGES);
+      }
+      return combined;
+    });
+  }, [showToast]);
+
+  // Process externally dropped files (from App drag-and-drop)
+  useEffect(() => {
+    if (externalFiles && externalFiles.length > 0) {
+      const imageFiles = externalFiles.filter((f) => f.type.startsWith('image/'));
+      if (imageFiles.length > 0) addImages(imageFiles);
+      onExternalFilesProcessed?.();
+    }
+  }, [externalFiles, onExternalFilesProcessed, addImages]);
 
   const handleSend = useCallback(() => {
     const trimmed = text.trim();
@@ -37,12 +72,24 @@ export default function ChatInput() {
     const files = e.target.files;
     if (!files) return;
     const imageFiles = Array.from(files).filter((f) => f.type.startsWith('image/'));
-    if (imageFiles.length > 0) {
-      setImages((prev) => [...prev, ...imageFiles]);
-    }
-    // Reset input so same file can be re-selected
+    if (imageFiles.length > 0) addImages(imageFiles);
     e.target.value = '';
-  }, []);
+  }, [addImages]);
+
+  // Clipboard paste — intercept image pastes
+  const handlePaste = useCallback((e: React.ClipboardEvent) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const pastedImages: File[] = [];
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) pastedImages.push(file);
+      }
+    }
+    if (pastedImages.length > 0) addImages(pastedImages);
+    // Don't preventDefault — let text pastes still work
+  }, [addImages]);
 
   const removeImage = useCallback((index: number) => {
     setImages((prev) => prev.filter((_, i) => i !== index));
@@ -51,7 +98,13 @@ export default function ChatInput() {
   const isDark = theme === 'dark';
 
   return (
-    <div className="px-3 pb-3 pt-1">
+    <div className="px-3 pb-3 pt-1 relative">
+      {/* Toast */}
+      {toast && (
+        <div className="absolute -top-9 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-lg bg-red-500/90 text-white text-xs font-satoshi whitespace-nowrap z-50 animate-fade-in">
+          {toast}
+        </div>
+      )}
       <div
         className={`rounded-2xl overflow-hidden transition-colors ${
           isDark ? 'bg-dark-input' : 'bg-light-input'
@@ -91,6 +144,7 @@ export default function ChatInput() {
             resize();
           }}
           onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           placeholder="Ask Anything"
           rows={1}
           className="w-full bg-transparent resize-none outline-none px-5 pt-3.5 pb-1 text-sm font-satoshi text-light-text-primary dark:text-white placeholder:text-light-text-secondary dark:placeholder:text-dark-text-secondary"

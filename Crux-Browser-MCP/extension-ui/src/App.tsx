@@ -1,3 +1,4 @@
+import { useState, useCallback, useRef } from 'react';
 import { useAuth } from './context/AuthContext';
 import { useChat } from './context/ChatContext';
 import { useTheme } from './context/ThemeContext';
@@ -12,6 +13,50 @@ function AppContent() {
   const { messages, error } = useChat();
   const { theme } = useTheme();
   const hasMsgs = messages.length > 0;
+
+  // Drag-and-drop state (same pattern as desktop ChatPage.tsx)
+  const [isDragging, setIsDragging] = useState(false);
+  const [droppedFiles, setDroppedFiles] = useState<File[] | null>(null);
+  const dragCounter = useRef(0);
+
+  const handleDragEnter = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounter.current++;
+    if (e.dataTransfer.types.includes('Files')) {
+      setIsDragging(true);
+    }
+  }, []);
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+  }, []);
+
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounter.current--;
+    if (dragCounter.current === 0) {
+      setIsDragging(false);
+    }
+  }, []);
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounter.current = 0;
+    setIsDragging(false);
+
+    const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'));
+    if (files.length > 0) {
+      setDroppedFiles(files);
+    }
+  }, []);
+
+  const clearDroppedFiles = useCallback(() => {
+    setDroppedFiles(null);
+  }, []);
 
   // Auth loading spinner
   if (authLoading) {
@@ -35,7 +80,20 @@ function AppContent() {
       className={`h-full flex flex-col relative ${
         theme === 'dark' ? 'bg-dark-bg text-white' : 'bg-light-bg text-light-text-primary'
       }`}
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
     >
+      {/* Drop overlay */}
+      {isDragging && (
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/60 backdrop-blur-sm pointer-events-none">
+          <p className="text-white text-lg font-medium font-satoshi">
+            Drop images here
+          </p>
+        </div>
+      )}
+
       <TopBar />
 
       {hasMsgs ? <ChatView /> : <WelcomeScreen />}
@@ -46,7 +104,10 @@ function AppContent() {
         </div>
       )}
 
-      <ChatInput />
+      <ChatInput
+        externalFiles={droppedFiles}
+        onExternalFilesProcessed={clearDroppedFiles}
+      />
     </div>
   );
 }
