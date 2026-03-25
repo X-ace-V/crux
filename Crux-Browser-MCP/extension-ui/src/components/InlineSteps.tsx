@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { InlineBlock, ToolItem, ThinkingStep } from '../types/chat';
 import { useTheme } from '../context/ThemeContext';
 import MarkdownRenderer from './MarkdownRenderer';
+import CruxLogoLoader from './CruxLogoLoader';
 
 interface Props {
   blocks: InlineBlock[];
@@ -47,14 +48,8 @@ export default function InlineSteps({ blocks, isStreaming }: Props) {
         }
       })}
 
-      {/* Streaming indicator when no blocks yet */}
-      {isStreaming && blocks.length === 0 && (
-        <div className="flex items-center gap-1.5 mb-2">
-          <span className="text-sm font-medium font-satoshi animate-text-shimmer">
-            Thinking
-          </span>
-        </div>
-      )}
+      {/* Crux loader while agent is still working */}
+      {isStreaming && <div className="mt-3"><CruxLogoLoader /></div>}
     </div>
   );
 }
@@ -157,22 +152,16 @@ function ToolsSection({
 // ── Text: markdown rendered content ──
 function TextSection({
   content,
-  isStreaming,
-  isLastBlock,
 }: {
   content: string;
   isStreaming: boolean;
   isLastBlock: boolean;
 }) {
   if (!content) return null;
-  const isActive = isStreaming && isLastBlock;
 
   return (
     <div className="text-sm font-satoshi leading-relaxed">
       <MarkdownRenderer content={content} />
-      {isActive && (
-        <span className="inline-block w-1.5 h-4 ml-0.5 bg-accent animate-pulse align-text-bottom" />
-      )}
     </div>
   );
 }

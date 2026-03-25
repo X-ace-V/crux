@@ -14,6 +14,7 @@ interface StoredPart {
  * Matches the desktop's buildInlineBlocksFromParts logic:
  * - Consecutive same-type parts are merged into one block
  * - Different types create new blocks (preserving interleaving order)
+ * - Non-consecutive text blocks get a '---\n\n' separator prefix
  */
 export function buildInlineBlocksFromParts(messageId: string, parts: StoredPart[]): InlineBlock[] {
   if (!parts || parts.length === 0) return [];
@@ -23,6 +24,7 @@ export function buildInlineBlocksFromParts(messageId: string, parts: StoredPart[
 
   const blocks: InlineBlock[] = [];
   let lastType: string | null = null;
+  let hasSeenTextBlock = false;
 
   for (const part of sorted) {
     if (part.type === 'reasoning' && part.data.text) {
@@ -66,17 +68,21 @@ export function buildInlineBlocksFromParts(messageId: string, parts: StoredPart[
       lastType = 'tool';
 
     } else if (part.type === 'text' && part.data.text) {
-      // Text parts: the latest one has the full accumulated text
-      // Just use the last text part's content as the block
       if (lastType === 'text') {
-        // Update existing text block with latest content
+        // Append to existing text block with newline join
         const lastBlock = blocks[blocks.length - 1];
         if (lastBlock && lastBlock.type === 'text') {
-          blocks[blocks.length - 1] = { type: 'text', content: part.data.text };
+          blocks[blocks.length - 1] = {
+            type: 'text',
+            content: lastBlock.content + '\n\n' + part.data.text,
+          };
         }
       } else {
-        blocks.push({ type: 'text', content: part.data.text });
+        // New text block — prepend separator if there was a previous text block
+        const prefix = hasSeenTextBlock ? '---\n\n' : '';
+        blocks.push({ type: 'text', content: prefix + part.data.text });
       }
+      hasSeenTextBlock = true;
       lastType = 'text';
     }
   }

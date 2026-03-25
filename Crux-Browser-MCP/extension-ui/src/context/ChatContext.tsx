@@ -26,7 +26,7 @@ interface ChatState {
   error: string | null;
   // Block accumulation tracking
   lastBlockType: 'reasoning' | 'tools' | 'text' | null;
-  frozenTextLength: number; // length of text that's been "frozen" by reasoning/tool interruptions
+  frozenTextContents: string[]; // array of frozen text segments (like desktop's frozenTextContents)
 }
 
 const initialState: ChatState = {
@@ -38,7 +38,7 @@ const initialState: ChatState = {
   activeRequestId: null,
   error: null,
   lastBlockType: null,
-  frozenTextLength: 0,
+  frozenTextContents: [],
 };
 
 // ── Actions ──
@@ -69,6 +69,21 @@ function updateLastAssistant(messages: Message[], updater: (msg: Message) => Mes
   return result;
 }
 
+/** Freeze current text content into frozenTextContents array when transitioning away from text */
+function freezeText(state: ChatState): string[] {
+  if (state.lastBlockType !== 'text') return state.frozenTextContents;
+
+  const lastMsg = state.messages[state.messages.length - 1];
+  if (!lastMsg || lastMsg.role !== 'assistant') return state.frozenTextContents;
+
+  const frozenTotal = state.frozenTextContents.join('');
+  const currentTextContent = lastMsg.content.slice(frozenTotal.length);
+  if (currentTextContent) {
+    return [...state.frozenTextContents, currentTextContent];
+  }
+  return state.frozenTextContents;
+}
+
 function reducer(state: ChatState, action: Action): ChatState {
   switch (action.type) {
     case 'SET_SESSION':
@@ -95,15 +110,15 @@ function reducer(state: ChatState, action: Action): ChatState {
         messages: [...state.messages, msg],
         isStreaming: true,
         lastBlockType: null,
-        frozenTextLength: 0,
+        frozenTextContents: [],
       };
     }
 
     case 'UPDATE_TEXT': {
       const fullText = action.content;
       const isNewTextBlock = state.lastBlockType !== 'text';
-      const frozenLen = state.frozenTextLength;
-      const currentText = fullText.slice(frozenLen);
+      const frozenTotal = state.frozenTextContents.join('');
+      const currentText = fullText.slice(frozenTotal.length);
 
       const msgs = updateLastAssistant(state.messages, (m) => {
         const blocks = [...(m.inlineBlocks || [])];
@@ -127,13 +142,7 @@ function reducer(state: ChatState, action: Action): ChatState {
 
     case 'UPSERT_TOOL': {
       // Freeze current text if transitioning from text to tools
-      let frozenLen = state.frozenTextLength;
-      if (state.lastBlockType === 'text') {
-        const lastMsg = state.messages[state.messages.length - 1];
-        if (lastMsg?.role === 'assistant') {
-          frozenLen = lastMsg.content.length;
-        }
-      }
+      const frozen = freezeText(state);
 
       const msgs = updateLastAssistant(state.messages, (m) => {
         const blocks = [...(m.inlineBlocks || [])];
@@ -171,18 +180,12 @@ function reducer(state: ChatState, action: Action): ChatState {
         }
         return { ...m, inlineBlocks: blocks };
       });
-      return { ...state, messages: msgs, lastBlockType: 'tools', frozenTextLength: frozenLen };
+      return { ...state, messages: msgs, lastBlockType: 'tools', frozenTextContents: frozen };
     }
 
     case 'UPDATE_REASONING': {
       // Freeze current text if transitioning from text to reasoning
-      let frozenLen = state.frozenTextLength;
-      if (state.lastBlockType === 'text') {
-        const lastMsg = state.messages[state.messages.length - 1];
-        if (lastMsg?.role === 'assistant') {
-          frozenLen = lastMsg.content.length;
-        }
-      }
+      const frozen = freezeText(state);
 
       const msgs = updateLastAssistant(state.messages, (m) => {
         const blocks = [...(m.inlineBlocks || [])];
@@ -213,7 +216,7 @@ function reducer(state: ChatState, action: Action): ChatState {
         }
         return { ...m, inlineBlocks: blocks };
       });
-      return { ...state, messages: msgs, lastBlockType: 'reasoning', frozenTextLength: frozenLen };
+      return { ...state, messages: msgs, lastBlockType: 'reasoning', frozenTextContents: frozen };
     }
 
     case 'SET_STREAMING':
@@ -225,7 +228,7 @@ function reducer(state: ChatState, action: Action): ChatState {
       const msgs = updateLastAssistant(state.messages, (m) => ({
         ...m, isStreaming: false, isFinal: true,
       }));
-      return { ...state, messages: msgs, isStreaming: false, activeRequestId: null, lastBlockType: null, frozenTextLength: 0 };
+      return { ...state, messages: msgs, isStreaming: false, activeRequestId: null, lastBlockType: null, frozenTextContents: [] };
     }
 
     case 'LOAD_SESSION':
@@ -237,7 +240,7 @@ function reducer(state: ChatState, action: Action): ChatState {
         activeRequestId: null,
         error: null,
         lastBlockType: null,
-        frozenTextLength: 0,
+        frozenTextContents: [],
       };
 
     case 'RESET':
