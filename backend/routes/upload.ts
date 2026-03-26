@@ -123,21 +123,21 @@ export const uploadImageRoute = async (
     let filePath: string;
     let sandboxFilePath: string | null = null;
 
+    // Always save a persistent copy to the uploads directory so files
+    // survive sandbox cleanup and can be served for historical sessions.
+    const username = (req as any).authUser?.slug;
+    if (!username) return reply.code(401).send({ error: 'Authentication required' });
+    const uploadsDir = getUserPaths(username).uploadsPath;
+    if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+    filePath = path.join(uploadsDir, uniqueName);
+    fs.writeFileSync(filePath, buffer);
+
     if (isSandbox && sessionState?.sandboxPath) {
-      // Sandbox mode: write directly to sandbox directory only
+      // Sandbox mode: also write to sandbox directory so the agent can access the file
       fs.mkdirSync(sessionState.sandboxPath, { recursive: true });
       sandboxFilePath = path.join(sessionState.sandboxPath, data.filename);
       fs.writeFileSync(sandboxFilePath, buffer);
-      filePath = sandboxFilePath;
       log.debug(`Saved to sandbox: ${sandboxFilePath}`);
-    } else {
-      // Folder mode: write to uploads directory (per-user if available)
-      const username = (req as any).authUser?.slug;
-      if (!username) return reply.code(401).send({ error: 'Authentication required' });
-      const uploadsDir = getUserPaths(username).uploadsPath;
-      if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
-      filePath = path.join(uploadsDir, uniqueName);
-      fs.writeFileSync(filePath, buffer);
     }
 
     const uploadedImage: UploadedImage = {
@@ -153,7 +153,6 @@ export const uploadImageRoute = async (
 
     // Store metadata in-memory (cache) and in DB (persistent)
     uploadedImages.set(id, uploadedImage);
-    const username = (req as any).authUser?.slug;
     if (username) {
       try {
         saveUploadedImage(username, {
@@ -180,6 +179,53 @@ export const uploadImageRoute = async (
     log.error('Upload failed:', error);
     return reply.code(500).send({ error: 'Upload failed' });
   }
+};
+
+/**
+ * GET /api/upload/image/:id — serve an uploaded file by its UUID.
+ * Looks up in-memory cache first, then falls back to the extension DB.
+ * Returns the raw file with correct Content-Type for display in <img> tags.
+ */
+export const getImageRoute = async (
+  req: FastifyRequest<{ Params: { id: string } }>,
+  reply: FastifyReply
+) => {
+  const { id } = req.params;
+  const username = (req as any).authUser?.slug;
+
+  let image = uploadedImages.get(id);
+
+  // Fall back to DB
+  if (!image && username) {
+    const dbImage = getUploadedImageFromDb(username, id);
+    if (dbImage) {
+      image = {
+        id: dbImage.id,
+        filename: dbImage.filename,
+        originalName: dbImage.originalName,
+        mimeType: dbImage.mimeType,
+        path: dbImage.path,
+        size: dbImage.size,
+        isImage: true,
+      };
+      uploadedImages.set(id, image);
+    }
+  }
+
+  if (!image) {
+    return reply.code(404).send({ error: 'Image not found' });
+  }
+
+  if (!fs.existsSync(image.path)) {
+    return reply.code(404).send({ error: 'Image file missing from disk' });
+  }
+
+  const buffer = fs.readFileSync(image.path);
+  return reply
+    .header('Content-Type', image.mimeType)
+    .header('Content-Disposition', `inline; filename="${image.originalName}"`)
+    .header('Cache-Control', 'private, max-age=86400')
+    .send(buffer);
 };
 
 /**

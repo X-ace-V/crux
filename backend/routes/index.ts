@@ -13,7 +13,7 @@ import {
   endSessionRoute,
   cleanupUserSessionsRoute,
 } from './sessions/sessions.js';
-import { uploadImageRoute } from './upload.js';
+import { uploadImageRoute, getImageRoute } from './upload.js';
 import { resumeSessionRoute } from './sessions/resume.js';
 import { startSessionRoute } from './sessions/startSession.js';
 import {
@@ -99,6 +99,7 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
 
   // --- Upload tier ---
   fastify.post('/api/upload/image', { config: { rateLimit: rl('upload') } }, uploadImageRoute);
+  fastify.get('/api/upload/image/:id', { config: { rateLimit: rl('read') } }, getImageRoute);
 
   // --- Agent Routes (read) ---
   fastify.get('/api/agents', { config: { rateLimit: rl('read') } }, listAgentsRoute);
