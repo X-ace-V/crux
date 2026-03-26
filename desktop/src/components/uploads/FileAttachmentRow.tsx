@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import FileChip from './FileChip';
 import ImageLightbox from './ImageLightbox';
+import AttachmentImage from './AttachmentImage';
 import type { Attachment } from '../../types/chat';
 
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg']);
@@ -32,33 +33,29 @@ const FileAttachmentRow = ({ attachments, onRemove }: FileAttachmentRowProps) =>
 
   return (
     <>
-      <div className="flex gap-3 overflow-x-auto w-full pb-1 pt-3 px-4 code-scrollbar">
+      <div className="flex gap-2 overflow-x-auto w-full pb-1 pt-3 px-4 code-scrollbar">
         {items.map(({ att, isImage }) => (
-          <div key={att.id} className="shrink-0">
+          <div key={att.id} className={`relative group shrink-0 w-12 h-12 rounded-xl overflow-hidden ${att.error ? 'ring-2 ring-red-500 opacity-60' : ''} ${att.uploading ? 'opacity-50 animate-pulse' : ''}`}>
             {isImage ? (
-              <div className="relative group">
-                <button
-                  onClick={() => setLightboxSrc(getAttSrc(att))}
-                  className="w-12 h-12 rounded-xl overflow-hidden cursor-pointer focus:outline-none"
-                >
-                  <img
-                    src={getAttSrc(att)}
-                    alt={getAttName(att)}
-                    crossOrigin={att.url ? 'use-credentials' : undefined}
-                    className="w-full h-full object-cover"
-                  />
-                </button>
-                {onRemove && (
-                  <button
-                    onClick={(e) => { e.stopPropagation(); onRemove(att.id); }}
-                    className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-black text-white flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
+              <button
+                onClick={() => setLightboxSrc(getAttSrc(att))}
+                className="w-full h-full cursor-pointer focus:outline-none"
+              >
+                <AttachmentImage
+                  attachment={att}
+                  className="w-full h-full object-cover"
+                />
+              </button>
             ) : (
-              <FileChip attachment={att} onRemove={onRemove} />
+              <FileChip attachment={att} />
+            )}
+            {onRemove && (
+              <button
+                onClick={(e) => { e.stopPropagation(); onRemove(att.id); }}
+                className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-black text-white flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-10"
+              >
+                ✕
+              </button>
             )}
           </div>
         ))}

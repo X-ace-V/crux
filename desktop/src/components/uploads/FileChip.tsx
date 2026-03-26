@@ -35,10 +35,10 @@ const FileChip = ({ attachment, onRemove }: FileChipProps) => {
   }, [extension]);
 
   return (
-    <div className="relative group">
+    <div className="relative group w-full h-full">
       <div
         className="
-          w-12 h-12 rounded-xl flex items-center justify-center
+          w-full h-full rounded-2xl flex items-center justify-center
           text-white font-bold text-sm tracking-wide shadow-xs
           transition-transform select-none
         "

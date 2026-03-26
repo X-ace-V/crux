@@ -14,26 +14,29 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
   const isUser = message.role === 'user';
 
   if (isUser) {
+    const hasAttachments = message.attachments && message.attachments.length > 0;
+    const hasContent = !!message.content;
+
     return (
       <div className="flex flex-col w-full items-end mb-6">
-        {/* Render Attachments Grid ABOVE the text bubble */}
-        {message.attachments && message.attachments.length > 0 && (
-          <div className="mb-2 mr-1">
-             <FileAttachmentGrid attachments={message.attachments} />
-          </div>
-        )}
+        <div className="max-w-[60%] flex flex-col items-end gap-2">
+          {/* Attachments grid — right-aligned with the message */}
+          {hasAttachments && (
+            <FileAttachmentGrid attachments={message.attachments!} />
+          )}
 
-        {/* Only render text bubble if there is content */}
-        {message.content && (
-          <div className="
-            max-w-[60%] px-5 py-3 rounded-[20px] text-base font-family-satoshi
-            bg-accent-surface text-light-text-primary
-            dark:bg-accent-dark-surface dark:text-white
-            whitespace-pre-wrap
-          ">
-            {message.content}
-          </div>
-        )}
+          {/* Text bubble */}
+          {hasContent && (
+            <div className="
+              px-5 py-3 rounded-[20px] text-base font-family-satoshi
+              bg-accent-surface text-light-text-primary
+              dark:bg-accent-dark-surface dark:text-white
+              whitespace-pre-wrap
+            ">
+              {message.content}
+            </div>
+          )}
+        </div>
       </div>
     );
   }
