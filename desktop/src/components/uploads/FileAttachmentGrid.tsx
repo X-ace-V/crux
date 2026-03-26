@@ -25,7 +25,10 @@ const FileAttachmentGrid = memo(({ attachments, onRemove }: FileAttachmentGridPr
   const items = useMemo(() => attachments.map((att) => {
     const name = getAttName(att);
     const ext = name.split('.').pop()?.toLowerCase() || '';
-    const isImage = IMAGE_EXTS.has(ext) || (!att.file && !!att.url);
+    // If we have a real filename (from file or name), use extension to detect.
+    // Only fall back to "treat as image" for old data where name is a bare UUID (no extension).
+    const hasRealName = (att.file?.name || att.name || '').includes('.');
+    const isImage = hasRealName ? IMAGE_EXTS.has(ext) : !!att.url;
     return { att, isImage };
   }), [attachments]);
 
@@ -33,8 +36,10 @@ const FileAttachmentGrid = memo(({ attachments, onRemove }: FileAttachmentGridPr
 
   const count = items.length;
   const cols = count === 1 ? 1 : count === 2 ? 2 : 3;
-  const px = count === 1 ? 112 : count <= 4 ? 80 : 64;
+  const px = 64;
   const remainder = cols > 1 ? count % cols : 0;
+  // Number of empty spacers to push last-row items to the right
+  const spacers = remainder > 0 ? cols - remainder : 0;
 
   return (
     <>
@@ -43,48 +48,42 @@ const FileAttachmentGrid = memo(({ attachments, onRemove }: FileAttachmentGridPr
         style={{ gridTemplateColumns: `repeat(${cols}, ${px}px)` }}
       >
         {items.map(({ att, isImage }, idx) => {
-          // Determine if this item is in the last (incomplete) row
-          const isLastRow = remainder > 0 && idx >= count - remainder;
-          // Last row: 1 item → span all cols, 2 items → first stays 1, last spans 2
-          let colSpan = 1;
-          if (isLastRow && remainder === 1) {
-            colSpan = cols;
-          } else if (isLastRow && remainder === 2) {
-            // last item of the two gets the extra column
-            colSpan = idx === count - 1 ? 2 : 1;
-          }
+          // Insert empty spacers before the first item of the last row
+          const isLastRowStart = remainder > 0 && idx === count - remainder;
 
           return (
-            <div
-              key={att.id}
-              className="relative group rounded-2xl overflow-hidden"
-              style={{
-                height: px,
-                gridColumn: colSpan > 1 ? `span ${colSpan}` : undefined,
-              }}
-            >
-              {isImage ? (
-                <button
-                  onClick={() => setLightboxSrc(getAttSrc(att))}
-                  className="w-full h-full cursor-pointer focus:outline-none"
-                >
-                  <AttachmentImage
-                    attachment={att}
-                    className="w-full h-full object-cover"
-                  />
-                </button>
-              ) : (
-                <FileChip attachment={att} onRemove={onRemove} />
-              )}
-              {onRemove && (
-                <button
-                  onClick={(e) => { e.stopPropagation(); onRemove(att.id); }}
-                  className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-black text-white flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-10"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
+            <>{/* Right-align last row: insert empty cells so items sit on the right */}
+              {isLastRowStart && Array.from({ length: spacers }, (_, i) => (
+                <div key={`spacer-${i}`} />
+              ))}
+              <div
+                key={att.id}
+                className="relative group rounded-2xl overflow-hidden"
+                style={{ width: px, height: px }}
+              >
+                {isImage ? (
+                  <button
+                    onClick={() => setLightboxSrc(getAttSrc(att))}
+                    className="w-full h-full cursor-pointer focus:outline-none"
+                  >
+                    <AttachmentImage
+                      attachment={att}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ) : (
+                  <FileChip attachment={att} onRemove={onRemove} />
+                )}
+                {onRemove && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); onRemove(att.id); }}
+                    className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-black text-white flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer z-10"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            </>
           );
         })}
       </div>

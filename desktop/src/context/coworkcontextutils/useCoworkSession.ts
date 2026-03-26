@@ -339,14 +339,19 @@ export const useCoworkSession = (sse: SSEDeps) => {
           }
 
           // Reconstruct attachments from image IDs for user messages
+          // Handles both old format (string[]) and new format ({id, name}[])
           let attachments: Attachment[] | undefined;
           if (msg.role === 'user' && msg.images && msg.images.length > 0) {
-            attachments = msg.images.map((imageId: string) => ({
-              id: imageId,
-              uploadedId: imageId,
-              url: getUploadedImageUrl(imageId),
-              name: imageId,
-            }));
+            attachments = msg.images.map((entry: string | { id: string; name?: string }) => {
+              const id = typeof entry === 'string' ? entry : entry.id;
+              const name = typeof entry === 'string' ? entry : (entry.name || entry.id);
+              return {
+                id,
+                uploadedId: id,
+                url: getUploadedImageUrl(id),
+                name,
+              };
+            });
           }
 
           return {
