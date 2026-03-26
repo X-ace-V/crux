@@ -21,7 +21,7 @@ export default function MessageBubble({ message }: Props) {
           <ImageGrid images={images} onImageClick={setLightboxSrc} />
         )}
         {message.content && (
-          <div className="max-w-[75%] px-4 py-2.5 rounded-xl bg-accent-surface dark:bg-accent-dark-surface text-light-text-primary dark:text-white text-sm font-satoshi whitespace-pre-wrap break-words">
+          <div className="max-w-[75%] px-4 py-2.5 rounded-xl bg-accent-surface dark:bg-accent-dark-surface text-light-text-primary dark:text-white text-sm font-satoshi whitespace-pre-wrap wrap-break-word">
             {message.content}
           </div>
         )}
@@ -103,7 +103,7 @@ function ImageGrid({ images, onImageClick }: { images: ChatImage[]; onImageClick
 function ImageLightbox({ src, onClose }: { src: string; onClose: () => void }) {
   return (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/95"
+      className="fixed inset-0 z-9999 flex items-center justify-center bg-black/95"
       onClick={onClose}
     >
       <button

@@ -75,6 +75,9 @@ export default function MarkdownRenderer({ content }: Props) {
             </blockquote>
           );
         },
+        hr() {
+          return <hr className="my-3 border-0 border-t border-[#808080]/30" />;
+        },
       }}
     >
       {content}

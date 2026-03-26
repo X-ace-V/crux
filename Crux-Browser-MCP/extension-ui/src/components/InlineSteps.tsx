@@ -142,7 +142,7 @@ function ToolsSection({
             ${isActivelyStreaming && item.id === lastItem.id ? 'animate-text-shimmer' : ''}
           `}
         >
-          Tool {item.title || item.tool}
+          Tool {humanizeToolName(item.title || item.tool)}
         </span>
       ))}
     </div>
@@ -164,4 +164,55 @@ function TextSection({
       <MarkdownRenderer content={content} />
     </div>
   );
+}
+
+// ── Tool name humanizer ──
+const TOOL_DISPLAY_NAMES: Record<string, string> = {
+  get_windows_and_tabs: 'Get Tabs',
+  search_tabs_content: 'Search Tabs',
+  chrome_navigate: 'Navigate',
+  chrome_screenshot: 'Screenshot',
+  chrome_close_tabs: 'Close Tabs',
+  chrome_switch_tab: 'Switch Tab',
+  chrome_get_web_content: 'Web Content',
+  chrome_click_element: 'Click Element',
+  chrome_fill_or_select: 'Fill Input',
+  chrome_request_element_selection: 'Select Element',
+  chrome_get_interactive_elements: 'Get Elements',
+  chrome_network_capture: 'Network Capture',
+  chrome_keyboard: 'Keyboard',
+  chrome_history: 'History',
+  chrome_bookmark_search: 'Search Bookmarks',
+  chrome_bookmark_add: 'Add Bookmark',
+  chrome_bookmark_delete: 'Delete Bookmark',
+  chrome_inject_script: 'Inject Script',
+  chrome_send_command_to_inject_script: 'Send Script Command',
+  chrome_javascript: 'Run JavaScript',
+  chrome_console: 'Console',
+  chrome_upload_file: 'Upload File',
+  chrome_read_page: 'Read Page',
+  chrome_computer: 'Computer Use',
+  chrome_handle_dialog: 'Handle Dialog',
+  chrome_handle_download: 'Handle Download',
+  chrome_userscript: 'Userscript',
+  performance_start_trace: 'Start Trace',
+  performance_stop_trace: 'Stop Trace',
+  performance_analyze_insight: 'Analyze Performance',
+  chrome_gif_recorder: 'Record GIF',
+  record_replay_flow_run: 'Run Flow',
+  record_replay_list_published: 'List Flows',
+};
+
+function humanizeToolName(raw: string): string {
+  // Strip MCP prefixes: "mcp_chrome-browser_" or "chrome-browser_"
+  const stripped = raw
+    .replace(/^mcp_chrome-browser_/, '')
+    .replace(/^chrome-browser_/, '');
+
+  // Check known map
+  if (TOOL_DISPLAY_NAMES[stripped]) return TOOL_DISPLAY_NAMES[stripped];
+
+  // Fallback: strip "chrome_", split on "_", capitalize
+  const clean = stripped.replace(/^chrome_/, '');
+  return clean.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 }
