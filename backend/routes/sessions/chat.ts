@@ -471,7 +471,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         role: 'user',
         content: message,
         ...(images && images.length > 0 && {
-          images: images.map(img => img.id)
+          images: images.map(img => ({ id: img.id, name: img.name }))
         }),
       },
       {

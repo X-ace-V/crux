@@ -37,7 +37,7 @@ export interface Message {
   role: 'user' | 'assistant';
   timestamp: string;
   content?: string;
-  images?: string[];
+  images?: (string | { id: string; name?: string })[];
   finalText?: string;
   finalReasoning?: string;
   parts?: StoredMessagePart[];
