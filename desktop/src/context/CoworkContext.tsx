@@ -25,6 +25,7 @@ import type { CoworkContextType } from './coworkcontextutils/coworkTypes';
 import type { ChatImage, SelectedModel, ProviderStatus } from '../types/cowork';
 import type { Message, Attachment } from '../types/chat';
 import ApiKeyToast from '../components/ApiKeyToast';
+import { API_BASE_URL } from '../api/axiosClient';
 
 const CoworkContext = createContext<CoworkContextType | null>(null);
 
@@ -95,6 +96,38 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       });
   }, []);
 
+  // --- Tab close / page unload cleanup ---
+  // When the user closes the tab or navigates away, fire a beacon to the backend
+  // so it can stop all running sessions for this user and free up session slots.
+  // Uses fetch with keepalive:true (survives page unload, sends cookies unlike sendBeacon cross-origin).
+  useEffect(() => {
+    const cleanup = () => {
+      const url = `${API_BASE_URL}/sessions/cleanup`;
+      try {
+        // fetch with keepalive survives tab close AND sends credentials (cookies)
+        fetch(url, {
+          method: 'POST',
+          keepalive: true,
+          credentials: 'include',
+          headers: { 'Content-Type': 'text/plain' },
+          body: '',
+        });
+      } catch {
+        // Best-effort — if this fails, the SSE disconnect grace timer on the backend
+        // will clean up orphaned sessions after 30 seconds.
+      }
+    };
+
+    // 'pagehide' is more reliable than 'beforeunload' on mobile Safari and bfcache scenarios
+    window.addEventListener('pagehide', cleanup);
+    window.addEventListener('beforeunload', cleanup);
+
+    return () => {
+      window.removeEventListener('pagehide', cleanup);
+      window.removeEventListener('beforeunload', cleanup);
+    };
+  }, []);
+
   // API key error toast state
   const [apiKeyError, setApiKeyError] = useState<string | null>(null);
   const apiKeyErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -104,6 +137,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     if (apiKeyErrorTimer.current) clearTimeout(apiKeyErrorTimer.current);
     apiKeyErrorTimer.current = setTimeout(() => setApiKeyError(null), 5000);
   }, []);
+
 
   // Per-session state store (ref-based map, no re-renders for background sessions)
   const store = useSessionStore();
@@ -303,8 +337,17 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     async (text: string, images?: ChatImage[], attachments?: Attachment[], mcpId?: string) => {
       if (!text.trim() && (!images || images.length === 0)) return;
 
+      // If SSE is disconnected (network down), show network error immediately
+      // instead of sending — avoids false "API key not set" from the backend.
+      if (sse.isConnected === false) {
+        session.setError('network');
+        return;
+      }
+
       let currentSessionId = session.sessionId;
+      let isNewSession = false;
       if (!currentSessionId) {
+        isNewSession = true;
         currentSessionId = crypto.randomUUID();
         session.setSessionId(currentSessionId);
         session.lastLoadedSessionRef.current = currentSessionId;
@@ -359,8 +402,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       } catch (err) {
         const message = (err as any)?.response?.data?.error || (err instanceof Error ? err.message : 'Failed to send message');
 
-        // API key errors: show toast and remove the user message (don't pollute chat)
-        if (message.toLowerCase().includes('no api key') || message.toLowerCase().includes('api key')) {
+        // API key errors: show toast and remove the user message (don't pollute chat).
+        // Only match when there IS a server response (has status code) — otherwise
+        // network errors (no internet) can false-positive on "api key" in the message.
+        const hasServerResponse = !!(err as any)?.response?.status;
+        if (hasServerResponse && (message.toLowerCase().includes('no api key') || message.toLowerCase().includes('api key'))) {
           showApiKeyError(message);
           session.setIsLoading(false);
           // Remove the user message we just added
@@ -375,9 +421,37 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
         session.setIsLoading(false);
 
-        // Network/server errors: show banner, keep the user message visible
-        const isNetworkError = /network|timeout|ECONNREFUSED|Internal Server Error|ERR_INTERNET|fetch failed/i.test(message);
-        if (isNetworkError) {
+        // ALWAYS sync store isLoading — otherwise pushToReact will
+        // re-set React isLoading=true from the stale store on tab switch.
+        const errStoreState = store.getState(currentSessionId);
+        if (errStoreState) {
+          errStoreState.isLoading = false;
+          errStoreState.isAgentWorking = false;
+        }
+
+        const statusCode = (err as any)?.response?.status;
+
+        // Session limit reached (503/429): show yellow banner (same pattern as 'network'),
+        // remove user message, no chat response.
+        if (statusCode === 503 || statusCode === 429) {
+          // Remove the user message — don't pollute chat
+          session.setMessages((prev) => prev.slice(0, -1));
+          if (errStoreState) {
+            errStoreState.messages = errStoreState.messages.slice(0, -1);
+          }
+
+          if (isNewSession) {
+            // Undo the ghost session: clear ID, navigate home
+            session.setSessionId(null);
+            session.lastLoadedSessionRef.current = null;
+            session.setMessages([]);
+            if (!isOverlayMode) {
+              session.navigate('/', { replace: true });
+            }
+          }
+          session.setError('session-limit');
+        } else if (/network|timeout|ECONNREFUSED|Internal Server Error|ERR_INTERNET|fetch failed/i.test(message)) {
+          // Network/server errors: show banner, keep the user message visible
           session.setError('network');
         } else {
           session.setError(message);
@@ -415,9 +489,13 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       storeState.isAgentWorking = false;
     }
 
-    // Fire cancel API in background (don't block UI)
+    // Fire cancel API in background (don't block UI).
+    // Silently ignore 404 — session may have been cleaned up already.
     cancelGenerationApi(session.sessionId).catch((err) => {
-      console.error('[Cowork] Cancel API error:', err);
+      const status = (err as any)?.response?.status;
+      if (status !== 404) {
+        console.error('[Cowork] Cancel API error:', err);
+      }
     }).finally(() => {
       setIsCancelling(false);
     });

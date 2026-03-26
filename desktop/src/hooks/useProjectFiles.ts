@@ -27,17 +27,26 @@ export const useProjectFiles = () => {
   const prevAgentWorkingRef = useRef(false);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevDiffsLengthRef = useRef(0);
+  // Stop polling when backend returns 404 (session was cleaned up / doesn't exist)
+  const sessionGoneRef = useRef(false);
 
   const refreshFiles = useCallback(async (): Promise<number> => {
-    if (!sessionId) return 0;
+    if (!sessionId || sessionGoneRef.current) return 0;
     setIsLoading(true);
     try {
       const result = await fetchProjectFiles(sessionId);
       setFiles(result.files);
       setTruncated(result.truncated);
       return result.files.length;
-    } catch (err) {
-      console.error('[useProjectFiles] Failed to fetch files:', err);
+    } catch (err: any) {
+      // If 404, the backend session is gone — stop all further polling
+      if (err?.response?.status === 404) {
+        console.warn('[useProjectFiles] Session gone (404), stopping file polling for:', sessionId);
+        sessionGoneRef.current = true;
+        setFiles([]);
+      } else {
+        console.error('[useProjectFiles] Failed to fetch files:', err);
+      }
       return 0;
     } finally {
       setIsLoading(false);
@@ -85,6 +94,7 @@ export const useProjectFiles = () => {
   useEffect(() => {
     if (sessionId && sessionId !== prevSessionIdRef.current) {
       prevSessionIdRef.current = sessionId;
+      sessionGoneRef.current = false; // Reset for new session
       setActiveFile(null);
       setFiles([]);
       setTruncated(false);

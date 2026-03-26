@@ -64,6 +64,8 @@ const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
     const segments: Array<{ type: 'text'; content: string } | { type: 'card'; app: McpAppData }> = [];
     let lastIndex = 0;
     let match: RegExpExecArray | null;
+    // Track rendered markers to prevent duplicate cards (e.g. from text duplication)
+    const renderedMarkers = new Set<string>();
 
     while ((match = UI_CARD_MARKER_RE.exec(content)) !== null) {
       const markerId = match[1];
@@ -75,10 +77,11 @@ const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
         if (text) segments.push({ type: 'text', content: text });
       }
 
-      if (app) {
+      if (app && !renderedMarkers.has(markerId)) {
         segments.push({ type: 'card', app });
+        renderedMarkers.add(markerId);
       }
-      // If no matching app, just skip the marker (don't render raw marker text)
+      // If no matching app or already rendered, just skip the marker
 
       lastIndex = match.index + match[0].length;
     }

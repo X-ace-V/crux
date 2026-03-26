@@ -109,6 +109,19 @@ export const deleteSessionApi = async (sessionId: string): Promise<boolean> => {
 };
 
 /**
+ * End a running session (stop the backend process, free the session slot).
+ * Unlike deleteSessionApi, this preserves the session in the database/history.
+ * Used when closing an in-app tab — the user may want to resume later.
+ */
+export const endSessionApi = async (sessionId: string): Promise<void> => {
+  try {
+    await api.post(`/sessions/${sessionId}/end`);
+  } catch {
+    // Best-effort: session may already be stopped or not exist
+  }
+};
+
+/**
  * Initialize OpenCode server with a folder path
  * Backend creates a new session and returns the new sessionId
  */

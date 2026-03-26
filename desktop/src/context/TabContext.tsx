@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { endSessionApi } from '../api/coworkApi';
 
 export interface Tab {
   id: string;
@@ -87,6 +88,13 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
   }, [navigateToTab]);
 
   const closeTab = useCallback((tabId: string) => {
+    // End the backend session OUTSIDE the state updater to avoid double-fire
+    // in React strict mode (updaters must be pure).
+    const closing = tabs.find((t) => t.id === tabId);
+    if (closing?.sessionId && closing.type !== 'settings') {
+      endSessionApi(closing.sessionId);
+    }
+
     setTabs((prev) => {
       const idx = prev.findIndex((t) => t.id === tabId);
       if (idx === -1) return prev;
@@ -118,7 +126,7 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
 
       return next;
     });
-  }, [activeTabId, navigate]);
+  }, [tabs, activeTabId, navigate]);
 
   const switchTab = useCallback((tabId: string) => {
     const tab = tabs.find((t) => t.id === tabId);

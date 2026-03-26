@@ -393,8 +393,12 @@ export const useCoworkSession = (sse: SSEDeps) => {
           setIsResuming(false);
         }
       } else {
-        console.log('[Cowork] Session not found:', id);
+        // Session not found (404) — clear sessionId so downstream hooks
+        // (useProjectFiles, cancelGeneration, sendMessage) stop using it.
+        console.warn('[Cowork] Session not found (ghost):', id);
+        setSessionId(null);
         setMessages([]);
+        lastLoadedSessionRef.current = null;
       }
     } catch (err) {
       console.error('[Cowork] Error loading session:', err);
