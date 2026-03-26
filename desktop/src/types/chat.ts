@@ -49,10 +49,20 @@ export interface WebSearchImage {
 
 export interface McpAppData {
   id: string;
-  appType?: 'excalidraw' | 'canva' | 'stitch' | 'remotion' | 'generative_ui' | 'web_search';
+  appType?: 'excalidraw' | 'canva' | 'stitch' | 'remotion' | 'generative_ui' | 'web_search' | 'image_gen';
   elements: string;   // JSON string of Excalidraw elements
   toolName: string;
   textContent?: string;
+  // Image generation fields
+  imageId?: string;
+  imagePrompt?: string;
+  imageMimeType?: string;
+  imageAspectRatio?: string;
+  imageResponseText?: string;
+  imageError?: string;
+  imageWarning?: string;
+  imageSuccess?: boolean;
+  toolStatus?: string;   // pass-through status for loading states (running → completed)
   // Canva-specific fields
   designId?: string;
   title?: string;

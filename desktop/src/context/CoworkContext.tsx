@@ -265,17 +265,21 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   // map and React state (for the active session) in a single pass.
 
   // --- Clear cancel fallback timer when agent naturally stops working ---
+  const wasAgentWorking = useRef(false);
   useEffect(() => {
     if (!sse.isAgentWorking && cancelFallbackRef.current) {
       clearTimeout(cancelFallbackRef.current);
       cancelFallbackRef.current = null;
     }
-    // Safety net: if agent stopped but isLoading is stuck true (can happen when
-    // the store's idle sync is skipped due to stale sync callbacks in overlay mode),
-    // reset it so the UI loading indicators (overlay arc, etc.) stop.
-    if (!sse.isAgentWorking && session.isLoading) {
+    // Safety net: if agent stopped (was working → now idle) but isLoading is stuck
+    // true (can happen when the store's idle sync is skipped due to stale sync
+    // callbacks in overlay mode), reset it so UI loading indicators stop.
+    // Only trigger on actual transition (wasWorking → notWorking), NOT when
+    // isLoading is first set (before events arrive).
+    if (wasAgentWorking.current && !sse.isAgentWorking && session.isLoading) {
       session.setIsLoading(false);
     }
+    wasAgentWorking.current = sse.isAgentWorking;
   }, [sse.isAgentWorking, session.isLoading]);
 
   // --- Actions ---

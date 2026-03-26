@@ -459,3 +459,48 @@ html, body {
   from { opacity: 0; }
   to { opacity: 1; }
 }
+
+/* Image generation shimmer — subtle gradient sweep matching theme */
+@keyframes image-gen-shimmer {
+  0% { background-position: 200% 50%; }
+  100% { background-position: -200% 50%; }
+}
+
+.image-gen-shimmer {
+  background: linear-gradient(
+    90deg,
+    #141414 0%,
+    #1a1a1a 25%,
+    #212121 40%,
+    #2a2f28 50%,
+    #212121 60%,
+    #1a1a1a 75%,
+    #141414 100%
+  );
+  background-size: 300% 100%;
+  animation: image-gen-shimmer 4s ease-in-out infinite;
+}
+
+:root:not(.dark) .image-gen-shimmer {
+  background: linear-gradient(
+    90deg,
+    #FAF9F5 0%,
+    #f0efe8 25%,
+    #e4eede 40%,
+    #d4e8c8 50%,
+    #e4eede 60%,
+    #f0efe8 75%,
+    #FAF9F5 100%
+  );
+  background-size: 300% 100%;
+}
+
+/* Fade transition when image arrives */
+@keyframes image-gen-reveal {
+  from { opacity: 0; transform: scale(0.98); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.image-gen-reveal {
+  animation: image-gen-reveal 0.4s ease-out;
+}

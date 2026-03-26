@@ -325,6 +325,16 @@ export const useCoworkSession = (sse: SSEDeps) => {
                 topic: (p as any).parsedData?.topic || '',
                 results: (p as any).parsedData?.results || undefined,
                 images: (p as any).parsedData?.images || undefined,
+                // Image generation fields
+                imageId: (p as any).parsedData?.imageId || '',
+                imagePrompt: (p as any).parsedData?.prompt || '',
+                imageMimeType: (p as any).parsedData?.mimeType || '',
+                imageAspectRatio: (p as any).parsedData?.aspectRatio || '1:1',
+                imageResponseText: (p as any).parsedData?.responseText || '',
+                imageError: (p as any).parsedData?.error || '',
+                imageWarning: (p as any).parsedData?.warning || '',
+                imageSuccess: (p as any).parsedData?.success ?? undefined,
+                toolStatus: p.status || 'completed',
               }));
             }
           }

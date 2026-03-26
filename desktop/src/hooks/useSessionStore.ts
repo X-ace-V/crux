@@ -249,7 +249,7 @@ function syncStreamingTextToMessages(s: SessionLiveState): void {
 }
 
 function syncToolEventsToMessages(s: SessionLiveState): void {
-  const relevantTools = s.toolEvents.filter((t) => t.displayType !== 'mcp_app' || t.data?.appType === 'web_search');
+  const relevantTools = s.toolEvents.filter((t) => t.displayType !== 'mcp_app' || t.data?.appType === 'web_search' || t.data?.appType === 'image_gen');
   if (relevantTools.length === 0) return;
   if (s.messages.length === 0) return;
 
@@ -306,6 +306,16 @@ function toMcpApp(e: ToolEvent) {
     topic: e.data.topic || '',
     results: e.data.results || undefined,
     images: e.data.images || undefined,
+    // Image generation fields
+    imageId: e.data.imageId || '',
+    imagePrompt: e.data.prompt || '',
+    imageMimeType: e.data.mimeType || '',
+    imageAspectRatio: e.data.aspectRatio || '1:1',
+    imageResponseText: e.data.responseText || '',
+    imageError: e.data.error || '',
+    imageWarning: e.data.warning || '',
+    imageSuccess: e.data.success ?? undefined,
+    toolStatus: e.status || '',
   };
 }
 
@@ -329,8 +339,10 @@ function deduplicateApps(apps: ReturnType<typeof toMcpApp>[]) {
 }
 
 function syncMcpAppEventsToMessages(s: SessionLiveState): void {
+  // Include completed mcp_app events + image_gen at any status (for shimmer loading)
   const mcpAppEvents = s.toolEvents.filter(
-    (t) => t.displayType === 'mcp_app' && t.status === 'completed'
+    (t) => t.displayType === 'mcp_app' &&
+           (t.status === 'completed' || t.data?.appType === 'image_gen')
   );
   if (mcpAppEvents.length === 0) return;
   if (s.messages.length === 0) return;
@@ -342,6 +354,30 @@ function syncMcpAppEventsToMessages(s: SessionLiveState): void {
     if (msg.mcpApps) {
       for (const app of msg.mcpApps) {
         alreadySynced.add(app.id);
+      }
+    }
+  }
+
+  // Update existing image_gen cards when their status changes (running → completed)
+  const imageGenUpdates = mcpAppEvents.filter(
+    (e) => alreadySynced.has(e.id) && e.data?.appType === 'image_gen'
+  );
+  if (imageGenUpdates.length > 0) {
+    const lastIdx = s.messages.length - 1;
+    const lastMsg = s.messages[lastIdx];
+    if (lastMsg.role === 'agent' && lastMsg.mcpApps) {
+      let changed = false;
+      const updatedApps = [...lastMsg.mcpApps];
+      for (const event of imageGenUpdates) {
+        const idx = updatedApps.findIndex((a) => a.id === event.id);
+        if (idx >= 0) {
+          updatedApps[idx] = toMcpApp(event) as any;
+          changed = true;
+        }
+      }
+      if (changed) {
+        s.messages = [...s.messages];
+        s.messages[lastIdx] = { ...lastMsg, mcpApps: updatedApps };
       }
     }
   }
@@ -857,8 +893,8 @@ export const useSessionStore = () => {
 
     s.isAgentWorking = true;
 
-    // --- Inline blocks: tools (only non-mcp_app) ---
-    if (data.displayType !== 'mcp_app') {
+    // --- Inline blocks: tools (non-mcp_app, plus image_gen for progress tracking) ---
+    if (data.displayType !== 'mcp_app' || data.data?.appType === 'image_gen') {
       // Freeze text if transitioning from text
       if (s.lastBlockType === 'text' && s.streamingText) {
         const frozenTotal = s.frozenTextContents.join('');

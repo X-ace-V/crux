@@ -167,7 +167,7 @@ export const buildInlineBlocksFromParts = (
         blocks.push({ type: 'reasoning', steps });
       }
       lastType = 'reasoning';
-    } else if (part.type === 'tool' && (part.displayType !== 'mcp_app' || (part as any).parsedData?.appType === 'web_search')) {
+    } else if (part.type === 'tool' && (part.displayType !== 'mcp_app' || (part as any).parsedData?.appType === 'web_search' || (part as any).parsedData?.appType === 'image_gen')) {
       // Extract detail from part data
       const pd = (part as any).parsedData || part.input || {};
       let detail: string | undefined;
