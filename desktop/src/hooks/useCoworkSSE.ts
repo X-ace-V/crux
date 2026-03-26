@@ -112,6 +112,12 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
         setIsConnected(false);
       }
 
+      // Reset agent state on disconnect — the server may have rebooted,
+      // so the session_idle event for any in-flight work will never arrive.
+      // Without this, isAgentWorking/isLoading stay stuck true forever.
+      setIsAgentWorking(false);
+      setStreamingForSessionId(null);
+
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
       }

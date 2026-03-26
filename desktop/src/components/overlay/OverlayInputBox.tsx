@@ -109,7 +109,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   // Derive visual state
   const hasRunningToolEvents = toolEvents.some(e => e.status === 'running');
   const hasThinkingSteps = thinkingSteps.length > 0;
-  const isBusy = isAgentWorking || isLoading;
+  const isBusy = isAgentWorking || isLoading || isSending;
   const isIdle = !isBusy;
   const isWaiting = isBusy && !hasThinkingSteps && !hasRunningToolEvents;
   const isActive = isBusy && (hasThinkingSteps || hasRunningToolEvents);

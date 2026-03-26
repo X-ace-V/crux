@@ -270,7 +270,13 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       clearTimeout(cancelFallbackRef.current);
       cancelFallbackRef.current = null;
     }
-  }, [sse.isAgentWorking]);
+    // Safety net: if agent stopped but isLoading is stuck true (can happen when
+    // the store's idle sync is skipped due to stale sync callbacks in overlay mode),
+    // reset it so the UI loading indicators (overlay arc, etc.) stop.
+    if (!sse.isAgentWorking && session.isLoading) {
+      session.setIsLoading(false);
+    }
+  }, [sse.isAgentWorking, session.isLoading]);
 
   // --- Actions ---
 
