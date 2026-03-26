@@ -12,7 +12,7 @@ import {
   getMessages,
   initDatabase,
 } from '../../services/storage/database.js';
-import { stopSession as smStopSession, getSession as smGetSession } from '../../services/session/sessionManager.js';
+import { stopSession as smStopSession, getSession as smGetSession, stopUserSessions as smStopUserSessions } from '../../services/session/sessionManager.js';
 import { getUserPaths } from '../../config.js';
 import { createLogger } from '../../utils/logger.js';
 import { sanitizeSession } from '../../utils/sanitizeResponse.js';
@@ -222,6 +222,58 @@ export const deleteSessionRoute = async (
   } catch (error) {
     log.error('Delete error:', error);
     return reply.code(500).send({ error: 'Failed to delete session' });
+  }
+};
+
+// POST /api/sessions/:id/end - Lightweight cleanup for sendBeacon (tab close)
+// sendBeacon sends Content-Type: text/plain, so we don't rely on JSON body parsing.
+export const endSessionRoute = async (
+  req: FastifyRequest<{ Params: SessionParams }>,
+  reply: FastifyReply
+) => {
+  const { id } = req.params;
+
+  try {
+    const sessionState = smGetSession(id);
+    if (!sessionState) {
+      // Session already cleaned up — that's fine
+      return { success: true, alreadyClean: true };
+    }
+
+    // Verify ownership: only the session owner can end it
+    const userId = (req as any).authUser?.id;
+    if (sessionState.userId && userId && sessionState.userId !== userId) {
+      return reply.code(403).send({ error: 'Access denied' });
+    }
+
+    await smStopSession(id);
+    log.info(`Session ended via beacon: ${id}`);
+    return { success: true };
+  } catch (error) {
+    log.error('End session error:', error);
+    return reply.code(500).send({ error: 'Failed to end session' });
+  }
+};
+
+// POST /api/sessions/cleanup - Stop ALL running sessions for the authenticated user.
+// Designed for sendBeacon on tab close — cleans up every session the user owns,
+// not just the one currently displayed. Uses fetch with keepalive:true.
+export const cleanupUserSessionsRoute = async (
+  req: FastifyRequest,
+  reply: FastifyReply
+) => {
+  const userId = (req as any).authUser?.id;
+  if (!userId) {
+    return reply.code(401).send({ error: 'Authentication required' });
+  }
+
+  try {
+    const stopped = await smStopUserSessions(userId);
+    log.info(`Cleanup: stopped ${stopped} session(s) for user ${userId}`);
+    return { success: true, stopped };
+  } catch (error) {
+    log.error('Cleanup sessions error:', error);
+    return reply.code(500).send({ error: 'Failed to cleanup sessions' });
   }
 };
 

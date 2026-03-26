@@ -558,20 +558,17 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       .then((response: any) => {
         log.debug('Prompt response:', JSON.stringify(response).substring(0, 200));
 
+        // Extract final text for DB persistence only.
+        // Do NOT send SSE events here — the event listener already streamed
+        // all parts in real-time. Sending again with the DB assistantMessageId
+        // (different from the SDK messageId) causes a messageId transition in
+        // the frontend, which doubles the accumulated text and duplicates
+        // inline {ui_card:} markers (leading to duplicate interactive UI cards).
         if (response?.parts) {
           let finalText = '';
           for (const part of response.parts) {
             if (part.type === 'text') {
               finalText += part.text;
-              sendSSE('agent_stream', {
-                id: part.id || assistantMessageId,
-                messageId: assistantMessageId,
-                sessionId,
-                text: part.text,
-                contentType: 'text',
-                streamStatus: 'complete',
-                thinkingComplete: true,
-              });
             }
           }
 

@@ -5,8 +5,14 @@ import { sendSystem, sendSSE } from '../services/sse.js';
 import { getAdapter } from '../channels/channelRouter.js';
 import { createLogger } from '../utils/logger.js';
 import { acquireSSESlot, releaseSSESlot } from '../middleware/rateLimit.js';
+import { stopSession } from '../services/session/sessionManager.js';
 
 const log = createLogger('SSE');
+
+// Grace period before cleaning up sessions after all SSE clients disconnect.
+// This avoids killing sessions during brief disconnects (e.g., page refresh).
+const SSE_DISCONNECT_GRACE_MS = 30_000; // 30 seconds
+let disconnectGraceTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
   const clientIp = req.ip;
@@ -32,6 +38,13 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
     'Access-Control-Allow-Credentials': 'true',
   });
 
+  // A new SSE client connected — cancel any pending cleanup grace timer
+  if (disconnectGraceTimer) {
+    clearTimeout(disconnectGraceTimer);
+    disconnectGraceTimer = null;
+    log.info('SSE reconnect detected, cancelled session cleanup grace timer');
+  }
+
   // Add to the set of active SSE clients (supports multiple browser windows)
   globalState.sseClients.add(raw);
   log.info(`Client connected (${globalState.sseClients.size} active)`);
@@ -49,5 +62,30 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
     globalState.sseClients.delete(raw);
     releaseSSESlot(clientIp);
     log.info(`Client disconnected (${globalState.sseClients.size} active)`);
+
+    // Safety net: if ALL SSE clients have disconnected, start a grace period
+    // to clean up orphaned sessions (handles cases where sendBeacon fails).
+    if (globalState.sseClients.size === 0 && globalState.sessions.size > 0) {
+      if (disconnectGraceTimer) clearTimeout(disconnectGraceTimer);
+      disconnectGraceTimer = setTimeout(async () => {
+        disconnectGraceTimer = null;
+        // Re-check: if a client reconnected during the grace period, skip cleanup
+        if (globalState.sseClients.size > 0) return;
+
+        const sessionIds = Array.from(globalState.sessions.keys());
+        if (sessionIds.length === 0) return;
+
+        log.info(`No SSE clients for ${SSE_DISCONNECT_GRACE_MS / 1000}s — cleaning up ${sessionIds.length} orphaned session(s)`);
+        for (const sessionId of sessionIds) {
+          try {
+            await stopSession(sessionId);
+            log.info(`Cleaned up orphaned session: ${sessionId}`);
+          } catch (err) {
+            log.error(`Failed to clean up session ${sessionId}:`, err);
+          }
+        }
+      }, SSE_DISCONNECT_GRACE_MS);
+      log.info(`All SSE clients gone — starting ${SSE_DISCONNECT_GRACE_MS / 1000}s grace timer for session cleanup`);
+    }
   });
 };

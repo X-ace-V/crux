@@ -10,6 +10,8 @@ import {
   updateSessionRoute,
   deleteSessionRoute,
   getMessagesRoute,
+  endSessionRoute,
+  cleanupUserSessionsRoute,
 } from './sessions/sessions.js';
 import { uploadImageRoute } from './upload.js';
 import { resumeSessionRoute } from './sessions/resume.js';
@@ -86,10 +88,13 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   // --- Session routes ---
   fastify.get('/api/sessions', { config: { rateLimit: rl('read') } }, listSessionsRoute);
   fastify.post('/api/sessions', { config: { rateLimit: rl('write') } }, createSessionRoute);
+  // Cleanup must be registered before :id wildcard to avoid "cleanup" matching as an ID
+  fastify.post('/api/sessions/cleanup', { config: { rateLimit: rl('write') } }, cleanupUserSessionsRoute);
   fastify.get('/api/sessions/:id', { config: { rateLimit: rl('read') } }, getSessionRoute);
   fastify.patch('/api/sessions/:id', { config: { rateLimit: rl('write') } }, updateSessionRoute);
   fastify.delete('/api/sessions/:id', { config: { rateLimit: rl('write') } }, deleteSessionRoute);
   fastify.get('/api/sessions/:id/messages', { config: { rateLimit: rl('read') } }, getMessagesRoute);
+  fastify.post('/api/sessions/:id/end', { config: { rateLimit: rl('write') } }, endSessionRoute);
   fastify.post('/api/sessions/:id/resume', { config: { rateLimit: rl('heavy') } }, resumeSessionRoute);
 
   // --- Upload tier ---
