@@ -174,6 +174,20 @@ export const historyRoute = async (
       } catch { /* skip */ }
     }
 
+    // Enrich tool parts that have screenshotId: resolve to base64 data URL
+    for (const msg of messages) {
+      if (msg.role !== 'assistant' || !msg.parts) continue;
+      for (const part of msg.parts) {
+        if (part.type !== 'tool' || !part.data?.screenshotId) continue;
+        try {
+          const data = await getImageAsBase64(part.data.screenshotId, username);
+          if (data) {
+            part.data.screenshotDataUrl = `data:${data.mimeType};base64,${data.data}`;
+          }
+        } catch { /* skip */ }
+      }
+    }
+
     const nextCursor = hasMore && messages.length > 0
       ? messages[messages.length - 1].createdAt
       : null;

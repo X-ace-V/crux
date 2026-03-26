@@ -156,12 +156,13 @@ function reducer(state: ChatState, action: Action): ChatState {
             if (idx >= 0) {
               const items = [...b.items];
               const existing = items[idx];
-              // Preserve webSearch data from earlier completed event if new update lacks it
+              // Preserve enriched data from earlier completed event if new update lacks it
               items[idx] = {
                 ...action.tool,
                 webSearchImages: action.tool.webSearchImages || existing.webSearchImages,
                 webSearchResults: action.tool.webSearchResults || existing.webSearchResults,
                 webSearchQuery: action.tool.webSearchQuery || existing.webSearchQuery,
+                screenshotDataUrl: action.tool.screenshotDataUrl || existing.screenshotDataUrl,
               };
               blocks[i] = { type: 'tools', items };
               found = true;
@@ -284,6 +285,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const handleSSEMessage = useCallback((data: SSEMessageData) => {
     if (data.messageType === 'tool_use' && data.metadata?.tool) {
       const webSearch = (data.metadata as any).webSearch;
+      const screenshotDataUrl = (data.metadata as any).screenshotDataUrl as string | undefined;
       dispatch({
         type: 'UPSERT_TOOL',
         tool: {
@@ -298,6 +300,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             webSearchResults: webSearch.results,
             webSearchQuery: webSearch.query,
           } : {}),
+          ...(screenshotDataUrl ? { screenshotDataUrl } : {}),
         },
       });
     } else if (data.role === 'assistant' && data.content !== undefined) {

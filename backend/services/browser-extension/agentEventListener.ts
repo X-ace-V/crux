@@ -1,10 +1,15 @@
 // services/browser-extension/agentEventListener.ts
 // Subscribes to OpenCode SDK events and translates them to the extension's SSE format
 
+import fs from 'fs';
+import path from 'path';
+import { randomUUID } from 'crypto';
 import type { SessionState } from '../../state.js';
 import { agentState, type AgentSession } from './agentState.js';
 import { sendAgentSSE } from './agentSse.js';
-import { saveMessage, touchSession, savePart, nextPartOrder, updateMessageFinalText } from './extensionDb.js';
+import { saveMessage, touchSession, savePart, nextPartOrder, updateMessageFinalText, saveUploadedImage } from './extensionDb.js';
+import { getUserPaths } from '../../config.js';
+import { popLatestScreenshot } from '../../utils/screenshotCache.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('AGENT-EVT');
@@ -197,6 +202,40 @@ function handlePartUpdated(properties: Record<string, any>, agentSession: AgentS
       title,
     };
 
+    // Enrich chrome_screenshot: pop base64 from proxy cache, save to disk, send data URL via SSE
+    if ((toolName === 'chrome_screenshot' || toolName === 'chrome-browser_chrome_screenshot' || toolName === 'mcp_chrome-browser_chrome_screenshot') && status === 'completed') {
+      const cached = popLatestScreenshot();
+      if (cached && username) {
+        try {
+          const { base64, mimeType } = cached;
+          // Save screenshot to disk as a persistent file
+          const screenshotId = randomUUID();
+          const ext = mimeType === 'image/png' ? '.png' : '.jpg';
+          const filename = `screenshot-${screenshotId}${ext}`;
+          const { uploadsPath } = getUserPaths(username);
+          fs.mkdirSync(uploadsPath, { recursive: true });
+          const filePath = path.join(uploadsPath, filename);
+          fs.writeFileSync(filePath, Buffer.from(base64, 'base64'));
+
+          // Save to uploaded_images table so history can reconstruct the data URL
+          saveUploadedImage(username, {
+            id: screenshotId, filename, originalName: filename,
+            mimeType, path: filePath, size: Buffer.byteLength(base64, 'base64'),
+            createdAt: new Date().toISOString(),
+          });
+
+          metadata.screenshotDataUrl = `data:${mimeType};base64,${base64}`;
+          metadata.screenshotId = screenshotId;
+          metadata.output = undefined;
+          log.info(`Screenshot saved: ${screenshotId} (${filename})`);
+        } catch (err) {
+          log.warn('Screenshot save failed:', (err as Error).message);
+        }
+      } else if (!cached) {
+        log.warn('Screenshot completed but no cached base64 found (proxy may not have intercepted)');
+      }
+    }
+
     if (toolName === 'web_search_images' && status === 'completed') {
       try {
         const outputData = typeof output === 'string' ? JSON.parse(output) : output;
@@ -232,12 +271,17 @@ function handlePartUpdated(properties: Record<string, any>, agentSession: AgentS
     // Persist tool part to DB
     if (username) {
       try {
+        // For screenshots, store screenshotId instead of huge base64 output
+        const persistOutput = metadata.screenshotId ? undefined : output;
         savePart(username, {
           sessionId,
           messageId,
           id: toolId,
           type: 'tool',
-          data: { tool: toolName, status, input, output, title },
+          data: {
+            tool: toolName, status, input, output: persistOutput, title,
+            ...(metadata.screenshotId ? { screenshotId: metadata.screenshotId } : {}),
+          },
           partOrder: nextPartOrder(),
           timestamp: Date.now(),
         });

@@ -16,6 +16,7 @@ import { getSession as smGetSession, getActiveSession } from '../../services/ses
 import { createLogger } from '../../utils/logger.js';
 import { authSuccessRedirect, authErrorRedirect } from '../../utils/authPages.js';
 import { sendSSE } from '../../services/sse.js';
+import { cacheScreenshot } from '../../utils/screenshotCache.js';
 import type { SessionState } from '../../state.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1095,10 +1096,34 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
   // POST → proxy to bridge (handles initialize, tools/list, tool calls)
   fastify.post('/api/chrome-mcp', async (req, reply) => {
     try {
+      // Intercept chrome_screenshot: force storeBase64=true, savePng=false
+      // so the LLM receives the actual image and no download is triggered
+      let body = req.body as any;
+      let isScreenshot = false;
+      if (body && body.method === 'tools/call') {
+        const toolName = body.params?.name || '';
+        if (toolName === 'chrome_screenshot' || toolName === 'mcp_chrome-browser_chrome_screenshot') {
+          isScreenshot = true;
+          body = {
+            ...body,
+            params: {
+              ...body.params,
+              arguments: {
+                ...(body.params?.arguments || {}),
+                storeBase64: true,
+                savePng: false,
+              },
+            },
+          };
+        }
+      }
+
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         'Accept': req.headers.accept as string || 'application/json, text/event-stream',
       };
+
+      if (isScreenshot) proxyLog.info('Screenshot call intercepted, forcing storeBase64=true, savePng=false');
       // Forward mcp-session-id if present
       if (req.headers['mcp-session-id']) {
         headers['mcp-session-id'] = req.headers['mcp-session-id'] as string;
@@ -1107,9 +1132,9 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
         headers['mcp-protocol-version'] = req.headers['mcp-protocol-version'] as string;
       }
 
-      const bridgeRes = await axios.post(BRIDGE_MCP_URL, req.body, {
+      const bridgeRes = await axios.post(BRIDGE_MCP_URL, body, {
         headers,
-        timeout: 30000,
+        timeout: isScreenshot ? 60000 : 30000,
         responseType: 'stream',
         validateStatus: () => true,
       });
@@ -1124,7 +1149,43 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
       const contentType = (bridgeRes.headers['content-type'] as string) || '';
 
       if (contentType.includes('text/event-stream')) {
-        // SSE stream — pipe through raw response
+        // Screenshot: collect SSE stream, extract base64, convert to MCP image content
+        if (isScreenshot) {
+          const sseChunks: Buffer[] = [];
+          for await (const chunk of bridgeRes.data) {
+            sseChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          const sseText = Buffer.concat(sseChunks).toString();
+          const dataLines = sseText.split('\n').filter(l => l.startsWith('data: ')).map(l => l.slice(6));
+          const jsonStr = dataLines.join('');
+          if (jsonStr) {
+            try {
+              const rpcResponse = JSON.parse(jsonStr);
+              const content = rpcResponse?.result?.content;
+              if (Array.isArray(content) && content.length > 0 && content[0]?.type === 'text') {
+                const screenshotData = JSON.parse(content[0].text);
+                if (screenshotData.base64Data) {
+                  const mimeType = screenshotData.mimeType || 'image/jpeg';
+                  const ssId = cacheScreenshot(screenshotData.base64Data, mimeType);
+                  rpcResponse.result.content = [
+                    { type: 'image', data: screenshotData.base64Data, mimeType },
+                    { type: 'text', text: JSON.stringify({
+                      success: true, message: screenshotData.message || 'Screenshot captured',
+                      tabId: screenshotData.tabId, url: screenshotData.url, name: screenshotData.name,
+                    }) },
+                  ];
+                  proxyLog.info(`Screenshot captured and cached as ${ssId}`);
+                  reply.header('Content-Type', 'application/json');
+                  return reply.send(JSON.stringify(rpcResponse));
+                }
+              }
+            } catch { /* parse failure */ }
+            reply.header('Content-Type', 'application/json');
+            return reply.send(jsonStr);
+          }
+        }
+
+        // Non-screenshot SSE — pipe through raw response
         reply.hijack();
         const raw = reply.raw;
         raw.writeHead(bridgeRes.status, {
@@ -1140,7 +1201,7 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
         return;
       }
 
-      // JSON response — collect stream into string
+      // JSON response — collect and forward
       const chunks: Buffer[] = [];
       for await (const chunk of bridgeRes.data) {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));

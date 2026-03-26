@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import type { InlineBlock, ToolItem, ThinkingStep } from '../types/chat';
 import { useTheme } from '../context/ThemeContext';
 import MarkdownRenderer from './MarkdownRenderer';
@@ -134,7 +135,7 @@ function ToolsSection({
 
   // Separate web_search_images tools that have completed with images
   const isWebSearchWithImages = (item: ToolItem) =>
-    (item.tool === 'web_search_images' || item.tool === 'mcp_web_search_images')
+    (item.tool === 'web_search_images' || item.tool === 'mcp_web_search_images' || item.tool === 'chrome-browser_web_search_images')
     && item.status === 'completed'
     && item.webSearchImages && item.webSearchImages.length > 0;
 
@@ -153,6 +154,9 @@ function ToolsSection({
           </span>
           {isWebSearchWithImages(item) && (
             <WebSearchCard images={item.webSearchImages!} />
+          )}
+          {item.screenshotDataUrl && item.status === 'completed' && (
+            <ScreenshotPreview src={item.screenshotDataUrl} />
           )}
         </div>
       ))}
@@ -174,6 +178,61 @@ function TextSection({
     <div className="text-sm font-satoshi leading-relaxed">
       <MarkdownRenderer content={content} />
     </div>
+  );
+}
+
+// ── Screenshot preview with lightbox ──
+function ScreenshotPreview({ src }: { src: string }) {
+  const [showLightbox, setShowLightbox] = useState(false);
+
+  useEffect(() => {
+    if (!showLightbox) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowLightbox(false);
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [showLightbox]);
+
+  return (
+    <>
+      <div
+        className="my-2 cursor-pointer group overflow-hidden rounded-lg"
+        style={{ maxWidth: '55%' }}
+        onClick={() => setShowLightbox(true)}
+      >
+        <img
+          src={src}
+          alt="Screenshot"
+          className="w-full max-h-[85px] object-cover object-top rounded-lg transition-transform duration-200 group-hover:scale-[1.02]"
+        />
+      </div>
+
+      {showLightbox && createPortal(
+        <div
+          className="fixed inset-0 flex items-center justify-center"
+          style={{ zIndex: 99999, backgroundColor: 'rgba(0,0,0,0.95)' }}
+          onClick={() => setShowLightbox(false)}
+        >
+          <button
+            onClick={() => setShowLightbox(false)}
+            className="absolute top-6 right-4 z-10 w-9 h-9 flex items-center justify-center rounded-full text-white/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+          <img
+            src={src}
+            alt="Screenshot"
+            className="max-w-[95%] max-h-[90vh] object-contain rounded-lg select-none"
+            onClick={(e) => e.stopPropagation()}
+            draggable={false}
+          />
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 

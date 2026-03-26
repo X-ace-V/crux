@@ -52,6 +52,8 @@ export interface ToolItem {
   webSearchImages?: WebSearchImage[];
   webSearchResults?: WebSearchResult[];
   webSearchQuery?: string;
+  // Screenshot data URL (populated for chrome_screenshot tool)
+  screenshotDataUrl?: string;
 }
 
 export type ToolCall = ToolItem;

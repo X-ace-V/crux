@@ -72,6 +72,8 @@ export function buildInlineBlocksFromParts(messageId: string, parts: StoredPart[
         input: part.data.input,
         output: part.data.output,
         ...webSearchFields,
+        // Hydrate screenshot data URL (enriched by backend history endpoint)
+        ...(part.data.screenshotDataUrl ? { screenshotDataUrl: part.data.screenshotDataUrl } : {}),
       };
 
       if (lastType === 'tool') {
