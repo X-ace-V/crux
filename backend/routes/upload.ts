@@ -104,11 +104,8 @@ export const uploadImageRoute = async (
     }
 
     // Validate MIME type based on mode
-    if (isSandbox && !SANDBOX_ALLOWED_MIME_TYPES[data.mimetype]) {
-      return reply.code(400).send({
-        error: `Invalid file type. Allowed in sandbox: images, documents, code, and media files`,
-      });
-    }
+    // In sandbox mode, allow all non-dangerous files (dangerous extensions already blocked above).
+    // Browsers often misdetect MIME types (e.g. .ts → video/mp2t), so we rely on extension blocking.
     if (!isSandbox && !isImage) {
       return reply.code(400).send({
         error: `Invalid file type. Allowed: ${Object.keys(ALLOWED_MIME_TYPES).join(', ')}`,

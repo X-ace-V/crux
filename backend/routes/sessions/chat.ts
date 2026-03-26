@@ -255,8 +255,9 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     return reply.code(400).send({ error: 'Session ID is required' });
   }
 
-  if (!message || message.trim() === '') {
-    return reply.code(400).send({ error: 'Message is required' });
+  const hasImages = images && images.length > 0;
+  if ((!message || message.trim() === '') && !hasImages) {
+    return reply.code(400).send({ error: 'Message or images required' });
   }
 
   if (!provider || !model) {
@@ -423,19 +424,16 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
     // Copy uploaded files to sandbox if they weren't copied during upload
     // (happens when files are uploaded before session exists, e.g., new chat)
+    // Keep the persistent copy in uploads dir so images survive sandbox cleanup.
     if (activeState.isSandboxMode && activeState.sandboxPath && images && images.length > 0) {
       for (const img of images) {
         const uploaded = getUploadedImage(img.id);
         if (uploaded && !uploaded.sandboxFilePath) {
           const sandboxFilePath = path.join(activeState.sandboxPath, uploaded.originalName);
           fs.copyFileSync(uploaded.path, sandboxFilePath);
-          // Remove the temp file from uploads dir since it now lives in sandbox
-          const uploadsPath = uploaded.path;
           uploaded.sandboxFilePath = sandboxFilePath;
-          uploaded.path = sandboxFilePath;
           uploaded.isImage = !!uploaded.mimeType.startsWith('image/');
-          try { fs.unlinkSync(uploadsPath); } catch (_) { /* ignore if already gone */ }
-          log.debug(`Deferred sandbox move: ${sandboxFilePath}`);
+          log.debug(`Deferred sandbox copy: ${sandboxFilePath}`);
         }
       }
     }
@@ -497,7 +495,10 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
     // Generate title async if first message
     if (isFirstMessage) {
-      generateTitle(message, chatSlug).then(async (title) => {
+      const titleInput = message?.trim()
+        ? message
+        : `[Uploaded ${images?.length || 1} image(s)]`;
+      generateTitle(titleInput, chatSlug).then(async (title) => {
         await updateSession(sessionId, { title });
         sendSSE('session_updated', { sessionId, title });
       });
