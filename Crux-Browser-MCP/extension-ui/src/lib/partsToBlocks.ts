@@ -44,6 +44,26 @@ export function buildInlineBlocksFromParts(messageId: string, parts: StoredPart[
       lastType = 'reasoning';
 
     } else if (part.type === 'tool') {
+      // Hydrate web_search_images data from stored output
+      let webSearchFields: Record<string, any> = {};
+      if (part.data.tool === 'web_search_images' && part.data.status === 'completed' && part.data.output) {
+        try {
+          const out = typeof part.data.output === 'string' ? JSON.parse(part.data.output) : part.data.output;
+          if (out?.success || out?.images) {
+            webSearchFields = {
+              webSearchImages: (out.images || []).map((img: any) => ({
+                url: img.url || '', description: img.description || '',
+              })),
+              webSearchResults: (out.results || []).map((r: any) => ({
+                title: r.title || '', url: r.url || '', content: r.content || '',
+                publishedDate: r.publishedDate || '', domain: r.domain || '', favicon: r.favicon || '',
+              })),
+              webSearchQuery: out.query || part.data.input?.query || '',
+            };
+          }
+        } catch { /* parse failure */ }
+      }
+
       const toolItem = {
         id: part.id,
         tool: part.data.tool || 'unknown',
@@ -51,6 +71,7 @@ export function buildInlineBlocksFromParts(messageId: string, parts: StoredPart[
         status: (part.data.status || 'completed') as 'pending' | 'running' | 'completed' | 'error',
         input: part.data.input,
         output: part.data.output,
+        ...webSearchFields,
       };
 
       if (lastType === 'tool') {

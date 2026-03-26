@@ -155,7 +155,14 @@ function reducer(state: ChatState, action: Action): ChatState {
             const idx = b.items.findIndex((t) => t.id === action.tool.id);
             if (idx >= 0) {
               const items = [...b.items];
-              items[idx] = action.tool;
+              const existing = items[idx];
+              // Preserve webSearch data from earlier completed event if new update lacks it
+              items[idx] = {
+                ...action.tool,
+                webSearchImages: action.tool.webSearchImages || existing.webSearchImages,
+                webSearchResults: action.tool.webSearchResults || existing.webSearchResults,
+                webSearchQuery: action.tool.webSearchQuery || existing.webSearchQuery,
+              };
               blocks[i] = { type: 'tools', items };
               found = true;
               break;
@@ -276,6 +283,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   // SSE handlers
   const handleSSEMessage = useCallback((data: SSEMessageData) => {
     if (data.messageType === 'tool_use' && data.metadata?.tool) {
+      const webSearch = (data.metadata as any).webSearch;
       dispatch({
         type: 'UPSERT_TOOL',
         tool: {
@@ -285,6 +293,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           status: data.metadata.status || 'running',
           input: data.metadata.input as Record<string, unknown> | undefined,
           output: data.metadata.output as Record<string, unknown> | undefined,
+          ...(webSearch ? {
+            webSearchImages: webSearch.images,
+            webSearchResults: webSearch.results,
+            webSearchQuery: webSearch.query,
+          } : {}),
         },
       });
     } else if (data.role === 'assistant' && data.content !== undefined) {

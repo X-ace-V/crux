@@ -27,6 +27,20 @@ export interface ThinkingStep {
   subEvents: { type: 'status'; text: string }[];
 }
 
+export interface WebSearchImage {
+  url: string;
+  description?: string;
+}
+
+export interface WebSearchResult {
+  title: string;
+  url: string;
+  content: string;
+  publishedDate?: string;
+  domain: string;
+  favicon: string;
+}
+
 export interface ToolItem {
   id: string;
   tool: string;
@@ -34,6 +48,10 @@ export interface ToolItem {
   status: 'pending' | 'running' | 'completed' | 'error';
   input?: Record<string, unknown>;
   output?: Record<string, unknown>;
+  // Web search image fields (populated for web_search_images tool)
+  webSearchImages?: WebSearchImage[];
+  webSearchResults?: WebSearchResult[];
+  webSearchQuery?: string;
 }
 
 export type ToolCall = ToolItem;

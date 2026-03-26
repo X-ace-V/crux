@@ -9,6 +9,10 @@ import os from 'os';
 import path from 'path';
 import fs from 'fs';
 import { spawn } from 'child_process';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 import { createSessionState, type SessionState } from '../../state.js';
 import { agentState, type AgentSession } from './agentState.js';
 import { AGENT_OPENCODE_BASE_PORT, MAX_AGENT_SESSIONS, CRUX_DATA_DIR, PORT, OPENCODE_CMD } from '../../config.js';
@@ -54,7 +58,9 @@ const buildBrowserConfig = () => ({
     notebook_edit: 'deny',
     external_directory: 'deny',
   },
-  plugin: [],
+  plugin: [
+    `file://${path.resolve(__dirname, '../../custom-plugin/browser-tools.ts')}`,
+  ],
   mcp: {},
   provider: buildProviderModelConfig(),
   agent: {},

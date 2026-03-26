@@ -1044,6 +1044,8 @@ export const mcpImageProxyRoute = async (
     reply.header('Content-Type', contentType);
     // Cache web search images longer (24h) since they rarely change
     reply.header('Cache-Control', 'public, max-age=86400');
+    // Required for Chrome extensions with cross_origin_embedder_policy: require-corp
+    reply.header('Cross-Origin-Resource-Policy', 'cross-origin');
 
     return reply.send(response.data);
   } catch (err: any) {

@@ -190,6 +190,32 @@ function handlePartUpdated(properties: Record<string, any>, agentSession: AgentS
 
     const toolId = part.id || `tool-${Date.now()}`;
 
+    // Build metadata — enrich web_search_images with parsed images/results
+    const metadata: Record<string, any> = {
+      tool: toolName, status, input,
+      output: status === 'completed' ? output : undefined,
+      title,
+    };
+
+    if (toolName === 'web_search_images' && status === 'completed') {
+      try {
+        const outputData = typeof output === 'string' ? JSON.parse(output) : output;
+        if (outputData?.success) {
+          metadata.webSearch = {
+            query: outputData.query || input?.query || '',
+            topic: outputData.topic || input?.topic || 'general',
+            images: (outputData.images || []).map((img: any) => ({
+              url: img.url || '', description: img.description || '',
+            })),
+            results: (outputData.results || []).map((r: any) => ({
+              title: r.title || '', url: r.url || '', content: r.content || '',
+              publishedDate: r.publishedDate || '', domain: r.domain || '', favicon: r.favicon || '',
+            })),
+          };
+        }
+      } catch { /* parse failure — send raw output */ }
+    }
+
     sendAgentSSE(sessionId, 'message', {
       id: toolId,
       sessionId,
@@ -199,7 +225,7 @@ function handlePartUpdated(properties: Record<string, any>, agentSession: AgentS
       requestId,
       isStreaming: status === 'running' || status === 'pending',
       isFinal: false,
-      metadata: { tool: toolName, status, input, output: status === 'completed' ? output : undefined, title },
+      metadata,
       createdAt: new Date().toISOString(),
     });
 

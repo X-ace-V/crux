@@ -3,6 +3,7 @@ import type { InlineBlock, ToolItem, ThinkingStep } from '../types/chat';
 import { useTheme } from '../context/ThemeContext';
 import MarkdownRenderer from './MarkdownRenderer';
 import CruxLogoLoader from './CruxLogoLoader';
+import WebSearchCard from './WebSearchCard';
 
 interface Props {
   blocks: InlineBlock[];
@@ -131,19 +132,29 @@ function ToolsSection({
   const lastItem = items[items.length - 1];
   const isActivelyStreaming = isStreaming && isLastBlock && lastItem.status !== 'completed';
 
+  // Separate web_search_images tools that have completed with images
+  const isWebSearchWithImages = (item: ToolItem) =>
+    (item.tool === 'web_search_images' || item.tool === 'mcp_web_search_images')
+    && item.status === 'completed'
+    && item.webSearchImages && item.webSearchImages.length > 0;
+
   return (
     <div className="flex flex-col gap-0.5 mb-1">
       {items.map((item) => (
-        <span
-          key={item.id}
-          className={`
-            text-sm font-medium font-satoshi
-            text-[#808080]
-            ${isActivelyStreaming && item.id === lastItem.id ? 'animate-text-shimmer' : ''}
-          `}
-        >
-          Tool {humanizeToolName(item.title || item.tool)}
-        </span>
+        <div key={item.id}>
+          <span
+            className={`
+              text-sm font-medium font-satoshi
+              text-[#808080]
+              ${isActivelyStreaming && item.id === lastItem.id ? 'animate-text-shimmer' : ''}
+            `}
+          >
+            Tool {humanizeToolName(item.title || item.tool)}
+          </span>
+          {isWebSearchWithImages(item) && (
+            <WebSearchCard images={item.webSearchImages!} />
+          )}
+        </div>
       ))}
     </div>
   );
@@ -201,6 +212,9 @@ const TOOL_DISPLAY_NAMES: Record<string, string> = {
   chrome_gif_recorder: 'Record GIF',
   record_replay_flow_run: 'Run Flow',
   record_replay_list_published: 'List Flows',
+  web_search_images: 'Web Search',
+  web_search: 'Web Search',
+  web_fetch: 'Web Fetch',
 };
 
 function humanizeToolName(raw: string): string {
