@@ -5,6 +5,14 @@ import type { Attachment } from '../../types/chat';
 
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg']);
 
+/** Get a displayable name for the attachment (File object or fallback to name/id) */
+const getAttName = (att: Attachment): string =>
+  att.file?.name || att.name || att.id;
+
+/** Get a displayable src URL for the attachment */
+const getAttSrc = (att: Attachment): string =>
+  att.file ? URL.createObjectURL(att.file) : att.url || '';
+
 interface FileAttachmentRowProps {
   attachments: Attachment[];
   onRemove?: (id: string) => void;
@@ -14,8 +22,10 @@ const FileAttachmentRow = ({ attachments, onRemove }: FileAttachmentRowProps) =>
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
 
   const items = useMemo(() => attachments.map((att) => {
-    const ext = att.file.name.split('.').pop()?.toLowerCase() || '';
-    return { att, isImage: IMAGE_EXTS.has(ext) };
+    const name = getAttName(att);
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    const isImage = IMAGE_EXTS.has(ext) || (!att.file && !!att.url);
+    return { att, isImage };
   }), [attachments]);
 
   if (!attachments || attachments.length === 0) return null;
@@ -28,12 +38,13 @@ const FileAttachmentRow = ({ attachments, onRemove }: FileAttachmentRowProps) =>
             {isImage ? (
               <div className="relative group">
                 <button
-                  onClick={() => setLightboxSrc(URL.createObjectURL(att.file))}
+                  onClick={() => setLightboxSrc(getAttSrc(att))}
                   className="w-12 h-12 rounded-xl overflow-hidden cursor-pointer focus:outline-none"
                 >
                   <img
-                    src={URL.createObjectURL(att.file)}
-                    alt={att.file.name}
+                    src={getAttSrc(att)}
+                    alt={getAttName(att)}
+                    crossOrigin={att.url ? 'use-credentials' : undefined}
                     className="w-full h-full object-cover"
                   />
                 </button>

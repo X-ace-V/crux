@@ -135,7 +135,9 @@ export interface FileSystemNode {
 
 export interface Attachment {
   id: string;
-  file: File;
+  file?: File;
+  url?: string;
+  name?: string;
   uploadedId?: string;
   uploading?: boolean;
   error?: string;

@@ -23,6 +23,7 @@ const ImageLightbox = ({ src, onClose }: Props) => {
       <img
         src={src}
         alt="Preview"
+        crossOrigin={src.startsWith('blob:') ? undefined : 'use-credentials'}
         className="max-w-[90%] max-h-[90vh] object-contain rounded-lg"
         onClick={(e) => e.stopPropagation()}
       />

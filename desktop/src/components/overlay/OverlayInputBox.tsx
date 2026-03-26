@@ -216,7 +216,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
     const images: ChatImage[] = selectedFiles
       .filter(att => att.uploadedId && !att.uploading && !att.error)
-      .map(att => ({ id: att.uploadedId!, name: att.file.name }));
+      .map(att => ({ id: att.uploadedId!, name: att.file?.name || att.name || att.id }));
 
     const attachments = selectedFiles.filter(att => att.uploadedId && !att.uploading && !att.error);
 

@@ -1,6 +1,6 @@
 // api/coworkApi.ts
 
-import api from './axiosClient';
+import api, { API_BASE_URL } from './axiosClient';
 import type {
   InitResponse,
   ChatRequest,
@@ -172,6 +172,14 @@ export const uploadImage = async (file: File, sessionId?: string): Promise<Uploa
 
   const { data } = await api.post('/upload/image', formData);
   return data;
+};
+
+/**
+ * Get the URL for a previously uploaded image by its ID.
+ * Used to display images in historical chat sessions.
+ */
+export const getUploadedImageUrl = (imageId: string): string => {
+  return `${API_BASE_URL}/upload/image/${imageId}`;
 };
 
 /**

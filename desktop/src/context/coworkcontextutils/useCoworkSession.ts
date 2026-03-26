@@ -9,6 +9,7 @@ import {
 import {
   fetchSession,
   resumeSessionApi,
+  getUploadedImageUrl,
 } from '../../api/coworkApi';
 import {
   buildThinkingStepsFromReasoning,
@@ -17,7 +18,7 @@ import {
   convertFileDiff,
 } from './coworkUtils';
 import type { ToolEvent, FileDiff, StoredMessage, StoredMessagePart } from '../../types/cowork';
-import type { Message, ThinkingStep, McpAppData } from '../../types/chat';
+import type { Message, ThinkingStep, McpAppData, Attachment } from '../../types/chat';
 import type { SessionStore } from '../../hooks/useSessionStore';
 
 // --- SSE Dependencies ---
@@ -337,6 +338,17 @@ export const useCoworkSession = (sse: SSEDeps) => {
             }
           }
 
+          // Reconstruct attachments from image IDs for user messages
+          let attachments: Attachment[] | undefined;
+          if (msg.role === 'user' && msg.images && msg.images.length > 0) {
+            attachments = msg.images.map((imageId: string) => ({
+              id: imageId,
+              uploadedId: imageId,
+              url: getUploadedImageUrl(imageId),
+              name: imageId,
+            }));
+          }
+
           return {
             role: msg.role === 'assistant' ? 'agent' : 'user',
             content: messageContent,
@@ -345,6 +357,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
             thinkingSteps: thinkingSteps,
             mcpApps,
             inlineBlocks,
+            attachments,
           };
         });
 

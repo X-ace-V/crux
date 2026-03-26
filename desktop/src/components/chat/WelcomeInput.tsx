@@ -318,7 +318,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       // Extract uploaded image IDs for API
       const images: ChatImage[] = selectedFiles
         .filter(att => att.uploadedId && !att.uploading && !att.error)
-        .map(att => ({ id: att.uploadedId!, name: att.file.name }));
+        .map(att => ({ id: att.uploadedId!, name: att.file?.name || att.name || att.id }));
 
       // Get attachments for UI display
       const attachments = selectedFiles.filter(att => att.uploadedId && !att.uploading && !att.error);
