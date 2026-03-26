@@ -32,6 +32,30 @@ export const parseToolData = (
     data: {},
   };
 
+  // Detect image generation tool responses
+  if (toolName === 'generate_image') {
+    const outputData = typeof output === 'string' ? tryParseJSON(output) : output;
+    if (outputData) {
+      parsed.displayType = 'mcp_app';
+      parsed.data = {
+        appType: 'image_gen',
+        toolName: toolName,
+        prompt: outputData.prompt || input?.prompt || '',
+        aspectRatio: outputData.aspectRatio || input?.aspect_ratio || '1:1',
+        // tempPath: image saved to temp file by the plugin (read by messageHandlers)
+        tempPath: outputData.tempPath || '',
+        mimeType: outputData.mimeType || 'image/png',
+        imageId: '', // filled by messageHandlers after copying to user dir
+        responseText: outputData.responseText || '',
+        error: outputData.error || '',
+        warning: outputData.warning || '',
+        success: outputData.success ?? false,
+        textContent: typeof output === 'string' ? output : '',
+      };
+      return parsed;
+    }
+  }
+
   // Detect Excalidraw MCP tool responses (elements JSON in input)
   if (toolName.includes('create_view') && input?.elements) {
     parsed.displayType = 'mcp_app';

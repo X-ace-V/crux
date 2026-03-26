@@ -22,6 +22,10 @@ import { processQueuedDiffs } from './sessionHandlers.js';
 import { recordUsage } from '../services/usage/usage.js';
 import { createLogger } from '../utils/logger.js';
 import { logTokenDistribution } from '../utils/tokenEstimator.js';
+import { registerGeneratedImage } from '../routes/upload.js';
+import { getUserPaths } from '../config.js';
+import { randomUUID } from 'crypto';
+import fs from 'fs';
 import {
   onChannelReasoning,
   onChannelTextStarted,
@@ -266,6 +270,36 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
     }
 
     const parsed = parseToolData(toolName, input, output, status, metadata);
+
+    // Image generation: read from temp file, copy to user dir, set imageId
+    if (parsed.data?.appType === 'image_gen' && parsed.data?.tempPath && status === 'completed') {
+      const username = sessionState.username;
+      const tempPath = parsed.data.tempPath;
+      if (username && fs.existsSync(tempPath)) {
+        try {
+          const imageId = randomUUID();
+          const { imageGeneratedPath } = getUserPaths(username);
+          if (!fs.existsSync(imageGeneratedPath)) fs.mkdirSync(imageGeneratedPath, { recursive: true });
+          const ext = parsed.data.mimeType === 'image/jpeg' ? '.jpg' : '.png';
+          const filename = `${imageId}${ext}`;
+          const filePath = `${imageGeneratedPath}/${filename}`;
+          // Copy from temp to user's permanent directory
+          const buffer = fs.readFileSync(tempPath);
+          fs.writeFileSync(filePath, buffer);
+          registerGeneratedImage(imageId, filename, filePath, parsed.data.mimeType || 'image/png', buffer.length, username);
+          parsed.data.imageId = imageId;
+          log.info(`Saved generated image: ${imageId} (${buffer.length} bytes) from temp: ${tempPath}`);
+          // Cleanup temp file
+          try { fs.unlinkSync(tempPath); } catch {}
+        } catch (err) {
+          log.error('Failed to save generated image:', err);
+        }
+      } else if (username) {
+        log.warn(`Image gen temp file not found: ${tempPath}`);
+      }
+      // Always strip tempPath — never expose filesystem paths over SSE or in DB
+      delete parsed.data.tempPath;
+    }
 
     const toolPart = addToolCallPart(
       messageId,

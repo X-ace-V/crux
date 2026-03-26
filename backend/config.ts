@@ -76,6 +76,7 @@ export const getUserPaths = (username: string) => {
     customSkillsPath: path.join(userDir, 'custom-skills.json'),
     skillsStorePath: path.join(userDir, 'skills-store'),
     uploadsPath: path.join(userDir, 'uploads'),
+    imageGeneratedPath: path.join(userDir, 'image_generated'),
     usagePath: path.join(userDir, 'usage.json'),
     totalUsagePath: path.join(userDir, 'total-usage.json'),
     registeredProjectsPath: path.join(userDir, 'registered-projects.json'),

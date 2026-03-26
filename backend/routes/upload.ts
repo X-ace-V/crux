@@ -229,6 +229,44 @@ export const getImageRoute = async (
  * Read an uploaded image and return as base64.
  * Falls back to DB lookup if not in memory (after restart).
  */
+/**
+ * Register a generated image in the in-memory cache and DB so it can be
+ * served via the existing GET /api/upload/image/:id route.
+ */
+export const registerGeneratedImage = (
+  id: string,
+  filename: string,
+  filePath: string,
+  mimeType: string,
+  size: number,
+  username: string,
+): void => {
+  const image: UploadedImage = {
+    id,
+    filename,
+    originalName: `generated-${id}.png`,
+    mimeType,
+    path: filePath,
+    size,
+    isImage: true,
+  };
+  uploadedImages.set(id, image);
+  try {
+    saveUploadedImage(username, {
+      id,
+      filename,
+      originalName: image.originalName,
+      mimeType,
+      path: filePath,
+      size,
+      createdAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    log.warn('Failed to persist generated image metadata to DB:', (err as Error).message);
+  }
+  log.info(`Registered generated image: ${id} (${mimeType}, ${size} bytes)`);
+};
+
 export const getImageAsBase64 = async (id: string, username?: string): Promise<{ data: string; mimeType: string } | null> => {
   let image = uploadedImages.get(id);
 
