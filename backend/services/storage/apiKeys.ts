@@ -9,7 +9,7 @@ const log = createLogger('API_KEYS');
 const VALID_PROVIDERS = [
   'openai', 'anthropic', 'google', 'deepseek',
   'moonshot', 'zai', 'minimax', 'grok', 'qwen',
-  'tavily',
+  'groq', 'openrouter', 'tavily',
 ] as const;
 
 type ProviderId = typeof VALID_PROVIDERS[number];

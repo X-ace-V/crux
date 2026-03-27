@@ -26,6 +26,8 @@ const PROVIDER_ENV_MAP: Record<string, string> = {
   qwen: 'QWEN_API_KEY',
   moonshot: 'MOONSHOT_API_KEY',
   minimax: 'MINIMAX_API_KEY',
+  groq: 'GROQ_API_KEY',
+  openrouter: 'OPENROUTER_API_KEY',
 };
 
 /**
@@ -88,6 +90,8 @@ const SRT_ALLOWED_DOMAINS = [
   'dashscope.aliyuncs.com',
   'api.moonshot.cn',
   'api.minimax.chat',
+  'api.groq.com',
+  'openrouter.ai',
   // MCP servers
   'mcp.context7.com', 'mcp.excalidraw.com', 'mcp.notion.com', 'mcp.canva.com',
   'stitch.googleapis.com',

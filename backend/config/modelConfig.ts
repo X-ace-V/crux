@@ -14,6 +14,12 @@ export interface ModelOptions {
 
 export interface ModelConfig {
   options: ModelOptions;
+  // SDK-level model metadata (for providers without built-in definitions)
+  tool_call?: boolean;
+  reasoning?: boolean;
+  attachment?: boolean;
+  temperature?: boolean;
+  limit?: { context: number; output: number };
 }
 
 // Model configurations map
@@ -76,6 +82,27 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
   // --- Qwen ---
   'qwen3.5-397b-a17b': { options: {} },
   'qwen3-max-thinking': { options: {} },
+
+  // --- Groq (model IDs must match OpenCode SDK's built-in registry) ---
+  'meta-llama/llama-4-maverick-17b-128e-instruct': { options: {} },
+  'meta-llama/llama-4-scout-17b-16e-instruct': { options: {} },
+  'llama-3.3-70b-versatile': { options: {} },
+  'llama-3.1-8b-instant': { options: {} },
+  'deepseek-r1-distill-llama-70b': { options: {} },
+  'gemma2-9b-it': { options: {} },
+  'qwen-qwq-32b': { options: {} },
+  'openai/gpt-oss-120b': { options: {} },
+  'openai/gpt-oss-20b': { options: {} },
+
+  // --- OpenRouter (model IDs must match OpenCode SDK's built-in registry) ---
+  'meta-llama/llama-4-scout:free': { options: {} },
+  'meta-llama/llama-3.3-70b-instruct:free': { options: {} },
+  'deepseek/deepseek-r1:free': { options: {} },
+  'deepseek/deepseek-chat-v3.1': { options: {} },
+  'mistralai/mistral-medium-3.1': { options: {} },
+  'google/gemini-2.5-flash': { options: {} },
+  'qwen/qwen3-235b-a22b:free': { options: {} },
+  'qwen/qwen3-coder': { options: {} },
 };
 
 // Provider → model ID list mapping
@@ -100,6 +127,19 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
   minimax: ['minimax-m2.5', 'minimax-m2.1', 'minimax-m2'],
   grok: ['grok-4', 'grok-code-fast-1', 'grok-4-fast', 'grok-4.1-fast'],
   qwen: ['qwen3.5-397b-a17b', 'qwen3-max-thinking'],
+  groq: [
+    'meta-llama/llama-4-maverick-17b-128e-instruct',
+    'meta-llama/llama-4-scout-17b-16e-instruct',
+    'llama-3.3-70b-versatile', 'llama-3.1-8b-instant',
+    'deepseek-r1-distill-llama-70b', 'gemma2-9b-it',
+    'qwen-qwq-32b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b',
+  ],
+  openrouter: [
+    'meta-llama/llama-4-scout:free', 'meta-llama/llama-3.3-70b-instruct:free',
+    'deepseek/deepseek-r1:free', 'deepseek/deepseek-chat-v3.1',
+    'mistralai/mistral-medium-3.1', 'google/gemini-2.5-flash',
+    'qwen/qwen3-235b-a22b:free', 'qwen/qwen3-coder',
+  ],
 };
 
 /**
@@ -107,16 +147,25 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
  * This gets merged into the OpenCode config
  */
 export const buildProviderModelConfig = () => {
-  const config: Record<string, { models: Record<string, ModelConfig> }> = {};
+  const config: Record<string, { models: Record<string, any> }> = {};
 
   for (const [providerId, modelIds] of Object.entries(PROVIDER_MODEL_MAP)) {
-    const models: Record<string, ModelConfig> = {};
+    const models: Record<string, any> = {};
     for (const modelId of modelIds) {
-      if (MODEL_CONFIGS[modelId]) {
-        models[modelId] = MODEL_CONFIGS[modelId];
-      }
+      const mc = MODEL_CONFIGS[modelId];
+      if (!mc) continue;
+      // Only include models that have non-empty options (e.g. thinkingBudget).
+      // Models with empty options should use the SDK's built-in definitions
+      // to avoid overwriting tool_call, limit, and other metadata.
+      const hasOptions = Object.keys(mc.options).length > 0;
+      if (!hasOptions) continue;
+      const { options, ...sdkFields } = mc;
+      models[modelId] = { ...sdkFields, options };
     }
-    config[providerId] = { models };
+    // Only include providers that have at least one model with custom options
+    if (Object.keys(models).length > 0) {
+      config[providerId] = { models };
+    }
   }
 
   return config;

@@ -52,6 +52,13 @@ export interface MessageUpdatedProperties {
     time?: {
       completed?: string;
     };
+    error?: {
+      name?: string;
+      data?: {
+        message?: string;
+        statusCode?: number;
+      };
+    };
   };
 }
 
@@ -425,6 +432,18 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
   // Track message role
   if (info.id && info.role) {
     sessionState.messageRoles.set(info.id, info.role);
+  }
+
+  // Surface provider errors to the frontend
+  if (info.error) {
+    const errorMsg = info.error.data?.message || info.error.name || 'Unknown provider error';
+    log.error(`Provider error: ${errorMsg}`);
+    sendSSE('error', {
+      sessionId: sessionState.sessionId,
+      message: errorMsg,
+      provider: sessionState.currentProvider,
+      model: sessionState.currentModel,
+    });
   }
 
   // Mark assistant messages as complete when done

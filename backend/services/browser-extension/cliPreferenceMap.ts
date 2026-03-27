@@ -17,6 +17,8 @@ const CLI_PREFERENCE_MAP: Record<string, CliMapping> = {
   moonshot: { provider: 'moonshot',  defaultModel: 'kimi-k2.5' },
   grok:     { provider: 'grok',      defaultModel: 'grok-4' },
   minimax:  { provider: 'minimax',   defaultModel: 'minimax-m2.5' },
+  groq:     { provider: 'groq',      defaultModel: 'llama-3.3-70b-versatile' },
+  openrouter: { provider: 'openrouter', defaultModel: 'meta-llama/llama-4-scout:free' },
 };
 
 // Reverse map: provider → cliPreference name (for /agent/engines)
@@ -30,6 +32,8 @@ const PROVIDER_TO_CLI: Record<string, string> = {
   moonshot:  'moonshot',
   grok:      'grok',
   minimax:   'minimax',
+  groq:      'groq',
+  openrouter: 'openrouter',
 };
 
 /**

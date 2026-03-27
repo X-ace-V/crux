@@ -24,6 +24,8 @@ const PROVIDER_NAMES: Record<string, string> = {
   minimax: 'Minimax',
   grok: 'Grok',
   qwen: 'Qwen',
+  groq: 'Groq',
+  openrouter: 'OpenRouter',
   tavily: 'Tavily',
 };
 
@@ -71,6 +73,14 @@ const PROVIDER_VALIDATION: Record<string, {
   },
   qwen: {
     url: () => 'https://dashscope.aliyuncs.com/compatible-mode/v1/models',
+    headers: (key) => ({ 'Authorization': `Bearer ${key}` }),
+  },
+  groq: {
+    url: () => 'https://api.groq.com/openai/v1/models',
+    headers: (key) => ({ 'Authorization': `Bearer ${key}` }),
+  },
+  openrouter: {
+    url: () => 'https://openrouter.ai/api/v1/models',
     headers: (key) => ({ 'Authorization': `Bearer ${key}` }),
   },
   tavily: {
