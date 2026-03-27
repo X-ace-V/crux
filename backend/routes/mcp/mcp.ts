@@ -1102,7 +1102,7 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
       let isScreenshot = false;
       if (body && body.method === 'tools/call') {
         const toolName = body.params?.name || '';
-        if (toolName === 'chrome_screenshot' || toolName === 'mcp_chrome-browser_chrome_screenshot') {
+        if (toolName.includes('chrome_screenshot')) {
           isScreenshot = true;
           body = {
             ...body,
@@ -1149,7 +1149,9 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
       const contentType = (bridgeRes.headers['content-type'] as string) || '';
 
       if (contentType.includes('text/event-stream')) {
-        // Screenshot: collect SSE stream, extract base64, convert to MCP image content
+        // Screenshot: collect SSE, cache base64 for the extension UI,
+        // transform the content with an image block, then re-emit as SSE
+        // so the MCP Streamable HTTP transport stays intact.
         if (isScreenshot) {
           const sseChunks: Buffer[] = [];
           for await (const chunk of bridgeRes.data) {
@@ -1159,6 +1161,7 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
           const dataLines = sseText.split('\n').filter(l => l.startsWith('data: ')).map(l => l.slice(6));
           const jsonStr = dataLines.join('');
           if (jsonStr) {
+            let responseJson = jsonStr;
             try {
               const rpcResponse = JSON.parse(jsonStr);
               const content = rpcResponse?.result?.content;
@@ -1174,14 +1177,24 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
                       tabId: screenshotData.tabId, url: screenshotData.url, name: screenshotData.name,
                     }) },
                   ];
+                  responseJson = JSON.stringify(rpcResponse);
                   proxyLog.info(`Screenshot captured and cached as ${ssId}`);
-                  reply.header('Content-Type', 'application/json');
-                  return reply.send(JSON.stringify(rpcResponse));
                 }
               }
-            } catch { /* parse failure */ }
-            reply.header('Content-Type', 'application/json');
-            return reply.send(jsonStr);
+            } catch { /* parse failure — forward original SSE data */ }
+
+            // Re-emit as SSE to preserve the MCP transport format
+            reply.hijack();
+            const raw = reply.raw;
+            raw.writeHead(bridgeRes.status, {
+              'Content-Type': 'text/event-stream',
+              'Cache-Control': 'no-cache',
+              'Connection': 'keep-alive',
+              'mcp-session-id': (bridgeRes.headers['mcp-session-id'] as string) || '',
+            });
+            raw.write(`event: message\ndata: ${responseJson}\n\n`);
+            raw.end();
+            return;
           }
         }
 

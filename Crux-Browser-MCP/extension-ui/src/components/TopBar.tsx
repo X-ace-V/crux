@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useChat } from '../context/ChatContext';
 import { useTheme } from '../context/ThemeContext';
 import ChatHistory from './ChatHistory';
+import ModelPicker from './ModelPicker';
 
 export default function TopBar() {
   const { startNewChat } = useChat();
@@ -24,7 +25,12 @@ export default function TopBar() {
 
   return (
     <>
-      <div className="flex items-center justify-end gap-1 px-3 pt-2 pb-1">
+      <div className="flex items-center justify-between px-3 pt-2 pb-1">
+        {/* Left: model picker */}
+        <ModelPicker />
+
+        {/* Right: actions */}
+        <div className="flex items-center gap-1">
         {/* New chat */}
         <button
           onClick={startNewChat}
@@ -93,6 +99,7 @@ export default function TopBar() {
               </button>
             </div>
           )}
+        </div>
         </div>
       </div>
 
