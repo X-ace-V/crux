@@ -90,7 +90,7 @@ const ToolsSection = ({
   isStreaming: boolean;
   isLastBlock: boolean;
 }) => {
-  const { openEnvironment } = useEnvironment();
+  const { toggleLogs } = useEnvironment();
   if (items.length === 0) return null;
 
   const lastItem = items[items.length - 1];
@@ -101,7 +101,7 @@ const ToolsSection = ({
       {items.map((item) => (
         <button
           key={item.id}
-          onClick={() => openEnvironment()}
+          onClick={() => toggleLogs()}
           className={`
             text-sm font-medium font-family-satoshi text-left cursor-pointer
             hover:opacity-70 transition-opacity
