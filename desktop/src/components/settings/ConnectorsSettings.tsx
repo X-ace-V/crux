@@ -156,8 +156,22 @@ const ConnectorsSettings = () => {
           mcp.authType === 'mcp_url' ? apiKey : undefined
         );
         if (result.authUrl) {
-          openExternalUrl(`${API_ORIGIN}${result.authUrl}`);
-          setConnectingId(null);
+          const authWindow = window.open(`${API_ORIGIN}${result.authUrl}`, '_blank');
+          // Poll for OAuth window to close, then retry connect
+          if (authWindow) {
+            const poll = setInterval(async () => {
+              if (authWindow.closed) {
+                clearInterval(poll);
+                try {
+                  await connectMCP(mcp.id);
+                } catch { /* ignore — user will see updated status on refresh */ }
+                await loadMCPs();
+                setConnectingId(null);
+              }
+            }, 500);
+          } else {
+            setConnectingId(null);
+          }
           return;
         }
         if (result.apiKeyRequired) {
