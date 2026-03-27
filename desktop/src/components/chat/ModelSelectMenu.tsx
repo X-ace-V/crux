@@ -15,6 +15,9 @@ import Minimax from '../../assets/minimax.svg';
 import GrokWhite from '../../assets/grok-white.svg';
 import GrokBlack from '../../assets/grok-black.svg';
 import Qwen from '../../assets/qwen.svg';
+import Groq from '../../assets/groq.svg';
+import OpenRouterWhite from '../../assets/openrouter-white.svg';
+import OpenRouterBlack from '../../assets/openrouter-black.svg';
 
 export interface ModelProvider {
   id: string;
@@ -72,9 +75,36 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
     id: 'qwen', name: 'Qwen', darkIcon: Qwen, lightIcon: Qwen,
     models: ['qwen3.5-397b-a17b', 'qwen3-max-thinking'],
   },
+  {
+    id: 'groq', name: 'Groq', darkIcon: Groq, lightIcon: Groq,
+    models: [
+      'meta-llama/llama-4-maverick-17b-128e-instruct',
+      'meta-llama/llama-4-scout-17b-16e-instruct',
+      'llama-3.3-70b-versatile', 'llama-3.1-8b-instant',
+      'deepseek-r1-distill-llama-70b', 'gemma2-9b-it',
+      'qwen-qwq-32b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b',
+    ],
+  },
+  {
+    id: 'openrouter', name: 'OpenRouter', darkIcon: OpenRouterWhite, lightIcon: OpenRouterBlack,
+    models: [
+      'meta-llama/llama-4-scout:free', 'meta-llama/llama-3.3-70b-instruct:free',
+      'deepseek/deepseek-r1:free', 'deepseek/deepseek-chat-v3.1',
+      'mistralai/mistral-medium-3.1', 'google/gemini-2.5-flash',
+      'qwen/qwen3-235b-a22b:free', 'qwen/qwen3-coder',
+    ],
+  },
 ];
 
 import type { SelectedModel } from '../../types/cowork';
+
+/** Strip provider prefix (e.g. "meta-llama/") and ":free" suffix for display */
+export const displayModelName = (model: string): string => {
+  let name = model;
+  if (name.includes('/')) name = name.split('/').pop()!;
+  if (name.endsWith(':free')) name = name.slice(0, -5);
+  return name;
+};
 
 interface ModelSelectMenuProps {
   isOpen: boolean;
@@ -273,7 +303,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                       ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
                     `}
                   >
-                    {model}
+                    {displayModelName(model)}
                   </button>
                 );
               })
@@ -310,11 +340,12 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                 onClose();
               }}
               className={`
-                w-full px-3 py-1.5 text-left text-xs font-family-satoshi transition-colors cursor-pointer
+                w-full px-3 py-1.5 text-left text-xs font-family-satoshi transition-colors cursor-pointer truncate
                 ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor} ${mRounding}
               `}
+              title={model}
             >
-              {model}
+              {displayModelName(model)}
             </button>
           );
         })}
@@ -365,11 +396,11 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
               )}
             </button>
 
-            {/* Sub-menu for models - appears on the RIGHT with padding bridge */}
+            {/* Sub-menu for models - appears on the RIGHT, anchored from bottom so it grows upward */}
             {hasModels && isHovered && (
-              <div className={`absolute left-full top-0 w-48 pl-1`}>
+              <div className={`absolute left-full bottom-0 w-48 pl-1`}>
                 <div className={`
-                  rounded-xl overflow-hidden flex flex-col shadow-lg border-[0.5px]
+                  rounded-xl overflow-hidden overflow-y-auto max-h-64 flex flex-col shadow-lg border-[0.5px] custom-scrollbar
                   ${containerBg} ${borderColor}
                 `}>
                   {provider.models!.map((model, mIndex) => {
@@ -386,11 +417,12 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                           onClose();
                         }}
                         className={`
-                          w-full px-3 py-1.5 text-left text-xs font-family-satoshi transition-colors cursor-pointer
+                          w-full px-3 py-1.5 text-left text-xs font-family-satoshi transition-colors cursor-pointer truncate
                           ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor} ${mRounding}
                         `}
+                        title={model}
                       >
-                        {model}
+                        {displayModelName(model)}
                       </button>
                     );
                   })}

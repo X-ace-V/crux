@@ -18,6 +18,9 @@ import Minimax from "../../assets/minimax.svg";
 import GrokWhite from "../../assets/grok-white.svg";
 import GrokBlack from "../../assets/grok-black.svg";
 import Qwen from "../../assets/qwen.svg";
+import Groq from "../../assets/groq.svg";
+import OpenRouterWhite from "../../assets/openrouter-white.svg";
+import OpenRouterBlack from "../../assets/openrouter-black.svg";
 import ClosedEyeWhite from "../../assets/closed-eye-white.svg";
 import ClosedEye from "../../assets/closed-eye.svg";
 import OpenEyeWhite from "../../assets/open-eye-white.svg";
@@ -40,6 +43,8 @@ const MODEL_PROVIDERS: ModelProvider[] = [
   { id: "minimax", name: "Minimax", darkIcon: Minimax, lightIcon: Minimax },
   { id: "grok", name: "Grok", darkIcon: GrokWhite, lightIcon: GrokBlack },
   { id: "qwen", name: "Qwen", darkIcon: Qwen, lightIcon: Qwen },
+  { id: "groq", name: "Groq", darkIcon: Groq, lightIcon: Groq },
+  { id: "openrouter", name: "OpenRouter", darkIcon: OpenRouterWhite, lightIcon: OpenRouterBlack },
 ];
 
 const ALL_PROVIDERS = [...MODEL_PROVIDERS];

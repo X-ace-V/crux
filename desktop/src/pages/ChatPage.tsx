@@ -151,11 +151,11 @@ const ChatPage = () => {
     >
       <DropOverlay visible={isDragging} />
 
-      {/* Network / Session-limit yellow banner */}
-      {(isConnected === false || chatError === 'network' || chatError === 'session-limit') && (
+      {/* Error banner (network, session-limit, provider errors) */}
+      {(isConnected === false || chatError) && (
         <div className="absolute top-0 left-0 right-0 z-30 pointer-events-none flex flex-col items-center pt-8 px-4">
           <div
-            className="pointer-events-auto flex items-center gap-2.5 py-3.5 px-5 font-family-satoshi text-sm font-medium"
+            className="pointer-events-auto flex items-center gap-2.5 py-3.5 px-5 font-family-satoshi text-sm font-medium max-w-xl"
             style={{
               backgroundColor: isDark ? 'rgba(130, 130, 14, 0.70)' : 'rgba(255, 255, 0, 0.25)',
               border: '1.5px solid #F8E117',
@@ -168,7 +168,9 @@ const ChatPage = () => {
             </svg>
             {chatError === 'session-limit'
               ? 'Session limit reached! Close a session first.'
-              : 'Network Issue! Please connect to a network'}
+              : chatError && chatError !== 'network'
+                ? chatError
+                : 'Network Issue! Please connect to a network'}
           </div>
         </div>
       )}

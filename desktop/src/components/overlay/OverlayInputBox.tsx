@@ -40,6 +40,8 @@ const PROVIDER_ARC_COLORS: Record<string, string | string[]> = {
   qwen: '#5849E2',
   moonshot: '#219EFF',
   zai: '#1C7FF8',
+  groq: '#F55036',
+  openrouter: '#6366F1',
 };
 
 function getArcBackground(providerId: string | undefined): string {
