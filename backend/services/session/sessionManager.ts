@@ -177,6 +177,21 @@ export const getActiveSession = (): SessionState | undefined => {
 };
 
 /**
+ * Find any session with an active OpenCode client.
+ * Falls back across all sessions when activeSessionId is stale or unset.
+ */
+export const getAnySessionWithClient = (): SessionState | undefined => {
+  // Prefer the active session
+  const active = getActiveSession();
+  if (active?.client) return active;
+  // Fall back to any session that has a live client
+  for (const [, ss] of globalState.sessions) {
+    if (ss.client) return ss;
+  }
+  return undefined;
+};
+
+/**
  * Reassign a session from one ID to another (e.g., boot-xxx → UUID on sandbox adoption).
  * Moves the session in the global Map and updates internal sessionId.
  * The sandbox directory is NOT renamed — the OpenCode server holds a lock on the CWD

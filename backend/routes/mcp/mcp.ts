@@ -12,7 +12,7 @@ import { getMCPAuthConfig, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCusto
 
 import { CHROME_BRIDGE_PORT, CHROME_EXTENSION_RELEASES_URL } from '../../config.js';
 import { startChromeBridge, stopChromeBridge, checkBridgeHealth, killBridgeProcess, waitForBridge } from '../../services/mcp/chromeBridge.js';
-import { getSession as smGetSession, getActiveSession } from '../../services/session/sessionManager.js';
+import { getSession as smGetSession, getActiveSession, getAnySessionWithClient } from '../../services/session/sessionManager.js';
 import { createLogger } from '../../utils/logger.js';
 import { authSuccessRedirect, authErrorRedirect } from '../../utils/authPages.js';
 import { sendSSE } from '../../services/sse.js';
@@ -208,17 +208,12 @@ export const connectMCPRoute = async (
   const username = (req as any).authUser?.slug;
   if (!userId) return reply.code(401).send({ error: 'Authentication required' });
 
-  // Use the caller's session if provided, otherwise fall back to the global active session
-  const activeSession = sessionId ? smGetSession(sessionId) || getActiveSession() : getActiveSession();
-  const client = activeSession?.client;
-  if (!client) {
-    return reply.code(400).send({ error: 'OpenCode client not initialized' });
-  }
-
   const config = getMCPAuthConfig(id);
   if (!config) {
     return reply.code(404).send({ error: `Unknown MCP: ${id}` });
   }
+
+  // ── Auth checks first (no session required) ──
 
   // API key MCPs: store key if provided, or check if one exists
   if (config.authType === 'api_key') {
@@ -239,7 +234,6 @@ export const connectMCPRoute = async (
   // MCP URL MCPs: store URL if provided, or check if one exists
   if (config.authType === 'mcp_url') {
     if (mcpUrl) {
-      // Validate URL format only — actual connectivity is tested when connecting
       try {
         const parsed = new URL(mcpUrl);
         if (!['http:', 'https:'].includes(parsed.protocol)) {
@@ -268,12 +262,17 @@ export const connectMCPRoute = async (
   }
 
   // custom_oauth MCPs need OAuth before connecting.
-  // Local (gmail): check for credentials on disk.
-  // Remote (github): check if user has completed OAuth via isConnectorConnected.
   if (config.authType === 'custom_oauth') {
-    const needsAuth = config.type === 'local'
-      ? !await hasGoogleWorkspaceCredentials(userId)
-      : !await isConnectorConnected(userId, id);
+    let needsAuth: boolean;
+    if (config.type === 'local') {
+      needsAuth = !await hasGoogleWorkspaceCredentials(userId);
+    } else {
+      // Check both the connected flag AND existing tokens — if either exists, skip OAuth
+      const connected = await isConnectorConnected(userId, id);
+      const authData = await getConnectorAuthData(userId, id);
+      const hasTokens = !!(authData?.credentials?.accessToken);
+      needsAuth = !connected && !hasTokens;
+    }
 
     if (needsAuth) {
       return reply.code(400).send({
@@ -285,7 +284,6 @@ export const connectMCPRoute = async (
   }
 
   // opencode_oauth MCPs (Notion, Canva): check if user has tokens.
-  // If not, redirect to the same /oauth/start route (which does DCR + PKCE).
   if (config.authType === 'opencode_oauth') {
     const authData = await getConnectorAuthData(userId, id);
     const hasTokens = !!(authData?.credentials?.accessToken);
@@ -298,6 +296,21 @@ export const connectMCPRoute = async (
       });
     }
   }
+
+  // ── Session resolution (needed for MCP transport connection) ──
+
+  const resolvedSession = (sessionId ? smGetSession(sessionId) : null)
+    || getActiveSession()
+    || getAnySessionWithClient();
+  const client = resolvedSession?.client;
+
+  // No session yet — mark as connected in DB so it auto-connects when a session starts.
+  if (!client || !resolvedSession) {
+    await markConnectorConnected(userId, id);
+    log.info(`${id}: auth complete, marked connected (will auto-connect when session starts)`);
+    return { success: true, mcpId: id, connected: {}, pending: true };
+  }
+  const activeSession = resolvedSession;
 
   try {
     const alreadyConnected = await isConnectorConnected(userId, id);
@@ -538,38 +551,37 @@ export const disconnectMCPRoute = async (
   const username = (req as any).authUser?.slug;
   if (!userId) return reply.code(401).send({ error: 'Authentication required' });
 
-  // Use the caller's session if provided, otherwise fall back to the global active session
-  const activeSession = sessionId ? smGetSession(sessionId) || getActiveSession() : getActiveSession();
-  const client = activeSession?.client;
-  if (!client) {
-    return reply.code(400).send({ error: 'OpenCode client not initialized' });
-  }
+  // Use the caller's session, the global active session, or any session with a live client.
+  const resolvedSession = (sessionId ? smGetSession(sessionId) : null)
+    || getActiveSession()
+    || getAnySessionWithClient();
+  const client = resolvedSession?.client;
 
   try {
-    const result = await client.mcp.disconnect({
-      path: { name: id },
-    });
+    // Disconnect MCP transport if a session exists
+    if (client && resolvedSession) {
+      await client.mcp.disconnect({ path: { name: id } });
 
-    if (activeSession.activeMcpId === id) {
-      activeSession.activeMcpId = null;
+      if (resolvedSession.activeMcpId === id) {
+        resolvedSession.activeMcpId = null;
+      }
+      resolvedSession.connectedMcpIds.delete(id);
+
+      const mcpConfig = getMCPAuthConfig(id);
+      await notifyAgentOfToolChange(resolvedSession, id, mcpConfig?.name || id, 'disconnected');
     }
-    activeSession.connectedMcpIds.delete(id);
 
     if (id === 'chrome-browser' && !sessionOnly) {
       try { await stopChromeBridge(); } catch {}
     }
 
-    // Only disconnect from the user's account if not session-only
-    // (session-only = user clicked "x" in chat, not "Disconnect" in settings)
+    // Update DB state (always, even without a session)
     if (!sessionOnly) {
       await disconnectConnector(userId, id);
     }
 
-    const mcpConfig = getMCPAuthConfig(id);
-    await notifyAgentOfToolChange(activeSession, id, mcpConfig?.name || id, 'disconnected');
-
     log.info(`Disconnected: ${id}`);
-    return { success: true, mcpId: id, disconnected: result.data };
+    return { success: true, mcpId: id, disconnected: {} };
   } catch (err) {
     log.error(`Disconnect error for ${id}:`, err);
     return reply.code(500).send({ error: `Failed to disconnect MCP: ${id}` });
