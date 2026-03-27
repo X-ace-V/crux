@@ -125,19 +125,29 @@ html, body {
   );
 }
 
-/* ── Scrollbar ── */
-.custom-scrollbar::-webkit-scrollbar {
+/* ── Scrollbar (global — every scrollable element gets the thin style) ── */
+*::-webkit-scrollbar {
   width: 4px;
+  height: 4px;
 }
-.custom-scrollbar::-webkit-scrollbar-track {
+*::-webkit-scrollbar-track {
   background: transparent;
 }
-.custom-scrollbar::-webkit-scrollbar-thumb {
+*::-webkit-scrollbar-thumb {
   background-color: var(--color-scrollbar-light);
   border-radius: 20px;
 }
-.dark .custom-scrollbar::-webkit-scrollbar-thumb {
+.dark *::-webkit-scrollbar-thumb {
   background-color: var(--color-scrollbar-dark);
+}
+
+/* Firefox */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-scrollbar-light) transparent;
+}
+.dark * {
+  scrollbar-color: var(--color-scrollbar-dark) transparent;
 }
 
 /* ── Fade in animation ── */
