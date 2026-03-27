@@ -15,6 +15,59 @@ import type { Message, InlineBlock, ChatImage, ToolItem, ThinkingStep, SSEMessag
 import { buildThinkingSteps } from '../lib/reasoning';
 import { buildInlineBlocksFromParts } from '../lib/partsToBlocks';
 
+// ── Browser automation glow helpers ──
+// The sidepanel runs in Chrome extension context where `chrome` is available.
+// We access it via globalThis to avoid TypeScript errors (no @types/chrome).
+const _chrome = (globalThis as any).chrome as any | undefined;
+
+/** Provider glow colors — keyed by engine ID (matches providers.ts keys).
+ *  Mirrors the desktop app's PROVIDER_ARC_COLORS from OverlayInputBox.tsx.
+ *  Google uses a 4-color array; all others use a single hex string.
+ */
+const PROVIDER_GLOW_COLORS: Record<string, string | string[]> = {
+  codex:    '#FFFFFF',                                         // OpenAI — white
+  claude:   '#D97757',                                         // Anthropic — warm terracotta
+  gemini:   ['#F14336', '#FBBB00', '#28B446', '#518EF8'],      // Google — 4-color
+  deepseek: '#4D6BFE',                                         // Deepseek — periwinkle blue
+  minimax:  '#EB3568',                                         // Minimax — hot pink
+  grok:     '#736CD3',                                         // Grok — mauve purple
+  qwen:     '#5849E2',                                         // Qwen — vibrant purple
+  moonshot: '#219EFF',                                         // Moonshot — sky blue
+  glm:      '#1C7FF8',                                         // Z.AI — cobalt blue
+};
+
+const DEFAULT_GLOW_COLOR = '#B9E0A6';
+
+/** Send glow on/off message to all tabs, with provider color. */
+function broadcastGlow(active: boolean, color?: string | string[]): void {
+  try {
+    if (!_chrome?.tabs?.query) return;
+    _chrome.tabs.query({}).then((tabs: any[]) => {
+      for (const tab of tabs) {
+        if (tab.id != null) {
+          _chrome.tabs.sendMessage(tab.id, {
+            type: 'CRUX_AUTOMATION_GLOW',
+            active,
+            color: active ? (color || DEFAULT_GLOW_COLOR) : undefined,
+          }).catch(() => {});
+        }
+      }
+    }).catch(() => {});
+  } catch {
+    // Not in extension context (e.g. dev mode in regular browser)
+  }
+}
+
+/** Resolve the glow color for the currently selected engine. */
+function resolveGlowColor(engineId: string | undefined): string | string[] {
+  if (!engineId) return DEFAULT_GLOW_COLOR;
+  return PROVIDER_GLOW_COLORS[engineId] || DEFAULT_GLOW_COLOR;
+}
+
+function isBrowserTool(toolName: string): boolean {
+  return toolName.includes('chrome_');
+}
+
 // ── State ──
 interface ChatState {
   sessionId: string | null;
@@ -335,6 +388,62 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     onError: handleSSEError,
   });
 
+  // ── Browser automation glow control ──
+  // Once any chrome_* tool fires, glow stays ON continuously until the
+  // entire automation task finishes (isStreaming → false).
+  // Color is resolved from the currently selected engine/provider.
+  const glowActiveRef = useRef(false);
+  const glowColorRef = useRef<string | string[]>(DEFAULT_GLOW_COLOR);
+  const cancelRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    // Streaming ended (task done / cancelled / error) → turn glow OFF
+    if (!state.isStreaming) {
+      if (glowActiveRef.current) {
+        glowActiveRef.current = false;
+        broadcastGlow(false);
+      }
+      return;
+    }
+
+    // Already glowing — stay on, nothing to do until task finishes
+    if (glowActiveRef.current) return;
+
+    // Check if any browser tool has appeared (any status — even completed)
+    const lastMsg = state.messages[state.messages.length - 1];
+    if (lastMsg?.role === 'assistant' && lastMsg.inlineBlocks) {
+      for (const block of lastMsg.inlineBlocks) {
+        if (block.type === 'tools' && block.items.some((t) => isBrowserTool(t.tool))) {
+          const color = resolveGlowColor(state.selectedEngine?.engineId);
+          glowColorRef.current = color;
+          glowActiveRef.current = true;
+          broadcastGlow(true, color);
+          return;
+        }
+      }
+    }
+  }, [state.messages, state.isStreaming, state.selectedEngine]);
+
+  // Listen for CRUX_STOP_AUTOMATION from the content script stop button,
+  // and CRUX_GET_GLOW_STATE queries from newly loaded pages.
+  useEffect(() => {
+    if (!_chrome?.runtime?.onMessage) return;
+
+    const handler = (message: any, _sender: any, sendResponse: any) => {
+      if (message?.type === 'CRUX_STOP_AUTOMATION') {
+        cancelRef.current();
+      } else if (message?.type === 'CRUX_GET_GLOW_STATE') {
+        sendResponse({ active: glowActiveRef.current, color: glowColorRef.current });
+      }
+      return false; // synchronous
+    };
+
+    _chrome.runtime.onMessage.addListener(handler);
+    return () => {
+      try { _chrome.runtime.onMessage.removeListener(handler); } catch {}
+    };
+  }, []);
+
   // Load engines on mount
   const loadEngines = useCallback(async () => {
     try {
@@ -427,6 +536,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       // ignore
     }
   }, [state.sessionId, state.activeRequestId, api]);
+
+  // Keep cancelRef in sync so the content script stop button always calls the latest version
+  cancelRef.current = cancelGeneration;
 
   const startNewChat = useCallback(async () => {
     dispatch({ type: 'RESET' });
