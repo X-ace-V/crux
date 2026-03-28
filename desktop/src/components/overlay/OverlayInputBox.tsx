@@ -34,12 +34,7 @@ const PROVIDER_ARC_COLORS: Record<string, string | string[]> = {
   openai: '#FFFFFF',
   anthropic: '#D97757',
   google: ['#F14336', '#FBBB00', '#28B446', '#518EF8'],
-  deepseek: '#4D6BFE',
-  minimax: '#EB3568',
   grok: '#736CD3',
-  qwen: '#5849E2',
-  moonshot: '#219EFF',
-  zai: '#1C7FF8',
   groq: '#F55036',
   openrouter: '#6366F1',
 };

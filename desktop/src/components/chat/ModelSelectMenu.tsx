@@ -6,15 +6,8 @@ import OpenAIWhite from '../../assets/openai-white.svg';
 import OpenAIBlack from '../../assets/openai-black.svg';
 import Claude from '../../assets/claude.svg';
 import Gemini from '../../assets/gemini.svg';
-import Deepseek from '../../assets/deepseek.svg';
-import MoonshotWhite from '../../assets/moonshot-white.svg';
-import MoonshotBlack from '../../assets/moonshot-black.svg';
-import ZaiWhite from '../../assets/zai-white.svg';
-import ZaiBlack from '../../assets/zai-black.svg';
-import Minimax from '../../assets/minimax.svg';
 import GrokWhite from '../../assets/grok-white.svg';
 import GrokBlack from '../../assets/grok-black.svg';
-import Qwen from '../../assets/qwen.svg';
 import GroqWhite from '../../assets/groq-white.svg';
 import GroqBlack from '../../assets/groq-black.svg';
 import OpenRouterWhite from '../../assets/openrouter-white.svg';
@@ -53,28 +46,8 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
     ],
   },
   {
-    id: 'deepseek', name: 'Deepseek', darkIcon: Deepseek, lightIcon: Deepseek,
-    models: ['deepseek-chat', 'deepseek-reasoner'],
-  },
-  {
-    id: 'moonshot', name: 'Moonshot AI', darkIcon: MoonshotWhite, lightIcon: MoonshotBlack,
-    models: ['kimi-k2.5', 'kimi-k2-thinking'],
-  },
-  {
-    id: 'zai', name: 'Z.AI', darkIcon: ZaiWhite, lightIcon: ZaiBlack,
-    models: ['glm-5', 'glm-4.7-flash', 'glm-4.7', 'glm-4.6'],
-  },
-  {
-    id: 'minimax', name: 'Minimax', darkIcon: Minimax, lightIcon: Minimax,
-    models: ['minimax-m2.5', 'minimax-m2.1', 'minimax-m2'],
-  },
-  {
     id: 'grok', name: 'Grok', darkIcon: GrokWhite, lightIcon: GrokBlack,
     models: ['grok-4', 'grok-code-fast-1', 'grok-4-fast', 'grok-4.1-fast'],
-  },
-  {
-    id: 'qwen', name: 'Qwen', darkIcon: Qwen, lightIcon: Qwen,
-    models: ['qwen3.5-397b-a17b', 'qwen3-max-thinking'],
   },
   {
     id: 'groq', name: 'Groq', darkIcon: GroqWhite, lightIcon: GroqBlack,
