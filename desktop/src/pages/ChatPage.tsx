@@ -171,10 +171,10 @@ const ChatPage = () => {
                 borderRadius: 10,
                 color: isDark ? '#fca5a5' : '#e07070',
               } : {
-                backgroundColor: isDark ? 'rgba(130, 130, 14, 0.70)' : 'rgba(255, 255, 0, 0.25)',
-                border: '1.5px solid #F8E117',
+                backgroundColor: isDark ? 'rgba(133, 100, 4, 0.45)' : 'rgba(254, 243, 199, 0.60)',
+                border: `1.5px solid ${isDark ? 'rgba(202, 138, 4, 0.55)' : 'rgba(234, 179, 8, 0.50)'}`,
                 borderRadius: 10,
-                color: isDark ? '#e2e210' : '#8a7a00',
+                color: isDark ? '#fde047' : '#a16207',
               }}
             >
               <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

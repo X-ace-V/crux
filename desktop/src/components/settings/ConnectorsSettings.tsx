@@ -143,6 +143,7 @@ const ConnectorsSettings = () => {
       setError(null);
       if (mcp.connected) {
         await disconnectMCP(mcp.id);
+        showToast(`${mcp.name} disconnected`, 'success');
       } else {
         // For api_key MCPs, show key input first (unless key already provided)
         if ((mcp.authType === 'api_key' || mcp.authType === 'mcp_url') && !apiKey) {
@@ -156,22 +157,28 @@ const ConnectorsSettings = () => {
           mcp.authType === 'mcp_url' ? apiKey : undefined
         );
         if (result.authUrl) {
-          const authWindow = window.open(`${API_ORIGIN}${result.authUrl}`, '_blank');
-          // Poll for OAuth window to close, then retry connect
-          if (authWindow) {
-            const poll = setInterval(async () => {
-              if (authWindow.closed) {
+          openExternalUrl(`${API_ORIGIN}${result.authUrl}`);
+          // Poll backend for auth completion, then retry connect
+          let attempts = 0;
+          const poll = setInterval(async () => {
+            attempts++;
+            if (attempts > 120) { // 60s timeout
+              clearInterval(poll);
+              setConnectingId(null);
+              return;
+            }
+            try {
+              const retryResult = await connectMCP(mcp.id);
+              if (!retryResult.authUrl) {
                 clearInterval(poll);
-                try {
-                  await connectMCP(mcp.id);
-                } catch { /* ignore — user will see updated status on refresh */ }
+                showToast(`${mcp.name} connected`, 'success');
                 await loadMCPs();
                 setConnectingId(null);
               }
-            }, 500);
-          } else {
-            setConnectingId(null);
-          }
+            } catch {
+              // Still waiting for auth — keep polling
+            }
+          }, 500);
           return;
         }
         if (result.apiKeyRequired) {
@@ -191,10 +198,13 @@ const ConnectorsSettings = () => {
           setConnectingId(null);
           return;
         }
+        showToast(`${mcp.name} connected`, 'success');
       }
       await loadMCPs();
     } catch (err: any) {
-      setError(err?.message || `Failed to ${mcp.connected ? "disconnect" : "connect"} ${mcp.name}`);
+      const msg = err?.message || `Failed to ${mcp.connected ? "disconnect" : "connect"} ${mcp.name}`;
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setConnectingId(null);
     }
@@ -263,24 +273,31 @@ const ConnectorsSettings = () => {
   return (
     <div>
       {toast && (
-        <div className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-lg border bg-[#1e1e1e] shadow-lg animate-fade-in ${
-          toast.type === 'success' ? 'border-green-500' : 'border-red-500'
-        }`}>
-          <svg className={`w-4 h-4 shrink-0 ${toast.type === 'success' ? 'text-green-500' : 'text-red-500'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            {toast.type === 'success'
-              ? <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-              : <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            }
-          </svg>
-          <span className="text-xs font-medium text-white font-family-satoshi">{toast.message}</span>
-          <button
-            onClick={() => { setToast(null); if (toastTimer.current) clearTimeout(toastTimer.current); }}
-            className="ml-2 text-gray-400 hover:text-white cursor-pointer"
+        <div
+          className="fixed top-0 left-0 right-0 z-50 pointer-events-none flex flex-col items-center pt-14 px-4 animate-fade-in"
+        >
+          <div
+            className="pointer-events-auto flex items-center gap-2.5 py-3 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
+            style={toast.type === 'error' ? {
+              backgroundColor: isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)',
+              border: `1.5px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
+              borderRadius: 10,
+              color: isDark ? '#fca5a5' : '#e07070',
+            } : {
+              backgroundColor: isDark ? 'rgba(22, 101, 52, 0.50)' : 'rgba(187, 247, 208, 0.45)',
+              border: `1.5px solid ${isDark ? 'rgba(34, 197, 94, 0.50)' : 'rgba(74, 222, 128, 0.60)'}`,
+              borderRadius: 10,
+              color: isDark ? '#86efac' : '#15803d',
+            }}
           >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              {toast.type === 'success'
+                ? <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                : <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
+              }
             </svg>
-          </button>
+            {toast.message}
+          </div>
         </div>
       )}
 

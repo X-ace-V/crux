@@ -206,14 +206,29 @@ const ModelsSettings = () => {
     <div className="relative">
       {/* Toast popup */}
       {toast && (
-        <div
-          className={`fixed top-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg text-xs font-medium font-family-satoshi shadow-lg transition-all animate-fade-in ${
-            toast.type === 'success'
-              ? 'bg-green-100 text-green-700 dark:bg-green-900/60 dark:text-green-300'
-              : 'bg-red-100 text-red-700 dark:bg-red-900/60 dark:text-red-300'
-          }`}
-        >
-          {toast.message}
+        <div className="fixed top-0 left-0 right-0 z-50 pointer-events-none flex flex-col items-center pt-14 px-4 animate-fade-in">
+          <div
+            className="pointer-events-auto flex items-center gap-2.5 py-3 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
+            style={toast.type === 'error' ? {
+              backgroundColor: isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)',
+              border: `1.5px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
+              borderRadius: 10,
+              color: isDark ? '#fca5a5' : '#e07070',
+            } : {
+              backgroundColor: isDark ? 'rgba(22, 101, 52, 0.50)' : 'rgba(187, 247, 208, 0.45)',
+              border: `1.5px solid ${isDark ? 'rgba(34, 197, 94, 0.50)' : 'rgba(74, 222, 128, 0.60)'}`,
+              borderRadius: 10,
+              color: isDark ? '#86efac' : '#15803d',
+            }}
+          >
+            <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              {toast.type === 'success'
+                ? <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                : <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
+              }
+            </svg>
+            {toast.message}
+          </div>
         </div>
       )}
 
