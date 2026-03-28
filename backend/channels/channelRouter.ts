@@ -397,7 +397,7 @@ const firePrompt = async (
   // Generate title on first message (fire-and-forget, no blocking)
   if (sessionsNeedingTitle.has(sessionState.sessionId)) {
     sessionsNeedingTitle.delete(sessionState.sessionId);
-    generateTitle(msg.text, sessionState.username || undefined).then(async (title) => {
+    generateTitle(msg.text, sessionState.username || undefined, sessionState.currentProvider, sessionState.currentModel).then(async (title) => {
       await updateSession(sessionState.sessionId, { title });
       sendSSE('session_updated', { sessionId: sessionState.sessionId, title });
     }).catch(() => {});

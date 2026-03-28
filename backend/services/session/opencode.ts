@@ -21,11 +21,7 @@ const PROVIDER_ENV_MAP: Record<string, string> = {
   google: 'GEMINI_API_KEY',
   openai: 'OPENAI_API_KEY',
   anthropic: 'ANTHROPIC_API_KEY',
-  deepseek: 'DEEPSEEK_API_KEY',
   grok: 'GROK_API_KEY',
-  qwen: 'QWEN_API_KEY',
-  moonshot: 'MOONSHOT_API_KEY',
-  minimax: 'MINIMAX_API_KEY',
   groq: 'GROQ_API_KEY',
   openrouter: 'OPENROUTER_API_KEY',
 };
@@ -85,11 +81,7 @@ const SRT_ALLOWED_DOMAINS = [
   'api.anthropic.com', '*.anthropic.com',
   'api.openai.com', '*.openai.com',
   'generativelanguage.googleapis.com', '*.googleapis.com',
-  'api.deepseek.com',
   'api.x.ai',
-  'dashscope.aliyuncs.com',
-  'api.moonshot.cn',
-  'api.minimax.chat',
   'api.groq.com',
   'openrouter.ai',
   // MCP servers

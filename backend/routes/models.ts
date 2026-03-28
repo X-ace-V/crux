@@ -18,12 +18,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   openai: 'Open AI',
   anthropic: 'Anthropic',
   google: 'Google',
-  deepseek: 'Deepseek',
-  moonshot: 'Moonshot AI',
-  zai: 'Z.AI',
-  minimax: 'Minimax',
   grok: 'Grok',
-  qwen: 'Qwen',
   groq: 'Groq',
   openrouter: 'OpenRouter',
   tavily: 'Tavily',
@@ -51,28 +46,8 @@ const PROVIDER_VALIDATION: Record<string, {
       'anthropic-version': '2023-06-01',
     }),
   },
-  deepseek: {
-    url: () => 'https://api.deepseek.com/v1/models',
-    headers: (key) => ({ 'Authorization': `Bearer ${key}` }),
-  },
-  moonshot: {
-    url: () => 'https://api.moonshot.cn/v1/models',
-    headers: (key) => ({ 'Authorization': `Bearer ${key}` }),
-  },
-  zai: {
-    url: () => 'https://open.bigmodel.cn/api/paas/v4/models',
-    headers: (key) => ({ 'Authorization': `Bearer ${key}` }),
-  },
-  minimax: {
-    url: () => 'https://api.minimax.chat/v1/models',
-    headers: (key) => ({ 'Authorization': `Bearer ${key}` }),
-  },
   grok: {
     url: () => 'https://api.x.ai/v1/models',
-    headers: (key) => ({ 'Authorization': `Bearer ${key}` }),
-  },
-  qwen: {
-    url: () => 'https://dashscope.aliyuncs.com/compatible-mode/v1/models',
     headers: (key) => ({ 'Authorization': `Bearer ${key}` }),
   },
   groq: {

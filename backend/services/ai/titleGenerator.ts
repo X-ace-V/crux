@@ -1,5 +1,8 @@
 // services/titleGenerator.ts
-import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
+// Generates chat session titles using the user's active provider/model.
+// Falls back through available providers if the active one fails.
+
+import { callLLM, SUMMARY_MODELS } from './dailySummary.js';
 import { getProviderKey } from '../storage/apiKeys.js';
 import { createLogger } from '../../utils/logger.js';
 
@@ -47,51 +50,50 @@ Your output must be:
 "@utils/parser.ts this is broken" → Parser bug fix
 "look at @config.json" → Config review
 "@App.tsx add dark mode toggle" → Dark mode toggle in App
-</examples>
+</examples>`;
 
-User message:`;
+// Provider priority for title generation (cheapest/fastest first)
+const TITLE_PROVIDERS = Object.keys(SUMMARY_MODELS);
 
-let titleModel: ChatGoogleGenerativeAI | null = null;
-let titleModelKey: string | null = null;
-
-const getTitleModel = (username?: string): ChatGoogleGenerativeAI => {
-  // Use stored Google key, fallback to env var
-  const apiKey = getProviderKey('google', username) || process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error('No Google API key configured. Add one in Settings > Models.');
-  }
-
-  // Recreate model if key changed (e.g. user updated key in Settings)
-  if (titleModel && titleModelKey === apiKey) return titleModel;
-
-  titleModel = new ChatGoogleGenerativeAI({
-    model: 'gemini-2.0-flash-lite', // Cheap & fast model for titles
-    apiKey,
-    temperature: 0.5,
-    maxOutputTokens: 60,
-  });
-  titleModelKey = apiKey;
-
-  return titleModel;
-};
-
-export const generateTitle = async (userMessage: string, username?: string): Promise<string> => {
+export const generateTitle = async (
+  userMessage: string,
+  username?: string,
+  activeProvider?: string,
+  activeModel?: string,
+): Promise<string> => {
   try {
-    const model = getTitleModel(username);
-    const response = await model.invoke(`${TITLE_PROMPT} ${userMessage}`);
+    // Build ordered provider list: active provider first, then fallbacks
+    const providers = activeProvider
+      ? [activeProvider, ...TITLE_PROVIDERS.filter(p => p !== activeProvider)]
+      : TITLE_PROVIDERS;
 
-    let title = typeof response.content === 'string'
-      ? response.content
-      : '';
+    let result: string | null = null;
 
-    // Clean up the title
-    title = title
+    for (const provider of providers) {
+      if (!getProviderKey(provider, username)) continue;
+
+      const model = provider === activeProvider && activeModel
+        ? activeModel
+        : SUMMARY_MODELS[provider];
+
+      if (!model) continue;
+
+      result = await callLLM(provider, model, TITLE_PROMPT, userMessage, 60, username);
+      if (result) break;
+    }
+
+    if (!result) {
+      log.warn('No provider available for title generation');
+      return 'New conversation';
+    }
+
+    // Clean up
+    let title = result
       .trim()
-      .replace(/^["']|["']$/g, '') // Remove quotes
-      .replace(/\n.*/g, '')        // Take only first line
-      .slice(0, 50);               // Enforce max length
+      .replace(/^["']|["']$/g, '')
+      .replace(/\n.*/g, '')
+      .slice(0, 50);
 
-    // Fallback if empty
     if (!title || title.length < 2) {
       title = 'New conversation';
     }

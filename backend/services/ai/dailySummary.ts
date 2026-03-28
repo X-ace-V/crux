@@ -21,12 +21,7 @@ export const PROVIDER_ENDPOINTS: Record<string, string> = {
   google: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
   openai: 'https://api.openai.com/v1/chat/completions',
   anthropic: 'https://api.anthropic.com/v1/messages',
-  deepseek: 'https://api.deepseek.com/v1/chat/completions',
-  moonshot: 'https://api.moonshot.cn/v1/chat/completions',
   grok: 'https://api.x.ai/v1/chat/completions',
-  qwen: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
-  minimax: 'https://api.minimax.chat/v1/text/chatcompletion_v2',
-  zai: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
   groq: 'https://api.groq.com/openai/v1/chat/completions',
   openrouter: 'https://openrouter.ai/api/v1/chat/completions',
 };
@@ -35,9 +30,7 @@ export const SUMMARY_MODELS: Record<string, string> = {
   google: 'gemini-2.5-flash',
   openai: 'gpt-4o-mini',
   anthropic: 'claude-haiku-4-5-20251001',
-  deepseek: 'deepseek-chat',
   grok: 'grok-3-mini-fast',
-  qwen: 'qwen-turbo',
   groq: 'llama-3.3-70b-versatile',
   openrouter: 'meta-llama/llama-4-scout:free',
 };
@@ -546,7 +539,7 @@ export const catchUpPendingSummaries = async (): Promise<void> => {
 
     // Process one at a time to avoid saturating the event loop and LLM rate limits
     for (const session of actionable) {
-      const providers = ['google', 'openai', 'anthropic', 'deepseek', 'grok', 'qwen', 'groq', 'openrouter'];
+      const providers = ['google', 'openai', 'anthropic', 'grok', 'groq', 'openrouter'];
       let provider = 'google';
       let model = 'gemini-2.5-flash';
 

@@ -7,8 +7,7 @@ import { createLogger } from '../../utils/logger.js';
 const log = createLogger('API_KEYS');
 
 const VALID_PROVIDERS = [
-  'openai', 'anthropic', 'google', 'deepseek',
-  'moonshot', 'zai', 'minimax', 'grok', 'qwen',
+  'openai', 'anthropic', 'google', 'grok',
   'groq', 'openrouter', 'tavily',
 ] as const;
 

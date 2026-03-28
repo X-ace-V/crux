@@ -54,34 +54,11 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
   'gpt-5-codex': { options: {} },
   'gpt-5-pro': { options: {} },
 
-  // --- DeepSeek ---
-  'deepseek-chat': { options: {} },
-  'deepseek-reasoner': { options: {} },
-
-  // --- Moonshot ---
-  'kimi-k2.5': { options: {} },
-  'kimi-k2-thinking': { options: {} },
-
-  // --- Z.AI ---
-  'glm-5': { options: {} },
-  'glm-4.7-flash': { options: {} },
-  'glm-4.7': { options: {} },
-  'glm-4.6': { options: {} },
-
-  // --- Minimax ---
-  'minimax-m2.5': { options: {} },
-  'minimax-m2.1': { options: {} },
-  'minimax-m2': { options: {} },
-
   // --- Grok ---
   'grok-4': { options: {} },
   'grok-code-fast-1': { options: {} },
   'grok-4-fast': { options: {} },
   'grok-4.1-fast': { options: {} },
-
-  // --- Qwen ---
-  'qwen3.5-397b-a17b': { options: {} },
-  'qwen3-max-thinking': { options: {} },
 
   // --- Groq (model IDs must match OpenCode SDK's built-in registry) ---
   'meta-llama/llama-4-maverick-17b-128e-instruct': { options: {} },
@@ -121,12 +98,7 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'gpt-5.1', 'gpt-5.1-codex', 'gpt-5.1-codex-max', 'gpt-5.1-codex-mini',
     'gpt-5', 'gpt-5-codex', 'gpt-5-pro',
   ],
-  deepseek: ['deepseek-chat', 'deepseek-reasoner'],
-  moonshot: ['kimi-k2.5', 'kimi-k2-thinking'],
-  zai: ['glm-5', 'glm-4.7-flash', 'glm-4.7', 'glm-4.6'],
-  minimax: ['minimax-m2.5', 'minimax-m2.1', 'minimax-m2'],
   grok: ['grok-4', 'grok-code-fast-1', 'grok-4-fast', 'grok-4.1-fast'],
-  qwen: ['qwen3.5-397b-a17b', 'qwen3-max-thinking'],
   groq: [
     'meta-llama/llama-4-maverick-17b-128e-instruct',
     'meta-llama/llama-4-scout-17b-16e-instruct',

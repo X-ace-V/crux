@@ -229,7 +229,7 @@ export const actRoute = async (
 
     // Title generation on first message (async, non-blocking)
     if (isFirstMessage) {
-      generateTitle(instruction, username)
+      generateTitle(instruction, username, provider, model)
         .then((title) => {
           agentSession.title = title;
           updateSessionTitle(username, sessionId, title);

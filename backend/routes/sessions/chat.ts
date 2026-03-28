@@ -496,7 +496,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       const titleInput = message?.trim()
         ? message
         : `[Uploaded ${images?.length || 1} image(s)]`;
-      generateTitle(titleInput, chatSlug).then(async (title) => {
+      generateTitle(titleInput, chatSlug, provider, model).then(async (title) => {
         await updateSession(sessionId, { title });
         sendSSE('session_updated', { sessionId, title });
       });
