@@ -10,7 +10,7 @@ import useIsMobile from "../../../hooks/useIsMobile";
 type SubTab = "crux" | "custom";
 
 const SkillCardSkeleton = () => (
-  <div className="rounded-xl p-5 bg-white dark:bg-[#212121] border border-[#e8e8e8] dark:border-[#2a2a2a]">
+  <div className="rounded-xl p-5 bg-white dark:bg-dark-input border border-[#e8e8e8] dark:border-[#2a2a2a]">
     {/* Icon placeholder */}
     <div className="w-10 h-10 rounded-lg mb-3 bg-[#ADADAD] dark:bg-dark-circle-bg overflow-hidden relative">
       <div className="absolute inset-0 shimmer" />

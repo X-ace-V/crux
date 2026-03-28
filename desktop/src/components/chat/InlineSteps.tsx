@@ -152,7 +152,7 @@ const AgentSwitchSection = ({
         </span>
       </div>
       {description && (
-        <span className="text-xs text-[#808080] dark:text-[#808080] truncate max-w-[300px]">
+        <span className="text-xs text-[#808080] dark:text-[#808080] truncate max-w-75">
           {description.length > 80 ? description.slice(0, 80) + '...' : description}
         </span>
       )}

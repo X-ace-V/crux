@@ -2,14 +2,14 @@ import { useTheme, PALETTES, DARK_PALETTES } from '../../context/ThemeContext';
 
 /* ── Mini light-theme mockup ── */
 const LightPreviewCard = ({ bubble, circle }: { bubble: string; circle: string }) => (
-  <div className="w-full aspect-[4/3] rounded-xl overflow-hidden px-2.5 pt-2.5 pb-2 flex flex-col justify-between" style={{ backgroundColor: '#FAF9F5' }}>
+  <div className="w-full aspect-4/3 rounded-xl overflow-hidden px-2.5 pt-2.5 pb-2 flex flex-col justify-between" style={{ backgroundColor: '#FAF9F5' }}>
     <div className="flex flex-col gap-1">
       <div className="flex justify-end">
         <div className="h-2.5 w-[42%] rounded-full" style={{ backgroundColor: bubble }} />
       </div>
       <div className="flex flex-col gap-0.5">
-        <div className="h-[3px] w-[55%] rounded-full" style={{ backgroundColor: '#c4c4c4' }} />
-        <div className="h-[3px] w-[40%] rounded-full" style={{ backgroundColor: '#c4c4c4' }} />
+        <div className="h-0.75 w-[55%] rounded-full" style={{ backgroundColor: '#c4c4c4' }} />
+        <div className="h-0.75 w-[40%] rounded-full" style={{ backgroundColor: '#c4c4c4' }} />
       </div>
     </div>
     <div className="relative h-5 rounded-md" style={{ backgroundColor: '#FFFFFF', border: '1px solid #ddd' }}>
@@ -20,14 +20,14 @@ const LightPreviewCard = ({ bubble, circle }: { bubble: string; circle: string }
 
 /* ── Mini dark-theme mockup ── */
 const DarkPreviewCard = ({ bubble, circle }: { bubble: string; circle: string }) => (
-  <div className="w-full aspect-[4/3] rounded-xl overflow-hidden px-2.5 pt-2.5 pb-2 flex flex-col justify-between" style={{ backgroundColor: '#141414' }}>
+  <div className="w-full aspect-4/3 rounded-xl overflow-hidden px-2.5 pt-2.5 pb-2 flex flex-col justify-between" style={{ backgroundColor: '#141414' }}>
     <div className="flex flex-col gap-1">
       <div className="flex justify-end">
         <div className="h-2.5 w-[42%] rounded-full" style={{ backgroundColor: bubble }} />
       </div>
       <div className="flex flex-col gap-0.5">
-        <div className="h-[3px] w-[55%] rounded-full" style={{ backgroundColor: '#444' }} />
-        <div className="h-[3px] w-[40%] rounded-full" style={{ backgroundColor: '#444' }} />
+        <div className="h-0.75 w-[55%] rounded-full" style={{ backgroundColor: '#444' }} />
+        <div className="h-0.75 w-[40%] rounded-full" style={{ backgroundColor: '#444' }} />
       </div>
     </div>
     <div className="relative h-5 rounded-md" style={{ backgroundColor: '#212121' }}>
@@ -46,7 +46,7 @@ const DarkModePreview = () => (
 );
 
 const AutoModePreview = () => (
-  <div className="w-full aspect-[4/3] rounded-xl overflow-hidden relative">
+  <div className="w-full aspect-4/3 rounded-xl overflow-hidden relative">
     {/* Light half — clipped to left 50% */}
     <div className="absolute inset-0" style={{ clipPath: 'inset(0 50% 0 0)' }}>
       <LightPreviewCard bubble="#CAE8BD" circle="#b9e0a6" />

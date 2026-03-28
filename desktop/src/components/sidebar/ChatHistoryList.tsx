@@ -212,7 +212,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
                   <span className="truncate flex-1">{session.title || 'New conversation'}</span>
                   <button
                     onClick={(e) => handleDeleteClick(e, session)}
-                    className="ml-1 flex-shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+                    className="ml-1 shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
                     title="Delete chat"
                   >
                     <img src={deleteIcon} alt="Delete" className="w-4 h-4" />
@@ -233,7 +233,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
 
       {/* Delete confirmation modal */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-[10001] flex items-center justify-center">
+        <div className="fixed inset-0 z-10001 flex items-center justify-center">
           {/* Backdrop */}
           <div className="absolute inset-0 bg-black/40" onClick={() => setDeleteTarget(null)} />
 
@@ -243,7 +243,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
             bg-white dark:bg-[#1a1a1a]
             border border-gray-200 dark:border-white/10
             shadow-2xl rounded-2xl px-6 py-5
-            min-w-[280px] max-w-[340px]
+            min-w-70 max-w-85
             font-family-satoshi
           ">
             <p className="text-sm font-medium text-gray-900 dark:text-white mb-1 text-center">

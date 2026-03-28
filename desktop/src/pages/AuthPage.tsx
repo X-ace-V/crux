@@ -109,14 +109,14 @@ const AuthPage = ({ mode }: AuthPageProps) => {
       <div className="flex flex-1 overflow-hidden">
         {/* Left Panel — Black Card with GIF Carousel (hidden on mobile) */}
         {!isMobile && (
-          <div className="p-4 flex-shrink-0 w-[42%]">
-            <div className="relative h-full bg-[#141414] rounded-[24px] flex flex-col items-center justify-center overflow-hidden">
+          <div className="p-4 shrink-0 w-[42%]">
+            <div className="relative h-full bg-[#141414] rounded-3xl flex flex-col items-center justify-center overflow-hidden">
               {/* Logo */}
               <img src={logoWhite} alt="Crux" className="absolute top-6 left-6 h-7" />
 
               {/* Era : Year — typewriter style */}
               <div
-                className="text-white/70 text-sm tracking-widest font-family-satoshi mb-6 h-5 transition-opacity duration-[600ms] ease-in-out"
+                className="text-white/70 text-sm tracking-widest font-family-satoshi mb-6 h-5 transition-opacity duration-600 ease-in-out"
                 style={{ opacity: gifPhase === 'out' ? 0 : 1 }}
               >
                 <Typewriter key={gifIndex} text={current.era} speed={50} />
@@ -127,7 +127,7 @@ const AuthPage = ({ mode }: AuthPageProps) => {
                 <img
                   src={current.gif}
                   alt=""
-                  className="w-full h-full object-contain transition-opacity duration-[600ms] ease-in-out"
+                  className="w-full h-full object-contain transition-opacity duration-600 ease-in-out"
                   style={{ opacity: gifPhase === 'out' ? 0 : 1 }}
                 />
               </div>

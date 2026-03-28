@@ -57,7 +57,7 @@ const ChromeExtensionSetupModal = ({
       <div className="fixed inset-0 bg-black/50 z-50" onClick={onClose} />
 
       {/* Modal */}
-      <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-[28rem] rounded-xl p-6 shadow-xl border bg-white dark:bg-dark-bg border-[#e0e0e0] dark:border-[#333]">
+      <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-md rounded-xl p-6 shadow-xl border bg-white dark:bg-dark-bg border-[#e0e0e0] dark:border-[#333]">
         <h3 className="text-sm font-semibold font-family-satoshi text-light-text-primary dark:text-white mb-1">
           Connect Chrome Browser
         </h3>
@@ -69,7 +69,7 @@ const ChromeExtensionSetupModal = ({
         <div className="space-y-4 mb-6">
           {/* Step 1 */}
           <div className="flex gap-3">
-            <div className="flex-shrink-0 w-6 h-6 rounded-full bg-light-sidebar-stroke dark:bg-dark-sidebar-stroke flex items-center justify-center text-xs font-semibold text-light-text-primary dark:text-white">
+            <div className="shrink-0 w-6 h-6 rounded-full bg-light-sidebar-stroke dark:bg-dark-sidebar-stroke flex items-center justify-center text-xs font-semibold text-light-text-primary dark:text-white">
               1
             </div>
             <div className="flex-1">
@@ -92,7 +92,7 @@ const ChromeExtensionSetupModal = ({
 
           {/* Step 2 */}
           <div className="flex gap-3">
-            <div className="flex-shrink-0 w-6 h-6 rounded-full bg-light-sidebar-stroke dark:bg-dark-sidebar-stroke flex items-center justify-center text-xs font-semibold text-light-text-primary dark:text-white">
+            <div className="shrink-0 w-6 h-6 rounded-full bg-light-sidebar-stroke dark:bg-dark-sidebar-stroke flex items-center justify-center text-xs font-semibold text-light-text-primary dark:text-white">
               2
             </div>
             <div className="flex-1">
@@ -108,7 +108,7 @@ const ChromeExtensionSetupModal = ({
 
           {/* Step 3 */}
           <div className="flex gap-3">
-            <div className="flex-shrink-0 w-6 h-6 rounded-full bg-light-sidebar-stroke dark:bg-dark-sidebar-stroke flex items-center justify-center text-xs font-semibold text-light-text-primary dark:text-white">
+            <div className="shrink-0 w-6 h-6 rounded-full bg-light-sidebar-stroke dark:bg-dark-sidebar-stroke flex items-center justify-center text-xs font-semibold text-light-text-primary dark:text-white">
               3
             </div>
             <div className="flex-1">

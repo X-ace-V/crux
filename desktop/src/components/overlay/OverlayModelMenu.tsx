@@ -57,7 +57,7 @@ const OverlayModelMenu = ({
   if (filteredProviders.length === 0) {
     return (
       <>
-      <div className="fixed inset-0 z-[10001] pointer-events-auto" data-overlay-interactive onClick={onClose} />
+      <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
       <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
         w-52 rounded-xl overflow-visible overlay-animate-in pointer-events-auto
         backdrop-blur-2xl bg-black/60
@@ -73,7 +73,7 @@ const OverlayModelMenu = ({
 
   return (
     <>
-    <div className="fixed inset-0 z-[10001] pointer-events-auto" data-overlay-interactive onClick={onClose} />
+    <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
     <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
       w-44 rounded-xl overflow-visible overlay-animate-in pointer-events-auto
       backdrop-blur-2xl bg-black/60

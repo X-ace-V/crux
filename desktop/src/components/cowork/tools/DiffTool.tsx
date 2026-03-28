@@ -9,7 +9,7 @@ interface DiffToolProps {
 
 const DiffTool = ({ filename, diffContent, onSeeFullDiff }: DiffToolProps) => {
   return (
-    <div className="w-full rounded-xl bg-white dark:bg-[#212121] text-black/60 dark:text-[#A0A0A0] p-2.5 font-mono text-[11px] flex flex-col gap-2">
+    <div className="w-full rounded-xl bg-white dark:bg--dark-input text-black/60 dark:text-[#A0A0A0] p-2.5 font-mono text-[11px] flex flex-col gap-2">
 
       {/* Header */}
       <div className="flex items-center justify-between text-black/40 dark:text-[#A0A0A0] min-w-0">
@@ -30,7 +30,7 @@ const DiffTool = ({ filename, diffContent, onSeeFullDiff }: DiffToolProps) => {
         />
 
         {/* Fade Out Effect */}
-        <div className="absolute bottom-0 left-0 w-full h-6 bg-linear-to-t from-white dark:from-[#212121] to-transparent pointer-events-none" />
+        <div className="absolute bottom-0 left-0 w-full h-6 bg-linear-to-t from-white dark:from--dark-input to-transparent pointer-events-none" />
       </div>
 
       {/* Action Button */}

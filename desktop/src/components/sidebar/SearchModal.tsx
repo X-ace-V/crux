@@ -235,14 +235,14 @@ const SearchModal = ({ isOpen, onClose }: SearchModalProps) => {
 
   return (
     <div
-      className="fixed inset-0 z-[10000] flex items-center justify-center"
+      className="fixed inset-0 z-10000 flex items-center justify-center"
       onMouseDown={handleOverlayClick}
     >
       <div
         onMouseDown={handleModalClick}
         className="
           relative z-10 flex flex-col
-          w-[94%] max-w-[680px] h-[55vh]
+          w-[94%] max-w-170 h-[55vh]
           bg-white dark:bg-[#1a1a1a]
           border border-gray-200 dark:border-white/10
           rounded-2xl shadow-2xl

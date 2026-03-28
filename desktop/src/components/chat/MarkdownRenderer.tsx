@@ -187,7 +187,7 @@ const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
               return (
                 <div className="rounded-lg overflow-hidden my-4">
                   {/* Header Bar */}
-                  <div className="bg-[#E7E7E7] dark:bg-[#1E1E1E] px-2 h-6 text-xs text-[#000000] dark:text-[#ffffff] italic tracking-wider flex items-center justify-between">
+                  <div className="bg-[#E7E7E7] dark:bg-accent-dark-tint px-2 h-6 text-xs text-[#000000] dark:text-[#ffffff] italic tracking-wider flex items-center justify-between">
                     <span>{match[1]}</span>
                     <div className="ml-6">
                         <CopyButton text={String(children).replace(/\n$/, '')} />
@@ -195,7 +195,7 @@ const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
                   </div>
                   
                   {/* Container: Controls the REAL Background Color */}
-                  <div className="bg-[#E7E7E7] dark:bg-[#1E1E1E]">
+                  <div className="bg-[#E7E7E7] dark:bg-accent-dark-tint">
                     <SyntaxHighlighter
                       className="code-scrollbar"
                       style={isDark ? themeOneDark : themeOneLight}

@@ -27,7 +27,7 @@ const Sidebar = () => {
         {/* Backdrop */}
         <div
           className={`
-            fixed inset-0 bg-black/50 z-[55] transition-opacity duration-300
+            fixed inset-0 bg-black/50 z-55 transition-opacity duration-300
             ${isSidebarExpanded ? 'opacity-100' : 'opacity-0 pointer-events-none'}
           `}
           onClick={() => setSidebarExpanded(false)}
@@ -36,7 +36,7 @@ const Sidebar = () => {
         {/* Drawer */}
         <aside
           className={`
-            fixed top-0 left-0 h-full z-[60] w-[70%] max-w-[280px]
+            fixed top-0 left-0 h-full z-60 w-[70%] max-w-70
             bg-light-sidebar dark:bg-dark-sidebar
             border-r border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20
             transition-transform duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1.0)]

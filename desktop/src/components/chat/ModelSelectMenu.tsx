@@ -15,7 +15,8 @@ import Minimax from '../../assets/minimax.svg';
 import GrokWhite from '../../assets/grok-white.svg';
 import GrokBlack from '../../assets/grok-black.svg';
 import Qwen from '../../assets/qwen.svg';
-import Groq from '../../assets/groq.svg';
+import GroqWhite from '../../assets/groq-white.svg';
+import GroqBlack from '../../assets/groq-black.svg';
 import OpenRouterWhite from '../../assets/openrouter-white.svg';
 import OpenRouterBlack from '../../assets/openrouter-black.svg';
 
@@ -76,7 +77,7 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
     models: ['qwen3.5-397b-a17b', 'qwen3-max-thinking'],
   },
   {
-    id: 'groq', name: 'Groq', darkIcon: Groq, lightIcon: Groq,
+    id: 'groq', name: 'Groq', darkIcon: GroqWhite, lightIcon: GroqBlack,
     models: [
       'meta-llama/llama-4-maverick-17b-128e-instruct',
       'meta-llama/llama-4-scout-17b-16e-instruct',
@@ -161,9 +162,9 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
     if (isMobile) {
       return (
         <>
-          <div className="fixed inset-0 bg-black/50 z-[70]" onClick={onClose} />
+          <div className="fixed inset-0 bg-black/50 z-70" onClick={onClose} />
           <div className={`
-            fixed bottom-0 left-0 right-0 z-[75] rounded-t-2xl overflow-hidden
+            fixed bottom-0 left-0 right-0 z-75 rounded-t-2xl overflow-hidden
             ${containerBg} border-t-[0.5px] ${borderColor} animate-slide-up
           `}>
             <div className="flex justify-center pt-3 pb-1">
@@ -205,10 +206,10 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
 
     return (
       <>
-        <div className="fixed inset-0 bg-black/50 z-[70]" onClick={onClose} />
+        <div className="fixed inset-0 bg-black/50 z-70" onClick={onClose} />
 
         <div className={`
-          fixed bottom-0 left-0 right-0 z-[75] rounded-t-2xl overflow-hidden
+          fixed bottom-0 left-0 right-0 z-75 rounded-t-2xl overflow-hidden
           ${containerBg} border-t-[0.5px] ${borderColor} animate-slide-up
         `}>
           {/* Handle bar */}

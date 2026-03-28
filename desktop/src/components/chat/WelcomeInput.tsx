@@ -615,7 +615,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             <button
               onClick={() => setShowWhatsAppQR(true)}
               className={`
-                flex items-center justify-center gap-1.5 px-3 py-1.5 min-w-[110px] rounded-md cursor-pointer
+                flex items-center justify-center gap-1.5 px-3 py-1.5 min-w-27.5 rounded-md cursor-pointer
                 transition-colors duration-200 bg-transparent
                 ${isDark
                   ? 'border border-white/15 hover:border-white/30 text-white'
@@ -631,7 +631,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             <button
               onClick={() => setShowTelegramQR(true)}
               className={`
-                flex items-center justify-center gap-1.5 px-3 py-1.5 min-w-[110px] rounded-md cursor-pointer
+                flex items-center justify-center gap-1.5 px-3 py-1.5 min-w-27.5 rounded-md cursor-pointer
                 transition-colors duration-200 bg-transparent
                 ${isDark
                   ? 'border border-white/15 hover:border-white/30 text-white'
@@ -647,7 +647,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             <button
               onClick={() => setShowDiscordLink(true)}
               className={`
-                flex items-center justify-center gap-1.5 px-3 py-1.5 min-w-[110px] rounded-md cursor-pointer
+                flex items-center justify-center gap-1.5 px-3 py-1.5 min-w-27.5 rounded-md cursor-pointer
                 transition-colors duration-200 bg-transparent
                 ${isDark
                   ? 'border border-white/15 hover:border-white/30 text-white'

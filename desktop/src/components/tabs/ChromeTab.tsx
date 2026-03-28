@@ -23,13 +23,13 @@ const ChromeTab = ({ title, isActive, showLeftSeparator, onClick, onClose }: Chr
     >
       {/* Separator */}
       {showLeftSeparator && !isHovered && (
-        <div className="absolute left-0 top-[7px] bottom-[7px] w-px bg-white/[0.12]" />
+        <div className="absolute left-0 top-1.75 bottom-1.75 w-px bg-white/12" />
       )}
 
       <button
         onClick={onClick}
         className={`
-          h-[28px] w-full pl-3 pr-0.5 flex items-center gap-1.5 min-w-0
+          h-7 w-full pl-3 pr-0.5 flex items-center gap-1.5 min-w-0
           rounded-lg transition-colors duration-150 cursor-pointer
           ${showBg ? '' : 'bg-transparent'}
         `}
@@ -58,10 +58,10 @@ const ChromeTab = ({ title, isActive, showLeftSeparator, onClick, onClose }: Chr
         <div
           onClick={showClose ? onClose : undefined}
           className={`
-            w-[20px] h-[20px] flex items-center justify-center rounded-full
+            w-5 h-5 flex items-center justify-center rounded-full
             shrink-0 transition-all duration-100
             ${showClose
-              ? 'opacity-100 hover:bg-white/[0.15] cursor-pointer'
+              ? 'opacity-100 hover:bg-white/15 cursor-pointer'
               : 'opacity-0 pointer-events-none w-0'
             }
           `}
@@ -70,7 +70,7 @@ const ChromeTab = ({ title, isActive, showLeftSeparator, onClick, onClose }: Chr
           <img
             src={plusWhite}
             alt="Close"
-            className="w-[11px] h-[11px] opacity-60"
+            className="w-2.75 h-2.75 opacity-60"
             style={{ transform: 'rotate(45deg)' }}
           />
         </div>

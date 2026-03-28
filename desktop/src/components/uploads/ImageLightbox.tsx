@@ -8,7 +8,7 @@ interface Props {
 const ImageLightbox = ({ src, onClose }: Props) => {
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/95"
+      className="fixed inset-0 z-9999 flex items-center justify-center bg-black/95"
       onClick={onClose}
     >
       <button

@@ -232,7 +232,7 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
                           className="w-full px-4 py-2.5 flex items-center gap-3 text-sm text-light-text-primary dark:text-white font-family-satoshi hover:bg-gray-50 dark:hover:bg-[#333333] transition-colors cursor-pointer"
                         >
                           <div
-                            className={`w-4 h-4 rounded border flex-shrink-0 flex items-center justify-center ${
+                            className={`w-4 h-4 rounded border shrink-0 flex items-center justify-center ${
                               selectedProjects.includes(project.path)
                                 ? "bg-red-600 border-red-600"
                                 : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke"
@@ -273,7 +273,7 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
                 <button
                   onClick={() => setFile(null)}
                   className={`
-                    ml-2 flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-full cursor-pointer transition-colors
+                    ml-2 shrink-0 w-6 h-6 flex items-center justify-center rounded-full cursor-pointer transition-colors
                     ${isDark ? "text-white/60 hover:text-white hover:bg-white/10" : "text-black/40 hover:text-black hover:bg-black/5"}
                   `}
                 >

@@ -173,7 +173,7 @@ const DiffLine = ({
         {style.marker}
       </span>
 
-      <span className="flex-1 px-1 whitespace-pre-wrap break-all [&_pre]:!bg-transparent [&_pre]:!p-0 [&_pre]:!m-0 [&_code]:!bg-transparent">
+      <span className="flex-1 px-1 whitespace-pre-wrap break-all [&_pre]:bg-transparent! [&_pre]:p-0! [&_pre]:m-0! [&_code]:bg-transparent!">
         {line.content ? (
           <SyntaxHighlighter
             language={language}

@@ -22,7 +22,7 @@ const SkillCard = ({ name, description, onClick, isCustom, onEdit, onDelete, isD
         group text-left rounded-xl p-5 cursor-pointer transition-colors duration-150
         ${
           isDark
-            ? "bg-[#212121] hover:bg-[#2a2a2a] border border-[#2a2a2a]"
+            ? "bg-dark-input hover:bg-[#2a2a2a] border border-[#2a2a2a]"
             : "bg-white hover:bg-gray-50 shadow-[0_1px_4px_rgba(0,0,0,0.08)] border border-[#e8e8e8]"
         }
       `}

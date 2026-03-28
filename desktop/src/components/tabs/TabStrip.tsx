@@ -55,12 +55,12 @@ const TabStrip = () => {
       </div>
 
       {/* Separator before + */}
-      <div className="w-px h-[14px] bg-white/[0.12] shrink-0" />
+      <div className="w-px h-3.5 bg-white/12 shrink-0" />
 
       {/* + button */}
       <button
         onClick={handleNewTab}
-        className="w-[28px] h-[28px] flex items-center justify-center rounded-lg hover:bg-[#212121] transition-colors shrink-0 cursor-pointer"
+        className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-dark-input transition-colors shrink-0 cursor-pointer"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         title="New tab"
       >
