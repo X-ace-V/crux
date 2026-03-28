@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import WhatsAppIcon from "../../assets/whatsapp.svg";
 import api from "../../api/axiosClient";
@@ -19,40 +19,6 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const mountedRef = useRef(true);
-
-  const fetchQR = useCallback(async () => {
-    if (!mountedRef.current) return;
-    try {
-      const { data } = await api.get("/channels/whatsapp/qr");
-
-      if (data.status === "connected") {
-        setStatus("connected");
-        setQrData(null);
-        onConnected();
-        return;
-      }
-      if (data.status === "disabled") {
-        setStatus("disabled");
-        setError("WhatsApp is not enabled. Set WHATSAPP_ENABLED=true in your backend environment.");
-        return;
-      }
-      if (data.qr) {
-        setQrData(data.qr);
-        setStatus("waiting_for_scan");
-      } else if (status === "loading") {
-        setStatus("waiting_for_scan");
-      }
-    } catch (err: any) {
-      console.error("[WhatsAppQR] Fetch error:", err);
-      if (err.response) {
-        setStatus("error");
-        setError(err.response.data?.error || `Server returned ${err.response.status}`);
-      } else {
-        setStatus("error");
-        setError("Failed to connect to backend. Is the server running?");
-      }
-    }
-  }, [onConnected, status]);
 
   // Fetch + poll
   useEffect(() => {

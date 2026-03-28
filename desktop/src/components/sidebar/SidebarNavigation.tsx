@@ -1,7 +1,6 @@
-import { useState } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import { useEnvironment } from '../../context/EnvironmentContext';
-import SearchModal from './SearchModal';
+import { useNavigate } from 'react-router-dom';
 import NewChatWhite from '../../assets/new-chat-white.svg';
 import NewChatBlack from '../../assets/new-chat-black.svg';
 import SearchWhite from '../../assets/search-white.svg';
@@ -16,10 +15,9 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
   const isDark = theme === 'dark';
 
   const { closeSidePanel } = useEnvironment();
+  const navigate = useNavigate();
   const newChatIcon = isDark ? NewChatWhite : NewChatBlack;
   const searchIcon = isDark ? SearchWhite : SearchBlack;
-
-  const [searchOpen, setSearchOpen] = useState(false);
 
   const handleNewChat = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -74,11 +72,9 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
         <NavItem
           icon={searchIcon}
           label="Search chats"
-          onClick={(e) => { e.stopPropagation(); setSearchOpen(true); }}
+          onClick={(e) => { e.stopPropagation(); navigate('/search'); }}
         />
       </div>
-
-      <SearchModal isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
     </>
   );
 };
