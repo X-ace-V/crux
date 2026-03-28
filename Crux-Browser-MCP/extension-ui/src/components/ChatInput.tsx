@@ -106,7 +106,7 @@ export default function ChatInput({ externalFiles, onExternalFilesProcessed }: P
         </div>
       )}
       <div
-        className={`rounded-2xl overflow-hidden transition-colors ${
+        className={`rounded-2xl overflow-visible transition-colors ${
           isDark ? 'bg-dark-input' : 'bg-light-input'
         }`}
         style={isDark ? undefined : {
