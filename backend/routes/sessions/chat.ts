@@ -30,6 +30,8 @@ import { getAgentIds, getAgentDefinition } from '../../config/agentRegistry.js';
 import { isCustomMCP, getMCPAuthConfig } from '../../services/mcp/mcpAuth.js';
 import { createLogger } from '../../utils/logger.js';
 import { createBreakdown, countToolTokens } from '../../utils/tokenEstimator.js';
+import { buildError } from '../../utils/errors/buildError.js';
+import { VALIDATION, AUTH, SESSION } from '../../utils/errors/codes.js';
 import type { SessionState } from '../../state.js';
 import fs from 'fs';
 import path from 'path';
@@ -261,21 +263,17 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
   }
 
   if (!provider || !model) {
-    return reply.code(400).send({ error: 'provider and model are required' });
+    return reply.code(400).send(buildError(VALIDATION.PROVIDER_MODEL_REQUIRED));
   }
 
   const chatSlug = (req as any).authUser?.slug;
   if (!hasProviderKey(provider, chatSlug)) {
-    return reply.code(400).send({
-      error: `API key is not set`,
-    });
+    return reply.code(400).send(buildError(AUTH.KEY_MISSING, `API key not configured for ${provider}`));
   }
 
   // Validate agent name against registry
   if (!getAgentIds().has(agent)) {
-    return reply.code(400).send({
-      error: `Invalid agent: "${agent}". Valid agents: ${Array.from(getAgentIds()).join(', ')}`,
-    });
+    return reply.code(400).send(buildError(VALIDATION.INVALID_AGENT, `Invalid agent: "${agent}"`));
   }
 
   // Ensure per-user data dir and SQLite DB are initialized
@@ -319,7 +317,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     // Case 2: Need a new server
     if (!activeState) {
       if (!canCreateNewSession()) {
-        return reply.code(503).send({ error: 'Maximum concurrent sessions reached. Close a session first.' });
+        return reply.code(503).send(buildError(SESSION.LIMIT));
       }
 
       log.info(`Spawning new OpenCode server for session: ${sessionId}`);

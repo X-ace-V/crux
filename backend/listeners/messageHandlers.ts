@@ -21,6 +21,7 @@ import {
 import { processQueuedDiffs } from './sessionHandlers.js';
 import { recordUsage } from '../services/usage/usage.js';
 import { createLogger } from '../utils/logger.js';
+import { classifyProviderError } from '../utils/errors/providerErrors.js';
 import { logTokenDistribution } from '../utils/tokenEstimator.js';
 import { registerGeneratedImage } from '../routes/upload.js';
 import { getUserPaths } from '../config.js';
@@ -434,13 +435,21 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
     sessionState.messageRoles.set(info.id, info.role);
   }
 
-  // Surface provider errors to the frontend
+  // Surface provider errors to the frontend with structured error codes
   if (info.error) {
-    const errorMsg = info.error.data?.message || info.error.name || 'Unknown provider error';
-    log.error(`Provider error: ${errorMsg}`);
+    const rawMsg = info.error.data?.message || info.error.name || 'Unknown provider error';
+    log.error(`Provider error: ${rawMsg}`);
+
+    const code = classifyProviderError({
+      name: info.error.name,
+      message: rawMsg,
+      statusCode: info.error.data?.statusCode,
+    });
+
     sendSSE('error', {
       sessionId: sessionState.sessionId,
-      message: errorMsg,
+      code,
+      message: rawMsg,
       provider: sessionState.currentProvider,
       model: sessionState.currentModel,
     });
