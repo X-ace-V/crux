@@ -177,7 +177,26 @@
     currentColor = null;
   }
 
-  // ── Message listener: toggle glow on/off ──
+  // ── Hide overlay during screenshots ──
+  // The background.js sends { action: "chrome_screenshot_ping" } to all
+  // content scripts before capturing. We hide the overlay so it doesn't
+  // appear in the screenshot, then restore it after capture completes.
+  let screenshotHideTimer = null;
+
+  function hideForScreenshot() {
+    const el = document.getElementById(GLOW_HOST_ID);
+    if (!el) return;
+    el.style.setProperty('display', 'none', 'important');
+
+    // Restore after capture (generous window for the screenshot to complete)
+    clearTimeout(screenshotHideTimer);
+    screenshotHideTimer = setTimeout(() => {
+      const el2 = document.getElementById(GLOW_HOST_ID);
+      if (el2) el2.style.removeProperty('display');
+    }, 1500);
+  }
+
+  // ── Message listener: toggle glow on/off + screenshot hide ──
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message && message.type === 'CRUX_AUTOMATION_GLOW') {
       if (message.active) {
@@ -186,7 +205,15 @@
         removeGlowOverlay();
       }
       sendResponse({ ok: true });
+      return false;
     }
+
+    // Hide overlay when screenshot tool is about to capture
+    if (message && message.action && message.action.includes('screenshot')) {
+      hideForScreenshot();
+      // Don't sendResponse — let the actual screenshot helper respond
+    }
+
     return false;
   });
 
