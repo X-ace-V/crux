@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   base: './',
   build: {
-    outDir: path.resolve(__dirname, '..'),
+    outDir: path.resolve(__dirname, '..', 'Crux-Browser-MCP'),
     emptyOutDir: false,
     rollupOptions: {
       input: 'sidepanel.html',
