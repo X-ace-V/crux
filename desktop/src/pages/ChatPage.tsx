@@ -8,6 +8,7 @@ import { useEnvironment } from '../context/EnvironmentContext';
 import { useCowork } from '../context/CoworkContext';
 import { useTheme } from '../context/ThemeContext';
 import useIsMobile from '../hooks/useIsMobile';
+import { classifyError } from '../utils/errors';
 import { useIsCompact } from '../hooks/useIsMobile';
 import DesktopWhite from '../assets/desktop-white.svg';
 import DesktopBlack from '../assets/desktop-black.svg';
@@ -153,34 +154,42 @@ const ChatPage = () => {
 
       {/* Top banner — yellow for warnings, red for errors */}
       {(() => {
-        const isWarning = isConnected === false || chatError === 'network' || chatError === 'session-limit';
-        const isError = chatError && chatError !== 'network' && chatError !== 'session-limit';
-        if (!isWarning && !isError) return null;
+        const sseDown = isConnected === false;
+        const hasError = !!chatError;
+        if (!sseDown && !hasError) return null;
 
-        const warningMsg = chatError === 'session-limit'
-          ? 'Session limit reached! Close a session first.'
-          : 'Network Issue! Please connect to a network';
+        // Classify: SSE disconnect is always a network warning
+        const classified = hasError
+          ? classifyError(chatError)
+          : { severity: 'warning' as const, title: 'Connection Issue', message: 'Unable to reach the server. Check your internet connection.' };
+
+        const isWarn = classified.severity === 'warning' || sseDown;
+
+        const STYLES = {
+          error: {
+            backgroundColor: isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)',
+            border: `1.5px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
+            borderRadius: 10,
+            color: isDark ? '#fca5a5' : '#e07070',
+          },
+          warning: {
+            backgroundColor: isDark ? 'rgba(133, 100, 4, 0.45)' : 'rgba(254, 243, 199, 0.60)',
+            border: `1.5px solid ${isDark ? 'rgba(202, 138, 4, 0.55)' : 'rgba(234, 179, 8, 0.50)'}`,
+            borderRadius: 10,
+            color: isDark ? '#fde047' : '#a16207',
+          },
+        };
 
         return (
           <div className="absolute top-0 left-0 right-0 z-30 pointer-events-none flex flex-col items-center pt-8 px-4">
             <div
               className="pointer-events-auto flex items-center gap-2.5 py-3.5 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
-              style={isError ? {
-                backgroundColor: isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)',
-                border: `1.5px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
-                borderRadius: 10,
-                color: isDark ? '#fca5a5' : '#e07070',
-              } : {
-                backgroundColor: isDark ? 'rgba(133, 100, 4, 0.45)' : 'rgba(254, 243, 199, 0.60)',
-                border: `1.5px solid ${isDark ? 'rgba(202, 138, 4, 0.55)' : 'rgba(234, 179, 8, 0.50)'}`,
-                borderRadius: 10,
-                color: isDark ? '#fde047' : '#a16207',
-              }}
+              style={isWarn ? STYLES.warning : STYLES.error}
             >
               <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
               </svg>
-              {isError ? chatError : warningMsg}
+              {classified.message}
             </div>
           </div>
         );

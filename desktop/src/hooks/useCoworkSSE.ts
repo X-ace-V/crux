@@ -209,11 +209,12 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     eventSource.addEventListener('error', (e) => {
       try {
         const data: SSEErrorEvent = JSON.parse((e as MessageEvent).data);
+        // Pass code if available so the frontend can do instant lookup
+        const errorKey = data.code || data.message;
         if (data.sessionId) {
-          storeRef.current.processError(data.sessionId, data.message);
+          storeRef.current.processError(data.sessionId, errorKey);
         }
-        // Also set local error state for display
-        setError(data.message);
+        setError(errorKey);
       } catch {
         // Native SSE error
       }

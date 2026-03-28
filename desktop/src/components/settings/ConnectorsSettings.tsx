@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useTheme } from "../../context/ThemeContext";
+import { classifyError } from "../../utils/errors";
 import NotionIcon from "../../assets/notion-white.svg";
 import NotionDarkIcon from "../../assets/notion-black.svg";
 import GithubIcon from "../../assets/github.svg";
@@ -202,9 +203,10 @@ const ConnectorsSettings = () => {
       }
       await loadMCPs();
     } catch (err: any) {
-      const msg = err?.message || `Failed to ${mcp.connected ? "disconnect" : "connect"} ${mcp.name}`;
-      setError(msg);
-      showToast(msg, 'error');
+      const raw = err?.message || `Failed to ${mcp.connected ? "disconnect" : "connect"} ${mcp.name}`;
+      const classified = classifyError(raw);
+      setError(raw);
+      showToast(classified.message, 'error');
     } finally {
       setConnectingId(null);
     }
@@ -314,7 +316,7 @@ const ConnectorsSettings = () => {
       {/* Error Message */}
       {error && (
         <div className="mb-4 p-3 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-lg text-sm font-family-satoshi">
-          {error}
+          {classifyError(error).message}
         </div>
       )}
 

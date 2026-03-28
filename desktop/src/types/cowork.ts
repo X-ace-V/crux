@@ -135,7 +135,10 @@ export interface SSESystemEvent {
 
 export interface SSEErrorEvent {
   message: string;
+  code?: string;
   sessionId?: string;
+  provider?: string;
+  model?: string;
 }
 
 // --- Cowork Session State ---
