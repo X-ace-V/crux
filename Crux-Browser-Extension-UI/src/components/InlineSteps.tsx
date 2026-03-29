@@ -151,6 +151,14 @@ function ToolsSection({
             `}
           >
             Tool {humanizeToolName(item.title || item.tool)}
+            {(() => {
+              const detail = getToolDetail(item);
+              return detail ? (
+                <span className="font-normal opacity-70">
+                  {': '}{truncateDetail(detail)}
+                </span>
+              ) : null;
+            })()}
           </span>
           {isWebSearchWithImages(item) && (
             <WebSearchCard images={item.webSearchImages!} />
@@ -236,10 +244,68 @@ function ScreenshotPreview({ src }: { src: string }) {
   );
 }
 
+// ── Fallback descriptions for tools that have no meaningful input ──
+const TOOL_FALLBACK_DETAIL: Record<string, string> = {
+  chrome_screenshot: 'capturing current page',
+  chrome_read_page: 'reading current page',
+  get_windows_and_tabs: 'listing open tabs',
+  chrome_get_interactive_elements: 'scanning page elements',
+  chrome_request_element_selection: 'waiting for element pick',
+  chrome_console: 'reading console logs',
+  chrome_history: 'browsing history',
+  chrome_network_capture: 'capturing network traffic',
+  chrome_computer: 'computer use action',
+  performance_start_trace: 'starting performance trace',
+  performance_stop_trace: 'stopping performance trace',
+  performance_analyze_insight: 'analyzing performance data',
+};
+
+// ── Extract a short detail string from tool input for inline display ──
+function getToolDetail(item: ToolItem): string | undefined {
+  const inp = item.input;
+
+  // Try extracting from input keys
+  if (inp && typeof inp === 'object') {
+    const r = inp as Record<string, unknown>;
+    for (const key of [
+      'url', 'command', 'query', 'value', 'selector', 'filePath', 'path',
+      'pattern', 'text', 'name', 'key', 'keys', 'tabId', 'script', 'code',
+      'action', 'keyword', 'description', 'flowName',
+    ]) {
+      const val = r[key];
+      if (val && typeof val === 'string' && val.length > 0) {
+        return val;
+      }
+      // Handle numeric tabId
+      if (key === 'tabId' && typeof val === 'number') {
+        return `tab ${val}`;
+      }
+    }
+
+    // Last resort: stringify first non-empty string value from input
+    for (const val of Object.values(r)) {
+      if (val && typeof val === 'string' && val.length > 0 && val.length < 200) {
+        return val;
+      }
+    }
+  }
+
+  // Fallback: static description for known tools with no input
+  const toolKey = (item.tool || '')
+    .replace(/^mcp_chrome-browser_/, '')
+    .replace(/^chrome-browser_/, '');
+  return TOOL_FALLBACK_DETAIL[toolKey];
+}
+
+const MAX_DETAIL_LEN = 55;
+
+function truncateDetail(detail: string): string {
+  return detail.length > MAX_DETAIL_LEN ? detail.slice(0, MAX_DETAIL_LEN) + '…' : detail;
+}
+
 // ── Tool name humanizer ──
 const TOOL_DISPLAY_NAMES: Record<string, string> = {
   get_windows_and_tabs: 'Get Tabs',
-  search_tabs_content: 'Search Tabs',
   chrome_navigate: 'Navigate',
   chrome_screenshot: 'Screenshot',
   chrome_close_tabs: 'Close Tabs',
@@ -268,9 +334,6 @@ const TOOL_DISPLAY_NAMES: Record<string, string> = {
   performance_start_trace: 'Start Trace',
   performance_stop_trace: 'Stop Trace',
   performance_analyze_insight: 'Analyze Performance',
-  chrome_gif_recorder: 'Record GIF',
-  record_replay_flow_run: 'Run Flow',
-  record_replay_list_published: 'List Flows',
   web_search_images: 'Web Search',
   web_search: 'Web Search',
   web_fetch: 'Web Fetch',
