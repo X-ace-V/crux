@@ -5,9 +5,9 @@ const isMac = typeof navigator !== 'undefined' && navigator.platform.toUpperCase
 export const useOverlayShortcut = (onToggle: () => void) => {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      // Cmd+Shift+O on macOS, Ctrl+Shift+O on Windows/Linux
+      // Cmd+Shift+Space on macOS, Ctrl+Shift+Space on Windows/Linux
       const modPressed = isMac ? e.metaKey : e.ctrlKey;
-      if (modPressed && e.shiftKey && e.key.toLowerCase() === 'o') {
+      if (modPressed && e.shiftKey && e.code === 'Space') {
         e.preventDefault();
         onToggle();
       }

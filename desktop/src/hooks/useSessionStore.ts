@@ -169,10 +169,6 @@ function extractToolDetail(data: SSEAgentToolEvent): string | undefined {
   // Skill tools
   if (d.skillName && typeof d.skillName === 'string') return d.skillName;
 
-  // Image analysis
-  if (d.source && typeof d.source === 'string') return d.source;
-  if (d.prompt && typeof d.prompt === 'string') return d.prompt;
-
   // Skill discovery
   if (d.skillCount !== undefined) return `${d.skillCount} skills found`;
 
@@ -472,7 +468,7 @@ function syncMcpAppEventsToMessages(s: SessionLiveState): void {
   if (newApps.length === 0) return;
 
   // Merge with existing mcpApps on the last message (preserves previously synced apps)
-  const existing = lastMsg.mcpApps || [];
+  const existing = (lastMsg.mcpApps || []) as ReturnType<typeof toMcpApp>[];
   const merged = deduplicateApps([...existing, ...newApps]);
 
   const existingKey = existing.map((a: any) => `${a.id}:${a.appType === 'remotion' ? Object.keys(a.files || {}).length : ''}`).join(',');
