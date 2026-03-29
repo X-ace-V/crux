@@ -85,6 +85,7 @@ export const getAllMCPList = async (userId?: string, username?: string): Promise
 
   for (const [id, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
     const connected = userId ? await isConnectorConnected(userId, id) : false;
+    if (connected) log.info(`[getAllMCPList] ${id} connected=true for user ${userId}`);
     const info: MCPInfo = {
       id,
       name: authConfig.name,

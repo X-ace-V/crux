@@ -31,6 +31,7 @@ const log = createLogger('MCP');
 
 interface PendingOAuthFlow {
   mcpId: string;
+  userId: string;
   codeVerifier: string;
   clientId: string;
   clientSecret?: string;
@@ -278,9 +279,16 @@ export const connectMCPRoute = async (
     }
 
     if (needsAuth) {
+      // Generate the provider auth URL here (with correct userId) instead of
+      // redirecting to /oauth/start which runs in the system browser
+      const callbackUrl = `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/mcp/oauth/callback`;
+      const providerUrl = generateCustomOAuthUrl(id, callbackUrl, userId);
+      if (!providerUrl) {
+        return reply.code(500).send({ error: 'Failed to generate OAuth URL' });
+      }
       return reply.code(400).send({
         error: 'auth_required',
-        authUrl: `/api/mcp/${id}/oauth/start`,
+        authUrl: providerUrl,
         message: 'OAuth authentication required. Redirect the user to the authUrl.',
       });
     }
@@ -290,13 +298,52 @@ export const connectMCPRoute = async (
   if (config.authType === 'opencode_oauth') {
     const authData = await getConnectorAuthData(userId, id);
     const hasTokens = !!(authData?.credentials?.accessToken);
+    log.info(`${id} opencode_oauth check: hasTokens=${hasTokens} for user ${userId}`);
 
     if (!hasTokens) {
-      return reply.code(400).send({
-        error: 'auth_required',
-        authUrl: `/api/mcp/${id}/oauth/start`,
-        message: `OAuth authentication required for ${config.name}. Redirect the user to the authUrl.`,
-      });
+      // Initiate OAuth flow here (with the correct userId from the Electron app)
+      // instead of redirecting to /oauth/start which runs in the system browser
+      try {
+        const metadata = await fetchOAuthMetadata(config.url!);
+        const redirectUri = getOAuthCallbackUrl();
+        const dcr = await performDCR(metadata.registration_endpoint, redirectUri, config.name);
+        const { codeVerifier, codeChallenge } = generatePKCE();
+        const stateNonce = crypto.randomBytes(16).toString('hex');
+        const statePayload = Buffer.from(JSON.stringify({ mcp: id, nonce: stateNonce })).toString('base64');
+
+        pendingOAuthFlows.set(stateNonce, {
+          mcpId: id,
+          userId,
+          codeVerifier,
+          clientId: dcr.clientId,
+          clientSecret: dcr.clientSecret,
+          tokenEndpoint: metadata.token_endpoint,
+          redirectUri,
+          createdAt: Date.now(),
+        });
+
+        const params = new URLSearchParams({
+          response_type: 'code',
+          client_id: dcr.clientId,
+          redirect_uri: redirectUri,
+          code_challenge: codeChallenge,
+          code_challenge_method: 'S256',
+          state: statePayload,
+        });
+        const providerAuthUrl = `${metadata.authorization_endpoint}?${params.toString()}`;
+        log.info(`${id} opencode_oauth: redirecting to authorization endpoint for user ${userId}`);
+
+        return reply.code(400).send({
+          error: 'auth_required',
+          authUrl: providerAuthUrl,
+          message: `OAuth authentication required for ${config.name}. Redirect the user to the authUrl.`,
+        });
+      } catch (err: any) {
+        log.error(`${id} OAuth initiation failed:`, err?.message);
+        return reply.code(500).send({
+          error: `Failed to initiate OAuth for ${config.name}: ${err?.message || 'Unknown error'}`,
+        });
+      }
     }
   }
 
@@ -615,7 +662,7 @@ export const mcpOAuthStartRoute = async (
   // custom_oauth: use pre-configured client credentials
   if (config.authType === 'custom_oauth') {
     const callbackUrl = `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/mcp/oauth/callback`;
-    const url = generateCustomOAuthUrl(id, callbackUrl);
+    const url = generateCustomOAuthUrl(id, callbackUrl, userId);
     if (!url) {
       return reply.code(500).send({ error: 'Failed to generate OAuth URL' });
     }
@@ -633,6 +680,7 @@ export const mcpOAuthStartRoute = async (
 
     pendingOAuthFlows.set(stateNonce, {
       mcpId: id,
+      userId,
       codeVerifier,
       clientId: dcr.clientId,
       clientSecret: dcr.clientSecret,
@@ -680,15 +728,18 @@ export const mcpOAuthCallbackRoute = async (
   }
 
   let mcpId: string;
+  let stateUserId: string | undefined;
   try {
     const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
     mcpId = decoded.mcp;
+    stateUserId = decoded.userId;
   } catch {
     return reply.code(400).send({ error: 'Invalid state parameter' });
   }
 
-  // Extract userId from auth cookie (the callback is opened in the user's browser)
-  const userId = (req as any).authUser?.id;
+  // Prefer userId from the OAuth state (set by the flow initiator) over the browser
+  // cookie — the callback may arrive in a different browser (e.g. system browser vs Electron)
+  const userId = stateUserId || (req as any).authUser?.id;
   if (!userId) {
     return reply.code(401).send({ error: 'Authentication required — please sign in and try again' });
   }
@@ -773,10 +824,9 @@ export const opencodeOAuthCallbackRoute = async (
   }
   pendingOAuthFlows.delete(stateNonce);
 
-  const userId = (req as any).authUser?.id;
-  if (!userId) {
-    return reply.code(401).send({ error: 'Authentication required — please sign in and try again' });
-  }
+  // Use the userId from the flow initiator, not the browser cookie —
+  // the callback may arrive in a different browser (e.g. system browser vs Electron)
+  const userId = pending.userId;
 
   const config = getMCPAuthConfig(mcpId);
 
@@ -811,7 +861,7 @@ export const opencodeOAuthCallbackRoute = async (
     });
 
     await markConnectorConnected(userId, mcpId);
-    console.log(`[MCP OpenCode OAuth] ${mcpId} authorized successfully`);
+    console.log(`[MCP OpenCode OAuth] ${mcpId} authorized successfully for user ${userId}`);
 
     return reply.redirect(authSuccessRedirect());
   } catch (err) {

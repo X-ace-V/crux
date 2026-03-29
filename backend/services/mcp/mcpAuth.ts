@@ -212,7 +212,7 @@ export const requiresAuth = (mcpId: string): boolean => {
 /**
  * Generate OAuth URL for MCPs that need custom OAuth (like GitHub)
  */
-export const generateCustomOAuthUrl = (mcpId: string, callbackUrl: string): string | null => {
+export const generateCustomOAuthUrl = (mcpId: string, callbackUrl: string, userId?: string): string | null => {
   const config = mcpAuthConfigs[mcpId];
 
   if (!config || config.authType !== 'custom_oauth') return null;
@@ -223,6 +223,7 @@ export const generateCustomOAuthUrl = (mcpId: string, callbackUrl: string): stri
 
   const statePayload = Buffer.from(JSON.stringify({
     mcp: mcpId,
+    userId,
     timestamp: Date.now(),
   })).toString('base64');
 

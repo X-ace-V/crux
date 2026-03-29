@@ -83,6 +83,7 @@ await fastify.register(rateLimit, {
 fastify.addHook('onRequest', async (req, reply) => {
   if (req.url.startsWith('/api/auth/')) return;       // Skip auth routes
   if (req.url.startsWith('/api/chrome-mcp')) return;  // Skip Chrome MCP proxy (OpenCode connects directly)
+  if (req.url.startsWith('/api/mcp/oauth/callback') || req.url.startsWith('/api/mcp/opencode-oauth/callback')) return; // OAuth callbacks carry userId in state/pendingFlow
 
   if (!req.url.startsWith('/api/')) return;            // Skip non-API routes
   await requireAuth(req, reply);                      // Gate everything else

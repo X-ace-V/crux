@@ -235,10 +235,7 @@ export const parseToolData = (
   // Only match create_video or remotion_create_video — NOT rule/readme teaching tools
   const isRemotionMcpTool = toolName === 'create_video' || toolName === 'remotion_create_video'
     || toolName === 'mcp__remotion__create_video';
-  const isRemotionCodeInWrite = (toolName === 'write' || toolName === 'edit') &&
-    input?.content && typeof input.content === 'string' &&
-    (input.content.includes('useCurrentFrame') || input.content.includes('from \'remotion\'') || input.content.includes('from "remotion"'));
-  if (isRemotionMcpTool || isRemotionCodeInWrite) {
+  if (isRemotionMcpTool) {
     const outputData = typeof output === 'string' ? tryParseJSON(output) : output;
     // For create_video tool, source code is in input.files (object of filename → code)
     // input.files may be a JSON string — parse it first
