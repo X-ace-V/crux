@@ -25,7 +25,7 @@ export default function ChatInput({ externalFiles, onExternalFilesProcessed }: P
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), 3000);
+    toastTimer.current = setTimeout(() => setToast(null), 5000);
   }, []);
 
   /** Add images with limit check */
@@ -101,8 +101,17 @@ export default function ChatInput({ externalFiles, onExternalFilesProcessed }: P
     <div className="px-3 pb-3 pt-1 relative">
       {/* Toast */}
       {toast && (
-        <div className="absolute -top-9 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-lg bg-red-500/90 text-white text-xs font-satoshi whitespace-nowrap z-50 animate-fade-in">
-          {toast}
+        <div className="absolute -top-9 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-lg bg-red-500/90 text-white text-xs font-satoshi whitespace-nowrap z-50 animate-fade-in flex items-center gap-2">
+          <span>{toast}</span>
+          <button
+            onClick={() => { clearTimeout(toastTimer.current); setToast(null); }}
+            className="shrink-0 p-0.5 rounded hover:bg-white/20 transition-colors"
+            aria-label="Dismiss"
+          >
+            <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+              <path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/>
+            </svg>
+          </button>
         </div>
       )}
       <div

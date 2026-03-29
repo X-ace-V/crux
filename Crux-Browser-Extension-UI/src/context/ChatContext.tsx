@@ -324,6 +324,7 @@ interface ChatContextValue extends ChatState {
   loadEngines: () => Promise<void>;
   loadSession: (sessionId: string) => Promise<void>;
   deleteSession: (sessionId: string) => Promise<void>;
+  clearError: () => void;
 }
 
 const ChatContext = createContext<ChatContextValue>(null!);
@@ -601,6 +602,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'SET_ENGINE', engineId, modelId });
   }, []);
 
+  const clearError = useCallback(() => {
+    dispatch({ type: 'SET_ERROR', error: null });
+  }, []);
+
   const value: ChatContextValue = {
     ...state,
     sendMessage,
@@ -610,6 +615,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     loadEngines,
     loadSession,
     deleteSession,
+    clearError,
   };
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;

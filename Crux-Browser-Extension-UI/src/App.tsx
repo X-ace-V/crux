@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { useAuth } from './context/AuthContext';
 import { useChat } from './context/ChatContext';
 import { useTheme } from './context/ThemeContext';
@@ -10,9 +10,18 @@ import ChatInput from './components/ChatInput';
 
 function AppContent() {
   const { isAuthenticated, isLoading: authLoading } = useAuth();
-  const { messages, error } = useChat();
+  const { messages, error, clearError } = useChat();
   const { theme } = useTheme();
   const hasMsgs = messages.length > 0;
+  const errorTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => {
+    clearTimeout(errorTimerRef.current);
+    if (error) {
+      errorTimerRef.current = setTimeout(clearError, 5000);
+    }
+    return () => clearTimeout(errorTimerRef.current);
+  }, [error, clearError]);
 
   // Drag-and-drop state (same pattern as desktop ChatPage.tsx)
   const [isDragging, setIsDragging] = useState(false);
@@ -99,8 +108,17 @@ function AppContent() {
       {hasMsgs ? <ChatView /> : <WelcomeScreen />}
 
       {error && (
-        <div className="mx-3 mb-1 px-3 py-2 text-xs rounded-lg bg-red-500/10 text-red-400 border border-red-500/20">
-          {error}
+        <div className="mx-3 mb-1 px-3 py-2 text-xs rounded-lg bg-red-500/10 text-red-400 border border-red-500/20 flex items-center justify-between gap-2">
+          <span>{error}</span>
+          <button
+            onClick={clearError}
+            className="shrink-0 p-0.5 rounded hover:bg-red-500/20 transition-colors"
+            aria-label="Dismiss"
+          >
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+              <path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/>
+            </svg>
+          </button>
         </div>
       )}
 
