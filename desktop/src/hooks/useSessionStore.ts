@@ -136,26 +136,66 @@ export function buildThinkingSteps(messageId: string, text: string): ThinkingSte
   return steps;
 }
 
+/** Clean sandbox/absolute prefixes from file paths for display */
+function cleanPathForDetail(filePath: string): string {
+  const match = filePath.match(/[/\\]sandboxes[/\\][a-f0-9-]+[/\\](.+)$/i);
+  return match ? match[1].replace(/\\/g, '/') : filePath.split(/[/\\]/).pop() || filePath;
+}
+
 /** Extract a short detail string from tool event data for inline display */
 function extractToolDetail(data: SSEAgentToolEvent): string | undefined {
   const d = data.data || {};
+
   // Terminal / bash → show the command
   if (data.displayType === 'terminal' || data.tool === 'bash') {
     return d.command || undefined;
   }
-  // File tools → show cleaned file path
-  if (d.filePath && typeof d.filePath === 'string') {
-    // Strip sandbox prefix
-    const match = d.filePath.match(/[/\\]sandboxes[/\\][a-f0-9-]+[/\\](.+)$/i);
-    return match ? match[1].replace(/\\/g, '/') : d.filePath.split(/[/\\]/).pop() || d.filePath;
+
+  // File / diff tools → show cleaned file path
+  if (d.filePath && typeof d.filePath === 'string') return cleanPathForDetail(d.filePath);
+  if (d.path && typeof d.path === 'string') return cleanPathForDetail(d.path);
+
+  // Web / search tools
+  if (d.url && typeof d.url === 'string') return d.url;
+  if (d.query && typeof d.query === 'string') return d.query;
+  if (d.pattern && typeof d.pattern === 'string') return d.pattern;
+
+  // Todo tools → show count
+  if (d.todos && Array.isArray(d.todos)) {
+    const count = d.todos.length;
+    return count > 0 ? `${count} task${count !== 1 ? 's' : ''}` : 'no tasks';
   }
-  if (d.path && typeof d.path === 'string') {
-    const match = d.path.match(/[/\\]sandboxes[/\\][a-f0-9-]+[/\\](.+)$/i);
-    return match ? match[1].replace(/\\/g, '/') : d.path.split(/[/\\]/).pop() || d.path;
+
+  // Skill tools
+  if (d.skillName && typeof d.skillName === 'string') return d.skillName;
+
+  // Image analysis
+  if (d.source && typeof d.source === 'string') return d.source;
+  if (d.prompt && typeof d.prompt === 'string') return d.prompt;
+
+  // Skill discovery
+  if (d.skillCount !== undefined) return `${d.skillCount} skills found`;
+
+  // Raw / default tools → dig into nested input object
+  if (d.input && typeof d.input === 'object') {
+    const inp = d.input as Record<string, any>;
+    for (const key of [
+      'url', 'command', 'query', 'value', 'selector', 'filePath', 'path',
+      'pattern', 'text', 'name', 'key', 'keys', 'tabId', 'script', 'code',
+      'action', 'keyword', 'description',
+    ]) {
+      const val = inp[key];
+      if (val && typeof val === 'string' && val.length > 0) {
+        return (key === 'filePath' || key === 'path') ? cleanPathForDetail(val) : val;
+      }
+      if (key === 'tabId' && typeof val === 'number') return `tab ${val}`;
+    }
+    // Last resort: first short string value from input
+    for (const val of Object.values(inp)) {
+      if (val && typeof val === 'string' && val.length > 0 && val.length < 200) return val;
+    }
   }
-  if (d.url) return d.url;
-  if (d.query) return d.query;
-  if (d.pattern) return d.pattern;
+
   return undefined;
 }
 
