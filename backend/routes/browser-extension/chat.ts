@@ -212,20 +212,32 @@ export const actRoute = async (
     }
     promptParts.push({ type: 'text', text: instruction });
 
-    // Fire prompt (non-blocking)
-    sessionState.client.session
-      .prompt({
-        path: { id: sessionState.opencodeSession.id },
-        body: {
-          parts: promptParts,
-          model: { providerID: provider, modelID: model },
-        },
-      })
-      .catch((err: Error) => {
-        log.error('Agent prompt error:', err);
-        sendAgentSSE(sessionId, 'error', { sessionId, requestId, error: err.message });
-        sendAgentSSE(sessionId, 'status', { sessionId, requestId, status: 'error' });
-      });
+    // Fire prompt (non-blocking) with retry for transient fetch failures
+    const firePrompt = async (retries = 2) => {
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        try {
+          await sessionState.client!.session.prompt({
+            path: { id: sessionState.opencodeSession!.id },
+            body: {
+              parts: promptParts,
+              model: { providerID: provider, modelID: model },
+            },
+          });
+          return;
+        } catch (err: any) {
+          const isTransient = err?.message?.includes('fetch failed') || err?.cause?.code === 'ECONNREFUSED';
+          if (isTransient && attempt < retries) {
+            log.warn(`Prompt fetch failed (attempt ${attempt + 1}/${retries + 1}), retrying in ${(attempt + 1) * 500}ms...`);
+            await new Promise(r => setTimeout(r, (attempt + 1) * 500));
+            continue;
+          }
+          log.error('Agent prompt error:', err);
+          sendAgentSSE(sessionId, 'error', { sessionId, requestId, error: err.message });
+          sendAgentSSE(sessionId, 'status', { sessionId, requestId, status: 'error' });
+        }
+      }
+    };
+    firePrompt();
 
     // Title generation on first message (async, non-blocking)
     if (isFirstMessage) {

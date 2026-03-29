@@ -18,7 +18,7 @@ function AppContent() {
   useEffect(() => {
     clearTimeout(errorTimerRef.current);
     if (error) {
-      errorTimerRef.current = setTimeout(clearError, 5000);
+      errorTimerRef.current = setTimeout(clearError, 3000);
     }
     return () => clearTimeout(errorTimerRef.current);
   }, [error, clearError]);

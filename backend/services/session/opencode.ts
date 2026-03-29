@@ -13,6 +13,7 @@ import { buildProviderModelConfig } from '../../config/modelConfig.js';
 import { getAllProviderKeys } from '../storage/apiKeys.js';
 import { buildAgentConfig } from '../../config/agentRegistry.js';
 import { createLogger } from '../../utils/logger.js';
+import { Agent as UndiciAgent } from 'undici';
 
 const log = createLogger('OPENCODE');
 
@@ -273,13 +274,34 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
 };
 
 /**
+ * Create an undici-based fetch with persistent keep-alive connections.
+ * Prevents socket exhaustion during heavy browser automation.
+ */
+function createPooledFetch(serverUrl: string) {
+  const dispatcher = new UndiciAgent({
+    keepAliveTimeout: 30_000,
+    keepAliveMaxTimeout: 60_000,
+    connections: 20,
+    pipelining: 1,
+  });
+
+  return (request: Request): Promise<Response> => {
+    (request as any).timeout = false;
+    return fetch(request, { dispatcher } as any);
+  };
+}
+
+/**
  * Create an OpenCode SDK client for a session
  */
 export const createClient = (sessionState: SessionState, serverUrl: string): OpencodeClient => {
   const password = process.env.OPENCODE_SERVER_PASSWORD;
   const username = process.env.OPENCODE_SERVER_USERNAME || 'opencode';
 
-  const clientConfig: any = { baseUrl: serverUrl };
+  const clientConfig: any = {
+    baseUrl: serverUrl,
+    fetch: createPooledFetch(serverUrl),
+  };
 
   // If server password is set, add Basic Auth headers
   if (password) {

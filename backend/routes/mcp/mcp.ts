@@ -138,6 +138,9 @@ async function notifyAgentOfToolChange(
   }
 
   sendSSE('mcp_tools_changed', { mcpId, action, sessionId: activeSession.sessionId });
+
+  // Invalidate tools/list cache when tools change
+  toolsListCache = null;
 }
 
 /**
@@ -1094,6 +1097,29 @@ const BRIDGE_MCP_URL = `http://127.0.0.1:${CHROME_BRIDGE_PORT}/mcp`;
 
 const proxyLog = createLogger('CHROME_PROXY');
 
+// Cache for tools/list responses — stores the parsed JSON-RPC result object
+// so we can reconstruct the response with the correct request ID on each serve.
+// Avoids the ~20s SSE buffering delay from the bridge's Hono adapter on every call.
+let toolsListCache: { sessionId: string; result: any; timestamp: number } | null = null;
+const TOOLS_LIST_CACHE_TTL = 60_000; // 1 minute
+
+/** Extract the JSON-RPC result from raw SSE payload text. */
+function parseToolsListFromSSE(ssePayload: string): any | null {
+  const dataLines = ssePayload.split('\n').filter(l => l.startsWith('data:')).map(l => l.replace(/^data:\s?/, ''));
+  for (const line of dataLines) {
+    try {
+      const msg = JSON.parse(line);
+      if (msg.jsonrpc && msg.result) return msg.result;
+    } catch { /* skip */ }
+  }
+  return null;
+}
+
+/** Build a complete SSE payload from a JSON-RPC response. */
+function buildToolsListSSE(requestId: any, result: any): string {
+  return `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: requestId, result })}\n\n`;
+}
+
 /**
  * Register Chrome bridge MCP proxy routes.
  * Must be called with the Fastify instance (not exported as individual handlers
@@ -1128,6 +1154,30 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
             },
           };
         }
+      }
+
+      // ── tools/list cache ──
+      // The bridge's Hono SSE adapter buffers the response for ~20s before
+      // flushing. tools/list is called before EVERY tool invocation and always
+      // returns the same ~33KB payload. Cache it to eliminate the 20s stall.
+      const sessionId = req.headers['mcp-session-id'] as string || '';
+      if (body?.method === 'tools/list' && toolsListCache
+          && toolsListCache.sessionId === sessionId
+          && Date.now() - toolsListCache.timestamp < TOOLS_LIST_CACHE_TTL) {
+        // Reconstruct SSE with the CALLER's request ID (not the cached one)
+        const callerRequestId = body?.id;
+        const ssePayload = buildToolsListSSE(callerRequestId, toolsListCache.result);
+        reply.hijack();
+        const raw = reply.raw;
+        raw.writeHead(200, {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          'Connection': 'keep-alive',
+          'mcp-session-id': sessionId,
+        });
+        raw.write(ssePayload);
+        raw.end();
+        return;
       }
 
       const headers: Record<string, string> = {
@@ -1211,19 +1261,73 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
         }
 
         // Non-screenshot SSE — pipe through raw response
-        reply.hijack();
-        const raw = reply.raw;
-        raw.writeHead(bridgeRes.status, {
+        const isToolsList = body?.method === 'tools/list';
+        const sseHeaders: Record<string, string> = {
           'Content-Type': 'text/event-stream',
           'Cache-Control': 'no-cache',
           'Connection': 'keep-alive',
           'mcp-session-id': (bridgeRes.headers['mcp-session-id'] as string) || '',
-        });
+        };
 
-        bridgeRes.data.on('data', (chunk: Buffer) => raw.write(chunk));
-        bridgeRes.data.on('end', () => raw.end());
+        reply.hijack();
+        const raw = reply.raw;
+        raw.writeHead(bridgeRes.status, sseHeaders);
+
+        // For tools/list: collect the full response to populate the cache
+        // so subsequent calls skip the 20s bridge SSE buffering delay.
+        const cacheChunks: Buffer[] = [];
+        bridgeRes.data.on('data', (chunk: Buffer) => {
+          raw.write(chunk);
+          if (isToolsList) cacheChunks.push(chunk);
+        });
+        bridgeRes.data.on('end', () => {
+          raw.end();
+          if (isToolsList && cacheChunks.length > 0) {
+            const result = parseToolsListFromSSE(Buffer.concat(cacheChunks).toString());
+            if (result) {
+              toolsListCache = { sessionId, result, timestamp: Date.now() };
+              proxyLog.info('tools/list response cached');
+            }
+          }
+        });
         bridgeRes.data.on('error', () => raw.end());
         return;
+      }
+
+      // After initialize succeeds, pre-warm the tools/list cache in the background.
+      // This fires the slow 20s bridge request BEFORE OpenCode needs tools/list,
+      // so by the time the first tool call arrives the cache is already populated.
+      if (body?.method === 'initialize' && bridgeRes.status === 200) {
+        const warmSessionId = (bridgeRes.headers['mcp-session-id'] as string) || '';
+        if (warmSessionId) {
+          setImmediate(() => {
+            proxyLog.info('Pre-warming tools/list cache...');
+            axios.post(BRIDGE_MCP_URL, {
+              jsonrpc: '2.0', id: `prewarm-${Date.now()}`, method: 'tools/list', params: {},
+            }, {
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json, text/event-stream',
+                'mcp-session-id': warmSessionId,
+              },
+              timeout: 25000,
+              responseType: 'stream',
+            }).then(async (res) => {
+              const chunks: Buffer[] = [];
+              for await (const chunk of res.data) {
+                chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+              }
+              const sseText = Buffer.concat(chunks).toString();
+              const result = parseToolsListFromSSE(sseText);
+              if (result) {
+                toolsListCache = { sessionId: warmSessionId, result, timestamp: Date.now() };
+                proxyLog.info(`tools/list cache pre-warmed (${sseText.length} bytes)`);
+              }
+            }).catch((err) => {
+              proxyLog.warn('tools/list pre-warm failed:', err?.message);
+            });
+          });
+        }
       }
 
       // JSON response — collect and forward
