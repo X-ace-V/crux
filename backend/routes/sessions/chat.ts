@@ -198,7 +198,7 @@ async function buildPromptParts(
       ? `\n\n${imagePathLines.join('\n')}\nIf you need to use this file (e.g., embed in a document, copy, convert), use the path above.`
       : '';
 
-    textMessage = `${imageText} Please analyze the image(s) directly - do NOT use the analyze_image tool since the image is already visible to you.${imagePathInfo}\n\nUser message: ${message}`;
+    textMessage = `${imageText} Please analyze the image(s) directly - they are already visible to you in this message.${imagePathInfo}\n\nUser message: ${message}`;
   }
 
   // Add context about non-image files uploaded to sandbox

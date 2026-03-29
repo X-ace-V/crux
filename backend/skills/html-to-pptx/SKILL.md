@@ -53,7 +53,7 @@ node {{SKILL_DIR}}/scripts/html-to-pptx.cjs complex.html slides.pptx --mode=imag
 2. **Convert to image** — Take a screenshot or convert HTML to PNG/JPG
    - Save in user's project directory (e.g., `slide-01.png`)
 
-3. **QA with analyze_image** — Use the `analyze_image` tool to inspect the screenshot
+3. **QA the screenshot** — Inspect the screenshot visually (it's directly visible to you)
    - Look for: overlaps, cut-off text, alignment issues, low contrast, spacing problems
    - If issues found → fix the HTML → re-screenshot → re-analyze
    - Repeat until slide passes inspection
@@ -249,7 +249,7 @@ Your first render is almost never correct. Approach QA as a bug hunt, not a conf
 
 ### What to Look For
 
-When using `analyze_image` to inspect each slide:
+When inspecting each slide screenshot:
 
 - Overlapping elements (text through shapes, lines through words)
 - Text overflow or cut off at edges

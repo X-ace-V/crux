@@ -427,17 +427,6 @@ export const parseToolData = (
       };
       break;
 
-    case 'analyze_image':
-      parsed.displayType = 'raw';
-      const analysisOutput = typeof output === 'string' ? output : JSON.stringify(output || '');
-      parsed.data = {
-        source: input?.source || '',
-        prompt: input?.prompt || 'Analyze this image in detail',
-        analysis: analysisOutput,
-        error: analysisOutput.includes?.('Error:') ? analysisOutput : null,
-      };
-      break;
-
     case 'find_skills':
       parsed.displayType = 'list';
       parsed.data = {
