@@ -20,6 +20,7 @@ interface OverlaySettingsBarProps {
   onToggleScreenViewing?: () => void;
   hasMessages?: boolean;
   position?: 'below' | 'above';
+  onDialogChange?: (open: boolean) => void;
 }
 
 const OverlaySettingsBar = ({
@@ -32,6 +33,7 @@ const OverlaySettingsBar = ({
   onToggleScreenViewing,
   hasMessages = false,
   position = 'below',
+  onDialogChange,
 }: OverlaySettingsBarProps) => {
   const { coworkMode, setCoworkMode, isFolderConnected, connectFolder, disconnectFolder } = useCowork();
   const [showConfirm, setShowConfirm] = useState(false);
@@ -42,10 +44,12 @@ const OverlaySettingsBar = ({
 
   const handleDesktopClick = () => {
     setShowConfirm(true);
+    onDialogChange?.(true);
   };
 
   const handleConfirmDesktop = () => {
     setShowConfirm(false);
+    onDialogChange?.(false);
     onSwitchToDesktop();
   };
 
@@ -178,7 +182,7 @@ const OverlaySettingsBar = ({
       <OverlayConfirmDialog
         isOpen={showConfirm}
         onConfirm={handleConfirmDesktop}
-        onCancel={() => setShowConfirm(false)}
+        onCancel={() => { setShowConfirm(false); onDialogChange?.(false); }}
       />
     </>
   );

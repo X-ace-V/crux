@@ -73,6 +73,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
+  const dialogOpenRef = useRef(false);
   const [boxHeight, setBoxHeight] = useState(MIN_BOX_H);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const plusBtnRef = useRef<HTMLButtonElement>(null);
@@ -385,7 +386,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       ref={elementRef}
       onMouseDown={onMouseDown}
       onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+      onMouseLeave={() => { if (!dialogOpenRef.current) setIsHovered(false); }}
       style={containerStyle}
       className="cursor-move flex flex-col items-center"
     >
@@ -402,6 +403,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             onToggleScreenViewing={handleToggleScreenViewing}
             hasMessages={messages.length > 0}
             position="above"
+            onDialogChange={(open) => { dialogOpenRef.current = open; }}
           />
         </div>
       )}
@@ -594,6 +596,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             onToggleScreenViewing={handleToggleScreenViewing}
             hasMessages={messages.length > 0}
             position="below"
+            onDialogChange={(open) => { dialogOpenRef.current = open; }}
           />
         </div>
       )}
