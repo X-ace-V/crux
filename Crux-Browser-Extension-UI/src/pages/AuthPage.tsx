@@ -11,23 +11,46 @@ const PASSWORD_RULES = [
   { label: 'One special character', test: (p: string) => /[!@#$%^&*()_+\-=[\]{}|;:',.<>?/`~"]/.test(p) },
 ];
 
+const inputBase =
+  'w-full pl-12 py-3.5 rounded-xl border bg-white text-sm text-black font-satoshi placeholder:text-[#525252] outline-none transition-colors shadow-[0px_2px_6px_0px_rgba(0,0,0,0.06)]';
+const borderNormal = 'border-[#C0B6B6] focus:border-[#999]';
+const borderError = 'border-red-400';
+
 export default function AuthPage() {
-  const { signIn, signUp, error, clearError } = useAuth();
+  const { signIn, signUp, googleSignIn, error, clearError } = useAuth();
   const [mode, setMode] = useState<Mode>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showRules, setShowRules] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [hasError, setHasError] = useState(false);
 
   const toggleMode = useCallback(() => {
     setMode((m) => (m === 'login' ? 'signup' : 'login'));
     clearError();
     setPassword('');
+    setShowPassword(false);
+    setShowRules(false);
+    setHasError(false);
   }, [clearError]);
+
+  const handleClearError = () => {
+    clearError();
+    setHasError(false);
+  };
+
+  const allRulesPass = PASSWORD_RULES.every((r) => r.test(password));
 
   const handleSubmit = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (mode === 'signup' && !allRulesPass) {
+      setShowRules(true);
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       if (mode === 'login') {
@@ -36,124 +59,174 @@ export default function AuthPage() {
         await signUp(name, email, password);
       }
     } catch {
-      // error is set via context
+      setHasError(true);
     } finally {
       setIsSubmitting(false);
     }
-  }, [mode, name, email, password, signIn, signUp]);
-
-  const isSignupValid = mode === 'signup'
-    ? PASSWORD_RULES.every((r) => r.test(password)) && name.trim() && email.trim()
-    : true;
-  const canSubmit = email.trim() && password.trim() && (mode === 'login' || isSignupValid);
+  }, [mode, name, email, password, allRulesPass, signIn, signUp]);
 
   return (
-    <div className="h-full flex flex-col bg-light-bg dark:bg-dark-bg overflow-y-auto">
-      <div className="flex-1 flex items-center justify-center px-5 py-8">
-        <div className="w-full max-w-md">
-          {/* Logo */}
-          <div className="flex items-center justify-center mb-8">
-            <img src="/assets/logo-black.svg" alt="Crux" className="w-8 h-8 dark:hidden" />
-            <img src="/assets/logo-white.svg" alt="Crux" className="w-8 h-8 hidden dark:block" />
-            <span className="ml-2 text-xl font-bold font-satoshi text-light-text-primary dark:text-white">
-              Crux
-            </span>
-          </div>
+    <div className="h-full flex flex-col bg-[#FAF9F5] overflow-y-auto">
+      {/* Top-right toggle */}
+      <div className="flex justify-end px-5 pt-4">
+        <span className="text-sm text-[#525252] font-satoshi">
+          {mode === 'login' ? "Don't have an account? " : 'Already have an account? '}
+          <button
+            onClick={toggleMode}
+            className="text-black font-semibold cursor-pointer hover:underline"
+          >
+            {mode === 'login' ? 'Sign up' : 'Sign in'}
+          </button>
+        </span>
+      </div>
 
-          <h1 className="text-2xl font-bold font-satoshi text-center mb-1 text-light-text-primary dark:text-white">
-            {mode === 'login' ? 'Welcome back' : 'Create your account'}
+      {/* Form content */}
+      <div className="flex-1 flex items-center justify-center px-6 pb-8">
+        <div className="w-full max-w-md">
+          {/* Heading */}
+          <h1 className="text-3xl font-bold font-satoshi text-black mb-3">
+            {mode === 'login' ? 'Sign In' : 'Sign Up'}
           </h1>
-          <p className="text-sm text-center mb-6 text-light-text-secondary dark:text-dark-text-secondary">
-            {mode === 'login' ? 'Sign in to continue' : 'Get started with Crux'}
+          <p className="text-sm text-black font-satoshi mb-6">
+            {mode === 'login' ? 'Sign in with Open account' : 'Create a new account'}
           </p>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Google button (login only) */}
+          {mode === 'login' && (
+            <>
+              <button
+                type="button"
+                onClick={googleSignIn}
+                className="w-full py-3.5 rounded-xl border border-[#C0B6B6] bg-white text-sm font-medium text-black font-satoshi cursor-pointer hover:bg-black/[0.03] transition-colors flex items-center justify-center gap-3 shadow-[0px_2px_6px_0px_rgba(0,0,0,0.06)]"
+              >
+                <img src="/assets/google.svg" alt="Google" className="w-5 h-5" />
+                Google
+              </button>
+
+              {/* Separator */}
+              <div className="h-px bg-[#C0B6B6]/40 my-6" />
+              <p className="text-sm text-black font-satoshi mb-5">
+                Or continue with email address
+              </p>
+            </>
+          )}
+
+          <form onSubmit={handleSubmit} className="flex flex-col w-full">
             {/* Name (signup only) */}
             {mode === 'signup' && (
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Full name"
-                className="w-full px-4 py-3 rounded-xl text-sm font-satoshi bg-white dark:bg-dark-input text-light-text-primary dark:text-white placeholder:text-light-text-secondary dark:placeholder:text-dark-text-secondary border border-light-stroke dark:border-dark-stroke outline-none focus:border-accent transition-colors"
-              />
+              <div className="relative mb-4">
+                <img
+                  src="/assets/profile-black.svg"
+                  alt=""
+                  className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 opacity-40"
+                />
+                <input
+                  type="text"
+                  placeholder="John Doe"
+                  value={name}
+                  onChange={(e) => { setName(e.target.value); handleClearError(); }}
+                  required
+                  className={`${inputBase} pr-4 ${borderNormal}`}
+                />
+              </div>
             )}
 
             {/* Email */}
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Email address"
-              className="w-full px-4 py-3 rounded-xl text-sm font-satoshi bg-white dark:bg-dark-input text-light-text-primary dark:text-white placeholder:text-light-text-secondary dark:placeholder:text-dark-text-secondary border border-light-stroke dark:border-dark-stroke outline-none focus:border-accent transition-colors"
-            />
-
-            {/* Password */}
-            <div className="relative">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password"
-                className="w-full px-4 py-3 pr-12 rounded-xl text-sm font-satoshi bg-white dark:bg-dark-input text-light-text-primary dark:text-white placeholder:text-light-text-secondary dark:placeholder:text-dark-text-secondary border border-light-stroke dark:border-dark-stroke outline-none focus:border-accent transition-colors"
+            <div className="relative mb-4">
+              <img
+                src="/assets/email.svg"
+                alt=""
+                className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 opacity-40"
               />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-light-text-secondary dark:text-dark-text-secondary cursor-pointer hover:opacity-70"
-              >
-                {showPassword ? 'Hide' : 'Show'}
-              </button>
+              <input
+                type="email"
+                placeholder="test@gmail.com"
+                value={email}
+                onChange={(e) => { setEmail(e.target.value); handleClearError(); }}
+                required
+                className={`${inputBase} pr-4 ${hasError ? borderError : borderNormal}`}
+              />
             </div>
 
-            {/* Password rules (signup only) */}
-            {mode === 'signup' && password && (
-              <div className="space-y-1 px-1">
-                {PASSWORD_RULES.map((rule, i) => {
-                  const pass = rule.test(password);
-                  return (
-                    <div key={i} className="flex items-center gap-2 text-xs">
-                      <span className={pass ? 'text-green-500' : 'text-red-400'}>
-                        {pass ? '✓' : '✗'}
-                      </span>
-                      <span className={pass ? 'text-green-600 dark:text-green-400' : 'text-light-text-secondary dark:text-dark-text-secondary'}>
-                        {rule.label}
-                      </span>
-                    </div>
-                  );
-                })}
+            {/* Password */}
+            <div className="mb-4">
+              <div className="relative">
+                <img
+                  src="/assets/password.svg"
+                  alt=""
+                  className="absolute left-4 top-1/2 -translate-y-1/2 w-[22px] h-[22px] opacity-40"
+                />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="••••••••••••••"
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    handleClearError();
+                    if (mode === 'signup') setShowRules(true);
+                  }}
+                  required
+                  className={`${inputBase} pr-11 ${hasError ? borderError : borderNormal}`}
+                />
+                {password.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer opacity-40 hover:opacity-70 transition-opacity"
+                  >
+                    <img
+                      src={showPassword ? '/assets/open-eye.svg' : '/assets/closed-eye.svg'}
+                      alt="Toggle password"
+                      className="w-5 h-5"
+                    />
+                  </button>
+                )}
               </div>
-            )}
+
+              {/* Password rules (signup only) */}
+              {mode === 'signup' && showRules && password.length > 0 && (
+                <div className="flex flex-col gap-1 mt-2">
+                  {PASSWORD_RULES.map((rule) => {
+                    const passes = rule.test(password);
+                    return (
+                      <div key={rule.label} className="flex items-center gap-1.5">
+                        {passes ? (
+                          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                            <circle cx="6" cy="6" r="6" fill="#22c55e" />
+                            <path d="M3.5 6L5.5 8L8.5 4.5" stroke="white" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                        ) : (
+                          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                            <circle cx="6" cy="6" r="6" fill="#ef4444" />
+                            <path d="M4 4L8 8M8 4L4 8" stroke="white" strokeWidth="1.2" strokeLinecap="round" />
+                          </svg>
+                        )}
+                        <span className={`text-xs font-satoshi ${passes ? 'text-green-600' : 'text-red-500'}`}>
+                          {rule.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             {/* Error */}
-            {error && (
-              <div className="px-3 py-2 text-xs rounded-lg bg-red-500/10 text-red-400 border border-red-500/20">
-                {error}
-              </div>
+            {hasError && error && (
+              <p className="text-red-500 text-xs font-satoshi mb-3 -mt-2">{error}</p>
             )}
 
             {/* Submit */}
             <button
               type="submit"
-              disabled={!canSubmit || isSubmitting}
-              className="w-full py-3.5 rounded-xl text-sm font-medium font-satoshi bg-accent dark:bg-white text-dark-bg dark:text-dark-bg cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
+              disabled={isSubmitting}
+              className="w-full py-3.5 rounded-xl bg-black text-white text-sm font-semibold font-satoshi cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-50"
             >
               {isSubmitting
-                ? 'Loading...'
-                : mode === 'login' ? 'Sign In' : 'Create Account'}
+                ? (mode === 'login' ? 'Signing in...' : 'Signing up...')
+                : (mode === 'login' ? 'Sign In' : 'Sign Up')}
             </button>
           </form>
-
-          {/* Toggle mode */}
-          <p className="text-center text-sm mt-6 text-light-text-secondary dark:text-dark-text-secondary">
-            {mode === 'login' ? "Don't have an account? " : 'Already have an account? '}
-            <button
-              onClick={toggleMode}
-              className="text-accent dark:text-white font-medium cursor-pointer hover:underline"
-            >
-              {mode === 'login' ? 'Sign Up' : 'Sign In'}
-            </button>
-          </p>
         </div>
       </div>
     </div>

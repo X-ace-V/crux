@@ -16,6 +16,7 @@ interface AuthContextValue {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (name: string, email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  googleSignIn: () => void;
   clearError: () => void;
 }
 
@@ -101,6 +102,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
+  const googleSignIn = useCallback(() => {
+    window.location.href = `${BASE_URL}/api/auth/login/google`;
+  }, []);
+
   const clearError = useCallback(() => setError(null), []);
 
   return (
@@ -112,6 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn,
       signUp,
       signOut,
+      googleSignIn,
       clearError,
     }}>
       {children}
