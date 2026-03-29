@@ -1,14 +1,16 @@
 // custom-plugin/browser-tools.ts
-// Lightweight plugin for the browser extension agent
-// Only includes web_search_images (no file-based tools like skills, session history, etc.)
+// Plugin for the browser extension agent
+// Includes web_search_images + browser-specific skills (excalidraw, content-to-diagram, modify-web)
 
 import type { Plugin } from '@opencode-ai/plugin';
 import { webSearchImagesTools } from './web-search-images.js';
+import { browserSkillsTools } from './browser-skills-tools.js';
 
 export const BrowserToolsPlugin: Plugin = async () => {
   return {
     tool: {
       ...webSearchImagesTools,
+      ...browserSkillsTools,
     },
   };
 };
