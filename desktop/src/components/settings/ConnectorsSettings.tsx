@@ -51,6 +51,7 @@ const ConnectorsSettings = () => {
 
   // Connect/disconnect state
   const [connectingId, setConnectingId] = useState<string | null>(null);
+  const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Modal state
   const [showAddModal, setShowAddModal] = useState(false);
@@ -128,6 +129,9 @@ const ConnectorsSettings = () => {
   useEffect(() => {
     loadMCPs();
     loadChannelStatus();
+    return () => {
+      if (pollingRef.current) clearInterval(pollingRef.current);
+    };
   }, [loadMCPs, loadChannelStatus]);
 
   // --- Get icon for MCP (falls back to web icon) ---
@@ -158,28 +162,37 @@ const ConnectorsSettings = () => {
           mcp.authType === 'mcp_url' ? apiKey : undefined
         );
         if (result.authUrl) {
-          openExternalUrl(`${API_ORIGIN}${result.authUrl}`);
-          // Poll backend for auth completion, then retry connect
+          const authTarget = result.authUrl.startsWith('http') ? result.authUrl : `${API_ORIGIN}${result.authUrl}`;
+          openExternalUrl(authTarget);
+          // Poll with connectMCP to detect auth completion and establish connection
           let attempts = 0;
-          const poll = setInterval(async () => {
+          let inFlight = false;
+          if (pollingRef.current) clearInterval(pollingRef.current);
+          pollingRef.current = setInterval(async () => {
+            if (inFlight) return; // skip if previous request is still pending
             attempts++;
-            if (attempts > 120) { // 60s timeout
-              clearInterval(poll);
+            if (attempts > 40) { // ~2min timeout at 3s intervals
+              if (pollingRef.current) clearInterval(pollingRef.current);
+              pollingRef.current = null;
               setConnectingId(null);
               return;
             }
+            inFlight = true;
             try {
               const retryResult = await connectMCP(mcp.id);
               if (!retryResult.authUrl) {
-                clearInterval(poll);
+                if (pollingRef.current) clearInterval(pollingRef.current);
+                pollingRef.current = null;
                 showToast(`${mcp.name} connected`, 'success');
                 await loadMCPs();
                 setConnectingId(null);
               }
             } catch {
-              // Still waiting for auth — keep polling
+              // 429 or network error — keep waiting, in-flight guard prevents pile-up
+            } finally {
+              inFlight = false;
             }
-          }, 500);
+          }, 3000);
           return;
         }
         if (result.apiKeyRequired) {
@@ -208,7 +221,7 @@ const ConnectorsSettings = () => {
       setError(raw);
       showToast(classified.message, 'error');
     } finally {
-      setConnectingId(null);
+      if (!pollingRef.current) setConnectingId(null);
     }
   };
 
@@ -251,7 +264,8 @@ const ConnectorsSettings = () => {
         return;
       }
       if (result.authUrl) {
-        openExternalUrl(`${API_ORIGIN}${result.authUrl}`);
+        const authTarget = result.authUrl.startsWith('http') ? result.authUrl : `${API_ORIGIN}${result.authUrl}`;
+        openExternalUrl(authTarget);
         setApiKeyMcp(null);
         setApiKeyInput("");
         return;

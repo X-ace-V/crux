@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useEnvironment } from '../../../context/EnvironmentContext';
 
 export interface McpAppCardProps {
@@ -17,22 +18,23 @@ export const useOverlayLeft = () => {
 export const ExpandedOverlay = ({ onClose, children }: { onClose: () => void; children: React.ReactNode }) => {
   const overlayLeft = useOverlayLeft();
 
-  return (
+  return createPortal(
     <>
       <div
-        className="fixed inset-0 bg-black/60 z-60"
-        style={{ top: '32px', left: overlayLeft }}
+        className="fixed inset-0 bg-black/60"
+        style={{ top: '32px', left: overlayLeft, zIndex: 9998 }}
         onClick={onClose}
       />
       <div
-        className="fixed right-5 z-60 flex items-center justify-center"
-        style={{ top: '52px', bottom: '16px', left: `calc(${overlayLeft} + 20px)` }}
+        className="fixed right-5 flex items-center justify-center"
+        style={{ top: '52px', bottom: '16px', left: `calc(${overlayLeft} + 20px)`, zIndex: 9999 }}
       >
         <div className="w-full h-full">
           {children}
         </div>
       </div>
-    </>
+    </>,
+    document.body,
   );
 };
 
