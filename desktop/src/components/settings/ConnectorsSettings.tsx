@@ -27,7 +27,6 @@ import type { MCPFullInfo, MCPStatusItem } from "../../types/cowork";
 import AddCustomMCPModal from "./AddCustomMCPModal";
 import EditCustomMCPModal from "./EditCustomMCPModal";
 import CustomMCPRow from "./CustomMCPRow";
-import ChromeExtensionSetupModal from "./ChromeExtensionSetupModal";
 
 // Icon config for built-in MCPs
 const MCP_ICONS: Record<string, { icon: string; iconDark?: string; bg?: string; innerBg?: string }> = {
@@ -62,9 +61,6 @@ const ConnectorsSettings = () => {
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [apiKeyError, setApiKeyError] = useState<string | null>(null);
 
-  // Chrome extension setup modal state
-  const [showChromeSetup, setShowChromeSetup] = useState(false);
-  const [chromeExtensionUrl, setChromeExtensionUrl] = useState("");
 
   // Toast state
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
@@ -203,12 +199,6 @@ const ConnectorsSettings = () => {
         if (result.mcpUrlRequired) {
           setApiKeyMcp(mcp);
           if (result.errorMessage) setApiKeyError(result.errorMessage);
-          setConnectingId(null);
-          return;
-        }
-        if (result.extensionRequired) {
-          setChromeExtensionUrl(result.extensionUrl || '');
-          setShowChromeSetup(true);
           setConnectingId(null);
           return;
         }
@@ -589,18 +579,6 @@ const ConnectorsSettings = () => {
         mcp={editingMcp}
         onClose={() => setEditingMcp(null)}
         onUpdated={loadMCPs}
-      />
-
-      {/* Chrome Extension Setup Modal */}
-      <ChromeExtensionSetupModal
-        isOpen={showChromeSetup}
-        onClose={() => setShowChromeSetup(false)}
-        onConnected={async () => {
-          setShowChromeSetup(false);
-          await connectMCP('chrome-browser');
-          await loadMCPs();
-        }}
-        extensionUrl={chromeExtensionUrl}
       />
 
       {/* API Key Modal */}

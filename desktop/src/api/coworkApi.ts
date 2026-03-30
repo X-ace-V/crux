@@ -265,8 +265,6 @@ export const connectMCP = async (mcpId: string, apiKey?: string, mcpUrl?: string
   apiKeyRequired?: boolean;
   mcpUrlRequired?: boolean;
   errorMessage?: string;
-  extensionRequired?: boolean;
-  extensionUrl?: string;
 }> => {
   try {
     const body: Record<string, string> = {};
@@ -274,11 +272,7 @@ export const connectMCP = async (mcpId: string, apiKey?: string, mcpUrl?: string
     if (mcpUrl) body.mcpUrl = mcpUrl;
     if (sessionId) body.sessionId = sessionId;
 
-    const { data } = await api.post(`/mcp/${mcpId}/connect`, Object.keys(body).length > 0 ? body : undefined);
-
-    if (data.error === 'extension_required') {
-      return { extensionRequired: true, extensionUrl: data.extensionUrl };
-    }
+    await api.post(`/mcp/${mcpId}/connect`, Object.keys(body).length > 0 ? body : undefined);
 
     return {};
   } catch (err: any) {
@@ -311,17 +305,6 @@ export const disconnectMCP = async (mcpId: string, sessionId?: string, sessionOn
 /**
  * Check Chrome bridge health (bridge running + extension connected)
  */
-export const checkChromeBridgeHealth = async (): Promise<{
-  bridgeRunning: boolean;
-  extensionConnected: boolean;
-}> => {
-  try {
-    const { data } = await api.get('/mcp/chrome-browser/health');
-    return data;
-  } catch {
-    return { bridgeRunning: false, extensionConnected: false };
-  }
-};
 
 // --- Custom MCP APIs ---
 
