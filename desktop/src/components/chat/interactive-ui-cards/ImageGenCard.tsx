@@ -1,9 +1,54 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { useTheme } from '../../../context/ThemeContext';
 import { getUploadedImageUrl } from '../../../api/coworkApi';
 import ImageLightbox from '../../uploads/ImageLightbox';
 import LogoWhite from '../../../assets/logo-white.svg';
 import type { McpAppCardProps } from './shared';
+
+/** Download image with Crux watermark baked in via canvas compositing */
+async function downloadWithWatermark(imageUrl: string, logoSrc: string, filename: string) {
+  // Load the image
+  const img = new Image();
+  img.crossOrigin = 'use-credentials';
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error('Failed to load image'));
+    img.src = imageUrl;
+  });
+
+  // Load the logo
+  const logo = new Image();
+  await new Promise<void>((resolve, reject) => {
+    logo.onload = () => resolve();
+    logo.onerror = () => reject(new Error('Failed to load logo'));
+    logo.src = logoSrc;
+  });
+
+  // Draw on canvas
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(img, 0, 0);
+
+  // Draw watermark — bottom-right, proportional to image size
+  const logoH = Math.max(40, img.naturalHeight * 0.06);
+  const logoW = logoH * (logo.naturalWidth / logo.naturalHeight);
+  const padding = Math.max(12, img.naturalHeight * 0.02);
+  ctx.globalAlpha = 0.55;
+  ctx.drawImage(logo, img.naturalWidth - logoW - padding, img.naturalHeight - logoH - padding, logoW, logoH);
+
+  // Export and download
+  canvas.toBlob((blob) => {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, 'image/png');
+}
 
 const ImageGenCard = ({ app }: McpAppCardProps) => {
   const { theme } = useTheme();
@@ -19,6 +64,12 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
   const hasWarning = !!app.imageWarning;
   const imageUrl = app.imageId ? getUploadedImageUrl(app.imageId) : '';
   const prompt = app.imagePrompt || app.toolName || '';
+
+  const handleDownload = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation(); // Don't open lightbox
+    const name = prompt ? prompt.slice(0, 40).replace(/[^a-zA-Z0-9 ]/g, '').trim().replace(/\s+/g, '-') : 'crux-image';
+    downloadWithWatermark(imageUrl, LogoWhite, `${name}.png`).catch(console.error);
+  }, [imageUrl, prompt]);
 
   // --- Loading shimmer state ---
   if (isRunning) {
@@ -86,7 +137,7 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
     return (
       <div className="mt-3 mb-2 max-w-md">
         <div
-          className={`relative rounded-xl overflow-hidden cursor-pointer image-gen-reveal ${
+          className={`relative rounded-xl overflow-hidden cursor-pointer image-gen-reveal group ${
             !imageLoaded && !imageError ? 'image-gen-shimmer' : ''
           } ${isDark ? 'border border-[#333]' : 'border border-[#e0e0e0]'}`}
           style={!imageLoaded && !imageError ? { aspectRatio, maxHeight: '400px' } : undefined}
@@ -112,7 +163,22 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
             </div>
           )}
 
-          {/* Watermark — Crux logo, bottom-right, low opacity */}
+          {/* Download button — top-right, visible on hover */}
+          {imageLoaded && (
+            <button
+              onClick={handleDownload}
+              className="absolute top-2.5 right-2.5 w-8 h-8 flex items-center justify-center rounded-full bg-black/50 text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:bg-black/70"
+              title="Download with watermark"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+            </button>
+          )}
+
+          {/* Watermark — Crux logo, bottom-right */}
           {imageLoaded && (
             <img
               src={LogoWhite}
