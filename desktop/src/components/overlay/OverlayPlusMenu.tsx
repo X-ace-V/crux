@@ -84,12 +84,12 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect, direction }: O
       w-50 rounded-xl overflow-hidden overlay-animate-in
       backdrop-blur-2xl bg-black/60
       border border-white/20 shadow-2xl
-      flex flex-col pointer-events-auto
+      flex flex-col py-1.5 px-1.5 pointer-events-auto
     ">
       <button
         onClick={() => { onUpload(); onClose(); }}
         className="
-          w-full px-4 py-3 flex items-center gap-3 transition-colors text-sm font-family-satoshi
+          w-full px-2.5 py-2.5 rounded-lg flex items-center gap-3 transition-colors text-sm font-family-satoshi
           text-white hover:bg-white/10 cursor-pointer
         "
       >
@@ -106,7 +106,7 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect, direction }: O
             onClick={() => !isDisabled && handleMcpClick(mcp.id)}
             disabled={isDisabled}
             className={`
-              w-full px-4 py-3 flex items-center gap-3 transition-colors text-sm font-family-satoshi
+              w-full px-2.5 py-2.5 rounded-lg flex items-center gap-3 transition-colors text-sm font-family-satoshi
               ${isDisabled ? 'opacity-40 cursor-not-allowed' : 'text-white hover:bg-white/10 cursor-pointer'}
             `}
           >

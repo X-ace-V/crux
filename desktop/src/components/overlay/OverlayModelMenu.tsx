@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { MODEL_PROVIDERS } from '../chat/ModelSelectMenu';
+import { MODEL_PROVIDERS, displayModelName } from '../chat/ModelSelectMenu';
 import type { SelectedModel } from '../../types/cowork';
 
 interface OverlayModelMenuProps {
@@ -71,6 +71,42 @@ const OverlayModelMenu = ({
     );
   }
 
+  // Single provider with models: show model list directly
+  const singleProvider = filteredProviders.length === 1 ? filteredProviders[0] : null;
+  if (singleProvider && singleProvider.models && singleProvider.models.length > 0) {
+    return (
+      <>
+      <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
+      <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
+        w-48 rounded-xl overflow-hidden overlay-animate-in pointer-events-auto
+        backdrop-blur-2xl bg-black/60
+        border border-white/20 shadow-2xl
+        flex flex-col py-1.5 px-1.5
+      ">
+        {singleProvider.models.map((model) => {
+          const isSelected = selectedModel?.providerId === singleProvider.id && selectedModel?.modelName === model;
+          return (
+            <button
+              key={model}
+              onClick={() => {
+                onSelectModel({ providerId: singleProvider.id, modelName: model });
+                onClose();
+              }}
+              className={`
+                w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer
+                ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
+              `}
+            >
+              {displayModelName(model)}
+            </button>
+          );
+        })}
+      </div>
+      </>
+    );
+  }
+
+  // Multiple providers: show provider list with hover sub-menus
   return (
     <>
     <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
@@ -78,7 +114,7 @@ const OverlayModelMenu = ({
       w-44 rounded-xl overflow-visible overlay-animate-in pointer-events-auto
       backdrop-blur-2xl bg-black/60
       border border-white/20 shadow-2xl
-      flex flex-col
+      flex flex-col py-1.5 px-1.5
     ">
       {filteredProviders.map((provider, index) => {
         const icon = provider.darkIcon;
@@ -103,8 +139,8 @@ const OverlayModelMenu = ({
                 }
               }}
               className={`
-                w-full px-3 py-1.5 flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
-                text-white hover:bg-white/10 cursor-pointer ${roundingClass}
+                w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
+                text-white hover:bg-white/10 cursor-pointer
               `}
             >
               <img src={icon} alt={provider.name} className="w-4 h-4" />
@@ -119,7 +155,7 @@ const OverlayModelMenu = ({
             {hasModels && isHovered && (
               <div className="absolute left-full top-0 w-48 pl-1">
                 <div className="
-                  rounded-xl overflow-hidden flex flex-col shadow-lg
+                  rounded-xl overflow-hidden flex flex-col py-1.5 px-1.5 shadow-lg
                   backdrop-blur-2xl bg-black/60
                   border border-white/20
                 ">
@@ -137,8 +173,8 @@ const OverlayModelMenu = ({
                           onClose();
                         }}
                         className={`
-                          w-full px-3 py-1.5 text-left text-xs font-family-satoshi transition-colors cursor-pointer
-                          ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10 ${mRounding}
+                          w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer
+                          ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
                         `}
                       >
                         {model}

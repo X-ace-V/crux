@@ -55,13 +55,13 @@ const OverlayFileMenu = ({ isOpen, onClose, attachments, onRemove, anchorRect, d
       w-56 rounded-xl overflow-hidden overlay-animate-in
       backdrop-blur-2xl bg-black/60
       border border-white/20 shadow-2xl
-      flex flex-col pointer-events-auto
+      flex flex-col py-1.5 px-1.5 pointer-events-auto
     ">
       {attachments.map((att) => (
         <div
           key={att.id}
           className="
-            w-full px-4 py-2.5 flex items-center justify-between gap-2 transition-colors text-sm font-family-satoshi
+            w-full px-2.5 py-2.5 rounded-lg flex items-center justify-between gap-2 transition-colors text-sm font-family-satoshi
             text-white hover:bg-white/10 group
           "
         >

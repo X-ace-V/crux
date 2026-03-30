@@ -92,7 +92,7 @@ const CoworkPlusMenu = ({
       <button
         onClick={handleUploadClick}
         className={`
-          w-full px-4 py-3 flex items-center gap-3 transition-colors text-sm font-family-satoshi
+          w-full px-3 py-2.5 rounded-lg flex items-center gap-3 transition-colors text-sm font-family-satoshi
           ${textColor} ${hoverColor} cursor-pointer
         `}
       >
@@ -110,7 +110,7 @@ const CoworkPlusMenu = ({
             onClick={() => !isDisabled && handleMcpClick(mcp.id)}
             disabled={isDisabled}
             className={`
-              w-full px-4 py-3 flex items-center gap-3 transition-colors text-sm font-family-satoshi
+              w-full px-3 py-2.5 rounded-lg flex items-center gap-3 transition-colors text-sm font-family-satoshi
               ${isDisabled ? 'opacity-40 cursor-not-allowed' : `${textColor} ${hoverColor} cursor-pointer`}
             `}
           >
@@ -168,7 +168,7 @@ const CoworkPlusMenu = ({
   return (
     <div ref={menuRef} className={`
       absolute bottom-15 left-2.5 w-50 z-50 rounded-xl overflow-y-auto max-h-72 custom-scrollbar
-      flex flex-col shadow-lg border-[0.5px]
+      flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px]
       ${containerBg} ${borderColor}
     `}>
       {menuItems}

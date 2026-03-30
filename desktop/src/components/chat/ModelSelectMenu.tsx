@@ -246,7 +246,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                       }
                     }}
                     className={`
-                      w-full px-4 py-3 flex items-center gap-3 transition-colors text-sm font-family-satoshi
+                      w-full px-4 py-3 rounded-lg flex items-center gap-3 transition-colors text-sm font-family-satoshi
                       ${textColor} ${hoverColor} cursor-pointer
                     `}
                   >
@@ -273,7 +273,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                       onClose();
                     }}
                     className={`
-                      w-full px-4 py-3 text-left text-sm font-family-satoshi transition-colors cursor-pointer
+                      w-full px-4 py-3 rounded-lg text-left text-sm font-family-satoshi transition-colors cursor-pointer
                       ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
                     `}
                   >
@@ -297,7 +297,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
     return (
       <div ref={menuRef} className={`
         absolute bottom-15 right-12 w-48 z-50 rounded-xl overflow-hidden
-        flex flex-col shadow-lg border-[0.5px]
+        flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px]
         ${containerBg} ${borderColor}
       `}>
         {singleProvider.models.map((model, mIndex) => {
@@ -314,8 +314,8 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                 onClose();
               }}
               className={`
-                w-full px-3 py-1.5 text-left text-xs font-family-satoshi transition-colors cursor-pointer truncate
-                ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor} ${mRounding}
+                w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer truncate
+                ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
               `}
               title={model}
             >
@@ -331,7 +331,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
   return (
     <div ref={menuRef} className={`
       absolute bottom-15 right-12 w-44 z-50 rounded-xl overflow-visible
-      flex flex-col shadow-lg border-[0.5px]
+      flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px]
       ${containerBg} ${borderColor}
     `}>
       {filteredProviders.map((provider, index) => {
@@ -357,8 +357,8 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                 }
               }}
               className={`
-                w-full px-3 py-1.5 flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
-                ${textColor} ${hoverColor} cursor-pointer ${roundingClass}
+                w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
+                ${textColor} ${hoverColor} cursor-pointer
               `}
             >
               <img src={icon} alt={provider.name} className="w-4 h-4" />
@@ -374,7 +374,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
             {hasModels && isHovered && (
               <div className={`absolute left-full bottom-0 w-48 pl-1`}>
                 <div className={`
-                  rounded-xl overflow-hidden overflow-y-auto max-h-64 flex flex-col shadow-lg border-[0.5px] custom-scrollbar
+                  rounded-xl overflow-hidden overflow-y-auto max-h-64 flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px] custom-scrollbar
                   ${containerBg} ${borderColor}
                 `}>
                   {provider.models!.map((model, mIndex) => {
@@ -391,8 +391,8 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                           onClose();
                         }}
                         className={`
-                          w-full px-3 py-1.5 text-left text-xs font-family-satoshi transition-colors cursor-pointer truncate
-                          ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor} ${mRounding}
+                          w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer truncate
+                          ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
                         `}
                         title={model}
                       >
