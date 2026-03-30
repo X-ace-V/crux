@@ -31,8 +31,8 @@ export const SUMMARY_MODELS: Record<string, string> = {
   openai: 'gpt-4o-mini',
   anthropic: 'claude-haiku-4-5-20251001',
   grok: 'grok-3-mini-fast',
-  groq: 'llama-3.3-70b-versatile',
-  openrouter: 'meta-llama/llama-4-scout:free',
+  groq: 'gemma2-9b-it',
+  openrouter: 'openai/gpt-oss-20b',
 };
 
 // ============================================

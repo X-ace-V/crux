@@ -1,8 +1,8 @@
 // services/titleGenerator.ts
-// Generates chat session titles using the user's active provider/model.
-// Falls back through available providers if the active one fails.
+// Generates chat session titles using cheap/fast models per provider.
+// Has its own model list — independent of daily summary models.
 
-import { callLLM, SUMMARY_MODELS } from './dailySummary.js';
+import { callLLM } from './dailySummary.js';
 import { getProviderKey } from '../storage/apiKeys.js';
 import { createLogger } from '../../utils/logger.js';
 
@@ -52,17 +52,25 @@ Your output must be:
 "@App.tsx add dark mode toggle" → Dark mode toggle in App
 </examples>`;
 
-// Provider priority for title generation (cheapest/fastest first)
-const TITLE_PROVIDERS = Object.keys(SUMMARY_MODELS);
+// Cheapest/fastest models per provider — title gen is a trivial task
+const TITLE_MODELS: Record<string, string> = {
+  google: 'gemini-2.0-flash-lite',
+  openai: 'gpt-4o-mini',
+  anthropic: 'claude-haiku-4-5-20251001',
+  grok: 'grok-3-mini-fast',
+  groq: 'gemma2-9b-it',
+  openrouter: 'openai/gpt-oss-20b',
+};
+
+const TITLE_PROVIDERS = Object.keys(TITLE_MODELS);
 
 export const generateTitle = async (
   userMessage: string,
   username?: string,
   activeProvider?: string,
-  activeModel?: string,
 ): Promise<string> => {
   try {
-    // Build ordered provider list: active provider first, then fallbacks
+    // Active provider first, then fallbacks
     const providers = activeProvider
       ? [activeProvider, ...TITLE_PROVIDERS.filter(p => p !== activeProvider)]
       : TITLE_PROVIDERS;
@@ -72,10 +80,7 @@ export const generateTitle = async (
     for (const provider of providers) {
       if (!getProviderKey(provider, username)) continue;
 
-      const model = provider === activeProvider && activeModel
-        ? activeModel
-        : SUMMARY_MODELS[provider];
-
+      const model = TITLE_MODELS[provider];
       if (!model) continue;
 
       result = await callLLM(provider, model, TITLE_PROMPT, userMessage, 60, username);
@@ -87,7 +92,6 @@ export const generateTitle = async (
       return 'New conversation';
     }
 
-    // Clean up
     let title = result
       .trim()
       .replace(/^["']|["']$/g, '')
