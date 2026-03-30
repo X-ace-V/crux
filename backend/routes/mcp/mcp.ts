@@ -9,14 +9,14 @@ import { globalState } from '../../state.js';
 import { getConnectedMCPList, getAllMCPList } from '../../services/mcp/mcp.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../../services/mcp/connectors.js';
 import { getMCPAuthConfig, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP, generateCustomOAuthUrl, exchangeCodeForToken, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, saveGoogleCredentials } from '../../services/mcp/mcpAuth.js';
+import { CHROME_BRIDGE_PORT } from '../../config.js';
+import { checkBridgeHealth } from '../../services/mcp/chromeBridge.js';
+import { cacheScreenshot } from '../../utils/screenshotCache.js';
 
-import { CHROME_BRIDGE_PORT, CHROME_EXTENSION_RELEASES_URL } from '../../config.js';
-import { startChromeBridge, stopChromeBridge, checkBridgeHealth, killBridgeProcess, waitForBridge } from '../../services/mcp/chromeBridge.js';
 import { getSession as smGetSession, getActiveSession, getAnySessionWithClient } from '../../services/session/sessionManager.js';
 import { createLogger } from '../../utils/logger.js';
 import { authSuccessRedirect, authErrorRedirect } from '../../utils/authPages.js';
 import { sendSSE } from '../../services/sse.js';
-import { cacheScreenshot } from '../../utils/screenshotCache.js';
 import type { SessionState } from '../../state.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -419,38 +419,6 @@ export const connectMCPRoute = async (
       }
     }
 
-    // For Chrome Browser, always go through bridge setup (stateful process)
-    if (id === 'chrome-browser') {
-      try {
-        await startChromeBridge();
-        const health = await checkBridgeHealth();
-        if (!health.extensionConnected) {
-          return reply.code(200).send({
-            success: false,
-            error: 'extension_required',
-            bridgeRunning: true,
-            extensionConnected: false,
-            extensionUrl: CHROME_EXTENSION_RELEASES_URL,
-            message: 'Chrome extension not detected. Please install it.',
-          });
-        }
-        await killBridgeProcess();
-        log.debug(`Waiting for bridge to respawn...`);
-        const bridgeBack = await waitForBridge(15000);
-        if (!bridgeBack) {
-          return reply.code(500).send({
-            error: 'Chrome bridge did not restart. Make sure the Chrome extension is active.',
-          });
-        }
-        log.info(`Bridge respawned successfully`);
-      } catch (err: any) {
-        log.error(`Chrome bridge error:`, err?.message || err);
-        return reply.code(500).send({
-          error: `Failed to start Chrome bridge: ${err?.message || 'Unknown error'}`,
-        });
-      }
-    }
-
     // Register the MCP with enabled:true so tools are discoverable after connect.
     // MCPs are NOT pre-registered at startup — they're added on-demand here.
     // Must happen before connect().
@@ -460,15 +428,7 @@ export const connectMCPRoute = async (
       // Build config with enabled:true, using dynamic data for MCPs that need it
       let enableConfig: any;
 
-      if (id === 'chrome-browser') {
-        enableConfig = {
-          type: 'remote',
-          url: `http://127.0.0.1:3000/api/chrome-mcp`,
-          enabled: true,
-          oauth: false,
-          timeout: 30000,
-        };
-      } else if (id === 'gmail') {
+      if (id === 'gmail') {
         const paths = await getGoogleWorkspaceCredentialPaths(userId);
         enableConfig = {
           type: 'local',
@@ -619,10 +579,6 @@ export const disconnectMCPRoute = async (
 
       const mcpConfig = getMCPAuthConfig(id);
       await notifyAgentOfToolChange(resolvedSession, id, mcpConfig?.name || id, 'disconnected');
-    }
-
-    if (id === 'chrome-browser' && !sessionOnly) {
-      try { await stopChromeBridge(); } catch {}
     }
 
     // Update DB state (always, even without a session)
@@ -1120,10 +1076,32 @@ export const mcpImageProxyRoute = async (
   }
 };
 
-/**
- * GET /api/mcp/chrome-browser/health
- * Returns Chrome bridge and extension connection status
- */
+// ============================================
+// Chrome Bridge — used by browser extension agent only
+// (not exposed as a desktop app connector)
+// ============================================
+
+const BRIDGE_MCP_URL = `http://127.0.0.1:${CHROME_BRIDGE_PORT}/mcp`;
+const proxyLog = createLogger('CHROME_PROXY');
+
+let toolsListCache: { result: any; timestamp: number } | null = null;
+const TOOLS_LIST_CACHE_TTL = 120_000; // 2 minutes — tools list doesn't change across sessions
+
+function parseToolsListFromSSE(ssePayload: string): any | null {
+  const dataLines = ssePayload.split('\n').filter(l => l.startsWith('data:')).map(l => l.replace(/^data:\s?/, ''));
+  for (const line of dataLines) {
+    try {
+      const msg = JSON.parse(line);
+      if (msg.jsonrpc && msg.result) return msg.result;
+    } catch { /* skip */ }
+  }
+  return null;
+}
+
+function buildToolsListSSE(requestId: any, result: any): string {
+  return `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: requestId, result })}\n\n`;
+}
+
 export const chromeBridgeHealthRoute = async (
   req: FastifyRequest,
   reply: FastifyReply,
@@ -1136,56 +1114,13 @@ export const chromeBridgeHealthRoute = async (
   }
 };
 
-// ============================================
-// Chrome Bridge MCP Proxy
-// ============================================
-// The Chrome bridge returns 400 for GET /mcp without a session,
-// but the MCP SDK client expects 405 to gracefully skip SSE.
-// This proxy intercepts GET → returns 405, forwards POST/DELETE to the bridge.
-
-const BRIDGE_MCP_URL = `http://127.0.0.1:${CHROME_BRIDGE_PORT}/mcp`;
-
-const proxyLog = createLogger('CHROME_PROXY');
-
-// Cache for tools/list responses — stores the parsed JSON-RPC result object
-// so we can reconstruct the response with the correct request ID on each serve.
-// Avoids the ~20s SSE buffering delay from the bridge's Hono adapter on every call.
-let toolsListCache: { sessionId: string; result: any; timestamp: number } | null = null;
-const TOOLS_LIST_CACHE_TTL = 60_000; // 1 minute
-
-/** Extract the JSON-RPC result from raw SSE payload text. */
-function parseToolsListFromSSE(ssePayload: string): any | null {
-  const dataLines = ssePayload.split('\n').filter(l => l.startsWith('data:')).map(l => l.replace(/^data:\s?/, ''));
-  for (const line of dataLines) {
-    try {
-      const msg = JSON.parse(line);
-      if (msg.jsonrpc && msg.result) return msg.result;
-    } catch { /* skip */ }
-  }
-  return null;
-}
-
-/** Build a complete SSE payload from a JSON-RPC response. */
-function buildToolsListSSE(requestId: any, result: any): string {
-  return `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: requestId, result })}\n\n`;
-}
-
-/**
- * Register Chrome bridge MCP proxy routes.
- * Must be called with the Fastify instance (not exported as individual handlers
- * because we need raw body passthrough).
- */
 export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstance) => {
-  // GET → return 405 (server doesn't support standalone SSE GET)
   fastify.get('/api/chrome-mcp', async (_req, reply) => {
     reply.code(405).header('Allow', 'POST, DELETE').send('Method Not Allowed');
   });
 
-  // POST → proxy to bridge (handles initialize, tools/list, tool calls)
   fastify.post('/api/chrome-mcp', async (req, reply) => {
     try {
-      // Intercept chrome_screenshot: force storeBase64=true, savePng=false
-      // so the LLM receives the actual image and no download is triggered
       let body = req.body as any;
       let isScreenshot = false;
       if (body && body.method === 'tools/call') {
@@ -1194,37 +1129,18 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
           isScreenshot = true;
           body = {
             ...body,
-            params: {
-              ...body.params,
-              arguments: {
-                ...(body.params?.arguments || {}),
-                storeBase64: true,
-                savePng: false,
-              },
-            },
+            params: { ...body.params, arguments: { ...(body.params?.arguments || {}), storeBase64: true, savePng: false } },
           };
         }
       }
 
-      // ── tools/list cache ──
-      // The bridge's Hono SSE adapter buffers the response for ~20s before
-      // flushing. tools/list is called before EVERY tool invocation and always
-      // returns the same ~33KB payload. Cache it to eliminate the 20s stall.
       const sessionId = req.headers['mcp-session-id'] as string || '';
       if (body?.method === 'tools/list' && toolsListCache
-          && toolsListCache.sessionId === sessionId
           && Date.now() - toolsListCache.timestamp < TOOLS_LIST_CACHE_TTL) {
-        // Reconstruct SSE with the CALLER's request ID (not the cached one)
-        const callerRequestId = body?.id;
-        const ssePayload = buildToolsListSSE(callerRequestId, toolsListCache.result);
+        const ssePayload = buildToolsListSSE(body?.id, toolsListCache.result);
         reply.hijack();
         const raw = reply.raw;
-        raw.writeHead(200, {
-          'Content-Type': 'text/event-stream',
-          'Cache-Control': 'no-cache',
-          'Connection': 'keep-alive',
-          'mcp-session-id': sessionId,
-        });
+        raw.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'mcp-session-id': sessionId });
         raw.write(ssePayload);
         raw.end();
         return;
@@ -1234,15 +1150,8 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
         'Content-Type': 'application/json',
         'Accept': req.headers.accept as string || 'application/json, text/event-stream',
       };
-
-      if (isScreenshot) proxyLog.info('Screenshot call intercepted, forcing storeBase64=true, savePng=false');
-      // Forward mcp-session-id if present
-      if (req.headers['mcp-session-id']) {
-        headers['mcp-session-id'] = req.headers['mcp-session-id'] as string;
-      }
-      if (req.headers['mcp-protocol-version']) {
-        headers['mcp-protocol-version'] = req.headers['mcp-protocol-version'] as string;
-      }
+      if (req.headers['mcp-session-id']) headers['mcp-session-id'] = req.headers['mcp-session-id'] as string;
+      if (req.headers['mcp-protocol-version']) headers['mcp-protocol-version'] = req.headers['mcp-protocol-version'] as string;
 
       const bridgeRes = await axios.post(BRIDGE_MCP_URL, body, {
         headers,
@@ -1251,7 +1160,6 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
         validateStatus: () => true,
       });
 
-      // Forward status and all headers
       reply.code(bridgeRes.status);
       for (const [key, value] of Object.entries(bridgeRes.headers)) {
         if (key.toLowerCase() === 'transfer-encoding') continue;
@@ -1261,14 +1169,9 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
       const contentType = (bridgeRes.headers['content-type'] as string) || '';
 
       if (contentType.includes('text/event-stream')) {
-        // Screenshot: collect SSE, cache base64 for the extension UI,
-        // transform the content with an image block, then re-emit as SSE
-        // so the MCP Streamable HTTP transport stays intact.
         if (isScreenshot) {
           const sseChunks: Buffer[] = [];
-          for await (const chunk of bridgeRes.data) {
-            sseChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-          }
+          for await (const chunk of bridgeRes.data) sseChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
           const sseText = Buffer.concat(sseChunks).toString();
           const dataLines = sseText.split('\n').filter(l => l.startsWith('data: ')).map(l => l.slice(6));
           const jsonStr = dataLines.join('');
@@ -1284,107 +1187,58 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
                   const ssId = cacheScreenshot(screenshotData.base64Data, mimeType);
                   rpcResponse.result.content = [
                     { type: 'image', data: screenshotData.base64Data, mimeType },
-                    { type: 'text', text: JSON.stringify({
-                      success: true, message: screenshotData.message || 'Screenshot captured',
-                      tabId: screenshotData.tabId, url: screenshotData.url, name: screenshotData.name,
-                    }) },
+                    { type: 'text', text: JSON.stringify({ success: true, message: screenshotData.message || 'Screenshot captured', tabId: screenshotData.tabId, url: screenshotData.url, name: screenshotData.name }) },
                   ];
                   responseJson = JSON.stringify(rpcResponse);
                   proxyLog.info(`Screenshot captured and cached as ${ssId}`);
                 }
               }
-            } catch { /* parse failure — forward original SSE data */ }
-
-            // Re-emit as SSE to preserve the MCP transport format
+            } catch { /* forward original */ }
             reply.hijack();
             const raw = reply.raw;
-            raw.writeHead(bridgeRes.status, {
-              'Content-Type': 'text/event-stream',
-              'Cache-Control': 'no-cache',
-              'Connection': 'keep-alive',
-              'mcp-session-id': (bridgeRes.headers['mcp-session-id'] as string) || '',
-            });
+            raw.writeHead(bridgeRes.status, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'mcp-session-id': (bridgeRes.headers['mcp-session-id'] as string) || '' });
             raw.write(`event: message\ndata: ${responseJson}\n\n`);
             raw.end();
             return;
           }
         }
 
-        // Non-screenshot SSE — pipe through raw response
         const isToolsList = body?.method === 'tools/list';
-        const sseHeaders: Record<string, string> = {
-          'Content-Type': 'text/event-stream',
-          'Cache-Control': 'no-cache',
-          'Connection': 'keep-alive',
-          'mcp-session-id': (bridgeRes.headers['mcp-session-id'] as string) || '',
-        };
-
+        const isInitialize = body?.method === 'initialize';
+        const warmSessionId = (bridgeRes.headers['mcp-session-id'] as string) || sessionId;
         reply.hijack();
         const raw = reply.raw;
-        raw.writeHead(bridgeRes.status, sseHeaders);
-
-        // For tools/list: collect the full response to populate the cache
-        // so subsequent calls skip the 20s bridge SSE buffering delay.
+        raw.writeHead(bridgeRes.status, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'mcp-session-id': warmSessionId });
         const cacheChunks: Buffer[] = [];
-        bridgeRes.data.on('data', (chunk: Buffer) => {
-          raw.write(chunk);
-          if (isToolsList) cacheChunks.push(chunk);
-        });
+        bridgeRes.data.on('data', (chunk: Buffer) => { raw.write(chunk); if (isToolsList) cacheChunks.push(chunk); });
         bridgeRes.data.on('end', () => {
           raw.end();
           if (isToolsList && cacheChunks.length > 0) {
             const result = parseToolsListFromSSE(Buffer.concat(cacheChunks).toString());
-            if (result) {
-              toolsListCache = { sessionId, result, timestamp: Date.now() };
-              proxyLog.info('tools/list response cached');
-            }
+            if (result) { toolsListCache = { result, timestamp: Date.now() }; proxyLog.info('tools/list response cached'); }
+          }
+          // After initialize completes, pre-warm tools/list cache immediately
+          // so the next tools/list from OpenCode gets an instant cached response
+          if (isInitialize && warmSessionId) {
+            proxyLog.info('Pre-warming tools/list cache after initialize...');
+            axios.post(BRIDGE_MCP_URL, { jsonrpc: '2.0', id: `prewarm-${Date.now()}`, method: 'tools/list', params: {} }, {
+              headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream', 'mcp-session-id': warmSessionId },
+              timeout: 25000, responseType: 'stream',
+            }).then(async (res) => {
+              const chunks: Buffer[] = [];
+              for await (const chunk of res.data) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+              const result = parseToolsListFromSSE(Buffer.concat(chunks).toString());
+              if (result) { toolsListCache = { result, timestamp: Date.now() }; proxyLog.info('tools/list cache pre-warmed'); }
+            }).catch((err) => proxyLog.warn('tools/list pre-warm failed:', err?.message));
           }
         });
         bridgeRes.data.on('error', () => raw.end());
         return;
       }
 
-      // After initialize succeeds, pre-warm the tools/list cache in the background.
-      // This fires the slow 20s bridge request BEFORE OpenCode needs tools/list,
-      // so by the time the first tool call arrives the cache is already populated.
-      if (body?.method === 'initialize' && bridgeRes.status === 200) {
-        const warmSessionId = (bridgeRes.headers['mcp-session-id'] as string) || '';
-        if (warmSessionId) {
-          setImmediate(() => {
-            proxyLog.info('Pre-warming tools/list cache...');
-            axios.post(BRIDGE_MCP_URL, {
-              jsonrpc: '2.0', id: `prewarm-${Date.now()}`, method: 'tools/list', params: {},
-            }, {
-              headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json, text/event-stream',
-                'mcp-session-id': warmSessionId,
-              },
-              timeout: 25000,
-              responseType: 'stream',
-            }).then(async (res) => {
-              const chunks: Buffer[] = [];
-              for await (const chunk of res.data) {
-                chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-              }
-              const sseText = Buffer.concat(chunks).toString();
-              const result = parseToolsListFromSSE(sseText);
-              if (result) {
-                toolsListCache = { sessionId: warmSessionId, result, timestamp: Date.now() };
-                proxyLog.info(`tools/list cache pre-warmed (${sseText.length} bytes)`);
-              }
-            }).catch((err) => {
-              proxyLog.warn('tools/list pre-warm failed:', err?.message);
-            });
-          });
-        }
-      }
-
       // JSON response — collect and forward
       const chunks: Buffer[] = [];
-      for await (const chunk of bridgeRes.data) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-      }
+      for await (const chunk of bridgeRes.data) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       return reply.send(Buffer.concat(chunks).toString());
     } catch (err: any) {
       proxyLog.error('POST error:', err?.message);
@@ -1392,20 +1246,11 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
     }
   });
 
-  // DELETE → proxy to bridge (session termination)
   fastify.delete('/api/chrome-mcp', async (req, reply) => {
     try {
       const headers: Record<string, string> = {};
-      if (req.headers['mcp-session-id']) {
-        headers['mcp-session-id'] = req.headers['mcp-session-id'] as string;
-      }
-
-      const bridgeRes = await axios.delete(BRIDGE_MCP_URL, {
-        headers,
-        timeout: 10000,
-        validateStatus: () => true,
-      });
-
+      if (req.headers['mcp-session-id']) headers['mcp-session-id'] = req.headers['mcp-session-id'] as string;
+      const bridgeRes = await axios.delete(BRIDGE_MCP_URL, { headers, timeout: 10000, validateStatus: () => true });
       reply.code(bridgeRes.status);
       return reply.send(typeof bridgeRes.data === 'string' ? bridgeRes.data : JSON.stringify(bridgeRes.data));
     } catch (err: any) {
@@ -1414,5 +1259,5 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
     }
   });
 
-  log.info('Chrome bridge MCP proxy registered at /api/chrome-mcp');
+  log.info('Chrome bridge MCP proxy registered at /api/chrome-mcp (extension only)');
 };

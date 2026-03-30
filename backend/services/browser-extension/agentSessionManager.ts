@@ -32,6 +32,8 @@ import {
   updateOpencodeSessionId,
   getMessagesPaginated,
 } from './extensionDb.js';
+import axios from 'axios';
+import { CHROME_BRIDGE_PORT } from '../../config.js';
 import { killBridgeProcess, waitForBridge } from '../mcp/chromeBridge.js';
 import { createLogger } from '../../utils/logger.js';
 
@@ -371,6 +373,36 @@ async function connectChromeMcp(sessionState: SessionState): Promise<void> {
   if (!bridgeReady) {
     log.warn('Chrome bridge did not respawn within 15s — browser tools may not work');
   }
+
+  // Pre-warm: initialize + tools/list through the PROXY to populate its cache.
+  // The ~20s SSE buffering delay happens here during setup, not during user's first message.
+  const proxyUrl = `http://127.0.0.1:${PORT}/api/chrome-mcp`;
+  try {
+    log.info('Pre-warming Chrome MCP tools/list via proxy...');
+    const initRes = await axios.post(proxyUrl, {
+      jsonrpc: '2.0', id: 1, method: 'initialize',
+      params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'crux-prewarm', version: '1.0' } },
+    }, {
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream' },
+      timeout: 10000, responseType: 'text', validateStatus: () => true,
+    });
+    const warmSessionId = initRes.headers['mcp-session-id'] as string || '';
+    if (warmSessionId) {
+      await axios.post(proxyUrl, {
+        jsonrpc: '2.0', id: 2, method: 'tools/list', params: {},
+      }, {
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream', 'mcp-session-id': warmSessionId },
+        timeout: 25000, responseType: 'text', validateStatus: () => true,
+      });
+      log.info('Pre-warm complete — proxy cache populated');
+    }
+  } catch (err: any) {
+    log.debug(`Pre-warm failed (non-critical): ${err?.message}`);
+  }
+
+  // Kill the pre-warm session so the bridge is clean for OpenCode
+  await killBridgeProcess();
+  await waitForBridge(10000, 500);
 
   const chromeMcpConfig = {
     type: 'remote' as const,

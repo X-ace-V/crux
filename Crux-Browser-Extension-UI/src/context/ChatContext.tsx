@@ -530,12 +530,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const cancelGeneration = useCallback(async () => {
     if (!state.sessionId || !state.activeRequestId) return;
-    try {
-      await api.cancelRequest(state.sessionId, state.activeRequestId);
-      dispatch({ type: 'MARK_COMPLETE' });
-    } catch {
-      // ignore
-    }
+    // Immediately update UI — don't wait for the backend abort to resolve
+    dispatch({ type: 'MARK_COMPLETE' });
+    api.cancelRequest(state.sessionId, state.activeRequestId).catch(() => {});
   }, [state.sessionId, state.activeRequestId, api]);
 
   // Keep cancelRef in sync so the content script stop button always calls the latest version

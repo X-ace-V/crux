@@ -153,3 +153,4 @@ export const startChromeBridge = async (): Promise<void> => {
 export const stopChromeBridge = async (): Promise<void> => {
   log.debug('Stop requested (no-op — Chrome manages the bridge process)');
 };
+

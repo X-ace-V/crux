@@ -20,8 +20,6 @@ import {
   stopAllSessions,
 } from './services/session/sessionManager.js';
 import { markAllSessionsDirty } from './services/ai/dailySummary.js';
-import { startChromeBridge, stopChromeBridge } from './services/mcp/chromeBridge.js';
-import { isConnectorConnectedGlobal } from './services/mcp/connectors.js';
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
 import { createLogger } from './utils/logger.js';
@@ -82,7 +80,7 @@ await fastify.register(rateLimit, {
 // ============================================
 fastify.addHook('onRequest', async (req, reply) => {
   if (req.url.startsWith('/api/auth/')) return;       // Skip auth routes
-  if (req.url.startsWith('/api/chrome-mcp')) return;  // Skip Chrome MCP proxy (OpenCode connects directly)
+  if (req.url.startsWith('/api/chrome-mcp')) return;  // Skip Chrome MCP proxy (extension agent connects directly)
   if (req.url.startsWith('/api/mcp/oauth/callback') || req.url.startsWith('/api/mcp/opencode-oauth/callback')) return; // OAuth callbacks carry userId in state/pendingFlow
 
   if (!req.url.startsWith('/api/')) return;            // Skip non-API routes
@@ -122,14 +120,6 @@ log.info(`Crux data directory: ${CRUX_DATA_DIR}`);
 // Load built-in MCP configs from static registry + env vars
 loadMCPAuthConfigs();
 
-// Auto-start Chrome bridge if previously connected by any user
-const chromeBridgeConnected = await isConnectorConnectedGlobal('chrome-browser');
-if (chromeBridgeConnected) {
-  startChromeBridge().catch(err => {
-    log.warn('Chrome bridge auto-start failed:', err?.message);
-  });
-}
-
 // Auto-start Telegram bot if token is configured
 if (process.env.TELEGRAM_BOT_TOKEN) {
   try {
@@ -166,7 +156,6 @@ const gracefulShutdown = async (signal: string) => {
   stopSSEHeartbeat();
   try { const tg = getAdapter('telegram'); if (tg) await tg.shutdown(); } catch {}
   try { const dc = getAdapter('discord'); if (dc) await dc.shutdown(); } catch {}
-  try { await stopChromeBridge(); } catch {}
   await fastify.close();
   process.exit(0);
 };

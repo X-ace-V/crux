@@ -106,12 +106,6 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     authType: 'api_key',
   },
   {
-    id: 'chrome-browser',
-    name: 'Chrome Browser',
-    url: 'http://127.0.0.1:3000/api/chrome-mcp',
-    authType: 'none',
-  },
-  {
     id: 'remotion',
     name: 'Remotion Video',
     url: process.env.REMOTION_MCP_URL || 'https://still-feather-l5mwy.run.mcp-use.com/mcp',

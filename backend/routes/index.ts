@@ -121,10 +121,8 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   // Remotion compile route (must be before :id wildcard routes)
   fastify.post('/api/mcp/remotion-compile', { config: { rateLimit: rl('heavy') } }, remotionCompileRoute);
 
-  // Chrome bridge health route (must be before :id wildcard routes)
+  // Chrome bridge health + MCP proxy (used by browser extension agent only, not desktop connector)
   fastify.get('/api/mcp/chrome-browser/health', { config: { rateLimit: rl('read') } }, chromeBridgeHealthRoute);
-
-  // Chrome bridge MCP proxy (intercepts GET→405 so OpenCode doesn't fail on SSE)
   registerChromeMcpProxy(fastify);
 
   // Custom MCP management (must be before :id wildcard routes)
