@@ -465,9 +465,17 @@ html, body {
   transform: scale(0.85);
   transform-origin: top left;
 }
+/* Force list markers white in overlay */
+.overlay-markdown .prose ::marker {
+  color: rgba(255, 255, 255, 0.9) !important;
+}
 /* Force Crux loader white in overlay (always dark backdrop) */
 .overlay-markdown svg circle {
   fill: #ffffff !important;
+}
+/* Force copy button icon white in overlay */
+.overlay-copy-btn img {
+  filter: brightness(0) invert(1) !important;
 }
 
 /* Mobile bottom sheet slide-up */

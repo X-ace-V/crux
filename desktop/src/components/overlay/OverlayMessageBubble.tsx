@@ -2,6 +2,7 @@ import type { Message } from '../../types/chat';
 import MarkdownRenderer from '../chat/MarkdownRenderer';
 import InlineSteps from '../chat/InlineSteps';
 import McpAppCard from '../chat/McpAppCard';
+import CopyButton from '../common/CopyButton';
 import EnterIcon from '../../assets/enter.svg';
 
 interface OverlayMessageBubbleProps {
@@ -97,6 +98,13 @@ const OverlayMessageBubble = ({ message }: OverlayMessageBubbleProps) => {
           </>
         )}
       </div>
+
+      {/* Copy button — show when streaming is complete */}
+      {!message.isStreaming && message.content && (
+        <div className="mt-1 flex items-center overlay-copy-btn">
+          <CopyButton text={message.content} />
+        </div>
+      )}
     </div>
   );
 };
