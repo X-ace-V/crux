@@ -62,10 +62,20 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
   {
     id: 'openrouter', name: 'OpenRouter', darkIcon: OpenRouterWhite, lightIcon: OpenRouterBlack,
     models: [
-      'meta-llama/llama-4-scout:free', 'meta-llama/llama-3.3-70b-instruct:free',
-      'deepseek/deepseek-r1:free', 'deepseek/deepseek-chat-v3.1',
-      'mistralai/mistral-medium-3.1', 'google/gemini-2.5-flash',
-      'qwen/qwen3-235b-a22b:free', 'qwen/qwen3-coder',
+      'openai/gpt-5.4-pro', 'openai/gpt-5.4', 'openai/gpt-5.3-chat', 'openai/gpt-5.3-codex',
+      'openai/gpt-5.2-codex', 'openai/gpt-5.2-chat', 'openai/gpt-5.2-pro', 'openai/gpt-5.2',
+      'openai/gpt-5.1-codex-max', 'openai/gpt-5.1-chat', 'openai/gpt-5.1',
+      'openai/gpt-5-chat', 'openai/gpt-5', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b',
+      'google/gemini-3.1-flash-lite-preview', 'google/gemini-3.1-pro-preview', 'google/gemini-3-flash-preview',
+      'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.6', 'anthropic/claude-opus-4.5',
+      'anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5',
+      'x-ai/grok-4.1-fast', 'x-ai/grok-4-fast', 'x-ai/grok-code-fast-1', 'x-ai/grok-4',
+      'deepseek/deepseek-v3.2',
+      'z-ai/glm-5-turbo', 'z-ai/glm-5', 'z-ai/glm-4.7',
+      'moonshotai/kimi-k2.5',
+      'qwen/qwen3.5-9b', 'qwen/qwen3.5-35b-a3b', 'qwen/qwen3.5-27b',
+      'qwen/qwen3.5-122b-a10b', 'qwen/qwen3.5-plus-02-15', 'qwen/qwen3.5-397b-a17b',
+      'minimax/minimax-m2.7', 'minimax/minimax-m2.5',
     ],
   },
 ];
@@ -79,6 +89,18 @@ export const displayModelName = (model: string): string => {
   if (name.endsWith(':free')) name = name.slice(0, -5);
   return name;
 };
+
+/** Group prefix display names for OpenRouter sub-providers */
+const GROUP_LABELS: Record<string, string> = {
+  openai: 'OpenAI', google: 'Google', anthropic: 'Anthropic',
+  'x-ai': 'Grok', deepseek: 'DeepSeek', 'z-ai': 'ZhipuAI',
+  moonshotai: 'Moonshot', qwen: 'Qwen', minimax: 'MiniMax',
+  'meta-llama': 'Meta Llama', mistralai: 'Mistral',
+};
+
+/** Extract group prefix from a model ID (e.g. "openai/gpt-5" → "openai") */
+const getModelGroup = (model: string): string | null =>
+  model.includes('/') ? model.split('/')[0] : null;
 
 interface ModelSelectMenuProps {
   isOpen: boolean;
@@ -261,26 +283,38 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                 );
               })
             ) : (
-              /* Model List */
-              currentProvider!.models!.map((model) => {
-                const isSelected = selectedModel?.providerId === currentProvider!.id && selectedModel?.modelName === model;
+              /* Model List — with group headers for providers like OpenRouter */
+              (() => {
+                let lastGroup: string | null | undefined = undefined;
+                return currentProvider!.models!.map((model) => {
+                  const isSelected = selectedModel?.providerId === currentProvider!.id && selectedModel?.modelName === model;
+                  const group = getModelGroup(model);
+                  const showHeader = group !== null && group !== lastGroup;
+                  lastGroup = group;
 
-                return (
-                  <button
-                    key={model}
-                    onClick={() => {
-                      onSelectModel({ providerId: currentProvider!.id, modelName: model });
-                      onClose();
-                    }}
-                    className={`
-                      w-full px-4 py-3 rounded-lg text-left text-sm font-family-satoshi transition-colors cursor-pointer
-                      ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
-                    `}
-                  >
-                    {displayModelName(model)}
-                  </button>
-                );
-              })
+                  return (
+                    <div key={model}>
+                      {showHeader && (
+                        <div className={`px-4 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wider font-family-satoshi ${textColor} opacity-40`}>
+                          {GROUP_LABELS[group!] || group}
+                        </div>
+                      )}
+                      <button
+                        onClick={() => {
+                          onSelectModel({ providerId: currentProvider!.id, modelName: model });
+                          onClose();
+                        }}
+                        className={`
+                          w-full px-4 py-3 rounded-lg text-left text-sm font-family-satoshi transition-colors cursor-pointer
+                          ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
+                        `}
+                      >
+                        {displayModelName(model)}
+                      </button>
+                    </div>
+                  );
+                });
+              })()
             )}
           </div>
         </div>
@@ -294,33 +328,40 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
 
   // Single provider: show model list directly
   if (singleProvider && singleProvider.models && singleProvider.models.length > 0) {
+    let lastGroupSingle: string | null | undefined = undefined;
     return (
       <div ref={menuRef} className={`
-        absolute bottom-15 right-12 w-48 z-50 rounded-xl overflow-hidden
+        absolute bottom-15 right-12 w-52 z-50 rounded-xl overflow-hidden overflow-y-auto max-h-80 custom-scrollbar
         flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px]
         ${containerBg} ${borderColor}
       `}>
-        {singleProvider.models.map((model, mIndex) => {
+        {singleProvider.models.map((model) => {
           const isSelected = selectedModel?.providerId === singleProvider.id && selectedModel?.modelName === model;
-          const mFirst = mIndex === 0;
-          const mLast = mIndex === singleProvider.models!.length - 1;
-          const mRounding = mFirst ? 'rounded-t-xl' : mLast ? 'rounded-b-xl' : '';
+          const group = getModelGroup(model);
+          const showHeader = group !== null && group !== lastGroupSingle;
+          lastGroupSingle = group;
 
           return (
-            <button
-              key={model}
-              onClick={() => {
-                onSelectModel({ providerId: singleProvider.id, modelName: model });
-                onClose();
-              }}
-              className={`
-                w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer truncate
-                ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
-              `}
-              title={model}
-            >
-              {displayModelName(model)}
-            </button>
+            <div key={model}>
+              {showHeader && (
+                <div className={`px-2 pt-2.5 pb-0.5 text-[9px] font-semibold uppercase tracking-wider font-family-satoshi ${textColor} opacity-40`}>
+                  {GROUP_LABELS[group!] || group}
+                </div>
+              )}
+              <button
+                onClick={() => {
+                  onSelectModel({ providerId: singleProvider.id, modelName: model });
+                  onClose();
+                }}
+                className={`
+                  w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer truncate
+                  ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
+                `}
+                title={model}
+              >
+                {displayModelName(model)}
+              </button>
+            </div>
           );
         })}
       </div>
@@ -334,14 +375,10 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
       flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px]
       ${containerBg} ${borderColor}
     `}>
-      {filteredProviders.map((provider, index) => {
+      {filteredProviders.map((provider) => {
         const icon = isDark ? provider.darkIcon : provider.lightIcon;
         const hasModels = provider.models && provider.models.length > 0;
         const isHovered = hoveredProvider === provider.id;
-        const isFirst = index === 0;
-        const isLast = index === providerCount - 1;
-        const roundingClass = isFirst ? 'rounded-t-xl' : isLast ? 'rounded-b-xl' : '';
-
         return (
           <div
             key={provider.id}
@@ -371,38 +408,47 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
             </button>
 
             {/* Sub-menu for models - appears on the RIGHT, anchored from bottom so it grows upward */}
-            {hasModels && isHovered && (
-              <div className={`absolute left-full bottom-0 w-48 pl-1`}>
-                <div className={`
-                  rounded-xl overflow-hidden overflow-y-auto max-h-64 flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px] custom-scrollbar
-                  ${containerBg} ${borderColor}
-                `}>
-                  {provider.models!.map((model, mIndex) => {
-                    const isSelected = selectedModel?.providerId === provider.id && selectedModel?.modelName === model;
-                    const mFirst = mIndex === 0;
-                    const mLast = mIndex === provider.models!.length - 1;
-                    const mRounding = mFirst ? 'rounded-t-xl' : mLast ? 'rounded-b-xl' : '';
+            {hasModels && isHovered && (() => {
+              let lastGroupHover: string | null | undefined = undefined;
+              return (
+                <div className={`absolute left-full bottom-0 w-52 pl-1`}>
+                  <div className={`
+                    rounded-xl overflow-hidden overflow-y-auto max-h-80 flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px] custom-scrollbar
+                    ${containerBg} ${borderColor}
+                  `}>
+                    {provider.models!.map((model) => {
+                      const isSelected = selectedModel?.providerId === provider.id && selectedModel?.modelName === model;
+                      const group = getModelGroup(model);
+                      const showHeader = group !== null && group !== lastGroupHover;
+                      lastGroupHover = group;
 
-                    return (
-                      <button
-                        key={model}
-                        onClick={() => {
-                          onSelectModel({ providerId: provider.id, modelName: model });
-                          onClose();
-                        }}
-                        className={`
-                          w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer truncate
-                          ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
-                        `}
-                        title={model}
-                      >
-                        {displayModelName(model)}
-                      </button>
-                    );
-                  })}
+                      return (
+                        <div key={model}>
+                          {showHeader && (
+                            <div className={`px-2 pt-2.5 pb-0.5 text-[9px] font-semibold uppercase tracking-wider font-family-satoshi ${textColor} opacity-40`}>
+                              {GROUP_LABELS[group!] || group}
+                            </div>
+                          )}
+                          <button
+                            onClick={() => {
+                              onSelectModel({ providerId: provider.id, modelName: model });
+                              onClose();
+                            }}
+                            className={`
+                              w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer truncate
+                              ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
+                            `}
+                            title={model}
+                          >
+                            {displayModelName(model)}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         );
       })}
