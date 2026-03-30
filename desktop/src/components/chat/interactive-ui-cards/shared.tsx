@@ -24,10 +24,12 @@ export const ExpandedOverlay = ({ onClose, children }: { onClose: () => void; ch
         className="fixed inset-0 bg-black/60"
         style={{ top: '32px', left: overlayLeft, zIndex: 9998 }}
         onClick={onClose}
+        data-overlay-interactive
       />
       <div
         className="fixed right-5 flex items-center justify-center"
         style={{ top: '52px', bottom: '16px', left: `calc(${overlayLeft} + 20px)`, zIndex: 9999 }}
+        data-overlay-interactive
       >
         <div className="w-full h-full">
           {children}

@@ -462,6 +462,22 @@ export const useCoworkSession = (sse: SSEDeps) => {
     return true;
   }, [sse.resetState, sse.store]);
 
+  // --- Force-reload session from DB when returning from overlay ---
+  // Overlay may have added messages that only exist in the DB
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const sid = (e as CustomEvent).detail?.sessionId;
+      if (sid) {
+        // Clear all caches and force a fresh DB load
+        lastLoadedSessionRef.current = null;
+        sse.store.removeSession(sid);
+        loadSession(sid);
+      }
+    };
+    window.addEventListener('overlay-session-return', handler);
+    return () => window.removeEventListener('overlay-session-return', handler);
+  }, [loadSession, sse.store]);
+
   // --- MAIN URL SYNC EFFECT ---
   // This is the ONLY effect that should react to URL changes
   // In overlay mode, skip URL sync entirely (no router navigation)

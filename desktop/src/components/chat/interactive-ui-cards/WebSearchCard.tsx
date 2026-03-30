@@ -45,6 +45,7 @@ const Lightbox = ({ images, startIndex, onClose }: LightboxProps) => {
       className="fixed inset-0 flex flex-col"
       style={{ zIndex: 99999, backgroundColor: 'rgba(0,0,0,0.97)' }}
       onClick={onClose}
+      data-overlay-interactive
     >
       {/* Close button */}
       <button

@@ -441,6 +441,35 @@ html, body {
   margin-bottom: 0.5em;
 }
 
+/* Compact MCP cards, image grids, and interactive cards inside overlay */
+.overlay-markdown img {
+  max-height: 100px !important;
+  object-fit: cover;
+}
+/* Excalidraw, Canva, Stitch card containers — reduce collapsed height */
+.overlay-markdown [style*="height: 350px"],
+.overlay-markdown [style*="height: 320px"] {
+  height: 160px !important;
+}
+/* Web search image grid — keep readable width, reduce height */
+.overlay-markdown [style*="grid"] {
+  max-height: 130px !important;
+  overflow: hidden;
+}
+/* Image gen card */
+.overlay-markdown .max-w-md {
+  max-width: 220px !important;
+}
+/* Card wrappers — scale down overall */
+.overlay-markdown .rounded-xl {
+  transform: scale(0.85);
+  transform-origin: top left;
+}
+/* Force Crux loader white in overlay (always dark backdrop) */
+.overlay-markdown svg circle {
+  fill: #ffffff !important;
+}
+
 /* Mobile bottom sheet slide-up */
 @keyframes slide-up {
   from {

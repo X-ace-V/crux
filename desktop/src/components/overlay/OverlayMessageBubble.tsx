@@ -1,5 +1,7 @@
 import type { Message } from '../../types/chat';
 import MarkdownRenderer from '../chat/MarkdownRenderer';
+import InlineSteps from '../chat/InlineSteps';
+import McpAppCard from '../chat/McpAppCard';
 import EnterIcon from '../../assets/enter.svg';
 
 interface OverlayMessageBubbleProps {
@@ -35,10 +37,65 @@ const OverlayMessageBubble = ({ message }: OverlayMessageBubbleProps) => {
     );
   }
 
+  // Assistant message — use InlineSteps for rich rendering (same as desktop)
+  const hasInlineBlocks = message.inlineBlocks && message.inlineBlocks.length > 0;
+
+  // Determine inline-rendered vs fallback mcpApps (same logic as desktop MessageBubble)
+  const allText = hasInlineBlocks
+    ? message.inlineBlocks!.filter(b => b.type === 'text').map(b => (b as { type: 'text'; content: string }).content).join('')
+    : (content || '');
+  const inlineRenderedIds = new Set<string>();
+  if (message.mcpApps) {
+    for (const app of message.mcpApps) {
+      if (app.markerId) {
+        if (app.appType === 'generative_ui' || allText.includes(`{ui_card:${app.markerId}}`)) {
+          inlineRenderedIds.add(app.id);
+        }
+      }
+    }
+  }
+  const fallbackMcpApps = message.mcpApps?.filter(app => !inlineRenderedIds.has(app.id)) || [];
+  const webSearchApps = fallbackMcpApps.filter(app => app.appType === 'web_search');
+  const otherFallbackApps = fallbackMcpApps.filter(app => app.appType !== 'web_search');
+
   return (
     <div className={`mb-2 text-sm font-family-satoshi text-white/90 ${message.isStreaming ? 'opacity-80' : ''}`}>
       <div className="overlay-markdown">
-        <MarkdownRenderer content={content} />
+        {hasInlineBlocks ? (
+          <>
+            <InlineSteps
+              blocks={message.inlineBlocks!}
+              isStreaming={message.isStreaming}
+              mcpApps={message.mcpApps}
+              webSearchApps={webSearchApps}
+            />
+            {otherFallbackApps.length > 0 && (
+              <div className="my-2 flex flex-col gap-2">
+                {otherFallbackApps.map((app) => (
+                  <McpAppCard key={app.id} app={app} />
+                ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            {webSearchApps.length > 0 && (
+              <div className="my-2 flex flex-col gap-2">
+                {webSearchApps.map((app) => (
+                  <McpAppCard key={app.id} app={app} />
+                ))}
+              </div>
+            )}
+            <MarkdownRenderer content={content} />
+            {otherFallbackApps.length > 0 && (
+              <div className="my-2 flex flex-col gap-2">
+                {otherFallbackApps.map((app) => (
+                  <McpAppCard key={app.id} app={app} />
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

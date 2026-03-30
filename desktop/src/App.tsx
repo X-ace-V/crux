@@ -47,10 +47,12 @@ function AppShell() {
   }, [sessionId, setOverlayMode]);
   useOverlayShortcut(enterOverlay);
 
-  // Listen for overlay session sync — when overlay closes, navigate to its session
+  // Listen for overlay session sync — when overlay closes, force-reload session from DB
   useEffect(() => {
     const cleanup = window.electronAPI?.onOverlaySessionUpdate?.((returnedSessionId) => {
       if (returnedSessionId) {
+        // Dispatch event so session hook force-reloads from DB
+        window.dispatchEvent(new CustomEvent('overlay-session-return', { detail: { sessionId: returnedSessionId } }));
         navigate(`/c/${returnedSessionId}`, { replace: true });
       }
     });
