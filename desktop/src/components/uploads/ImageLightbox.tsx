@@ -1,11 +1,13 @@
 import { createPortal } from 'react-dom';
+import LogoWhite from '../../assets/logo-white.svg';
 
 interface Props {
   src: string;
   onClose: () => void;
+  showWatermark?: boolean;
 }
 
-const ImageLightbox = ({ src, onClose }: Props) => {
+const ImageLightbox = ({ src, onClose, showWatermark }: Props) => {
   return createPortal(
     <div
       className="fixed inset-0 z-9999 flex items-center justify-center bg-black/95"
@@ -21,13 +23,23 @@ const ImageLightbox = ({ src, onClose }: Props) => {
           <line x1="6" y1="6" x2="18" y2="18" />
         </svg>
       </button>
-      <img
-        src={src}
-        alt="Preview"
-        crossOrigin={src.startsWith('blob:') ? undefined : 'use-credentials'}
-        className="max-w-[90%] max-h-[90vh] object-contain rounded-lg"
-        onClick={(e) => e.stopPropagation()}
-      />
+      <div className="relative" onClick={(e) => e.stopPropagation()}>
+        <img
+          src={src}
+          alt="Preview"
+          crossOrigin={src.startsWith('blob:') ? undefined : 'use-credentials'}
+          className="max-w-[70vw] max-h-[75vh] object-contain rounded-lg"
+        />
+        {showWatermark && (
+          <img
+            src={LogoWhite}
+            alt=""
+            className="absolute bottom-4 right-4 pointer-events-none select-none"
+            style={{ width: '28px', height: '36px', opacity: 0.65 }}
+            draggable={false}
+          />
+        )}
+      </div>
     </div>,
     document.body,
   );

@@ -25,8 +25,8 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
     return (
       <div className="mt-3 mb-2 max-w-md">
         <div
-          className={`image-gen-shimmer rounded-xl overflow-hidden ${
-            isDark ? 'border border-[#333]' : 'border border-[#ddd]'
+          className={`image-gen-shimmer rounded-xl overflow-hidden border ${
+            isDark ? 'border-white/[0.06]' : 'border-black/[0.06]'
           }`}
           style={{
             aspectRatio: app.imageAspectRatio === '16:9' ? '16/9'
@@ -77,35 +77,27 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
 
   // --- Completed with image ---
   if (hasImage) {
+    const aspectRatio = app.imageAspectRatio === '16:9' ? '16/9'
+      : app.imageAspectRatio === '9:16' ? '9/16'
+      : app.imageAspectRatio === '4:3' ? '4/3'
+      : app.imageAspectRatio === '3:4' ? '3/4'
+      : '1/1';
+
     return (
       <div className="mt-3 mb-2 max-w-md">
         <div
           className={`relative rounded-xl overflow-hidden cursor-pointer image-gen-reveal ${
-            isDark ? 'border border-[#333]' : 'border border-[#e0e0e0]'
-          }`}
+            !imageLoaded && !imageError ? 'image-gen-shimmer' : ''
+          } ${isDark ? 'border border-[#333]' : 'border border-[#e0e0e0]'}`}
+          style={!imageLoaded && !imageError ? { aspectRatio, maxHeight: '400px' } : undefined}
           onClick={() => setLightboxOpen(true)}
         >
-          {/* Shimmer placeholder until image loads */}
-          {!imageLoaded && !imageError && (
-            <div
-              className="image-gen-shimmer"
-              style={{
-                aspectRatio: app.imageAspectRatio === '16:9' ? '16/9'
-                  : app.imageAspectRatio === '9:16' ? '9/16'
-                  : app.imageAspectRatio === '4:3' ? '4/3'
-                  : app.imageAspectRatio === '3:4' ? '3/4'
-                  : '1/1',
-                maxHeight: '400px',
-              }}
-            />
-          )}
-
-          {/* Generated image */}
+          {/* Image — absolute + invisible while loading, normal flow once loaded */}
           <img
             src={imageUrl}
             alt={prompt}
             className={`w-full object-contain transition-opacity duration-300 ${
-              imageLoaded ? 'opacity-100' : 'opacity-0 absolute inset-0'
+              imageLoaded ? 'opacity-100' : 'opacity-0 absolute inset-0 w-full h-full'
             }`}
             style={{ maxHeight: '400px' }}
             onLoad={() => setImageLoaded(true)}
@@ -126,7 +118,7 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
               src={LogoWhite}
               alt=""
               className="absolute bottom-3 right-3 pointer-events-none select-none"
-              style={{ width: '32px', height: '32px', opacity: 0.15 }}
+              style={{ width: '24px', height: '32px', opacity: 0.65 }}
               draggable={false}
             />
           )}
@@ -137,6 +129,7 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
           <ImageLightbox
             src={imageUrl}
             onClose={() => setLightboxOpen(false)}
+            showWatermark
           />
         )}
       </div>
