@@ -35,10 +35,6 @@ const SANDBOX_ALLOWED_MIME_TYPES: Record<string, string> = {
   'application/typescript': '.ts',
   'application/zip': '.zip',
   'application/gzip': '.gz',
-  'audio/mpeg': '.mp3',
-  'audio/wav': '.wav',
-  'video/mp4': '.mp4',
-  'video/webm': '.webm',
 };
 
 // Dangerous extensions blocked even if MIME type is spoofed

@@ -66,7 +66,7 @@ export default function AuthPage() {
   }, [mode, name, email, password, allRulesPass, signIn, signUp]);
 
   return (
-    <div className="h-full flex flex-col bg-[#FAF9F5] overflow-y-auto">
+    <div className="h-full flex flex-col bg-light-bg overflow-y-auto">
       {/* Top-right toggle */}
       <div className="flex justify-end px-5 pt-4">
         <span className="text-sm text-[#525252] font-satoshi">
@@ -97,7 +97,7 @@ export default function AuthPage() {
               <button
                 type="button"
                 onClick={googleSignIn}
-                className="w-full py-3.5 rounded-xl border border-[#C0B6B6] bg-white text-sm font-medium text-black font-satoshi cursor-pointer hover:bg-black/[0.03] transition-colors flex items-center justify-center gap-3 shadow-[0px_2px_6px_0px_rgba(0,0,0,0.06)]"
+                className="w-full py-3.5 rounded-xl border border-[#C0B6B6] bg-white text-sm font-medium text-black font-satoshi cursor-pointer hover:bg-black/3 transition-colors flex items-center justify-center gap-3 shadow-[0px_2px_6px_0px_rgba(0,0,0,0.06)]"
               >
                 <img src="/assets/google.svg" alt="Google" className="w-5 h-5" />
                 Google
@@ -154,7 +154,7 @@ export default function AuthPage() {
                 <img
                   src="/assets/password.svg"
                   alt=""
-                  className="absolute left-4 top-1/2 -translate-y-1/2 w-[22px] h-[22px] opacity-40"
+                  className="absolute left-4 top-1/2 -translate-y-1/2 w-5.5 h-5.5 opacity-40"
                 />
                 <input
                   type={showPassword ? 'text' : 'password'}

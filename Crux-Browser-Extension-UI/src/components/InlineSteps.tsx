@@ -212,7 +212,7 @@ function ScreenshotPreview({ src }: { src: string }) {
         <img
           src={src}
           alt="Screenshot"
-          className="w-full max-h-[85px] object-cover object-top rounded-lg transition-transform duration-200 group-hover:scale-[1.02]"
+          className="w-full max-h-21.25 object-cover object-top rounded-lg transition-transform duration-200 group-hover:scale-[1.02]"
         />
       </div>
 

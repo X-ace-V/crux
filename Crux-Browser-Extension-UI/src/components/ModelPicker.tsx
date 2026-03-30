@@ -39,7 +39,7 @@ export default function ModelPicker() {
             : 'cursor-default'
         }`}
       >
-        <span className="text-xs font-medium font-satoshi text-light-text-primary dark:text-white truncate max-w-[140px]">
+        <span className="text-xs font-medium font-satoshi text-light-text-primary dark:text-white truncate max-w-35">
           {currentModel.name}
         </span>
         {canSwitch && (
