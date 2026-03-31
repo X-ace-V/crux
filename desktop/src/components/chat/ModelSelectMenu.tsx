@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
 import useIsMobile from '../../hooks/useIsMobile';
 
@@ -117,14 +118,70 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
   const menuRef = useRef<HTMLDivElement>(null);
   const [hoveredProvider, setHoveredProvider] = useState<string | null>(null);
   const [activeProvider, setActiveProvider] = useState<string | null>(null);
+  const [subMenuStyle, setSubMenuStyle] = useState<React.CSSProperties>({});
+  const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Click-outside handler for desktop dropdown
+  const clearHoverWithDelay = useCallback(() => {
+    hoverTimeoutRef.current = setTimeout(() => setHoveredProvider(null), 100);
+  }, []);
+
+  const keepHover = useCallback((providerId: string) => {
+    if (hoverTimeoutRef.current) { clearTimeout(hoverTimeoutRef.current); hoverTimeoutRef.current = null; }
+    setHoveredProvider(providerId);
+  }, []);
+
+  // Calculate sub-menu position (fixed) based on the hovered row's viewport rect
+  const handleProviderHover = useCallback((providerId: string, e: React.MouseEvent<HTMLDivElement>) => {
+    if (hoverTimeoutRef.current) { clearTimeout(hoverTimeoutRef.current); hoverTimeoutRef.current = null; }
+    setHoveredProvider(providerId);
+    const menuRect = menuRef.current?.getBoundingClientRect();
+    const rowRect = e.currentTarget.getBoundingClientRect();
+    if (!menuRect) return;
+
+    const subMenuWidth = 212;
+    const gap = 4;
+    const topPad = 52; // clear the header/title bar
+    const edgePad = 8;
+    const spaceRight = window.innerWidth - menuRect.right;
+
+    const style: React.CSSProperties = {
+      position: 'fixed',
+      width: 208,
+      zIndex: 9999,
+    };
+
+    if (spaceRight >= subMenuWidth) {
+      style.left = menuRect.right + gap;
+    } else {
+      style.left = menuRect.left - subMenuWidth;
+    }
+    style.left = Math.max(edgePad, Math.min(style.left as number, window.innerWidth - 208 - edgePad));
+
+    // Vertical: center the sub-menu on the hovered row, then clamp within viewport
+    const maxH = Math.min(320, window.innerHeight - topPad - edgePad);
+    const rowCenter = rowRect.top + rowRect.height / 2;
+    let top = rowCenter - maxH / 2;
+    // Clamp: don't overflow bottom
+    if (top + maxH > window.innerHeight - edgePad) {
+      top = window.innerHeight - edgePad - maxH;
+    }
+    // Clamp: don't go above header
+    top = Math.max(topPad, top);
+    style.top = top;
+    style.maxHeight = Math.min(maxH, window.innerHeight - top - edgePad);
+
+    setSubMenuStyle(style);
+  }, []);
+
+  // Click-outside handler for desktop dropdown (accounts for portal sub-menu)
   useEffect(() => {
     if (!isOpen || isMobile) return;
 
     const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        onClose();
+      const target = e.target as Node;
+      if (menuRef.current && !menuRef.current.contains(target)) {
+        const closest = (e.target as HTMLElement).closest?.('[data-model-submenu]');
+        if (!closest) onClose();
       }
     };
 
@@ -177,7 +234,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
 
     return (
       <div ref={menuRef} className={`
-        absolute bottom-15 right-12 w-52 z-50 rounded-xl overflow-visible
+        absolute bottom-15 right-0 w-52 z-50 rounded-xl overflow-visible
         flex flex-col shadow-lg border-[0.5px] p-4
         ${containerBg} ${borderColor}
       `}>
@@ -331,7 +388,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
     let lastGroupSingle: string | null | undefined = undefined;
     return (
       <div ref={menuRef} className={`
-        absolute bottom-15 right-12 w-52 z-50 rounded-xl overflow-hidden overflow-y-auto max-h-80 custom-scrollbar
+        absolute bottom-15 right-0 w-52 z-50 rounded-xl overflow-hidden overflow-y-auto max-h-80 custom-scrollbar
         flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px]
         ${containerBg} ${borderColor}
       `}>
@@ -369,90 +426,102 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
   }
 
   // Multiple providers: hover sub-menus
-  return (
-    <div ref={menuRef} className={`
-      absolute bottom-15 right-12 w-44 z-50 rounded-xl overflow-visible
-      flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px]
-      ${containerBg} ${borderColor}
-    `}>
-      {filteredProviders.map((provider) => {
-        const icon = isDark ? provider.darkIcon : provider.lightIcon;
-        const hasModels = provider.models && provider.models.length > 0;
-        const isHovered = hoveredProvider === provider.id;
-        return (
-          <div
-            key={provider.id}
-            className="relative"
-            onMouseEnter={() => setHoveredProvider(provider.id)}
-            onMouseLeave={() => setHoveredProvider(null)}
-          >
-            <button
-              onClick={() => {
-                if (!hasModels) {
-                  onSelectModel({ providerId: provider.id, modelName: provider.name });
-                  onClose();
-                }
-              }}
-              className={`
-                w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
-                ${textColor} ${hoverColor} cursor-pointer
-              `}
-            >
-              <img src={icon} alt={provider.name} className="w-4 h-4" />
-              <span className="flex-1 text-left">{provider.name}</span>
-              {hasModels && (
-                <svg className="w-3 h-3 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                </svg>
-              )}
-            </button>
+  // Render the sub-menu via portal so it escapes any overflow/positioning context
+  const hoveredProviderData = hoveredProvider
+    ? filteredProviders.find(p => p.id === hoveredProvider)
+    : null;
+  const showSubMenu = hoveredProviderData?.models && hoveredProviderData.models.length > 0;
 
-            {/* Sub-menu for models - appears on the RIGHT, anchored from bottom so it grows upward */}
-            {hasModels && isHovered && (() => {
-              let lastGroupHover: string | null | undefined = undefined;
-              return (
-                <div className={`absolute left-full bottom-0 w-52 pl-1`}>
-                  <div className={`
-                    rounded-xl overflow-hidden overflow-y-auto max-h-80 flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px] custom-scrollbar
-                    ${containerBg} ${borderColor}
-                  `}>
-                    {provider.models!.map((model) => {
-                      const isSelected = selectedModel?.providerId === provider.id && selectedModel?.modelName === model;
-                      const group = getModelGroup(model);
-                      const showHeader = group !== null && group !== lastGroupHover;
-                      lastGroupHover = group;
+  const subMenuPortal = showSubMenu ? createPortal(
+    <div
+      data-model-submenu
+      style={subMenuStyle}
+      className={`
+        rounded-xl overflow-hidden overflow-y-auto flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px] custom-scrollbar
+        ${containerBg} ${borderColor}
+      `}
+      onMouseEnter={() => keepHover(hoveredProviderData!.id)}
+      onMouseLeave={clearHoverWithDelay}
+    >
+      {(() => {
+        let lastGroupHover: string | null | undefined = undefined;
+        return hoveredProviderData!.models!.map((model) => {
+          const isSelected = selectedModel?.providerId === hoveredProviderData!.id && selectedModel?.modelName === model;
+          const group = getModelGroup(model);
+          const showHeader = group !== null && group !== lastGroupHover;
+          lastGroupHover = group;
 
-                      return (
-                        <div key={model}>
-                          {showHeader && (
-                            <div className={`px-2 pt-2.5 pb-0.5 text-[9px] font-semibold uppercase tracking-wider font-family-satoshi ${textColor} opacity-40`}>
-                              {GROUP_LABELS[group!] || group}
-                            </div>
-                          )}
-                          <button
-                            onClick={() => {
-                              onSelectModel({ providerId: provider.id, modelName: model });
-                              onClose();
-                            }}
-                            className={`
-                              w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer truncate
-                              ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
-                            `}
-                            title={model}
-                          >
-                            {displayModelName(model)}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
+          return (
+            <div key={model}>
+              {showHeader && (
+                <div className={`px-2 pt-2.5 pb-0.5 text-[9px] font-semibold uppercase tracking-wider font-family-satoshi ${textColor} opacity-40`}>
+                  {GROUP_LABELS[group!] || group}
                 </div>
-              );
-            })()}
-          </div>
-        );
-      })}
-    </div>
+              )}
+              <button
+                onClick={() => {
+                  onSelectModel({ providerId: hoveredProviderData!.id, modelName: model });
+                  onClose();
+                }}
+                className={`
+                  w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer truncate
+                  ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
+                `}
+                title={model}
+              >
+                {displayModelName(model)}
+              </button>
+            </div>
+          );
+        });
+      })()}
+    </div>,
+    document.body,
+  ) : null;
+
+  return (
+    <>
+      <div ref={menuRef} className={`
+        absolute bottom-15 right-0 w-44 z-50 rounded-xl overflow-visible
+        flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px]
+        ${containerBg} ${borderColor}
+      `}>
+        {filteredProviders.map((provider) => {
+          const icon = isDark ? provider.darkIcon : provider.lightIcon;
+          const hasModels = provider.models && provider.models.length > 0;
+          return (
+            <div
+              key={provider.id}
+              className="relative"
+              onMouseEnter={(e) => hasModels ? handleProviderHover(provider.id, e) : keepHover(provider.id)}
+              onMouseLeave={clearHoverWithDelay}
+            >
+              <button
+                onClick={() => {
+                  if (!hasModels) {
+                    onSelectModel({ providerId: provider.id, modelName: provider.name });
+                    onClose();
+                  }
+                }}
+                className={`
+                  w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
+                  ${textColor} ${hoverColor} cursor-pointer
+                `}
+              >
+                <img src={icon} alt={provider.name} className="w-4 h-4" />
+                <span className="flex-1 text-left">{provider.name}</span>
+                {hasModels && (
+                  <svg className="w-3 h-3 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                  </svg>
+                )}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {subMenuPortal}
+    </>
   );
 };
 

@@ -367,7 +367,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const containerStyle: React.CSSProperties = {
     position: 'fixed',
     left: position.x,
-    zIndex: 9999,
+    zIndex: (isPlusMenuOpen || isModelMenuOpen || isFileMenuOpen) ? 10001 : 9999,
     width: 520,
   };
 

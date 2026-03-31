@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { MODEL_PROVIDERS, displayModelName, GROUP_LABELS, getModelGroup } from '../chat/ModelSelectMenu';
 import type { SelectedModel } from '../../types/cowork';
 
@@ -23,13 +24,64 @@ const OverlayModelMenu = ({
 }: OverlayModelMenuProps) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [hoveredProvider, setHoveredProvider] = useState<string | null>(null);
+  const [subMenuStyle, setSubMenuStyle] = useState<React.CSSProperties>({});
+  const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearHoverWithDelay = useCallback(() => {
+    hoverTimeoutRef.current = setTimeout(() => setHoveredProvider(null), 100);
+  }, []);
+
+  const keepHover = useCallback((providerId: string) => {
+    if (hoverTimeoutRef.current) { clearTimeout(hoverTimeoutRef.current); hoverTimeoutRef.current = null; }
+    setHoveredProvider(providerId);
+  }, []);
+
+  const handleProviderHover = useCallback((providerId: string, e: React.MouseEvent<HTMLDivElement>) => {
+    if (hoverTimeoutRef.current) { clearTimeout(hoverTimeoutRef.current); hoverTimeoutRef.current = null; }
+    setHoveredProvider(providerId);
+    const menuRect = menuRef.current?.getBoundingClientRect();
+    const rowRect = e.currentTarget.getBoundingClientRect();
+    if (!menuRect) return;
+
+    const subWidth = 196;
+    const gap = 4;
+    const edgePad = 8;
+    const spaceRight = window.innerWidth - menuRect.right;
+
+    const style: React.CSSProperties = {
+      position: 'fixed',
+      width: 192,
+      zIndex: 10003,
+    };
+
+    if (spaceRight >= subWidth + gap) {
+      style.left = menuRect.right + gap;
+    } else {
+      style.left = menuRect.left - subWidth - gap;
+    }
+    style.left = Math.max(edgePad, Math.min(style.left as number, window.innerWidth - 192 - edgePad));
+
+    const maxH = Math.min(320, window.innerHeight - edgePad * 2);
+    const rowCenter = rowRect.top + rowRect.height / 2;
+    let top = rowCenter - maxH / 2;
+    if (top + maxH > window.innerHeight - edgePad) {
+      top = window.innerHeight - edgePad - maxH;
+    }
+    top = Math.max(edgePad, top);
+    style.top = top;
+    style.maxHeight = Math.min(maxH, window.innerHeight - top - edgePad);
+
+    setSubMenuStyle(style);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) { setHoveredProvider(null); return; }
 
     const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        onClose();
+      const target = e.target as HTMLElement;
+      if (menuRef.current && !menuRef.current.contains(target)) {
+        const closest = target.closest?.('[data-overlay-submenu]');
+        if (!closest) onClose();
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -42,9 +94,12 @@ const OverlayModelMenu = ({
     ? MODEL_PROVIDERS.filter((p) => availableProviderIds.includes(p.id))
     : MODEL_PROVIDERS;
 
+  const menuWidth = 176; // w-44 = 11rem = 176px
+  const clampedLeft = Math.min(anchorRect.left, window.innerWidth - menuWidth - 8);
+
   const menuStyle: React.CSSProperties = {
     position: 'fixed',
-    left: anchorRect.left,
+    left: Math.max(8, clampedLeft),
     zIndex: 10002,
   };
 
@@ -119,7 +174,60 @@ const OverlayModelMenu = ({
     );
   }
 
-  // Multiple providers: show provider list with hover sub-menus
+  // Multiple providers: show provider list with hover sub-menus (portal for sub-menu)
+  const hoveredProviderData = hoveredProvider
+    ? filteredProviders.find(p => p.id === hoveredProvider)
+    : null;
+  const showSubMenu = hoveredProviderData?.models && hoveredProviderData.models.length > 0;
+
+  const subMenuPortal = showSubMenu ? createPortal(
+    <div
+      data-overlay-submenu
+      data-overlay-interactive
+      style={subMenuStyle}
+      className="
+        rounded-xl flex flex-col py-1.5 px-1.5 shadow-2xl pointer-events-auto
+        backdrop-blur-2xl bg-black/60
+        border border-white/20 overflow-y-auto custom-scrollbar
+      "
+      onMouseEnter={() => keepHover(hoveredProviderData!.id)}
+      onMouseLeave={clearHoverWithDelay}
+    >
+      {(() => {
+        let lastGroup: string | null = null;
+        return hoveredProviderData!.models!.map((model) => {
+          const isSelected = selectedModel?.providerId === hoveredProviderData!.id && selectedModel?.modelName === model;
+          const group = getModelGroup(model);
+          const showGroupHeader = group && group !== lastGroup;
+          if (group) lastGroup = group;
+
+          return (
+            <div key={model}>
+              {showGroupHeader && (
+                <div className="px-2 pt-2 pb-0.5 text-[9px] font-semibold uppercase tracking-wider text-white/40 font-family-satoshi">
+                  {GROUP_LABELS[group!] || group}
+                </div>
+              )}
+              <button
+                onClick={() => {
+                  onSelectModel({ providerId: hoveredProviderData!.id, modelName: model });
+                  onClose();
+                }}
+                className={`
+                  w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer
+                  ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
+                `}
+              >
+                {displayModelName(model)}
+              </button>
+            </div>
+          );
+        });
+      })()}
+    </div>,
+    document.body,
+  ) : null;
+
   return (
     <>
     <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
@@ -129,20 +237,16 @@ const OverlayModelMenu = ({
       border border-white/20 shadow-2xl
       flex flex-col py-1.5 px-1.5
     ">
-      {filteredProviders.map((provider, index) => {
+      {filteredProviders.map((provider) => {
         const icon = provider.darkIcon;
         const hasModels = provider.models && provider.models.length > 0;
-        const isHovered = hoveredProvider === provider.id;
-        const isFirst = index === 0;
-        const isLast = index === filteredProviders.length - 1;
-        const roundingClass = isFirst ? 'rounded-t-xl' : isLast ? 'rounded-b-xl' : '';
 
         return (
           <div
             key={provider.id}
             className="relative"
-            onMouseEnter={() => setHoveredProvider(provider.id)}
-            onMouseLeave={() => setHoveredProvider(null)}
+            onMouseEnter={(e) => hasModels ? handleProviderHover(provider.id, e) : keepHover(provider.id)}
+            onMouseLeave={clearHoverWithDelay}
           >
             <button
               onClick={() => {
@@ -164,52 +268,11 @@ const OverlayModelMenu = ({
                 </svg>
               )}
             </button>
-
-            {hasModels && isHovered && (
-              <div className="absolute left-full top-0 w-48 pl-1">
-                <div className="
-                  rounded-xl flex flex-col py-1.5 px-1.5 shadow-lg
-                  backdrop-blur-2xl bg-black/60
-                  border border-white/20 max-h-80 overflow-y-auto custom-scrollbar
-                ">
-                  {(() => {
-                    let lastGroup: string | null = null;
-                    return provider.models!.map((model) => {
-                      const isSelected = selectedModel?.providerId === provider.id && selectedModel?.modelName === model;
-                      const group = getModelGroup(model);
-                      const showGroupHeader = group && group !== lastGroup;
-                      if (group) lastGroup = group;
-
-                      return (
-                        <div key={model}>
-                          {showGroupHeader && (
-                            <div className="px-2 pt-2 pb-0.5 text-[9px] font-semibold uppercase tracking-wider text-white/40 font-family-satoshi">
-                              {GROUP_LABELS[group!] || group}
-                            </div>
-                          )}
-                          <button
-                            onClick={() => {
-                              onSelectModel({ providerId: provider.id, modelName: model });
-                              onClose();
-                            }}
-                            className={`
-                              w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer
-                              ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
-                            `}
-                          >
-                            {displayModelName(model)}
-                          </button>
-                        </div>
-                      );
-                    });
-                  })()}
-                </div>
-              </div>
-            )}
           </div>
         );
       })}
     </div>
+    {subMenuPortal}
     </>
   );
 };
