@@ -409,6 +409,25 @@ const firePrompt = async (
     const { buffer, mimetype, filename } = msg.fileAttachment;
     const sessionPath = sessionState.sandboxPath || sessionState.folderPath;
 
+    // Enforce file size limits for video/audio
+    const isVideo = mimetype.startsWith('video/');
+    const isAudio = mimetype.startsWith('audio/');
+    const MAX_VIDEO_SIZE = 30 * 1024 * 1024; // 30MB
+    const MAX_AUDIO_SIZE = 10 * 1024 * 1024; // 10MB
+
+    if (isVideo && buffer.length > MAX_VIDEO_SIZE) {
+      const sizeMB = (buffer.length / 1024 / 1024).toFixed(1);
+      await adapter.sendTextMessage(msg.channelUserId, `Video file too large (${sizeMB}MB). Maximum allowed: 30MB`);
+      busySessions.delete(sessionState.sessionId);
+      return;
+    }
+    if (isAudio && buffer.length > MAX_AUDIO_SIZE) {
+      const sizeMB = (buffer.length / 1024 / 1024).toFixed(1);
+      await adapter.sendTextMessage(msg.channelUserId, `Audio file too large (${sizeMB}MB). Maximum allowed: 10MB`);
+      busySessions.delete(sessionState.sessionId);
+      return;
+    }
+
     if (sessionPath) {
       const fileDest = path.join(sessionPath, filename);
       fs.writeFileSync(fileDest, buffer);

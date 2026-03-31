@@ -9,13 +9,17 @@ import { personalizationTools } from './personalization-tools.js';
 import { generativeUiTools } from './generative-ui-tools.js';
 import { webSearchImagesTools } from './web-search-images.js';
 import { imageGenTools } from './image-gen-tools.js';
+import { mediaAnalysisTools } from './media-analysis-tools.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('CUSTOM_TOOLS');
 
 export const CustomToolsPlugin: Plugin = async () => {
   const hasGeminiKey = !!process.env.GEMINI_API_KEY;
-  log.info(`Image vision: enabled (auto-injects via chat.message hook) | Image gen: ${hasGeminiKey ? 'enabled (GEMINI_API_KEY found)' : 'disabled (no GEMINI_API_KEY)'}`);
+  const hasOpenRouterKey = !!process.env.OPENROUTER_API_KEY;
+  const hasMediaAnalysis = hasGeminiKey || hasOpenRouterKey;
+  const hasImageGen = hasGeminiKey || hasOpenRouterKey;
+  log.info(`Image vision: enabled (auto-injects via chat.message hook) | Image gen: ${hasImageGen ? 'enabled' : 'disabled (no GEMINI/OPENROUTER key)'} | Media analysis: ${hasMediaAnalysis ? 'enabled' : 'disabled (no GEMINI/OPENROUTER key)'}`);
 
   return {
     tool: {
@@ -29,8 +33,10 @@ export const CustomToolsPlugin: Plugin = async () => {
       ...generativeUiTools,
       // Rich web search with images (web_search_images)
       ...webSearchImagesTools,
-      // Image generation via Gemini (available when GEMINI_API_KEY is configured)
-      ...(hasGeminiKey ? imageGenTools : {}),
+      // Image generation via Gemini or OpenRouter (available when either key is configured)
+      ...(hasImageGen ? imageGenTools : {}),
+      // Video/audio analysis via Gemini or OpenRouter (available when either key is configured)
+      ...(hasMediaAnalysis ? mediaAnalysisTools : {}),
     },
 
     // Auto-detect image file paths/URLs in user messages and inject them
