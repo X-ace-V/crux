@@ -1,64 +1,178 @@
-import { useMemo } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import type { Attachment } from '../../types/chat';
+import AudioIcon from '../../assets/audio.svg';
+import PdfIcon from '../../assets/pdf-in.svg';
+import DocsIcon from '../../assets/docs-in.svg';
 
 interface FileChipProps {
   attachment: Attachment;
   onRemove?: (id: string) => void;
 }
 
-const FileChip = ({ attachment, onRemove }: FileChipProps) => {
-  const displayName = attachment.file?.name || attachment.name || attachment.id;
+const TEXT_EXTS = new Set([
+  'txt', 'md', 'json', 'csv', 'xml', 'html', 'css', 'js', 'ts', 'tsx', 'jsx',
+  'py', 'java', 'c', 'cpp', 'rs', 'go', 'rb', 'php', 'sh', 'yaml', 'yml', 'toml',
+]);
+const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'mpeg', 'avi']);
+const AUDIO_EXTS = new Set(['mp3', 'wav']);
 
-  const extension = useMemo(() => {
-    const ext = displayName.split('.').pop() || '';
-    return ext.toUpperCase().substring(0, 4); // Max 4 chars to fit nice
-  }, [displayName]);
+/** Read first N chars from a File object */
+const readFilePreview = (file: File, maxChars = 400): Promise<string> =>
+  new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve((reader.result as string).slice(0, maxChars));
+    reader.onerror = () => resolve('');
+    reader.readAsText(file.slice(0, maxChars));
+  });
 
-  const bgColor = useMemo(() => {
-    const ext = extension.toLowerCase();
+// ─── Sub-components ──────────────────────────────────────────
 
-    // PDF
-    if (ext === 'pdf') return '#FF5C5C';
+/** Document page thumbnail with real text preview */
+const DocPreview = ({ attachment }: { attachment: Attachment }) => {
+  const [preview, setPreview] = useState<string>('');
 
-    // Images
-    if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'].includes(ext)) {
-      return '#5C5CFF';
+  useEffect(() => {
+    if (attachment.file) {
+      readFilePreview(attachment.file).then(setPreview);
     }
+  }, [attachment.file]);
 
-    // Video
-    if (['mp4', 'webm', 'mov', 'mpeg', 'avi'].includes(ext)) {
-      return '#8B5CF6';
-    }
-
-    // Audio
-    if (['mp3', 'wav'].includes(ext)) {
-      return '#F59E0B';
-    }
-
-    // Code
-    if (['js', 'ts', 'py', 'tsx', 'jsx', 'html', 'css', 'json', 'java', 'c', 'cpp', 'rs', 'go'].includes(ext)) {
-      return '#FF5C77';
-    }
-
-    // Others
-    return '#5CFF5C';
-  }, [extension]);
+  const lines = preview
+    ? preview.split('\n').slice(0, 20)
+    : Array.from({ length: 8 }, () => '');
 
   return (
-    <div className="relative group w-full h-full">
-      <div
-        className="
-          w-full h-full rounded-2xl flex items-center justify-center
-          text-white font-bold text-sm tracking-wide shadow-xs
-          transition-transform select-none
-        "
-        style={{ backgroundColor: bgColor }}
-        title={displayName}
-      >
-        {extension}
+    <div className="w-full h-full rounded-lg bg-gray-100 dark:bg-[#2a2a30] shadow-sm flex flex-col overflow-hidden p-1.5">
+      <div className="flex-1 overflow-hidden">
+        {lines.map((line, i) => (
+          <div
+            key={i}
+            className="text-[4px] leading-[5.5px] text-gray-800 dark:text-gray-300 whitespace-pre overflow-hidden font-mono"
+          >
+            {line || '\u00A0'}
+          </div>
+        ))}
       </div>
+    </div>
+  );
+};
 
-      {/* Optional Remove Button (only appears if onRemove is provided) */}
+/** PDF thumbnail — renders first page via canvas */
+const PdfPreview = ({ attachment }: { attachment: Attachment }) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [rendered, setRendered] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const render = async () => {
+      try {
+        const pdfjsLib = await import('pdfjs-dist');
+        pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+
+        let data: ArrayBuffer;
+        if (attachment.file) {
+          data = await attachment.file.arrayBuffer();
+        } else if (attachment.url) {
+          const res = await fetch(attachment.url, { credentials: 'include' });
+          data = await res.arrayBuffer();
+        } else return;
+
+        const pdf = await pdfjsLib.getDocument({ data }).promise;
+        const page = await pdf.getPage(1);
+        const viewport = page.getViewport({ scale: 0.3 });
+        const canvas = canvasRef.current;
+        if (!canvas || cancelled) return;
+
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        const ctx = canvas.getContext('2d')!;
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        if (!cancelled) setRendered(true);
+      } catch {
+        // PDF render failed — show fallback
+      }
+    };
+
+    render();
+    return () => { cancelled = true; };
+  }, [attachment.file, attachment.url]);
+
+  return (
+    <div className="w-full h-full rounded-lg bg-gray-100 dark:bg-[#2a2a30] shadow-sm flex items-center justify-center overflow-hidden">
+      <canvas
+        ref={canvasRef}
+        className={`max-w-full max-h-full object-contain ${rendered ? '' : 'hidden'}`}
+      />
+      {!rendered && (
+        <img src={PdfIcon} alt="PDF" className="w-8 h-8" />
+      )}
+    </div>
+  );
+};
+
+/** Video thumbnail — browser renders first frame */
+const VideoPreview = ({ attachment }: { attachment: Attachment }) => {
+  const src = useMemo(() => {
+    if (attachment.file) return URL.createObjectURL(attachment.file);
+    return attachment.url || '';
+  }, [attachment.file, attachment.url]);
+
+  return (
+    <div className="w-full h-full rounded-lg bg-black/80 overflow-hidden">
+      <video
+        src={src}
+        muted
+        preload="metadata"
+        className="w-full h-full object-cover"
+        onLoadedData={(e) => {
+          // Seek to 0.5s for a better thumbnail than a black first frame
+          (e.target as HTMLVideoElement).currentTime = 0.5;
+        }}
+      />
+    </div>
+  );
+};
+
+/** Audio thumbnail — uses audio.svg from assets */
+const AudioPreview = () => (
+  <div className="w-full h-full rounded-lg flex items-center justify-center" style={{ backgroundColor: '#ffad1f' }}>
+    <img src={AudioIcon} alt="Audio" className="w-8 h-8" />
+  </div>
+);
+
+// ─── Main Component ──────────────────────────────────────────
+
+const FileChip = ({ attachment, onRemove }: FileChipProps) => {
+  const displayName = attachment.file?.name || attachment.name || attachment.id;
+  const ext = useMemo(() => (displayName.split('.').pop() || '').toLowerCase(), [displayName]);
+
+  const isVideo = VIDEO_EXTS.has(ext);
+  const isAudio = AUDIO_EXTS.has(ext);
+  const isPdf = ext === 'pdf';
+  const isText = TEXT_EXTS.has(ext);
+
+  let content: React.ReactNode;
+  if (isVideo) {
+    content = <VideoPreview attachment={attachment} />;
+  } else if (isAudio) {
+    content = <AudioPreview />;
+  } else if (isPdf) {
+    content = <PdfPreview attachment={attachment} />;
+  } else if (isText) {
+    content = <DocPreview attachment={attachment} />;
+  } else {
+    // Generic file — show a page icon with extension
+    content = (
+      <div className="w-full h-full rounded-lg bg-gray-100 dark:bg-[#2a2a30] shadow-sm flex items-center justify-center">
+        <img src={DocsIcon} alt={ext} className="w-8 h-8" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative group w-full h-full" title={displayName}>
+      {content}
       {onRemove && (
         <button
           onClick={(e) => {

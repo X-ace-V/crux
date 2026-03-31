@@ -44,6 +44,7 @@
     "axios": "^1.13.6",
     "discord.js": "^14.25.1",
     "katex": "^0.16.27",
+    "pdfjs-dist": "^5.6.205",
     "qrcode.react": "^4.2.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

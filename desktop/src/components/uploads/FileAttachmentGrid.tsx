@@ -58,22 +58,24 @@ const FileAttachmentGrid = memo(({ attachments, onRemove }: FileAttachmentGridPr
               ))}
               <div
                 key={att.id}
-                className="relative group rounded-2xl overflow-hidden"
+                className="relative group"
                 style={{ width: px, height: px }}
               >
-                {isImage ? (
-                  <button
-                    onClick={() => setLightboxSrc(getAttSrc(att))}
-                    className="w-full h-full cursor-pointer focus:outline-none"
-                  >
-                    <AttachmentImage
-                      attachment={att}
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
-                ) : (
-                  <FileChip attachment={att} onRemove={onRemove} />
-                )}
+                <div className="w-full h-full rounded-2xl overflow-hidden">
+                  {isImage ? (
+                    <button
+                      onClick={() => setLightboxSrc(getAttSrc(att))}
+                      className="w-full h-full cursor-pointer focus:outline-none"
+                    >
+                      <AttachmentImage
+                        attachment={att}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ) : (
+                    <FileChip attachment={att} onRemove={onRemove} />
+                  )}
+                </div>
                 {onRemove && (
                   <button
                     onClick={(e) => { e.stopPropagation(); onRemove(att.id); }}

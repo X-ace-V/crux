@@ -35,20 +35,22 @@ const FileAttachmentRow = ({ attachments, onRemove }: FileAttachmentRowProps) =>
     <>
       <div className="flex gap-2 overflow-x-auto w-full pb-1 pt-3 px-4 code-scrollbar">
         {items.map(({ att, isImage }) => (
-          <div key={att.id} className={`relative group shrink-0 w-12 h-12 rounded-xl overflow-hidden ${att.error ? 'ring-2 ring-red-500 opacity-60' : ''} ${att.uploading ? 'opacity-50 animate-pulse' : ''}`}>
-            {isImage ? (
-              <button
-                onClick={() => setLightboxSrc(getAttSrc(att))}
-                className="w-full h-full cursor-pointer focus:outline-none"
-              >
-                <AttachmentImage
-                  attachment={att}
-                  className="w-full h-full object-cover"
-                />
-              </button>
-            ) : (
-              <FileChip attachment={att} />
-            )}
+          <div key={att.id} className={`relative group shrink-0 w-12 h-12 ${att.error ? 'ring-2 ring-red-500 opacity-60' : ''} ${att.uploading ? 'opacity-50 animate-pulse' : ''}`}>
+            <div className="w-full h-full rounded-xl overflow-hidden">
+              {isImage ? (
+                <button
+                  onClick={() => setLightboxSrc(getAttSrc(att))}
+                  className="w-full h-full cursor-pointer focus:outline-none"
+                >
+                  <AttachmentImage
+                    attachment={att}
+                    className="w-full h-full object-cover"
+                  />
+                </button>
+              ) : (
+                <FileChip attachment={att} />
+              )}
+            </div>
             {onRemove && (
               <button
                 onClick={(e) => { e.stopPropagation(); onRemove(att.id); }}
