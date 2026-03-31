@@ -3,12 +3,17 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+// @ts-ignore — ffprobe-static has no type declarations
+import ffprobePath from 'ffprobe-static';
 import { getUserPaths } from '../config.js';
 import { getSession as smGetSession } from '../services/session/sessionManager.js';
 import { saveUploadedImage, getUploadedImageFromDb } from '../services/browser-extension/extensionDb.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('UPLOAD');
+const execFileAsync = promisify(execFile);
 
 const ALLOWED_MIME_TYPES: Record<string, string> = {
   'image/png': '.png',
@@ -17,6 +22,29 @@ const ALLOWED_MIME_TYPES: Record<string, string> = {
   'image/gif': '.gif',
   'image/webp': '.webp',
 };
+
+const ALLOWED_VIDEO_MIME_TYPES: Record<string, string> = {
+  'video/mp4': '.mp4',
+  'video/webm': '.webm',
+  'video/quicktime': '.mov',
+  'video/mpeg': '.mpeg',
+};
+
+const ALLOWED_AUDIO_MIME_TYPES: Record<string, string> = {
+  'audio/mpeg': '.mp3',
+  'audio/mp3': '.mp3',
+  'audio/wav': '.wav',
+};
+
+// Combined media types (video + audio) for upload validation
+const ALLOWED_MEDIA_MIME_TYPES: Record<string, string> = {
+  ...ALLOWED_VIDEO_MIME_TYPES,
+  ...ALLOWED_AUDIO_MIME_TYPES,
+};
+
+// Max file sizes for media analysis
+const MAX_VIDEO_FILE_SIZE = 30 * 1024 * 1024; // 30MB for video
+const MAX_AUDIO_FILE_SIZE = 10 * 1024 * 1024; // 10MB for audio
 
 // Sandbox mode allows additional safe document types but blocks executables
 const SANDBOX_ALLOWED_MIME_TYPES: Record<string, string> = {
@@ -48,6 +76,30 @@ const BLOCKED_EXTENSIONS = new Set([
 
 // Upload directory is now per-user — created by ensureUserDataDir on start-session
 
+/**
+ * Use ffprobe to detect if a media file contains video or audio-only streams.
+ * Solves the WhatsApp audio-in-mp4 problem where MIME says video/mp4 but file has no video track.
+ */
+async function probeMediaStreams(filePath: string): Promise<{ hasVideo: boolean; hasAudio: boolean }> {
+  try {
+    const { stdout } = await execFileAsync(ffprobePath.path, [
+      '-v', 'quiet',
+      '-print_format', 'json',
+      '-show_streams',
+      filePath,
+    ], { timeout: 10000 });
+
+    const result = JSON.parse(stdout);
+    const streams: Array<{ codec_type: string }> = result.streams || [];
+    const hasVideo = streams.some(s => s.codec_type === 'video');
+    const hasAudio = streams.some(s => s.codec_type === 'audio');
+    return { hasVideo, hasAudio };
+  } catch (err) {
+    log.warn(`ffprobe failed for ${filePath}: ${(err as Error).message}. Falling back to MIME type.`);
+    return { hasVideo: false, hasAudio: false };
+  }
+}
+
 export interface UploadedImage {
   id: string;
   filename: string;
@@ -56,6 +108,8 @@ export interface UploadedImage {
   path: string;
   size: number;
   isImage: boolean;
+  isVideo: boolean;
+  isAudio: boolean;
   sandboxFilePath?: string | null;
 }
 
@@ -90,6 +144,9 @@ export const uploadImageRoute = async (
       : true;
 
     const isImage = !!ALLOWED_MIME_TYPES[data.mimetype];
+    const isVideo = !!ALLOWED_VIDEO_MIME_TYPES[data.mimetype];
+    const isAudio = !!ALLOWED_AUDIO_MIME_TYPES[data.mimetype];
+    const isMedia = isVideo || isAudio;
 
     // Block dangerous file extensions regardless of mode
     const fileExt = path.extname(data.filename).toLowerCase();
@@ -100,18 +157,31 @@ export const uploadImageRoute = async (
     }
 
     // Validate MIME type based on mode
+    // Images and media (video/audio) are allowed in all modes.
     // In sandbox mode, allow all non-dangerous files (dangerous extensions already blocked above).
     // Browsers often misdetect MIME types (e.g. .ts → video/mp2t), so we rely on extension blocking.
-    if (!isSandbox && !isImage) {
+    if (!isSandbox && !isImage && !isMedia) {
       return reply.code(400).send({
-        error: `Invalid file type. Allowed: ${Object.keys(ALLOWED_MIME_TYPES).join(', ')}`,
+        error: `Invalid file type. Allowed: images, video (${Object.keys(ALLOWED_VIDEO_MIME_TYPES).join(', ')}), audio (${Object.keys(ALLOWED_AUDIO_MIME_TYPES).join(', ')})`,
       });
     }
 
     const id = randomUUID();
-    const ext = ALLOWED_MIME_TYPES[data.mimetype] || path.extname(data.filename) || '';
+    const ext = ALLOWED_MIME_TYPES[data.mimetype] || ALLOWED_MEDIA_MIME_TYPES[data.mimetype] || path.extname(data.filename) || '';
     const uniqueName = `${id}${ext}`;
     const buffer = await data.toBuffer();
+
+    // Enforce separate size limits for video and audio
+    if (isVideo && buffer.length > MAX_VIDEO_FILE_SIZE) {
+      return reply.code(400).send({
+        error: `Video file too large (${(buffer.length / 1024 / 1024).toFixed(1)}MB). Maximum allowed: ${MAX_VIDEO_FILE_SIZE / 1024 / 1024}MB`,
+      });
+    }
+    if (isAudio && buffer.length > MAX_AUDIO_FILE_SIZE) {
+      return reply.code(400).send({
+        error: `Audio file too large (${(buffer.length / 1024 / 1024).toFixed(1)}MB). Maximum allowed: ${MAX_AUDIO_FILE_SIZE / 1024 / 1024}MB`,
+      });
+    }
 
     let filePath: string;
     let sandboxFilePath: string | null = null;
@@ -124,6 +194,34 @@ export const uploadImageRoute = async (
     if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
     filePath = path.join(uploadsDir, uniqueName);
     fs.writeFileSync(filePath, buffer);
+
+    // For media files with video MIME type, use ffprobe to detect actual streams.
+    // Solves audio-only .mp4 files (e.g., WhatsApp voice notes) being misclassified as video.
+    let finalIsVideo = isVideo;
+    let finalIsAudio = isAudio;
+
+    if (isMedia) {
+      const streams = await probeMediaStreams(filePath);
+      if (isVideo && !streams.hasVideo && streams.hasAudio) {
+        // MIME says video but file has no video track — it's actually audio
+        finalIsVideo = false;
+        finalIsAudio = true;
+        log.info(`ffprobe: "${data.filename}" is audio-only despite video/mp4 MIME type`);
+      } else if (isVideo && streams.hasVideo) {
+        log.debug(`ffprobe: "${data.filename}" confirmed as video`);
+      } else if (isAudio) {
+        log.debug(`ffprobe: "${data.filename}" confirmed as audio`);
+      }
+
+      // Re-check size limit if reclassified from video to audio
+      if (finalIsAudio && !isAudio && buffer.length > MAX_AUDIO_FILE_SIZE) {
+        // Clean up already-saved file
+        fs.unlinkSync(filePath);
+        return reply.code(400).send({
+          error: `Audio file too large (${(buffer.length / 1024 / 1024).toFixed(1)}MB). Maximum allowed: ${MAX_AUDIO_FILE_SIZE / 1024 / 1024}MB`,
+        });
+      }
+    }
 
     if (isSandbox && sessionState?.sandboxPath) {
       // Sandbox mode: also write to sandbox directory so the agent can access the file
@@ -141,6 +239,8 @@ export const uploadImageRoute = async (
       path: filePath,
       size: buffer.length,
       isImage,
+      isVideo: finalIsVideo,
+      isAudio: finalIsAudio,
       sandboxFilePath,
     };
 
@@ -162,7 +262,8 @@ export const uploadImageRoute = async (
       }
     }
 
-    log.info(`Saved: ${uniqueName} (${data.mimetype}, ${buffer.length} bytes, image: ${isImage})`);
+    const mediaLabel = finalIsVideo ? ', video' : finalIsAudio ? ', audio' : isImage ? ', image' : '';
+    log.info(`Saved: ${uniqueName} (${data.mimetype}, ${buffer.length} bytes${mediaLabel})`);
 
     return {
       success: true,
@@ -199,18 +300,20 @@ export const getImageRoute = async (
         mimeType: dbImage.mimeType,
         path: dbImage.path,
         size: dbImage.size,
-        isImage: true,
+        isImage: dbImage.mimeType.startsWith('image/'),
+        isVideo: dbImage.mimeType.startsWith('video/'),
+        isAudio: dbImage.mimeType.startsWith('audio/'),
       };
       uploadedImages.set(id, image);
     }
   }
 
   if (!image) {
-    return reply.code(404).send({ error: 'Image not found' });
+    return reply.code(404).send({ error: 'File not found' });
   }
 
   if (!fs.existsSync(image.path)) {
-    return reply.code(404).send({ error: 'Image file missing from disk' });
+    return reply.code(404).send({ error: 'File missing from disk' });
   }
 
   const buffer = fs.readFileSync(image.path);
@@ -245,6 +348,8 @@ export const registerGeneratedImage = (
     path: filePath,
     size,
     isImage: true,
+    isVideo: false,
+    isAudio: false,
   };
   uploadedImages.set(id, image);
   try {
@@ -277,19 +382,21 @@ export const getImageAsBase64 = async (id: string, username?: string): Promise<{
         mimeType: dbImage.mimeType,
         path: dbImage.path,
         size: dbImage.size,
-        isImage: true,
+        isImage: dbImage.mimeType.startsWith('image/'),
+        isVideo: dbImage.mimeType.startsWith('video/'),
+        isAudio: dbImage.mimeType.startsWith('audio/'),
       };
       uploadedImages.set(id, image);
     }
   }
 
   if (!image) {
-    log.warn(`Image not found: ${id}`);
+    log.warn(`File not found: ${id}`);
     return null;
   }
 
   if (!fs.existsSync(image.path)) {
-    log.warn(`Image file missing: ${image.path}`);
+    log.warn(`File missing: ${image.path}`);
     return null;
   }
 

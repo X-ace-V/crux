@@ -54,7 +54,7 @@ await fastify.register(cors, {
 
 await fastify.register(multipart, {
   limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB max
+    fileSize: 30 * 1024 * 1024, // 30MB max (video uploads)
   },
 });
 

@@ -13,6 +13,7 @@ import {
 } from '../../services/storage/database.js';
 import { ensureUserDataDir } from '../../services/storage/storage.js';
 import { generateTitle } from '../../services/ai/titleGenerator.js';
+import { analyzeMedia, isMediaAnalysisAvailable } from '../../services/ai/mediaAnalysis.js';
 import { getImageAsBase64, getUploadedImage } from '../upload.js';
 import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../../services/storage/apiKeys.js';
 import { authenticate } from '../../services/session/opencode.js';
@@ -134,18 +135,32 @@ interface ChatBody {
 // Build parts array for OpenCode prompt
 async function buildPromptParts(
   message: string,
-  images?: ChatImage[]
+  images?: ChatImage[],
+  username?: string,
+  activeProvider?: string,
 ): Promise<Array<{ type: 'text'; text: string } | { type: 'file'; url: string; mime: string; name?: string }>> {
   const parts: Array<{ type: 'text'; text: string } | { type: 'file'; url: string; mime: string; name?: string }> = [];
 
-  // Separate image uploads from non-image file uploads
+  // Separate image uploads from non-image file uploads and media (video/audio) uploads
   const imageUploads: ChatImage[] = [];
   const fileUploads: { name: string; sandboxPath: string }[] = [];
+  const mediaUploads: { id: string; name: string; path: string; mimeType: string; mediaType: 'video' | 'audio' }[] = [];
 
   if (images && images.length > 0) {
     for (const img of images) {
       const uploaded = getUploadedImage(img.id);
-      if (uploaded && !uploaded.isImage && uploaded.sandboxFilePath) {
+      if (!uploaded) continue;
+
+      if (uploaded.isVideo || uploaded.isAudio) {
+        // Video/audio file — will be analyzed via media analysis service
+        mediaUploads.push({
+          id: img.id,
+          name: uploaded.originalName,
+          path: uploaded.path,
+          mimeType: uploaded.mimeType,
+          mediaType: uploaded.isVideo ? 'video' : 'audio',
+        });
+      } else if (!uploaded.isImage && uploaded.sandboxFilePath) {
         // Non-image file already in sandbox — agent can access it directly
         fileUploads.push({ name: uploaded.originalName, sandboxPath: uploaded.sandboxFilePath });
       } else {
@@ -155,6 +170,7 @@ async function buildPromptParts(
   }
 
   const hasImages = imageUploads.length > 0;
+  const hasMedia = mediaUploads.length > 0;
 
   // Add images first (if any)
   if (hasImages) {
@@ -172,6 +188,27 @@ async function buildPromptParts(
         log.debug(`Added image: ${img.id} (${imageData.mimeType})`);
       } else {
         log.warn(`Failed to load image: ${img.id}`);
+      }
+    }
+  }
+
+  // Analyze media files (video/audio) via dedicated analysis service
+  const mediaAnalysisResults: string[] = [];
+  if (hasMedia) {
+    for (const media of mediaUploads) {
+      log.info(`Analyzing ${media.mediaType}: ${media.name} (${media.mimeType})`);
+      const result = await analyzeMedia(media.path, media.mimeType, media.mediaType, username, undefined, activeProvider);
+
+      if (result.success) {
+        mediaAnalysisResults.push(
+          `[${media.mediaType.toUpperCase()} ANALYSIS — "${media.name}" via ${result.provider}/${result.model}]\n${result.analysis}`
+        );
+        log.info(`${media.mediaType} analysis complete for ${media.name} (${result.analysis.length} chars)`);
+      } else {
+        mediaAnalysisResults.push(
+          `[${media.mediaType.toUpperCase()} ANALYSIS FAILED — "${media.name}"]\n${result.analysis}`
+        );
+        log.warn(`${media.mediaType} analysis failed for ${media.name}: ${result.analysis}`);
       }
     }
   }
@@ -199,6 +236,12 @@ async function buildPromptParts(
       : '';
 
     textMessage = `${imageText} Please analyze the image(s) directly - they are already visible to you in this message.${imagePathInfo}\n\nUser message: ${message}`;
+  }
+
+  // Add media analysis results as context for the agent
+  if (mediaAnalysisResults.length > 0) {
+    const mediaContext = mediaAnalysisResults.join('\n\n---\n\n');
+    textMessage = `The user uploaded media file(s) that have been analyzed for you. Use the analysis below to help the user.\n\n${mediaContext}\n\nUser message: ${message}`;
   }
 
   // Add context about non-image files uploaded to sandbox
@@ -430,7 +473,8 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           const sandboxFilePath = path.join(activeState.sandboxPath, uploaded.originalName);
           fs.copyFileSync(uploaded.path, sandboxFilePath);
           uploaded.sandboxFilePath = sandboxFilePath;
-          uploaded.isImage = !!uploaded.mimeType.startsWith('image/');
+          // Note: do NOT re-derive isImage/isVideo/isAudio from mimeType here —
+          // ffprobe already set them correctly during upload (e.g., audio-only .mp4 files).
           log.debug(`Deferred sandbox copy: ${sandboxFilePath}`);
         }
       }
@@ -502,8 +546,8 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       });
     }
 
-    // Build prompt parts with images
-    const parts = await buildPromptParts(message, images);
+    // Build prompt parts with images and media analysis
+    const parts = await buildPromptParts(message, images, chatSlug, provider);
 
     // Measure token distribution before sending
     const currentSystemPrompt = activeState.isSandboxMode
