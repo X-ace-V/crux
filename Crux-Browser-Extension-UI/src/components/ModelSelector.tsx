@@ -46,7 +46,7 @@ export default function ModelSelector() {
       </button>
 
       {open && canSwitch && (
-        <div className="absolute bottom-full right-0 mb-2 w-48 rounded-xl shadow-lg border border-light-stroke dark:border-dark-stroke bg-light-input dark:bg-dark-input overflow-hidden animate-fade-in z-50">
+        <div className="absolute bottom-full right-0 mb-2 w-44 rounded-xl shadow-lg border border-light-stroke dark:border-dark-stroke bg-light-input dark:bg-dark-input animate-fade-in z-50 py-1.5 px-1.5">
           {engines.map((engine) => {
             const meta = getProviderMeta(engine.id);
             const icon = meta
@@ -62,19 +62,14 @@ export default function ModelSelector() {
                   if (firstModel) setEngine(engine.id, firstModel.id);
                   setOpen(false);
                 }}
-                className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-satoshi transition-colors cursor-pointer ${
+                className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-xs font-satoshi transition-colors cursor-pointer text-light-text-primary dark:text-white ${
                   isSelected
-                    ? 'bg-accent-surface dark:bg-accent-dark-surface text-light-text-primary dark:text-white'
-                    : 'hover:bg-accent-tint dark:hover:bg-accent-dark-tint text-light-text-primary dark:text-white'
+                    ? 'bg-accent-surface dark:bg-accent-dark-surface'
+                    : 'hover:bg-accent-tint dark:hover:bg-accent-dark-tint'
                 }`}
               >
                 <img src={icon} alt={engine.name} className="w-4 h-4" />
                 <span className="font-medium">{meta?.name || engine.name}</span>
-                {isSelected && (
-                  <svg className="w-3.5 h-3.5 ml-auto text-accent" viewBox="0 0 20 20" fill="currentColor">
-                    <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clipRule="evenodd" />
-                  </svg>
-                )}
               </button>
             );
           })}

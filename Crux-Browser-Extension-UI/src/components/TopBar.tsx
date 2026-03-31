@@ -59,14 +59,14 @@ export default function TopBar() {
           </button>
 
           {menuOpen && (
-            <div className="absolute top-full right-0 mt-1 w-48 rounded-xl shadow-lg border border-light-stroke dark:border-dark-stroke bg-light-input dark:bg-dark-input overflow-hidden animate-fade-in z-50">
+            <div className="absolute top-full right-0 mt-1 w-44 rounded-xl shadow-lg border border-light-stroke dark:border-dark-stroke bg-light-input dark:bg-dark-input animate-fade-in z-50 py-1.5 px-1.5">
               {/* Chats */}
               <button
                 onClick={() => {
                   setMenuOpen(false);
                   setHistoryOpen(true);
                 }}
-                className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-satoshi hover:bg-accent-tint dark:hover:bg-accent-dark-tint transition-colors cursor-pointer text-light-text-primary dark:text-white"
+                className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-xs font-satoshi hover:bg-accent-tint dark:hover:bg-accent-dark-tint transition-colors cursor-pointer text-light-text-primary dark:text-white"
               >
                 <img
                   src={isDark ? '/assets/chat-white.svg' : '/assets/chat-black.svg'}
@@ -82,17 +82,17 @@ export default function TopBar() {
                   toggleTheme();
                   setMenuOpen(false);
                 }}
-                className="w-full flex items-center justify-between px-4 py-2.5 text-sm font-satoshi hover:bg-accent-tint dark:hover:bg-accent-dark-tint transition-colors cursor-pointer text-light-text-primary dark:text-white"
+                className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs font-satoshi hover:bg-accent-tint dark:hover:bg-accent-dark-tint transition-colors cursor-pointer text-light-text-primary dark:text-white"
               >
                 <span>Dark Mode</span>
                 <div
                   className={`w-9 h-5 rounded-full relative transition-colors ${
-                    isDark ? 'bg-accent' : 'bg-light-stroke'
+                    isDark ? 'bg-white' : 'bg-light-stroke'
                   }`}
                 >
                   <div
-                    className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
-                      isDark ? 'translate-x-4' : 'translate-x-0.5'
+                    className={`absolute top-0.5 w-4 h-4 rounded-full shadow transition-transform ${
+                      isDark ? 'translate-x-4 bg-[#212121]' : 'translate-x-0.5 bg-white'
                     }`}
                   />
                 </div>

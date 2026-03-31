@@ -25,15 +25,12 @@ const _chrome = (globalThis as any).chrome as any | undefined;
  *  Google uses a 4-color array; all others use a single hex string.
  */
 const PROVIDER_GLOW_COLORS: Record<string, string | string[]> = {
-  codex:    '#FFFFFF',                                         // OpenAI — white
-  claude:   '#D97757',                                         // Anthropic — warm terracotta
-  gemini:   ['#F14336', '#FBBB00', '#28B446', '#518EF8'],      // Google — 4-color
-  deepseek: '#4D6BFE',                                         // Deepseek — periwinkle blue
-  minimax:  '#EB3568',                                         // Minimax — hot pink
-  grok:     '#736CD3',                                         // Grok — mauve purple
-  qwen:     '#5849E2',                                         // Qwen — vibrant purple
-  moonshot: '#219EFF',                                         // Moonshot — sky blue
-  glm:      '#1C7FF8',                                         // Z.AI — cobalt blue
+  codex:      '#FFFFFF',                                       // OpenAI — white
+  claude:     '#D97757',                                       // Anthropic — warm terracotta
+  gemini:     ['#F14336', '#FBBB00', '#28B446', '#518EF8'],    // Google — 4-color
+  grok:       '#736CD3',                                       // Grok — mauve purple
+  groq:       '#f3f3ee',                                       // Groq — off-white
+  openrouter: '#7375f2',                                       // OpenRouter — indigo
 };
 
 const DEFAULT_GLOW_COLOR = '#B9E0A6';
@@ -451,10 +448,27 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       const { engines } = await api.getEngines();
       dispatch({ type: 'SET_ENGINES', engines });
       if (engines.length > 0 && !state.selectedEngine) {
-        const first = engines[0];
-        const firstModel = first.models[0];
-        if (firstModel) {
-          dispatch({ type: 'SET_ENGINE', engineId: first.id, modelId: firstModel.id });
+        // Try to restore last selected engine/model from localStorage
+        let restored = false;
+        try {
+          const saved = localStorage.getItem('crux-ext-engine');
+          if (saved) {
+            const { engineId, modelId } = JSON.parse(saved);
+            const engine = engines.find(e => e.id === engineId);
+            const model = engine?.models.find(m => m.id === modelId);
+            if (engine && model) {
+              dispatch({ type: 'SET_ENGINE', engineId, modelId });
+              restored = true;
+            }
+          }
+        } catch {}
+
+        if (!restored) {
+          const first = engines[0];
+          const firstModel = first.models[0];
+          if (firstModel) {
+            dispatch({ type: 'SET_ENGINE', engineId: first.id, modelId: firstModel.id });
+          }
         }
       }
     } catch {
@@ -597,6 +611,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const setEngine = useCallback((engineId: string, modelId: string) => {
     dispatch({ type: 'SET_ENGINE', engineId, modelId });
+    try { localStorage.setItem('crux-ext-engine', JSON.stringify({ engineId, modelId })); } catch {}
   }, []);
 
   const clearError = useCallback(() => {

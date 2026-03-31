@@ -26,41 +26,23 @@ const PROVIDERS: Record<string, ProviderMeta> = {
     darkIcon: '/assets/gemini.svg',
     lightIcon: '/assets/gemini.svg',
   },
-  deepseek: {
-    name: 'Deepseek',
-    providerId: 'deepseek',
-    darkIcon: '/assets/deepseek.svg',
-    lightIcon: '/assets/deepseek.svg',
-  },
-  moonshot: {
-    name: 'Moonshot AI',
-    providerId: 'moonshot',
-    darkIcon: '/assets/moonshot-white.svg',
-    lightIcon: '/assets/moonshot-black.svg',
-  },
-  glm: {
-    name: 'Z.AI',
-    providerId: 'zai',
-    darkIcon: '/assets/zai-white.svg',
-    lightIcon: '/assets/zai-black.svg',
-  },
-  qwen: {
-    name: 'Qwen',
-    providerId: 'qwen',
-    darkIcon: '/assets/qwen.svg',
-    lightIcon: '/assets/qwen.svg',
-  },
-  minimax: {
-    name: 'Minimax',
-    providerId: 'minimax',
-    darkIcon: '/assets/minimax.svg',
-    lightIcon: '/assets/minimax.svg',
-  },
   grok: {
     name: 'Grok',
     providerId: 'grok',
     darkIcon: '/assets/grok-white.svg',
     lightIcon: '/assets/grok-black.svg',
+  },
+  groq: {
+    name: 'Groq',
+    providerId: 'groq',
+    darkIcon: '/assets/groq-white.svg',
+    lightIcon: '/assets/groq-black.svg',
+  },
+  openrouter: {
+    name: 'OpenRouter',
+    providerId: 'openrouter',
+    darkIcon: '/assets/openrouter-white.svg',
+    lightIcon: '/assets/openrouter-black.svg',
   },
 };
 
