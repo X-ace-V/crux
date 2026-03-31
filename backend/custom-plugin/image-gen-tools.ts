@@ -1,6 +1,6 @@
 // custom-plugin/image-gen-tools.ts
-// Image generation tool using Gemini 3.1 Flash Image Preview
-// Available when GEMINI_API_KEY or OPENROUTER_API_KEY is configured (gated in custom-tools.ts)
+// Image generation tool using Gemini 3.1 Flash Image Preview or OpenAI gpt-image-1.5
+// Available when GEMINI_API_KEY, OPENAI_API_KEY, or OPENROUTER_API_KEY is configured (gated in custom-tools.ts)
 // Saves generated image to a temp file and returns the path
 // (avoids sending large base64 data through the SDK event stream)
 
@@ -16,9 +16,19 @@ const log = createLogger('IMAGE_GEN');
 // Same model on both providers
 const GEMINI_IMAGE_MODEL = 'gemini-3.1-flash-image-preview';
 const OPENROUTER_IMAGE_MODEL = 'google/gemini-3.1-flash-image-preview';
+const OPENAI_IMAGE_MODEL = 'gpt-image-1.5';
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
+const OPENAI_IMAGES_ENDPOINT = 'https://api.openai.com/v1/images/generations';
+
+const ASPECT_RATIO_TO_OPENAI_SIZE: Record<string, string> = {
+  '1:1': '1024x1024',
+  '16:9': '1536x1024',
+  '9:16': '1024x1536',
+  '4:3': '1536x1024',
+  '3:4': '1024x1536',
+};
 
 /**
  * Generate image via Google Gemini direct API.
@@ -112,6 +122,51 @@ async function generateViaOpenRouter(apiKey: string, prompt: string): Promise<{ 
   return { base64: dataUrlMatch[2], mimeType: dataUrlMatch[1], text };
 }
 
+/**
+ * Generate image via OpenAI Images API (gpt-image-1.5).
+ */
+async function generateViaOpenAI(
+  apiKey: string,
+  prompt: string,
+  aspectRatio: string,
+): Promise<{ base64: string; mimeType: string; text: string } | string> {
+  const size = ASPECT_RATIO_TO_OPENAI_SIZE[aspectRatio] || '1024x1024';
+
+  const response = await fetch(OPENAI_IMAGES_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: OPENAI_IMAGE_MODEL,
+      prompt,
+      n: 1,
+      size,
+      response_format: 'b64_json',
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    log.error(`OpenAI Image API error (${response.status}):`, errText);
+    if (response.status === 400 && (errText.includes('safety') || errText.includes('content_policy'))) {
+      return 'Image generation was blocked by safety filters. Please try a different prompt.';
+    }
+    return `OpenAI image generation failed (status ${response.status}).`;
+  }
+
+  const data = await response.json() as Record<string, any>;
+  const imageData = data?.data?.[0];
+  if (!imageData?.b64_json) return 'No image was generated. Try rephrasing your prompt.';
+
+  return {
+    base64: imageData.b64_json,
+    mimeType: 'image/png',
+    text: imageData.revised_prompt || '',
+  };
+}
+
 export const imageGenTools = {
   generate_image: {
     description: `Generate an image from a text description using AI.
@@ -130,13 +185,14 @@ IMPORTANT: The generated image is automatically displayed as a visual card in th
     }) {
       const { prompt, aspect_ratio = '1:1' } = args;
       const geminiKey = process.env.GEMINI_API_KEY;
+      const openaiKey = process.env.OPENAI_API_KEY;
       const openrouterKey = process.env.OPENROUTER_API_KEY;
 
-      if (!geminiKey && !openrouterKey) {
+      if (!geminiKey && !openaiKey && !openrouterKey) {
         log.warn('No API key available for image generation');
         return JSON.stringify({
           success: false,
-          warning: 'Image generation requires a Google or OpenRouter API key.',
+          warning: 'Image generation requires a Google, OpenAI, or OpenRouter API key.',
         });
       }
 
@@ -146,14 +202,20 @@ IMPORTANT: The generated image is automatically displayed as a visual card in th
         let result: { base64: string; mimeType: string; text: string } | string | null = null;
         let usedProvider = 'none';
 
-        // Try Google direct first (native endpoint), then OpenRouter fallback
+        // Provider chain: Google → OpenAI → OpenRouter
         if (geminiKey) {
           result = await generateViaGoogle(geminiKey, prompt);
           usedProvider = 'google';
         }
 
+        if ((!result || typeof result === 'string') && openaiKey) {
+          if (geminiKey) log.info('Google image gen failed → falling back to OpenAI');
+          result = await generateViaOpenAI(openaiKey, prompt, aspect_ratio);
+          usedProvider = 'openai';
+        }
+
         if ((!result || typeof result === 'string') && openrouterKey) {
-          if (geminiKey) log.info('Google image gen failed → falling back to OpenRouter');
+          if (geminiKey || openaiKey) log.info(`${usedProvider} image gen failed → falling back to OpenRouter`);
           result = await generateViaOpenRouter(openrouterKey, prompt);
           usedProvider = 'openrouter';
         }

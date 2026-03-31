@@ -54,10 +54,10 @@ Your output must be:
 
 // Cheapest/fastest models per provider — title gen is a trivial task
 const TITLE_MODELS: Record<string, string> = {
-  google: 'gemini-2.0-flash-lite',
-  openai: 'gpt-4o-mini',
-  anthropic: 'claude-haiku-4-5-20251001',
-  grok: 'grok-3-mini-fast',
+  google: 'gemini-2.5-flash-lite',
+  openai: 'gpt-5-nano',
+  anthropic: 'claude-3-haiku',
+  grok: 'grok-4.1-fast',
   groq: 'gemma2-9b-it',
   openrouter: 'openai/gpt-oss-20b',
 };
