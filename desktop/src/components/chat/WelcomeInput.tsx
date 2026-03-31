@@ -186,6 +186,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   // Sandbox mode = no folder connected
   const isSandboxMode = !coworkContext?.folderPath;
 
+  // Check if media analysis is available (Google or OpenRouter key exists)
+  const hasMediaAnalysis = availableProviderIds?.some(
+    (id) => id === 'google' || id === 'openrouter'
+  ) ?? false;
+
   const processFiles = useCallback(async (files: File[]) => {
     for (const file of files) {
       // Check limit before adding
@@ -197,9 +202,33 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
       const attachmentId = Math.random().toString(36).substring(7);
 
-      // In folder mode, only allow images
-      if (!isSandboxMode && !file.type.startsWith('image/')) {
-        console.warn('[Upload] Skipping non-image file (folder mode):', file.name);
+      // Allow media files (video/audio) if media analysis is available
+      const isMediaFile = file.type.startsWith('video/') || file.type.startsWith('audio/');
+
+      // In folder mode, only allow images + media (if media analysis available)
+      if (!isSandboxMode && !file.type.startsWith('image/') && !(isMediaFile && hasMediaAnalysis)) {
+        console.warn('[Upload] Skipping file (folder mode, no media analysis):', file.name);
+        continue;
+      }
+
+      // Block media files if no Google/OpenRouter key
+      if (isMediaFile && !hasMediaAnalysis) {
+        showToast('Video/audio analysis requires a Google or OpenRouter API key', 'error');
+        continue;
+      }
+
+      // Enforce file size limits for media files
+      const isVideoFile = file.type.startsWith('video/');
+      const isAudioFile = file.type.startsWith('audio/');
+      const MAX_VIDEO_SIZE = 30 * 1024 * 1024; // 30MB
+      const MAX_AUDIO_SIZE = 10 * 1024 * 1024; // 10MB
+
+      if (isVideoFile && file.size > MAX_VIDEO_SIZE) {
+        showToast(`Video file too large (${(file.size / 1024 / 1024).toFixed(1)}MB). Max: 30MB`, 'error');
+        continue;
+      }
+      if (isAudioFile && file.size > MAX_AUDIO_SIZE) {
+        showToast(`Audio file too large (${(file.size / 1024 / 1024).toFixed(1)}MB). Max: 10MB`, 'error');
         continue;
       }
 
@@ -220,17 +249,20 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             : att
         ));
         console.log('[Upload] Success:', file.name, '→', result.id);
-      } catch (err) {
-        // Mark as error
-        setSelectedFiles(prev => prev.map(att =>
-          att.id === attachmentId
-            ? { ...att, uploading: false, error: 'Upload failed' }
-            : att
-        ));
-        console.error('[Upload] Failed:', file.name, err);
+      } catch (err: any) {
+        // Extract error message from backend response if available
+        const serverMsg = err?.response?.data?.error;
+        const errorMsg = serverMsg || 'Upload failed';
+
+        // Show toast for upload errors
+        showToast(errorMsg, 'error');
+
+        // Mark as error and remove from list (file never uploaded)
+        setSelectedFiles(prev => prev.filter(att => att.id !== attachmentId));
+        console.error('[Upload] Failed:', file.name, errorMsg);
       }
     }
-  }, [isSandboxMode, coworkContext?.sessionId, selectedFiles.length, showToast]);
+  }, [isSandboxMode, hasMediaAnalysis, coworkContext?.sessionId, selectedFiles.length, showToast]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files) return;
@@ -426,7 +458,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           multiple
           ref={fileInputRef}
           onChange={handleFileUpload}
-          accept={isSandboxMode ? undefined : 'image/*'}
+          accept={isSandboxMode ? undefined : (hasMediaAnalysis ? 'image/*,video/*,audio/*' : 'image/*')}
           className="hidden"
         />
 
@@ -700,19 +732,21 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         document.body
       )}
       {toast && createPortal(
-        <div className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-lg border bg-[#1e1e1e] shadow-lg animate-fade-in ${
-          toast.type === 'success' ? 'border-green-500' : 'border-red-500'
+        <div className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-lg border shadow-lg animate-fade-in ${
+          toast.type === 'success'
+            ? 'border-green-500 bg-green-500/10 text-green-500'
+            : 'border-red-500 bg-red-500/10 text-red-500'
         }`}>
-          <svg className={`w-4 h-4 shrink-0 ${toast.type === 'success' ? 'text-green-500' : 'text-red-500'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+          <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
             {toast.type === 'success'
               ? <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
               : <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
             }
           </svg>
-          <span className="text-xs font-medium text-white font-family-satoshi">{toast.message}</span>
+          <span className="text-xs font-medium font-family-satoshi">{toast.message}</span>
           <button
             onClick={() => { setToast(null); if (toastTimer.current) clearTimeout(toastTimer.current); }}
-            className="ml-2 text-gray-400 hover:text-white cursor-pointer"
+            className="ml-2 opacity-70 hover:opacity-100 cursor-pointer transition-opacity"
           >
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />

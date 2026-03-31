@@ -25,6 +25,16 @@ const FileChip = ({ attachment, onRemove }: FileChipProps) => {
       return '#5C5CFF';
     }
 
+    // Video
+    if (['mp4', 'webm', 'mov', 'mpeg', 'avi'].includes(ext)) {
+      return '#8B5CF6';
+    }
+
+    // Audio
+    if (['mp3', 'wav'].includes(ext)) {
+      return '#F59E0B';
+    }
+
     // Code
     if (['js', 'ts', 'py', 'tsx', 'jsx', 'html', 'css', 'json', 'java', 'c', 'cpp', 'rs', 'go'].includes(ext)) {
       return '#FF5C77';
