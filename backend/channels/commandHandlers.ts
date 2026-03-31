@@ -338,16 +338,19 @@ const switchProvider = async (
     return;
   }
 
-  if (sessionState) {
-    const key = storedKeys.find(k => k.id === providerId);
-    if (key) {
-      await authenticate(sessionState, providerId, key.apiKey).catch(err => {
-        log.error(`Auth failed switching to ${providerId}:`, err);
-      });
-    }
-    sessionState.currentProvider = providerId;
-    sessionState.currentModel = defaultModel;
+  if (!sessionState) {
+    await adapter.sendTextMessage(msg.channelUserId, `No active session. Send a message first to start one, then switch provider.`);
+    return;
   }
+
+  const key = storedKeys.find(k => k.id === providerId);
+  if (key) {
+    await authenticate(sessionState, providerId, key.apiKey).catch(err => {
+      log.error(`Auth failed switching to ${providerId}:`, err);
+    });
+  }
+  sessionState.currentProvider = providerId;
+  sessionState.currentModel = defaultModel;
 
   await adapter.sendTextMessage(msg.channelUserId, `Switched to *${providerId}* / *${defaultModel}*`);
 };
@@ -358,10 +361,12 @@ const switchModel = async (
   adapter: ChannelAdapter,
   sessionState: SessionState | null | undefined,
 ): Promise<void> => {
-  if (sessionState) {
-    sessionState.currentModel = modelId;
+  if (!sessionState) {
+    await adapter.sendTextMessage(msg.channelUserId, `No active session. Send a message first to start one, then switch model.`);
+    return;
   }
 
+  sessionState.currentModel = modelId;
   await adapter.sendTextMessage(msg.channelUserId, `Switched to model: *${modelId}*`);
 };
 

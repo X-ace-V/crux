@@ -117,6 +117,45 @@ export const sendCreatedFiles = async (
     }
   };
 
+  // 0. Generated images — look for copies in the session sandbox (temp file is already deleted by messageHandlers)
+  const toolParts = allParts.filter((p: any) => p.type === 'tool');
+  for (const tool of toolParts) {
+    if (tool.tool === 'generate_image') {
+      try {
+        const rawOutput = tool.output;
+        const parsed = typeof rawOutput === 'string' ? JSON.parse(rawOutput) : rawOutput;
+        const imageId = tool.parsedData?.imageId || '';
+        const mimeType = parsed?.mimeType || tool.parsedData?.mimeType || 'image/jpeg';
+        const ext = mimeType === 'image/png' ? '.png' : '.jpg';
+
+        // The image was copied to the sandbox by messageHandlers
+        if (basePath && imageId) {
+          const sandboxPath = path.join(basePath, `${imageId}${ext}`);
+          if (fs.existsSync(sandboxPath)) {
+            const imgBuffer = fs.readFileSync(sandboxPath);
+            const imgName = `generated-image${ext}`;
+            await adapter.sendFile(binding.channelUserId, imgBuffer, mimeType, imgName, imgName);
+            sentFiles.add(sandboxPath);
+            log.info(`Sent generated image to channel: ${imgName} (${imgBuffer.length} bytes)`);
+            continue;
+          }
+        }
+
+        // Fallback: try the tempPath directly (may still exist in some cases)
+        const tempPath = parsed?.tempPath || tool.parsedData?.tempPath || '';
+        if (tempPath && fs.existsSync(tempPath)) {
+          const imgBuffer = fs.readFileSync(tempPath);
+          const imgName = `generated-image${ext}`;
+          await adapter.sendFile(binding.channelUserId, imgBuffer, mimeType, imgName, imgName);
+          sentFiles.add(tempPath);
+          log.info(`Sent generated image to channel (from temp): ${imgName} (${imgBuffer.length} bytes)`);
+        }
+      } catch (err) {
+        log.error(`generate_image send failed:`, (err as Error).message);
+      }
+    }
+  }
+
   // 1. file_diff parts with operation 'created'
   const createdDiffs = allParts.filter(
     (p: any) => p.type === 'file_diff' && p.operation === 'created' && p.path,
@@ -126,7 +165,6 @@ export const sendCreatedFiles = async (
   }
 
   // 2. Extract file paths from tool inputs
-  const toolParts = allParts.filter((p: any) => p.type === 'tool');
   for (const tool of toolParts) {
     const input = tool.input || {};
     const filePath = input.file_path || input.path || input.filePath || '';

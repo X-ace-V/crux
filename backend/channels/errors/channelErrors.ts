@@ -10,6 +10,8 @@ export type ChannelErrorCode =
   | 'MAX_RECONNECT'
   | 'SEND_FAILED'
   | 'MEDIA_DOWNLOAD_FAILED'
+  | 'MEDIA_TOO_LARGE'
+  | 'UNSUPPORTED_MEDIA'
   | 'RATE_LIMITED'
   | 'SESSION_FAILED'
   | 'BOT_POLLING_ERROR'
@@ -30,6 +32,8 @@ const ERROR_MESSAGES: Record<ChannelErrorCode, { message: string; recoverable: b
   MAX_RECONNECT:         { message: 'Connection lost — max retries reached',   recoverable: false },
   SEND_FAILED:           { message: 'Failed to send message',                  recoverable: true },
   MEDIA_DOWNLOAD_FAILED: { message: 'Failed to download media',               recoverable: true },
+  MEDIA_TOO_LARGE:       { message: 'File exceeds size limit',                recoverable: true },
+  UNSUPPORTED_MEDIA:     { message: 'Unsupported media format',               recoverable: true },
   RATE_LIMITED:          { message: 'Rate limit hit — retrying shortly',       recoverable: true },
   SESSION_FAILED:        { message: 'Failed to initialize AI session',         recoverable: true },
   BOT_POLLING_ERROR:     { message: 'Bot polling error',                       recoverable: true },

@@ -245,6 +245,82 @@ export class TelegramService implements ChannelAdapter {
       this.onButtonPress(userId, data);
     });
 
+    // Handle voice/audio messages (gated by auth)
+    this.bot.on(['voice', 'audio'], async (ctx) => {
+      if (!this.onMessage) return;
+
+      const userId = ctx.from.id.toString();
+      const displayName = buildDisplayName(ctx.from);
+
+      const isAuthenticated = await this.checkAuthOrPrompt(userId, displayName, ctx);
+      if (!isAuthenticated) return;
+
+      const voice = (ctx.message as any).voice || (ctx.message as any).audio;
+      if (!voice) return;
+
+      try {
+        const fileLink = await ctx.telegram.getFileLink(voice.file_id);
+        const { data } = await axios.get(fileLink.href, { responseType: 'arraybuffer' });
+        const buffer = Buffer.from(data);
+        const mimetype = voice.mime_type || 'audio/ogg';
+        const filename = (ctx.message as any).audio?.file_name || `voice_${voice.file_id}.ogg`;
+
+        const channelMsg: ChannelMessage = {
+          channelType: 'telegram',
+          channelUserId: userId,
+          displayName,
+          text: (ctx.message as any).caption || 'Sent a voice message',
+          isCommand: false,
+          rawMessageId: ctx.message.message_id.toString(),
+          timestamp: ctx.message.date * 1000,
+          fileAttachment: { buffer, mimetype, filename },
+        };
+
+        this.onMessage(channelMsg);
+      } catch (err) {
+        log.error('Failed to download voice/audio:', err);
+        sendChannelError('telegram', 'MEDIA_DOWNLOAD_FAILED');
+      }
+    });
+
+    // Handle video messages (gated by auth)
+    this.bot.on(['video', 'video_note'], async (ctx) => {
+      if (!this.onMessage) return;
+
+      const userId = ctx.from.id.toString();
+      const displayName = buildDisplayName(ctx.from);
+
+      const isAuthenticated = await this.checkAuthOrPrompt(userId, displayName, ctx);
+      if (!isAuthenticated) return;
+
+      const video = (ctx.message as any).video || (ctx.message as any).video_note;
+      if (!video) return;
+
+      try {
+        const fileLink = await ctx.telegram.getFileLink(video.file_id);
+        const { data } = await axios.get(fileLink.href, { responseType: 'arraybuffer' });
+        const buffer = Buffer.from(data);
+        const mimetype = video.mime_type || 'video/mp4';
+        const filename = (ctx.message as any).video?.file_name || `video_${video.file_id}.mp4`;
+
+        const channelMsg: ChannelMessage = {
+          channelType: 'telegram',
+          channelUserId: userId,
+          displayName,
+          text: (ctx.message as any).caption || 'Sent a video',
+          isCommand: false,
+          rawMessageId: ctx.message.message_id.toString(),
+          timestamp: ctx.message.date * 1000,
+          fileAttachment: { buffer, mimetype, filename },
+        };
+
+        this.onMessage(channelMsg);
+      } catch (err) {
+        log.error('Failed to download video:', err);
+        sendChannelError('telegram', 'MEDIA_DOWNLOAD_FAILED');
+      }
+    });
+
     // Handle document attachments (gated by auth)
     this.bot.on('document', async (ctx) => {
       if (!this.onMessage) return;

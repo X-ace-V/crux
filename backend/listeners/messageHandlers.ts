@@ -296,6 +296,11 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
           fs.writeFileSync(filePath, buffer);
           registerGeneratedImage(imageId, filename, filePath, parsed.data.mimeType || 'image/png', buffer.length, username);
           parsed.data.imageId = imageId;
+          // Also copy to session sandbox so channel delivery can find it
+          if (sessionState.sandboxPath) {
+            const sandboxCopy = `${sessionState.sandboxPath}/${filename}`;
+            try { fs.writeFileSync(sandboxCopy, buffer); } catch {}
+          }
           log.info(`Saved generated image: ${imageId} (${buffer.length} bytes) from temp: ${tempPath}`);
           // Cleanup temp file
           try { fs.unlinkSync(tempPath); } catch {}

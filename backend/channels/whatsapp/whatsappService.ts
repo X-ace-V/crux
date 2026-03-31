@@ -230,20 +230,22 @@ export class WhatsAppService implements ChannelAdapter {
           msg.message?.extendedTextMessage?.text ||
           '';
 
-        // Check for media messages (images and documents)
+        // Check for media messages (images, documents, audio, video)
         const imageMsg = msg.message?.imageMessage;
         const docMsg = msg.message?.documentMessage;
+        const audioMsg = msg.message?.audioMessage;
+        const videoMsg = msg.message?.videoMessage;
         let fileAttachment: ChannelMessage['fileAttachment'] | undefined;
 
-        if (imageMsg || docMsg) {
+        if (imageMsg || docMsg || audioMsg || videoMsg) {
           try {
             const stream = await downloadMediaMessage(msg, 'buffer', {});
             const buffer = stream as Buffer;
-            const mimetype = imageMsg?.mimetype || docMsg?.mimetype || 'application/octet-stream';
+            const mimetype = imageMsg?.mimetype || docMsg?.mimetype || audioMsg?.mimetype || videoMsg?.mimetype || 'application/octet-stream';
             const filename = docMsg?.fileName || `file-${Date.now()}.${mimeToExt(mimetype)}`;
-            const caption = imageMsg?.caption || docMsg?.caption || '';
+            const caption = imageMsg?.caption || docMsg?.caption || videoMsg?.caption || '';
 
-            text = caption || `Sent a file: ${filename}`;
+            text = caption || (audioMsg ? 'Sent a voice message' : videoMsg ? 'Sent a video' : `Sent a file: ${filename}`);
             fileAttachment = { buffer, mimetype, filename };
 
             log.debug(`Media received from ${displayName}: ${filename} (${mimetype})`);

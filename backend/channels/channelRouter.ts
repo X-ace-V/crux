@@ -356,7 +356,15 @@ const firePrompt = async (
   }
 
   const storedKeys = getAllProviderKeys(sessionState.username);
-  const { provider, model } = getDynamicDefaults(() => storedKeys);
+
+  // Use the user's switched model/provider if set, otherwise fall back to defaults
+  let provider: string | undefined = sessionState.currentProvider;
+  let model: string | undefined = sessionState.currentModel;
+  if (!provider || !model) {
+    const defaults = getDynamicDefaults(() => storedKeys);
+    provider = defaults.provider;
+    model = defaults.model;
+  }
 
   if (!provider || !model) {
     busySessions.delete(sessionState.sessionId);
@@ -409,21 +417,27 @@ const firePrompt = async (
     const { buffer, mimetype, filename } = msg.fileAttachment;
     const sessionPath = sessionState.sandboxPath || sessionState.folderPath;
 
-    // Enforce file size limits for video/audio
+    // File size limits per media type
+    const isImage = mimetype.startsWith('image/');
     const isVideo = mimetype.startsWith('video/');
     const isAudio = mimetype.startsWith('audio/');
-    const MAX_VIDEO_SIZE = 30 * 1024 * 1024; // 30MB
-    const MAX_AUDIO_SIZE = 10 * 1024 * 1024; // 10MB
+    const MAX_IMAGE_SIZE = 10 * 1024 * 1024;  // 10MB
+    const MAX_VIDEO_SIZE = 30 * 1024 * 1024;  // 30MB
+    const MAX_AUDIO_SIZE = 10 * 1024 * 1024;  // 10MB
+    const MAX_FILE_SIZE  = 10 * 1024 * 1024;  // 10MB (documents, etc.)
 
-    if (isVideo && buffer.length > MAX_VIDEO_SIZE) {
-      const sizeMB = (buffer.length / 1024 / 1024).toFixed(1);
-      await adapter.sendTextMessage(msg.channelUserId, `Video file too large (${sizeMB}MB). Maximum allowed: 30MB`);
-      busySessions.delete(sessionState.sessionId);
-      return;
-    }
-    if (isAudio && buffer.length > MAX_AUDIO_SIZE) {
-      const sizeMB = (buffer.length / 1024 / 1024).toFixed(1);
-      await adapter.sendTextMessage(msg.channelUserId, `Audio file too large (${sizeMB}MB). Maximum allowed: 10MB`);
+    const sizeMB = (buffer.length / 1024 / 1024).toFixed(1);
+    let sizeLimit = MAX_FILE_SIZE;
+    let limitLabel = '10MB';
+    let mediaLabel = 'File';
+
+    if (isImage) { sizeLimit = MAX_IMAGE_SIZE; limitLabel = '10MB'; mediaLabel = 'Image'; }
+    else if (isVideo) { sizeLimit = MAX_VIDEO_SIZE; limitLabel = '30MB'; mediaLabel = 'Video'; }
+    else if (isAudio) { sizeLimit = MAX_AUDIO_SIZE; limitLabel = '10MB'; mediaLabel = 'Audio/Voice'; }
+
+    if (buffer.length > sizeLimit) {
+      await adapter.sendTextMessage(msg.channelUserId, `${mediaLabel} too large (${sizeMB}MB). Maximum: ${limitLabel}.`);
+      sendChannelError(msg.channelType as any, 'MEDIA_TOO_LARGE', `${mediaLabel} ${sizeMB}MB exceeds ${limitLabel} limit`);
       busySessions.delete(sessionState.sessionId);
       return;
     }
@@ -438,6 +452,10 @@ const firePrompt = async (
       const base64 = buffer.toString('base64');
       promptParts.push({ type: 'file', url: `data:${mimetype};base64,${base64}`, mime: mimetype });
       promptParts.push({ type: 'text', text: msg.text || `I've sent an image (${filename}). Please analyze it.` });
+    } else if ((isVideo || isAudio) && sessionPath) {
+      const fileDest = path.join(sessionPath, filename);
+      const mediaType = isVideo ? 'video' : 'audio';
+      promptParts.push({ type: 'text', text: `The user has uploaded a ${mediaType} file: ${filename} (${mimetype})\nFile path: ${fileDest}\nUse the analyze_media tool with this file path to analyze the ${mediaType}.${msg.text ? '\n\nUser message: ' + msg.text : ''}` });
     } else {
       const textContent = `I've uploaded a file: ${filename} (${mimetype})`;
       if (sessionPath) {
