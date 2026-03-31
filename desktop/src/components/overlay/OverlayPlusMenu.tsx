@@ -81,7 +81,7 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect, direction }: O
     {/* Full-screen backdrop to capture outside clicks in overlay */}
     <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
     <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
-      w-50 rounded-xl overflow-hidden overlay-animate-in
+      w-44 rounded-xl overflow-hidden overlay-animate-in
       backdrop-blur-2xl bg-black/60
       border border-white/20 shadow-2xl
       flex flex-col py-1.5 px-1.5 pointer-events-auto
@@ -89,11 +89,11 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect, direction }: O
       <button
         onClick={() => { onUpload(); onClose(); }}
         className="
-          w-full px-2.5 py-2.5 rounded-lg flex items-center gap-3 transition-colors text-sm font-family-satoshi
+          w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
           text-white hover:bg-white/10 cursor-pointer
         "
       >
-        <img src={PinWhite} alt="Upload" className="w-5 h-5" />
+        <img src={PinWhite} alt="Upload" className="w-4 h-4" />
         <span>Upload files</span>
       </button>
 
@@ -106,11 +106,11 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect, direction }: O
             onClick={() => !isDisabled && handleMcpClick(mcp.id)}
             disabled={isDisabled}
             className={`
-              w-full px-2.5 py-2.5 rounded-lg flex items-center gap-3 transition-colors text-sm font-family-satoshi
+              w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
               ${isDisabled ? 'opacity-40 cursor-not-allowed' : 'text-white hover:bg-white/10 cursor-pointer'}
             `}
           >
-            <img src={icon} alt={mcp.name} className="w-5 h-5" />
+            <img src={icon} alt={mcp.name} className="w-4 h-4" />
             <span>{mcp.name}</span>
           </button>
         );

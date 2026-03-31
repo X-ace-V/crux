@@ -52,7 +52,7 @@ const OverlayFileMenu = ({ isOpen, onClose, attachments, onRemove, anchorRect, d
 
   return (
     <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
-      w-56 rounded-xl overflow-hidden overlay-animate-in
+      w-44 rounded-xl overflow-hidden overlay-animate-in
       backdrop-blur-2xl bg-black/60
       border border-white/20 shadow-2xl
       flex flex-col py-1.5 px-1.5 pointer-events-auto
@@ -61,7 +61,7 @@ const OverlayFileMenu = ({ isOpen, onClose, attachments, onRemove, anchorRect, d
         <div
           key={att.id}
           className="
-            w-full px-2.5 py-2.5 rounded-lg flex items-center justify-between gap-2 transition-colors text-sm font-family-satoshi
+            w-full px-2 py-1.5 rounded-lg flex items-center justify-between gap-2 transition-colors text-xs font-family-satoshi
             text-white hover:bg-white/10 group
           "
         >
@@ -70,10 +70,10 @@ const OverlayFileMenu = ({ isOpen, onClose, attachments, onRemove, anchorRect, d
           </span>
           <button
             onClick={() => onRemove(att.id)}
-            className="w-5 h-5 flex items-center justify-center rounded-full cursor-pointer
+            className="w-4 h-4 flex items-center justify-center rounded-full cursor-pointer
               opacity-50 hover:opacity-100 transition-opacity shrink-0"
           >
-            <img src={PlusWhite} alt="Remove" className="w-3 h-3 rotate-45" />
+            <img src={PlusWhite} alt="Remove" className="w-2.5 h-2.5 rotate-45" />
           </button>
         </div>
       ))}

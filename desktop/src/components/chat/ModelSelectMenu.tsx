@@ -91,7 +91,7 @@ export const displayModelName = (model: string): string => {
 };
 
 /** Group prefix display names for OpenRouter sub-providers */
-const GROUP_LABELS: Record<string, string> = {
+export const GROUP_LABELS: Record<string, string> = {
   openai: 'OpenAI', google: 'Google', anthropic: 'Anthropic',
   'x-ai': 'Grok', deepseek: 'DeepSeek', 'z-ai': 'ZhipuAI',
   moonshotai: 'Moonshot', qwen: 'Qwen', minimax: 'MiniMax',
@@ -99,7 +99,7 @@ const GROUP_LABELS: Record<string, string> = {
 };
 
 /** Extract group prefix from a model ID (e.g. "openai/gpt-5" → "openai") */
-const getModelGroup = (model: string): string | null =>
+export const getModelGroup = (model: string): string | null =>
   model.includes('/') ? model.split('/')[0] : null;
 
 interface ModelSelectMenuProps {

@@ -92,11 +92,11 @@ const CoworkPlusMenu = ({
       <button
         onClick={handleUploadClick}
         className={`
-          w-full px-3 py-2.5 rounded-lg flex items-center gap-3 transition-colors text-sm font-family-satoshi
+          w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
           ${textColor} ${hoverColor} cursor-pointer
         `}
       >
-        <img src={pinIcon} alt="Upload" className="w-5 h-5" />
+        <img src={pinIcon} alt="Upload" className="w-4 h-4" />
         <span>Upload files</span>
       </button>
 
@@ -110,11 +110,11 @@ const CoworkPlusMenu = ({
             onClick={() => !isDisabled && handleMcpClick(mcp.id)}
             disabled={isDisabled}
             className={`
-              w-full px-3 py-2.5 rounded-lg flex items-center gap-3 transition-colors text-sm font-family-satoshi
+              w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
               ${isDisabled ? 'opacity-40 cursor-not-allowed' : `${textColor} ${hoverColor} cursor-pointer`}
             `}
           >
-            <img src={icon || (isDark ? WebWhite : WebBlack)} alt={mcp.name} className="w-5 h-5" />
+            <img src={icon || (isDark ? WebWhite : WebBlack)} alt={mcp.name} className="w-4 h-4" />
             <span>{mcp.name}</span>
           </button>
         );
@@ -167,7 +167,7 @@ const CoworkPlusMenu = ({
   // Desktop/Tablet: absolute dropdown (original behavior)
   return (
     <div ref={menuRef} className={`
-      absolute bottom-15 left-2.5 w-50 z-50 rounded-xl overflow-y-auto max-h-72 custom-scrollbar
+      absolute bottom-15 left-2.5 w-44 z-50 rounded-xl overflow-y-auto max-h-72 custom-scrollbar
       flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px]
       ${containerBg} ${borderColor}
     `}>

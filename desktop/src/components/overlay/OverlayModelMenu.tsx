@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { MODEL_PROVIDERS, displayModelName } from '../chat/ModelSelectMenu';
+import { MODEL_PROVIDERS, displayModelName, GROUP_LABELS, getModelGroup } from '../chat/ModelSelectMenu';
 import type { SelectedModel } from '../../types/cowork';
 
 interface OverlayModelMenuProps {
@@ -78,29 +78,42 @@ const OverlayModelMenu = ({
       <>
       <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
       <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
-        w-48 rounded-xl overflow-hidden overlay-animate-in pointer-events-auto
+        w-48 rounded-xl overlay-animate-in pointer-events-auto
         backdrop-blur-2xl bg-black/60
         border border-white/20 shadow-2xl
-        flex flex-col py-1.5 px-1.5
+        flex flex-col py-1.5 px-1.5 max-h-80 overflow-y-auto custom-scrollbar
       ">
-        {singleProvider.models.map((model) => {
-          const isSelected = selectedModel?.providerId === singleProvider.id && selectedModel?.modelName === model;
-          return (
-            <button
-              key={model}
-              onClick={() => {
-                onSelectModel({ providerId: singleProvider.id, modelName: model });
-                onClose();
-              }}
-              className={`
-                w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer
-                ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
-              `}
-            >
-              {displayModelName(model)}
-            </button>
-          );
-        })}
+        {(() => {
+          let lastGroup: string | null = null;
+          return singleProvider.models.map((model) => {
+            const isSelected = selectedModel?.providerId === singleProvider.id && selectedModel?.modelName === model;
+            const group = getModelGroup(model);
+            const showGroupHeader = group && group !== lastGroup;
+            if (group) lastGroup = group;
+
+            return (
+              <div key={model}>
+                {showGroupHeader && (
+                  <div className="px-2 pt-2 pb-0.5 text-[9px] font-semibold uppercase tracking-wider text-white/40 font-family-satoshi">
+                    {GROUP_LABELS[group!] || group}
+                  </div>
+                )}
+                <button
+                  onClick={() => {
+                    onSelectModel({ providerId: singleProvider.id, modelName: model });
+                    onClose();
+                  }}
+                  className={`
+                    w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer
+                    ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
+                  `}
+                >
+                  {displayModelName(model)}
+                </button>
+              </div>
+            );
+          });
+        })()}
       </div>
       </>
     );
@@ -155,32 +168,41 @@ const OverlayModelMenu = ({
             {hasModels && isHovered && (
               <div className="absolute left-full top-0 w-48 pl-1">
                 <div className="
-                  rounded-xl overflow-hidden flex flex-col py-1.5 px-1.5 shadow-lg
+                  rounded-xl flex flex-col py-1.5 px-1.5 shadow-lg
                   backdrop-blur-2xl bg-black/60
-                  border border-white/20
+                  border border-white/20 max-h-80 overflow-y-auto custom-scrollbar
                 ">
-                  {provider.models!.map((model, mIndex) => {
-                    const isSelected = selectedModel?.providerId === provider.id && selectedModel?.modelName === model;
-                    const mFirst = mIndex === 0;
-                    const mLast = mIndex === provider.models!.length - 1;
-                    const mRounding = mFirst ? 'rounded-t-xl' : mLast ? 'rounded-b-xl' : '';
+                  {(() => {
+                    let lastGroup: string | null = null;
+                    return provider.models!.map((model) => {
+                      const isSelected = selectedModel?.providerId === provider.id && selectedModel?.modelName === model;
+                      const group = getModelGroup(model);
+                      const showGroupHeader = group && group !== lastGroup;
+                      if (group) lastGroup = group;
 
-                    return (
-                      <button
-                        key={model}
-                        onClick={() => {
-                          onSelectModel({ providerId: provider.id, modelName: model });
-                          onClose();
-                        }}
-                        className={`
-                          w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer
-                          ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
-                        `}
-                      >
-                        {model}
-                      </button>
-                    );
-                  })}
+                      return (
+                        <div key={model}>
+                          {showGroupHeader && (
+                            <div className="px-2 pt-2 pb-0.5 text-[9px] font-semibold uppercase tracking-wider text-white/40 font-family-satoshi">
+                              {GROUP_LABELS[group!] || group}
+                            </div>
+                          )}
+                          <button
+                            onClick={() => {
+                              onSelectModel({ providerId: provider.id, modelName: model });
+                              onClose();
+                            }}
+                            className={`
+                              w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer
+                              ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
+                            `}
+                          >
+                            {displayModelName(model)}
+                          </button>
+                        </div>
+                      );
+                    });
+                  })()}
                 </div>
               </div>
             )}
