@@ -1,12 +1,19 @@
-// services/titleGenerator.ts
-// Generates chat session titles using cheap/fast models per provider.
-// Has its own model list — independent of daily summary models.
+// services/ai/titleGenerator.ts
+// Title generation uses cheaper provider-specific models than the daily summary flow.
 
 import { callLLM } from './dailySummary.js';
 import { getProviderKey } from '../storage/apiKeys.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('TITLE');
+
+// ── Limits ──
+
+const DEFAULT_TITLE = 'New conversation';
+const MAX_TITLE_LENGTH = 50;
+const TITLE_MAX_TOKENS = 60;
+
+// ── Prompt ──
 
 const TITLE_PROMPT = `You are a title generator. You output ONLY a thread title. Nothing else.
 
@@ -52,7 +59,8 @@ Your output must be:
 "@App.tsx add dark mode toggle" → Dark mode toggle in App
 </examples>`;
 
-// Cheapest/fastest models per provider — title gen is a trivial task
+// ── Provider Configuration ──
+
 const TITLE_MODELS: Record<string, string> = {
   google: 'gemini-2.5-flash-lite',
   openai: 'gpt-5-nano',
@@ -64,18 +72,40 @@ const TITLE_MODELS: Record<string, string> = {
 
 const TITLE_PROVIDERS = Object.keys(TITLE_MODELS);
 
+const buildProviderPriority = (activeProvider?: string): string[] => {
+  if (!activeProvider) {
+    return TITLE_PROVIDERS;
+  }
+
+  return [activeProvider, ...TITLE_PROVIDERS.filter((provider) => provider !== activeProvider)];
+};
+
+const normalizeGeneratedTitle = (generatedTitle: string | null): string => {
+  if (!generatedTitle) {
+    return DEFAULT_TITLE;
+  }
+
+  const normalizedTitle = generatedTitle
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .replace(/\n.*/g, '')
+    .slice(0, MAX_TITLE_LENGTH);
+
+  if (!normalizedTitle || normalizedTitle.length < 2) {
+    return DEFAULT_TITLE;
+  }
+
+  return normalizedTitle;
+};
+
 export const generateTitle = async (
   userMessage: string,
   username?: string,
   activeProvider?: string,
 ): Promise<string> => {
   try {
-    // Active provider first, then fallbacks
-    const providers = activeProvider
-      ? [activeProvider, ...TITLE_PROVIDERS.filter(p => p !== activeProvider)]
-      : TITLE_PROVIDERS;
-
-    let result: string | null = null;
+    const providers = buildProviderPriority(activeProvider);
+    let generatedTitle: string | null = null;
 
     for (const provider of providers) {
       if (!getProviderKey(provider, username)) continue;
@@ -83,29 +113,20 @@ export const generateTitle = async (
       const model = TITLE_MODELS[provider];
       if (!model) continue;
 
-      result = await callLLM(provider, model, TITLE_PROMPT, userMessage, 60, username);
-      if (result) break;
+      generatedTitle = await callLLM(provider, model, TITLE_PROMPT, userMessage, TITLE_MAX_TOKENS, username);
+      if (generatedTitle) break;
     }
 
-    if (!result) {
+    if (!generatedTitle) {
       log.warn('No provider available for title generation');
-      return 'New conversation';
+      return DEFAULT_TITLE;
     }
 
-    let title = result
-      .trim()
-      .replace(/^["']|["']$/g, '')
-      .replace(/\n.*/g, '')
-      .slice(0, 50);
-
-    if (!title || title.length < 2) {
-      title = 'New conversation';
-    }
-
+    const title = normalizeGeneratedTitle(generatedTitle);
     log.info(`Generated: "${title}" from: "${userMessage.slice(0, 30)}..."`);
     return title;
-  } catch (error) {
+  } catch (error: unknown) {
     log.error('Generation failed:', error);
-    return 'New conversation';
+    return DEFAULT_TITLE;
   }
 };

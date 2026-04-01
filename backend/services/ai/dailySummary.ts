@@ -1,7 +1,5 @@
-// services/dailySummary.ts
-// Session-level daily summary generation — produces structured Markdown files.
-// Summaries are triggered on session stop / session switch, with startup catch-up
-// for sessions that were never summarized (e.g., after a crash).
+// services/ai/dailySummary.ts
+// Session-level daily summaries are written to per-user Markdown files and refreshed on stop/switch/startup catch-up.
 
 import fs from 'fs';
 import path from 'path';
@@ -13,9 +11,16 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('DAILY_SUMMARY');
 
-// ============================================
-// Provider API endpoints & models (kept from v1)
-// ============================================
+// ── Limits ──
+
+const DEFAULT_MAX_TOKENS = 1024;
+const MAX_ERROR_LOG_CHARS = 500;
+const MAX_RESPONSE_LOG_CHARS = 300;
+const MAX_TRANSCRIPT_CHARS = 8000;
+const FALLBACK_SUMMARY_PREVIEW_CHARS = 80;
+const SESSION_ID_PREVIEW_LENGTH = 8;
+
+// ── Provider Configuration ──
 
 export const PROVIDER_ENDPOINTS: Record<string, string> = {
   google: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
@@ -35,41 +40,59 @@ export const SUMMARY_MODELS: Record<string, string> = {
   openrouter: 'openai/gpt-oss-20b',
 };
 
-// ============================================
-// LLM helpers (kept from v1)
-// ============================================
+const SUMMARY_PROVIDER_PRIORITY = ['google', 'openai', 'anthropic', 'grok', 'groq', 'openrouter'] as const;
 
-const callOpenAICompatible = async (
+// ── LLM Helpers ──
+
+const getAxiosErrorPreview = (error: unknown): { status: number | string; responseBody: string } => {
+  if (!axios.isAxiosError(error)) {
+    return {
+      status: 'unknown',
+      responseBody: String(error),
+    };
+  }
+
+  const status = error.response?.status ?? 'unknown';
+  const responseData = typeof error.response?.data === 'string'
+    ? error.response.data
+    : JSON.stringify(error.response?.data ?? '');
+
+  return {
+    status,
+    responseBody: responseData.slice(0, MAX_ERROR_LOG_CHARS),
+  };
+};
+
+const callOpenAICompatibleProvider = async (
   endpoint: string,
   apiKey: string,
   model: string,
   systemPrompt: string,
-  content: string,
-  maxTokens: number = 1024,
+  userContent: string,
+  maxTokens: number = DEFAULT_MAX_TOKENS,
 ): Promise<string | null> => {
   try {
     log.debug(`Calling: ${endpoint} model=${model} max_tokens=${maxTokens}`);
-    const { data } = await axios.post(endpoint, {
+    const { data: responseData } = await axios.post(endpoint, {
       model,
       max_tokens: maxTokens,
       temperature: 0.3,
       messages: [
         { role: 'system', content: systemPrompt },
-        { role: 'user', content },
+        { role: 'user', content: userContent },
       ],
     }, {
       headers: { Authorization: `Bearer ${apiKey}` },
     });
 
-    const result = data?.choices?.[0]?.message?.content?.trim() || null;
-    if (!result) {
-      log.warn(`Empty content. choices[0]: ${JSON.stringify(data?.choices?.[0]).slice(0, 500)}`);
+    const generatedContent = responseData?.choices?.[0]?.message?.content?.trim() || null;
+    if (!generatedContent) {
+      log.warn(`Empty content. choices[0]: ${JSON.stringify(responseData?.choices?.[0]).slice(0, MAX_ERROR_LOG_CHARS)}`);
     }
-    return result;
-  } catch (err: any) {
-    const status = err.response?.status || 'unknown';
-    const errBody = typeof err.response?.data === 'string' ? err.response.data : JSON.stringify(err.response?.data || '');
-    log.error(`LLM call failed (${status}): ${errBody.slice(0, 500)}`);
+    return generatedContent;
+  } catch (error: unknown) {
+    const { status, responseBody } = getAxiosErrorPreview(error);
+    log.error(`LLM call failed (${status}): ${responseBody}`);
     return null;
   }
 };
@@ -78,16 +101,16 @@ const callAnthropic = async (
   apiKey: string,
   model: string,
   systemPrompt: string,
-  content: string,
-  maxTokens: number = 1024,
+  userContent: string,
+  maxTokens: number = DEFAULT_MAX_TOKENS,
 ): Promise<string | null> => {
   try {
     log.debug(`Calling Anthropic model=${model} max_tokens=${maxTokens}`);
-    const { data } = await axios.post(PROVIDER_ENDPOINTS.anthropic, {
+    const { data: responseData } = await axios.post(PROVIDER_ENDPOINTS.anthropic, {
       model,
       max_tokens: maxTokens,
       system: systemPrompt,
-      messages: [{ role: 'user', content }],
+      messages: [{ role: 'user', content: userContent }],
     }, {
       headers: {
         'x-api-key': apiKey,
@@ -95,37 +118,40 @@ const callAnthropic = async (
       },
     });
 
-    const block = data?.content?.find((b: any) => b.type === 'text');
-    return block?.text?.trim() || null;
-  } catch (err: any) {
-    const status = err.response?.status || 'unknown';
-    const errBody = typeof err.response?.data === 'string' ? err.response.data : JSON.stringify(err.response?.data || '');
-    log.error(`Anthropic call failed (${status}): ${errBody.slice(0, 500)}`);
+    const textBlock = responseData?.content?.find((block: any) => block.type === 'text');
+    return textBlock?.text?.trim() || null;
+  } catch (error: unknown) {
+    const { status, responseBody } = getAxiosErrorPreview(error);
+    log.error(`Anthropic call failed (${status}): ${responseBody}`);
     return null;
   }
+};
+
+const getSummaryModel = (provider: string, sessionModel: string): string => {
+  return SUMMARY_MODELS[provider] || sessionModel;
 };
 
 export const callLLM = async (
   provider: string,
   sessionModel: string,
   systemPrompt: string,
-  content: string,
-  maxTokens: number = 1024,
-  userId?: string | null,
+  userContent: string,
+  maxTokens: number = DEFAULT_MAX_TOKENS,
+  username?: string | null,
 ): Promise<string | null> => {
-  const apiKey = getProviderKey(provider, userId || undefined);
+  const apiKey = getProviderKey(provider, username || undefined);
   if (!apiKey) {
     log.warn(`No API key for provider "${provider}"`);
     return null;
   }
 
-  const model = SUMMARY_MODELS[provider] || sessionModel;
+  const model = getSummaryModel(provider, sessionModel);
   if (model !== sessionModel) {
     log.debug(`Using summary model "${model}" instead of session model "${sessionModel}"`);
   }
 
   if (provider === 'anthropic') {
-    return callAnthropic(apiKey, model, systemPrompt, content, maxTokens);
+    return callAnthropic(apiKey, model, systemPrompt, userContent, maxTokens);
   }
 
   const endpoint = PROVIDER_ENDPOINTS[provider];
@@ -133,12 +159,10 @@ export const callLLM = async (
     log.warn(`Unknown provider "${provider}"`);
     return null;
   }
-  return callOpenAICompatible(endpoint, apiKey, model, systemPrompt, content, maxTokens);
+  return callOpenAICompatibleProvider(endpoint, apiKey, model, systemPrompt, userContent, maxTokens);
 };
 
-// ============================================
-// Session summary prompt
-// ============================================
+// ── Session Summary Prompt ──
 
 const SESSION_SUMMARY_PROMPT = `You are a session summarizer. Analyze the full user↔assistant transcript below and return a JSON object with exactly these keys:
 
@@ -157,32 +181,29 @@ Rules:
 - keyInteractions: 0-3 items (only notable ones)
 - Return ONLY valid JSON, no markdown fences, no preamble`;
 
-// ============================================
-// Markdown file I/O with mutex
-// ============================================
+// ── Markdown File I/O ──
 
-let mdQueue: Promise<any> = Promise.resolve();
+let markdownWriteQueue: Promise<unknown> = Promise.resolve();
 
-const withMdLock = <T>(fn: () => Promise<T>): Promise<T> => {
-  const next = mdQueue.then(fn, fn);
-  mdQueue = next.then(() => {}, () => {});
-  return next;
+const withMarkdownWriteLock = <T>(operation: () => Promise<T>): Promise<T> => {
+  const nextOperation = markdownWriteQueue.then(operation, operation);
+  markdownWriteQueue = nextOperation.then(() => {}, () => {});
+  return nextOperation;
 };
 
-/** Resolve the daily summaries directory — per-user (username required) */
 const resolveSummariesDir = (username?: string | null): string => {
   if (!username) throw new Error('username is required for per-user storage');
   return getUserPaths(username).dailySummariesDir;
 };
 
-const getDayFilePath = (date: string, userId?: string | null): string => {
-  return path.join(resolveSummariesDir(userId), `${date}.md`);
+const getDayFilePath = (date: string, username?: string | null): string => {
+  return path.join(resolveSummariesDir(username), `${date}.md`);
 };
 
-const ensureDailySummariesDir = (userId?: string | null): void => {
-  const dir = resolveSummariesDir(userId);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+const ensureDailySummariesDir = (username?: string | null): void => {
+  const dailySummariesDir = resolveSummariesDir(username);
+  if (!fs.existsSync(dailySummariesDir)) {
+    fs.mkdirSync(dailySummariesDir, { recursive: true });
   }
 };
 
@@ -206,15 +227,17 @@ const SECTION_MARKERS = {
 // Legacy marker for backward compatibility with old daily summary files
 const LEGACY_PATTERNS_MARKER = '## User Patterns';
 
+const createEmptyParsedSections = (): ParsedSections => ({
+  header: '',
+  sessions: '',
+  chats: '',
+  workstylePatterns: '',
+  personalPatterns: '',
+  interactions: '',
+});
+
 export const parseMdFile = (content: string): ParsedSections => {
-  const sections: ParsedSections = {
-    header: '',
-    sessions: '',
-    chats: '',
-    workstylePatterns: '',
-    personalPatterns: '',
-    interactions: '',
-  };
+  const sections = createEmptyParsedSections();
 
   const lines = content.split('\n');
   let currentSection: keyof ParsedSections = 'header';
@@ -244,7 +267,6 @@ export const parseMdFile = (content: string): ParsedSections => {
     sections[currentSection] += line + '\n';
   }
 
-  // Trim trailing newlines from each section
   for (const key of Object.keys(sections) as (keyof ParsedSections)[]) {
     sections[key] = sections[key].trimEnd();
   }
@@ -276,47 +298,114 @@ const buildMdFile = (date: string, sections: ParsedSections): string => {
   return parts.join('\n');
 };
 
-// ============================================
-// In-flight dedup
-// ============================================
+const appendBulletItems = (existingSection: string, items: string[]): string => {
+  if (items.length === 0) return existingSection;
+  const bulletLines = items.map((item) => `- ${item}`).join('\n');
+  return `${existingSection}\n${bulletLines}`;
+};
+
+const formatSessionEntry = (sessionTitle: string | null, sessionId: string): string => {
+  const resolvedSessionTitle = sessionTitle || 'Untitled Session';
+  const shortSessionId = sessionId.slice(0, SESSION_ID_PREVIEW_LENGTH);
+  return `\n- **${resolvedSessionTitle}** (\`${shortSessionId}…\`)`;
+};
+
+const formatSummaryDate = (createdAt: string): string => {
+  const createdDate = new Date(createdAt);
+  const year = createdDate.getFullYear();
+  const month = String(createdDate.getMonth() + 1).padStart(2, '0');
+  const day = String(createdDate.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const clearNeedsSummaryFlag = async (sessionId: string): Promise<void> => {
+  await updateSession(sessionId, { needsSummary: false }).catch((error: unknown) => {
+    log.error(`Failed to clear needsSummary for ${sessionId}:`, error);
+  });
+};
+
+const buildFallbackSummaryData = (userMessageCount: number, firstUserMessage: string | undefined): SummaryData => {
+  const firstMessage = firstUserMessage || 'Unknown topic';
+  const preview = firstMessage.length > FALLBACK_SUMMARY_PREVIEW_CHARS
+    ? `${firstMessage.slice(0, FALLBACK_SUMMARY_PREVIEW_CHARS).trim()}...`
+    : firstMessage;
+
+  return {
+    chatSummary: [`Session with ${userMessageCount} message(s): ${preview}`],
+    workstylePatterns: [],
+    personalPatterns: [],
+    keyInteractions: [],
+  };
+};
+
+const selectCatchUpProvider = (username: string | null): { provider: string; model: string } => {
+  for (const provider of SUMMARY_PROVIDER_PRIORITY) {
+    if (getProviderKey(provider, username || undefined)) {
+      return {
+        provider,
+        model: SUMMARY_MODELS[provider] || SUMMARY_MODELS.google,
+      };
+    }
+  }
+
+  return {
+    provider: 'google',
+    model: SUMMARY_MODELS.google,
+  };
+};
+
+const triggerProfileGeneration = (provider: string, model: string, username: string | null): void => {
+  import('./personalization.js').then((personalizationModule) => {
+    personalizationModule.checkAndGeneratePersonalization(provider, model, username).catch((error: unknown) => {
+      log.error('Personalization generation failed:', error);
+    });
+  });
+};
+
+// ── In-Flight Deduplication ──
 
 const inFlightSummaries = new Set<string>();
 
-// ============================================
-// Build transcript from DB messages
-// ============================================
+// ── Transcript Building ──
 
-const MAX_TRANSCRIPT_CHARS = 8000;
+interface TranscriptMessage {
+  role: string;
+  content?: string;
+  finalText?: string;
+}
 
-const buildTranscript = (messages: { role: string; content?: string; finalText?: string }[]): string => {
+const getTranscriptMessageText = (message: TranscriptMessage): string => {
+  if (message.role === 'user') {
+    return (message.content || '').trim();
+  }
+
+  return (message.finalText || message.content || '').trim();
+};
+
+const buildTranscript = (messages: TranscriptMessage[]): string => {
   const lines: string[] = [];
-  let totalLen = 0;
+  let transcriptLength = 0;
 
-  for (const msg of messages) {
-    const text = msg.role === 'user'
-      ? (msg.content || '').trim()
-      : (msg.finalText || msg.content || '').trim();
+  for (const message of messages) {
+    const messageText = getTranscriptMessageText(message);
+    if (!messageText) continue;
 
-    if (!text) continue;
+    const speakerLabel = message.role === 'user' ? 'USER' : 'ASSISTANT';
+    const transcriptEntry = `[${speakerLabel}]: ${messageText}`;
 
-    const prefix = msg.role === 'user' ? 'USER' : 'ASSISTANT';
-    const entry = `[${prefix}]: ${text}`;
-
-    if (totalLen + entry.length > MAX_TRANSCRIPT_CHARS) {
+    if (transcriptLength + transcriptEntry.length > MAX_TRANSCRIPT_CHARS) {
       lines.push('[...truncated]');
       break;
     }
 
-    lines.push(entry);
-    totalLen += entry.length;
+    lines.push(transcriptEntry);
+    transcriptLength += transcriptEntry.length;
   }
 
   return lines.join('\n\n');
 };
 
-// ============================================
-// Parse LLM response
-// ============================================
+// ── LLM Response Parsing ──
 
 interface SummaryData {
   chatSummary: string[];
@@ -325,117 +414,100 @@ interface SummaryData {
   keyInteractions: string[];
 }
 
-const parseLLMResponse = (raw: string): SummaryData => {
-  // Try JSON parse first
-  try {
-    // Strip markdown fences if present
-    let cleaned = raw.trim();
-    if (cleaned.startsWith('```')) {
-      cleaned = cleaned.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim();
-    }
-    const parsed = JSON.parse(cleaned);
+const stripMarkdownFence = (rawResponse: string): string => {
+  const trimmedResponse = rawResponse.trim();
+  if (!trimmedResponse.startsWith('```')) {
+    return trimmedResponse;
+  }
 
-    // Backward compat: old LLM responses with userPatterns → workstylePatterns
-    const workstyle = Array.isArray(parsed.workstylePatterns)
-      ? parsed.workstylePatterns
-      : Array.isArray(parsed.userPatterns)
-        ? parsed.userPatterns
+  return trimmedResponse
+    .replace(/^```(?:json)?\n?/, '')
+    .replace(/\n?```$/, '')
+    .trim();
+};
+
+const parseBulletListFallback = (rawResponse: string): SummaryData => {
+  const bulletItems = rawResponse
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('- '))
+    .map((line) => line.slice(2).trim())
+    .filter(Boolean);
+
+  return {
+    chatSummary: bulletItems.length > 0 ? bulletItems : ['Session summary unavailable'],
+    workstylePatterns: [],
+    personalPatterns: [],
+    keyInteractions: [],
+  };
+};
+
+const parseLLMResponse = (raw: string): SummaryData => {
+  try {
+    const parsedResponse = JSON.parse(stripMarkdownFence(raw));
+
+    const workstylePatterns = Array.isArray(parsedResponse.workstylePatterns)
+      ? parsedResponse.workstylePatterns
+      : Array.isArray(parsedResponse.userPatterns)
+        ? parsedResponse.userPatterns
         : [];
 
     return {
-      chatSummary: Array.isArray(parsed.chatSummary) ? parsed.chatSummary : [],
-      workstylePatterns: workstyle,
-      personalPatterns: Array.isArray(parsed.personalPatterns) ? parsed.personalPatterns : [],
-      keyInteractions: Array.isArray(parsed.keyInteractions) ? parsed.keyInteractions : [],
+      chatSummary: Array.isArray(parsedResponse.chatSummary) ? parsedResponse.chatSummary : [],
+      workstylePatterns,
+      personalPatterns: Array.isArray(parsedResponse.personalPatterns) ? parsedResponse.personalPatterns : [],
+      keyInteractions: Array.isArray(parsedResponse.keyInteractions) ? parsedResponse.keyInteractions : [],
     };
   } catch {
-    // Fallback: treat as bullet lines
-    const bullets = raw
-      .split('\n')
-      .map(l => l.trim())
-      .filter(l => l.startsWith('- '))
-      .map(l => l.slice(2).trim())
-      .filter(Boolean);
-
-    return {
-      chatSummary: bullets.length > 0 ? bullets : ['Session summary unavailable'],
-      workstylePatterns: [],
-      personalPatterns: [],
-      keyInteractions: [],
-    };
+    return parseBulletListFallback(raw);
   }
 };
 
-// ============================================
-// Merge summary data into day file
-// ============================================
+// ── Daily Summary Merging ──
+
+const readDailySummarySections = (filePath: string): ParsedSections => {
+  if (!fs.existsSync(filePath)) {
+    return createEmptyParsedSections();
+  }
+
+  return parseMdFile(fs.readFileSync(filePath, 'utf-8'));
+};
 
 const mergeSummaryIntoDay = async (
   date: string,
   sessionId: string,
   sessionTitle: string | null,
-  data: SummaryData,
-  userId?: string | null,
-): Promise<void> => withMdLock(async () => {
-  ensureDailySummariesDir(userId);
+  summaryData: SummaryData,
+  username?: string | null,
+): Promise<void> => withMarkdownWriteLock(async () => {
+  ensureDailySummariesDir(username);
 
-  const filePath = getDayFilePath(date, userId);
-  let sections: ParsedSections;
+  const filePath = getDayFilePath(date, username);
+  const sections = readDailySummarySections(filePath);
 
-  if (fs.existsSync(filePath)) {
-    const existing = fs.readFileSync(filePath, 'utf-8');
-    sections = parseMdFile(existing);
-  } else {
-    sections = { header: '', sessions: '', chats: '', workstylePatterns: '', personalPatterns: '', interactions: '' };
-  }
+  sections.sessions += formatSessionEntry(sessionTitle, sessionId);
+  sections.chats = appendBulletItems(sections.chats, summaryData.chatSummary);
+  sections.workstylePatterns = appendBulletItems(sections.workstylePatterns, summaryData.workstylePatterns);
+  sections.personalPatterns = appendBulletItems(sections.personalPatterns, summaryData.personalPatterns);
+  sections.interactions = appendBulletItems(sections.interactions, summaryData.keyInteractions);
 
-  // Append session entry
-  const title = sessionTitle || 'Untitled Session';
-  const sessionEntry = `\n- **${title}** (\`${sessionId.slice(0, 8)}…\`)`;
-  sections.sessions += sessionEntry;
-
-  // Append chat summaries
-  if (data.chatSummary.length > 0) {
-    sections.chats += '\n' + data.chatSummary.map(s => `- ${s}`).join('\n');
-  }
-
-  // Append workstyle patterns
-  if (data.workstylePatterns.length > 0) {
-    sections.workstylePatterns += '\n' + data.workstylePatterns.map(p => `- ${p}`).join('\n');
-  }
-
-  // Append personal patterns
-  if (data.personalPatterns.length > 0) {
-    sections.personalPatterns += '\n' + data.personalPatterns.map(p => `- ${p}`).join('\n');
-  }
-
-  // Append key interactions
-  if (data.keyInteractions.length > 0) {
-    sections.interactions += '\n' + data.keyInteractions.map(i => `- ${i}`).join('\n');
-  }
-
-  const md = buildMdFile(date, sections);
-  fs.writeFileSync(filePath, md, 'utf-8');
+  fs.writeFileSync(filePath, buildMdFile(date, sections), 'utf-8');
   log.debug(`Merged summary into ${filePath}`);
 });
 
-// ============================================
-// Main: generateSessionSummary
-// ============================================
+// ── Session Summary Generation ──
 
 export const generateSessionSummary = async (
   sessionId: string,
   provider: string,
   model: string,
-  userId: string | null,
+  username: string | null,
 ): Promise<void> => {
-  // Skip if no userId — can't write per-user summary file
-  if (!userId) {
+  if (!username) {
     log.debug(`No userId for session ${sessionId}, skipping summary`);
     return;
   }
 
-  // Dedup — skip if already generating for this session
   if (inFlightSummaries.has(sessionId)) {
     log.debug(`Already generating for session ${sessionId}, skipping`);
     return;
@@ -449,137 +521,93 @@ export const generateSessionSummary = async (
       return;
     }
 
-    // Count user messages
-    const userMessages = session.messages.filter(m => m.role === 'user');
+    const userMessages = session.messages.filter((message) => message.role === 'user');
     if (userMessages.length === 0) {
       log.debug(`0 user messages in session ${sessionId}, clearing flag`);
-      await updateSession(sessionId, { needsSummary: false }).catch(() => {});
+      await clearNeedsSummaryFlag(sessionId);
       return;
     }
 
-    // Build transcript
     const transcript = buildTranscript(session.messages);
     if (!transcript) {
       log.debug(`Empty transcript for session ${sessionId}, clearing flag`);
-      await updateSession(sessionId, { needsSummary: false }).catch(() => {});
+      await clearNeedsSummaryFlag(sessionId);
       return;
     }
 
     log.info(`Generating summary for session ${sessionId} (${userMessages.length} user msgs, ${transcript.length} chars)`);
 
-    // Call LLM
-    const raw = await callLLM(provider, model, SESSION_SUMMARY_PROMPT, transcript, 1024, userId);
+    const rawSummary = await callLLM(provider, model, SESSION_SUMMARY_PROMPT, transcript, DEFAULT_MAX_TOKENS, username);
+    const summaryData = rawSummary
+      ? parseLLMResponse(rawSummary)
+      : buildFallbackSummaryData(userMessages.length, userMessages[0]?.content);
 
-    let data: SummaryData;
-    if (raw) {
-      log.debug(`LLM response: ${raw.slice(0, 300)}`);
-      data = parseLLMResponse(raw);
+    if (rawSummary) {
+      log.debug(`LLM response: ${rawSummary.slice(0, MAX_RESPONSE_LOG_CHARS)}`);
     } else {
-      // Fallback summary
-      const firstMsg = userMessages[0]?.content || 'Unknown topic';
-      const short = firstMsg.length > 80 ? firstMsg.slice(0, 80).trim() + '...' : firstMsg;
-      data = {
-        chatSummary: [`Session with ${userMessages.length} message(s): ${short}`],
-        workstylePatterns: [],
-        personalPatterns: [],
-        keyInteractions: [],
-      };
-      log.warn(`Using fallback summary (LLM returned null)`);
+      log.warn('Using fallback summary (LLM returned null)');
     }
 
-    // Use session's creation date in LOCAL time for the file name
-    const createdLocal = new Date(session.createdAt);
-    const date = `${createdLocal.getFullYear()}-${String(createdLocal.getMonth() + 1).padStart(2, '0')}-${String(createdLocal.getDate()).padStart(2, '0')}`;
+    const summaryDate = formatSummaryDate(session.createdAt);
+    await mergeSummaryIntoDay(summaryDate, sessionId, session.title, summaryData, username);
+    triggerProfileGeneration(provider, model, username);
+    await clearNeedsSummaryFlag(sessionId);
 
-    // Merge into day file (per-user when userId available)
-    await mergeSummaryIntoDay(date, sessionId, session.title, data, userId);
-
-    // Trigger profile generation after every summary (not just past-date sessions)
-    import('./personalization.js').then(mod => {
-      mod.checkAndGeneratePersonalization(provider, model, userId).catch((err: unknown) => {
-        log.error('Personalization generation failed:', err);
-      });
-    });
-
-    // Clear flag
-    await updateSession(sessionId, { needsSummary: false }).catch(err => {
-      log.error(`Failed to clear needsSummary for ${sessionId}:`, err);
-    });
-
-    log.info(`Summary complete for session ${sessionId} (date: ${date})`);
-  } catch (err) {
-    // needsSummary stays true — will be retried on next startup
-    log.error(`Error generating summary for ${sessionId}:`, err);
+    log.info(`Summary complete for session ${sessionId} (date: ${summaryDate})`);
+  } catch (error: unknown) {
+    log.error(`Error generating summary for ${sessionId}:`, error);
   } finally {
     inFlightSummaries.delete(sessionId);
   }
 };
 
-// ============================================
-// Startup catch-up
-// ============================================
+// ── Startup Catch-Up ──
 
 export const catchUpPendingSummaries = async (): Promise<void> => {
   try {
-    const pending = await getSessionsNeedingSummary();
+    const pendingSessions = await getSessionsNeedingSummary();
 
-    if (pending.length === 0) {
+    if (pendingSessions.length === 0) {
       log.info('No pending summaries on startup');
       return;
     }
 
-    // Filter to only sessions with a valid userId
-    const actionable = pending.filter(s => !!s.userId);
-    if (actionable.length === 0) {
-      log.info(`Catch-up: ${pending.length} session(s) flagged but none have userId, skipping`);
+    const actionableSessions = pendingSessions.filter((session) => !!session.userId);
+    if (actionableSessions.length === 0) {
+      log.info(`Catch-up: ${pendingSessions.length} session(s) flagged but none have userId, skipping`);
       return;
     }
 
-    log.info(`Catch-up: processing ${actionable.length} of ${pending.length} session(s) sequentially`);
+    log.info(`Catch-up: processing ${actionableSessions.length} of ${pendingSessions.length} session(s) sequentially`);
 
-    // Process one at a time to avoid saturating the event loop and LLM rate limits
-    for (const session of actionable) {
-      const providers = ['google', 'openai', 'anthropic', 'grok', 'groq', 'openrouter'];
-      let provider = 'google';
-      let model = 'gemini-2.5-flash';
-
-      for (const p of providers) {
-        if (getProviderKey(p, session.userId || undefined)) {
-          provider = p;
-          model = SUMMARY_MODELS[p] || model;
-          break;
-        }
-      }
-
-      await generateSessionSummary(session.id, provider, model, session.userId).catch(err => {
-        log.error(`Catch-up failed for ${session.id}:`, err);
+    for (const session of actionableSessions) {
+      const { provider, model } = selectCatchUpProvider(session.userId);
+      await generateSessionSummary(session.id, provider, model, session.userId).catch((error: unknown) => {
+        log.error(`Catch-up failed for ${session.id}:`, error);
       });
     }
 
-    log.info(`Catch-up complete: ${actionable.length} session(s) processed`);
-  } catch (err) {
-    log.error('Catch-up scan failed:', err);
+    log.info(`Catch-up complete: ${actionableSessions.length} session(s) processed`);
+  } catch (error: unknown) {
+    log.error('Catch-up scan failed:', error);
   }
 };
 
-// ============================================
-// Graceful shutdown: mark active sessions dirty
-// ============================================
+// ── Shutdown Cleanup ──
 
 export const markAllSessionsDirty = async (sessionIds: string[]): Promise<void> => {
-  for (const id of sessionIds) {
+  for (const sessionId of sessionIds) {
     try {
-      const session = await getSession(id);
+      const session = await getSession(sessionId);
       if (!session) continue;
 
-      // Only mark if session has user messages
-      const hasUserMessages = session.messages.some(m => m.role === 'user');
+      const hasUserMessages = session.messages.some((message) => message.role === 'user');
       if (!hasUserMessages) continue;
 
-      await updateSession(id, { needsSummary: true });
-      log.debug(`Marked session ${id} as needsSummary on shutdown`);
-    } catch (err) {
-      log.error(`Failed to mark session ${id} dirty:`, err);
+      await updateSession(sessionId, { needsSummary: true });
+      log.debug(`Marked session ${sessionId} as needsSummary on shutdown`);
+    } catch (error: unknown) {
+      log.error(`Failed to mark session ${sessionId} dirty:`, error);
     }
   }
 };

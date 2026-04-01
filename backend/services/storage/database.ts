@@ -6,10 +6,6 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('DATABASE');
 
-// ============================================
-// Types (unchanged — kept for all consumers)
-// ============================================
-
 export interface ToolCall {
   id: string;
   tool: string;
@@ -168,10 +164,6 @@ const createTables = () => {
   db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);`);
 };
 
-// ============================================
-// Helpers
-// ============================================
-
 /**
  * Derive toolCalls and fileDiffs from the parts array.
  */
@@ -275,10 +267,6 @@ const rowToSession = (row: any, messages: Message[]): ChatSession => ({
   needsSummary: row.needs_summary === 1,
 });
 
-// ============================================
-// Prepared statements (initialized after DB open)
-// ============================================
-
 let stmts: {
   insertSession: Database.Statement;
   getSession: Database.Statement;
@@ -315,10 +303,6 @@ const prepareStatements = () => {
     ),
   };
 };
-
-// ============================================
-// Public API (same signatures as before)
-// ============================================
 
 /**
  * Initialize per-user SQLite database.

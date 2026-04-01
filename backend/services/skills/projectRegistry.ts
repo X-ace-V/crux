@@ -1,5 +1,4 @@
-// services/projectRegistry.ts
-// Tracks all project folders the user has ever connected
+// services/skills/projectRegistry.ts
 
 import path from 'path';
 import { getUserPaths } from '../../config.js';
@@ -18,65 +17,79 @@ interface RegisteredProjectsData {
   projects: RegisteredProject[];
 }
 
-/** Resolve the registry path — per-user (username required) */
+// ── Helpers ──
+
+const createEmptyRegistry = (): RegisteredProjectsData => ({ projects: [] });
+
+const normalizeProjectPath = (folderPath: string): string => folderPath.replaceAll('\\', '/');
+
 const getRegistryPath = (username?: string): string => {
-  if (!username) throw new Error('username is required for per-user storage');
+  if (!username) {
+    throw new Error('username is required for per-user storage');
+  }
+
   return getUserPaths(username).registeredProjectsPath;
 };
 
-const loadRegistry = (userId?: string): RegisteredProjectsData => {
-  if (!userId) return { projects: [] };
-  return safeReadJSON<RegisteredProjectsData>(getRegistryPath(userId), { projects: [] });
-};
-
-const saveRegistry = (data: RegisteredProjectsData, userId?: string): void => {
-  safeWriteJSON(getRegistryPath(userId), data);
-};
-
-/**
- * Register or update a project folder entry (upsert by path).
- * Called every time POST /api/init is called with a folderPath.
- */
-export const registerProject = (folderPath: string, userId?: string): RegisteredProject => {
-  const data = loadRegistry(userId);
-  const normalized = folderPath.replaceAll('\\', '/');
-  const name = path.basename(normalized);
-  const now = new Date().toISOString();
-
-  const existing = data.projects.find((p) => p.path === normalized);
-  if (existing) {
-    existing.lastConnectedAt = now;
-    existing.name = name;
-  } else {
-    data.projects.push({ path: normalized, name, lastConnectedAt: now });
+const loadRegistry = (username?: string): RegisteredProjectsData => {
+  if (!username) {
+    return createEmptyRegistry();
   }
 
-  saveRegistry(data, userId);
-  log.info(`Registered project: ${name} (${normalized})`);
-  return existing || data.projects[data.projects.length - 1];
+  return safeReadJSON<RegisteredProjectsData>(getRegistryPath(username), createEmptyRegistry());
 };
 
-/**
- * Get all registered projects sorted by lastConnectedAt desc.
- */
-export const getRegisteredProjects = (userId?: string): RegisteredProject[] => {
-  const data = loadRegistry(userId);
-  return data.projects.sort(
-    (a, b) => new Date(b.lastConnectedAt).getTime() - new Date(a.lastConnectedAt).getTime()
+const saveRegistry = (registryData: RegisteredProjectsData, username?: string): void => {
+  safeWriteJSON(getRegistryPath(username), registryData);
+};
+
+// ── Public API ──
+
+export const registerProject = (folderPath: string, username?: string): RegisteredProject => {
+  const registryData = loadRegistry(username);
+  const normalizedProjectPath = normalizeProjectPath(folderPath);
+  const projectName = path.basename(normalizedProjectPath);
+  const connectedAt = new Date().toISOString();
+
+  const existingProject = registryData.projects.find(project => project.path === normalizedProjectPath);
+
+  if (existingProject) {
+    existingProject.lastConnectedAt = connectedAt;
+    existingProject.name = projectName;
+  } else {
+    registryData.projects.push({
+      path: normalizedProjectPath,
+      name: projectName,
+      lastConnectedAt: connectedAt,
+    });
+  }
+
+  saveRegistry(registryData, username);
+  log.info(`Registered project: ${projectName} (${normalizedProjectPath})`);
+
+  return existingProject || registryData.projects[registryData.projects.length - 1];
+};
+
+export const getRegisteredProjects = (username?: string): RegisteredProject[] => {
+  const registryData = loadRegistry(username);
+
+  return registryData.projects.sort(
+    (leftProject, rightProject) =>
+      new Date(rightProject.lastConnectedAt).getTime() - new Date(leftProject.lastConnectedAt).getTime(),
   );
 };
 
-/**
- * Remove a project from the registry.
- */
-export const removeProject = (folderPath: string, userId?: string): boolean => {
-  const data = loadRegistry(userId);
-  const normalized = folderPath.replaceAll('\\', '/');
-  const index = data.projects.findIndex((p) => p.path === normalized);
-  if (index === -1) return false;
+export const removeProject = (folderPath: string, username?: string): boolean => {
+  const registryData = loadRegistry(username);
+  const normalizedProjectPath = normalizeProjectPath(folderPath);
+  const projectIndex = registryData.projects.findIndex(project => project.path === normalizedProjectPath);
 
-  data.projects.splice(index, 1);
-  saveRegistry(data, userId);
-  log.info(`Removed project: ${normalized}`);
+  if (projectIndex === -1) {
+    return false;
+  }
+
+  registryData.projects.splice(projectIndex, 1);
+  saveRegistry(registryData, username);
+  log.info(`Removed project: ${normalizedProjectPath}`);
   return true;
 };

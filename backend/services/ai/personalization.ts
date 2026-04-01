@@ -1,6 +1,5 @@
-// services/personalization.ts
-// Generates split personalization profiles (workstyle + personal-contents) from daily summary patterns.
-// Triggered on day-change (when a summary is written for a past date) and on startup staleness check.
+// services/ai/personalization.ts
+// Workstyle and personal-content profiles are derived from daily summaries and refreshed when new summary files land.
 
 import fs from 'fs';
 import path from 'path';
@@ -11,39 +10,62 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('PERSONALIZATION');
 
-// ============================================
-// Per-profile in-flight guards
-// ============================================
+// ── Limits ──
 
-const inFlight = new Set<string>();
+const CHUNK_CHAR_LIMIT = 4000;
+const PROFILE_MIN_LENGTH_RATIO = 0.5;
+const PROFILE_PROVIDER_PRIORITY = ['google', 'openai', 'anthropic', 'deepseek', 'grok', 'qwen'] as const;
 
-// ============================================
-// Per-user path resolution
-// ============================================
+// ── In-Flight Guards ──
 
-/** Resolve profile-related paths — per-user when userId provided, else global */
-/** Resolve profile-related paths — per-user (username required) */
+const inFlightProfiles = new Set<string>();
+
+// ── Path Resolution ──
+
+interface ProfilePaths {
+  dailySummariesDir: string;
+  profilesDir: string;
+  workstyleProfilePath: string;
+  personalContentsProfilePath: string;
+}
+
 const resolveProfilePaths = (username?: string | null) => {
   if (!username) throw new Error('username is required for per-user storage');
-  const paths = getUserPaths(username);
+  const userPaths = getUserPaths(username);
   return {
-    dailySummariesDir: paths.dailySummariesDir,
-    profilesDir: paths.profilesDir,
-    workstyleProfilePath: paths.workstyleProfilePath,
-    personalContentsProfilePath: paths.personalContentsProfilePath,
+    dailySummariesDir: userPaths.dailySummariesDir,
+    profilesDir: userPaths.profilesDir,
+    workstyleProfilePath: userPaths.workstyleProfilePath,
+    personalContentsProfilePath: userPaths.personalContentsProfilePath,
   };
 };
 
-// ============================================
-// Profile configurations
-// ============================================
+type ProfileName = 'workstyle' | 'personal-contents';
+type ProfileSectionKey = 'workstylePatterns' | 'personalPatterns';
+
+const getProfileFilePath = (profileName: ProfileName, profilePaths: ProfilePaths): string => {
+  return profileName === 'workstyle'
+    ? profilePaths.workstyleProfilePath
+    : profilePaths.personalContentsProfilePath;
+};
+
+const listDailySummaryFiles = (dailySummariesDir: string): string[] => {
+  if (!fs.existsSync(dailySummariesDir)) {
+    return [];
+  }
+
+  return fs.readdirSync(dailySummariesDir)
+    .filter((fileName) => fileName.endsWith('.md'))
+    .sort();
+};
+
+// ── Profile Configuration ──
 
 interface ProfileConfig {
-  name: string;
-  filePath: string;
-  sectionKey: 'workstylePatterns' | 'personalPatterns';
+  name: ProfileName;
+  sectionKey: ProfileSectionKey;
   maxTokens: number;
-  bootstrapThreshold: number; // profile < this many chars → bootstrap mode
+  bootstrapThreshold: number;
   bootstrapPrompt: string;
   progressivePrompt: string;
 }
@@ -149,7 +171,6 @@ Output the UPDATED profile in the same Markdown format:
 const PROFILES: ProfileConfig[] = [
   {
     name: 'workstyle',
-    filePath: '', // resolved dynamically via resolveProfilePaths
     sectionKey: 'workstylePatterns',
     maxTokens: 3072,
     bootstrapThreshold: 200,
@@ -158,7 +179,6 @@ const PROFILES: ProfileConfig[] = [
   },
   {
     name: 'personal-contents',
-    filePath: '', // resolved dynamically via resolveProfilePaths
     sectionKey: 'personalPatterns',
     maxTokens: 2048,
     bootstrapThreshold: 200,
@@ -167,82 +187,61 @@ const PROFILES: ProfileConfig[] = [
   },
 ];
 
-// ============================================
-// Legacy migration
-// ============================================
+// ── Pattern Extraction ──
 
-/**
- * One-time migration: copy old personalized.md → workstyle.md
- * Only runs if legacy file exists and workstyle.md does not.
- */
-// Legacy migration removed — fresh per-user profiles only
-
-// ============================================
-// Pattern extraction
-// ============================================
-
-/**
- * Extract dated pattern blocks from daily summary files for a specific section.
- * Returns an array like: ["[2026-03-03]\n- pattern1\n- pattern2", ...]
- */
 const extractPatternsForSection = (
   files: string[],
-  sectionKey: 'workstylePatterns' | 'personalPatterns',
+  sectionKey: ProfileSectionKey,
   summariesDir: string,
 ): string[] => {
-  const patterns: string[] = [];
-  for (const file of files) {
-    const content = fs.readFileSync(path.join(summariesDir, file), 'utf-8');
-    const sections = parseMdFile(content);
+  const patternBlocks: string[] = [];
 
-    const sectionContent = sections[sectionKey].trim();
+  for (const fileName of files) {
+    const summaryContent = fs.readFileSync(path.join(summariesDir, fileName), 'utf-8');
+    const summarySections = parseMdFile(summaryContent);
+    const sectionContent = summarySections[sectionKey].trim();
+
     if (sectionContent) {
-      const date = file.replace('.md', '');
-      const bullets = sectionContent
+      const summaryDate = fileName.replace('.md', '');
+      const bulletItems = sectionContent
         .split('\n')
-        .map(l => l.trim())
-        .filter(l => l.startsWith('- '))
-        .map(l => l.slice(2).trim())
+        .map((line) => line.trim())
+        .filter((line) => line.startsWith('- '))
+        .map((line) => line.slice(2).trim())
         .filter(Boolean);
 
-      if (bullets.length > 0) {
-        patterns.push(`[${date}]\n${bullets.map(b => `- ${b}`).join('\n')}`);
+      if (bulletItems.length > 0) {
+        patternBlocks.push(`[${summaryDate}]\n${bulletItems.map((item) => `- ${item}`).join('\n')}`);
       }
     }
   }
-  return patterns;
+
+  return patternBlocks;
 };
 
-// ============================================
-// Two-stage chunked summarization
-// ============================================
+// ── Chunked Summarization ──
 
-/** Max characters of pattern text per chunk to keep each LLM call well within limits */
-const CHUNK_CHAR_LIMIT = 4000;
-
-/**
- * Split an array of dated pattern blocks into chunks that stay under CHUNK_CHAR_LIMIT.
- * Each chunk is a string ready to be sent to the LLM.
- */
 const chunkPatterns = (patterns: string[]): string[] => {
-  const chunks: string[] = [];
-  let current = '';
+  const patternChunks: string[] = [];
+  let currentChunk = '';
 
-  for (const block of patterns) {
-    // If adding this block would exceed the limit, flush the current chunk
-    if (current.length > 0 && current.length + block.length + 2 > CHUNK_CHAR_LIMIT) {
-      chunks.push(current);
-      current = '';
+  for (const patternBlock of patterns) {
+    const wouldExceedChunkLimit = currentChunk.length > 0
+      && currentChunk.length + patternBlock.length + 2 > CHUNK_CHAR_LIMIT;
+
+    if (wouldExceedChunkLimit) {
+      patternChunks.push(currentChunk);
+      currentChunk = '';
     }
-    current += (current ? '\n\n' : '') + block;
+
+    currentChunk += (currentChunk ? '\n\n' : '') + patternBlock;
   }
 
-  // Flush remaining
-  if (current) {
-    chunks.push(current);
+  if (currentChunk) {
+    patternChunks.push(currentChunk);
   }
 
-  return chunks;
+  return patternChunks;
 };
 
 const MERGE_PROMPT = `You are a profile synthesizer. You will receive multiple partial profile summaries generated from different time periods.
@@ -256,39 +255,61 @@ Rules:
 - The final profile should be comprehensive but not redundant
 - Output ONLY the merged profile in Markdown, no commentary`;
 
-/**
- * Two-stage bootstrap: chunk patterns → summarize each chunk → merge chunk summaries.
- * Falls back to single-call if all patterns fit in one chunk.
- */
+const buildBootstrapUserContent = (dayCount: number, patternChunk: string): string => {
+  return `Here are the raw observations collected over ${dayCount} day(s):\n\n${patternChunk}`;
+};
+
+const buildChunkBatchUserContent = (chunkIndex: number, chunkCount: number, patternChunk: string): string => {
+  return `Here are the raw observations (batch ${chunkIndex} of ${chunkCount}):\n\n${patternChunk}`;
+};
+
+const buildProgressiveUserContent = (existingProfile: string, latestPatterns: string[]): string => {
+  return `## CURRENT PROFILE\n\n${existingProfile}\n\n---\n\n## NEW OBSERVATIONS\n\n${latestPatterns.join('\n\n')}`;
+};
+
 const chunkedBootstrap = async (
   profile: ProfileConfig,
   allPatterns: string[],
   provider: string,
   model: string,
-  userId?: string | null,
+  username?: string | null,
 ): Promise<string | null> => {
-  const chunks = chunkPatterns(allPatterns);
+  const patternChunks = chunkPatterns(allPatterns);
 
-  if (chunks.length === 1) {
-    // Everything fits in one chunk — single-call (no merge needed)
-    log.debug(`Bootstrap ${profile.name} — single chunk (${chunks[0].length} chars)`);
-    const userContent = `Here are the raw observations collected over ${allPatterns.length} day(s):\n\n${chunks[0]}`;
-    return callLLM(provider, model, profile.bootstrapPrompt, userContent, profile.maxTokens, userId);
+  if (patternChunks.length === 1) {
+    const singleChunk = patternChunks[0];
+    log.debug(`Bootstrap ${profile.name} — single chunk (${singleChunk.length} chars)`);
+    return callLLM(
+      provider,
+      model,
+      profile.bootstrapPrompt,
+      buildBootstrapUserContent(allPatterns.length, singleChunk),
+      profile.maxTokens,
+      username,
+    );
   }
 
-  // ── Stage 1: Summarize each chunk independently ──
-  log.info(`Bootstrap ${profile.name} — ${chunks.length} chunks (two-stage)`);
+  log.info(`Bootstrap ${profile.name} — ${patternChunks.length} chunks (two-stage)`);
   const chunkSummaries: string[] = [];
 
-  for (let i = 0; i < chunks.length; i++) {
-    log.debug(`${profile.name} chunk ${i + 1}/${chunks.length} (${chunks[i].length} chars)`);
-    const userContent = `Here are the raw observations (batch ${i + 1} of ${chunks.length}):\n\n${chunks[i]}`;
-    const summary = await callLLM(provider, model, profile.bootstrapPrompt, userContent, profile.maxTokens, userId);
+  for (let index = 0; index < patternChunks.length; index++) {
+    const chunkNumber = index + 1;
+    const chunkContent = patternChunks[index];
+
+    log.debug(`${profile.name} chunk ${chunkNumber}/${patternChunks.length} (${chunkContent.length} chars)`);
+    const summary = await callLLM(
+      provider,
+      model,
+      profile.bootstrapPrompt,
+      buildChunkBatchUserContent(chunkNumber, patternChunks.length, chunkContent),
+      profile.maxTokens,
+      username,
+    );
 
     if (summary) {
       chunkSummaries.push(summary);
     } else {
-      log.warn(`${profile.name} chunk ${i + 1} returned null, skipping`);
+      log.warn(`${profile.name} chunk ${chunkNumber} returned null, skipping`);
     }
   }
 
@@ -298,70 +319,57 @@ const chunkedBootstrap = async (
   }
 
   if (chunkSummaries.length === 1) {
-    // Only one chunk produced output — no merge needed
     return chunkSummaries[0];
   }
 
-  // ── Stage 2: Merge chunk summaries into final profile ──
   log.debug(`${profile.name} merging ${chunkSummaries.length} chunk summaries`);
   const mergeInput = chunkSummaries
-    .map((s, i) => `--- Partial Profile ${i + 1} ---\n${s}`)
+    .map((summary, index) => `--- Partial Profile ${index + 1} ---\n${summary}`)
     .join('\n\n');
 
-  return callLLM(provider, model, MERGE_PROMPT, mergeInput, profile.maxTokens, userId);
+  return callLLM(provider, model, MERGE_PROMPT, mergeInput, profile.maxTokens, username);
 };
 
-// ============================================
-// Single-profile generation
-// ============================================
+// ── Profile Generation ──
 
 const generateSingleProfile = async (
   profile: ProfileConfig,
   provider: string,
   model: string,
-  userId?: string | null,
+  username?: string | null,
 ): Promise<void> => {
-  const guardKey = userId ? `${profile.name}:${userId}` : profile.name;
-  // Per-profile in-flight guard
-  if (inFlight.has(guardKey)) {
+  const profileGuardKey = username ? `${profile.name}:${username}` : profile.name;
+  if (inFlightProfiles.has(profileGuardKey)) {
     log.debug(`${profile.name} generation already in flight, skipping`);
     return;
   }
-  inFlight.add(guardKey);
+  inFlightProfiles.add(profileGuardKey);
 
-  // Resolve paths (per-user or global)
-  const resolved = resolveProfilePaths(userId);
-  const profileFilePath = profile.name === 'workstyle'
-    ? resolved.workstyleProfilePath
-    : resolved.personalContentsProfilePath;
+  const profilePaths = resolveProfilePaths(username);
+  const profileFilePath = getProfileFilePath(profile.name, profilePaths);
 
   try {
     log.info(`Starting ${profile.name} profile generation...`);
 
-    if (!fs.existsSync(resolved.dailySummariesDir)) {
+    if (!fs.existsSync(profilePaths.dailySummariesDir)) {
       log.debug(`No daily summaries directory, skipping ${profile.name}`);
       return;
     }
 
-    const allFiles = fs.readdirSync(resolved.dailySummariesDir)
-      .filter(f => f.endsWith('.md'))
-      .sort();
-
-    if (allFiles.length === 0) {
+    const dailySummaryFiles = listDailySummaryFiles(profilePaths.dailySummariesDir);
+    if (dailySummaryFiles.length === 0) {
       log.debug(`No daily summary files found, skipping ${profile.name}`);
       return;
     }
 
-    // Check existing profile
     const existingProfile = fs.existsSync(profileFilePath)
       ? fs.readFileSync(profileFilePath, 'utf-8').trim()
       : '';
 
-    let result: string | null;
+    let nextProfileContent: string | null;
 
     if (!existingProfile || existingProfile.length < profile.bootstrapThreshold) {
-      // ── Bootstrap mode: no usable profile, use ALL summaries (chunked) ──
-      const allPatterns = extractPatternsForSection(allFiles, profile.sectionKey, resolved.dailySummariesDir);
+      const allPatterns = extractPatternsForSection(dailySummaryFiles, profile.sectionKey, profilePaths.dailySummariesDir);
 
       if (allPatterns.length === 0) {
         log.debug(`No ${profile.sectionKey} found in any daily summary, skipping`);
@@ -369,11 +377,10 @@ const generateSingleProfile = async (
       }
 
       log.info(`Bootstrap ${profile.name} — patterns from ${allPatterns.length} day(s)`);
-      result = await chunkedBootstrap(profile, allPatterns, provider, model, userId);
+      nextProfileContent = await chunkedBootstrap(profile, allPatterns, provider, model, username);
     } else {
-      // ── Progressive mode: only use LATEST day's summary ──
-      const latestFile = allFiles[allFiles.length - 1];
-      const latestPatterns = extractPatternsForSection([latestFile], profile.sectionKey, resolved.dailySummariesDir);
+      const latestFile = dailySummaryFiles[dailySummaryFiles.length - 1];
+      const latestPatterns = extractPatternsForSection([latestFile], profile.sectionKey, profilePaths.dailySummariesDir);
 
       if (latestPatterns.length === 0) {
         log.debug(`No new ${profile.sectionKey} in latest day, skipping ${profile.name}`);
@@ -381,106 +388,89 @@ const generateSingleProfile = async (
       }
 
       log.info(`Progressive ${profile.name} — comparing latest day against existing profile`);
-      const systemPrompt = profile.progressivePrompt;
-      const userContent = `## CURRENT PROFILE\n\n${existingProfile}\n\n---\n\n## NEW OBSERVATIONS\n\n${latestPatterns.join('\n\n')}`;
-      result = await callLLM(provider, model, systemPrompt, userContent, profile.maxTokens, userId);
+      nextProfileContent = await callLLM(
+        provider,
+        model,
+        profile.progressivePrompt,
+        buildProgressiveUserContent(existingProfile, latestPatterns),
+        profile.maxTokens,
+        username,
+      );
     }
 
-    if (!result) {
+    if (!nextProfileContent) {
       log.error(`LLM returned null for ${profile.name}, profile not updated`);
       return;
     }
 
-    // Safety: only overwrite if new profile is at least 50% as long
-    if (existingProfile && result.length < existingProfile.length * 0.5) {
+    if (existingProfile && nextProfileContent.length < existingProfile.length * PROFILE_MIN_LENGTH_RATIO) {
       log.warn(
-        `New ${profile.name} (${result.length} chars) much shorter than existing (${existingProfile.length} chars), keeping existing`,
+        `New ${profile.name} (${nextProfileContent.length} chars) much shorter than existing (${existingProfile.length} chars), keeping existing`,
       );
       return;
     }
 
-    // Ensure profiles directory exists
-    if (!fs.existsSync(resolved.profilesDir)) {
-      fs.mkdirSync(resolved.profilesDir, { recursive: true });
+    if (!fs.existsSync(profilePaths.profilesDir)) {
+      fs.mkdirSync(profilePaths.profilesDir, { recursive: true });
     }
 
-    fs.writeFileSync(profileFilePath, result, 'utf-8');
-    log.info(`${profile.name} profile written (${result.length} chars)`);
-  } catch (err) {
-    log.error(`Error generating ${profile.name} profile:`, err);
+    fs.writeFileSync(profileFilePath, nextProfileContent, 'utf-8');
+    log.info(`${profile.name} profile written (${nextProfileContent.length} chars)`);
+  } catch (error: unknown) {
+    log.error(`Error generating ${profile.name} profile:`, error);
   } finally {
-    inFlight.delete(guardKey);
+    inFlightProfiles.delete(profileGuardKey);
   }
 };
 
-// ============================================
-// Staleness check + trigger
-// ============================================
+// ── Provider Selection ──
 
-/**
- * Find an available provider/model for LLM calls.
- */
-const findAvailableProvider = (userId?: string | null): { provider: string; model: string } | null => {
-  const providers = ['google', 'openai', 'anthropic', 'deepseek', 'grok', 'qwen'];
-  for (const p of providers) {
-    if (getProviderKey(p, userId || undefined)) {
-      return { provider: p, model: SUMMARY_MODELS[p] || 'gemini-2.5-flash' };
+const findAvailableProvider = (username?: string | null): { provider: string; model: string } | null => {
+  for (const provider of PROFILE_PROVIDER_PRIORITY) {
+    if (getProviderKey(provider, username || undefined)) {
+      return { provider, model: SUMMARY_MODELS[provider] || 'gemini-2.5-flash' };
     }
   }
   return null;
 };
 
-/**
- * Check if profiles are stale and regenerate if needed.
- * Called from:
- *   1. After mergeSummaryIntoDay() for past-date summaries
- *   2. On server startup
- */
+// ── Staleness Checks ──
+
 export const checkAndGeneratePersonalization = async (
   provider?: string,
   model?: string,
-  userId?: string | null,
+  username?: string | null,
 ): Promise<void> => {
   try {
-    // Resolve paths (per-user)
-    const resolved = resolveProfilePaths(userId);
+    const profilePaths = resolveProfilePaths(username);
 
-    // Determine provider/model if not supplied
     let resolvedProvider = provider;
     let resolvedModel = model;
 
     if (!resolvedProvider || !resolvedModel) {
-      const available = findAvailableProvider(userId);
-      if (!available) {
+      const availableProvider = findAvailableProvider(username);
+      if (!availableProvider) {
         log.debug('No API key available for any provider, skipping');
         return;
       }
-      resolvedProvider = available.provider;
-      resolvedModel = available.model;
+      resolvedProvider = availableProvider.provider;
+      resolvedModel = availableProvider.model;
     }
 
-    // Check if daily summaries directory exists
-    if (!fs.existsSync(resolved.dailySummariesDir)) {
+    if (!fs.existsSync(profilePaths.dailySummariesDir)) {
       return;
     }
 
-    // Find the latest daily summary file
-    const files = fs.readdirSync(resolved.dailySummariesDir)
-      .filter(f => f.endsWith('.md'))
-      .sort();
-
-    if (files.length === 0) {
+    const dailySummaryFiles = listDailySummaryFiles(profilePaths.dailySummariesDir);
+    if (dailySummaryFiles.length === 0) {
       return;
     }
 
-    const latestFile = path.join(resolved.dailySummariesDir, files[files.length - 1]);
+    const latestFile = path.join(profilePaths.dailySummariesDir, dailySummaryFiles[dailySummaryFiles.length - 1]);
     const latestSummaryMtime = fs.statSync(latestFile).mtimeMs;
 
-    // Generate each profile if stale
     for (const profile of PROFILES) {
-      const profileFilePath = profile.name === 'workstyle'
-        ? resolved.workstyleProfilePath
-        : resolved.personalContentsProfilePath;
+      const profileFilePath = getProfileFilePath(profile.name, profilePaths);
 
       let profileMtime = 0;
       if (fs.existsSync(profileFilePath)) {
@@ -492,9 +482,9 @@ export const checkAndGeneratePersonalization = async (
         continue;
       }
 
-      await generateSingleProfile(profile, resolvedProvider, resolvedModel, userId);
+      await generateSingleProfile(profile, resolvedProvider, resolvedModel, username);
     }
-  } catch (err) {
-    log.error('Staleness check failed:', err);
+  } catch (error: unknown) {
+    log.error('Staleness check failed:', error);
   }
 };

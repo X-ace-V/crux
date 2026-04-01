@@ -1,4 +1,5 @@
-// services/skills.ts
+// services/skills/skills.ts
+
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -8,11 +9,11 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('SKILLS');
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Bundled skills location (in our backend codebase)
-const SKILLS_DIR = path.join(__dirname, '..', '..', 'skills');
+const SKILL_MARKDOWN_FILE = 'SKILL.md';
+const SESSION_SKILLS_DIRECTORY = '.crux-skills';
+const BUNDLED_SKILLS_DIRECTORY = path.join(__dirname, '..', '..', 'skills');
 
 export interface Skill {
   name: string;
@@ -21,188 +22,178 @@ export interface Skill {
   isCustom?: boolean;
 }
 
-/**
- * Parse YAML frontmatter from SKILL.md
- */
-const parseFrontmatter = (content: string): { name: string; description: string; body: string } => {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
+interface ParsedSkillFrontmatter {
+  name: string;
+  description: string;
+  body: string;
+}
 
-  if (!match) {
+// ── Helpers ──
+
+const toPortablePath = (filePath: string): string => filePath.replaceAll('\\', '/');
+
+const parseFrontmatter = (content: string): ParsedSkillFrontmatter => {
+  const frontmatterMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
+
+  if (!frontmatterMatch) {
     return { name: '', description: '', body: content };
   }
 
-  const frontmatter = match[1];
-  const body = match[2];
+  const frontmatterBlock = frontmatterMatch[1];
+  const skillBody = frontmatterMatch[2];
 
-  const nameMatch = frontmatter.match(/^name:\s*(.+)$/m);
-  const descMatch = frontmatter.match(/^description:\s*(.+)$/m);
+  const nameMatch = frontmatterBlock.match(/^name:\s*(.+)$/m);
+  const descriptionMatch = frontmatterBlock.match(/^description:\s*(.+)$/m);
 
   return {
     name: nameMatch?.[1]?.trim() || '',
-    description: descMatch?.[1]?.trim() || '',
-    body: body.trim(),
+    description: descriptionMatch?.[1]?.trim() || '',
+    body: skillBody.trim(),
   };
 };
 
-/**
- * Load a single skill by name (checks built-in first, then custom)
- */
-export const loadSkill = (skillName: string): Skill | null => {
-  // Check built-in skills first
-  const builtInDir = path.join(SKILLS_DIR, skillName);
-  const builtInPath = path.join(builtInDir, 'SKILL.md');
+const readSkillFromDirectory = (
+  skillDirectory: string,
+  fallbackName: string,
+  isCustom = false,
+): Skill | null => {
+  const skillMarkdownPath = path.join(skillDirectory, SKILL_MARKDOWN_FILE);
 
-  if (fs.existsSync(builtInPath)) {
-    try {
-      const content = fs.readFileSync(builtInPath, 'utf-8');
-      const { name, description, body } = parseFrontmatter(content);
-      const resolvedBody = body.replaceAll('{{SKILL_DIR}}', builtInDir.replaceAll('\\', '/'));
-      return { name: name || skillName, description, content: resolvedBody };
-    } catch (error) {
-      log.error(`Failed to load built-in ${skillName}:`, error);
-      return null;
-    }
+  if (!fs.existsSync(skillMarkdownPath)) {
+    return null;
   }
 
-  // Custom skills are per-user — skip if no username context
-  const customDir = '';
-  const customPath = '';
-  // Note: loadSkill doesn't have username context — custom skills loaded via loadAllSkills instead
+  try {
+    const skillMarkdownContent = fs.readFileSync(skillMarkdownPath, 'utf-8');
+    const { name, description, body } = parseFrontmatter(skillMarkdownContent);
+    const resolvedBody = body.replaceAll('{{SKILL_DIR}}', toPortablePath(skillDirectory));
 
-  if (fs.existsSync(customPath)) {
-    try {
-      const content = fs.readFileSync(customPath, 'utf-8');
-      const { name, description, body } = parseFrontmatter(content);
-      const resolvedBody = body.replaceAll('{{SKILL_DIR}}', customDir.replaceAll('\\', '/'));
-      return { name: name || skillName, description, content: resolvedBody, isCustom: true };
-    } catch (error) {
-      log.error(`Failed to load custom ${skillName}:`, error);
-      return null;
-    }
+    return {
+      name: name || fallbackName,
+      description,
+      content: resolvedBody,
+      ...(isCustom ? { isCustom: true } : {}),
+    };
+  } catch (error) {
+    log.error(`Failed to load ${isCustom ? 'custom' : 'built-in'} ${fallbackName}:`, error);
+    return null;
   }
-
-  log.warn(`Skill not found: ${skillName}`);
-  return null;
 };
 
-/**
- * Load a skill for an active session: copies asset files (scripts, templates)
- * into {sessionCwd}/.crux-skills/{skillName}/ and replaces {{SKILL_DIR}}
- * with a relative path so the AI never sees absolute backend paths.
- */
-export const loadSkillForSession = (skillName: string, sessionCwd: string): Skill | null => {
-  // Locate the skill source directory (built-in first, then custom)
-  let sourceDir: string | null = null;
-  let isCustom = false;
+const resolveBundledSkillDirectory = (skillName: string): string | null => {
+  const bundledSkillDirectory = path.join(BUNDLED_SKILLS_DIRECTORY, skillName);
+  const bundledSkillPath = path.join(bundledSkillDirectory, SKILL_MARKDOWN_FILE);
 
-  const builtInDir = path.join(SKILLS_DIR, skillName);
-  const builtInPath = path.join(builtInDir, 'SKILL.md');
-
-  if (fs.existsSync(builtInPath)) {
-    sourceDir = builtInDir;
+  if (!fs.existsSync(bundledSkillPath)) {
+    return null;
   }
-  // Custom skill lookup would go here if custom skills gain username context
 
-  if (!sourceDir) {
+  return bundledSkillDirectory;
+};
+
+const copySkillAssets = (sourceDirectory: string, destinationDirectory: string): void => {
+  if (!fs.existsSync(sourceDirectory)) return;
+
+  const directoryEntries = fs.readdirSync(sourceDirectory, { withFileTypes: true });
+
+  for (const directoryEntry of directoryEntries) {
+    if (directoryEntry.name.toUpperCase() === SKILL_MARKDOWN_FILE) {
+      continue;
+    }
+
+    const sourcePath = path.join(sourceDirectory, directoryEntry.name);
+    const destinationPath = path.join(destinationDirectory, directoryEntry.name);
+
+    if (directoryEntry.isDirectory()) {
+      fs.mkdirSync(destinationPath, { recursive: true });
+      copySkillAssets(sourcePath, destinationPath);
+      continue;
+    }
+
+    fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
+    fs.copyFileSync(sourcePath, destinationPath);
+  }
+};
+
+// ── Public API ──
+
+export const loadSkill = (skillName: string): Skill | null => {
+  const bundledSkillDirectory = resolveBundledSkillDirectory(skillName);
+
+  if (!bundledSkillDirectory) {
     log.warn(`Skill not found: ${skillName}`);
     return null;
   }
 
-  const skillMdPath = path.join(sourceDir, 'SKILL.md');
+  return readSkillFromDirectory(bundledSkillDirectory, skillName);
+};
+
+export const loadSkillForSession = (skillName: string, sessionCwd: string): Skill | null => {
+  const sourceSkillDirectory = resolveBundledSkillDirectory(skillName);
+
+  if (!sourceSkillDirectory) {
+    log.warn(`Skill not found: ${skillName}`);
+    return null;
+  }
 
   try {
-    const content = fs.readFileSync(skillMdPath, 'utf-8');
-    const { name, description, body } = parseFrontmatter(content);
+    const skillMarkdownPath = path.join(sourceSkillDirectory, SKILL_MARKDOWN_FILE);
+    const skillMarkdownContent = fs.readFileSync(skillMarkdownPath, 'utf-8');
+    const { name, description, body } = parseFrontmatter(skillMarkdownContent);
 
-    // Copy non-SKILL.md assets into the session sandbox
-    const sandboxSkillDir = path.join(sessionCwd, '.crux-skills', skillName);
-    copySkillAssets(sourceDir, sandboxSkillDir);
+    const sessionSkillDirectory = path.join(sessionCwd, SESSION_SKILLS_DIRECTORY, skillName);
+    copySkillAssets(sourceSkillDirectory, sessionSkillDirectory);
 
-    // Replace {{SKILL_DIR}} with a relative path (no absolute backend path leaks)
-    const relativePath = `./.crux-skills/${skillName}`;
-    const resolvedBody = body.replaceAll('{{SKILL_DIR}}', relativePath);
-
-    return { name: name || skillName, description, content: resolvedBody, isCustom };
+    return {
+      name: name || skillName,
+      description,
+      content: body.replaceAll('{{SKILL_DIR}}', `./${SESSION_SKILLS_DIRECTORY}/${skillName}`),
+    };
   } catch (error) {
     log.error(`Failed to load skill for session ${skillName}:`, error);
     return null;
   }
 };
 
-/**
- * Copy skill asset files (scripts, templates) from source to destination.
- * Skips SKILL.md itself — only copies supporting files.
- */
-const copySkillAssets = (sourceDir: string, destDir: string): void => {
-  if (!fs.existsSync(sourceDir)) return;
+export const loadAllSkills = (username?: string): Skill[] => {
+  const allSkills: Skill[] = [];
 
-  const entries = fs.readdirSync(sourceDir, { withFileTypes: true });
-  for (const entry of entries) {
-    // Skip SKILL.md — it's not an asset the AI needs on disk
-    if (entry.name.toUpperCase() === 'SKILL.MD') continue;
+  if (fs.existsSync(BUNDLED_SKILLS_DIRECTORY)) {
+    const bundledSkillNames = fs.readdirSync(BUNDLED_SKILLS_DIRECTORY);
 
-    const srcPath = path.join(sourceDir, entry.name);
-    const destPath = path.join(destDir, entry.name);
+    for (const bundledSkillName of bundledSkillNames) {
+      const bundledSkillDirectory = path.join(BUNDLED_SKILLS_DIRECTORY, bundledSkillName);
+      const bundledSkill = readSkillFromDirectory(bundledSkillDirectory, bundledSkillName);
 
-    if (entry.isDirectory()) {
-      fs.mkdirSync(destPath, { recursive: true });
-      copySkillAssets(srcPath, destPath);
-    } else {
-      fs.mkdirSync(path.dirname(destPath), { recursive: true });
-      fs.copyFileSync(srcPath, destPath);
-    }
-  }
-};
-
-/**
- * Load all skills (built-in + custom from skills-store)
- */
-export const loadAllSkills = (userId?: string): Skill[] => {
-  const skills: Skill[] = [];
-
-  // Load built-in skills
-  if (fs.existsSync(SKILLS_DIR)) {
-    const dirs = fs.readdirSync(SKILLS_DIR);
-    for (const dir of dirs) {
-      const skillDir = path.join(SKILLS_DIR, dir);
-      const skillPath = path.join(skillDir, 'SKILL.md');
-      if (!fs.existsSync(skillPath)) continue;
-
-      try {
-        const content = fs.readFileSync(skillPath, 'utf-8');
-        const { name, description, body } = parseFrontmatter(content);
-        const resolvedBody = body.replaceAll('{{SKILL_DIR}}', skillDir.replaceAll('\\', '/'));
-        skills.push({ name: name || dir, description, content: resolvedBody });
-      } catch (error) {
-        log.error(`Failed to load built-in ${dir}:`, error);
+      if (bundledSkill) {
+        allSkills.push(bundledSkill);
       }
     }
   }
 
-  // Load custom skills from per-user skills-store (skipped without username)
-  if (!userId) return skills;
-  const registry = loadCustomSkillsRegistry(userId);
-  const { skillsStorePath } = getUserPaths(userId);
-  for (const [id, config] of Object.entries(registry)) {
-    const customDir = path.join(skillsStorePath, id);
-    const customPath = path.join(customDir, 'SKILL.md');
-    if (!fs.existsSync(customPath)) continue;
-
-    try {
-      const content = fs.readFileSync(customPath, 'utf-8');
-      const { name, description, body } = parseFrontmatter(content);
-      const resolvedBody = body.replaceAll('{{SKILL_DIR}}', customDir.replaceAll('\\', '/'));
-      skills.push({
-        name: name || config.name,
-        description: description || config.description,
-        content: resolvedBody,
-        isCustom: true,
-      });
-    } catch (error) {
-      log.error(`Failed to load custom ${id}:`, error);
-    }
+  if (!username) {
+    return allSkills;
   }
 
-  log.info(`Loaded ${skills.length} skills (${Object.keys(registry).length} custom)`);
-  return skills;
+  const customSkillRegistry = loadCustomSkillsRegistry(username);
+  const { skillsStorePath } = getUserPaths(username);
+
+  for (const [customSkillId, customSkillConfig] of Object.entries(customSkillRegistry)) {
+    const customSkillDirectory = path.join(skillsStorePath, customSkillId);
+    const customSkill = readSkillFromDirectory(customSkillDirectory, customSkillConfig.name, true);
+
+    if (!customSkill) {
+      continue;
+    }
+
+    allSkills.push({
+      ...customSkill,
+      name: customSkill.name || customSkillConfig.name,
+      description: customSkill.description || customSkillConfig.description,
+      isCustom: true,
+    });
+  }
+
+  log.info(`Loaded ${allSkills.length} skills (${Object.keys(customSkillRegistry).length} custom)`);
+  return allSkills;
 };
