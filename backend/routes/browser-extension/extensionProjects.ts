@@ -1,17 +1,14 @@
-// routes/browser-extension/projects.ts
+// routes/browser-extension/extensionProjects.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { agentState, type AgentProject } from '../../services/browser-extension/agentState.js';
 
-/**
- * GET /agent/projects
- */
+// GET /agent/projects
 export const listProjectsRoute = async (_req: FastifyRequest, _reply: FastifyReply) => {
   const projects = Array.from(agentState.projects.values());
 
-  // If no projects exist, create a default one
   if (projects.length === 0) {
     const defaultProject: AgentProject = {
       id: 'default',
@@ -30,9 +27,7 @@ export const listProjectsRoute = async (_req: FastifyRequest, _reply: FastifyRep
   return { projects };
 };
 
-/**
- * POST /agent/projects
- */
+// POST /agent/projects
 export const createProjectRoute = async (
   req: FastifyRequest<{
     Body: {
@@ -68,9 +63,7 @@ export const createProjectRoute = async (
   return { project };
 };
 
-/**
- * POST /agent/projects/validate-path
- */
+// POST /agent/projects/validate-path
 export const validatePathRoute = async (
   req: FastifyRequest<{ Body: { rootPath: string } }>,
   reply: FastifyReply,
@@ -88,9 +81,7 @@ export const validatePathRoute = async (
   };
 };
 
-/**
- * POST /agent/projects/default-root
- */
+// POST /agent/projects/default-root
 export const defaultRootRoute = async (
   req: FastifyRequest<{ Body: { projectName?: string } }>,
   reply: FastifyReply,
@@ -100,31 +91,27 @@ export const defaultRootRoute = async (
   return { path: path.join(os.homedir(), name) };
 };
 
-/**
- * GET /agent/projects/:projectId/sessions
- */
+// GET /agent/projects/:projectId/sessions
 export const listProjectSessionsRoute = async (
   req: FastifyRequest<{ Params: { projectId: string } }>,
   reply: FastifyReply,
 ) => {
   const { projectId } = req.params;
   const sessions = Array.from(agentState.sessions.values())
-    .filter(s => s.projectId === projectId)
-    .map(s => ({
-      id: s.id,
-      projectId: s.projectId,
-      name: s.name,
-      engineName: s.engineName,
-      createdAt: s.createdAt,
-      updatedAt: s.updatedAt,
+    .filter(session => session.projectId === projectId)
+    .map(session => ({
+      id: session.id,
+      projectId: session.projectId,
+      name: session.name,
+      engineName: session.engineName,
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt,
     }));
 
   return { sessions };
 };
 
-/**
- * POST /agent/projects/:projectId/sessions
- */
+// POST /agent/projects/:projectId/sessions
 export const createProjectSessionRoute = async (
   req: FastifyRequest<{
     Params: { projectId: string };

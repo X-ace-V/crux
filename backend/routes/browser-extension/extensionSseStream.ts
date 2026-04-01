@@ -1,15 +1,11 @@
-// routes/browser-extension/stream.ts
+// routes/browser-extension/extensionSseStream.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { agentState } from '../../services/browser-extension/agentState.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('AGENT-STREAM');
 
-/**
- * GET /agent/chat/:sessionId/stream
- * Per-session SSE endpoint for the browser extension.
- * Sends unnamed events (no `event:` prefix) with {type, data} wrapper.
- */
+// GET /agent/chat/:sessionId/stream — per-session SSE, unnamed events with {type, data} wrapper
 export const streamRoute = (
   req: FastifyRequest<{ Params: { sessionId: string } }>,
   reply: FastifyReply,
@@ -30,9 +26,7 @@ export const streamRoute = (
     'Access-Control-Allow-Credentials': 'true',
   });
 
-  // Register in per-session SSE client set
-  // Create a placeholder session entry if it doesn't exist yet
-  // (the extension connects SSE before sending the first message)
+  // The extension connects SSE before sending the first message — create a placeholder if needed
   let session = agentState.sessions.get(sessionId);
   if (!session) {
     // Create a minimal placeholder — will be fully populated on first /act call
@@ -61,19 +55,17 @@ export const streamRoute = (
   session.sseClients.add(raw);
   log.info(`Extension SSE connected for session ${sessionId} (${session.sseClients.size} clients)`);
 
-  // Send connected event
   const connectPayload = `data: ${JSON.stringify({
     type: 'connected',
     data: { sessionId },
   })}\n\n`;
   raw.write(connectPayload);
 
-  // Cleanup on disconnect
   req.raw.on('close', () => {
-    const s = agentState.sessions.get(sessionId);
-    if (s) {
-      s.sseClients.delete(raw);
-      log.info(`Extension SSE disconnected for session ${sessionId} (${s.sseClients.size} clients)`);
+    const session = agentState.sessions.get(sessionId);
+    if (session) {
+      session.sseClients.delete(raw);
+      log.info(`Extension SSE disconnected for session ${sessionId} (${session.sseClients.size} clients)`);
     }
   });
 };

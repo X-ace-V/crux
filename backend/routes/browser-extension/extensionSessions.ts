@@ -1,4 +1,4 @@
-// routes/browser-extension/sessions.ts
+// routes/browser-extension/extensionSessions.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { agentState } from '../../services/browser-extension/agentState.js';
 import { destroyAgentSession } from '../../services/browser-extension/agentSessionManager.js';
@@ -11,10 +11,13 @@ import {
 } from '../../services/browser-extension/extensionDb.js';
 import { getImageAsBase64 } from '../upload.js';
 
-/**
- * GET /agent/sessions?limit=20&cursor=...&search=...
- * Lists sessions from persistent DB (not just in-memory).
- */
+// ── Pagination ──
+const DEFAULT_PAGE_SIZE = 20;
+const MAX_PAGE_SIZE = 100;
+const DEFAULT_HISTORY_PAGE_SIZE = 50;
+const MAX_HISTORY_PAGE_SIZE = 200;
+
+// GET /agent/sessions — paginated, from persistent DB
 export const listSessionsRoute = async (
   req: FastifyRequest<{ Querystring: { limit?: string; cursor?: string; search?: string } }>,
   _reply: FastifyReply,
@@ -22,7 +25,7 @@ export const listSessionsRoute = async (
   const username = (req as any).authUser?.slug;
   if (!username) return { sessions: [], hasMore: false };
 
-  const limit = Math.min(Math.max(parseInt(req.query.limit || '20', 10) || 20, 1), 100);
+  const limit = Math.min(Math.max(parseInt(req.query.limit || String(DEFAULT_PAGE_SIZE), 10) || DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE);
   const cursor = req.query.cursor || undefined;
   const search = req.query.search?.trim() || undefined;
 
@@ -35,9 +38,7 @@ export const listSessionsRoute = async (
   return { sessions, nextCursor, hasMore };
 };
 
-/**
- * GET /agent/sessions/:sessionId
- */
+// GET /agent/sessions/:sessionId
 export const getSessionRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string } }>,
   reply: FastifyReply,
@@ -45,7 +46,6 @@ export const getSessionRoute = async (
   const username = (req as any).authUser?.slug;
   const { sessionId } = req.params;
 
-  // Check in-memory first (active session)
   const memSession = agentState.sessions.get(sessionId);
   if (memSession) {
     return {
@@ -64,7 +64,6 @@ export const getSessionRoute = async (
     };
   }
 
-  // Fall back to DB
   if (username) {
     const dbSession = getDbSession(username, sessionId);
     if (dbSession) {
@@ -75,9 +74,7 @@ export const getSessionRoute = async (
   return reply.code(404).send({ error: 'Session not found' });
 };
 
-/**
- * DELETE /agent/sessions/:sessionId
- */
+// DELETE /agent/sessions/:sessionId
 export const deleteSessionRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string } }>,
   _reply: FastifyReply,
@@ -85,12 +82,10 @@ export const deleteSessionRoute = async (
   const username = (req as any).authUser?.slug;
   const { sessionId } = req.params;
 
-  // Destroy in-memory session if active
   if (agentState.sessions.has(sessionId)) {
     await destroyAgentSession(sessionId);
   }
 
-  // Delete from DB
   if (username) {
     deleteSessionFromDb(username, sessionId);
   }
@@ -98,9 +93,7 @@ export const deleteSessionRoute = async (
   return { success: true };
 };
 
-/**
- * POST /agent/sessions/:sessionId/reset
- */
+// POST /agent/sessions/:sessionId/reset
 export const resetSessionRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string } }>,
   reply: FastifyReply,
@@ -118,7 +111,6 @@ export const resetSessionRoute = async (
   session.streamBuffer = '';
   session.activeRequestId = null;
 
-  // Clear messages from DB too
   if (username) {
     deleteMessagesForSession(username, sessionId);
   }
@@ -133,17 +125,14 @@ export const resetSessionRoute = async (
   };
 };
 
-/**
- * GET /agent/sessions/:sessionId/history?limit=50&cursor=...
- * Returns messages with cursor-based pagination.
- */
+// GET /agent/sessions/:sessionId/history — cursor-paginated messages with full parts
 export const historyRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string }; Querystring: { limit?: string; cursor?: string } }>,
   _reply: FastifyReply,
 ) => {
   const username = (req as any).authUser?.slug;
   const { sessionId } = req.params;
-  const limit = Math.min(Math.max(parseInt(req.query.limit || '50', 10) || 50, 1), 200);
+  const limit = Math.min(Math.max(parseInt(req.query.limit || String(DEFAULT_HISTORY_PAGE_SIZE), 10) || DEFAULT_HISTORY_PAGE_SIZE, 1), MAX_HISTORY_PAGE_SIZE);
   const cursor = req.query.cursor || undefined;
 
   // Always use DB for history retrieval — in-memory AgentMessage objects
@@ -197,9 +186,7 @@ export const historyRoute = async (
   return { messages: [], hasMore: false };
 };
 
-/**
- * GET /agent/sessions/:sessionId/claude-info
- */
+// GET /agent/sessions/:sessionId/claude-info
 export const claudeInfoRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string } }>,
   reply: FastifyReply,
@@ -215,8 +202,8 @@ export const claudeInfoRoute = async (
   if (session.opencodeState?.client) {
     try {
       const result = await session.opencodeState.client.tool.ids();
-      tools = ((result.data as string[]) || []).filter(t =>
-        t.startsWith('mcp_chrome-browser_') || t.startsWith('chrome-browser_'),
+      tools = ((result.data as string[]) || []).filter(toolId =>
+        toolId.startsWith('mcp_chrome-browser_') || toolId.startsWith('chrome-browser_'),
       );
     } catch {}
   }

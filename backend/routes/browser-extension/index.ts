@@ -3,8 +3,8 @@
 
 import type { FastifyInstance } from 'fastify';
 import { enginesRoute } from './engines.js';
-import { actRoute, cancelRoute, messagesRoute } from './chat.js';
-import { streamRoute } from './stream.js';
+import { actRoute, cancelRoute, messagesRoute } from './extensionChat.js';
+import { streamRoute } from './extensionSseStream.js';
 import {
   listProjectsRoute,
   createProjectRoute,
@@ -12,7 +12,7 @@ import {
   defaultRootRoute,
   listProjectSessionsRoute,
   createProjectSessionRoute,
-} from './projects.js';
+} from './extensionProjects.js';
 import {
   listSessionsRoute,
   getSessionRoute,
@@ -20,7 +20,7 @@ import {
   resetSessionRoute,
   historyRoute,
   claudeInfoRoute,
-} from './sessions.js';
+} from './extensionSessions.js';
 import { startAgentHeartbeat } from '../../services/browser-extension/agentSse.js';
 import { requireAuth } from '../../auth/authMiddleware.js';
 import { rl } from '../../middleware/rateLimit.js';
@@ -31,24 +31,23 @@ const log = createLogger('AGENT-ROUTES');
 export const registerBrowserExtensionRoutes = (fastify: FastifyInstance): void => {
   log.info('Registering browser extension /agent/* routes');
 
-  // Auth middleware for all /agent/* routes
   fastify.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/agent/')) return;
     await requireAuth(req, reply);
   });
 
-  // --- Engines ---
+  // ── Engines ──
   fastify.get('/agent/engines', { config: { rateLimit: rl('read') } }, enginesRoute);
 
-  // --- Chat ---
+  // ── Chat ──
   fastify.post('/agent/chat/:sessionId/act', { config: { rateLimit: rl('chat') } }, actRoute);
   fastify.delete('/agent/chat/:sessionId/cancel/:requestId', { config: { rateLimit: rl('write') } }, cancelRoute);
   fastify.get('/agent/chat/:projectId/messages', { config: { rateLimit: rl('read') } }, messagesRoute);
 
-  // --- SSE Stream ---
+  // ── SSE Stream ──
   fastify.get('/agent/chat/:sessionId/stream', streamRoute);
 
-  // --- Projects ---
+  // ── Projects ──
   fastify.get('/agent/projects', { config: { rateLimit: rl('read') } }, listProjectsRoute);
   fastify.post('/agent/projects', { config: { rateLimit: rl('write') } }, createProjectRoute);
   fastify.post('/agent/projects/validate-path', { config: { rateLimit: rl('write') } }, validatePathRoute);
@@ -56,7 +55,7 @@ export const registerBrowserExtensionRoutes = (fastify: FastifyInstance): void =
   fastify.get('/agent/projects/:projectId/sessions', { config: { rateLimit: rl('read') } }, listProjectSessionsRoute);
   fastify.post('/agent/projects/:projectId/sessions', { config: { rateLimit: rl('write') } }, createProjectSessionRoute);
 
-  // --- Sessions ---
+  // ── Sessions ──
   fastify.get('/agent/sessions', { config: { rateLimit: rl('read') } }, listSessionsRoute);
   fastify.get('/agent/sessions/:sessionId', { config: { rateLimit: rl('read') } }, getSessionRoute);
   fastify.delete('/agent/sessions/:sessionId', { config: { rateLimit: rl('write') } }, deleteSessionRoute);
@@ -64,7 +63,6 @@ export const registerBrowserExtensionRoutes = (fastify: FastifyInstance): void =
   fastify.get('/agent/sessions/:sessionId/history', { config: { rateLimit: rl('read') } }, historyRoute);
   fastify.get('/agent/sessions/:sessionId/claude-info', { config: { rateLimit: rl('read') } }, claudeInfoRoute);
 
-  // Start heartbeat for agent SSE connections
   startAgentHeartbeat();
 
   log.info('Browser extension routes registered');

@@ -1,4 +1,4 @@
-// routes/browser-extension/chat.ts
+// routes/browser-extension/extensionChat.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { agentState, type AgentMessage } from '../../services/browser-extension/agentState.js';
 import { getOrCreateAgentSession, getAgentSession } from '../../services/browser-extension/agentSessionManager.js';
@@ -10,7 +10,6 @@ import {
   saveMessage,
   saveSession,
   updateSessionTitle,
-  touchSession,
 } from '../../services/browser-extension/extensionDb.js';
 import { generateTitle } from '../../services/ai/titleGenerator.js';
 import { getImageAsBase64 } from '../upload.js';
@@ -37,9 +36,7 @@ interface ActBody {
   images?: ChatImage[];
 }
 
-/**
- * POST /agent/chat/:sessionId/act
- */
+// POST /agent/chat/:sessionId/act
 export const actRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string }; Body: ActBody }>,
   reply: FastifyReply,
@@ -58,7 +55,6 @@ export const actRoute = async (
     return reply.code(400).send({ error: 'instruction is required' });
   }
 
-  // Use authenticated user slug
   const username = (req as any).authUser?.slug;
   if (!username) {
     return reply.code(401).send({ error: 'Authentication required' });
@@ -66,7 +62,6 @@ export const actRoute = async (
 
   const requestId = clientRequestId || crypto.randomUUID();
 
-  // Resolve provider and model
   let provider: string;
   let model: string;
 
@@ -111,7 +106,6 @@ export const actRoute = async (
     agentSession.activeRequestId = requestId;
     agentSession.streamBuffer = '';
 
-    // Determine if this is the first user message (for title generation)
     const isFirstMessage = agentSession.messages.filter(m => m.role === 'user').length === 0;
 
     // Persist session to DB FIRST (so FK constraint is satisfied for messages)
@@ -127,7 +121,6 @@ export const actRoute = async (
       updatedAt: new Date().toISOString(),
     });
 
-    // Store user message
     const userMessage: AgentMessage = {
       id: `user-${Date.now()}`,
       sessionId,
@@ -151,7 +144,6 @@ export const actRoute = async (
       createdAt: userMessage.createdAt,
     });
 
-    // Placeholder assistant message
     const assistantMessage: AgentMessage = {
       id: `assistant-${Date.now()}`,
       sessionId,
@@ -180,10 +172,8 @@ export const actRoute = async (
       createdAt: assistantMessage.createdAt,
     });
 
-    // Send status
     sendAgentSSE(sessionId, 'status', { sessionId, requestId, status: 'running' });
 
-    // Re-authenticate provider
     const { authenticate } = await import('../../services/session/opencode.js');
     const { getProviderKey } = await import('../../services/storage/apiKeys.js');
     const providerKey = getProviderKey(provider, username);
@@ -228,7 +218,7 @@ export const actRoute = async (
           const isTransient = err?.message?.includes('fetch failed') || err?.cause?.code === 'ECONNREFUSED';
           if (isTransient && attempt < retries) {
             log.warn(`Prompt fetch failed (attempt ${attempt + 1}/${retries + 1}), retrying in ${(attempt + 1) * 500}ms...`);
-            await new Promise(r => setTimeout(r, (attempt + 1) * 500));
+            await new Promise(resolve => setTimeout(resolve, (attempt + 1) * 500));
             continue;
           }
           log.error('Agent prompt error:', err);
@@ -239,7 +229,6 @@ export const actRoute = async (
     };
     firePrompt();
 
-    // Title generation on first message (async, non-blocking)
     if (isFirstMessage) {
       generateTitle(instruction, username, provider)
         .then((title) => {
@@ -260,9 +249,7 @@ export const actRoute = async (
   }
 };
 
-/**
- * DELETE /agent/chat/:sessionId/cancel/:requestId
- */
+// DELETE /agent/chat/:sessionId/cancel/:requestId
 export const cancelRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string; requestId: string } }>,
   reply: FastifyReply,
@@ -289,9 +276,7 @@ export const cancelRoute = async (
   }
 };
 
-/**
- * GET /agent/chat/:projectId/messages
- */
+// GET /agent/chat/:projectId/messages
 export const messagesRoute = async (
   req: FastifyRequest<{ Params: { projectId: string }; Querystring: { limit?: string } }>,
   _reply: FastifyReply,
