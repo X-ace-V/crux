@@ -1,14 +1,12 @@
-// routes/resume.ts
+// routes/sessions/resume.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import {
   getSession as getOpencodeSession,
   createSession as createOpencodeSession,
-  authenticate,
 } from '../../services/session/opencode.js';
 import { startEventListener } from '../../listeners/index.js';
-import { globalState, SessionState } from '../../state.js';
+import { globalState } from '../../state.js';
 import { getSession, updateSession } from '../../services/storage/database.js';
-import { getUserPaths } from '../../config.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
 import { buildConversationReplay } from '../../services/session/contextReplay.js';
 import { getProviderKey } from '../../services/storage/apiKeys.js';
@@ -19,7 +17,6 @@ import {
 } from '../../services/session/sessionManager.js';
 import { generateSessionSummary } from '../../services/ai/dailySummary.js';
 import { createLogger } from '../../utils/logger.js';
-import path from 'path';
 
 const log = createLogger('RESUME');
 
@@ -52,7 +49,7 @@ export const resumeSessionRoute = async (
   }
 
   try {
-    // Trigger summary for the outgoing session (fire-and-forget)
+    // fire-and-forget — summary can run after we've switched away
     const outgoingSessionId = globalState.activeSessionId;
     if (outgoingSessionId && outgoingSessionId !== sessionId) {
       const outgoingState = smGetSession(outgoingSessionId);
@@ -67,7 +64,6 @@ export const resumeSessionRoute = async (
       }
     }
 
-    // Fetch session from database + verify ownership
     const dbSession = await getSession(sessionId);
     if (!dbSession) {
       return reply.code(404).send({ error: 'Session not found' });
@@ -79,17 +75,14 @@ export const resumeSessionRoute = async (
       return reply.code(403).send({ error: 'Access denied' });
     }
 
-    const { folderPath, mode } = dbSession;
+    const { folderPath } = dbSession;
     const isSandbox = !folderPath;
 
-    // Extract authenticated user ID
     const userId = (req as any).authUser?.id || null;
 
-    // Check if this session already has a running SessionState
     let sessionState = smGetSession(sessionId);
 
     if (sessionState && sessionState.client && sessionState.opencodeSession) {
-      // Session is already running — just set it active and return (no restart)
       globalState.activeSessionId = sessionId;
       sessionState.userId = userId;
       sessionState.currentModel = model;
@@ -106,13 +99,11 @@ export const resumeSessionRoute = async (
       };
     }
 
-    // Not running — check capacity
     if (!canCreateNewSession()) {
       return reply.code(429).send({ error: 'Maximum concurrent sessions reached. Close a session first.' });
     }
 
-    // Create new session via SessionManager
-    // Use stored sandboxPath from DB if available (preserves files for adopted sessions)
+    // Reuse stored sandboxPath — preserves files from previously adopted sessions
     const username = (req as any).authUser?.slug;
     if (!userId || !username) {
       return reply.code(401).send({ error: 'Authentication required' });
@@ -128,10 +119,7 @@ export const resumeSessionRoute = async (
       model,
     });
 
-    // Set as active
     globalState.activeSessionId = sessionId;
-
-    // Try to resume existing OpenCode session if we have one stored
     const storedOpencodeSessionId = dbSession.opencodeSessionId;
     const storedProjectId = dbSession.opencodeProjectId;
     let opencodeSessionId: string;
@@ -152,13 +140,11 @@ export const resumeSessionRoute = async (
         sessionState.opencodeSession = existingSession;
         log.info(`Successfully resumed OpenCode session: ${opencodeSessionId}`);
       } else {
-        // Session not found — create fresh
         log.info('OpenCode session not found, creating fresh session');
         const newSession = await createOpencodeSession(sessionState);
         opencodeSessionId = newSession.id;
         opencodeProjectId = (newSession as any).projectID || null;
 
-        // Inject system prompt
         if (sessionState.client) {
           const systemPrompt = isSandbox
             ? generateSandboxSystemPrompt(model, provider)
@@ -173,7 +159,6 @@ export const resumeSessionRoute = async (
           });
           log.debug(`System prompt injected (${isSandbox ? 'sandbox' : 'full'} mode)`);
 
-          // Inject conversation history for context continuity
           if (dbSession.messages.length > 0) {
             const conversationContext = buildConversationReplay(dbSession.messages);
             await sessionState.client.session.prompt({
@@ -188,13 +173,11 @@ export const resumeSessionRoute = async (
         log.debug(`Updated DB with new OpenCode session: ${opencodeSessionId}`);
       }
     } else {
-      // No stored session — create new
       log.info('No stored OpenCode session, creating new');
       const newSession = await createOpencodeSession(sessionState);
       opencodeSessionId = newSession.id;
       opencodeProjectId = (newSession as any).projectID || null;
 
-      // Inject system prompt
       if (sessionState.client) {
         const systemPrompt = isSandbox
           ? generateSandboxSystemPrompt(model, provider)
@@ -209,7 +192,6 @@ export const resumeSessionRoute = async (
         });
         log.debug(`System prompt injected (${isSandbox ? 'sandbox' : 'full'} mode)`);
 
-          // Inject conversation history for context continuity
           if (dbSession.messages.length > 0) {
             const conversationContext = buildConversationReplay(dbSession.messages);
             await sessionState.client.session.prompt({
@@ -224,7 +206,6 @@ export const resumeSessionRoute = async (
       log.debug(`Stored new OpenCode session: ${opencodeSessionId}`);
     }
 
-    // Start listening to events
     startEventListener(sessionState);
 
     log.info(`Session ${sessionId} resumed (${isSandbox ? 'sandbox' : 'folder'} mode)`);

@@ -16,10 +16,12 @@ import { startEventListener } from '../../listeners/index.js';
 import { generateSandboxSystemPrompt } from '../../services/session/systemPrompt.js';
 import { getAllProviderKeys } from '../../services/storage/apiKeys.js';
 import { getDynamicDefaults } from '../../config/modelConfig.js';
-import { buildMCPConfig } from '../../services/mcp/mcp.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('START_SESSION');
+
+// ── Timing ──
+const CONCURRENT_START_WAIT_MS = 2_000;
 
 // Prevent concurrent start-session calls from creating duplicate sandboxes
 const startingUsers = new Set<string>();
@@ -35,7 +37,6 @@ export const startSessionRoute = async (
     return reply.code(401).send({ error: 'Authentication required' });
   }
 
-  // If user already has an active boot sandbox, return it
   const existingSessionId = globalState.activeSessionId;
   if (existingSessionId) {
     const existing = smGetSession(existingSessionId);
@@ -48,14 +49,12 @@ export const startSessionRoute = async (
     }
   }
 
-  // Prevent duplicate concurrent calls for the same user
   if (startingUsers.has(userId)) {
-    // Wait briefly for the first call to finish, then check again
-    await new Promise(r => setTimeout(r, 2000));
+    await new Promise(resolve => setTimeout(resolve, CONCURRENT_START_WAIT_MS));
     const nowActive = globalState.activeSessionId;
     if (nowActive) {
-      const s = smGetSession(nowActive);
-      if (s && s.userId === userId) {
+      const existingSession = smGetSession(nowActive);
+      if (existingSession && existingSession.userId === userId) {
         return { sessionId: nowActive, username, alreadyActive: true };
       }
     }
@@ -63,18 +62,13 @@ export const startSessionRoute = async (
   }
   startingUsers.add(userId);
 
-  // 1. Create per-user data directories
   ensureUserDataDir(username);
-
-  // 2. Init per-user SQLite database
   await initDatabase(username);
 
-  // 3. Check session capacity
   if (!canCreateNewSession()) {
     return reply.code(503).send({ error: 'Maximum concurrent sessions reached' });
   }
 
-  // 4. Create boot sandbox session
   const bootSessionId = `boot-${crypto.randomUUID()}`;
 
   try {
@@ -87,11 +81,9 @@ export const startSessionRoute = async (
 
     log.info(`Boot sandbox created for ${username}: ${bootSessionId} → ${sessionState.sandboxPath}`);
 
-    // 5. Determine default model from configured keys
     const storedKeys = getAllProviderKeys(username);
     const { provider: firstProvider, model: defaultModel } = getDynamicDefaults(() => storedKeys);
 
-    // 6. Inject sandbox system prompt
     if (sessionState.client && sessionState.opencodeSession && firstProvider && defaultModel) {
       sessionState.currentProvider = firstProvider;
       sessionState.currentModel = defaultModel;
@@ -106,10 +98,7 @@ export const startSessionRoute = async (
       log.debug(`Sandbox system prompt injected for ${username}`);
     }
 
-    // 7. Set as active session
     globalState.activeSessionId = bootSessionId;
-
-    // 8. Start listening to events
     startEventListener(sessionState);
 
     startingUsers.delete(userId);

@@ -1,4 +1,4 @@
-// routes/init.ts
+// routes/sessions/init.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { startEventListener } from '../../listeners/index.js';
 import { globalState } from '../../state.js';
@@ -45,7 +45,6 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
     return reply.code(429).send({ error: 'Maximum concurrent sessions reached. Close a session first.' });
   }
 
-  // Extract authenticated user
   const userId = (req as any).authUser?.id || null;
   const username = (req as any).authUser?.slug;
   if (!userId || !username) {
@@ -53,16 +52,13 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
   }
 
   try {
-    // Register project folder in the project registry
     registerProject(folderPath, username);
 
-    // Deploy matching custom skills to .opencode/skills/ before OpenCode spawns
+    // Skills must be deployed before OpenCode spawns — it reads .opencode/skills/ on startup
     await deploySkillsToProject(folderPath, username);
 
-    // Create NEW database session for this folder
     const newSessionId = ulid();
 
-    // Create session via SessionManager (spawns OpenCode, authenticates, etc.)
     const sessionState = await smCreateSession({
       sessionId: newSessionId,
       userId,
@@ -75,11 +71,11 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
 
     log.info('OpenCode server running, session created');
 
-    // Create database session (with userId for per-user isolation)
+    // userId enables per-user session isolation
     await createDbSession(newSessionId, 'opencode', folderPath, null, userId);
     log.debug(`New database session created: ${newSessionId}`);
 
-    // Store the OpenCode session ID and projectID in the database for resumption
+    // Persisted for session resumption after restart
     const opencodeProjectId = (sessionState.opencodeSession as any)?.projectID || null;
     const { updateSession } = await import('../../services/storage/database.js');
     await updateSession(newSessionId, {
@@ -88,10 +84,9 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
     });
     log.debug(`Stored OpenCode session ID: ${sessionState.opencodeSession!.id}, projectID: ${opencodeProjectId}`);
 
-    // Set as active session
     globalState.activeSessionId = newSessionId;
 
-    // Inject full system prompt (with file operation permissions)
+    // System prompt includes file operation permissions scoped to folderPath
     const systemPrompt = generateSystemPrompt(folderPath, model, provider);
     if (sessionState.client) {
       await sessionState.client.session.prompt({
@@ -104,7 +99,6 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
       log.debug('System prompt injected');
     }
 
-    // Start listening to events
     startEventListener(sessionState);
 
     log.info(`Folder connected: ${folderPath}`);

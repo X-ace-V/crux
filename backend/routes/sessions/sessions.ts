@@ -1,11 +1,10 @@
-// routes/sessions.ts
+// routes/sessions/sessions.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import fs from 'fs';
 import path from 'path';
 import {
   createSession,
   getSession,
-  getAllSessions,
   getSessionsPaginated,
   updateSession,
   deleteSession,
@@ -19,7 +18,11 @@ import { sanitizeSession } from '../../utils/sanitizeResponse.js';
 
 const log = createLogger('SESSIONS');
 
-/** Verify session belongs to the requesting user. Returns session or sends 403/404. */
+// ── Pagination ──
+const DEFAULT_PAGE_SIZE = 20;
+const MAX_PAGE_SIZE = 100;
+
+// Sends 403/404 directly and returns null if ownership check fails
 const verifyOwnership = async (
   req: FastifyRequest,
   reply: FastifyReply,
@@ -54,22 +57,22 @@ export const listSessionsRoute = async (
       return { sessions: [], nextCursor: null, hasMore: false };
     }
 
-    const rawLimit = Math.min(Math.max(parseInt(req.query.limit || '20', 10) || 20, 1), 100);
+    const rawLimit = Math.min(Math.max(parseInt(req.query.limit || String(DEFAULT_PAGE_SIZE), 10) || DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE);
     const cursor = req.query.cursor || undefined;
     const search = req.query.search?.trim() || undefined;
 
     const { sessions, hasMore } = await getSessionsPaginated(rawLimit, cursor, search);
 
-    const sessionList = sessions.map((s: any) => ({
-      id: s.id,
-      title: s.title,
-      mode: s.mode,
-      folderPath: s.folderPath,
-      createdAt: s.createdAt,
-      updatedAt: s.updatedAt,
-      messageCount: s.messageCount ?? 0,
-      firstMessage: s.firstMessage ?? null,
-      isActive: !!smGetSession(s.id),
+    const sessionList = sessions.map((dbSession: any) => ({
+      id: dbSession.id,
+      title: dbSession.title,
+      mode: dbSession.mode,
+      folderPath: dbSession.folderPath,
+      createdAt: dbSession.createdAt,
+      updatedAt: dbSession.updatedAt,
+      messageCount: dbSession.messageCount ?? 0,
+      firstMessage: dbSession.firstMessage ?? null,
+      isActive: !!smGetSession(dbSession.id),
     }));
 
     const nextCursor = hasMore && sessionList.length > 0
@@ -101,7 +104,6 @@ export const createSessionRoute = async (
   }
 
   try {
-    // Check if session already exists
     const existing = await getSession(id);
     if (existing) {
       return { session: sanitizeSession(existing), created: false };
@@ -183,13 +185,11 @@ export const deleteSessionRoute = async (
     const sessionState = smGetSession(id);
     let actualSandboxPath: string | null = sessionState?.sandboxPath ?? null;
 
-    // Stop the OpenCode server if running
     if (sessionState) {
       await smStopSession(id);
       log.info(`Stopped running session: ${id}`);
     }
 
-    // If we didn't get sandboxPath from running state, check the DB
     if (!actualSandboxPath) {
       const dbSession = await getSession(id);
       actualSandboxPath = dbSession?.sandboxPath ?? null;
@@ -206,7 +206,6 @@ export const deleteSessionRoute = async (
       }
     }
 
-    // Clean up sandbox directory
     if (actualSandboxPath && fs.existsSync(actualSandboxPath)) {
       fs.rmSync(actualSandboxPath, { recursive: true, force: true });
       log.info(`Cleaned up sandbox dir: ${actualSandboxPath}`);
@@ -240,7 +239,6 @@ export const endSessionRoute = async (
       return { success: true, alreadyClean: true };
     }
 
-    // Verify ownership: only the session owner can end it
     const userId = (req as any).authUser?.id;
     if (sessionState.userId && userId && sessionState.userId !== userId) {
       return reply.code(403).send({ error: 'Access denied' });

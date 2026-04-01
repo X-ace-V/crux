@@ -1,11 +1,10 @@
-// routes/chat.ts
+// routes/sessions/chat.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { globalState } from '../../state.js';
 import { sendSSE } from '../../services/sse.js';
 import {
   getSession,
   createSession,
-  addMessage,
   addMessages,
   updateAssistantMessage,
   updateSession,
@@ -27,7 +26,7 @@ import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../service
 import { buildConversationReplay } from '../../services/session/contextReplay.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 import { getAgentIds, getAgentDefinition } from '../../config/agentRegistry.js';
-import { isCustomMCP, getMCPAuthConfig } from '../../services/mcp/mcpAuth.js';
+import { getMCPAuthConfig } from '../../services/mcp/mcpAuth.js';
 import { createLogger } from '../../utils/logger.js';
 import { createBreakdown, countToolTokens } from '../../utils/tokenEstimator.js';
 import { buildError } from '../../utils/errors/buildError.js';
@@ -39,10 +38,9 @@ import path from 'path';
 
 const log = createLogger('CHAT');
 
-/**
- * Connect a single MCP on-demand if not already connected for this session.
- * Tracks connected MCPs in sessionState.connectedMcpIds to avoid redundant connects.
- */
+// ── Timing ──
+const LOCAL_MCP_TIMEOUT_MS = 300_000;
+
 async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Promise<void> {
   if (!sessionState.client) return;
 
@@ -51,8 +49,7 @@ async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Pr
     return;
   }
 
-  // Register with enabled:true so tools are discoverable after connect.
-  // MCPs are NOT pre-registered at startup — they're added on-demand here.
+  // MCPs aren't pre-registered at startup — added on-demand here, before connect()
   const userId = sessionState.userId;
   const authConfig = getMCPAuthConfig(mcpId);
   if (authConfig) {
@@ -60,13 +57,13 @@ async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Pr
     const mcpAddConfig: any = {
       enabled: true,
       ...(isLocal
-        ? { type: 'local', command: authConfig.command, timeout: 300000 }
+        ? { type: 'local', command: authConfig.command, timeout: LOCAL_MCP_TIMEOUT_MS }
         : { type: 'remote', url: authConfig.url }),
     };
     if (authConfig.env && Object.keys(authConfig.env).length > 0) {
       mcpAddConfig.environment = authConfig.env;
     }
-    // custom_oauth and opencode_oauth MCPs: inject stored access token as Bearer header
+    // SDK OAuth is CLI-only — inject our stored Bearer token instead
     if ((authConfig.authType === 'custom_oauth' || authConfig.authType === 'opencode_oauth') && !isLocal && userId) {
       mcpAddConfig.oauth = false;
       const { getConnectorAuthData } = await import('../../services/mcp/connectors.js');
@@ -88,7 +85,6 @@ async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Pr
   sessionState.activeMcpId = mcpId;
   log.info(`Connected MCP on-demand: ${mcpId}`);
 
-  // Notify the agent that new tools are available
   const opcSessionId = sessionState.opencodeSession?.id;
   if (opcSessionId) {
     try {
@@ -96,9 +92,9 @@ async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Pr
       try {
         const result = await sessionState.client.tool.ids();
         const allTools: string[] = (result.data as string[]) || [];
-        const mcpTools = allTools.filter(t => t.startsWith(`mcp_${mcpId}_`) || t.startsWith(`${mcpId}_`));
+        const mcpTools = allTools.filter(toolId => toolId.startsWith(`mcp_${mcpId}_`) || toolId.startsWith(`${mcpId}_`));
         if (mcpTools.length > 0) {
-          toolList = `\nAvailable tools:\n${mcpTools.map(t => `- ${t}`).join('\n')}`;
+          toolList = `\nAvailable tools:\n${mcpTools.map(tool => `- ${tool}`).join('\n')}`;
         }
       } catch { /* tool.ids() is experimental */ }
 
@@ -133,14 +129,12 @@ interface ChatBody {
   imageModel?: string;  // 'gemini' | 'openai' — user's preferred image gen model
 }
 
-// Build parts array for OpenCode prompt
 async function buildPromptParts(
   message: string,
   images?: ChatImage[],
 ): Promise<Array<{ type: 'text'; text: string } | { type: 'file'; url: string; mime: string; name?: string }>> {
   const parts: Array<{ type: 'text'; text: string } | { type: 'file'; url: string; mime: string; name?: string }> = [];
 
-  // Separate image uploads from non-image file uploads and media (video/audio) uploads
   const imageUploads: ChatImage[] = [];
   const fileUploads: { name: string; sandboxPath: string }[] = [];
   const mediaUploads: { name: string; path: string; mediaType: 'video' | 'audio' }[] = [];
@@ -169,7 +163,6 @@ async function buildPromptParts(
   const hasImages = imageUploads.length > 0;
   const hasMedia = mediaUploads.length > 0;
 
-  // Add images first (if any)
   if (hasImages) {
     for (const img of imageUploads) {
       const imageData = await getImageAsBase64(img.id);
@@ -189,17 +182,14 @@ async function buildPromptParts(
     }
   }
 
-  // Build text message
   let textMessage = message;
 
-  // Add context about inline images
   if (hasImages) {
     const imageCount = imageUploads.length;
     const imageText = imageCount === 1
       ? "I've attached an image above that you can see directly in this message."
       : `I've attached ${imageCount} images above that you can see directly in this message.`;
 
-    // Build file path info for each uploaded image so the agent can access them on disk
     const imagePathLines: string[] = [];
     for (const img of imageUploads) {
       const uploaded = getUploadedImage(img.id);
@@ -214,15 +204,14 @@ async function buildPromptParts(
     textMessage = `${imageText} Please analyze the image(s) directly - they are already visible to you in this message.${imagePathInfo}\n\nUser message: ${message}`;
   }
 
-  // Add media file references — agent will use analyze_media tool to process them
+  // Agent uses analyze_media tool for these files
   if (hasMedia) {
-    const mediaList = mediaUploads.map(m => `- ${m.name} (${m.mediaType}, path: ${m.path})`).join('\n');
+    const mediaList = mediaUploads.map(media => `- ${media.name} (${media.mediaType}, path: ${media.path})`).join('\n');
     textMessage += `\n\nThe user has uploaded the following media file(s):\n${mediaList}\nUse the analyze_media tool with the file path to analyze these files.`;
   }
 
-  // Add context about non-image files uploaded to sandbox
   if (fileUploads.length > 0) {
-    const fileList = fileUploads.map(f => `- ${f.name} (at ${f.sandboxPath})`).join('\n');
+    const fileList = fileUploads.map(file => `- ${file.name} (at ${file.sandboxPath})`).join('\n');
     textMessage += `\n\nThe following files have been uploaded to your working directory:\n${fileList}\nYou can read and work with these files directly.`;
   }
 
@@ -291,18 +280,16 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     return reply.code(400).send(buildError(AUTH.KEY_MISSING, `API key not configured for ${provider}`));
   }
 
-  // Validate agent name against registry
   if (!getAgentIds().has(agent)) {
     return reply.code(400).send(buildError(VALIDATION.INVALID_AGENT, `Invalid agent: "${agent}"`));
   }
 
-  // Ensure per-user data dir and SQLite DB are initialized
   if (chatSlug) {
     ensureUserDataDir(chatSlug);
     await initDatabase(chatSlug);
   }
 
-  // --- Resolve which OpenCode server handles this session ---
+  // ── Session Resolution ──
   let activeState = smGetSession(sessionId);
 
   if (!activeState) {
@@ -323,7 +310,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         activeState = smGetSession(sessionId)!;
         log.info(`Adopted boot server as session: ${sessionId} (folder: ${activeState.sandboxPath})`);
 
-        // Connect the selected MCP on-demand if specified
         if (mcpId && activeState.client) {
           try {
             await connectMcpIfNeeded(activeState, mcpId);
@@ -353,7 +339,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           model,
         });
 
-        // Inject sandbox system prompt
         if (newState.client && newState.opencodeSession) {
           const storedKeys = getAllProviderKeys(chatSlug);
           const firstProvider = storedKeys.length > 0 ? storedKeys[0].id : provider;
@@ -365,7 +350,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           });
           log.debug(`System prompt injected for new session: ${sessionId}`);
 
-          // Inject conversation history if this is an existing session with prior messages
           const existingDbSession = await getSession(sessionId);
           if (existingDbSession && existingDbSession.messages.length > 0) {
             const conversationContext = buildConversationReplay(existingDbSession.messages);
@@ -377,10 +361,8 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           }
         }
 
-        // Start event listener
         startEventListener(newState);
 
-        // Connect the selected MCP on-demand if specified
         if (mcpId && newState.client) {
           try {
             await connectMcpIfNeeded(newState, mcpId);
@@ -401,7 +383,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     return reply.code(503).send({ error: 'OpenCode server is starting up. Please try again in a moment.' });
   }
 
-  // Ensure provider is authenticated before sending prompt
   const providerKey = getProviderKey(provider, chatSlug);
   if (providerKey && activeState.client) {
     try {
@@ -412,11 +393,9 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
   }
 
   try {
-    // Get our session and check if first message
     let session = await getSession(sessionId);
     const isFirstMessage = !session || session.messages.length === 0;
 
-    // Create DB session if it doesn't exist
     if (!session) {
       const mode = activeState.isSandboxMode ? 'sandbox' : 'opencode';
       session = await createSession(sessionId, mode, activeState.folderPath, activeState.sandboxPath, activeState.username);
@@ -435,7 +414,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       }
     }
 
-    // Ensure sandbox directory exists if sandbox mode
     if (activeState.isSandboxMode && activeState.sandboxPath) {
       fs.mkdirSync(activeState.sandboxPath, { recursive: true });
     }
@@ -457,7 +435,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       }
     }
 
-    // Track current model/provider and re-inject system prompt if model changed
     activeState.userId = (req as any).authUser?.id || activeState.userId;
     const modelChanged = activeState.currentModel !== model || activeState.currentProvider !== provider;
     activeState.currentModel = model;
@@ -474,7 +451,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         ? generateSandboxSystemPrompt(model, provider)
         : generateSystemPrompt(activeState.folderPath!, model, provider);
 
-      // Fire-and-forget: noReply=true means we don't use the response
       activeState.client.session.prompt({
         path: { id: activeState.opencodeSession.id },
         body: { noReply: true, parts: [{ type: 'text', text: updatedPrompt }] },
@@ -487,7 +463,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       log.error(`Failed to set needsSummary:`, err);
     });
 
-    // Store user + assistant placeholder in a single DB write
     const userMessageId = `user-${Date.now()}`;
     const assistantMessageId = `assistant-${Date.now()}`;
     await addMessages(sessionId, [
@@ -507,7 +482,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       },
     ]);
 
-    // On-demand MCP connect: only connect the explicitly requested MCP
     if (mcpId && activeState.client) {
       try {
         await connectMcpIfNeeded(activeState, mcpId);
@@ -518,7 +492,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
     log.info(`Sending prompt to ${activeState.opencodeSession.id} with model: ${provider}/${model}, agent: ${agent}, images: ${images?.length || 0}`);
 
-    // Generate title async if first message
     if (isFirstMessage) {
       const titleInput = message?.trim()
         ? message
@@ -529,10 +502,8 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       });
     }
 
-    // Build prompt parts with images and media analysis
     const parts = await buildPromptParts(message, images);
 
-    // Measure token distribution before sending
     const currentSystemPrompt = activeState.isSandboxMode
       ? generateSandboxSystemPrompt(model, provider)
       : generateSystemPrompt(activeState.folderPath!, model, provider);
@@ -549,7 +520,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     });
     tokenBreakdown.connectedMcpCount = activeState.connectedMcpIds.size;
 
-    // Fetch actual tool definitions from OpenCode and count tokens per tool
     if (activeState.client) {
       try {
         const toolsRes: any = await activeState.client.tool.list({
