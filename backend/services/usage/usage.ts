@@ -1,5 +1,4 @@
 // services/usage/usage.ts
-// Business logic for recording and querying model usage
 
 import { ulid } from 'ulid';
 import {
@@ -13,9 +12,7 @@ import {
   type TotalUsageData,
 } from './usageDatabase.js';
 
-// ============================================
-// Types
-// ============================================
+// ── Types ──
 
 export interface ModelUsageSummary {
   model: string;
@@ -40,20 +37,17 @@ export interface UsageSummary {
   byModel: ModelUsageSummary[];
 }
 
-// ============================================
-// Record Usage
-// ============================================
+// ── Helpers ──
 
-export const recordUsage = (
+const createUsageRecord = (
   sessionId: string,
   messageId: string,
   model: string,
   provider: string,
   cost: number,
   tokens: TokenBreakdown,
-  userId?: string,
-): void => {
-  const record: UsageRecord = {
+): UsageRecord => {
+  return {
     id: ulid(),
     sessionId,
     messageId,
@@ -72,16 +66,25 @@ export const recordUsage = (
     },
     timestamp: new Date().toISOString(),
   };
-
-  addUsageRecord(record, userId);
 };
 
-// ============================================
-// Aggregation Helpers
-// ============================================
+export const recordUsage = (
+  sessionId: string,
+  messageId: string,
+  model: string,
+  provider: string,
+  cost: number,
+  tokens: TokenBreakdown,
+  userId?: string,
+): void => {
+  addUsageRecord(
+    createUsageRecord(sessionId, messageId, model, provider, cost, tokens),
+    userId,
+  );
+};
 
 const aggregateRecords = (records: UsageRecord[]): UsageSummary => {
-  const byModelMap = new Map<string, ModelUsageSummary>();
+  const summariesByModel = new Map<string, ModelUsageSummary>();
 
   let totalCost = 0;
   let totalTokens = 0;
@@ -89,36 +92,35 @@ const aggregateRecords = (records: UsageRecord[]): UsageSummary => {
   let outputTokens = 0;
   let reasoningTokens = 0;
 
-  for (const r of records) {
-    totalCost += r.cost;
-    totalTokens += r.tokens.total;
-    inputTokens += r.tokens.input;
-    outputTokens += r.tokens.output;
-    reasoningTokens += r.tokens.reasoning;
+  for (const usageRecord of records) {
+    totalCost += usageRecord.cost;
+    totalTokens += usageRecord.tokens.total;
+    inputTokens += usageRecord.tokens.input;
+    outputTokens += usageRecord.tokens.output;
+    reasoningTokens += usageRecord.tokens.reasoning;
 
-    const key = r.model;
-    const existing = byModelMap.get(key);
+    const existingModelSummary = summariesByModel.get(usageRecord.model);
 
-    if (existing) {
-      existing.totalCost += r.cost;
-      existing.totalTokens += r.tokens.total;
-      existing.inputTokens += r.tokens.input;
-      existing.outputTokens += r.tokens.output;
-      existing.reasoningTokens += r.tokens.reasoning;
-      existing.cacheReadTokens += r.tokens.cache.read;
-      existing.cacheWriteTokens += r.tokens.cache.write;
-      existing.requestCount += 1;
+    if (existingModelSummary) {
+      existingModelSummary.totalCost += usageRecord.cost;
+      existingModelSummary.totalTokens += usageRecord.tokens.total;
+      existingModelSummary.inputTokens += usageRecord.tokens.input;
+      existingModelSummary.outputTokens += usageRecord.tokens.output;
+      existingModelSummary.reasoningTokens += usageRecord.tokens.reasoning;
+      existingModelSummary.cacheReadTokens += usageRecord.tokens.cache.read;
+      existingModelSummary.cacheWriteTokens += usageRecord.tokens.cache.write;
+      existingModelSummary.requestCount += 1;
     } else {
-      byModelMap.set(key, {
-        model: r.model,
-        provider: r.provider,
-        totalCost: r.cost,
-        totalTokens: r.tokens.total,
-        inputTokens: r.tokens.input,
-        outputTokens: r.tokens.output,
-        reasoningTokens: r.tokens.reasoning,
-        cacheReadTokens: r.tokens.cache.read,
-        cacheWriteTokens: r.tokens.cache.write,
+      summariesByModel.set(usageRecord.model, {
+        model: usageRecord.model,
+        provider: usageRecord.provider,
+        totalCost: usageRecord.cost,
+        totalTokens: usageRecord.tokens.total,
+        inputTokens: usageRecord.tokens.input,
+        outputTokens: usageRecord.tokens.output,
+        reasoningTokens: usageRecord.tokens.reasoning,
+        cacheReadTokens: usageRecord.tokens.cache.read,
+        cacheWriteTokens: usageRecord.tokens.cache.write,
         requestCount: 1,
       });
     }
@@ -131,17 +133,14 @@ const aggregateRecords = (records: UsageRecord[]): UsageSummary => {
     outputTokens,
     reasoningTokens,
     requestCount: records.length,
-    byModel: Array.from(byModelMap.values()),
+    byModel: Array.from(summariesByModel.values()),
   };
 };
 
-// ============================================
-// Query Functions
-// ============================================
+// ── Query API ──
 
 export const getTotalUsage = (userId?: string): UsageSummary => {
-  const records = getAllUsageRecords(userId);
-  return aggregateRecords(records);
+  return aggregateRecords(getAllUsageRecords(userId));
 };
 
 export const getStoredTotalUsage = (userId?: string): TotalUsageData => {
@@ -149,13 +148,11 @@ export const getStoredTotalUsage = (userId?: string): TotalUsageData => {
 };
 
 export const getSessionUsage = (sessionId: string, userId?: string): UsageSummary => {
-  const records = getUsageRecordsBySession(sessionId, userId);
-  return aggregateRecords(records);
+  return aggregateRecords(getUsageRecordsBySession(sessionId, userId));
 };
 
 export const getModelUsage = (model: string, userId?: string): UsageSummary => {
-  const records = getUsageRecordsByModel(model, userId);
-  return aggregateRecords(records);
+  return aggregateRecords(getUsageRecordsByModel(model, userId));
 };
 
 export const getSessionUsageRecords = (sessionId: string, userId?: string): UsageRecord[] => {

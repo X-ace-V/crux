@@ -1,5 +1,4 @@
-// services/sessionManager.ts
-// Core orchestrator for multi-session OpenCode server management
+// services/session/sessionManager.ts
 
 import net from 'net';
 import crypto from 'crypto';
@@ -29,9 +28,23 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('SESSION_MGR');
 
-/**
- * Test if a TCP port is available
- */
+const DEFAULT_RETRY_ATTEMPTS = 10;
+const DEFAULT_RETRY_DELAY_MS = 500;
+const GEMINI_PROVIDER_ID = 'google';
+
+type CreateSessionOptions = {
+  sessionId: string;
+  userId: string;
+  username: string;
+  folderPath?: string | null;
+  sandboxMode: boolean;
+  sandboxPath?: string | null;
+  provider?: string;
+  model?: string;
+};
+
+// ── Helpers ──
+
 const isPortAvailable = (port: number): Promise<boolean> => {
   return new Promise((resolve) => {
     const server = net.createServer();
@@ -43,55 +56,111 @@ const isPortAvailable = (port: number): Promise<boolean> => {
   });
 };
 
-/**
- * Allocate a free port from the range [OPENCODE_BASE_PORT, OPENCODE_BASE_PORT + MAX_CONCURRENT_SESSIONS)
- */
 const allocatePort = async (): Promise<number> => {
   for (let offset = 0; offset < MAX_CONCURRENT_SESSIONS; offset++) {
-    const port = OPENCODE_BASE_PORT + offset;
-    if (globalState.usedPorts.has(port)) continue;
-    if (await isPortAvailable(port)) {
-      globalState.usedPorts.add(port);
-      return port;
+    const candidatePort = OPENCODE_BASE_PORT + offset;
+    if (globalState.usedPorts.has(candidatePort)) continue;
+    if (await isPortAvailable(candidatePort)) {
+      globalState.usedPorts.add(candidatePort);
+      return candidatePort;
     }
   }
   throw new Error('No available ports for new OpenCode session');
 };
 
-/**
- * Release a port back to the pool
- */
 const releasePort = (port: number): void => {
   globalState.usedPorts.delete(port);
 };
 
-/**
- * Create a new session with its own OpenCode server process
- */
-export const createSession = async (opts: {
-  sessionId: string;
-  userId: string;
-  username: string;
-  folderPath?: string | null;
-  sandboxMode: boolean;
-  sandboxPath?: string | null;
-  provider?: string;
-  model?: string;
-}): Promise<SessionState> => {
-  const { sessionId, userId, username, folderPath = null, sandboxMode, sandboxPath: explicitSandboxPath, provider, model } = opts;
+const getSandboxPath = (
+  username: string,
+  explicitSandboxPath?: string | null,
+): string => {
+  const sandboxBaseDirectory = getUserPaths(username).sandboxesDir;
+  return explicitSandboxPath || path.join(sandboxBaseDirectory, crypto.randomUUID());
+};
 
-  // Allocate a unique port
+const getSessionWorkingDirectory = (
+  sandboxMode: boolean,
+  folderPath: string | null,
+  sandboxPath: string | null,
+): string => {
+  return sandboxMode ? sandboxPath! : folderPath!;
+};
+
+const getStoredProviderKeys = (username: string): { id: string; apiKey: string }[] => {
+  const storedProviderKeys = getAllProviderKeys(username);
+
+  if (storedProviderKeys.length === 0 && process.env.GEMINI_API_KEY) {
+    storedProviderKeys.push({ id: GEMINI_PROVIDER_ID, apiKey: process.env.GEMINI_API_KEY });
+    log.debug('No stored keys, using GEMINI_API_KEY env var as fallback');
+  }
+
+  return storedProviderKeys;
+};
+
+const getProviderKeysForSession = (
+  username: string,
+  provider?: string,
+): { id: string; apiKey: string }[] => {
+  const storedProviderKeys = getStoredProviderKeys(username);
+
+  return provider
+    ? storedProviderKeys.filter((providerKey) => providerKey.id === provider)
+    : storedProviderKeys;
+};
+
+const authenticateSessionProviders = async (
+  sessionState: SessionState,
+  username: string,
+  provider?: string,
+): Promise<void> => {
+  const providerKeys = getProviderKeysForSession(username, provider);
+
+  if (provider && providerKeys.length === 0) {
+    log.warn(`No API key found for selected provider ${provider} in session ${sessionState.sessionId}`);
+  }
+
+  const authenticationResults = await Promise.allSettled(
+    providerKeys.map(async ({ id, apiKey }) => {
+      await retryWithBackoff(async () => {
+        await authenticate(sessionState, id, apiKey);
+      }, DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_DELAY_MS);
+      return id;
+    }),
+  );
+
+  for (const authenticationResult of authenticationResults) {
+    if (authenticationResult.status === 'fulfilled') {
+      log.info(`Authenticated provider: ${authenticationResult.value} for session ${sessionState.sessionId}`);
+    } else {
+      log.error('Failed to authenticate provider:', authenticationResult.reason);
+    }
+  }
+};
+
+// ── Public API ──
+
+export const createSession = async (options: CreateSessionOptions): Promise<SessionState> => {
+  const {
+    sessionId,
+    userId,
+    username,
+    folderPath = null,
+    sandboxMode,
+    sandboxPath: explicitSandboxPath,
+    provider,
+    model,
+  } = options;
+
   const port = await allocatePort();
 
-  // Determine sandbox path if sandbox mode (always per-user)
   let sandboxPath: string | null = null;
   if (sandboxMode) {
-    const sandboxBaseDir = getUserPaths(username).sandboxesDir;
-    sandboxPath = explicitSandboxPath || path.join(sandboxBaseDir, crypto.randomUUID());
+    sandboxPath = getSandboxPath(username, explicitSandboxPath);
     fs.mkdirSync(sandboxPath, { recursive: true });
   }
 
-  // Create session state
   const sessionState = createSessionState(
     sessionId,
     port,
@@ -104,111 +173,53 @@ export const createSession = async (opts: {
   if (model) sessionState.currentModel = model;
   if (provider) sessionState.currentProvider = provider;
 
-  // Determine working directory
-  const cwd = sandboxMode ? sandboxPath! : folderPath!;
+  const workingDirectory = getSessionWorkingDirectory(sandboxMode, folderPath, sandboxPath);
 
-  // Spawn OpenCode server on the allocated port
-  const serverUrl = await startOpencodeServer(sessionState, cwd, sandboxMode);
+  const serverUrl = await startOpencodeServer(sessionState, workingDirectory, sandboxMode);
   log.info(`OpenCode server for ${sessionId} at ${serverUrl} (port ${port})`);
 
-  // Create SDK client
   createClient(sessionState, serverUrl);
+  await authenticateSessionProviders(sessionState, username, provider);
 
-  // Authenticate stored provider keys.
-  // If a provider is already selected for this session, only auth that one.
-  const storedKeys = getAllProviderKeys(username);
-
-  // Fallback: if no stored keys, try GEMINI_API_KEY env var
-  if (storedKeys.length === 0 && process.env.GEMINI_API_KEY) {
-    storedKeys.push({ id: 'google', apiKey: process.env.GEMINI_API_KEY });
-    log.debug('No stored keys, using GEMINI_API_KEY env var as fallback');
-  }
-
-  const authKeys = provider
-    ? storedKeys.filter((key) => key.id === provider)
-    : storedKeys;
-
-  if (provider && authKeys.length === 0) {
-    log.warn(`No API key found for selected provider ${provider} in session ${sessionId}`);
-  }
-
-  // Authenticate the needed providers in parallel
-  const authResults = await Promise.allSettled(
-    authKeys.map(async ({ id, apiKey }) => {
-      await retryWithBackoff(async () => {
-        await authenticate(sessionState, id, apiKey);
-      }, 10, 500);
-      return id;
-    })
-  );
-  for (const result of authResults) {
-    if (result.status === 'fulfilled') {
-      log.info(`Authenticated provider: ${result.value} for session ${sessionId}`);
-    } else {
-      log.error(`Failed to authenticate provider:`, result.reason);
-    }
-  }
-
-  // Create OpenCode session
-  const opcodeSession = await retryWithBackoff(async () => {
+  const opencodeSession = await retryWithBackoff(async () => {
     return await createOpencodeSession(sessionState, 'Session');
-  }, 10, 500);
-  log.info(`OpenCode session created: ${opcodeSession.id} for ${sessionId}`);
+  }, DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_DELAY_MS);
+  log.info(`OpenCode session created: ${opencodeSession.id} for ${sessionId}`);
 
-  // Register in global state
   globalState.sessions.set(sessionId, sessionState);
 
   return sessionState;
 };
 
-/**
- * Get a session by ID
- */
 export const getSession = (sessionId: string): SessionState | undefined => {
   return globalState.sessions.get(sessionId);
 };
 
-/**
- * Get the active session
- */
 export const getActiveSession = (): SessionState | undefined => {
   if (!globalState.activeSessionId) return undefined;
   return globalState.sessions.get(globalState.activeSessionId);
 };
 
-/**
- * Find any session with an active OpenCode client.
- * Falls back across all sessions when activeSessionId is stale or unset.
- */
 export const getAnySessionWithClient = (): SessionState | undefined => {
-  // Prefer the active session
-  const active = getActiveSession();
-  if (active?.client) return active;
-  // Fall back to any session that has a live client
-  for (const [, ss] of globalState.sessions) {
-    if (ss.client) return ss;
+  const activeSession = getActiveSession();
+  if (activeSession?.client) return activeSession;
+
+  for (const [, sessionState] of globalState.sessions) {
+    if (sessionState.client) return sessionState;
   }
+
   return undefined;
 };
 
-/**
- * Reassign a session from one ID to another (e.g., boot-xxx → UUID on sandbox adoption).
- * Moves the session in the global Map and updates internal sessionId.
- * The sandbox directory is NOT renamed — the OpenCode server holds a lock on the CWD
- * (EBUSY on Windows). The sandboxPath in sessionState tracks the real folder regardless.
- */
 export const reassignSessionId = (oldId: string, newId: string): boolean => {
-  const session = globalState.sessions.get(oldId);
-  if (!session) return false;
+  const sessionState = globalState.sessions.get(oldId);
+  if (!sessionState) return false;
 
-  // Update session's own ID
-  session.sessionId = newId;
+  sessionState.sessionId = newId;
 
-  // Move in Map
   globalState.sessions.delete(oldId);
-  globalState.sessions.set(newId, session);
+  globalState.sessions.set(newId, sessionState);
 
-  // Update activeSessionId if it pointed to old ID
   if (globalState.activeSessionId === oldId) {
     globalState.activeSessionId = newId;
   }
@@ -217,14 +228,10 @@ export const reassignSessionId = (oldId: string, newId: string): boolean => {
   return true;
 };
 
-/**
- * Stop a session: kill its OpenCode process, release port, remove from map
- */
 export const stopSession = async (sessionId: string): Promise<void> => {
   const sessionState = globalState.sessions.get(sessionId);
   if (!sessionState) return;
 
-  // Fire-and-forget summary generation before cleanup
   const dbSession = await getDbSession(sessionId).catch(() => null);
   if (dbSession?.needsSummary && sessionState.username) {
     generateSessionSummary(
@@ -235,32 +242,21 @@ export const stopSession = async (sessionId: string): Promise<void> => {
     ).catch(err => log.error(`Summary failed:`, err));
   }
 
-  // Abort event listener
   if (sessionState.eventAbortController) {
     sessionState.eventAbortController.abort();
     sessionState.eventAbortController = null;
   }
 
-  // Kill OpenCode server
   await killSessionServer(sessionState);
-
-  // Release port
   releasePort(sessionState.port);
-
-  // Remove from global sessions
   globalState.sessions.delete(sessionId);
 
-  // Clear active if this was the active session
   if (globalState.activeSessionId === sessionId) {
     globalState.activeSessionId = null;
   }
 
   log.info(`Stopped session: ${sessionId}`);
 };
-
-/**
- * Stop all sessions (for graceful shutdown)
- */
 export const stopAllSessions = async (): Promise<void> => {
   const sessionIds = Array.from(globalState.sessions.keys());
   for (const sessionId of sessionIds) {
@@ -269,46 +265,42 @@ export const stopAllSessions = async (): Promise<void> => {
   log.info(`All sessions stopped`);
 };
 
-/**
- * Stop all sessions belonging to a specific user (for logout cleanup)
- */
 export const stopUserSessions = async (userId: string): Promise<number> => {
-  let stopped = 0;
-  for (const [sessionId, state] of globalState.sessions) {
-    if (state.userId === userId) {
+  let stoppedSessionCount = 0;
+
+  for (const [sessionId, sessionState] of globalState.sessions) {
+    if (sessionState.userId === userId) {
       await stopSession(sessionId);
-      stopped++;
+      stoppedSessionCount++;
     }
   }
-  if (stopped > 0) log.info(`Stopped ${stopped} session(s) for user ${userId}`);
-  return stopped;
+
+  if (stoppedSessionCount > 0) {
+    log.info(`Stopped ${stoppedSessionCount} session(s) for user ${userId}`);
+  }
+
+  return stoppedSessionCount;
 };
 
-/**
- * Check if we can create a new session
- */
 export const canCreateNewSession = (): boolean => {
   return globalState.sessions.size < MAX_CONCURRENT_SESSIONS;
 };
 
-/**
- * Retry a function with exponential backoff
- */
 const retryWithBackoff = async <T>(
-  fn: () => Promise<T>,
-  maxRetries: number = 10,
-  initialDelayMs: number = 500,
+  operation: () => Promise<T>,
+  maxRetries = DEFAULT_RETRY_ATTEMPTS,
+  initialDelayMs = DEFAULT_RETRY_DELAY_MS,
 ): Promise<T> => {
   let lastError: Error | null = null;
 
-  for (let i = 0; i < maxRetries; i++) {
+  for (let attemptIndex = 0; attemptIndex < maxRetries; attemptIndex++) {
     try {
-      return await fn();
-    } catch (err) {
-      lastError = err as Error;
-      const delay = initialDelayMs * Math.pow(1.5, i);
-      log.debug(`Retry ${i + 1}/${maxRetries} in ${Math.round(delay)}ms...`);
-      await new Promise(resolve => setTimeout(resolve, delay));
+      return await operation();
+    } catch (error) {
+      lastError = error as Error;
+      const retryDelayMs = initialDelayMs * Math.pow(1.5, attemptIndex);
+      log.debug(`Retry ${attemptIndex + 1}/${maxRetries} in ${Math.round(retryDelayMs)}ms...`);
+      await new Promise(resolve => setTimeout(resolve, retryDelayMs));
     }
   }
 

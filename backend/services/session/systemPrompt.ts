@@ -1,13 +1,24 @@
-// services/systemPrompt.ts
+// services/session/systemPrompt.ts
 
 import { getAgentDefinitions } from '../../config/agentRegistry.js';
 
-const buildSwarmInstructions = (): string => {
-  const subagents = getAgentDefinitions().filter(a => a.mode === 'subagent');
-  if (subagents.length === 0) return '';
+// ── Helpers ──
 
-  const agentRows = subagents
-    .map(a => `| **${a.id}** | ${a.role} |`)
+const formatCurrentDate = (): string => {
+  return new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+};
+
+const buildSwarmInstructions = (): string => {
+  const subagentDefinitions = getAgentDefinitions().filter(agentDefinition => agentDefinition.mode === 'subagent');
+  if (subagentDefinitions.length === 0) return '';
+
+  const specialistRows = subagentDefinitions
+    .map(agentDefinition => `| **${agentDefinition.id}** | ${agentDefinition.role} |`)
     .join('\n');
 
   return `
@@ -19,7 +30,7 @@ You lead a team of specialist agents. Delegate subtasks to them using the Task t
 
 | Agent | Purpose |
 |-------|---------|
-${agentRows}
+${specialistRows}
 
 ### When to Delegate
 - Deep, exhaustive research on any topic (technology, strategy, comparison) → **deep-researcher**
@@ -49,24 +60,13 @@ When **deep-researcher** or **researcher** returns a report:
 `;
 };
 
-/**
- * Generates the sandbox system prompt for Crux when no folder is connected
- * In sandbox mode, file operations are disabled but MCPs and web search work
- * @param model - The current model being used
- * @param provider - The provider name
- * @returns The sandbox system prompt string
- */
+// ── Public API ──
+
 export const generateSandboxSystemPrompt = (
   model: string,
   provider: string
 ): string => {
-  const today = new Date();
-  const formattedDate = today.toLocaleDateString('en-US', {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
+  const formattedDate = formatCurrentDate();
 
   return `## IDENTITY (CRITICAL - READ FIRST)
 
@@ -202,26 +202,12 @@ You are Crux - capable and helpful even without file access. Your MCP tools and 
 `;
 };
 
-/**
- * Generates the system prompt for the Crux AI agent
- * @param folderPath - The working directory path
- * @param model - The current model being used (e.g., "claude-sonnet-4-6")
- * @param provider - The provider name (e.g., "google", "anthropic")
- * @returns The complete system prompt string
- */
 export const generateSystemPrompt = (
   folderPath: string,
   model: string,
   provider: string
 ): string => {
-  const today = new Date();
-  const formattedDate = today.toLocaleDateString('en-US', {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
-
+  const formattedDate = formatCurrentDate();
   const folderName = folderPath.split(/[/\\]/).pop() || folderPath;
 
   return `## IDENTITY (CRITICAL - READ FIRST)

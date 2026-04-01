@@ -4,24 +4,39 @@ import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('SSE');
 
-export const sendSSE = (type: string, data: Record<string, any>): void => {
-  log.debug('Sending:', type, data);
-  if (globalState.sseClients.size === 0) {
-    log.debug('No response stream available');
-    return;
-  }
+const DEFAULT_SSE_HEARTBEAT_INTERVAL_MS = 15000;
 
-  const payload = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+// ── Helpers ──
 
+const hasConnectedSseClients = (): boolean => globalState.sseClients.size > 0;
+
+const buildEventPayload = (eventType: string, eventData: unknown): string => {
+  return `event: ${eventType}\ndata: ${JSON.stringify(eventData)}\n\n`;
+};
+
+const broadcastPayload = (payload: string): void => {
   for (const client of globalState.sseClients) {
     try {
       client.write(payload);
-    } catch (err) {
-      // Dead connection — remove it
+    } catch {
       log.warn('Removing dead client');
       globalState.sseClients.delete(client);
     }
   }
+};
+
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+// ── Public API ──
+
+export const sendSSE = (eventType: string, eventData: unknown): void => {
+  log.debug('Sending:', eventType, eventData);
+  if (!hasConnectedSseClients()) {
+    log.debug('No response stream available');
+    return;
+  }
+
+  broadcastPayload(buildEventPayload(eventType, eventData));
 };
 
 export const sendError = (message: string): void => {
@@ -32,21 +47,15 @@ export const sendSystem = (message: string): void => {
   sendSSE('system', { message });
 };
 
-// Heartbeat — keeps SSE connections alive and lets frontend detect stale connections
-let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-
-export const startSSEHeartbeat = (intervalMs = 15000): void => {
+export const startSSEHeartbeat = (intervalMs = DEFAULT_SSE_HEARTBEAT_INTERVAL_MS): void => {
   if (heartbeatTimer) return;
+
   heartbeatTimer = setInterval(() => {
-    if (globalState.sseClients.size === 0) return;
-    const payload = `:heartbeat ${Date.now()}\n\n`;
-    for (const client of globalState.sseClients) {
-      try {
-        client.write(payload);
-      } catch {
-        globalState.sseClients.delete(client);
-      }
+    if (!hasConnectedSseClients()) {
+      return;
     }
+
+    broadcastPayload(`:heartbeat ${Date.now()}\n\n`);
   }, intervalMs);
 };
 

@@ -1,5 +1,4 @@
 // services/usage/usageDatabase.ts
-// Standalone JSON file storage for usage analytics
 
 import { getUserPaths } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
@@ -7,9 +6,7 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('USAGE');
 
-// ============================================
-// Types
-// ============================================
+// ── Types ──
 
 export interface TokenBreakdown {
   total: number;
@@ -56,9 +53,9 @@ export interface TotalUsageData {
   byModel: Record<string, ModelTotalUsage>;
 }
 
-// ============================================
-// Path Resolution
-// ============================================
+// ── Helpers ──
+
+const createEmptyUsageData = (): UsageData => ({ records: [] });
 
 const getUsagePath = (username?: string): string => {
   if (!username) throw new Error('[UsageDB] username is required for per-user storage');
@@ -70,23 +67,15 @@ const getTotalUsagePath = (username?: string): string => {
   return getUserPaths(username).totalUsagePath;
 };
 
-// ============================================
-// File I/O
-// ============================================
-
-const loadUsageData = (userId?: string): UsageData => {
-  return safeReadJSON<UsageData>(getUsagePath(userId), { records: [] });
+const loadUsageData = (username?: string): UsageData => {
+  return safeReadJSON<UsageData>(getUsagePath(username), createEmptyUsageData());
 };
 
-const saveUsageData = (data: UsageData, userId?: string): void => {
-  safeWriteJSON(getUsagePath(userId), data);
+const saveUsageData = (usageData: UsageData, username?: string): void => {
+  safeWriteJSON(getUsagePath(username), usageData);
 };
 
-// ============================================
-// Total Usage File I/O
-// ============================================
-
-const defaultTotalUsage = (): TotalUsageData => ({
+const createEmptyTotalUsage = (): TotalUsageData => ({
   totalCost: 0,
   totalTokens: 0,
   inputTokens: 0,
@@ -96,80 +85,81 @@ const defaultTotalUsage = (): TotalUsageData => ({
   byModel: {},
 });
 
-export const loadTotalUsage = (userId?: string): TotalUsageData => {
-  return safeReadJSON<TotalUsageData>(getTotalUsagePath(userId), defaultTotalUsage());
-};
+const updateModelTotals = (totals: TotalUsageData, usageRecord: UsageRecord): void => {
+  const existingModelTotals = totals.byModel[usageRecord.model];
 
-const saveTotalUsage = (data: TotalUsageData, userId?: string): void => {
-  safeWriteJSON(getTotalUsagePath(userId), data);
-};
-
-const updateTotalUsage = (record: UsageRecord, userId?: string): void => {
-  const totals = loadTotalUsage(userId);
-
-  totals.totalCost += record.cost;
-  totals.totalTokens += record.tokens.total;
-  totals.inputTokens += record.tokens.input;
-  totals.outputTokens += record.tokens.output;
-  totals.reasoningTokens += record.tokens.reasoning;
-  totals.requestCount += 1;
-
-  const model = totals.byModel[record.model];
-  if (model) {
-    model.totalCost += record.cost;
-    model.totalTokens += record.tokens.total;
-    model.inputTokens += record.tokens.input;
-    model.outputTokens += record.tokens.output;
-    model.reasoningTokens += record.tokens.reasoning;
-    model.cacheReadTokens += record.tokens.cache.read;
-    model.cacheWriteTokens += record.tokens.cache.write;
-    model.requestCount += 1;
-  } else {
-    totals.byModel[record.model] = {
-      provider: record.provider,
-      totalCost: record.cost,
-      totalTokens: record.tokens.total,
-      inputTokens: record.tokens.input,
-      outputTokens: record.tokens.output,
-      reasoningTokens: record.tokens.reasoning,
-      cacheReadTokens: record.tokens.cache.read,
-      cacheWriteTokens: record.tokens.cache.write,
-      requestCount: 1,
-    };
+  if (existingModelTotals) {
+    existingModelTotals.totalCost += usageRecord.cost;
+    existingModelTotals.totalTokens += usageRecord.tokens.total;
+    existingModelTotals.inputTokens += usageRecord.tokens.input;
+    existingModelTotals.outputTokens += usageRecord.tokens.output;
+    existingModelTotals.reasoningTokens += usageRecord.tokens.reasoning;
+    existingModelTotals.cacheReadTokens += usageRecord.tokens.cache.read;
+    existingModelTotals.cacheWriteTokens += usageRecord.tokens.cache.write;
+    existingModelTotals.requestCount += 1;
+    return;
   }
 
-  saveTotalUsage(totals, userId);
+  totals.byModel[usageRecord.model] = {
+    provider: usageRecord.provider,
+    totalCost: usageRecord.cost,
+    totalTokens: usageRecord.tokens.total,
+    inputTokens: usageRecord.tokens.input,
+    outputTokens: usageRecord.tokens.output,
+    reasoningTokens: usageRecord.tokens.reasoning,
+    cacheReadTokens: usageRecord.tokens.cache.read,
+    cacheWriteTokens: usageRecord.tokens.cache.write,
+    requestCount: 1,
+  };
 };
 
-// ============================================
-// CRUD Operations
-// ============================================
-
-export const addUsageRecord = (record: UsageRecord, userId?: string): void => {
-  const data = loadUsageData(userId);
-  data.records.push(record);
-  saveUsageData(data, userId);
-  updateTotalUsage(record, userId);
-  log.debug(`Recorded: model=${record.model}, cost=${record.cost}, tokens=${record.tokens.total}`);
+export const loadTotalUsage = (username?: string): TotalUsageData => {
+  return safeReadJSON<TotalUsageData>(getTotalUsagePath(username), createEmptyTotalUsage());
 };
 
-export const getAllUsageRecords = (userId?: string): UsageRecord[] => {
-  const data = loadUsageData(userId);
-  return data.records;
+const saveTotalUsage = (totalUsageData: TotalUsageData, username?: string): void => {
+  safeWriteJSON(getTotalUsagePath(username), totalUsageData);
 };
 
-export const getUsageRecordsBySession = (sessionId: string, userId?: string): UsageRecord[] => {
-  const data = loadUsageData(userId);
-  return data.records.filter((r) => r.sessionId === sessionId);
+const updateTotalUsage = (usageRecord: UsageRecord, username?: string): void => {
+  const totalUsage = loadTotalUsage(username);
+
+  totalUsage.totalCost += usageRecord.cost;
+  totalUsage.totalTokens += usageRecord.tokens.total;
+  totalUsage.inputTokens += usageRecord.tokens.input;
+  totalUsage.outputTokens += usageRecord.tokens.output;
+  totalUsage.reasoningTokens += usageRecord.tokens.reasoning;
+  totalUsage.requestCount += 1;
+
+  updateModelTotals(totalUsage, usageRecord);
+
+  saveTotalUsage(totalUsage, username);
 };
 
-export const getUsageRecordsByModel = (model: string, userId?: string): UsageRecord[] => {
-  const data = loadUsageData(userId);
-  return data.records.filter((r) => r.model === model);
+// ── Public API ──
+
+export const addUsageRecord = (usageRecord: UsageRecord, username?: string): void => {
+  const usageData = loadUsageData(username);
+  usageData.records.push(usageRecord);
+  saveUsageData(usageData, username);
+  updateTotalUsage(usageRecord, username);
+  log.debug(`Recorded: model=${usageRecord.model}, cost=${usageRecord.cost}, tokens=${usageRecord.tokens.total}`);
 };
 
-export const clearUsageRecords = (userId?: string): void => {
-  saveUsageData({ records: [] }, userId);
-  saveTotalUsage(defaultTotalUsage(), userId);
+export const getAllUsageRecords = (username?: string): UsageRecord[] => {
+  return loadUsageData(username).records;
+};
+
+export const getUsageRecordsBySession = (sessionId: string, username?: string): UsageRecord[] => {
+  return loadUsageData(username).records.filter((usageRecord) => usageRecord.sessionId === sessionId);
+};
+
+export const getUsageRecordsByModel = (model: string, username?: string): UsageRecord[] => {
+  return loadUsageData(username).records.filter((usageRecord) => usageRecord.model === model);
+};
+
+export const clearUsageRecords = (username?: string): void => {
+  saveUsageData(createEmptyUsageData(), username);
+  saveTotalUsage(createEmptyTotalUsage(), username);
   log.info('All usage records cleared');
 };

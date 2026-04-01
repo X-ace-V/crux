@@ -12,71 +12,75 @@ const TOOL_INPUT_KEYS: Record<string, string[]> = {
   grep: ['pattern', 'path'],
 };
 
-function summarizeToolInput(tool: string, input: Record<string, any>): string {
-  const keys = TOOL_INPUT_KEYS[tool];
-  if (!keys) {
-    const firstKey = Object.keys(input)[0];
-    return firstKey ? `${firstKey}: ${String(input[firstKey]).slice(0, 120)}` : '';
+// ── Helpers ──
+
+function summarizeToolInput(toolName: string, toolInput: Record<string, unknown>): string {
+  const preferredInputKeys = TOOL_INPUT_KEYS[toolName];
+  if (!preferredInputKeys) {
+    const firstInputKey = Object.keys(toolInput)[0];
+    return firstInputKey ? `${firstInputKey}: ${String(toolInput[firstInputKey]).slice(0, 120)}` : '';
   }
 
-  const parts: string[] = [];
-  for (const key of keys) {
-    if (input[key] !== undefined) {
-      parts.push(`${key}: ${String(input[key]).slice(0, 120)}`);
+  const summarizedParts: string[] = [];
+  for (const inputKey of preferredInputKeys) {
+    if (toolInput[inputKey] !== undefined) {
+      summarizedParts.push(`${inputKey}: ${String(toolInput[inputKey]).slice(0, 120)}`);
     }
   }
-  return parts.join(', ');
+  return summarizedParts.join(', ');
 }
 
-function formatToolCall(part: StoredToolCallPart): string {
-  const inputSummary = summarizeToolInput(part.tool, part.input);
-  const statusTag = part.status === 'error' ? ' [FAILED]' : '';
-  return `  [Tool: ${part.tool}]${statusTag} ${inputSummary}`;
+function formatToolCall(toolCallPart: StoredToolCallPart): string {
+  const inputSummary = summarizeToolInput(toolCallPart.tool, toolCallPart.input);
+  const statusTag = toolCallPart.status === 'error' ? ' [FAILED]' : '';
+  return `  [Tool: ${toolCallPart.tool}]${statusTag} ${inputSummary}`;
 }
 
-function formatFileDiff(part: StoredFileDiffPart): string {
-  return `  [File ${part.operation}: ${part.path}] +${part.summary.added} -${part.summary.removed}`;
+function formatFileDiff(fileDiffPart: StoredFileDiffPart): string {
+  return `  [File ${fileDiffPart.operation}: ${fileDiffPart.path}] +${fileDiffPart.summary.added} -${fileDiffPart.summary.removed}`;
 }
 
-function isEmptyAssistant(msg: Message): boolean {
-  const hasText = !!msg.finalText?.trim();
-  const hasParts = !!msg.parts && msg.parts.length > 0;
-  return msg.role === 'assistant' && !hasText && !hasParts;
+function isEmptyAssistantMessage(message: Message): boolean {
+  const hasFinalText = !!message.finalText?.trim();
+  const hasParts = !!message.parts && message.parts.length > 0;
+  return message.role === 'assistant' && !hasFinalText && !hasParts;
 }
+
+// ── Public API ──
 
 export function buildConversationReplay(messages: Message[]): string {
   if (messages.length === 0) return '';
 
-  const lines: string[] = [
+  const replayLines: string[] = [
     '## PREVIOUS CONVERSATION IN THIS SESSION',
     'You are resuming a conversation. Below is the full history of what happened:',
     '',
   ];
 
-  for (const msg of messages) {
-    if (isEmptyAssistant(msg)) continue;
+  for (const message of messages) {
+    if (isEmptyAssistantMessage(message)) continue;
 
-    if (msg.role === 'user') {
-      lines.push(`[USER]: ${msg.content || ''}`);
+    if (message.role === 'user') {
+      replayLines.push(`[USER]: ${message.content || ''}`);
     } else {
-      lines.push(`[ASSISTANT]: ${msg.finalText || ''}`);
+      replayLines.push(`[ASSISTANT]: ${message.finalText || ''}`);
 
-      if (msg.parts) {
-        for (const part of msg.parts) {
-          if (part.type === 'tool') {
-            lines.push(formatToolCall(part as StoredToolCallPart));
-          } else if (part.type === 'file_diff') {
-            lines.push(formatFileDiff(part as StoredFileDiffPart));
+      if (message.parts) {
+        for (const messagePart of message.parts) {
+          if (messagePart.type === 'tool') {
+            replayLines.push(formatToolCall(messagePart as StoredToolCallPart));
+          } else if (messagePart.type === 'file_diff') {
+            replayLines.push(formatFileDiff(messagePart as StoredFileDiffPart));
           }
         }
       }
     }
 
-    lines.push('');
+    replayLines.push('');
   }
 
-  lines.push('---');
-  lines.push('Continue naturally from where the conversation left off. Your workspace files from the previous session are still available.');
+  replayLines.push('---');
+  replayLines.push('Continue naturally from where the conversation left off. Your workspace files from the previous session are still available.');
 
-  return lines.join('\n');
+  return replayLines.join('\n');
 }
