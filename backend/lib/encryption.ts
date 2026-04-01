@@ -7,22 +7,24 @@ import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('ENCRYPTION');
 
+// ── Crypto Parameters ──
 const ALGORITHM = 'aes-256-gcm';
+const KEY_SIZE_BYTES = 32;
+const HEX_KEY_LENGTH = KEY_SIZE_BYTES * 2;
 const IV_LENGTH = 12; // GCM standard
 const TAG_LENGTH = 16; // GCM standard
 
 let encryptionKey: Buffer | null = null;
 
 /**
- * Ensure ENCRYPTION_KEY env var is set and valid.
- * Call at server startup — throws if missing or invalid.
+ * Call at server startup — throws if ENCRYPTION_KEY is missing or not a valid 32-byte hex string.
  */
 export const ensureEncryptionKey = (): void => {
   const keyHex = process.env.ENCRYPTION_KEY;
 
   if (!keyHex) {
     // Auto-generate and warn if missing (development convenience)
-    const generated = crypto.randomBytes(32).toString('hex');
+    const generated = crypto.randomBytes(KEY_SIZE_BYTES).toString('hex');
     log.warn(
       `ENCRYPTION_KEY not set. Auto-generated for this session: ENCRYPTION_KEY=${generated} — ` +
       'Add this to your .env file to persist encrypted data across restarts.'
@@ -32,10 +34,11 @@ export const ensureEncryptionKey = (): void => {
     return;
   }
 
-  if (keyHex.length !== 64 || !/^[0-9a-fA-F]+$/.test(keyHex)) {
+  const isValidHexKey = keyHex.length === HEX_KEY_LENGTH && /^[0-9a-fA-F]+$/.test(keyHex);
+  if (!isValidHexKey) {
     throw new Error(
-      'ENCRYPTION_KEY must be a 64-character hex string (32 bytes). ' +
-      'Generate one with: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"'
+      `ENCRYPTION_KEY must be a ${HEX_KEY_LENGTH}-character hex string (${KEY_SIZE_BYTES} bytes). ` +
+      `Generate one with: node -e "console.log(require('crypto').randomBytes(${KEY_SIZE_BYTES}).toString('hex'))"`
     );
   }
 
@@ -43,9 +46,6 @@ export const ensureEncryptionKey = (): void => {
   log.info('Encryption key loaded');
 };
 
-/**
- * Get the encryption key, lazily initializing if needed.
- */
 const getKey = (): Buffer => {
   if (!encryptionKey) {
     ensureEncryptionKey();
@@ -54,8 +54,7 @@ const getKey = (): Buffer => {
 };
 
 /**
- * Encrypt a plaintext string using AES-256-GCM.
- * Returns a string in the format: "iv:tag:ciphertext" (all base64-encoded).
+ * Returns "iv:tag:ciphertext" (all base64-encoded, colon-separated).
  */
 export const encrypt = (plaintext: string): string => {
   const key = getKey();
@@ -77,8 +76,7 @@ export const encrypt = (plaintext: string): string => {
 };
 
 /**
- * Decrypt an encrypted string (format: "iv:tag:ciphertext", all base64).
- * Returns the original plaintext.
+ * Expects "iv:tag:ciphertext" format (all base64-encoded, colon-separated).
  */
 export const decrypt = (encrypted: string): string => {
   const key = getKey();
