@@ -13,6 +13,8 @@ import GroqWhite from '../../assets/groq-white.svg';
 import GroqBlack from '../../assets/groq-black.svg';
 import OpenRouterWhite from '../../assets/openrouter-white.svg';
 import OpenRouterBlack from '../../assets/openrouter-black.svg';
+import ImageGenWhite from '../../assets/image-gen-white.svg';
+import ImageGenBlack from '../../assets/image-gen-black.svg';
 
 export interface ModelProvider {
   id: string;
@@ -83,6 +85,38 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
 
 import type { SelectedModel } from '../../types/cowork';
 
+// --- Image Generation Model Options ---
+
+export interface ImageGenOption {
+  id: string;       // 'gemini' | 'openai'
+  name: string;
+  darkIcon: string;
+  lightIcon: string;
+  /** Available when ANY of these provider keys are configured */
+  requiredProviders: string[];
+}
+
+export const IMAGE_GEN_OPTIONS: ImageGenOption[] = [
+  {
+    id: 'gemini',
+    name: 'Gemini Image Gen',
+    darkIcon: Gemini,
+    lightIcon: Gemini,
+    requiredProviders: ['google', 'openrouter'],
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI Image Gen',
+    darkIcon: OpenAIWhite,
+    lightIcon: OpenAIBlack,
+    requiredProviders: ['openai', 'openrouter'],
+  },
+];
+
+/** Given available provider IDs, return which image gen options the user can access */
+export const getAvailableImageGenOptions = (providerIds: string[]): ImageGenOption[] =>
+  IMAGE_GEN_OPTIONS.filter((opt) => opt.requiredProviders.some((p) => providerIds.includes(p)));
+
 /** Strip provider prefix (e.g. "meta-llama/") and ":free" suffix for display */
 export const displayModelName = (model: string): string => {
   let name = model;
@@ -109,9 +143,11 @@ interface ModelSelectMenuProps {
   onSelectModel: (selection: SelectedModel) => void;
   selectedModel?: SelectedModel | null;
   availableProviderIds?: string[];
+  selectedImageModel?: string | null;
+  onSelectImageModel?: (imageModelId: string) => void;
 }
 
-const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availableProviderIds }: ModelSelectMenuProps) => {
+const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availableProviderIds, selectedImageModel, onSelectImageModel }: ModelSelectMenuProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const isMobile = useIsMobile();
@@ -138,11 +174,8 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
     const rowRect = e.currentTarget.getBoundingClientRect();
     if (!menuRect) return;
 
-    const subMenuWidth = 212;
     const gap = 4;
-    const topPad = 52; // clear the header/title bar
     const edgePad = 8;
-    const spaceRight = window.innerWidth - menuRect.right;
 
     const style: React.CSSProperties = {
       position: 'fixed',
@@ -150,25 +183,24 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
       zIndex: 9999,
     };
 
-    if (spaceRight >= subMenuWidth) {
+    // Horizontal: to the right if space, otherwise to the left
+    const spaceRight = window.innerWidth - menuRect.right;
+    if (spaceRight >= 208 + gap) {
       style.left = menuRect.right + gap;
     } else {
-      style.left = menuRect.left - subMenuWidth;
+      style.left = Math.max(edgePad, menuRect.left - 208 - gap);
     }
-    style.left = Math.max(edgePad, Math.min(style.left as number, window.innerWidth - 208 - edgePad));
 
-    // Vertical: center the sub-menu on the hovered row, then clamp within viewport
-    const maxH = Math.min(320, window.innerHeight - topPad - edgePad);
-    const rowCenter = rowRect.top + rowRect.height / 2;
-    let top = rowCenter - maxH / 2;
-    // Clamp: don't overflow bottom
-    if (top + maxH > window.innerHeight - edgePad) {
-      top = window.innerHeight - edgePad - maxH;
+    // Vertical: bottom-align with hovered row, but clamp to viewport
+    const bottomVal = window.innerHeight - rowRect.bottom;
+    const availableHeight = window.innerHeight - bottomVal - edgePad;
+    if (availableHeight >= 80) {
+      style.bottom = bottomVal;
+      style.maxHeight = Math.min(320, availableHeight);
+    } else {
+      style.top = Math.max(edgePad, rowRect.top);
+      style.maxHeight = Math.min(320, window.innerHeight - rowRect.top - edgePad);
     }
-    // Clamp: don't go above header
-    top = Math.max(topPad, top);
-    style.top = top;
-    style.maxHeight = Math.min(maxH, window.innerHeight - top - edgePad);
 
     setSubMenuStyle(style);
   }, []);
@@ -208,6 +240,10 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
   const filteredProviders = availableProviderIds
     ? MODEL_PROVIDERS.filter((p) => availableProviderIds.includes(p.id))
     : MODEL_PROVIDERS;
+
+  // Image gen options: only show selector when 2+ options available
+  const imageGenOptions = getAvailableImageGenOptions(availableProviderIds || []);
+  const showImageGenSelector = imageGenOptions.length >= 2 && !!onSelectImageModel;
 
   // Empty state
   if (filteredProviders.length === 0) {
@@ -249,12 +285,13 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
   if (isMobile) {
     const singleProvider = filteredProviders.length === 1 ? filteredProviders[0] : null;
 
-    const currentProvider = activeProvider
+    const isImageGenView = activeProvider === '__image_gen__';
+    const currentProvider = (activeProvider && !isImageGenView)
       ? filteredProviders.find(p => p.id === activeProvider) || null
       : singleProvider;
 
-    const showModels = currentProvider && currentProvider.models && currentProvider.models.length > 0;
-    const showProviders = !showModels;
+    const showModels = !isImageGenView && currentProvider && currentProvider.models && currentProvider.models.length > 0;
+    const showProviders = !showModels && !isImageGenView;
 
     return (
       <>
@@ -272,8 +309,8 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
           {/* Header */}
           <div className="flex items-center justify-between px-4 pb-2">
             <div className="flex items-center gap-2">
-              {/* Back button (only when viewing models with multiple providers) */}
-              {showModels && !singleProvider && (
+              {/* Back button (when viewing models or image gen options with multiple providers) */}
+              {(showModels || isImageGenView) && !singleProvider && (
                 <button
                   onClick={() => setActiveProvider(null)}
                   className="p-1 cursor-pointer opacity-60 hover:opacity-100 transition-opacity"
@@ -290,8 +327,15 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                   className="w-5 h-5"
                 />
               )}
+              {isImageGenView && (
+                <img
+                  src={isDark ? ImageGenWhite : ImageGenBlack}
+                  alt=""
+                  className="w-5 h-5"
+                />
+              )}
               <span className={`text-sm font-medium font-family-satoshi ${textColor}`}>
-                {showModels ? currentProvider!.name : 'Select Provider'}
+                {isImageGenView ? 'Image Generation' : showModels ? currentProvider!.name : 'Select Provider'}
               </span>
             </div>
             <button onClick={onClose} className="p-1 cursor-pointer opacity-60 hover:opacity-100 transition-opacity">
@@ -307,38 +351,81 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
 
           {/* Content */}
           <div className="max-h-[60vh] overflow-y-auto custom-scrollbar pb-6">
-            {showProviders ? (
-              /* Provider List */
-              filteredProviders.map((provider) => {
-                const icon = isDark ? provider.darkIcon : provider.lightIcon;
-                const hasModels = provider.models && provider.models.length > 0;
-
+            {isImageGenView ? (
+              /* Image Generation Model List */
+              imageGenOptions.map((opt) => {
+                const isSelected = selectedImageModel === opt.id;
+                const icon = isDark ? opt.darkIcon : opt.lightIcon;
                 return (
                   <button
-                    key={provider.id}
+                    key={opt.id}
                     onClick={() => {
-                      if (hasModels) {
-                        setActiveProvider(provider.id);
-                      } else {
-                        onSelectModel({ providerId: provider.id, modelName: provider.name });
-                        onClose();
-                      }
+                      onSelectImageModel?.(opt.id);
+                      onClose();
                     }}
                     className={`
-                      w-full px-4 py-3 rounded-lg flex items-center gap-3 transition-colors text-sm font-family-satoshi
-                      ${textColor} ${hoverColor} cursor-pointer
+                      w-full px-4 py-3 rounded-lg flex items-center gap-3 text-left text-sm font-family-satoshi transition-colors cursor-pointer
+                      ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
                     `}
                   >
-                    <img src={icon} alt={provider.name} className="w-5 h-5" />
-                    <span className="flex-1 text-left">{provider.name}</span>
-                    {hasModels && (
-                      <svg className="w-4 h-4 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                      </svg>
-                    )}
+                    <img src={icon} alt={opt.name} className="w-5 h-5" />
+                    <span>{opt.name}</span>
                   </button>
                 );
               })
+            ) : showProviders ? (
+              /* Provider List */
+              <>
+                {filteredProviders.map((provider) => {
+                  const icon = isDark ? provider.darkIcon : provider.lightIcon;
+                  const hasModels = provider.models && provider.models.length > 0;
+
+                  return (
+                    <button
+                      key={provider.id}
+                      onClick={() => {
+                        if (hasModels) {
+                          setActiveProvider(provider.id);
+                        } else {
+                          onSelectModel({ providerId: provider.id, modelName: provider.name });
+                          onClose();
+                        }
+                      }}
+                      className={`
+                        w-full px-4 py-3 rounded-lg flex items-center gap-3 transition-colors text-sm font-family-satoshi
+                        ${textColor} ${hoverColor} cursor-pointer
+                      `}
+                    >
+                      <img src={icon} alt={provider.name} className="w-5 h-5" />
+                      <span className="flex-1 text-left">{provider.name}</span>
+                      {hasModels && (
+                        <svg className="w-4 h-4 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                        </svg>
+                      )}
+                    </button>
+                  );
+                })}
+
+                {/* Image Generation entry */}
+                {showImageGenSelector && (
+                  <>
+                    <button
+                      onClick={() => setActiveProvider('__image_gen__')}
+                      className={`
+                        w-full px-4 py-3 rounded-lg flex items-center gap-3 transition-colors text-sm font-family-satoshi
+                        ${textColor} ${hoverColor} cursor-pointer
+                      `}
+                    >
+                      <img src={isDark ? ImageGenWhite : ImageGenBlack} alt="Image Generation" className="w-5 h-5" />
+                      <span className="flex-1 text-left">Image Generation</span>
+                      <svg className="w-4 h-4 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                      </svg>
+                    </button>
+                  </>
+                )}
+              </>
             ) : (
               /* Model List — with group headers for providers like OpenRouter */
               (() => {
@@ -427,12 +514,13 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
 
   // Multiple providers: hover sub-menus
   // Render the sub-menu via portal so it escapes any overflow/positioning context
-  const hoveredProviderData = hoveredProvider
+  const isHoveringImageGen = hoveredProvider === '__image_gen__';
+  const hoveredProviderData = (hoveredProvider && !isHoveringImageGen)
     ? filteredProviders.find(p => p.id === hoveredProvider)
     : null;
   const showSubMenu = hoveredProviderData?.models && hoveredProviderData.models.length > 0;
 
-  const subMenuPortal = showSubMenu ? createPortal(
+  const subMenuPortal = (showSubMenu || isHoveringImageGen) ? createPortal(
     <div
       data-model-submenu
       style={subMenuStyle}
@@ -440,41 +528,66 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
         rounded-xl overflow-hidden overflow-y-auto flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px] custom-scrollbar
         ${containerBg} ${borderColor}
       `}
-      onMouseEnter={() => keepHover(hoveredProviderData!.id)}
+      onMouseEnter={() => keepHover(isHoveringImageGen ? '__image_gen__' : hoveredProviderData!.id)}
       onMouseLeave={clearHoverWithDelay}
     >
-      {(() => {
-        let lastGroupHover: string | null | undefined = undefined;
-        return hoveredProviderData!.models!.map((model) => {
-          const isSelected = selectedModel?.providerId === hoveredProviderData!.id && selectedModel?.modelName === model;
-          const group = getModelGroup(model);
-          const showHeader = group !== null && group !== lastGroupHover;
-          lastGroupHover = group;
-
+      {isHoveringImageGen ? (
+        /* Image gen model options */
+        imageGenOptions.map((opt) => {
+          const isSelected = selectedImageModel === opt.id;
+          const optIcon = isDark ? opt.darkIcon : opt.lightIcon;
           return (
-            <div key={model}>
-              {showHeader && (
-                <div className={`px-2 pt-2.5 pb-0.5 text-[9px] font-semibold uppercase tracking-wider font-family-satoshi ${textColor} opacity-40`}>
-                  {GROUP_LABELS[group!] || group}
-                </div>
-              )}
-              <button
-                onClick={() => {
-                  onSelectModel({ providerId: hoveredProviderData!.id, modelName: model });
-                  onClose();
-                }}
-                className={`
-                  w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer truncate
-                  ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
-                `}
-                title={model}
-              >
-                {displayModelName(model)}
-              </button>
-            </div>
+            <button
+              key={opt.id}
+              onClick={() => {
+                onSelectImageModel?.(opt.id);
+                onClose();
+              }}
+              className={`
+                w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 text-left text-xs font-family-satoshi transition-colors cursor-pointer
+                ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
+              `}
+            >
+              <img src={optIcon} alt={opt.name} className="w-4 h-4" />
+              <span className="truncate">{opt.name}</span>
+            </button>
           );
-        });
-      })()}
+        })
+      ) : (
+        /* Provider model list */
+        (() => {
+          let lastGroupHover: string | null | undefined = undefined;
+          return hoveredProviderData!.models!.map((model) => {
+            const isSelected = selectedModel?.providerId === hoveredProviderData!.id && selectedModel?.modelName === model;
+            const group = getModelGroup(model);
+            const showHeader = group !== null && group !== lastGroupHover;
+            lastGroupHover = group;
+
+            return (
+              <div key={model}>
+                {showHeader && (
+                  <div className={`px-2 pt-2.5 pb-0.5 text-[9px] font-semibold uppercase tracking-wider font-family-satoshi ${textColor} opacity-40`}>
+                    {GROUP_LABELS[group!] || group}
+                  </div>
+                )}
+                <button
+                  onClick={() => {
+                    onSelectModel({ providerId: hoveredProviderData!.id, modelName: model });
+                    onClose();
+                  }}
+                  className={`
+                    w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer truncate
+                    ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
+                  `}
+                  title={model}
+                >
+                  {displayModelName(model)}
+                </button>
+              </div>
+            );
+          });
+        })()
+      )}
     </div>,
     document.body,
   ) : null;
@@ -519,6 +632,30 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
             </div>
           );
         })}
+
+        {/* Image Generation entry */}
+        {showImageGenSelector && (
+          <>
+            <div
+              className="relative"
+              onMouseEnter={(e) => handleProviderHover('__image_gen__', e)}
+              onMouseLeave={clearHoverWithDelay}
+            >
+              <button
+                className={`
+                  w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
+                  ${textColor} ${hoverColor} cursor-pointer
+                `}
+              >
+                <img src={isDark ? ImageGenWhite : ImageGenBlack} alt="Image Generation" className="w-4 h-4" />
+                <span className="flex-1 text-left">Image Generation</span>
+                <svg className="w-3 h-3 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+            </div>
+          </>
+        )}
       </div>
       {subMenuPortal}
     </>

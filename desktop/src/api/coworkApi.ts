@@ -144,7 +144,8 @@ export const sendAgentMessage = async (
   model: string = 'gemini-2.5-flash',
   provider: string = 'google',
   images?: ChatImage[],
-  mcpId?: string
+  mcpId?: string,
+  imageModel?: string
 ): Promise<ChatResponse> => {
   const { data } = await api.post('/chat', {
     message,
@@ -153,7 +154,8 @@ export const sendAgentMessage = async (
     model,
     provider,
     images,
-    mcpId
+    mcpId,
+    imageModel,
   } as ChatRequest);
   return data;
 };

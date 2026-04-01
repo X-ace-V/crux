@@ -26,6 +26,7 @@ import type { ChatImage, SelectedModel, ProviderStatus } from '../types/cowork';
 import type { Message, Attachment } from '../types/chat';
 import ApiKeyToast from '../components/ApiKeyToast';
 import { API_BASE_URL } from '../api/axiosClient';
+import { getAvailableImageGenOptions } from '../components/chat/ModelSelectMenu';
 
 const CoworkContext = createContext<CoworkContextType | null>(null);
 
@@ -242,6 +243,20 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     }
   }, []);
 
+  // Image Generation Model Selection - persist to localStorage
+  const [selectedImageModel, setSelectedImageModelState] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('cowork_selected_image_model');
+    } catch {
+      return null;
+    }
+  });
+
+  const setSelectedImageModel = useCallback((imageModelId: string) => {
+    setSelectedImageModelState(imageModelId);
+    localStorage.setItem('cowork_selected_image_model', imageModelId);
+  }, []);
+
   // Available Providers
   const [availableProviders, setAvailableProviders] = useState<ProviderStatus[]>([]);
 
@@ -258,6 +273,19 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   useEffect(() => {
     refreshProviders();
   }, [refreshProviders]);
+
+  // Auto-select image gen model based on available providers
+  useEffect(() => {
+    const providerIds = availableProviders.filter(p => p.hasKey).map(p => p.id);
+    const options = getAvailableImageGenOptions(providerIds);
+    if (options.length === 1) {
+      // Only one option: auto-select it
+      setSelectedImageModel(options[0].id);
+    } else if (options.length >= 2 && !selectedImageModel) {
+      // Multiple options, none selected: default to gemini
+      setSelectedImageModel('gemini');
+    }
+  }, [availableProviders, selectedImageModel, setSelectedImageModel]);
 
   // NOTE: The 5 message-syncing useEffects that were previously here have been
   // moved into the session store's process* methods (useSessionStore.ts).
@@ -407,7 +435,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           selectedModel?.modelName || 'gemini-2.5-flash',
           selectedModel?.providerId || 'google',
           images,
-          mcpId
+          mcpId,
+          selectedImageModel || undefined
         );
       } catch (err) {
         const message = (err as any)?.response?.data?.error || (err instanceof Error ? err.message : 'Failed to send message');
@@ -476,7 +505,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         }
       }
     },
-    [session.sessionId, coworkMode, selectedModel, session.navigate, isOverlayMode, store]
+    [session.sessionId, coworkMode, selectedModel, selectedImageModel, session.navigate, isOverlayMode, store]
   );
 
   const cancelGeneration = useCallback(async () => {
@@ -562,6 +591,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setSelectedModel,
     availableProviders,
     refreshProviders,
+    selectedImageModel,
+    setSelectedImageModel,
     connectFolder,
     disconnectFolder,
     sendMessage,

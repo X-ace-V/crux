@@ -99,6 +99,10 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const selectedModel = coworkContext?.selectedModel ?? null;
   const setSelectedModel = coworkContext?.setSelectedModel ?? (() => {});
 
+  // Image generation model selection
+  const selectedImageModel = coworkContext?.selectedImageModel ?? null;
+  const setSelectedImageModel = coworkContext?.setSelectedImageModel ?? (() => {});
+
   // Compute available provider IDs (only providers with saved keys)
   const availableProviderIds = coworkContext?.availableProviders
     ?.filter((p) => p.hasKey)
@@ -450,6 +454,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           onSelectModel={(selection) => setSelectedModel(selection)}
           selectedModel={selectedModel}
           availableProviderIds={availableProviderIds}
+          selectedImageModel={selectedImageModel}
+          onSelectImageModel={setSelectedImageModel}
         />
 
         {/* Hidden File Input */}

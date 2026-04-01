@@ -49,6 +49,10 @@ export interface CoworkContextType {
   availableProviders: ProviderStatus[];
   refreshProviders: () => Promise<void>;
 
+  // Image Generation Model Selection
+  selectedImageModel: string | null;
+  setSelectedImageModel: (imageModelId: string) => void;
+
   // Error
   error: string | null;
   clearError: () => void;

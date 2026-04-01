@@ -1,7 +1,9 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { MODEL_PROVIDERS, displayModelName, GROUP_LABELS, getModelGroup } from '../chat/ModelSelectMenu';
+import { MODEL_PROVIDERS, displayModelName, GROUP_LABELS, getModelGroup, getAvailableImageGenOptions } from '../chat/ModelSelectMenu';
 import type { SelectedModel } from '../../types/cowork';
+
+import ImageGenWhite from '../../assets/image-gen-white.svg';
 
 interface OverlayModelMenuProps {
   isOpen: boolean;
@@ -11,6 +13,8 @@ interface OverlayModelMenuProps {
   availableProviderIds?: string[];
   anchorRect: DOMRect | null;
   direction: 'above' | 'below';
+  selectedImageModel?: string | null;
+  onSelectImageModel?: (imageModelId: string) => void;
 }
 
 const OverlayModelMenu = ({
@@ -21,6 +25,8 @@ const OverlayModelMenu = ({
   availableProviderIds,
   anchorRect,
   direction,
+  selectedImageModel,
+  onSelectImageModel,
 }: OverlayModelMenuProps) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [hoveredProvider, setHoveredProvider] = useState<string | null>(null);
@@ -43,10 +49,8 @@ const OverlayModelMenu = ({
     const rowRect = e.currentTarget.getBoundingClientRect();
     if (!menuRect) return;
 
-    const subWidth = 196;
     const gap = 4;
     const edgePad = 8;
-    const spaceRight = window.innerWidth - menuRect.right;
 
     const style: React.CSSProperties = {
       position: 'fixed',
@@ -54,22 +58,26 @@ const OverlayModelMenu = ({
       zIndex: 10003,
     };
 
-    if (spaceRight >= subWidth + gap) {
+    // Horizontal: right if space, otherwise left
+    const spaceRight = window.innerWidth - menuRect.right;
+    if (spaceRight >= 192 + gap) {
       style.left = menuRect.right + gap;
     } else {
-      style.left = menuRect.left - subWidth - gap;
+      style.left = Math.max(edgePad, menuRect.left - 192 - gap);
     }
-    style.left = Math.max(edgePad, Math.min(style.left as number, window.innerWidth - 192 - edgePad));
 
-    const maxH = Math.min(320, window.innerHeight - edgePad * 2);
-    const rowCenter = rowRect.top + rowRect.height / 2;
-    let top = rowCenter - maxH / 2;
-    if (top + maxH > window.innerHeight - edgePad) {
-      top = window.innerHeight - edgePad - maxH;
+    // Vertical: bottom-align with hovered row, but clamp to viewport
+    const bottomVal = window.innerHeight - rowRect.bottom;
+    const availableHeight = window.innerHeight - bottomVal - edgePad;
+    if (availableHeight >= 80) {
+      // Enough room — bottom-align as normal
+      style.bottom = bottomVal;
+      style.maxHeight = Math.min(320, availableHeight);
+    } else {
+      // Near top of screen — top-align to row top instead
+      style.top = Math.max(edgePad, rowRect.top);
+      style.maxHeight = Math.min(320, window.innerHeight - rowRect.top - edgePad);
     }
-    top = Math.max(edgePad, top);
-    style.top = top;
-    style.maxHeight = Math.min(maxH, window.innerHeight - top - edgePad);
 
     setSubMenuStyle(style);
   }, []);
@@ -93,6 +101,9 @@ const OverlayModelMenu = ({
   const filteredProviders = availableProviderIds
     ? MODEL_PROVIDERS.filter((p) => availableProviderIds.includes(p.id))
     : MODEL_PROVIDERS;
+
+  const imageGenOptions = getAvailableImageGenOptions(availableProviderIds || []);
+  const showImageGenSelector = imageGenOptions.length >= 2 && !!onSelectImageModel;
 
   const menuWidth = 176; // w-44 = 11rem = 176px
   const clampedLeft = Math.min(anchorRect.left, window.innerWidth - menuWidth - 8);
@@ -175,12 +186,13 @@ const OverlayModelMenu = ({
   }
 
   // Multiple providers: show provider list with hover sub-menus (portal for sub-menu)
-  const hoveredProviderData = hoveredProvider
+  const isHoveringImageGen = hoveredProvider === '__image_gen__';
+  const hoveredProviderData = (hoveredProvider && !isHoveringImageGen)
     ? filteredProviders.find(p => p.id === hoveredProvider)
     : null;
   const showSubMenu = hoveredProviderData?.models && hoveredProviderData.models.length > 0;
 
-  const subMenuPortal = showSubMenu ? createPortal(
+  const subMenuPortal = (showSubMenu || isHoveringImageGen) ? createPortal(
     <div
       data-overlay-submenu
       data-overlay-interactive
@@ -190,40 +202,62 @@ const OverlayModelMenu = ({
         backdrop-blur-2xl bg-black/60
         border border-white/20 overflow-y-auto custom-scrollbar
       "
-      onMouseEnter={() => keepHover(hoveredProviderData!.id)}
+      onMouseEnter={() => keepHover(isHoveringImageGen ? '__image_gen__' : hoveredProviderData!.id)}
       onMouseLeave={clearHoverWithDelay}
     >
-      {(() => {
-        let lastGroup: string | null = null;
-        return hoveredProviderData!.models!.map((model) => {
-          const isSelected = selectedModel?.providerId === hoveredProviderData!.id && selectedModel?.modelName === model;
-          const group = getModelGroup(model);
-          const showGroupHeader = group && group !== lastGroup;
-          if (group) lastGroup = group;
-
+      {isHoveringImageGen ? (
+        imageGenOptions.map((opt) => {
+          const isSelected = selectedImageModel === opt.id;
           return (
-            <div key={model}>
-              {showGroupHeader && (
-                <div className="px-2 pt-2 pb-0.5 text-[9px] font-semibold uppercase tracking-wider text-white/40 font-family-satoshi">
-                  {GROUP_LABELS[group!] || group}
-                </div>
-              )}
-              <button
-                onClick={() => {
-                  onSelectModel({ providerId: hoveredProviderData!.id, modelName: model });
-                  onClose();
-                }}
-                className={`
-                  w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer
-                  ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
-                `}
-              >
-                {displayModelName(model)}
-              </button>
-            </div>
+            <button
+              key={opt.id}
+              onClick={() => {
+                onSelectImageModel?.(opt.id);
+                onClose();
+              }}
+              className={`
+                w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 text-left text-xs font-family-satoshi transition-colors cursor-pointer
+                ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
+              `}
+            >
+              <img src={opt.darkIcon} alt={opt.name} className="w-4 h-4" />
+              <span className="truncate">{opt.name}</span>
+            </button>
           );
-        });
-      })()}
+        })
+      ) : (
+        (() => {
+          let lastGroup: string | null = null;
+          return hoveredProviderData!.models!.map((model) => {
+            const isSelected = selectedModel?.providerId === hoveredProviderData!.id && selectedModel?.modelName === model;
+            const group = getModelGroup(model);
+            const showGroupHeader = group && group !== lastGroup;
+            if (group) lastGroup = group;
+
+            return (
+              <div key={model}>
+                {showGroupHeader && (
+                  <div className="px-2 pt-2 pb-0.5 text-[9px] font-semibold uppercase tracking-wider text-white/40 font-family-satoshi">
+                    {GROUP_LABELS[group!] || group}
+                  </div>
+                )}
+                <button
+                  onClick={() => {
+                    onSelectModel({ providerId: hoveredProviderData!.id, modelName: model });
+                    onClose();
+                  }}
+                  className={`
+                    w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer
+                    ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
+                  `}
+                >
+                  {displayModelName(model)}
+                </button>
+              </div>
+            );
+          });
+        })()
+      )}
     </div>,
     document.body,
   ) : null;
@@ -271,6 +305,28 @@ const OverlayModelMenu = ({
           </div>
         );
       })}
+
+      {/* Image Generation entry */}
+      {showImageGenSelector && (
+        <div
+          className="relative"
+          onMouseEnter={(e) => handleProviderHover('__image_gen__', e)}
+          onMouseLeave={clearHoverWithDelay}
+        >
+          <button
+            className={`
+              w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
+              text-white hover:bg-white/10 cursor-pointer
+            `}
+          >
+            <img src={ImageGenWhite} alt="Image Generation" className="w-4 h-4" />
+            <span className="flex-1 text-left">Image Generation</span>
+            <svg className="w-3 h-3 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
+      )}
     </div>
     {subMenuPortal}
     </>

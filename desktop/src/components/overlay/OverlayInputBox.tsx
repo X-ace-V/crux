@@ -64,6 +64,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     cancelGeneration,
     selectedModel,
     setSelectedModel,
+    selectedImageModel,
+    setSelectedImageModel,
     availableProviders,
     sessionId,
     messages,
@@ -627,6 +629,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         availableProviderIds={availableProviderIds}
         anchorRect={modelBtnRef.current?.getBoundingClientRect() ?? null}
         direction={menuDirection}
+        selectedImageModel={selectedImageModel}
+        onSelectImageModel={setSelectedImageModel}
       />
 
       <OverlayFileMenu
