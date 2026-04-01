@@ -6,7 +6,6 @@ import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import {
   PORT,
   CRUX_DATA_DIR,
@@ -30,19 +29,121 @@ import { TelegramService } from './channels/telegram/telegramService.js';
 import { DiscordService } from './channels/discord/discordService.js';
 import { registerAdapter, getAdapter } from './channels/channelRouter.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
 const log = createLogger('SERVER');
 const httpLog = createLogger('HTTP');
 
 const fastify = Fastify({ logger: false });
 
+// ── Limits ──
+const DEFAULT_CORS_ORIGIN = 'http://localhost:5173';
+const MAX_UPLOAD_SIZE_BYTES = 30 * 1024 * 1024;
+const RATE_LIMIT_FALLBACK_TTL_MS = 60000;
+const BACKGROUND_CATCH_UP_DELAY_MS = 10000;
+const USER_DATABASE_FILENAME = 'crux.db';
+
+// ── Route Checks ──
+const isApiRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/');
+const isAuthRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/auth/');
+const isChromeMcpProxyRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/chrome-mcp');
+
+const isMcpOauthCallbackRoute = (requestUrl: string): boolean => {
+  return requestUrl.startsWith('/api/mcp/oauth/callback')
+    || requestUrl.startsWith('/api/mcp/opencode-oauth/callback');
+};
+
+const shouldRequireApiAuth = (requestUrl: string): boolean => {
+  if (!isApiRoute(requestUrl)) return false;
+  if (isAuthRoute(requestUrl)) return false;
+  if (isChromeMcpProxyRoute(requestUrl)) return false;
+  if (isMcpOauthCallbackRoute(requestUrl)) return false;
+  return true;
+};
+
+// ── Helpers ──
+const isAllowedCorsOrigin = (origin?: string): boolean => {
+  const configuredOrigin = process.env.CORS_ORIGIN || DEFAULT_CORS_ORIGIN;
+  return !origin || origin === configuredOrigin || origin.startsWith('chrome-extension://');
+};
+
+const getRateLimitRetryAfterSeconds = (ttlMs?: number): number => {
+  return Math.ceil((ttlMs || RATE_LIMIT_FALLBACK_TTL_MS) / 1000);
+};
+
+const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: number, elapsedMs: number): void => {
+  const logLine = `${requestMethod} ${requestUrl} ${statusCode} ${elapsedMs}ms`;
+  if (statusCode >= 500) {
+    httpLog.error(logLine);
+  } else if (statusCode >= 400) {
+    httpLog.warn(logLine);
+  } else {
+    httpLog.info(logLine);
+  }
+};
+
+const startTelegramAdapterIfConfigured = async (): Promise<void> => {
+  const telegramBotToken = process.env.TELEGRAM_BOT_TOKEN;
+  if (!telegramBotToken) return;
+
+  try {
+    const telegramService = new TelegramService(telegramBotToken);
+    registerAdapter(telegramService);
+    await telegramService.initialize();
+    log.info('Telegram bot adapter started');
+  } catch (err) {
+    log.warn('Telegram auto-start failed:', (err as Error)?.message);
+  }
+};
+
+const startDiscordAdapterIfConfigured = async (): Promise<void> => {
+  const discordBotToken = process.env.DISCORD_BOT_TOKEN;
+  if (!discordBotToken) return;
+
+  try {
+    const discordService = new DiscordService(discordBotToken);
+    registerAdapter(discordService);
+    await discordService.initialize();
+    log.info('Discord bot adapter started');
+  } catch (err) {
+    log.warn('Discord auto-start failed:', (err as Error)?.message);
+  }
+};
+
+const shutdownRegisteredAdapter = async (adapterName: 'telegram' | 'discord'): Promise<void> => {
+  const adapter = getAdapter(adapterName);
+  if (!adapter) return;
+  await adapter.shutdown();
+};
+
+const runBackgroundUserCatchUp = async (): Promise<void> => {
+  const userDirectories = fs.readdirSync(CRUX_DATA_DIR, { withFileTypes: true });
+  const { initDatabase } = await import('./services/storage/database.js');
+  const { catchUpPendingSummaries } = await import('./services/ai/dailySummary.js');
+
+  for (const userDirectory of userDirectories) {
+    if (!userDirectory.isDirectory()) continue;
+
+    const userDatabasePath = path.join(CRUX_DATA_DIR, userDirectory.name, USER_DATABASE_FILENAME);
+    if (!fs.existsSync(userDatabasePath)) continue;
+
+    await initDatabase(userDirectory.name);
+    await catchUpPendingSummaries();
+    log.info(`Background catch-up complete for user: ${userDirectory.name}`);
+  }
+};
+
+const scheduleBackgroundUserCatchUp = (): void => {
+  setTimeout(async () => {
+    try {
+      await runBackgroundUserCatchUp();
+    } catch (err) {
+      log.error('Background catch-up failed:', err);
+    }
+  }, BACKGROUND_CATCH_UP_DELAY_MS);
+};
+
 await fastify.register(cors, {
   origin: (origin, cb) => {
-    const allowed = process.env.CORS_ORIGIN || 'http://localhost:5173';
-    // Allow: configured origin, chrome extensions (browser extension sidepanel), and no-origin (server-to-server)
-    if (!origin || origin === allowed || origin.startsWith('chrome-extension://')) {
+    if (isAllowedCorsOrigin(origin)) {
       cb(null, true);
     } else {
       cb(null, false);
@@ -54,13 +155,11 @@ await fastify.register(cors, {
 
 await fastify.register(multipart, {
   limits: {
-    fileSize: 30 * 1024 * 1024, // 30MB max (video uploads)
+    fileSize: MAX_UPLOAD_SIZE_BYTES,
   },
 });
 
-// ============================================
-// Rate Limiting — global DDoS protection + per-route overrides
-// ============================================
+// ── Rate Limiting ──
 await fastify.register(rateLimit, {
   max: GLOBAL_RATE_LIMIT.max,
   timeWindow: GLOBAL_RATE_LIMIT.timeWindow,
@@ -69,93 +168,44 @@ await fastify.register(rateLimit, {
   errorResponseBuilder: (_req, context) => ({
     statusCode: 429,
     error: 'Too Many Requests',
-    message: `Rate limit exceeded — try again in ${Math.ceil((context.ttl || 60000) / 1000)}s`,
-    retryAfter: Math.ceil((context.ttl || 60000) / 1000),
+    message: `Rate limit exceeded — try again in ${getRateLimitRetryAfterSeconds(context.ttl)}s`,
+    retryAfter: getRateLimitRetryAfterSeconds(context.ttl),
   }),
 });
 
-// ============================================
-// Auth Middleware — gate all /api/ routes behind auth
-// (except /api/auth/* which handles sign-up, sign-in, OAuth callbacks)
-// ============================================
+// ── Auth ──
 fastify.addHook('onRequest', async (req, reply) => {
-  if (req.url.startsWith('/api/auth/')) return;       // Skip auth routes
-  if (req.url.startsWith('/api/chrome-mcp')) return;  // Skip Chrome MCP proxy (extension agent connects directly)
-  if (req.url.startsWith('/api/mcp/oauth/callback') || req.url.startsWith('/api/mcp/opencode-oauth/callback')) return; // OAuth callbacks carry userId in state/pendingFlow
-
-  if (!req.url.startsWith('/api/')) return;            // Skip non-API routes
-  await requireAuth(req, reply);                      // Gate everything else
+  if (!shouldRequireApiAuth(req.url)) return;
+  await requireAuth(req, reply);
 });
 
-// Request/response logging (replaces Fastify's pino JSON output)
+// ── Response Logging ──
 fastify.addHook('onResponse', async (req, reply) => {
-  const status = reply.statusCode;
-  const ms = Math.round(reply.elapsedTime);
-  if (status >= 500) {
-    httpLog.error(`${req.method} ${req.url} ${status} ${ms}ms`);
-  } else if (status >= 400) {
-    httpLog.warn(`${req.method} ${req.url} ${status} ${ms}ms`);
-  } else {
-    httpLog.info(`${req.method} ${req.url} ${status} ${ms}ms`);
-  }
+  logHttpResponse(req.method, req.url, reply.statusCode, Math.round(reply.elapsedTime));
 });
 
-// Register routes
 registerRoutes(fastify);
 
-// Pre-load Whisper model in background (so first STT request is fast)
 warmUpWhisper();
 
-// ============================================
-// Startup — minimal setup (no user data until auth)
-// ============================================
-
-// Initialize encryption key (auto-generates if missing)
+// ── Startup ──
 ensureEncryptionKey();
-
-// Ensure only the root Crux directory exists (no subdirs — those are per-user)
 ensureCruxRootDir();
 log.info(`Crux data directory: ${CRUX_DATA_DIR}`);
-
-// Load built-in MCP configs from static registry + env vars
 loadMCPAuthConfigs();
+await startTelegramAdapterIfConfigured();
+await startDiscordAdapterIfConfigured();
 
-// Auto-start Telegram bot if token is configured
-if (process.env.TELEGRAM_BOT_TOKEN) {
-  try {
-    const telegram = new TelegramService(process.env.TELEGRAM_BOT_TOKEN);
-    registerAdapter(telegram);
-    await telegram.initialize();
-    log.info('Telegram bot adapter started');
-  } catch (err) {
-    log.warn('Telegram auto-start failed:', (err as Error)?.message);
-  }
-}
-
-// Auto-start Discord bot if token is configured
-if (process.env.DISCORD_BOT_TOKEN) {
-  try {
-    const discord = new DiscordService(process.env.DISCORD_BOT_TOKEN);
-    registerAdapter(discord);
-    await discord.initialize();
-    log.info('Discord bot adapter started');
-  } catch (err) {
-    log.warn('Discord auto-start failed:', (err as Error)?.message);
-  }
-}
-
-// ============================================
-// Graceful Shutdown
-// ============================================
+// ── Shutdown ──
 
 const gracefulShutdown = async (signal: string) => {
   log.info(`Received ${signal}, shutting down...`);
-  const activeIds = Array.from(globalState.sessions.keys());
-  await markAllSessionsDirty(activeIds);
+  const activeSessionIds = Array.from(globalState.sessions.keys());
+  await markAllSessionsDirty(activeSessionIds);
   await stopAllSessions();
   stopSSEHeartbeat();
-  try { const tg = getAdapter('telegram'); if (tg) await tg.shutdown(); } catch {}
-  try { const dc = getAdapter('discord'); if (dc) await dc.shutdown(); } catch {}
+  try { await shutdownRegisteredAdapter('telegram'); } catch {}
+  try { await shutdownRegisteredAdapter('discord'); } catch {}
   await fastify.close();
   process.exit(0);
 };
@@ -165,14 +215,13 @@ process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
 process.on('uncaughtException', (err) => {
   log.error('Uncaught Exception:', err);
-  // Attempt cleanup before crashing
   gracefulShutdown('uncaughtException').catch(() => process.exit(1));
 });
 process.on('unhandledRejection', (reason) => {
   log.error('Unhandled Rejection:', reason);
 });
 
-// Diagnostic: log every exit, even signal kills (except SIGKILL)
+// SIGKILL cannot be intercepted — these handlers cover the remaining exit paths.
 process.on('exit', (code) => {
   log.info(`Process exiting with code: ${code}`);
 });
@@ -186,36 +235,13 @@ process.on('SIGUSR2', () => {
   log.info('Received SIGUSR2 (nodemon/tsx restart signal)');
 });
 
-// ============================================
-// Start Server
-// ============================================
+// ── Start Server ──
 
 try {
   await fastify.listen({ port: PORT });
   startSSEHeartbeat();
   log.info(`Running on http://localhost:${PORT}`);
-
-  // Background: catch up pending summaries + profiles (runs after server is fully ready)
-  // Delayed so it never interferes with first user request or channel message
-  setTimeout(async () => {
-    try {
-      // Find all user directories and init DB + catch-up for each
-      const entries = fs.readdirSync(CRUX_DATA_DIR, { withFileTypes: true });
-      for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
-        const dbPath = path.join(CRUX_DATA_DIR, entry.name, 'crux.db');
-        if (!fs.existsSync(dbPath)) continue;
-
-        const { initDatabase } = await import('./services/storage/database.js');
-        await initDatabase(entry.name);
-        const { catchUpPendingSummaries } = await import('./services/ai/dailySummary.js');
-        await catchUpPendingSummaries();
-        log.info(`Background catch-up complete for user: ${entry.name}`);
-      }
-    } catch (err) {
-      log.error('Background catch-up failed:', err);
-    }
-  }, 10000);
+  scheduleBackgroundUserCatchUp();
 } catch (err) {
   log.error('Failed to start server:', err);
   process.exit(1);

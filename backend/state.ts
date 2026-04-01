@@ -9,9 +9,10 @@ import type { TokenBreakdown } from './utils/tokenEstimator.js';
 // Infer client type from SDK
 export type OpencodeClient = ReturnType<typeof createOpencodeClient>;
 
-// ============================================
-// Part Types (for streaming history)
-// ============================================
+// ── Defaults ──
+const DEFAULT_ACTIVE_AGENT = 'build';
+
+// ── Part Types ──
 
 export interface ReasoningPart {
   id: string;
@@ -57,9 +58,7 @@ export interface FileDiffPart {
 
 export type MessagePart = ReasoningPart | TextPart | ToolCallPart | FileDiffPart;
 
-// ============================================
-// Per-Message State
-// ============================================
+// ── Message State ──
 
 export interface MessageState {
   messageId: string;
@@ -74,9 +73,7 @@ export interface MessageState {
   agentName: string | null;
 }
 
-// ============================================
-// Per-Session State (replaces single global State)
-// ============================================
+// ── Session State ──
 
 export interface SessionState {
   sessionId: string;
@@ -94,27 +91,19 @@ export interface SessionState {
   currentModel: string;
   currentProvider: string;
   currentImageModel: string;
-  // Per-session message state
   messageStates: Map<string, MessageState>;
   pendingMessageIds: Set<string>;
   sdkToDbMessageId: Map<string, string>;
-  // Per-session message tracking (moved from messageHandlers module scope)
   messageRoles: Map<string, string>;
   currentAssistantMessageId: string | null;
   mappingAttempted: Set<string>;
-  // Per-session pending diffs (moved from sessionHandlers module scope)
   pendingDiffs: Array<{ path: string; diffString: string | undefined; timestamp: number }>;
-  // Currently active agent (swarm tracking)
   activeAgent: string;
-  // Event listener abort controller
   eventAbortController: AbortController | null;
-  // Token breakdown for the last prompt (filled before sending, enriched on completion)
   lastTokenBreakdown: TokenBreakdown | null;
 }
 
-// ============================================
-// Global State (shared across sessions)
-// ============================================
+// ── Global State ──
 
 export interface GlobalState {
   sseClients: Set<ServerResponse>;
@@ -124,13 +113,10 @@ export interface GlobalState {
   channelSessions: Map<string, ChannelSessionBinding>;
 }
 
-/**
- * Create a new empty SessionState
- */
 export const createSessionState = (
   sessionId: string,
   port: number,
-  sandboxMode: boolean = true,
+  isSandboxMode: boolean = true,
   folderPath: string | null = null,
   sandboxPath: string | null = null,
 ): SessionState => ({
@@ -141,7 +127,7 @@ export const createSessionState = (
   opencodeSession: null,
   serverProcess: null,
   port,
-  isSandboxMode: sandboxMode,
+  isSandboxMode,
   folderPath,
   sandboxPath,
   activeMcpId: null,
@@ -156,12 +142,11 @@ export const createSessionState = (
   currentAssistantMessageId: null,
   mappingAttempted: new Set(),
   pendingDiffs: [],
-  activeAgent: 'build',
+  activeAgent: DEFAULT_ACTIVE_AGENT,
   eventAbortController: null,
   lastTokenBreakdown: null,
 });
 
-// Global state singleton
 export const globalState: GlobalState = {
   sseClients: new Set(),
   sessions: new Map(),
@@ -170,18 +155,14 @@ export const globalState: GlobalState = {
   channelSessions: new Map(),
 };
 
-// ============================================
-// Legacy compatibility — `state` export
-// This is a facade that delegates to the active session.
-// Kept so that files not yet refactored can still import `state`.
-// Will be removed once all consumers are migrated.
-// ============================================
+// ── Legacy State Facade ──
 
 export interface State {
   client: OpencodeClient | null;
   session: Session | null;
   serverProcess: ChildProcess | null;
   sseClients: Set<ServerResponse>;
+  sseResponse: Set<ServerResponse>;
   currentSessionId: string | null;
   messageStates: Map<string, MessageState>;
   pendingMessageIds: Set<string>;
@@ -199,41 +180,88 @@ const getActiveSession = (): SessionState | undefined => {
   return globalState.sessions.get(globalState.activeSessionId);
 };
 
+const readLegacyStateProperty = (property: string, activeSession?: SessionState): unknown => {
+  switch (property) {
+    case 'client':
+      return activeSession?.client ?? null;
+    case 'session':
+      return activeSession?.opencodeSession ?? null;
+    case 'serverProcess':
+      return activeSession?.serverProcess ?? null;
+    case 'sseClients':
+    case 'sseResponse':
+      return globalState.sseClients;
+    case 'currentSessionId':
+      return globalState.activeSessionId;
+    case 'messageStates':
+      return activeSession?.messageStates ?? new Map();
+    case 'pendingMessageIds':
+      return activeSession?.pendingMessageIds ?? new Set();
+    case 'sdkToDbMessageId':
+      return activeSession?.sdkToDbMessageId ?? new Map();
+    case 'isSandboxMode':
+      return activeSession?.isSandboxMode ?? true;
+    case 'currentFolderPath':
+      return activeSession?.folderPath ?? null;
+    case 'activeMcpId':
+      return activeSession?.activeMcpId ?? null;
+    case 'currentModel':
+      return activeSession?.currentModel ?? '';
+    case 'currentProvider':
+      return activeSession?.currentProvider ?? '';
+    case 'currentImageModel':
+      return activeSession?.currentImageModel ?? '';
+    default:
+      return undefined;
+  }
+};
+
+const writeLegacyStateProperty = (property: string, value: unknown, activeSession?: SessionState): void => {
+  switch (property) {
+    case 'client':
+      if (activeSession) activeSession.client = value as OpencodeClient | null;
+      return;
+    case 'session':
+      if (activeSession) activeSession.opencodeSession = value as Session | null;
+      return;
+    case 'serverProcess':
+      if (activeSession) activeSession.serverProcess = value as ChildProcess | null;
+      return;
+    case 'sseClients':
+    case 'sseResponse':
+      return;
+    case 'currentSessionId':
+      globalState.activeSessionId = value as string | null;
+      return;
+    case 'isSandboxMode':
+      if (activeSession) activeSession.isSandboxMode = value as boolean;
+      return;
+    case 'currentFolderPath':
+      if (activeSession) activeSession.folderPath = value as string | null;
+      return;
+    case 'activeMcpId':
+      if (activeSession) activeSession.activeMcpId = value as string | null;
+      return;
+    case 'currentModel':
+      if (activeSession) activeSession.currentModel = value as string;
+      return;
+    case 'currentProvider':
+      if (activeSession) activeSession.currentProvider = value as string;
+      return;
+    case 'currentImageModel':
+      if (activeSession) activeSession.currentImageModel = value as string;
+      return;
+    default:
+      return;
+  }
+};
+
 export const state: State = new Proxy({} as State, {
-  get(_target, prop: string) {
-    const active = getActiveSession();
-    switch (prop) {
-      case 'client': return active?.client ?? null;
-      case 'session': return active?.opencodeSession ?? null;
-      case 'serverProcess': return active?.serverProcess ?? null;
-      case 'sseResponse': return globalState.sseClients;
-      case 'currentSessionId': return globalState.activeSessionId;
-      case 'messageStates': return active?.messageStates ?? new Map();
-      case 'pendingMessageIds': return active?.pendingMessageIds ?? new Set();
-      case 'sdkToDbMessageId': return active?.sdkToDbMessageId ?? new Map();
-      case 'isSandboxMode': return active?.isSandboxMode ?? true;
-      case 'currentFolderPath': return active?.folderPath ?? null;
-      case 'activeMcpId': return active?.activeMcpId ?? null;
-      case 'currentModel': return active?.currentModel ?? '';
-      case 'currentProvider': return active?.currentProvider ?? '';
-      default: return undefined;
-    }
+  get(_target, property: string) {
+    return readLegacyStateProperty(property, getActiveSession());
   },
-  set(_target, prop: string, value) {
-    const active = getActiveSession();
-    switch (prop) {
-      case 'client': if (active) active.client = value; break;
-      case 'session': if (active) active.opencodeSession = value; break;
-      case 'serverProcess': if (active) active.serverProcess = value; break;
-      case 'sseResponse': break; // No-op — use globalState.sseClients directly
-      case 'currentSessionId': globalState.activeSessionId = value; break;
-      case 'isSandboxMode': if (active) active.isSandboxMode = value; break;
-      case 'currentFolderPath': if (active) active.folderPath = value; break;
-      case 'activeMcpId': if (active) active.activeMcpId = value; break;
-      case 'currentModel': if (active) active.currentModel = value; break;
-      case 'currentProvider': if (active) active.currentProvider = value; break;
-      default: break;
-    }
+  set(_target, property: string, value) {
+    writeLegacyStateProperty(property, value, getActiveSession());
     return true;
   },
 });

@@ -1,10 +1,7 @@
 // config.ts
 import os from 'os';
 import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { getCruxDataDir as resolveCruxDataDir } from './utils/cruxDataDir.js';
 
 export const PORT = 3000;
 export const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
@@ -26,35 +23,12 @@ export const MAX_AGENT_SESSIONS = 3;  // Browser extension: 2 active + 1 buffer 
 export const CHROME_EXTENSION_RELEASES_URL = 'https://github.com/hangwin/mcp-chrome/releases';
 
 
-// ============================================
-// Platform-aware Crux data directory
-// ============================================
-
-/**
- * Returns the platform-specific Crux data directory:
- * - Windows: %LOCALAPPDATA%\Crux
- * - macOS: ~/Library/Application Support/Crux
- * - Linux: ~/.local/share/crux
- */
-export const getCruxDataDir = (): string => {
-  switch (PLATFORM) {
-    case 'win32': {
-      const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-      return path.join(localAppData, 'Crux');
-    }
-    case 'darwin':
-      return path.join(os.homedir(), 'Library', 'Application Support', 'Crux');
-    default:
-      // Linux and others
-      return path.join(os.homedir(), '.local', 'share', 'crux');
-  }
-};
+// ── Data Paths ──
+export const getCruxDataDir = (): string => resolveCruxDataDir();
 
 export const CRUX_DATA_DIR: string = getCruxDataDir();
 
-// ============================================
-// Per-User Data Directory (by username slug)
-// ============================================
+// ── User Data Paths ──
 
 /**
  * Returns the per-user data directory: Crux/{username}/
