@@ -1,20 +1,11 @@
-// services/browser-extension/agentSessionManager.ts
-// Manages dedicated OpenCode instances for the browser extension
-// TWO-SESSION PRIVILEGE: at most 2 OpenCode servers alive at once
-// - current (active) session
-// - previous session (kept alive for fast resume, killed when a 3rd appears)
+// services/browser-extension/extensionSessionManager.ts
 
 import net from 'net';
-import os from 'os';
 import path from 'path';
 import fs from 'fs';
 import { spawn } from 'child_process';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 import { createSessionState, type SessionState } from '../../state.js';
-import { agentState, type AgentSession } from './agentState.js';
+import { extensionState, type ExtensionSession } from './extensionState.js';
 import { AGENT_OPENCODE_BASE_PORT, MAX_AGENT_SESSIONS, CRUX_DATA_DIR, PORT, OPENCODE_CMD } from '../../config.js';
 import {
   createClient,
@@ -26,25 +17,42 @@ import {
 import { getAllProviderKeys, getProviderKey } from '../storage/apiKeys.js';
 import { buildProviderModelConfig } from '../../config/modelConfig.js';
 import { generateBrowserSystemPrompt } from './browserPrompt.js';
-import { startAgentEventListener } from './agentEventListener.js';
+import { startExtensionEventListener } from './extensionEventListener.js';
 import {
   getSession as getDbSession,
   updateOpencodeSessionId,
   getMessagesPaginated,
 } from './extensionDb.js';
 import axios from 'axios';
-import { CHROME_BRIDGE_PORT } from '../../config.js';
 import { killBridgeProcess, waitForBridge } from '../mcp/chromeBridge.js';
 import { createLogger } from '../../utils/logger.js';
 
-const log = createLogger('AGENT-MGR');
+const log = createLogger('EXT-SESSION-MGR');
+const BROWSER_PLUGIN_URL = new URL('../../custom-plugin/browser-tools.ts', import.meta.url).href;
+const OPENCODE_MCP_TIMEOUT_MS = 120000;
+const OPENCODE_STARTUP_GRACE_MS = 10000;
+const BRIDGE_INITIAL_RESPAWN_TIMEOUT_MS = 15000;
+const BRIDGE_READY_POLL_INTERVAL_MS = 500;
+const MCP_PREWARM_TIMEOUT_MS = 10000;
+const MCP_TOOLS_LIST_TIMEOUT_MS = 25000;
+const BRIDGE_POST_WARMUP_TIMEOUT_MS = 10000;
+const EXTENSION_MCP_TIMEOUT_MS = 30000;
 
-// Track which session is current vs previous
+const PROVIDER_API_KEY_ENV_BY_ID: Record<string, string> = {
+  google: 'GEMINI_API_KEY',
+  openai: 'OPENAI_API_KEY',
+  anthropic: 'ANTHROPIC_API_KEY',
+  deepseek: 'DEEPSEEK_API_KEY',
+  grok: 'GROK_API_KEY',
+  qwen: 'QWEN_API_KEY',
+  moonshot: 'MOONSHOT_API_KEY',
+  minimax: 'MINIMAX_API_KEY',
+};
+
 let currentSessionId: string | null = null;
 let previousSessionId: string | null = null;
 
-// Browser-only OpenCode config
-const buildBrowserConfig = () => ({
+const buildExtensionOpencodeConfig = () => ({
   permission: {
     question: 'deny',
     websearch: 'allow',
@@ -60,13 +68,11 @@ const buildBrowserConfig = () => ({
     notebook_edit: 'deny',
     external_directory: 'deny',
   },
-  plugin: [
-    `file://${path.resolve(__dirname, '../../custom-plugin/browser-tools.ts')}`,
-  ],
+  plugin: [BROWSER_PLUGIN_URL],
   mcp: {},
   provider: buildProviderModelConfig(),
   agent: {},
-  experimental: { mcp_timeout: 120000 },
+  experimental: { mcp_timeout: OPENCODE_MCP_TIMEOUT_MS },
 });
 
 const isPortAvailable = (port: number): Promise<boolean> => {
@@ -83,155 +89,134 @@ const isPortAvailable = (port: number): Promise<boolean> => {
 const allocatePort = async (): Promise<number> => {
   for (let offset = 0; offset < MAX_AGENT_SESSIONS; offset++) {
     const port = AGENT_OPENCODE_BASE_PORT + offset;
-    if (agentState.usedPorts.has(port)) continue;
+    if (extensionState.usedPorts.has(port)) continue;
     if (await isPortAvailable(port)) {
-      agentState.usedPorts.add(port);
+      extensionState.usedPorts.add(port);
       return port;
     }
   }
   throw new Error('No available ports for browser extension agent session');
 };
 
-const getAgentWorkDir = (): string => {
-  const dir = path.join(CRUX_DATA_DIR, 'browser-agent');
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
+const getExtensionWorkDir = (): string => {
+  const workDirectory = path.join(CRUX_DATA_DIR, 'browser-agent');
+  fs.mkdirSync(workDirectory, { recursive: true });
+  return workDirectory;
 };
 
-const startBrowserOpencodeServer = (
+const startExtensionOpencodeServer = (
   sessionState: SessionState,
-  cwd: string,
-  config: Record<string, any>,
+  workingDirectory: string,
+  opencodeConfig: Record<string, any>,
 ): Promise<string> => {
   return new Promise((resolve, reject) => {
     const port = sessionState.port;
     log.info(`Spawning ${OPENCODE_CMD} on port ${port}... (BROWSER mode)`);
 
-    const apiKeyVars: Record<string, string> = {};
-    const PROVIDER_ENV_MAP: Record<string, string> = {
-      google: 'GEMINI_API_KEY', openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY',
-      deepseek: 'DEEPSEEK_API_KEY', grok: 'GROK_API_KEY', qwen: 'QWEN_API_KEY',
-      moonshot: 'MOONSHOT_API_KEY', minimax: 'MINIMAX_API_KEY',
-    };
+    const providerApiKeyEnv: Record<string, string> = {};
     for (const { id, apiKey } of getAllProviderKeys(sessionState.username || undefined)) {
-      const envName = PROVIDER_ENV_MAP[id];
-      if (envName) apiKeyVars[envName] = apiKey;
+      const envName = PROVIDER_API_KEY_ENV_BY_ID[id];
+      if (envName) providerApiKeyEnv[envName] = apiKey;
     }
 
-    const proc = spawn(OPENCODE_CMD, ['serve', '--port', port.toString()], {
-      cwd,
+    const serverProcess = spawn(OPENCODE_CMD, ['serve', '--port', port.toString()], {
+      cwd: workingDirectory,
       shell: true,
       stdio: 'pipe',
       env: {
         ...process.env,
-        ...apiKeyVars,
-        OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
+        ...providerApiKeyEnv,
+        OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig),
         CRUX_SELECTED_MODEL: sessionState.currentModel || '',
         CRUX_SELECTED_PROVIDER: sessionState.currentProvider || '',
       },
     });
 
-    sessionState.serverProcess = proc;
-    let resolved = false;
+    sessionState.serverProcess = serverProcess;
+    let didResolve = false;
 
-    proc.stdout?.on('data', (data: Buffer) => {
-      const msg = data.toString();
-      if (msg.includes('http://') && !resolved) {
-        resolved = true;
+    serverProcess.stdout?.on('data', (stdoutChunk: Buffer) => {
+      const stdoutText = stdoutChunk.toString();
+      if (stdoutText.includes('http://') && !didResolve) {
+        didResolve = true;
         resolve(`http://127.0.0.1:${port}`);
       }
     });
 
-    proc.stderr?.on('data', (data: Buffer) => {
-      log.error(`Agent CLI error: ${data.toString().substring(0, 200)}`);
+    serverProcess.stderr?.on('data', (stderrChunk: Buffer) => {
+      log.error(`Agent CLI error: ${stderrChunk.toString().substring(0, 200)}`);
     });
 
-    proc.on('close', (code: number | null) => {
-      log.warn(`Agent OpenCode exited (code ${code}) for session ${sessionState.sessionId}`);
+    serverProcess.on('close', (exitCode: number | null) => {
+      log.warn(`Agent OpenCode exited (code ${exitCode}) for session ${sessionState.sessionId}`);
       sessionState.serverProcess = null;
       sessionState.client = null;
-      agentState.usedPorts.delete(sessionState.port);
+      extensionState.usedPorts.delete(sessionState.port);
 
-      if (!resolved && code !== 0) {
-        resolved = true;
-        reject(new Error(`Agent OpenCode exited with code ${code}`));
+      if (!didResolve && exitCode !== 0) {
+        didResolve = true;
+        reject(new Error(`Agent OpenCode exited with code ${exitCode}`));
       }
     });
 
     setTimeout(() => {
-      if (!resolved) {
-        resolved = true;
+      if (!didResolve) {
+        didResolve = true;
         resolve(`http://127.0.0.1:${port}`);
       }
-    }, 10000);
+    }, OPENCODE_STARTUP_GRACE_MS);
   });
 };
 
-/**
- * Two-session privilege: when a new session becomes active,
- * the current becomes previous, and the old previous gets destroyed.
- */
-async function rotateSession(newSessionId: string): Promise<void> {
-  // If the new session is already current or previous, no rotation needed
+async function rotateActiveSession(newSessionId: string): Promise<void> {
   if (newSessionId === currentSessionId) return;
   if (newSessionId === previousSessionId) {
-    // Swap: previous becomes current, old current becomes previous
     const oldCurrent = currentSessionId;
     currentSessionId = newSessionId;
     previousSessionId = oldCurrent;
     return;
   }
 
-  // Destroy the old previous session (if any)
   if (previousSessionId && previousSessionId !== currentSessionId) {
     log.info(`Destroying previous session: ${previousSessionId}`);
-    await destroyAgentSession(previousSessionId);
+    await destroyExtensionSession(previousSessionId);
   }
 
-  // Current becomes previous, new becomes current
   previousSessionId = currentSessionId;
   currentSessionId = newSessionId;
 }
 
-/**
- * Get or create an agent session.
- * Supports resumption via stored OpenCode session ID from DB.
- */
-export const getOrCreateAgentSession = async (
+export const getOrCreateExtensionSession = async (
   sessionId: string,
   projectId: string,
   provider: string,
   model: string,
   username?: string,
-): Promise<AgentSession> => {
-  // Return existing session if alive
-  const existing = agentState.sessions.get(sessionId);
-  if (existing?.opencodeState?.client && existing.opencodeState.serverProcess) {
-    // Re-authenticate if provider changed
-    if (existing.provider !== provider || existing.model !== model) {
-      existing.provider = provider;
-      existing.model = model;
+): Promise<ExtensionSession> => {
+  const existingSession = extensionState.sessions.get(sessionId);
+  if (existingSession?.opencodeState?.client && existingSession.opencodeState.serverProcess) {
+    if (existingSession.provider !== provider || existingSession.model !== model) {
+      existingSession.provider = provider;
+      existingSession.model = model;
       const key = getProviderKey(provider, username);
-      if (key && existing.opencodeState.client) {
+      if (key && existingSession.opencodeState.client) {
         try {
-          await authenticate(existing.opencodeState, provider, key);
+          await authenticate(existingSession.opencodeState, provider, key);
         } catch (err) {
           log.warn(`Re-auth failed for ${provider}:`, (err as Error).message);
         }
       }
     }
-    await rotateSession(sessionId);
-    return existing;
+    await rotateActiveSession(sessionId);
+    return existingSession;
   }
 
-  // Two-session rotation
-  await rotateSession(sessionId);
+  await rotateActiveSession(sessionId);
 
-  log.info(`Creating agent session: ${sessionId} (${provider}/${model})`);
+  log.info(`Creating extension session: ${sessionId} (${provider}/${model})`);
 
-  // Preserve SSE clients from placeholder session (registered before /act call)
-  const oldPlaceholder = agentState.sessions.get(sessionId);
-  const existingSseClients = oldPlaceholder?.sseClients || new Set();
+  const placeholderSession = extensionState.sessions.get(sessionId);
+  const existingSseClients = placeholderSession?.sseClients || new Set();
 
   const port = await allocatePort();
   const sessionState = createSessionState(sessionId, port, false, null, null);
@@ -239,7 +224,7 @@ export const getOrCreateAgentSession = async (
   sessionState.currentModel = model;
   sessionState.currentProvider = provider;
 
-  const agentSession: AgentSession = {
+  const extensionSession: ExtensionSession = {
     id: sessionId,
     projectId,
     name: 'Browser Session',
@@ -259,17 +244,16 @@ export const getOrCreateAgentSession = async (
     updatedAt: new Date().toISOString(),
   };
 
-  agentState.sessions.set(sessionId, agentSession);
+  extensionState.sessions.set(sessionId, extensionSession);
 
   try {
-    const cwd = getAgentWorkDir();
-    const browserConfig = buildBrowserConfig();
-    const serverUrl = await startBrowserOpencodeServer(sessionState, cwd, browserConfig);
-    log.info(`Agent OpenCode server started on ${serverUrl}`);
+    const workingDirectory = getExtensionWorkDir();
+    const opencodeConfig = buildExtensionOpencodeConfig();
+    const serverUrl = await startExtensionOpencodeServer(sessionState, workingDirectory, opencodeConfig);
+    log.info(`Extension OpenCode server started on ${serverUrl}`);
 
     createClient(sessionState, serverUrl);
 
-    // Authenticate all stored provider keys
     const storedKeys = getAllProviderKeys(username);
     const authResults = await Promise.allSettled(
       storedKeys.map(async ({ id, apiKey }) => {
@@ -282,16 +266,15 @@ export const getOrCreateAgentSession = async (
       .map((r) => r.value);
     log.info(`Authenticated providers: [${authedProviders.join(', ')}]`);
 
-    // Try to RESUME an existing OpenCode session from DB
     let resumed = false;
     if (username) {
       const dbSession = getDbSession(username, sessionId);
       if (dbSession?.opencodeSessionId) {
         try {
-          const existingOpcSession = await getOpencodeSession(sessionState, dbSession.opencodeSessionId!);
-          if (existingOpcSession) {
-            sessionState.opencodeSession = existingOpcSession;
-            agentSession.title = dbSession.title;
+          const existingOpencodeSession = await getOpencodeSession(sessionState, dbSession.opencodeSessionId);
+          if (existingOpencodeSession) {
+            sessionState.opencodeSession = existingOpencodeSession;
+            extensionSession.title = dbSession.title;
             resumed = true;
             log.info(`Resumed OpenCode session ${dbSession.opencodeSessionId} for ${sessionId}`);
           }
@@ -301,11 +284,9 @@ export const getOrCreateAgentSession = async (
       }
     }
 
-    // If not resumed, create fresh OpenCode session
     if (!resumed) {
-      await createOpencodeSession(sessionState, 'Browser Agent Session');
+      await createOpencodeSession(sessionState, 'Browser Extension Session');
 
-      // Inject browser system prompt
       if (sessionState.opencodeSession) {
         const prompt = generateBrowserSystemPrompt(model, provider);
         await sessionState.client!.session.prompt({
@@ -314,12 +295,11 @@ export const getOrCreateAgentSession = async (
         });
         log.info('Browser system prompt injected');
 
-        // If resuming from DB with messages but no OpenCode session, inject history as context
         if (username) {
           const { messages } = getMessagesPaginated(username, sessionId, 50);
           if (messages.length > 0) {
             const historyText = messages
-              .map(m => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`)
+              .map(message => `${message.role === 'user' ? 'User' : 'Assistant'}: ${message.content}`)
               .join('\n\n');
             await sessionState.client!.session.prompt({
               path: { id: sessionState.opencodeSession.id },
@@ -333,28 +313,25 @@ export const getOrCreateAgentSession = async (
         }
       }
 
-      // Store the new OpenCode session ID in DB
       if (username && sessionState.opencodeSession) {
         updateOpencodeSessionId(username, sessionId, sessionState.opencodeSession.id);
       }
     }
 
-    // Auto-connect Chrome MCP
     try {
-      await connectChromeMcp(sessionState);
-      log.info('Chrome MCP connected to agent session');
+      await connectChromeBrowserMcp(sessionState);
+      log.info('Chrome MCP connected to extension session');
     } catch (err) {
       log.warn('Chrome MCP connection failed:', (err as Error).message);
     }
 
-    // Start event listener
-    startAgentEventListener(agentSession, sessionState);
+    startExtensionEventListener(extensionSession, sessionState);
 
-    return agentSession;
+    return extensionSession;
   } catch (err) {
-    log.error(`Failed to create agent session ${sessionId}:`, err);
-    agentState.sessions.delete(sessionId);
-    agentState.usedPorts.delete(port);
+    log.error(`Failed to create extension session ${sessionId}:`, err);
+    extensionState.sessions.delete(sessionId);
+    extensionState.usedPorts.delete(port);
     if (sessionState.serverProcess) {
       await killSessionServer(sessionState);
     }
@@ -362,54 +339,48 @@ export const getOrCreateAgentSession = async (
   }
 };
 
-async function connectChromeMcp(sessionState: SessionState): Promise<void> {
+async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void> {
   if (!sessionState.client) return;
 
-  // Kill existing bridge so we get a fresh MCP transport.
-  // The bridge singleton only supports one connection at a time —
-  // Chrome will respawn it automatically via native messaging.
   await killBridgeProcess();
-  const bridgeReady = await waitForBridge(15000, 500);
+  const bridgeReady = await waitForBridge(BRIDGE_INITIAL_RESPAWN_TIMEOUT_MS, BRIDGE_READY_POLL_INTERVAL_MS);
   if (!bridgeReady) {
     log.warn('Chrome bridge did not respawn within 15s — browser tools may not work');
   }
 
-  // Pre-warm: initialize + tools/list through the PROXY to populate its cache.
-  // The ~20s SSE buffering delay happens here during setup, not during user's first message.
   const proxyUrl = `http://127.0.0.1:${PORT}/api/chrome-mcp`;
   try {
     log.info('Pre-warming Chrome MCP tools/list via proxy...');
-    const initRes = await axios.post(proxyUrl, {
+    const initializeResponse = await axios.post(proxyUrl, {
       jsonrpc: '2.0', id: 1, method: 'initialize',
       params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'crux-prewarm', version: '1.0' } },
     }, {
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream' },
-      timeout: 10000, responseType: 'text', validateStatus: () => true,
+      timeout: MCP_PREWARM_TIMEOUT_MS, responseType: 'text', validateStatus: () => true,
     });
-    const warmSessionId = initRes.headers['mcp-session-id'] as string || '';
-    if (warmSessionId) {
+    const warmupSessionId = initializeResponse.headers['mcp-session-id'] as string || '';
+    if (warmupSessionId) {
       await axios.post(proxyUrl, {
         jsonrpc: '2.0', id: 2, method: 'tools/list', params: {},
       }, {
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream', 'mcp-session-id': warmSessionId },
-        timeout: 25000, responseType: 'text', validateStatus: () => true,
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream', 'mcp-session-id': warmupSessionId },
+        timeout: MCP_TOOLS_LIST_TIMEOUT_MS, responseType: 'text', validateStatus: () => true,
       });
       log.info('Pre-warm complete — proxy cache populated');
     }
-  } catch (err: any) {
-    log.debug(`Pre-warm failed (non-critical): ${err?.message}`);
+  } catch (err) {
+    log.debug(`Pre-warm failed (non-critical): ${(err as Error)?.message}`);
   }
 
-  // Kill the pre-warm session so the bridge is clean for OpenCode
   await killBridgeProcess();
-  await waitForBridge(10000, 500);
+  await waitForBridge(BRIDGE_POST_WARMUP_TIMEOUT_MS, BRIDGE_READY_POLL_INTERVAL_MS);
 
   const chromeMcpConfig = {
     type: 'remote' as const,
     url: `http://127.0.0.1:${PORT}/api/chrome-mcp`,
     enabled: true,
     oauth: false,
-    timeout: 30000,
+    timeout: EXTENSION_MCP_TIMEOUT_MS,
   };
 
   await sessionState.client.mcp.add({
@@ -421,13 +392,13 @@ async function connectChromeMcp(sessionState: SessionState): Promise<void> {
 
   if (sessionState.opencodeSession) {
     try {
-      let toolList = '';
+      let browserToolListText = '';
       try {
         const result = await sessionState.client.tool.ids();
         const allTools: string[] = (result.data as string[]) || [];
-        const mcpTools = allTools.filter(t => t.startsWith('mcp_chrome-browser_') || t.startsWith('chrome-browser_'));
-        if (mcpTools.length > 0) {
-          toolList = `\nAvailable browser tools:\n${mcpTools.map(t => `- ${t}`).join('\n')}`;
+        const chromeMcpTools = allTools.filter(toolId => toolId.startsWith('mcp_chrome-browser_') || toolId.startsWith('chrome-browser_'));
+        if (chromeMcpTools.length > 0) {
+          browserToolListText = `\nAvailable browser tools:\n${chromeMcpTools.map(toolId => `- ${toolId}`).join('\n')}`;
         }
       } catch {}
 
@@ -437,53 +408,58 @@ async function connectChromeMcp(sessionState: SessionState): Promise<void> {
           noReply: true,
           parts: [{
             type: 'text',
-            text: `[System] Chrome Browser MCP connected. You now have full browser control.${toolList}\nUse these tools to help the user with browser tasks.`,
+            text: `[System] Chrome Browser MCP connected. You now have full browser control.${browserToolListText}\nUse these tools to help the user with browser tasks.`,
           }],
         },
       });
     } catch (err) {
-      log.warn('Failed to notify agent of Chrome MCP:', (err as Error)?.message);
+      log.warn('Failed to notify extension session about Chrome MCP:', (err as Error)?.message);
     }
   }
 }
 
-export const getAgentSession = (sessionId: string): AgentSession | undefined => {
-  return agentState.sessions.get(sessionId);
+export const getExtensionSession = (sessionId: string): ExtensionSession | undefined => {
+  return extensionState.sessions.get(sessionId);
 };
 
-export const destroyAllAgentSessions = async (): Promise<void> => {
-  const sessionIds = Array.from(agentState.sessions.keys());
+export const destroyAllExtensionSessions = async (): Promise<void> => {
+  const sessionIds = Array.from(extensionState.sessions.keys());
   if (sessionIds.length === 0) return;
-  log.info(`Destroying ${sessionIds.length} existing agent session(s)`);
-  for (const id of sessionIds) {
-    await destroyAgentSession(id);
+  log.info(`Destroying ${sessionIds.length} existing extension session(s)`);
+  for (const sessionId of sessionIds) {
+    await destroyExtensionSession(sessionId);
   }
   currentSessionId = null;
   previousSessionId = null;
 };
 
-export const destroyAgentSession = async (sessionId: string): Promise<void> => {
-  const session = agentState.sessions.get(sessionId);
-  if (!session) return;
+export const destroyExtensionSession = async (sessionId: string): Promise<void> => {
+  const extensionSession = extensionState.sessions.get(sessionId);
+  if (!extensionSession) return;
 
-  log.info(`Destroying agent session: ${sessionId}`);
+  log.info(`Destroying extension session: ${sessionId}`);
 
-  if (session.opencodeState?.eventAbortController) {
-    session.opencodeState.eventAbortController.abort();
+  if (extensionSession.opencodeState?.eventAbortController) {
+    extensionSession.opencodeState.eventAbortController.abort();
   }
 
-  if (session.opencodeState) {
-    await killSessionServer(session.opencodeState);
-    agentState.usedPorts.delete(session.opencodeState.port);
+  if (extensionSession.opencodeState) {
+    await killSessionServer(extensionSession.opencodeState);
+    extensionState.usedPorts.delete(extensionSession.opencodeState.port);
   }
 
-  for (const client of session.sseClients) {
+  for (const client of extensionSession.sseClients) {
     try { client.end(); } catch {}
   }
-  session.sseClients.clear();
+  extensionSession.sseClients.clear();
 
-  agentState.sessions.delete(sessionId);
+  extensionState.sessions.delete(sessionId);
 
   if (currentSessionId === sessionId) currentSessionId = null;
   if (previousSessionId === sessionId) previousSessionId = null;
 };
+
+export const getAgentSession = getExtensionSession;
+export const getOrCreateAgentSession = getOrCreateExtensionSession;
+export const destroyAgentSession = destroyExtensionSession;
+export const destroyAllAgentSessions = destroyAllExtensionSessions;

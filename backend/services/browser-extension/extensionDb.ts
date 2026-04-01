@@ -1,6 +1,4 @@
 // services/browser-extension/extensionDb.ts
-// Per-user SQLite storage for browser extension sessions & messages.
-// Each user's data lives in Crux/{slug}/crux.db — completely isolated.
 
 import Database from 'better-sqlite3';
 import { getUserPaths } from '../../config.js';
@@ -9,21 +7,19 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('EXT-DB');
 
-// Cache one DB handle per user slug
-const dbCache = new Map<string, Database.Database>();
+const databaseByUsername = new Map<string, Database.Database>();
 
-function getDb(username: string): Database.Database {
-  let db = dbCache.get(username);
-  if (db) return db;
+function getUserDatabase(username: string): Database.Database {
+  let database = databaseByUsername.get(username);
+  if (database) return database;
 
   const sqlitePath = getUserPaths(username).sqlitePath;
   ensureParentDir(sqlitePath);
-  db = new Database(sqlitePath);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
+  database = new Database(sqlitePath);
+  database.pragma('journal_mode = WAL');
+  database.pragma('foreign_keys = ON');
 
-  // Create extension tables if they don't exist
-  db.exec(`
+  database.exec(`
     CREATE TABLE IF NOT EXISTS extension_sessions (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL DEFAULT 'default',
@@ -78,21 +74,18 @@ function getDb(username: string): Database.Database {
 
   // Migration: add opencode_session_id if missing
   try {
-    db.exec('ALTER TABLE extension_sessions ADD COLUMN opencode_session_id TEXT');
+    database.exec('ALTER TABLE extension_sessions ADD COLUMN opencode_session_id TEXT');
   } catch {
-    // Column already exists
   }
 
-  // Migration: add final_text column if missing
   try {
-    db.exec('ALTER TABLE extension_messages ADD COLUMN final_text TEXT');
+    database.exec('ALTER TABLE extension_messages ADD COLUMN final_text TEXT');
   } catch {
-    // Column already exists
   }
 
-  dbCache.set(username, db);
+  databaseByUsername.set(username, database);
   log.info(`Extension DB initialized for user: ${username}`);
-  return db;
+  return database;
 }
 
 // ── Session CRUD ──
@@ -115,8 +108,8 @@ export interface ExtSessionListItem extends ExtSession {
 }
 
 export function saveSession(username: string, session: ExtSession): void {
-  const db = getDb(username);
-  db.prepare(`
+  const database = getUserDatabase(username);
+  database.prepare(`
     INSERT INTO extension_sessions (id, project_id, title, opencode_session_id, engine_name, model, provider, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
@@ -133,15 +126,15 @@ export function saveSession(username: string, session: ExtSession): void {
   );
 }
 
-export function updateOpencodeSessionId(username: string, sessionId: string, opcSessionId: string): void {
-  const db = getDb(username);
-  db.prepare('UPDATE extension_sessions SET opencode_session_id = ?, updated_at = ? WHERE id = ?')
-    .run(opcSessionId, new Date().toISOString(), sessionId);
+export function updateOpencodeSessionId(username: string, sessionId: string, opencodeSessionId: string): void {
+  const database = getUserDatabase(username);
+  database.prepare('UPDATE extension_sessions SET opencode_session_id = ?, updated_at = ? WHERE id = ?')
+    .run(opencodeSessionId, new Date().toISOString(), sessionId);
 }
 
 export function getSession(username: string, sessionId: string): ExtSession | null {
-  const db = getDb(username);
-  const row = db.prepare('SELECT * FROM extension_sessions WHERE id = ?').get(sessionId) as any;
+  const database = getUserDatabase(username);
+  const row = database.prepare('SELECT * FROM extension_sessions WHERE id = ?').get(sessionId) as any;
   if (!row) return null;
   return mapSessionRow(row);
 }
@@ -152,32 +145,32 @@ export function listSessionsPaginated(
   cursor?: string,
   search?: string,
 ): { sessions: ExtSessionListItem[]; hasMore: boolean } {
-  const db = getDb(username);
+  const database = getUserDatabase(username);
 
-  const conditions: string[] = [];
-  const params: any[] = [];
+  const whereClauses: string[] = [];
+  const queryParams: any[] = [];
 
   if (cursor) {
-    conditions.push('s.updated_at < ?');
-    params.push(cursor);
+    whereClauses.push('s.updated_at < ?');
+    queryParams.push(cursor);
   }
   if (search) {
-    conditions.push('s.title LIKE ?');
-    params.push(`%${search}%`);
+    whereClauses.push('s.title LIKE ?');
+    queryParams.push(`%${search}%`);
   }
 
-  const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '';
-  params.push(limit + 1); // Fetch one extra to detect hasMore
+  const whereClause = whereClauses.length > 0 ? ` WHERE ${whereClauses.join(' AND ')}` : '';
+  queryParams.push(limit + 1);
 
-  const rows = db.prepare(`
+  const rows = database.prepare(`
     SELECT s.*,
       (SELECT COUNT(*) FROM extension_messages m WHERE m.session_id = s.id) AS message_count,
       (SELECT m.content FROM extension_messages m WHERE m.session_id = s.id AND m.role = 'user' ORDER BY m.created_at ASC LIMIT 1) AS first_message
     FROM extension_sessions s
-    ${where}
+    ${whereClause}
     ORDER BY s.updated_at DESC
     LIMIT ?
-  `).all(...params) as any[];
+  `).all(...queryParams) as any[];
 
   const hasMore = rows.length > limit;
   if (hasMore) rows.pop();
@@ -189,21 +182,20 @@ export function listSessionsPaginated(
 }
 
 export function updateSessionTitle(username: string, sessionId: string, title: string): void {
-  const db = getDb(username);
-  db.prepare('UPDATE extension_sessions SET title = ?, updated_at = ? WHERE id = ?')
+  const database = getUserDatabase(username);
+  database.prepare('UPDATE extension_sessions SET title = ?, updated_at = ? WHERE id = ?')
     .run(title, new Date().toISOString(), sessionId);
 }
 
 export function touchSession(username: string, sessionId: string): void {
-  const db = getDb(username);
-  db.prepare('UPDATE extension_sessions SET updated_at = ? WHERE id = ?')
+  const database = getUserDatabase(username);
+  database.prepare('UPDATE extension_sessions SET updated_at = ? WHERE id = ?')
     .run(new Date().toISOString(), sessionId);
 }
 
 export function deleteSessionFromDb(username: string, sessionId: string): void {
-  const db = getDb(username);
-  // Messages deleted by CASCADE
-  db.prepare('DELETE FROM extension_sessions WHERE id = ?').run(sessionId);
+  const database = getUserDatabase(username);
+  database.prepare('DELETE FROM extension_sessions WHERE id = ?').run(sessionId);
 }
 
 // ── Message CRUD ──
@@ -220,9 +212,9 @@ export interface ExtMessage {
   createdAt: string;
 }
 
-export function saveMessage(username: string, msg: ExtMessage): void {
-  const db = getDb(username);
-  db.prepare(`
+export function saveMessage(username: string, message: ExtMessage): void {
+  const database = getUserDatabase(username);
+  database.prepare(`
     INSERT INTO extension_messages (id, session_id, role, content, message_type, request_id, metadata, is_final, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
@@ -232,8 +224,8 @@ export function saveMessage(username: string, msg: ExtMessage): void {
       metadata = excluded.metadata,
       is_final = excluded.is_final
   `).run(
-    msg.id, msg.sessionId, msg.role, msg.content, msg.messageType,
-    msg.requestId, msg.metadata, msg.isFinal ? 1 : 0, msg.createdAt,
+    message.id, message.sessionId, message.role, message.content, message.messageType,
+    message.requestId, message.metadata, message.isFinal ? 1 : 0, message.createdAt,
   );
 }
 
@@ -243,24 +235,24 @@ export function getMessagesPaginated(
   limit: number,
   cursor?: string,
 ): { messages: ExtMessage[]; hasMore: boolean } {
-  const db = getDb(username);
+  const database = getUserDatabase(username);
 
-  const conditions = ['session_id = ?'];
-  const params: any[] = [sessionId];
+  const whereClauses = ['session_id = ?'];
+  const queryParams: any[] = [sessionId];
 
   if (cursor) {
-    conditions.push('created_at < ?');
-    params.push(cursor);
+    whereClauses.push('created_at < ?');
+    queryParams.push(cursor);
   }
 
-  params.push(limit + 1);
+  queryParams.push(limit + 1);
 
-  const rows = db.prepare(`
+  const rows = database.prepare(`
     SELECT * FROM extension_messages
-    WHERE ${conditions.join(' AND ')}
+    WHERE ${whereClauses.join(' AND ')}
     ORDER BY rowid ASC
     LIMIT ?
-  `).all(...params) as any[];
+  `).all(...queryParams) as any[];
 
   const hasMore = rows.length > limit;
   if (hasMore) rows.pop();
@@ -272,15 +264,15 @@ export function getMessagesPaginated(
 }
 
 export function updateMessageFinalText(username: string, sessionId: string, messageId: string, finalText: string): void {
-  const db = getDb(username);
-  db.prepare('UPDATE extension_messages SET content = ?, final_text = ?, is_final = 1 WHERE id = ? AND session_id = ?')
+  const database = getUserDatabase(username);
+  database.prepare('UPDATE extension_messages SET content = ?, final_text = ?, is_final = 1 WHERE id = ? AND session_id = ?')
     .run(finalText, finalText, messageId, sessionId);
 }
 
 export function deleteMessagesForSession(username: string, sessionId: string): number {
-  const db = getDb(username);
-  db.prepare('DELETE FROM extension_message_parts WHERE session_id = ?').run(sessionId);
-  const result = db.prepare('DELETE FROM extension_messages WHERE session_id = ?').run(sessionId);
+  const database = getUserDatabase(username);
+  database.prepare('DELETE FROM extension_message_parts WHERE session_id = ?').run(sessionId);
+  const result = database.prepare('DELETE FROM extension_messages WHERE session_id = ?').run(sessionId);
   return result.changes;
 }
 
@@ -299,8 +291,8 @@ export interface ExtMessagePart {
 let partOrderCounter = 0;
 
 export function savePart(username: string, part: ExtMessagePart): void {
-  const db = getDb(username);
-  db.prepare(`
+  const database = getUserDatabase(username);
+  database.prepare(`
     INSERT INTO extension_message_parts (session_id, message_id, id, type, data, part_order, timestamp)
     VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(session_id, message_id, id) DO UPDATE SET
@@ -316,21 +308,21 @@ export function nextPartOrder(): number {
 }
 
 export function getPartsForMessage(username: string, sessionId: string, messageId: string): ExtMessagePart[] {
-  const db = getDb(username);
-  const rows = db.prepare(`
+  const database = getUserDatabase(username);
+  const rows = database.prepare(`
     SELECT * FROM extension_message_parts
     WHERE session_id = ? AND message_id = ?
     ORDER BY part_order ASC, timestamp ASC
   `).all(sessionId, messageId) as any[];
 
-  return rows.map((r: any) => ({
-    sessionId: r.session_id,
-    messageId: r.message_id,
-    id: r.id,
-    type: r.type,
-    data: JSON.parse(r.data || '{}'),
-    partOrder: r.part_order,
-    timestamp: r.timestamp,
+  return rows.map((row: any) => ({
+    sessionId: row.session_id,
+    messageId: row.message_id,
+    id: row.id,
+    type: row.type,
+    data: JSON.parse(row.data || '{}'),
+    partOrder: row.part_order,
+    timestamp: row.timestamp,
   }));
 }
 
@@ -339,37 +331,37 @@ export function getMessagesWithParts(
   sessionId: string,
   limit: number,
 ): { messages: Array<ExtMessage & { parts: ExtMessagePart[] }>; hasMore: boolean } {
-  const db = getDb(username);
+  const database = getUserDatabase(username);
 
-  const msgRows = db.prepare(`
+  const messageRows = database.prepare(`
     SELECT * FROM extension_messages
     WHERE session_id = ?
     ORDER BY rowid ASC
     LIMIT ?
   `).all(sessionId, limit + 1) as any[];
 
-  const hasMore = msgRows.length > limit;
-  if (hasMore) msgRows.pop();
+  const hasMore = messageRows.length > limit;
+  if (hasMore) messageRows.pop();
 
-  const messages = msgRows.map((row: any) => {
-    const msg = mapMessageRow(row);
-    const partRows = db.prepare(`
+  const messages = messageRows.map((row: any) => {
+    const message = mapMessageRow(row);
+    const partRows = database.prepare(`
       SELECT * FROM extension_message_parts
       WHERE session_id = ? AND message_id = ?
       ORDER BY part_order ASC, timestamp ASC
-    `).all(sessionId, msg.id) as any[];
+    `).all(sessionId, message.id) as any[];
 
-    const parts: ExtMessagePart[] = partRows.map((r: any) => ({
-      sessionId: r.session_id,
-      messageId: r.message_id,
-      id: r.id,
-      type: r.type,
-      data: JSON.parse(r.data || '{}'),
-      partOrder: r.part_order,
-      timestamp: r.timestamp,
+    const parts: ExtMessagePart[] = partRows.map((partRow: any) => ({
+      sessionId: partRow.session_id,
+      messageId: partRow.message_id,
+      id: partRow.id,
+      type: partRow.type,
+      data: JSON.parse(partRow.data || '{}'),
+      partOrder: partRow.part_order,
+      timestamp: partRow.timestamp,
     }));
 
-    return { ...msg, parts };
+    return { ...message, parts };
   });
 
   return { messages, hasMore };
@@ -425,20 +417,28 @@ export interface StoredUploadedImage {
   createdAt: string;
 }
 
-export function saveUploadedImage(username: string, img: StoredUploadedImage): void {
-  const db = getDb(username);
-  db.prepare(`
+export function saveUploadedImage(username: string, uploadedImage: StoredUploadedImage): void {
+  const database = getUserDatabase(username);
+  database.prepare(`
     INSERT INTO uploaded_images (id, filename, original_name, mime_type, path, size, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       path = excluded.path,
       size = excluded.size
-  `).run(img.id, img.filename, img.originalName, img.mimeType, img.path, img.size, img.createdAt);
+  `).run(
+    uploadedImage.id,
+    uploadedImage.filename,
+    uploadedImage.originalName,
+    uploadedImage.mimeType,
+    uploadedImage.path,
+    uploadedImage.size,
+    uploadedImage.createdAt,
+  );
 }
 
 export function getUploadedImageFromDb(username: string, id: string): StoredUploadedImage | null {
-  const db = getDb(username);
-  const row = db.prepare('SELECT * FROM uploaded_images WHERE id = ?').get(id) as any;
+  const database = getUserDatabase(username);
+  const row = database.prepare('SELECT * FROM uploaded_images WHERE id = ?').get(id) as any;
   if (!row) return null;
   return {
     id: row.id,

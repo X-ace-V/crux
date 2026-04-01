@@ -1,12 +1,11 @@
 // services/browser-extension/cliPreferenceMap.ts
-// Maps extension cliPreference values to backend provider IDs
 
-interface CliMapping {
+interface ExtensionCliMapping {
   provider: string;
   defaultModel: string;
 }
 
-const CLI_PREFERENCE_MAP: Record<string, CliMapping> = {
+const CLI_PREFERENCE_TO_PROVIDER: Record<string, ExtensionCliMapping> = {
   claude:   { provider: 'anthropic', defaultModel: 'claude-sonnet-4-6' },
   codex:    { provider: 'openai',    defaultModel: 'gpt-5.1' },
   cursor:   { provider: 'openai',    defaultModel: 'gpt-5.1' },
@@ -16,8 +15,7 @@ const CLI_PREFERENCE_MAP: Record<string, CliMapping> = {
   openrouter: { provider: 'openrouter', defaultModel: 'meta-llama/llama-4-scout:free' },
 };
 
-// Reverse map: provider → cliPreference name (for /agent/engines)
-const PROVIDER_TO_CLI: Record<string, string> = {
+const PROVIDER_TO_CLI_PREFERENCE: Record<string, string> = {
   anthropic: 'claude',
   openai:    'codex',
   google:    'gemini',
@@ -26,16 +24,12 @@ const PROVIDER_TO_CLI: Record<string, string> = {
   openrouter: 'openrouter',
 };
 
-/**
- * Resolve cliPreference + model to backend provider + model.
- * Falls back to the CLI's default model if none specified.
- */
 export const resolveCliPreference = (
   cliPreference?: string,
   model?: string,
 ): { provider: string; model: string } | null => {
   if (!cliPreference) return null;
-  const mapping = CLI_PREFERENCE_MAP[cliPreference.toLowerCase()];
+  const mapping = CLI_PREFERENCE_TO_PROVIDER[cliPreference.toLowerCase()];
   if (!mapping) return null;
   return {
     provider: mapping.provider,
@@ -43,9 +37,6 @@ export const resolveCliPreference = (
   };
 };
 
-/**
- * Get the extension CLI name for a backend provider ID.
- */
 export const getCliNameForProvider = (providerId: string): string => {
-  return PROVIDER_TO_CLI[providerId] || providerId;
+  return PROVIDER_TO_CLI_PREFERENCE[providerId] || providerId;
 };
