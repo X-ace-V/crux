@@ -1,5 +1,4 @@
-// routes/skills.ts
-// CRUD routes for custom skills management
+// routes/skills/skills.ts
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import AdmZip from 'adm-zip';
@@ -24,9 +23,7 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('SKILLS');
 
-// ============================================
-// POST /api/skills/custom — Upload a skill
-// ============================================
+// POST /api/skills/custom — upload a skill
 
 export const addCustomSkillRoute = async (
   req: FastifyRequest,
@@ -51,10 +48,7 @@ export const addCustomSkillRoute = async (
     const scope = (fields.scope || 'global') as 'global' | 'project';
     const projects: string[] = fields.projects ? JSON.parse(fields.projects) : [];
 
-    // Determine upload type and extract files
     const skillFiles: Record<string, Buffer> = {};
-
-    // Get the uploaded file buffer (first file field)
     const fileBuffer = Object.values(files)[0];
     if (!fileBuffer) {
       return reply.code(400).send({ error: 'A file (SKILL.md or .zip) is required' });
@@ -99,7 +93,6 @@ export const addCustomSkillRoute = async (
         });
       }
     } else if (uploadedFileName.endsWith('.md')) {
-      // Single SKILL.md upload
       skillFiles['SKILL.md'] = fileBuffer;
     } else {
       return reply.code(400).send({
@@ -107,7 +100,6 @@ export const addCustomSkillRoute = async (
       });
     }
 
-    // Validate SKILL.md frontmatter (case-insensitive search)
     const skillMdKey = Object.keys(skillFiles).find((k) => k.toLowerCase().endsWith('skill.md'));
     if (!skillMdKey) {
       return reply.code(400).send({ error: 'No SKILL.md found in uploaded files' });
@@ -120,17 +112,15 @@ export const addCustomSkillRoute = async (
     }
 
     const username = (req as any).authUser?.slug;
-    // Add the skill (name derived from SKILL.md frontmatter)
+    // Name is derived from SKILL.md frontmatter, not the filename
     const config = addCustomSkill({ scope, projects, files: skillFiles, userId: username });
 
-    // If a project is currently connected, deploy immediately
     if (state.currentFolderPath) {
       await deploySkillsToProject(state.currentFolderPath, username);
     }
 
     return { success: true, skill: config };
   } catch (err: any) {
-    // Handle duplicate ID conflict
     if (err.message?.includes('already exists')) {
       return reply.code(409).send({ error: err.message });
     }
@@ -139,9 +129,7 @@ export const addCustomSkillRoute = async (
   }
 };
 
-// ============================================
-// GET /api/skills/custom — List all custom skills
-// ============================================
+// GET /api/skills/custom — list all custom skills
 
 export const getCustomSkillsRoute = async (
   req: FastifyRequest,
@@ -152,9 +140,7 @@ export const getCustomSkillsRoute = async (
   return { skills };
 };
 
-// ============================================
-// GET /api/skills/custom/:id — Get single custom skill
-// ============================================
+// GET /api/skills/custom/:id
 
 interface SkillParams {
   id: string;
@@ -183,9 +169,7 @@ export const getCustomSkillRoute = async (
   return { skill: config, content };
 };
 
-// ============================================
-// PUT /api/skills/custom/:id — Update skill metadata
-// ============================================
+// PUT /api/skills/custom/:id — update skill metadata
 
 interface UpdateSkillBody {
   name?: string;
@@ -211,7 +195,6 @@ export const updateCustomSkillRoute = async (
     return reply.code(500).send({ error: 'Failed to update custom skill' });
   }
 
-  // If scope/projects changed and a project is connected, redeploy
   if (state.currentFolderPath) {
     await deploySkillsToProject(state.currentFolderPath, username);
   }
@@ -219,9 +202,7 @@ export const updateCustomSkillRoute = async (
   return { success: true, skill: updated };
 };
 
-// ============================================
-// DELETE /api/skills/custom/:id — Remove a skill
-// ============================================
+// DELETE /api/skills/custom/:id
 
 export const deleteCustomSkillRoute = async (
   req: FastifyRequest<{ Params: SkillParams }>,
@@ -235,19 +216,14 @@ export const deleteCustomSkillRoute = async (
     return reply.code(404).send({ error: `Custom skill not found: ${id}` });
   }
 
-  // Remove deployed copies from project directories
   removeSkillFromProjects(id, username);
-
-  // Remove from store and registry
   removeCustomSkill(id, username);
 
   log.info(`Deleted custom skill: ${id}`);
   return { success: true };
 };
 
-// ============================================
-// PUT /api/skills/custom/:id/content — Update SKILL.md content
-// ============================================
+// PUT /api/skills/custom/:id/content — update SKILL.md content
 
 interface UpdateContentBody {
   content: string;
@@ -268,7 +244,6 @@ export const updateSkillContentRoute = async (
     const username = (req as any).authUser?.slug;
     const updated = updateSkillContent(id, content, username);
 
-    // Redeploy if project connected
     if (state.currentFolderPath) {
       await deploySkillsToProject(state.currentFolderPath, username);
     }
@@ -286,9 +261,7 @@ export const updateSkillContentRoute = async (
   }
 };
 
-// ============================================
-// GET /api/skills/:name/content — Get skill SKILL.md content by name
-// ============================================
+// GET /api/skills/:name/content
 
 interface SkillNameParams {
   name: string;
@@ -308,38 +281,34 @@ export const getSkillContentRoute = async (
   return { name: skill.name, description: skill.description, content: skill.content };
 };
 
-// ============================================
-// GET /api/skills/all — List ALL skills (built-in + custom)
-// ============================================
+// GET /api/skills/all — built-in + custom
 
 export const getAllSkillsRoute = async (
   req: FastifyRequest,
   reply: FastifyReply
 ) => {
   const username = (req as any).authUser?.slug;
-  const allSkills = loadAllSkills(username).map((s) => ({
-    name: s.name,
-    description: s.description,
-    isCustom: s.isCustom ?? false,
+  const allSkills = loadAllSkills(username).map((skill) => ({
+    name: skill.name,
+    description: skill.description,
+    isCustom: skill.isCustom ?? false,
   }));
 
-  const custom = getCustomSkills(username).map((s) => ({
-    name: s.name,
-    description: s.description,
+  const custom = getCustomSkills(username).map((skill) => ({
+    name: skill.name,
+    description: skill.description,
     isCustom: true as const,
-    scope: s.scope,
-    projects: s.projects,
-    id: s.id,
+    scope: skill.scope,
+    projects: skill.projects,
+    id: skill.id,
   }));
 
   // Built-in only from loadAllSkills, custom with full metadata separately
-  const builtInOnly = allSkills.filter((s) => !s.isCustom);
+  const builtInOnly = allSkills.filter((skill) => !skill.isCustom);
   return { skills: [...builtInOnly, ...custom] };
 };
 
-// ============================================
-// GET /api/skills/projects — List registered project folders
-// ============================================
+// GET /api/skills/projects
 
 export const getSkillProjectsRoute = async (
   req: FastifyRequest,

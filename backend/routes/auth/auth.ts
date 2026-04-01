@@ -1,3 +1,4 @@
+// routes/auth/auth.ts
 import type { FastifyInstance } from "fastify";
 import { auth } from "../../auth/auth.js";
 import { requireAuth } from "../../auth/authMiddleware.js";
@@ -9,9 +10,13 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('AUTH');
 
+// ── Password Validation ──
+const MIN_PASSWORD_LENGTH = 8;
+const MAX_PASSWORD_LENGTH = 128;
+
 const validatePasswordStrength = (password: string): string | null => {
-  if (password.length < 8) return "Password must be at least 8 characters";
-  if (password.length > 128) return "Password must be at most 128 characters";
+  if (password.length < MIN_PASSWORD_LENGTH) return `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
+  if (password.length > MAX_PASSWORD_LENGTH) return `Password must be at most ${MAX_PASSWORD_LENGTH} characters`;
   if (!/[A-Z]/.test(password)) return "Password must contain at least one uppercase letter";
   if (!/[a-z]/.test(password)) return "Password must contain at least one lowercase letter";
   if (!/[0-9]/.test(password)) return "Password must contain at least one number";
@@ -60,7 +65,6 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
 
       if (response.body) {
         const text = await response.text();
-        // Sanitize sensitive fields from Better Auth responses
         try {
           const json = JSON.parse(text);
           if (json.user) json.user = sanitizeUser(json.user);
@@ -78,9 +82,7 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
     },
   });
 
-  // Browser-friendly page for social sign-in.
-  // Serves a tiny HTML page that POSTs to better-auth from the browser,
-  // ensuring cookies (state) are set properly on the browser context.
+  // Serves a browser page that POSTs to Better Auth client-side — required so cookies land in the browser context
   fastify.get("/api/auth/login/google", { config: { rateLimit: rl('auth') } }, async (request, reply) => {
     const callbackURL = process.env.CORS_ORIGIN || "http://localhost:5173";
     reply.type("text/html").send(`<!DOCTYPE html>
@@ -97,7 +99,6 @@ fetch('/api/auth/sign-in/social', {
 </script></body></html>`);
   });
 
-  // Protected route: returns current user profile
   fastify.get(
     "/api/auth/me",
     { preHandler: requireAuth, config: { rateLimit: rl('read') } },
@@ -116,15 +117,12 @@ fetch('/api/auth/sign-in/social', {
     async (req, reply) => {
       const userId = (req as any).authUser?.id;
 
-      // Stop all OpenCode sessions for this user
       if (userId) {
         const stopped = await stopUserSessions(userId);
         log.info(`Logout cleanup: stopped ${stopped} session(s) for user ${userId}`);
       }
 
-      // Remove user's SSE connections
-      // (SSE clients will disconnect when the frontend navigates away,
-      //  but we clean the active session reference immediately)
+      // SSE clients disconnect on navigation — clear the active session reference immediately
       globalState.activeSessionId = null;
 
       // Forward to Better Auth sign-out to clear the session cookie
