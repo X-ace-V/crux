@@ -439,7 +439,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           selectedImageModel || undefined
         );
       } catch (err) {
-        const message = (err as any)?.response?.data?.error || (err instanceof Error ? err.message : 'Failed to send message');
+        const rawError = (err as any)?.response?.data?.error;
+        const message = typeof rawError === 'string' ? rawError : rawError?.message || (err instanceof Error ? err.message : 'Failed to send message');
 
         // API key errors: show toast and remove the user message (don't pollute chat).
         // Only match when there IS a server response (has status code) — otherwise
@@ -573,7 +574,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     folderPath: session.folderPath,
     folderName: session.folderName,
     isInitializing: session.isInitializing,
-    isConnected: sse.isConnected,
+    isConnected: sse.isConnected ?? false,
     isFolderConnected: session.isFolderConnected,
     isAgentWorking: sessionScopedIsAgentWorking,
     isCancelling,
