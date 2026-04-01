@@ -34,6 +34,7 @@ import { buildError } from '../../utils/errors/buildError.js';
 import { VALIDATION, AUTH, SESSION } from '../../utils/errors/codes.js';
 import type { SessionState } from '../../state.js';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
 const log = createLogger('CHAT');
@@ -129,6 +130,7 @@ interface ChatBody {
   provider?: string;
   sessionId: string;
   mcpId?: string;
+  imageModel?: string;  // 'gemini' | 'openai' — user's preferred image gen model
 }
 
 // Build parts array for OpenCode prompt
@@ -268,6 +270,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     model,
     provider,
     mcpId,
+    imageModel,
   } = req.body;
 
   if (!sessionId) {
@@ -459,6 +462,12 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     const modelChanged = activeState.currentModel !== model || activeState.currentProvider !== provider;
     activeState.currentModel = model;
     activeState.currentProvider = provider;
+    if (imageModel) {
+      activeState.currentImageModel = imageModel;
+      // Write to temp file so the child process (custom plugin) can read it mid-session
+      const imageModelPath = path.join(os.tmpdir(), `crux-imagemodel-${sessionId}.txt`);
+      fs.writeFileSync(imageModelPath, imageModel, 'utf-8');
+    }
 
     if (modelChanged && activeState.client && activeState.opencodeSession) {
       const updatedPrompt = activeState.isSandboxMode

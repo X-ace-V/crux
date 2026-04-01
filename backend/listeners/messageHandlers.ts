@@ -301,7 +301,8 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
             const sandboxCopy = `${sessionState.sandboxPath}/${filename}`;
             try { fs.writeFileSync(sandboxCopy, buffer); } catch {}
           }
-          log.info(`Saved generated image: ${imageId} (${buffer.length} bytes) from temp: ${tempPath}`);
+          const imgModel = sessionState.currentImageModel || 'gemini (default)';
+          log.info(`Saved generated image: ${imageId} (${buffer.length} bytes) from temp: ${tempPath} [imageModel: ${imgModel}]`);
           // Cleanup temp file
           try { fs.unlinkSync(tempPath); } catch {}
         } catch (err) {

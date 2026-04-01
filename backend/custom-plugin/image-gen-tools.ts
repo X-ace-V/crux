@@ -11,6 +11,26 @@ import os from 'os';
 import path from 'path';
 import { randomUUID } from 'crypto';
 
+/**
+ * Read the user's preferred image generation model.
+ * Checks temp file first (for mid-session changes), then env var, defaults to 'gemini'.
+ */
+function getPreferredImageModel(): string {
+  // Try temp file first (written by backend on each request)
+  const sessionId = process.env.CRUX_SESSION_ID;
+  if (sessionId) {
+    try {
+      const filePath = path.join(os.tmpdir(), `crux-imagemodel-${sessionId}.txt`);
+      const value = fs.readFileSync(filePath, 'utf-8').trim();
+      if (value === 'gemini' || value === 'openai') return value;
+    } catch { /* file doesn't exist yet — use fallback */ }
+  }
+  // Fall back to env var (set at spawn time)
+  const envValue = process.env.CRUX_IMAGE_MODEL;
+  if (envValue === 'gemini' || envValue === 'openai') return envValue;
+  return 'gemini';
+}
+
 const log = createLogger('IMAGE_GEN');
 
 // Same model on both providers
@@ -196,28 +216,46 @@ IMPORTANT: The generated image is automatically displayed as a visual card in th
         });
       }
 
-      log.info(`Generating image: "${prompt.substring(0, 80)}..." (${aspect_ratio})`);
+      const preferredModel = getPreferredImageModel();
+      log.info(`Generating image: "${prompt.substring(0, 80)}..." (${aspect_ratio}) [preferred: ${preferredModel}]`);
 
       try {
         let result: { base64: string; mimeType: string; text: string } | string | null = null;
         let usedProvider = 'none';
 
-        // Provider chain: Google → OpenAI → OpenRouter
-        if (geminiKey) {
-          result = await generateViaGoogle(geminiKey, prompt);
-          usedProvider = 'google';
-        }
-
-        if ((!result || typeof result === 'string') && openaiKey) {
-          if (geminiKey) log.info('Google image gen failed → falling back to OpenAI');
-          result = await generateViaOpenAI(openaiKey, prompt, aspect_ratio);
-          usedProvider = 'openai';
-        }
-
-        if ((!result || typeof result === 'string') && openrouterKey) {
-          if (geminiKey || openaiKey) log.info(`${usedProvider} image gen failed → falling back to OpenRouter`);
-          result = await generateViaOpenRouter(openrouterKey, prompt);
-          usedProvider = 'openrouter';
+        // Route based on user's preferred image model
+        if (preferredModel === 'openai') {
+          // OpenAI preference: try OpenAI direct → OpenRouter (openai model) → Google fallback
+          if (openaiKey) {
+            result = await generateViaOpenAI(openaiKey, prompt, aspect_ratio);
+            usedProvider = 'openai';
+          }
+          if ((!result || typeof result === 'string') && openrouterKey) {
+            if (openaiKey) log.info('OpenAI image gen failed → falling back to OpenRouter');
+            result = await generateViaOpenRouter(openrouterKey, prompt);
+            usedProvider = 'openrouter';
+          }
+          if ((!result || typeof result === 'string') && geminiKey) {
+            log.info(`${usedProvider} image gen failed → falling back to Google`);
+            result = await generateViaGoogle(geminiKey, prompt);
+            usedProvider = 'google';
+          }
+        } else {
+          // Gemini preference (default): try Google direct → OpenRouter → OpenAI fallback
+          if (geminiKey) {
+            result = await generateViaGoogle(geminiKey, prompt);
+            usedProvider = 'google';
+          }
+          if ((!result || typeof result === 'string') && openrouterKey) {
+            if (geminiKey) log.info('Google image gen failed → falling back to OpenRouter');
+            result = await generateViaOpenRouter(openrouterKey, prompt);
+            usedProvider = 'openrouter';
+          }
+          if ((!result || typeof result === 'string') && openaiKey) {
+            log.info(`${usedProvider} image gen failed → falling back to OpenAI`);
+            result = await generateViaOpenAI(openaiKey, prompt, aspect_ratio);
+            usedProvider = 'openai';
+          }
         }
 
         if (!result || typeof result === 'string') {
@@ -234,7 +272,7 @@ IMPORTANT: The generated image is automatically displayed as a visual card in th
         const buffer = Buffer.from(result.base64, 'base64');
         fs.writeFileSync(tempPath, buffer);
 
-        log.info(`Image saved to temp via ${usedProvider}: ${tempPath} (${result.mimeType}, ${Math.round(buffer.length / 1024)}KB)`);
+        log.info(`Image saved to temp via ${usedProvider} [preferred: ${preferredModel}, used: ${usedProvider === 'openai' ? 'openai' : 'gemini'}]: ${tempPath} (${result.mimeType}, ${Math.round(buffer.length / 1024)}KB)`);
 
         return JSON.stringify({
           success: true,

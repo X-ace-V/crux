@@ -213,6 +213,8 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
         OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
         CRUX_SELECTED_MODEL: sessionState.currentModel || '',
         CRUX_SELECTED_PROVIDER: sessionState.currentProvider || '',
+        CRUX_IMAGE_MODEL: sessionState.currentImageModel || '',
+        CRUX_SESSION_ID: sessionState.sessionId,
       },
     });
 

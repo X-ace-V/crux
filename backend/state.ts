@@ -93,6 +93,7 @@ export interface SessionState {
   connectedMcpIds: Set<string>;
   currentModel: string;
   currentProvider: string;
+  currentImageModel: string;
   // Per-session message state
   messageStates: Map<string, MessageState>;
   pendingMessageIds: Set<string>;
@@ -147,6 +148,7 @@ export const createSessionState = (
   connectedMcpIds: new Set(),
   currentModel: '',
   currentProvider: '',
+  currentImageModel: '',
   messageStates: new Map(),
   pendingMessageIds: new Set(),
   sdkToDbMessageId: new Map(),
@@ -189,6 +191,7 @@ export interface State {
   activeMcpId: string | null;
   currentModel: string;
   currentProvider: string;
+  currentImageModel: string;
 }
 
 const getActiveSession = (): SessionState | undefined => {
