@@ -15,6 +15,10 @@ import { randomUUID } from 'crypto';
  * Read the user's preferred image generation model.
  * Checks temp file first (for mid-session changes), then env var, defaults to 'gemini'.
  */
+const VALID_IMAGE_MODELS = new Set([
+  'gemini', 'openai', 'flux-klein', 'flux-max', 'flux-flex', 'seedream',
+]);
+
 function getPreferredImageModel(): string {
   // Try temp file first (written by backend on each request)
   const sessionId = process.env.CRUX_SESSION_ID;
@@ -22,21 +26,29 @@ function getPreferredImageModel(): string {
     try {
       const filePath = path.join(os.tmpdir(), `crux-imagemodel-${sessionId}.txt`);
       const value = fs.readFileSync(filePath, 'utf-8').trim();
-      if (value === 'gemini' || value === 'openai') return value;
+      if (VALID_IMAGE_MODELS.has(value)) return value;
     } catch { /* file doesn't exist yet — use fallback */ }
   }
   // Fall back to env var (set at spawn time)
   const envValue = process.env.CRUX_IMAGE_MODEL;
-  if (envValue === 'gemini' || envValue === 'openai') return envValue;
+  if (envValue && VALID_IMAGE_MODELS.has(envValue)) return envValue;
   return 'gemini';
 }
 
 const log = createLogger('IMAGE_GEN');
 
-// Same model on both providers
+// Model IDs per provider
 const GEMINI_IMAGE_MODEL = 'gemini-3.1-flash-image-preview';
 const OPENROUTER_IMAGE_MODEL = 'google/gemini-3.1-flash-image-preview';
 const OPENAI_IMAGE_MODEL = 'gpt-image-1.5';
+
+// OpenRouter-only image gen models
+const OPENROUTER_MODEL_MAP: Record<string, string> = {
+  'flux-klein': 'black-forest-labs/flux.2-klein-4b',
+  'flux-max': 'black-forest-labs/flux.2-max',
+  'flux-flex': 'black-forest-labs/flux.2-flex',
+  'seedream': 'bytedance-seed/seedream-4.5',
+};
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
@@ -102,7 +114,7 @@ async function generateViaGoogle(apiKey: string, prompt: string): Promise<{ base
 /**
  * Generate image via OpenRouter API.
  */
-async function generateViaOpenRouter(apiKey: string, prompt: string): Promise<{ base64: string; mimeType: string; text: string } | string> {
+async function generateViaOpenRouter(apiKey: string, prompt: string, model: string = OPENROUTER_IMAGE_MODEL): Promise<{ base64: string; mimeType: string; text: string } | string> {
   const response = await fetch(OPENROUTER_ENDPOINT, {
     method: 'POST',
     headers: {
@@ -110,7 +122,7 @@ async function generateViaOpenRouter(apiKey: string, prompt: string): Promise<{ 
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      model: OPENROUTER_IMAGE_MODEL,
+      model,
       messages: [{ role: 'user', content: `Generate an image: ${prompt}` }],
       modalities: ['image', 'text'],
     }),
@@ -224,8 +236,23 @@ IMPORTANT: The generated image is automatically displayed as a visual card in th
         let usedProvider = 'none';
 
         // Route based on user's preferred image model
-        if (preferredModel === 'openai') {
-          // OpenAI preference: try OpenAI direct → OpenRouter (openai model) → Google fallback
+        const openrouterModelId = OPENROUTER_MODEL_MAP[preferredModel];
+
+        if (openrouterModelId) {
+          // OpenRouter-only models (FLUX, Seedream): require OpenRouter key
+          if (openrouterKey) {
+            result = await generateViaOpenRouter(openrouterKey, prompt, openrouterModelId);
+            usedProvider = `openrouter(${openrouterModelId})`;
+          }
+          if (!result || typeof result === 'string') {
+            log.warn(`${preferredModel} failed or unavailable → falling back to default chain`);
+            // Fall back to default gemini chain
+            if (geminiKey) { result = await generateViaGoogle(geminiKey, prompt); usedProvider = 'google'; }
+            if ((!result || typeof result === 'string') && openrouterKey) { result = await generateViaOpenRouter(openrouterKey, prompt); usedProvider = 'openrouter'; }
+            if ((!result || typeof result === 'string') && openaiKey) { result = await generateViaOpenAI(openaiKey, prompt, aspect_ratio); usedProvider = 'openai'; }
+          }
+        } else if (preferredModel === 'openai') {
+          // OpenAI preference: try OpenAI direct → OpenRouter → Google fallback
           if (openaiKey) {
             result = await generateViaOpenAI(openaiKey, prompt, aspect_ratio);
             usedProvider = 'openai';
