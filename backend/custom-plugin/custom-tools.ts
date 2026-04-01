@@ -1,4 +1,4 @@
-// opencode-plugin/custom-tools.ts
+// custom-plugin/custom-tools.ts
 // Main plugin entry point - imports and combines all tools and hooks
 
 import type { Plugin } from '@opencode-ai/plugin';
@@ -24,24 +24,15 @@ export const CustomToolsPlugin: Plugin = async () => {
 
   return {
     tool: {
-      // Skills management tools (find_skills, use_skill)
       ...skillsTools,
-      // Session history recall (reads daily summary files)
       ...sessionHistoryTools,
-      // User personalization profile (consolidated behavioral guide)
       ...personalizationTools,
-      // Generative UI tools (render_visualization)
       ...generativeUiTools,
-      // Rich web search with images (web_search_images)
       ...webSearchImagesTools,
-      // Image generation via Gemini or OpenRouter (available when either key is configured)
       ...(hasImageGen ? imageGenTools : {}),
-      // Video/audio analysis via Gemini or OpenRouter (available when either key is configured)
       ...(hasMediaAnalysis ? mediaAnalysisTools : {}),
     },
 
-    // Auto-detect image file paths/URLs in user messages and inject them
-    // as file parts so the agent sees them through its selected model's vision.
     'chat.message': imageMessageHook,
   };
 };

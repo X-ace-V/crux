@@ -1,4 +1,4 @@
-// opencode-plugin/generative-ui-tools.ts
+// custom-plugin/generative-ui-tools.ts
 // Generative UI tool — allows the agent to render interactive HTML/CSS/JS visualizations inline
 
 import { z } from 'zod';

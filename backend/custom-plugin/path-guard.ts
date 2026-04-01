@@ -4,26 +4,12 @@
 // or specific allowed Crux data subdirectories.
 
 import path from 'path';
-import os from 'os';
+import { getCruxDir } from './shared.js';
 
 const ALLOWED_CRUX_SUBDIRS = [
   'daily-summaries',
   'profiles',
 ];
-
-const getCruxDir = (): string => {
-  const platform = os.platform();
-  switch (platform) {
-    case 'win32': {
-      const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-      return path.join(localAppData, 'Crux');
-    }
-    case 'darwin':
-      return path.join(os.homedir(), 'Library', 'Application Support', 'Crux');
-    default:
-      return path.join(os.homedir(), '.local', 'share', 'crux');
-  }
-};
 
 const CRUX_DATA_DIR = getCruxDir();
 
@@ -87,15 +73,14 @@ const isUnderCruxSubdir = (resolved: string, subdir: string): boolean => {
   if (!resolved.startsWith(normalizedCrux + path.sep)) return false;
   const relative = path.relative(normalizedCrux, resolved);
   const parts = relative.split(path.sep);
-  // parts[0] = username, parts[1] = subdir
   if (parts.length >= 2 && parts[1] === subdir) return true;
 
   return false;
 };
 
 /**
- * Validate that a file path is within a session's CWD boundary.
- * Returns the resolved absolute path, or null if outside boundary.
+ * Rejects absolute paths. For relative paths, returns the resolved path
+ * if within CWD, null otherwise.
  */
 export const resolveWithinCwd = (filePath: string, sessionCwd: string): string | null => {
   if (path.isAbsolute(filePath)) return null;

@@ -11,37 +11,19 @@ import os from 'os';
 import path from 'path';
 import { randomUUID } from 'crypto';
 
-/**
- * Read the user's preferred image generation model.
- * Checks temp file first (for mid-session changes), then env var, defaults to 'gemini'.
- */
+const log = createLogger('IMAGE_GEN');
+
+// ── Model Preference ──
 const VALID_IMAGE_MODELS = new Set([
   'gemini', 'openai', 'flux-klein', 'flux-max', 'flux-flex', 'seedream',
 ]);
 
-function getPreferredImageModel(): string {
-  // Try temp file first (written by backend on each request)
-  const sessionId = process.env.CRUX_SESSION_ID;
-  if (sessionId) {
-    try {
-      const filePath = path.join(os.tmpdir(), `crux-imagemodel-${sessionId}.txt`);
-      const value = fs.readFileSync(filePath, 'utf-8').trim();
-      if (VALID_IMAGE_MODELS.has(value)) return value;
-    } catch { /* file doesn't exist yet — use fallback */ }
-  }
-  // Fall back to env var (set at spawn time)
-  const envValue = process.env.CRUX_IMAGE_MODEL;
-  if (envValue && VALID_IMAGE_MODELS.has(envValue)) return envValue;
-  return 'gemini';
-}
-
-const log = createLogger('IMAGE_GEN');
-
-// Model IDs per provider
+// ── Model IDs ──
 const GEMINI_IMAGE_MODEL = 'gemini-3.1-flash-image-preview';
 const OPENROUTER_IMAGE_MODEL = 'google/gemini-3.1-flash-image-preview';
 const OPENAI_IMAGE_MODEL = 'gpt-image-1.5';
 
+// ── Model Routing ──
 // OpenRouter-only image gen models
 const OPENROUTER_MODEL_MAP: Record<string, string> = {
   'flux-klein': 'black-forest-labs/flux.2-klein-4b',
@@ -49,11 +31,15 @@ const OPENROUTER_MODEL_MAP: Record<string, string> = {
   'flux-flex': 'black-forest-labs/flux.2-flex',
   'seedream': 'bytedance-seed/seedream-4.5',
 };
+// These models reject text modality — request image-only output
+const IMAGE_ONLY_MODELS = new Set(Object.values(OPENROUTER_MODEL_MAP));
 
+// ── API Endpoints ──
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 const OPENAI_IMAGES_ENDPOINT = 'https://api.openai.com/v1/images/generations';
 
+// ── OpenAI Size Mapping ──
 const ASPECT_RATIO_TO_OPENAI_SIZE: Record<string, string> = {
   '1:1': '1024x1024',
   '16:9': '1536x1024',
@@ -63,8 +49,24 @@ const ASPECT_RATIO_TO_OPENAI_SIZE: Record<string, string> = {
 };
 
 /**
- * Generate image via Google Gemini direct API.
+ * Checks temp file first (for mid-session changes), then env var, defaults to 'gemini'.
  */
+function getPreferredImageModel(): string {
+  // Backend writes preferred model to a temp file on each request — enables mid-session switches
+  const sessionId = process.env.CRUX_SESSION_ID;
+  if (sessionId) {
+    try {
+      const filePath = path.join(os.tmpdir(), `crux-imagemodel-${sessionId}.txt`);
+      const value = fs.readFileSync(filePath, 'utf-8').trim();
+      if (VALID_IMAGE_MODELS.has(value)) return value;
+    } catch { /* file doesn't exist yet — use fallback */ }
+  }
+  // Env var is frozen at process spawn — won't reflect mid-session changes
+  const envValue = process.env.CRUX_IMAGE_MODEL;
+  if (envValue && VALID_IMAGE_MODELS.has(envValue)) return envValue;
+  return 'gemini';
+}
+
 async function generateViaGoogle(apiKey: string, prompt: string): Promise<{ base64: string; mimeType: string; text: string } | string> {
   const url = `${GEMINI_API_BASE}/${GEMINI_IMAGE_MODEL}:generateContent?key=${apiKey}`;
 
@@ -111,10 +113,8 @@ async function generateViaGoogle(apiKey: string, prompt: string): Promise<{ base
   return { base64, mimeType, text };
 }
 
-/**
- * Generate image via OpenRouter API.
- */
 async function generateViaOpenRouter(apiKey: string, prompt: string, model: string = OPENROUTER_IMAGE_MODEL): Promise<{ base64: string; mimeType: string; text: string } | string> {
+  const modalities = IMAGE_ONLY_MODELS.has(model) ? ['image'] : ['image', 'text'];
   const response = await fetch(OPENROUTER_ENDPOINT, {
     method: 'POST',
     headers: {
@@ -124,7 +124,7 @@ async function generateViaOpenRouter(apiKey: string, prompt: string, model: stri
     body: JSON.stringify({
       model,
       messages: [{ role: 'user', content: `Generate an image: ${prompt}` }],
-      modalities: ['image', 'text'],
+      modalities,
     }),
   });
 
@@ -154,9 +154,6 @@ async function generateViaOpenRouter(apiKey: string, prompt: string, model: stri
   return { base64: dataUrlMatch[2], mimeType: dataUrlMatch[1], text };
 }
 
-/**
- * Generate image via OpenAI Images API (gpt-image-1.5).
- */
 async function generateViaOpenAI(
   apiKey: string,
   prompt: string,
@@ -175,7 +172,7 @@ async function generateViaOpenAI(
       prompt,
       n: 1,
       size,
-      response_format: 'b64_json',
+      output_format: 'png',
     }),
   });
 
@@ -235,7 +232,6 @@ IMPORTANT: The generated image is automatically displayed as a visual card in th
         let result: { base64: string; mimeType: string; text: string } | string | null = null;
         let usedProvider = 'none';
 
-        // Route based on user's preferred image model
         const openrouterModelId = OPENROUTER_MODEL_MAP[preferredModel];
 
         if (openrouterModelId) {
@@ -299,7 +295,7 @@ IMPORTANT: The generated image is automatically displayed as a visual card in th
         const buffer = Buffer.from(result.base64, 'base64');
         fs.writeFileSync(tempPath, buffer);
 
-        log.info(`Image saved to temp via ${usedProvider} [preferred: ${preferredModel}, used: ${usedProvider === 'openai' ? 'openai' : 'gemini'}]: ${tempPath} (${result.mimeType}, ${Math.round(buffer.length / 1024)}KB)`);
+        log.info(`Image saved to temp [selected: ${preferredModel}, used: ${usedProvider}]: ${tempPath} (${result.mimeType}, ${Math.round(buffer.length / 1024)}KB)`);
 
         return JSON.stringify({
           success: true,
@@ -309,6 +305,8 @@ IMPORTANT: The generated image is automatically displayed as a visual card in th
           aspectRatio: aspect_ratio,
           responseText: result.text,
           sizeBytes: buffer.length,
+          usedProvider: usedProvider,
+          selectedModel: preferredModel,
           note: 'Image generated and displayed as a visual card in the chat. Do not embed it in markdown.',
         });
       } catch (err: any) {

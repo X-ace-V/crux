@@ -3,11 +3,11 @@
 
 import { z } from 'zod';
 import { loadSkill } from '../services/skills/skills.js';
+import { extractErrorMessage } from './shared.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('BROWSER_SKILLS');
 
-// Only these 3 skills are available to the browser agent
 const BROWSER_SKILL_NAMES = ['excalidraw', 'content-to-diagram', 'modify-web'] as const;
 
 export const browserSkillsTools = {
@@ -20,19 +20,19 @@ After finding a skill, use the use_skill tool to load its full instructions.`,
       try {
         const skills = BROWSER_SKILL_NAMES
           .map((name) => loadSkill(name))
-          .filter((s): s is NonNullable<typeof s> => s !== null);
+          .filter((skill): skill is NonNullable<typeof skill> => skill !== null);
 
         if (skills.length === 0) {
           return 'No browser skills available.';
         }
 
         const skillsList = skills
-          .map((s, i) => `${i + 1}. ${s.name}\n   ${s.description}`)
+          .map((skill, i) => `${i + 1}. ${skill.name}\n   ${skill.description}`)
           .join('\n\n');
 
         return `Available Browser Skills (${skills.length}):\n\n${skillsList}\n\nUse the use_skill tool with a skill name to load its full instructions.`;
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error';
+        const message = extractErrorMessage(error);
         log.error('Error:', message);
         return `Failed to load skills: ${message}`;
       }
@@ -53,7 +53,6 @@ First use find_skills to see available skills, then use this tool with the skill
         return 'Error: skill_name is required. Use find_skills to see available skills.';
       }
 
-      // Only allow browser-specific skills
       if (!BROWSER_SKILL_NAMES.includes(skill_name as any)) {
         return `Skill "${skill_name}" is not available for browser automation.\n\nUse find_skills to see available browser skills.`;
       }
@@ -67,7 +66,7 @@ First use find_skills to see available skills, then use this tool with the skill
 
         return `# Skill: ${skill.name}\n\n${skill.content}\n\n---\nYou have now loaded the "${skill.name}" skill. Follow the instructions above to complete the task.`;
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error';
+        const message = extractErrorMessage(error);
         log.error('Error:', message);
         return `Failed to load skill "${skill_name}": ${message}`;
       }

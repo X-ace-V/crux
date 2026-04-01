@@ -14,41 +14,40 @@ import { promisify } from 'util';
 const log = createLogger('MEDIA_ANALYSIS');
 const execFileAsync = promisify(execFile);
 
-// Model used for media analysis on both providers
+// ── API Configuration ──
 const GEMINI_MODEL = 'gemini-2.5-flash-lite';
 const OPENROUTER_MODEL = 'google/gemini-2.5-flash-lite';
 const GOOGLE_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 
-// File size limits
+// ── Limits ──
+const MAX_OUTPUT_TOKENS = 8192;
+const API_TIMEOUT_MS = 120_000;
+const FFPROBE_TIMEOUT_MS = 10_000;
+const ERROR_PREVIEW_LENGTH = 500;
 const MAX_VIDEO_SIZE = 30 * 1024 * 1024; // 30MB
 const MAX_AUDIO_SIZE = 10 * 1024 * 1024; // 10MB
 
-// Supported MIME types
+// ── Supported Formats ──
 const VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'video/mpeg']);
 const AUDIO_MIMES = new Set(['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/mp4']);
 
+// ── Default Prompts ──
 const DEFAULT_VIDEO_PROMPT = 'Analyze this video in detail. Describe what you see, any text, actions, scenes, and important visual elements. Provide timestamps where relevant.';
 const DEFAULT_AUDIO_PROMPT = 'Analyze this audio in detail. Transcribe any speech, describe sounds, music, tone, and provide a comprehensive summary of the audio content.';
 
 type MediaType = 'video' | 'audio';
 
-/**
- * Resolve ffprobe binary path. Uses ffprobe-static if available, falls back to system ffprobe.
- */
 function getFfprobePath(): string {
   try {
-    // ffprobe-static is installed in the backend's node_modules
+    // Bundled binary avoids requiring system-wide ffprobe installation
     const ffprobeStatic = require('ffprobe-static');
     return ffprobeStatic.path;
   } catch {
-    return 'ffprobe'; // Fall back to system PATH
+    return 'ffprobe';
   }
 }
 
-/**
- * Use ffprobe to detect if a media file contains video or audio-only streams.
- */
 async function probeMediaType(filePath: string): Promise<{ mediaType: MediaType; mimeType: string }> {
   const ext = path.extname(filePath).toLowerCase();
 
@@ -61,7 +60,7 @@ async function probeMediaType(filePath: string): Promise<{ mediaType: MediaType;
     return { mediaType: 'video', mimeType: 'video/webm' };
   }
 
-  // Ambiguous containers (.mp4, .mov, .mpeg) — probe with ffprobe
+  // These containers can hold video or audio-only streams — ffprobe determines which
   try {
     const ffprobePath = getFfprobePath();
     const { stdout } = await execFileAsync(ffprobePath, [
@@ -69,12 +68,12 @@ async function probeMediaType(filePath: string): Promise<{ mediaType: MediaType;
       '-print_format', 'json',
       '-show_streams',
       filePath,
-    ], { timeout: 10000 });
+    ], { timeout: FFPROBE_TIMEOUT_MS });
 
     const result = JSON.parse(stdout);
     const streams: Array<{ codec_type: string }> = result.streams || [];
-    const hasVideo = streams.some(s => s.codec_type === 'video');
-    const hasAudio = streams.some(s => s.codec_type === 'audio');
+    const hasVideo = streams.some(stream => stream.codec_type === 'video');
+    const hasAudio = streams.some(stream => stream.codec_type === 'audio');
 
     if (hasVideo) {
       const mimeMap: Record<string, string> = { '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mpeg': 'video/mpeg' };
@@ -88,14 +87,10 @@ async function probeMediaType(filePath: string): Promise<{ mediaType: MediaType;
     log.warn(`ffprobe failed for ${filePath}: ${(err as Error).message}`);
   }
 
-  // Default: guess from extension
   const defaultMime: Record<string, string> = { '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mpeg': 'video/mpeg' };
   return { mediaType: 'video', mimeType: defaultMime[ext] || 'video/mp4' };
 }
 
-/**
- * Call Google Gemini API directly.
- */
 async function callGoogleDirect(
   apiKey: string,
   base64Data: string,
@@ -110,7 +105,7 @@ async function callGoogleDirect(
         { text: prompt },
       ],
     }],
-    generationConfig: { maxOutputTokens: 8192, temperature: 0.3 },
+    generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS, temperature: 0.3 },
   };
 
   try {
@@ -119,12 +114,12 @@ async function callGoogleDirect(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(120000),
+      signal: AbortSignal.timeout(API_TIMEOUT_MS),
     });
 
     if (!response.ok) {
       const errText = await response.text();
-      log.error(`Google API call failed (${response.status}): ${errText.slice(0, 500)}`);
+      log.error(`Google API call failed (${response.status}): ${errText.slice(0, ERROR_PREVIEW_LENGTH)}`);
       return null;
     }
 
@@ -136,9 +131,6 @@ async function callGoogleDirect(
   }
 }
 
-/**
- * Call OpenRouter API.
- */
 async function callOpenRouter(
   apiKey: string,
   base64Data: string,
@@ -163,7 +155,7 @@ async function callOpenRouter(
 
   const body = {
     model: OPENROUTER_MODEL,
-    max_tokens: 8192,
+    max_tokens: MAX_OUTPUT_TOKENS,
     temperature: 0.3,
     messages: [{ role: 'user', content: contentParts }],
   };
@@ -177,12 +169,12 @@ async function callOpenRouter(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(120000),
+      signal: AbortSignal.timeout(API_TIMEOUT_MS),
     });
 
     if (!response.ok) {
       const errText = await response.text();
-      log.error(`OpenRouter call failed (${response.status}): ${errText.slice(0, 500)}`);
+      log.error(`OpenRouter call failed (${response.status}): ${errText.slice(0, ERROR_PREVIEW_LENGTH)}`);
       return null;
     }
 
@@ -210,15 +202,12 @@ IMPORTANT: Pass the absolute file path to the media file on disk.`,
     async execute(args: { file_path: string; prompt?: string; user_message?: string }) {
       const { file_path, prompt, user_message } = args;
 
-      // Validate file exists
       if (!fs.existsSync(file_path)) {
         return JSON.stringify({ success: false, error: `File not found: ${file_path}` });
       }
 
-      // Detect media type via ffprobe
       const { mediaType, mimeType } = await probeMediaType(file_path);
 
-      // Validate file size
       const stats = fs.statSync(file_path);
       const maxSize = mediaType === 'video' ? MAX_VIDEO_SIZE : MAX_AUDIO_SIZE;
       const maxLabel = mediaType === 'video' ? '30MB' : '10MB';
@@ -230,7 +219,6 @@ IMPORTANT: Pass the absolute file path to the media file on disk.`,
         });
       }
 
-      // Validate MIME type
       if (mediaType === 'video' && !VIDEO_MIMES.has(mimeType)) {
         return JSON.stringify({ success: false, error: `Unsupported video format: ${mimeType}` });
       }
@@ -238,7 +226,6 @@ IMPORTANT: Pass the absolute file path to the media file on disk.`,
         return JSON.stringify({ success: false, error: `Unsupported audio format: ${mimeType}` });
       }
 
-      // Read and encode file
       const buffer = fs.readFileSync(file_path);
       const base64Data = buffer.toString('base64');
       const fileSizeMB = (buffer.length / 1024 / 1024).toFixed(1);

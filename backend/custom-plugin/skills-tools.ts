@@ -1,17 +1,15 @@
-// opencode-plugin/skills-tools.ts
+// custom-plugin/skills-tools.ts
 // Skills management tools for the OpenCode agent
 
 import { z } from 'zod';
 import { loadAllSkills, loadSkillForSession } from '../services/skills/skills.js';
 import type { ToolContext } from '@opencode-ai/plugin/tool';
 import { loadCustomSkillsRegistry } from '../services/skills/customSkills.js';
+import { extractErrorMessage } from './shared.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('SKILLS_TOOLS');
 
-/**
- * Skills tools for OpenCode plugin
- */
 export const skillsTools = {
   find_skills: {
     description: `List all available skills with their names and descriptions.
@@ -26,7 +24,6 @@ After finding a skill, use the use_skill tool to load its full instructions.`,
           return 'No skills available.';
         }
 
-        // Build a lookup for custom skill scope tags
         const registry = loadCustomSkillsRegistry();
         const customScopeMap = new Map<string, string>();
         for (const config of Object.values(registry)) {
@@ -35,15 +32,15 @@ After finding a skill, use the use_skill tool to load its full instructions.`,
         }
 
         const skillsList = skills
-          .map((s, i) => {
-            const tag = s.isCustom ? ` ${customScopeMap.get(s.name) || '[Custom]'}` : '';
-            return `${i + 1}. ${s.name}${tag}\n   ${s.description}`;
+          .map((skill, i) => {
+            const tag = skill.isCustom ? ` ${customScopeMap.get(skill.name) || '[Custom]'}` : '';
+            return `${i + 1}. ${skill.name}${tag}\n   ${skill.description}`;
           })
           .join('\n\n');
 
         return `Available Skills (${skills.length}):\n\n${skillsList}\n\nUse the use_skill tool with a skill name to load its full instructions.`;
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error';
+        const message = extractErrorMessage(error);
         log.error('Error:', message);
         return `Failed to load skills: ${message}`;
       }
@@ -73,7 +70,7 @@ First use find_skills to see available skills, then use this tool with the skill
 
         return `# Skill: ${skill.name}\n\n${skill.content}\n\n---\nYou have now loaded the "${skill.name}" skill. Follow the instructions above to complete the task.`;
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error';
+        const message = extractErrorMessage(error);
         log.error('Error:', message);
         return `Failed to load skill "${skill_name}": ${message}`;
       }

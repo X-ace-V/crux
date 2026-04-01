@@ -1,39 +1,19 @@
-// opencode-plugin/session-history-tools.ts
+// custom-plugin/session-history-tools.ts
 // Direct tool for the agent to recall past session summaries.
 // Reads daily summary Markdown files from the Crux data directory.
 
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
 import { z } from 'zod';
 import { assertReadAllowed } from './path-guard.js';
+import { getCruxDir, extractErrorMessage } from './shared.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('SESSION_HISTORY');
 
-/**
- * Resolve the daily-summaries directory (same logic as config.ts)
- */
-const getDailySummariesDir = (): string => {
-  const platform = os.platform();
-  let cruxDir: string;
-  switch (platform) {
-    case 'win32': {
-      const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-      cruxDir = path.join(localAppData, 'Crux');
-      break;
-    }
-    case 'darwin':
-      cruxDir = path.join(os.homedir(), 'Library', 'Application Support', 'Crux');
-      break;
-    default:
-      cruxDir = path.join(os.homedir(), '.local', 'share', 'crux');
-      break;
-  }
-  return path.join(cruxDir, 'daily-summaries');
-};
-
-const SUMMARIES_DIR = getDailySummariesDir();
+const SUMMARIES_DIR = path.join(getCruxDir(), 'daily-summaries');
+const MAX_RECENT_SUMMARIES = 5;
+const MAX_AVAILABLE_DATES_SHOWN = 10;
 
 export const sessionHistoryTools = {
   recall_sessions: {
@@ -48,33 +28,31 @@ export const sessionHistoryTools = {
         }
 
         const files = fs.readdirSync(SUMMARIES_DIR)
-          .filter(f => f.endsWith('.md'))
+          .filter(file => file.endsWith('.md'))
           .sort()
-          .reverse(); // Most recent first
+          .reverse();
 
         if (files.length === 0) {
           return 'No session history available yet. Daily summaries are generated after sessions end.';
         }
 
-        // If a specific date is requested
         if (args.date) {
           const targetFile = `${args.date}.md`;
           const filePath = path.join(SUMMARIES_DIR, targetFile);
 
-          // Validate path stays within summaries directory
+          // User-supplied date can contain path traversal (e.g., "../../etc/passwd") — enforce boundary
           assertReadAllowed(filePath, SUMMARIES_DIR);
 
           if (!fs.existsSync(filePath)) {
-            const available = files.slice(0, 10).map(f => f.replace('.md', '')).join(', ');
+            const available = files.slice(0, MAX_AVAILABLE_DATES_SHOWN).map(file => file.replace('.md', '')).join(', ');
             return `No summary found for ${args.date}. Available dates: ${available}`;
           }
           const content = fs.readFileSync(filePath, 'utf-8');
           return content;
         }
 
-        // Return the most recent summaries (up to 5 days)
         const results: string[] = [];
-        const limit = Math.min(files.length, 5);
+        const limit = Math.min(files.length, MAX_RECENT_SUMMARIES);
 
         for (let i = 0; i < limit; i++) {
           const content = fs.readFileSync(path.join(SUMMARIES_DIR, files[i]), 'utf-8');
@@ -83,7 +61,7 @@ export const sessionHistoryTools = {
 
         return results.join('\n\n---\n\n');
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error';
+        const message = extractErrorMessage(error);
         log.error('Error:', message);
         return `Failed to retrieve session history: ${message}`;
       }

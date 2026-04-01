@@ -1,4 +1,4 @@
-// opencode-plugin/image-tools.ts
+// custom-plugin/image-tools.ts
 // Auto-injects local/remote images into the prompt so the agent can see them
 // directly through whatever model the user has selected. No separate API calls.
 
@@ -22,7 +22,6 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 /**
- * Extract image file paths and URLs from user message text.
  * Matches:
  *  - Quoted paths: "./image.png", '/path/to/img.jpg'
  *  - Bare paths:   ./image.png, ../assets/logo.webp, C:\Users\pic.png
@@ -30,36 +29,32 @@ const MIME_TYPES: Record<string, string> = {
  */
 function extractImageReferences(text: string): string[] {
   const refs: string[] = [];
-  const extPattern = `\\.(?:${[...IMAGE_EXTENSIONS].map(e => e.slice(1)).join('|')})`;
+  const extPattern = `\\.(?:${[...IMAGE_EXTENSIONS].map(ext => ext.slice(1)).join('|')})`;
 
   // Quoted paths/URLs (single or double quotes, backticks)
   const quotedRe = new RegExp(`["\`']([^"'\`\\s]*?${extPattern})(?:\\?[^"'\`]*)?["\`']`, 'gi');
-  let m: RegExpExecArray | null;
-  while ((m = quotedRe.exec(text)) !== null) {
-    refs.push(m[1]);
+  let match: RegExpExecArray | null;
+  while ((match = quotedRe.exec(text)) !== null) {
+    refs.push(match[1]);
   }
 
   // Web URLs (unquoted)
   const urlRe = new RegExp(`https?://[^\\s"'\`]+?${extPattern}(?:\\?[^\\s"'\`]*)?`, 'gi');
-  while ((m = urlRe.exec(text)) !== null) {
-    if (!refs.includes(m[0])) refs.push(m[0]);
+  while ((match = urlRe.exec(text)) !== null) {
+    if (!refs.includes(match[0])) refs.push(match[0]);
   }
 
   // Bare local paths (unquoted) — ./foo.png, ../bar.jpg, /abs/path.gif, C:\path\img.png
   const pathRe = new RegExp(`(?:(?:\\.\\.?[\\\\/]|[\\\\/]|[a-zA-Z]:[\\\\/])[^\\s"'\`]*?${extPattern})`, 'gi');
-  while ((m = pathRe.exec(text)) !== null) {
-    if (!refs.includes(m[0])) refs.push(m[0]);
+  while ((match = pathRe.exec(text)) !== null) {
+    if (!refs.includes(match[0])) refs.push(match[0]);
   }
 
   return refs;
 }
 
-/**
- * Read an image from a local file path and return as a data URL.
- */
 async function readLocalImage(filePath: string, directory: string): Promise<{ url: string; mime: string; name: string } | null> {
   try {
-    // Reject absolute paths — only allow relative paths within CWD
     if (path.isAbsolute(filePath)) {
       log.warn(`Absolute path rejected: ${filePath}`);
       return null;
@@ -68,7 +63,6 @@ async function readLocalImage(filePath: string, directory: string): Promise<{ ur
     const resolved = path.resolve(directory, filePath);
     const normalizedCwd = path.resolve(directory);
 
-    // Prevent path traversal outside the session directory
     if (!resolved.startsWith(normalizedCwd + path.sep) && resolved !== normalizedCwd) {
       log.warn(`Path traversal rejected: ${filePath}`);
       return null;
@@ -93,9 +87,6 @@ async function readLocalImage(filePath: string, directory: string): Promise<{ ur
   }
 }
 
-/**
- * Fetch an image from a URL and return as a data URL.
- */
 async function fetchRemoteImage(url: string): Promise<{ url: string; mime: string; name: string } | null> {
   try {
     const res = await axios.get(url, { responseType: 'arraybuffer' });
@@ -129,29 +120,26 @@ export const imageMessageHook = async (
   input: { sessionID: string },
   output: { message: any; parts: any[] }
 ) => {
-  // Skip auto-injection if images were already provided as file parts (e.g., UI uploads).
   // The backend injects uploaded images as base64 file parts AND includes the file path in text.
   // Without this check, the plugin would re-read that path and inject the same image a second time,
   // causing oversized prompts and model errors.
   const hasExistingImages = output.parts.some(
-    (p: any) => p.type === 'file' && (p.mime?.startsWith('image/') || p.url?.startsWith('data:image/'))
+    (part: any) => part.type === 'file' && (part.mime?.startsWith('image/') || part.url?.startsWith('data:image/'))
   );
   if (hasExistingImages) {
     log.debug('Skipping auto-injection — images already present in prompt');
     return;
   }
 
-  // Find all text parts in the message
-  const textParts = output.parts.filter((p: any) => p.type === 'text' && p.text);
+  const textParts = output.parts.filter((part: any) => part.type === 'text' && part.text);
   if (textParts.length === 0) return;
 
-  const fullText = textParts.map((p: any) => p.text).join(' ');
+  const fullText = textParts.map((part: any) => part.text).join(' ');
   const refs = extractImageReferences(fullText);
   if (refs.length === 0) return;
 
   log.debug(`Found ${refs.length} image reference(s) in message:`, refs);
 
-  // Resolve project directory from the first text part or cwd
   const directory = process.cwd();
 
   const injected: any[] = [];
@@ -177,7 +165,7 @@ export const imageMessageHook = async (
 
   if (injected.length > 0) {
     // Insert image parts BEFORE the text parts so the agent sees images first
-    const textIndex = output.parts.findIndex((p: any) => p.type === 'text');
+    const textIndex = output.parts.findIndex((part: any) => part.type === 'text');
     if (textIndex >= 0) {
       output.parts.splice(textIndex, 0, ...injected);
     } else {

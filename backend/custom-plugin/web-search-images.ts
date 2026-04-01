@@ -7,6 +7,10 @@ import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('WEB_SEARCH_IMAGES');
 
+const MAX_SEARCH_RESULTS = 10;
+const MAX_GALLERY_IMAGES = 10;
+const FAVICON_SIZE_PX = 32;
+
 export const webSearchImagesTools = {
   web_search_images: {
     description: `Search the web and return results with images for rich visual display in the chat.
@@ -40,7 +44,7 @@ For purely technical/code questions, the regular web_search tool is sufficient.`
           body: JSON.stringify({
             api_key: apiKey,
             query,
-            max_results: Math.min(max_results, 10),
+            max_results: Math.min(max_results, MAX_SEARCH_RESULTS),
             search_depth,
             topic,
             include_images: true,
@@ -56,25 +60,24 @@ For purely technical/code questions, the regular web_search tool is sufficient.`
 
         const data = await response.json() as Record<string, any>;
 
-        // Normalize images — handle both string[] and {url, description}[] formats
-        // Keep up to 10 images for the lightbox gallery (only 3-4 shown in grid)
-        const images = (data.images || []).slice(0, 10).map((img: any) => {
-          if (typeof img === 'string') return { url: img, description: '' };
-          return { url: img.url || '', description: img.description || '' };
-        }).filter((img: any) => img.url);
+        // Tavily returns images as either string[] or {url, description}[] — normalize to consistent shape
+        // Only 3-4 shown in grid, rest available in lightbox gallery
+        const images = (data.images || []).slice(0, MAX_GALLERY_IMAGES).map((image: any) => {
+          if (typeof image === 'string') return { url: image, description: '' };
+          return { url: image.url || '', description: image.description || '' };
+        }).filter((image: any) => image.url);
 
-        // Build results with favicon URLs
-        const results = (data.results || []).map((r: any) => {
+        const results = (data.results || []).map((result: any) => {
           let domain = '';
-          try { domain = new URL(r.url).hostname.replace(/^www\./, ''); } catch { /* ignore */ }
+          try { domain = new URL(result.url).hostname.replace(/^www\./, ''); } catch { /* ignore */ }
           return {
-            title: r.title || '',
-            url: r.url || '',
-            content: r.content || '',
-            score: r.score || 0,
-            publishedDate: r.published_date || '',
+            title: result.title || '',
+            url: result.url || '',
+            content: result.content || '',
+            score: result.score || 0,
+            publishedDate: result.published_date || '',
             domain,
-            favicon: domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=32` : '',
+            favicon: domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=${FAVICON_SIZE_PX}` : '',
           };
         });
 
