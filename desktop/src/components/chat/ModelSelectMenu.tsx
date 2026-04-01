@@ -15,6 +15,9 @@ import OpenRouterWhite from '../../assets/openrouter-white.svg';
 import OpenRouterBlack from '../../assets/openrouter-black.svg';
 import ImageGenWhite from '../../assets/image-gen-white.svg';
 import ImageGenBlack from '../../assets/image-gen-black.svg';
+import BflWhite from '../../assets/bfl-white.svg';
+import BflBlack from '../../assets/bfl-black.svg';
+import Seedream from '../../assets/seedream.svg';
 
 export interface ModelProvider {
   id: string;
@@ -110,6 +113,34 @@ export const IMAGE_GEN_OPTIONS: ImageGenOption[] = [
     darkIcon: OpenAIWhite,
     lightIcon: OpenAIBlack,
     requiredProviders: ['openai', 'openrouter'],
+  },
+  {
+    id: 'flux-klein',
+    name: 'FLUX.2 Klein',
+    darkIcon: BflWhite,
+    lightIcon: BflBlack,
+    requiredProviders: ['openrouter'],
+  },
+  {
+    id: 'flux-max',
+    name: 'FLUX.2 Max',
+    darkIcon: BflWhite,
+    lightIcon: BflBlack,
+    requiredProviders: ['openrouter'],
+  },
+  {
+    id: 'flux-flex',
+    name: 'FLUX.2 Flex',
+    darkIcon: BflWhite,
+    lightIcon: BflBlack,
+    requiredProviders: ['openrouter'],
+  },
+  {
+    id: 'seedream',
+    name: 'Seedream 4.5',
+    darkIcon: Seedream,
+    lightIcon: Seedream,
+    requiredProviders: ['openrouter'],
   },
 ];
 
