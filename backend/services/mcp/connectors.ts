@@ -1,5 +1,4 @@
 // services/mcp/connectors.ts
-// MCP connector state — per-user connections in Neon, metadata from static registry
 
 import { prisma } from '../../lib/prisma.js';
 import { encrypt, decrypt } from '../../lib/encryption.js';
@@ -8,7 +7,14 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('MCP_CONN');
 
-// --- Types ---
+type StoredConnectorAuthData = {
+  oauthKeys?: Record<string, unknown>;
+  credentials?: Record<string, unknown>;
+};
+
+type UserConnectorRecord = Awaited<ReturnType<typeof prisma.userMcpConnection.findUnique>>;
+
+// ── Types ──
 
 export interface ConnectorInfo {
   id: string;
@@ -16,72 +22,78 @@ export interface ConnectorInfo {
   connected: boolean;
   connectedAt?: string | null;
   accountEmail?: string | null;
-  // NOTE: authData is NOT exposed in this type — it stays encrypted in Neon
 }
 
-// --- Public API ---
+// ── Helpers ──
 
-/**
- * Get all connectors for a user.
- * Merges static registry with per-user connection state from DB.
- */
-export const getAllConnectors = async (userId: string): Promise<ConnectorInfo[]> => {
-  const allConfigs = getAllMCPConfigs();
-  const userConnections = await prisma.userMcpConnection.findMany({
-    where: { userId },
-  });
-
-  const connMap = new Map(userConnections.map(c => [c.connectorId, c]));
-
-  return Object.values(allConfigs).map(config => {
-    const conn = connMap.get(config.id);
-    return {
-      id: config.id,
-      name: config.name,
-      connected: conn?.connected ?? false,
-      connectedAt: conn?.connectedAt?.toISOString() ?? null,
-      accountEmail: conn?.accountEmail ?? null,
-    };
-  });
-};
-
-/**
- * Get a single connector's status for a user.
- */
-export const getConnector = async (userId: string, id: string): Promise<ConnectorInfo | null> => {
-  const config = getMCPAuthConfig(id);
-  if (!config) return null;
-
-  const conn = await prisma.userMcpConnection.findUnique({
-    where: { userId_connectorId: { userId, connectorId: id } },
-  });
-
+const toConnectorInfo = (
+  connectorConfig: { id: string; name: string },
+  connectionRecord?: UserConnectorRecord,
+): ConnectorInfo => {
   return {
-    id: config.id,
-    name: config.name,
-    connected: conn?.connected ?? false,
-    connectedAt: conn?.connectedAt?.toISOString() ?? null,
-    accountEmail: conn?.accountEmail ?? null,
+    id: connectorConfig.id,
+    name: connectorConfig.name,
+    connected: connectionRecord?.connected ?? false,
+    connectedAt: connectionRecord?.connectedAt?.toISOString() ?? null,
+    accountEmail: connectionRecord?.accountEmail ?? null,
   };
 };
 
-/**
- * Check if a connector is connected for a user.
- */
-export const isConnectorConnected = async (userId: string, id: string): Promise<boolean> => {
-  const conn = await prisma.userMcpConnection.findUnique({
-    where: { userId_connectorId: { userId, connectorId: id } },
-  });
-  return conn?.connected ?? false;
+const mergeStoredAuthData = (
+  existingEncryptedAuthData: string | null,
+  nextAuthData: StoredConnectorAuthData,
+): StoredConnectorAuthData => {
+  if (!existingEncryptedAuthData) {
+    return nextAuthData;
+  }
+
+  try {
+    const existingAuthData = JSON.parse(decrypt(existingEncryptedAuthData));
+    return { ...existingAuthData, ...nextAuthData };
+  } catch {
+    return nextAuthData;
+  }
 };
 
-/**
- * Mark a connector as connected (after MCP OAuth via OpenCode).
- */
+// ── Public API ──
+
+export const getAllConnectors = async (userId: string): Promise<ConnectorInfo[]> => {
+  const allConnectorConfigs = getAllMCPConfigs();
+  const userConnectionRecords = await prisma.userMcpConnection.findMany({
+    where: { userId },
+  });
+
+  const connectionsByConnectorId = new Map(
+    userConnectionRecords.map(connectionRecord => [connectionRecord.connectorId, connectionRecord]),
+  );
+
+  return Object.values(allConnectorConfigs).map(connectorConfig =>
+    toConnectorInfo(connectorConfig, connectionsByConnectorId.get(connectorConfig.id)),
+  );
+};
+
+export const getConnector = async (userId: string, id: string): Promise<ConnectorInfo | null> => {
+  const connectorConfig = getMCPAuthConfig(id);
+  if (!connectorConfig) return null;
+
+  const connectionRecord = await prisma.userMcpConnection.findUnique({
+    where: { userId_connectorId: { userId, connectorId: id } },
+  });
+
+  return toConnectorInfo(connectorConfig, connectionRecord);
+};
+
+export const isConnectorConnected = async (userId: string, id: string): Promise<boolean> => {
+  const connectionRecord = await prisma.userMcpConnection.findUnique({
+    where: { userId_connectorId: { userId, connectorId: id } },
+  });
+  return connectionRecord?.connected ?? false;
+};
+
 export const markConnectorConnected = async (
   userId: string,
   id: string,
-  accountInfo?: string
+  accountInfo?: string,
 ): Promise<void> => {
   await prisma.userMcpConnection.upsert({
     where: { userId_connectorId: { userId, connectorId: id } },
@@ -101,30 +113,16 @@ export const markConnectorConnected = async (
   log.debug(`${id} marked as connected for user ${userId}`);
 };
 
-/**
- * Save auth data (credentials) for a connector, encrypted.
- */
 export const saveConnectorAuthData = async (
   userId: string,
   id: string,
-  authData: { oauthKeys?: Record<string, unknown>; credentials?: Record<string, unknown> }
+  authData: StoredConnectorAuthData,
 ): Promise<void> => {
-  // Merge with existing auth data if present
-  const existing = await prisma.userMcpConnection.findUnique({
+  const existingConnection = await prisma.userMcpConnection.findUnique({
     where: { userId_connectorId: { userId, connectorId: id } },
   });
-
-  let merged = authData;
-  if (existing?.authDataEnc) {
-    try {
-      const existingData = JSON.parse(decrypt(existing.authDataEnc));
-      merged = { ...existingData, ...authData };
-    } catch {
-      // If decrypt fails, overwrite
-    }
-  }
-
-  const encrypted = encrypt(JSON.stringify(merged));
+  const mergedAuthData = mergeStoredAuthData(existingConnection?.authDataEnc ?? null, authData);
+  const encryptedAuthData = encrypt(JSON.stringify(mergedAuthData));
 
   await prisma.userMcpConnection.upsert({
     where: { userId_connectorId: { userId, connectorId: id } },
@@ -132,47 +130,38 @@ export const saveConnectorAuthData = async (
       userId,
       connectorId: id,
       connected: false,
-      authDataEnc: encrypted,
+      authDataEnc: encryptedAuthData,
     },
     update: {
-      authDataEnc: encrypted,
+      authDataEnc: encryptedAuthData,
     },
   });
   log.debug(`Saved auth data for ${id} (user ${userId})`);
 };
 
-/**
- * Get auth data for a connector (decrypted).
- */
 export const getConnectorAuthData = async (
   userId: string,
-  id: string
-): Promise<{ oauthKeys?: Record<string, unknown>; credentials?: Record<string, unknown> } | undefined> => {
-  const conn = await prisma.userMcpConnection.findUnique({
+  id: string,
+): Promise<StoredConnectorAuthData | undefined> => {
+  const connectionRecord = await prisma.userMcpConnection.findUnique({
     where: { userId_connectorId: { userId, connectorId: id } },
   });
 
-  if (!conn?.authDataEnc) return undefined;
+  if (!connectionRecord?.authDataEnc) return undefined;
 
   try {
-    return JSON.parse(decrypt(conn.authDataEnc));
-  } catch (err) {
-    log.error(`Failed to decrypt auth data for ${id}:`, err);
+    return JSON.parse(decrypt(connectionRecord.authDataEnc));
+  } catch (error) {
+    log.error(`Failed to decrypt auth data for ${id}:`, error);
     return undefined;
   }
 };
 
-/**
- * Check if a connector has auth data stored.
- */
 export const hasConnectorAuthData = async (userId: string, id: string): Promise<boolean> => {
   const authData = await getConnectorAuthData(userId, id);
   return !!(authData?.oauthKeys && authData?.credentials);
 };
 
-/**
- * Disconnect a connector for a user.
- */
 export const disconnectConnector = async (userId: string, id: string): Promise<boolean> => {
   try {
     await prisma.userMcpConnection.update({
@@ -191,16 +180,11 @@ export const disconnectConnector = async (userId: string, id: string): Promise<b
   }
 };
 
-// ============================================
-// Legacy global check — for boot-time code without userId
-// ============================================
+// ── Global Checks ──
 
-/**
- * Check if a connector is connected by ANY user (for server startup).
- */
 export const isConnectorConnectedGlobal = async (id: string): Promise<boolean> => {
-  const conn = await prisma.userMcpConnection.findFirst({
+  const connectionRecord = await prisma.userMcpConnection.findFirst({
     where: { connectorId: id, connected: true },
   });
-  return !!conn;
+  return !!connectionRecord;
 };

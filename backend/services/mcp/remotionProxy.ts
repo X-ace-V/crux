@@ -1,27 +1,47 @@
-// services/remotionProxy.ts
-// Compiles Remotion source code (JSX/TSX) into a playable HTML page using esbuild.
-// Supports both single-file and multi-file projects via a virtual filesystem plugin.
-// The compiled output runs in an iframe with React 18 + Remotion loaded from esm.sh CDN.
+// services/mcp/remotionProxy.ts
 
 import * as esbuild from 'esbuild';
 import path from 'path';
 
-/**
- * esbuild plugin: rewrites react/remotion bare imports to require() calls
- * that our window.require shim resolves from pre-loaded ESM CDN modules.
- */
+const SOURCE_FILE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js'] as const;
+const ENTRY_POINT_CANDIDATES = [
+  'src/Video.tsx', 'Video.tsx', 'src/index.tsx', 'index.tsx',
+  'src/App.tsx', 'App.tsx', 'src/main.tsx', 'main.tsx',
+  'src/Video.jsx', 'Video.jsx', 'src/index.jsx', 'index.jsx',
+];
+const DEFAULT_REMOTION_META = {
+  durationInFrames: 150,
+  fps: 30,
+  width: 1920,
+  height: 1080,
+};
+const CORE_REMOTION_PACKAGES = new Set([
+  'react',
+  'react-dom',
+  'react-dom/client',
+  'react/jsx-runtime',
+  'react/jsx-dev-runtime',
+  'remotion',
+  '@remotion/player',
+]);
+const REACT_EXTERNAL_QUERY = 'external=react,react-dom';
+const REMOTION_EXTERNAL_QUERY = 'external=react,react-dom,remotion';
+
+// ── Plugins ──
+
 const cdnExternalsPlugin: esbuild.Plugin = {
   name: 'cdn-externals',
   setup(build) {
-    const externals = [
+    const externalPackagePatterns = [
       /^react$/,
       /^react\//,
       /^react-dom/,
       /^remotion$/,
       /^@remotion\//,
     ];
+
     build.onResolve({ filter: /.*/ }, (args) => {
-      for (const pattern of externals) {
+      for (const pattern of externalPackagePatterns) {
         if (pattern.test(args.path)) {
           return { path: args.path, external: true };
         }
@@ -31,30 +51,26 @@ const cdnExternalsPlugin: esbuild.Plugin = {
   },
 };
 
-/**
- * Resolve a path against the virtual files map, trying common extensions.
- */
-function resolveInFileMap(importPath: string, files: Record<string, string>): string | null {
+// ── Helpers ──
+
+function resolveVirtualFilePath(importPath: string, files: Record<string, string>): string | null {
   const normalized = importPath.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\//, '');
 
   if (files[normalized] !== undefined) return normalized;
 
-  for (const ext of ['.tsx', '.ts', '.jsx', '.js']) {
-    if (files[normalized + ext] !== undefined) return normalized + ext;
+  for (const extension of SOURCE_FILE_EXTENSIONS) {
+    if (files[normalized + extension] !== undefined) return normalized + extension;
   }
 
-  for (const ext of ['.tsx', '.ts', '.jsx', '.js']) {
-    const indexPath = normalized + '/index' + ext;
+  for (const extension of SOURCE_FILE_EXTENSIONS) {
+    const indexPath = normalized + '/index' + extension;
     if (files[indexPath] !== undefined) return indexPath;
   }
 
   return null;
 }
 
-/**
- * Get esbuild loader for a file path.
- */
-function getLoader(filePath: string): esbuild.Loader {
+function getEsbuildLoader(filePath: string): esbuild.Loader {
   const ext = path.extname(filePath).toLowerCase();
   if (ext === '.tsx') return 'tsx';
   if (ext === '.ts') return 'ts';
@@ -63,123 +79,170 @@ function getLoader(filePath: string): esbuild.Loader {
   return 'js';
 }
 
-/**
- * Detect the entry point from a files map.
- * Priority: known filenames > files with default export + remotion > first file
- */
 function detectEntryPoint(files: Record<string, string>): string | null {
-  const keys = Object.keys(files);
-  if (keys.length === 0) return null;
-  if (keys.length === 1) return keys[0];
+  const filePaths = Object.keys(files);
+  if (filePaths.length === 0) return null;
+  if (filePaths.length === 1) return filePaths[0];
 
-  const entryNames = [
-    'src/Video.tsx', 'Video.tsx', 'src/index.tsx', 'index.tsx',
-    'src/App.tsx', 'App.tsx', 'src/main.tsx', 'main.tsx',
-    'src/Video.jsx', 'Video.jsx', 'src/index.jsx', 'index.jsx',
-  ];
-  for (const name of entryNames) {
-    if (files[name] !== undefined) return name;
+  for (const candidatePath of ENTRY_POINT_CANDIDATES) {
+    if (files[candidatePath] !== undefined) return candidatePath;
   }
 
-  for (const [name, content] of Object.entries(files)) {
+  for (const [filePath, content] of Object.entries(files)) {
     if (content.includes('export default') &&
         (content.includes("from 'remotion'") || content.includes('from "remotion"') || content.includes('useCurrentFrame'))) {
-      return name;
+      return filePath;
     }
   }
 
-  for (const [name, content] of Object.entries(files)) {
-    if (content.includes('export default')) return name;
+  for (const [filePath, content] of Object.entries(files)) {
+    if (content.includes('export default')) return filePath;
   }
 
-  return keys[0];
+  return filePaths[0];
 }
 
-/**
- * esbuild plugin: virtual filesystem that resolves imports against an in-memory files map.
- * Handles entry points and relative imports (./...). Bare specifiers (react, remotion)
- * fall through to cdnExternalsPlugin.
- */
 const virtualFsPlugin = (files: Record<string, string>): esbuild.Plugin => ({
   name: 'virtual-fs',
   setup(build) {
     build.onResolve({ filter: /.*/ }, (args) => {
       if (args.kind === 'entry-point') {
-        const found = resolveInFileMap(args.path, files);
-        if (found) return { path: found, namespace: 'virtual' };
+        const resolvedPath = resolveVirtualFilePath(args.path, files);
+        if (resolvedPath) return { path: resolvedPath, namespace: 'virtual' };
         return undefined;
       }
 
       if (args.path.startsWith('.')) {
-        const dir = path.posix.dirname(args.importer);
-        const joined = path.posix.join(dir, args.path);
-        const found = resolveInFileMap(joined, files);
-        if (found) return { path: found, namespace: 'virtual' };
+        const importerDirectory = path.posix.dirname(args.importer);
+        const joinedPath = path.posix.join(importerDirectory, args.path);
+        const resolvedPath = resolveVirtualFilePath(joinedPath, files);
+        if (resolvedPath) return { path: resolvedPath, namespace: 'virtual' };
         return undefined;
       }
 
-      // Bare specifier — let cdnExternalsPlugin handle
       return undefined;
     });
 
     build.onLoad({ filter: /.*/, namespace: 'virtual' }, (args) => {
       const content = files[args.path];
       if (content !== undefined) {
-        return { contents: content, loader: getLoader(args.path) };
+        return { contents: content, loader: getEsbuildLoader(args.path) };
       }
       return undefined;
     });
   },
 });
 
-/**
- * Compile a multi-file Remotion project into an IIFE bundle.
- */
+const normalizeVirtualFiles = (rawFiles: Record<string, string>): Record<string, string> => {
+  const normalizedFiles: Record<string, string> = {};
+
+  for (const [filePath, fileContents] of Object.entries(rawFiles)) {
+    normalizedFiles[filePath.replace(/^\/+/, '')] = fileContents;
+  }
+
+  return normalizedFiles;
+};
+
+const collectRequiredPackages = (bundleCode: string): Set<string> => {
+  const requiredPackages = new Set<string>();
+  const requireCallPattern = /require\(["']([^"']+)["']\)/g;
+  let match: RegExpExecArray | null;
+
+  while ((match = requireCallPattern.exec(bundleCode)) !== null) {
+    requiredPackages.add(match[1]);
+  }
+
+  return requiredPackages;
+};
+
+const buildEsmUrl = (packageName: string): string => {
+  const remotionPackageMatch = packageName.match(/^(@remotion\/[^/]+)(\/.*)?$/);
+  if (remotionPackageMatch) {
+    return `https://esm.sh/${remotionPackageMatch[1]}@4${remotionPackageMatch[2] || ''}?${REMOTION_EXTERNAL_QUERY}`;
+  }
+
+  return `https://esm.sh/${packageName}`;
+};
+
+const buildImportMapEntries = (requiredPackages: Set<string>): Record<string, string> => {
+  const importMapEntries: Record<string, string> = {
+    'react': 'https://esm.sh/react@18.3.1',
+    'react/': 'https://esm.sh/react@18.3.1/',
+    'react-dom': 'https://esm.sh/react-dom@18.3.1',
+    'react-dom/': 'https://esm.sh/react-dom@18.3.1/',
+    'remotion': `https://esm.sh/remotion@4?${REACT_EXTERNAL_QUERY}`,
+    'remotion/': 'https://esm.sh/remotion@4/',
+    '@remotion/player': `https://esm.sh/@remotion/player@4?${REMOTION_EXTERNAL_QUERY}`,
+  };
+
+  for (const packageName of requiredPackages) {
+    if (packageName.startsWith('@remotion/') && !importMapEntries[packageName]) {
+      importMapEntries[packageName] = buildEsmUrl(packageName);
+
+      const basePackageMatch = packageName.match(/^(@remotion\/[^/]+)/);
+      if (basePackageMatch) {
+        const packagePrefix = `${basePackageMatch[1]}/`;
+        if (!importMapEntries[packagePrefix]) {
+          importMapEntries[packagePrefix] = `https://esm.sh/${basePackageMatch[1]}@4/`;
+        }
+      }
+    }
+  }
+
+  return importMapEntries;
+};
+
+const buildExtraPackageList = (requiredPackages: Set<string>): string[] => {
+  return Array.from(requiredPackages).filter(
+    packageName => packageName.startsWith('@remotion/') && !CORE_REMOTION_PACKAGES.has(packageName),
+  );
+};
+
+const buildResolvedRemotionMeta = (meta?: RemotionMeta): Required<RemotionMeta> => {
+  return {
+    durationInFrames: meta?.durationInFrames || DEFAULT_REMOTION_META.durationInFrames,
+    fps: meta?.fps || DEFAULT_REMOTION_META.fps,
+    width: meta?.width || DEFAULT_REMOTION_META.width,
+    height: meta?.height || DEFAULT_REMOTION_META.height,
+  };
+};
+
+// ── Public API ──
+
 export const compileRemotionFiles = async (
   rawFiles: Record<string, string>,
   entryPoint?: string,
 ): Promise<string> => {
-  // Normalize file keys: strip leading slashes (remotion-mcp-app uses /src/Video.tsx)
-  const files: Record<string, string> = {};
-  for (const [key, value] of Object.entries(rawFiles)) {
-    files[key.replace(/^\/+/, '')] = value;
+  const normalizedFiles = normalizeVirtualFiles(rawFiles);
+
+  const detectedEntryPoint = entryPoint || detectEntryPoint(normalizedFiles);
+  if (!detectedEntryPoint) throw new Error('No entry point found in files');
+
+  const resolvedEntryPoint = resolveVirtualFilePath(detectedEntryPoint, normalizedFiles);
+  if (!resolvedEntryPoint) {
+    throw new Error(`Entry point "${detectedEntryPoint}" not found in files map. Available: ${Object.keys(normalizedFiles).join(', ')}`);
   }
 
-  const entry = entryPoint || detectEntryPoint(files);
-  if (!entry) throw new Error('No entry point found in files');
-
-  const resolved = resolveInFileMap(entry, files);
-  if (!resolved) throw new Error(`Entry point "${entry}" not found in files map. Available: ${Object.keys(files).join(', ')}`);
-
-  const result = await esbuild.build({
-    entryPoints: [resolved],
+  const buildResult = await esbuild.build({
+    entryPoints: [resolvedEntryPoint],
     bundle: true,
     format: 'iife',
     globalName: '__REMOTION_BUNDLE__',
     write: false,
-    plugins: [virtualFsPlugin(files), cdnExternalsPlugin],
+    plugins: [virtualFsPlugin(normalizedFiles), cdnExternalsPlugin],
     jsx: 'automatic',
     jsxImportSource: 'react',
     target: 'es2020',
     logLevel: 'silent',
   });
 
-  if (result.errors.length > 0) {
-    throw new Error(result.errors.map(e => e.text).join('\n'));
+  if (buildResult.errors.length > 0) {
+    throw new Error(buildResult.errors.map(error => error.text).join('\n'));
   }
 
-  return result.outputFiles[0].text;
+  return buildResult.outputFiles[0].text;
 };
 
-/**
- * Build a complete HTML page that:
- * 1. Loads React 18 + Remotion from esm.sh CDN
- * 2. Shims require() for the IIFE bundle
- * 3. Runs the compiled bundle
- * 4. Renders the component with @remotion/player
- *
- * Accepts either a files map (multi-file) or a single source string (single-file).
- */
 export interface RemotionMeta {
   durationInFrames?: number;
   fps?: number;
@@ -197,84 +260,14 @@ export const buildPlayerHTML = async (
     : filesOrSource;
 
   const bundle = await compileRemotionFiles(files, entryPoint);
-
-  // Scan the compiled IIFE bundle for all require("...") calls to know which
-  // extra @remotion/* packages to pre-load (e.g. @remotion/transitions).
-  const allRequires = new Set<string>();
-  const requireRegex = /require\(["']([^"']+)["']\)/g;
-  let reqMatch;
-  while ((reqMatch = requireRegex.exec(bundle)) !== null) {
-    allRequires.add(reqMatch[1]);
-  }
-
-  // Build import map with ?external= for named packages AND trailing-slash
-  // prefix entries for sub-paths. This is critical:
-  //
-  // - ?external=react,react-dom on remotion makes it emit `import 'react'` (bare)
-  //   → import map resolves to shared instance ✓
-  // - ?external=react,react-dom,remotion on @remotion/* makes them share remotion ✓
-  // - Trailing-slash entries (e.g. "remotion/" → "https://esm.sh/remotion@4/")
-  //   catch internal sub-path imports like "remotion/no-react" that esm.sh emits ✓
-  //
-  // Without the trailing-slash entries, the browser fails with
-  // "Failed to resolve module specifier 'remotion/no-react'"
-
-  const EXT_REACT = 'external=react,react-dom';
-  const EXT_ALL = 'external=react,react-dom,remotion';
-
-  // esm.sh URL builder for @remotion/* packages detected in the bundle
-  function esmUrl(pkg: string): string {
-    const scoped = pkg.match(/^(@remotion\/[^/]+)(\/.*)?$/);
-    if (scoped) return `https://esm.sh/${scoped[1]}@4${scoped[2] || ''}?${EXT_ALL}`;
-    return `https://esm.sh/${pkg}`;
-  }
-
-  const importMapEntries: Record<string, string> = {
-    // React — exact + trailing-slash for sub-paths (jsx-runtime, etc.)
-    'react': 'https://esm.sh/react@18.3.1',
-    'react/': 'https://esm.sh/react@18.3.1/',
-    'react-dom': 'https://esm.sh/react-dom@18.3.1',
-    'react-dom/': 'https://esm.sh/react-dom@18.3.1/',
-    // Remotion core — exact + trailing-slash for sub-paths (remotion/no-react, etc.)
-    'remotion': `https://esm.sh/remotion@4?${EXT_REACT}`,
-    'remotion/': 'https://esm.sh/remotion@4/',
-    // Remotion player
-    '@remotion/player': `https://esm.sh/@remotion/player@4?${EXT_ALL}`,
-  };
-
-  // Add specific entries for every @remotion/* package found in the bundle
-  for (const pkg of allRequires) {
-    if (pkg.startsWith('@remotion/') && !importMapEntries[pkg]) {
-      importMapEntries[pkg] = esmUrl(pkg);
-      // Also add trailing-slash for the base package to catch sub-path imports
-      const baseMatch = pkg.match(/^(@remotion\/[^/]+)/);
-      if (baseMatch) {
-        const baseSlash = baseMatch[1] + '/';
-        if (!importMapEntries[baseSlash]) {
-          importMapEntries[baseSlash] = `https://esm.sh/${baseMatch[1]}@4/`;
-        }
-      }
-    }
-  }
-
-  // Extra @remotion/* packages to pre-load at runtime (for the require shim)
-  const corePackages = new Set([
-    'react', 'react-dom', 'react-dom/client', 'react/jsx-runtime',
-    'react/jsx-dev-runtime', 'remotion', '@remotion/player',
-  ]);
-  const extraPkgs = Array.from(allRequires).filter(
-    pkg => pkg.startsWith('@remotion/') && !corePackages.has(pkg)
-  );
+  const requiredPackages = collectRequiredPackages(bundle);
+  const importMapEntries = buildImportMapEntries(requiredPackages);
+  const extraPackages = buildExtraPackageList(requiredPackages);
+  const resolvedMeta = buildResolvedRemotionMeta(meta);
 
   const importMapJson = JSON.stringify({ imports: importMapEntries }, null, 2);
-  const extraPkgsJson = JSON.stringify(extraPkgs);
-
-  const metaJson = JSON.stringify({
-    durationInFrames: meta?.durationInFrames || 150,
-    fps: meta?.fps || 30,
-    width: meta?.width || 1920,
-    height: meta?.height || 1080,
-  });
+  const extraPackagesJson = JSON.stringify(extraPackages);
+  const metaJson = JSON.stringify(resolvedMeta);
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -329,7 +322,7 @@ export const buildPlayerHTML = async (
     }
 
     // Phase 2: Load extra @remotion/* packages via import map
-    const extraPkgs = ${extraPkgsJson};
+    const extraPkgs = ${extraPackagesJson};
     const extraModules = {};
     if (extraPkgs.length > 0) {
       const el = root.querySelector('.loading');

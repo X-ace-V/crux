@@ -1,4 +1,4 @@
-// services/mcp.ts
+// services/mcp/mcp.ts
 import { isConnectorConnected } from './connectors.js';
 import { MCP_AUTH_CONFIGS, initCustomMCPs, isCustomMCP } from './mcpAuth.js';
 import { createLogger } from '../../utils/logger.js';
@@ -32,69 +32,65 @@ export interface MCPInfo {
   available?: boolean;
 }
 
-/** Map internal auth types to client-safe values (strip "opencode" references) */
+// ── Helpers ──
+
 const sanitizeAuthType = (authType: string): string => {
   if (authType === 'opencode_oauth') return 'oauth';
   return authType;
 };
 
+const buildMcpInfo = (
+  id: string,
+  name: string,
+  connected: boolean,
+  authType: string,
+  username?: string,
+): MCPInfo => {
+  const mcpInfo: MCPInfo = {
+    id,
+    name,
+    connected,
+    authType: sanitizeAuthType(authType),
+  };
 
-/**
- * Build MCP configuration for OpenCode startup.
- * Returns empty config — MCPs are added on-demand via client.mcp.add() with
- * enabled:true when the user connects them. This avoids the problem where
- * pre-registered MCPs (enabled:false) can't be updated or removed via the SDK,
- * leaving tools undiscoverable even after connect().
- */
+  if (username && isCustomMCP(username, id)) {
+    mcpInfo.isCustom = true;
+  }
+
+  return mcpInfo;
+};
+
+// ── Public API ──
+
+// MCPs are added on demand through `client.mcp.add()` when a user connects them.
+// Keeping startup config empty avoids stale disabled registrations that the SDK cannot update cleanly.
 export const buildMCPConfig = async (_userId?: string, _username?: string): Promise<MCPConfig> => {
   return {};
 };
 
-/**
- * Get list of connected MCPs (for plus menu)
- * Only returns MCPs that are actually connected by the user
- */
 export const getConnectedMCPList = async (userId?: string, username?: string): Promise<MCPInfo[]> => {
   if (username) initCustomMCPs(username);
-  const connectedMCPs: MCPInfo[] = [];
+  const connectedMcps: MCPInfo[] = [];
 
   for (const [id, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
     const connected = userId ? await isConnectorConnected(userId, id) : false;
     if (!connected) continue;
 
-    const info: MCPInfo = {
-      id,
-      name: authConfig.name,
-      connected: true,
-      authType: sanitizeAuthType(authConfig.authType),
-    };
-    if (username && isCustomMCP(username, id)) info.isCustom = true;
-    connectedMCPs.push(info);
+    connectedMcps.push(buildMcpInfo(id, authConfig.name, true, authConfig.authType, username));
   }
 
-  return connectedMCPs;
+  return connectedMcps;
 };
 
-/**
- * Get list of all available MCPs (for connection UI)
- * Iterates MCP_AUTH_CONFIGS as source of truth (includes both built-in and custom MCPs)
- */
 export const getAllMCPList = async (userId?: string, username?: string): Promise<MCPInfo[]> => {
   if (username) initCustomMCPs(username);
-  const allMCPs: MCPInfo[] = [];
+  const allMcps: MCPInfo[] = [];
 
   for (const [id, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
     const connected = userId ? await isConnectorConnected(userId, id) : false;
     if (connected) log.info(`[getAllMCPList] ${id} connected=true for user ${userId}`);
-    const info: MCPInfo = {
-      id,
-      name: authConfig.name,
-      connected,
-      authType: sanitizeAuthType(authConfig.authType),
-    };
-    if (username && isCustomMCP(username, id)) info.isCustom = true;
-    allMCPs.push(info);
+    allMcps.push(buildMcpInfo(id, authConfig.name, connected, authConfig.authType, username));
   }
 
-  return allMCPs;
+  return allMcps;
 };
