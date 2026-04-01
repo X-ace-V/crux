@@ -1,21 +1,29 @@
+// auth/auth.ts
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { prisma } from "../lib/prisma.js";
 
+const MIN_PASSWORD_LENGTH = 8;
+const MAX_PASSWORD_LENGTH = 128;
+const SESSION_EXPIRY_SECONDS = 60 * 60 * 24 * 30;
+const SESSION_REFRESH_INTERVAL_SECONDS = 60 * 60 * 24;
+const COOKIE_CACHE_MAX_AGE_SECONDS = 5 * 60;
+const DEFAULT_AUTH_BASE_URL = "http://localhost:3000";
+const AUTH_BASE_PATH = "/api/auth";
+const TRUSTED_ORIGINS = ["http://localhost:5173", "chrome-extension://*"];
+
 const authOptions: BetterAuthOptions = {
-  baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
-  basePath: "/api/auth",
+  baseURL: process.env.BETTER_AUTH_URL || DEFAULT_AUTH_BASE_URL,
+  basePath: AUTH_BASE_PATH,
   database: prismaAdapter(prisma, { provider: "postgresql" }),
 
   emailAndPassword: {
     enabled: true,
-    minPasswordLength: 8,
-    maxPasswordLength: 128,
+    minPasswordLength: MIN_PASSWORD_LENGTH,
+    maxPasswordLength: MAX_PASSWORD_LENGTH,
     password: {
       async hash(password: string) {
-        // Better Auth calls hash() during BOTH sign-up AND sign-in.
-        // Only validate strength during sign-up — but we can't distinguish here,
-        // so validation is handled separately in the sign-up flow below.
+        // better-auth invokes hash() on both sign-up and sign-in — password strength validation must live in the sign-up route, not here
         const { hashPassword } = await import("better-auth/crypto");
         return hashPassword(password);
       },
@@ -36,15 +44,15 @@ const authOptions: BetterAuthOptions = {
   },
 
   session: {
-    expiresIn: 60 * 60 * 24 * 30, // 30 days
-    updateAge: 60 * 60 * 24,      // refresh daily
+    expiresIn: SESSION_EXPIRY_SECONDS,
+    updateAge: SESSION_REFRESH_INTERVAL_SECONDS,
     cookieCache: {
       enabled: true,
-      maxAge: 5 * 60, // 5 min cache
+      maxAge: COOKIE_CACHE_MAX_AGE_SECONDS,
     },
   },
 
-  trustedOrigins: ["http://localhost:5173", "chrome-extension://*"],
+  trustedOrigins: TRUSTED_ORIGINS,
 };
 
 export const auth = betterAuth(authOptions);
