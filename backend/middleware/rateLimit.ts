@@ -12,7 +12,7 @@
 import type { FastifyRequest } from 'fastify';
 import type { RateLimitOptions } from '@fastify/rate-limit';
 
-// ─── Tier definitions ────────────────────────────────────────────────
+// ── Tier Definitions ──
 
 /** Global default — applied to every route unless overridden */
 export const GLOBAL_RATE_LIMIT = {
@@ -43,25 +43,21 @@ const TIERS = {
 
 export type RateLimitTier = keyof typeof TIERS;
 
-// ─── Key generator ───────────────────────────────────────────────────
+// ── Key Generator ──
 
 /**
- * Returns userId for authenticated requests, IP for everything else.
- * This ensures per-user fairness (one bad actor can't exhaust limits
- * for everyone behind the same NAT).
+ * Uses userId for authenticated requests to prevent one bad actor from exhausting
+ * limits for everyone behind the same NAT. Falls back to IP for unauthenticated.
  */
 export const rateLimitKeyGenerator = (req: FastifyRequest): string => {
   const userId = (req as any).authUser?.id;
   return userId || req.ip;
 };
 
-// ─── Route-level config helper ───────────────────────────────────────
+// ── Route-Level Config Helper ──
 
 /**
- * Returns a Fastify route `config.rateLimit` object for the given tier.
- *
- * Usage in routes/index.ts:
- *   fastify.post('/api/chat', { config: { rateLimit: rl('chat') } }, chatRoute);
+ * Usage: `{ config: { rateLimit: rl('chat') } }` in route options.
  */
 export const rl = (tier: RateLimitTier): RateLimitOptions => {
   return {
@@ -71,15 +67,14 @@ export const rl = (tier: RateLimitTier): RateLimitOptions => {
   };
 };
 
-// ─── SSE connection limiter ──────────────────────────────────────────
+// ── SSE Connection Limiter ──
 
 const MAX_SSE_PER_IP = 5;
 const sseConnections = new Map<string, number>();
 
 /**
- * Check whether a new SSE connection should be allowed for this IP.
- * Returns true if under the limit, false if the IP is at capacity.
- * Automatically increments the counter on success.
+ * Returns false if IP is at capacity. Increments counter on success —
+ * caller must pair with releaseSSESlot on disconnect.
  */
 export const acquireSSESlot = (ip: string): boolean => {
   const current = sseConnections.get(ip) || 0;
@@ -88,9 +83,6 @@ export const acquireSSESlot = (ip: string): boolean => {
   return true;
 };
 
-/**
- * Release an SSE connection slot when a client disconnects.
- */
 export const releaseSSESlot = (ip: string): void => {
   const current = sseConnections.get(ip) || 0;
   if (current <= 1) {
