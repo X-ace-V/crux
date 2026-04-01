@@ -16,10 +16,7 @@ const __dirname = path.dirname(__filename);
 
 // ── Types ──
 
-/**
- * SDK-compatible agent config (injected via OPENCODE_CONFIG_CONTENT).
- * Uses correct SDK v2 field names: prompt, permission, steps.
- */
+// Injected via OPENCODE_CONFIG_CONTENT — must use SDK v2 field names (prompt, permission, steps), not deprecated ones.
 export interface AgentConfig {
   prompt?: string;
   description?: string;
@@ -48,10 +45,7 @@ export interface PermissionConfig {
 type PermissionLevel = 'ask' | 'allow' | 'deny';
 type PermissionValue = PermissionLevel | Record<string, PermissionLevel>;
 
-/**
- * Extended definition used for API responses and internal lookups.
- * Keeps backward compatibility with the previous agentRegistry shape.
- */
+// Shape matches the previous agentRegistry — changing fields will break API consumers.
 export interface CruxAgentDefinition {
   id: string;
   displayName: string;
@@ -76,10 +70,6 @@ interface AgentFrontmatter {
 
 // ── Parsing ──
 
-/**
- * Parse a markdown file with YAML frontmatter delimited by `---`.
- * Returns the parsed frontmatter object and the markdown body.
- */
 function parseFrontmatterAndBody(content: string): { frontmatter: AgentFrontmatter; body: string } {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
   if (!match) {
@@ -90,24 +80,20 @@ function parseFrontmatterAndBody(content: string): { frontmatter: AgentFrontmatt
   return { frontmatter, body };
 }
 
-/**
- * Validate required frontmatter fields.
- */
-function validateFrontmatter(fm: AgentFrontmatter, filePath: string): void {
+function validateFrontmatter(frontmatter: AgentFrontmatter, filePath: string): void {
   const required: (keyof AgentFrontmatter)[] = ['name', 'displayName', 'description', 'mode', 'color'];
   for (const key of required) {
-    if (!fm[key]) {
+    if (!frontmatter[key]) {
       throw new Error(`Agent file ${filePath} missing required frontmatter field: ${key}`);
     }
   }
-  if (fm.mode !== 'primary' && fm.mode !== 'subagent') {
-    throw new Error(`Agent file ${filePath} has invalid mode: ${fm.mode} (must be "primary" or "subagent")`);
+  if (frontmatter.mode !== 'primary' && frontmatter.mode !== 'subagent') {
+    throw new Error(`Agent file ${filePath} has invalid mode: ${frontmatter.mode} (must be "primary" or "subagent")`);
   }
 }
 
 // ── SDK-provided agents ──
-// These agents are built into the OpenCode SDK and shouldn't be redefined.
-// We include their IDs so chat.ts validation accepts them alongside our custom agents.
+// Built into the SDK — included here so chat.ts validation accepts them alongside custom agents.
 const SDK_AGENT_IDS = ['build', 'planner'];
 
 // ── Loading ──
@@ -116,27 +102,20 @@ let cachedDefinitions: CruxAgentDefinition[] | null = null;
 let cachedMap: Map<string, CruxAgentDefinition> | null = null;
 let cachedIds: Set<string> | null = null;
 
-/**
- * Find the agent .md file inside a subdirectory.
- * Looks for <dirName>.md first, then falls back to the first .md file found.
- */
+// Falls back to the first .md file if <dirName>.md doesn't exist.
 function findAgentFile(dirPath: string, dirName: string): string | null {
   const preferredFile = path.join(dirPath, `${dirName}.md`);
   if (fs.existsSync(preferredFile)) return preferredFile;
 
-  const mdFiles = fs.readdirSync(dirPath).filter(f => f.endsWith('.md'));
+  const mdFiles = fs.readdirSync(dirPath).filter(filename => filename.endsWith('.md'));
   return mdFiles.length > 0 ? path.join(dirPath, mdFiles[0]) : null;
 }
 
 /**
- * Read all agent definitions from backend/.agents/<name>/<name>.md,
- * parse YAML frontmatter + markdown body, return CruxAgentDefinition[].
- *
- * Directory structure:
+ * Expected directory structure:
  *   .agents/
  *     build/build.md
  *     reviewer/reviewer.md
- *     ...
  */
 export function loadAgents(): CruxAgentDefinition[] {
   if (cachedDefinitions) return cachedDefinitions;
@@ -151,7 +130,7 @@ export function loadAgents(): CruxAgentDefinition[] {
   }
 
   const entries = fs.readdirSync(agentsDir, { withFileTypes: true });
-  const subdirs = entries.filter(e => e.isDirectory()).map(e => e.name).sort();
+  const subdirs = entries.filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
   const definitions: CruxAgentDefinition[] = [];
 
   for (const dirName of subdirs) {
@@ -193,53 +172,41 @@ export function loadAgents(): CruxAgentDefinition[] {
   }
 
   cachedDefinitions = definitions;
-  cachedMap = new Map(definitions.map(d => [d.id, d]));
-  cachedIds = new Set([...SDK_AGENT_IDS, ...definitions.map(d => d.id)]);
+  cachedMap = new Map(definitions.map(agent => [agent.id, agent]));
+  cachedIds = new Set([...SDK_AGENT_IDS, ...definitions.map(agent => agent.id)]);
 
-  log.info(`Loaded ${definitions.length} agents from .agents/: ${definitions.map(d => d.id).join(', ')}`);
+  log.info(`Loaded ${definitions.length} agents from .agents/: ${definitions.map(agent => agent.id).join(', ')}`);
   log.info(`SDK-provided agents: ${SDK_AGENT_IDS.join(', ')}`);
   return cachedDefinitions;
 }
 
 // ── Exports (same API surface as previous agentRegistry) ──
 
-/**
- * Build the `agent` section for OPENCODE_CONFIG_CONTENT.
- * Returns Record<agentId, AgentConfig> consumed by the OpenCode SDK.
- */
+// Output becomes the `agent` key in OPENCODE_CONFIG_CONTENT — consumed directly by the SDK.
 export const buildAgentConfig = (): Record<string, AgentConfig> => {
   const definitions = loadAgents();
   const config: Record<string, AgentConfig> = {};
-  for (const def of definitions) {
-    config[def.id] = { ...def.config };
+  for (const definition of definitions) {
+    config[definition.id] = { ...definition.config };
   }
 
   // Log agent config summary so we can verify what's being injected into the SDK
-  for (const [id, cfg] of Object.entries(config)) {
-    log.debug(`Config for "${id}": mode=${cfg.mode}, steps=${cfg.steps ?? '-'}, permission=${JSON.stringify(cfg.permission ?? {})}, prompt=${cfg.prompt ? cfg.prompt.substring(0, 60) + '...' : 'none'}`);
+  for (const [id, agentConfig] of Object.entries(config)) {
+    log.debug(`Config for "${id}": mode=${agentConfig.mode}, steps=${agentConfig.steps ?? '-'}, permission=${JSON.stringify(agentConfig.permission ?? {})}, prompt=${agentConfig.prompt ? agentConfig.prompt.substring(0, 60) + '...' : 'none'}`);
   }
 
   return config;
 };
 
-/**
- * Return all agent definitions (for API responses).
- */
 export const getAgentDefinitions = (): CruxAgentDefinition[] => {
   return loadAgents();
 };
 
-/**
- * Look up a single agent definition by ID.
- */
 export const getAgentDefinition = (id: string): CruxAgentDefinition | undefined => {
   loadAgents();
   return cachedMap!.get(id);
 };
 
-/**
- * Get the set of valid agent IDs (for validation).
- */
 export const getAgentIds = (): Set<string> => {
   loadAgents();
   return cachedIds!;
