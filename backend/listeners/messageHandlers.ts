@@ -64,24 +64,19 @@ export interface MessageUpdatedProperties {
 }
 
 /**
- * Ensure SDK messageId is mapped to DB messageId
- * Call this before any database operations
+ * Must be called before any DB operations — creates SDK→DB ID mapping if missing.
  */
 const ensureMessageIdMapping = async (sdkMessageId: string, sessionId: string, sessionState: SessionState): Promise<string | null> => {
-  // Already mapped?
   if (hasMessageIdMapping(sdkMessageId, sessionState)) {
     return getDbMessageId(sdkMessageId, sessionState);
   }
 
-  // Already attempted mapping for this ID?
   if (sessionState.mappingAttempted.has(sdkMessageId)) {
     return null;
   }
 
-  // Mark as attempted
   sessionState.mappingAttempted.add(sdkMessageId);
 
-  // Look up the DB messageId
   const dbMessageId = await getLastEmptyAssistantMessageId(sessionId);
 
   if (dbMessageId) {
@@ -110,19 +105,14 @@ const ensureMessageIdMapping = async (sdkMessageId: string, sessionId: string, s
   return null;
 };
 
-/**
- * Save a part to the database using the mapped DB messageId
- */
 const savePartToDatabase = async (
   sessionId: string,
   sdkMessageId: string,
   part: any,
   sessionState: SessionState,
 ): Promise<boolean> => {
-  // Get or create mapping
   let dbMessageId = getDbMessageId(sdkMessageId, sessionState);
 
-  // If no mapping exists yet, try to create one
   if (dbMessageId === sdkMessageId && !hasMessageIdMapping(sdkMessageId, sessionState)) {
     const mappedId = await ensureMessageIdMapping(sdkMessageId, sessionId, sessionState);
     if (mappedId) {
@@ -146,10 +136,44 @@ const savePartToDatabase = async (
 };
 
 /**
- * Handle message.part.updated events
- * - Stores parts incrementally to state AND database
- * - Sends SSE events for frontend real-time updates
+ * Side effect: sets parsed.data.imageId — caller includes it in the SSE payload.
  */
+function persistGeneratedImage(parsed: any, sessionState: SessionState): void {
+  const username = sessionState.username;
+  const tempPath = parsed.data.tempPath;
+
+  if (!username || !fs.existsSync(tempPath)) {
+    if (username) log.warn(`Image gen temp file not found: ${tempPath}`);
+    return;
+  }
+
+  try {
+    const imageId = randomUUID();
+    const { imageGeneratedPath } = getUserPaths(username);
+    if (!fs.existsSync(imageGeneratedPath)) fs.mkdirSync(imageGeneratedPath, { recursive: true });
+    const ext = parsed.data.mimeType === 'image/jpeg' ? '.jpg' : '.png';
+    const filename = `${imageId}${ext}`;
+    const filePath = `${imageGeneratedPath}/${filename}`;
+    const buffer = fs.readFileSync(tempPath);
+    fs.writeFileSync(filePath, buffer);
+    registerGeneratedImage(imageId, filename, filePath, parsed.data.mimeType || 'image/png', buffer.length, username);
+    parsed.data.imageId = imageId;
+
+    // Channel delivery needs the file inside the sandbox
+    if (sessionState.sandboxPath) {
+      try { fs.writeFileSync(`${sessionState.sandboxPath}/${filename}`, buffer); } catch {}
+    }
+
+    const selected = parsed.data.selectedModel || sessionState.currentImageModel || 'gemini (default)';
+    const usedBy = parsed.data.usedProvider || 'unknown';
+    log.info(`Saved generated image: ${imageId} (${buffer.length} bytes) from temp: ${tempPath} [selected: ${selected}, usedBy: ${usedBy}]`);
+
+    try { fs.unlinkSync(tempPath); } catch {}
+  } catch (err) {
+    log.error('Failed to save generated image:', err);
+  }
+}
+
 export const handleMessagePartUpdated = async (properties: MessagePartProperties, sessionState: SessionState): Promise<void> => {
   const part = properties.part;
   if (!part) return;
@@ -158,30 +182,24 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
   const partId: string = part.id;
   const sessionId = sessionState.sessionId;
 
-  // Skip user messages
   if (sessionState.messageRoles.get(messageId) === 'user') {
     return;
   }
 
-  // Track assistant message ID and process queued diffs
   const isNewAssistantMessage = sessionState.currentAssistantMessageId !== messageId;
   sessionState.currentAssistantMessageId = messageId;
 
-  // Get or create message state (using SDK messageId for in-memory tracking)
+  // SDK messageId for in-memory tracking — DB ID resolved at save time
   const msgState = getMessageState(messageId, sessionId, sessionState);
 
-  // Register SDK->DB mapping on first encounter
   if (isNewAssistantMessage && sessionId) {
     log.debug(`New assistant message detected: ${messageId}`);
-
-    // Ensure mapping exists before any DB operations
     await ensureMessageIdMapping(messageId, sessionId, sessionState);
 
     // Process any diffs that arrived before we had a messageId
     processQueuedDiffs(messageId, sessionId, sessionState);
   }
 
-  // Check if this part already exists (for detecting new vs update)
   const isNewPart = !msgState.reasoningParts.has(partId) &&
                     !msgState.textParts.has(partId) &&
                     !msgState.toolCalls.has(partId);
@@ -192,7 +210,6 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
 
     log.debug(`Reasoning: ${part.text.substring(0, 50)}...`);
 
-    // Store to DB incrementally (using mapped ID)
     if (sessionId) {
       savePartToDatabase(sessionId, messageId, {
         id: reasoningPart.id,
@@ -205,7 +222,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
 
     onChannelReasoning(sessionState, part.text);
 
-    // Send SSE - frontend should APPEND to thinking panel
+    // Frontend should APPEND to thinking panel, not replace
     sendSSE('agent_reasoning', {
       id: partId,
       messageId: messageId,
@@ -219,14 +236,13 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
     });
   }
 
-  // TEXT (final response)
+  // TEXT
   else if (part.type === 'text' && part.text) {
     const textPart = addTextPart(messageId, partId, part.text, sessionState);
     const textJustStarted = msgState.textParts.size === 1 && isNewPart;
 
     log.debug(`Text: ${part.text.substring(0, 50)}...`);
 
-    // Store to DB incrementally (using mapped ID)
     if (sessionId) {
       savePartToDatabase(sessionId, messageId, {
         id: textPart.id,
@@ -237,7 +253,6 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
       }, sessionState);
     }
 
-    // Send SSE
     sendSSE('agent_stream', {
       id: partId,
       messageId: messageId,
@@ -273,45 +288,17 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
     log.info(`Tool: ${toolName} - ${status}`);
 
     // Debug logging for MCP App responses (Excalidraw, etc.)
-    if (toolName.includes('excalidraw') || toolName === 'create_view' || toolName === 'read_me' || toolName.includes('canva') || toolName.includes('design') || toolName.includes('stitch')) {
+    const isMcpAppTool = toolName.includes('excalidraw') || toolName === 'create_view' || toolName === 'read_me' || toolName.includes('canva') || toolName.includes('design') || toolName.includes('stitch');
+    if (isMcpAppTool) {
       log.debug('MCP app full part.state:', JSON.stringify(part.state, null, 2));
     }
 
     const parsed = parseToolData(toolName, input, output, status, metadata);
 
-    // Image generation: read from temp file, copy to user dir, set imageId
-    if (parsed.data?.appType === 'image_gen' && parsed.data?.tempPath && status === 'completed') {
-      const username = sessionState.username;
-      const tempPath = parsed.data.tempPath;
-      if (username && fs.existsSync(tempPath)) {
-        try {
-          const imageId = randomUUID();
-          const { imageGeneratedPath } = getUserPaths(username);
-          if (!fs.existsSync(imageGeneratedPath)) fs.mkdirSync(imageGeneratedPath, { recursive: true });
-          const ext = parsed.data.mimeType === 'image/jpeg' ? '.jpg' : '.png';
-          const filename = `${imageId}${ext}`;
-          const filePath = `${imageGeneratedPath}/${filename}`;
-          // Copy from temp to user's permanent directory
-          const buffer = fs.readFileSync(tempPath);
-          fs.writeFileSync(filePath, buffer);
-          registerGeneratedImage(imageId, filename, filePath, parsed.data.mimeType || 'image/png', buffer.length, username);
-          parsed.data.imageId = imageId;
-          // Also copy to session sandbox so channel delivery can find it
-          if (sessionState.sandboxPath) {
-            const sandboxCopy = `${sessionState.sandboxPath}/${filename}`;
-            try { fs.writeFileSync(sandboxCopy, buffer); } catch {}
-          }
-          const imgModel = sessionState.currentImageModel || 'gemini (default)';
-          log.info(`Saved generated image: ${imageId} (${buffer.length} bytes) from temp: ${tempPath} [imageModel: ${imgModel}]`);
-          // Cleanup temp file
-          try { fs.unlinkSync(tempPath); } catch {}
-        } catch (err) {
-          log.error('Failed to save generated image:', err);
-        }
-      } else if (username) {
-        log.warn(`Image gen temp file not found: ${tempPath}`);
-      }
-      // Always strip tempPath — never expose filesystem paths over SSE or in DB
+    const isCompletedImageGen = parsed.data?.appType === 'image_gen' && parsed.data?.tempPath && status === 'completed';
+    if (isCompletedImageGen) {
+      persistGeneratedImage(parsed, sessionState);
+      // Never expose filesystem paths over SSE or in DB
       delete parsed.data.tempPath;
     }
 
@@ -328,7 +315,6 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
       sessionState,
     );
 
-    // Save ALL tool states to DB
     if (sessionId) {
       const toolPartForDb = {
         id: toolPart.id,
@@ -355,7 +341,6 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
 
     onChannelToolUpdate(sessionState, toolName, status, title);
 
-    // Send SSE
     sendSSE('agent_tool', {
       ...parsed,
       id: partId,
@@ -428,15 +413,13 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
 };
 
 /**
- * Handle message.updated events
- * - Tracks message roles
- * - Marks messages as complete (but doesn't save - that happens on session.idle)
+ * Tracks roles, surfaces provider errors, records usage on completion —
+ * but does NOT persist to DB (that happens on session.idle).
  */
 export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessionState: SessionState): void => {
   const info = properties.info;
   if (!info) return;
 
-  // Track message role
   if (info.id && info.role) {
     sessionState.messageRoles.set(info.id, info.role);
   }
@@ -461,32 +444,28 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
     });
   }
 
-  // Mark assistant messages as complete when done
   if (info.role === 'assistant' && info.time?.completed && info.id) {
     markMessageComplete(info.id, sessionState);
 
-    // Grab token breakdown before it gets cleared
+    // Must capture now — nulled after logTokenDistribution() below
     const breakdown = sessionState.lastTokenBreakdown;
 
-    // Record usage analytics
     const sessionId = sessionState.sessionId;
     if (sessionId && (info.cost !== undefined || info.tokens !== undefined)) {
       const dbMessageId = getDbMessageId(info.id, sessionState) || info.id;
-      const t = info.tokens as any;
-      const input = t?.input || 0;
-      const output = t?.output || 0;
-      const reasoning = t?.reasoning || 0;
-      const cacheRead = t?.cache?.read || 0;
-      const cacheWrite = t?.cache?.write || 0;
-      const total = t?.total || (input + output + reasoning);
+      const tokenCounts = info.tokens as any;
+      const input = tokenCounts?.input || 0;
+      const output = tokenCounts?.output || 0;
+      const reasoning = tokenCounts?.reasoning || 0;
+      const cacheRead = tokenCounts?.cache?.read || 0;
+      const cacheWrite = tokenCounts?.cache?.write || 0;
+      const total = tokenCounts?.total || (input + output + reasoning);
 
-      // Colored token summary
       const model = sessionState.currentModel || 'unknown';
       const totalK = (total / 1000).toFixed(1);
       const cost = (info.cost || 0).toFixed(4);
       log.success(`Complete | ${model} | ${totalK}k tokens (in:${input} out:${output}${reasoning ? ` reason:${reasoning}` : ''}) | $${cost}`);
 
-      // Token distribution breakdown
       if (breakdown) {
         breakdown.actualInput = input;
         breakdown.actualOutput = output;
@@ -508,7 +487,7 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
       );
     }
 
-    // Send completion event (but DON'T save to DB yet - wait for session.idle)
+    // Don't save to DB yet — session.idle handles persistence after all parts arrive
     sendSSE('message_complete', {
       id: info.id,
       sessionId: sessionState.sessionId,
@@ -536,15 +515,12 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
 };
 
 /**
- * Get current assistant message ID (for file diffs from sessionHandlers)
+ * Used by sessionHandlers to associate file diffs with the current message.
  */
 export const getCurrentAssistantMessageId = (sessionState: SessionState): string | null => {
   return sessionState.currentAssistantMessageId;
 };
 
-/**
- * Reset message tracking (call on new session)
- */
 export const resetMessageTracking = (sessionState: SessionState): void => {
   sessionState.messageRoles.clear();
   sessionState.currentAssistantMessageId = null;
@@ -553,7 +529,7 @@ export const resetMessageTracking = (sessionState: SessionState): void => {
 };
 
 /**
- * Set current assistant message ID manually (for cases where parts haven't arrived yet)
+ * For cases where parts haven't arrived yet but we need to associate diffs.
  */
 export const setCurrentAssistantMessageId = (messageId: string, sessionState: SessionState): void => {
   sessionState.currentAssistantMessageId = messageId;

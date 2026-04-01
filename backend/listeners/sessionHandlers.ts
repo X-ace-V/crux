@@ -34,12 +34,10 @@ export interface SessionDiffProperties {
   diff?: string;
 }
 
-// Helper to get the current or most recent message ID
 const getMessageIdForDiff = (sessionState: SessionState): string | null => {
   const currentId = getCurrentAssistantMessageId(sessionState);
   if (currentId) return currentId;
 
-  // Fallback: get from pending message IDs
   const pendingIds = getPendingMessageIds(sessionState);
   if (pendingIds.length > 0) {
     return pendingIds[pendingIds.length - 1];
@@ -52,7 +50,7 @@ export const handleSessionStatus = (properties: SessionStatusProperties, session
   const status = properties.status || properties;
   log.debug(`(${sessionState.sessionId}): ${JSON.stringify(status)}`);
 
-  // Clear pending diffs on session start
+  // Stale diffs from previous turn must not bleed into a new session
   if (status === 'started' || status?.state === 'started') {
     sessionState.pendingDiffs = [];
   }
@@ -61,8 +59,7 @@ export const handleSessionStatus = (properties: SessionStatusProperties, session
 };
 
 /**
- * Handle session.idle - THIS is when we save everything to DB
- * All parts have arrived, safe to finalize
+ * All parts have arrived — safe to finalize and persist to DB.
  */
 export const handleSessionIdle = async (sessionState: SessionState): Promise<void> => {
   const sessionId = sessionState.sessionId;
@@ -75,7 +72,6 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
 
     for (const sdkMessageId of pendingMessageIds) {
       try {
-        // Process any queued diffs first
         processQueuedDiffs(sdkMessageId, sessionId, sessionState);
 
         const dbMessageId = getDbMessageId(sdkMessageId, sessionState);
@@ -119,22 +115,17 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
       }
     }
 
-    // Deliver response to messaging channels (before clearing pending messages)
+    // Must deliver before clearing — channel handlers read pending message state
     await channelOnSessionIdle(sessionState).catch(err => {
       log.error('Channel delivery error:', err);
     });
 
-    // Clear all pending messages from memory
     clearAllPendingMessages(sessionState);
-
-    // Clear SDK->DB mappings for next batch
+    // Stale mappings would cause writes to wrong DB messages on next turn
     clearAllMessageIdMappings(sessionState);
-
-    // Clear any remaining queued diffs
     sessionState.pendingDiffs = [];
   }
 
-  // Notify frontend that session is idle (all work complete)
   sendSSE('session_idle', {
     idle: true,
     sessionId: sessionId,
@@ -142,7 +133,7 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
 };
 
 /**
- * Handle file diffs - associate with current assistant message
+ * Associates file diffs with the current assistant message, or queues them if no message yet.
  */
 export const handleSessionDiff = (properties: SessionDiffProperties, sessionState: SessionState): void => {
   const filePath = properties.path;
@@ -158,7 +149,6 @@ export const handleSessionDiff = (properties: SessionDiffProperties, sessionStat
   const sessionId = sessionState.sessionId;
   const messageId = getMessageIdForDiff(sessionState);
 
-  // If no messageId yet, queue the diff
   if (!messageId) {
     log.debug(`No messageId available, queuing diff for: ${filePath}`);
     sessionState.pendingDiffs.push({
@@ -167,7 +157,7 @@ export const handleSessionDiff = (properties: SessionDiffProperties, sessionStat
       timestamp: Date.now(),
     });
 
-    // Still send SSE for live updates
+    // Send SSE even when queuing — frontend needs live updates regardless
     const parsedDiff = parseDiff(diffString, filePath);
     sendSSE('file_change', {
       messageId: null,
@@ -179,13 +169,9 @@ export const handleSessionDiff = (properties: SessionDiffProperties, sessionStat
     return;
   }
 
-  // Process this diff
   processDiff(filePath, diffString, messageId, sessionId, sessionState);
 };
 
-/**
- * Process a single diff and store it
- */
 const processDiff = (
   filePath: string,
   diffString: string | undefined,
@@ -194,7 +180,7 @@ const processDiff = (
   sessionState: SessionState,
 ): void => {
   const parsedDiff = parseDiff(diffString, filePath);
-  // Use ULID for part ID to ensure proper chronological sorting
+  // ULID ensures proper chronological sorting when multiple diffs arrive in the same millisecond
   const partId = ulid();
 
   log.debug(`Processing diff for message: ${sdkMessageId}, path: ${filePath}`);
@@ -204,7 +190,6 @@ const processDiff = (
     hunksCount: parsedDiff.hunks.length,
   } : 'null');
 
-  // Store file diff with current message (using SDK messageId for in-memory state)
   if (parsedDiff) {
     const fileDiffPart = addFileDiffPart(
       sdkMessageId,
@@ -219,7 +204,6 @@ const processDiff = (
 
     log.debug(`Added diff part: ${fileDiffPart.id}, order: ${fileDiffPart.order}`);
 
-    // Store to DB incrementally using mapped DB messageId
     if (sessionId) {
       const dbMessageId = getDbMessageId(sdkMessageId, sessionState);
 
@@ -241,7 +225,6 @@ const processDiff = (
     }
   }
 
-  // Send SSE for real-time frontend update
   sendSSE('file_change', {
     messageId: sdkMessageId,
     sessionId: sessionId,
@@ -252,7 +235,7 @@ const processDiff = (
 };
 
 /**
- * Process any queued diffs (call this when messageId becomes available)
+ * Call when messageId becomes available — drains the pending diffs queue.
  */
 export const processQueuedDiffs = (sdkMessageId: string, sessionId: string | null, sessionState: SessionState): void => {
   if (sessionState.pendingDiffs.length === 0) return;
@@ -263,13 +246,9 @@ export const processQueuedDiffs = (sdkMessageId: string, sessionId: string | nul
     processDiff(pending.path, pending.diffString, sdkMessageId, sessionId, sessionState);
   }
 
-  // Clear the queue
   sessionState.pendingDiffs = [];
 };
 
-/**
- * Reset session tracking (call on new session start)
- */
 export const resetSessionTracking = (sessionState: SessionState): void => {
   sessionState.pendingDiffs = [];
   clearAllMessageIdMappings(sessionState);

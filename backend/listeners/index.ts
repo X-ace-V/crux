@@ -32,14 +32,10 @@ interface FileEditedProperties {
   file?: string;
 }
 
-/**
- * Start event listener for a specific session.
- * Uses the session's client and stores the abort controller on the session.
- */
 export const startEventListener = async (sessionState: SessionState): Promise<void> => {
   if (!sessionState.client) throw new Error('Client not initialized');
 
-  // Abort any previous listener for this session
+  // Prevents duplicate listeners on reconnect
   if (sessionState.eventAbortController) {
     sessionState.eventAbortController.abort();
   }
@@ -52,7 +48,6 @@ export const startEventListener = async (sessionState: SessionState): Promise<vo
     log.info(`Subscribed for session ${sessionState.sessionId}.`);
 
     for await (const event of events.stream as AsyncIterable<Event>) {
-      // Check if aborted
       if (abortController.signal.aborted) {
         log.info(`Aborted for session ${sessionState.sessionId}`);
         break;
@@ -119,7 +114,6 @@ export const startEventListener = async (sessionState: SessionState): Promise<vo
   }
 };
 
-// --- Todo Updated Handler ---
 function handleTodoUpdated(properties: TodoUpdatedProperties): void {
   const todos = properties.todos || [];
   log.debug(`Todo updated: ${todos.length} items`);
@@ -135,7 +129,6 @@ function handleTodoUpdated(properties: TodoUpdatedProperties): void {
   });
 }
 
-// --- File Edited Handler ---
 function handleFileEdited(properties: FileEditedProperties, sessionState: SessionState): void {
   const filePath = properties.file;
   log.debug(`File edited: ${filePath}`);
