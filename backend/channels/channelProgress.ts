@@ -5,6 +5,7 @@
 import { globalState, type SessionState } from '../state.js';
 import type { ChannelAdapter, ChannelType } from './types.js';
 
+// Platform connectors (WhatsApp, Telegram, Discord) — shared ref set by channelRouter at boot
 let adapters: Map<ChannelType, ChannelAdapter>;
 export const setAdaptersRef = (ref: Map<ChannelType, ChannelAdapter>): void => {
   adapters = ref;
@@ -12,28 +13,35 @@ export const setAdaptersRef = (ref: Map<ChannelType, ChannelAdapter>): void => {
 
 interface StreamState {
   typingInterval: ReturnType<typeof setInterval> | null;
-  // Status message (thinking/tool updates) — edited in place
   statusMessageId: string | null;
   statusCreatePromise: Promise<string | null> | null;
   lastStatusText: string;
   lastStatusAt: number;
-  // Text streaming — edited in place
   streamMessageId: string | null;
   streamCreatePromise: Promise<string | null> | null;
   lastStreamedText: string;
   lastStreamAt: number;
 }
 
-const streams = new Map<string, StreamState>();
+// One StreamState per active session — tracks typing, status, and text streaming message IDs
+const activeStreams = new Map<string, StreamState>();
 
+// ── Timing ──
 const TEXT_STREAM_INTERVAL_MS = 1500;
 const STATUS_DEBOUNCE_MS = 2000;
-export const STREAM_MESSAGE_MAX_LENGTH = 1900;
+const TYPING_REFRESH_INTERVAL_MS = 4000;
 
-const getStream = (sessionId: string): StreamState => {
-  let s = streams.get(sessionId);
-  if (!s) {
-    s = {
+// ── Stream Limits ──
+export const STREAM_MESSAGE_MAX_LENGTH = 1900;
+const MIN_TEXT_GROWTH = 20;
+const INITIAL_STREAM_THRESHOLD = 200;
+const TRUNCATION_SUFFIX_LENGTH = 4;
+const AGENT_DESCRIPTION_MAX_LENGTH = 80;
+
+const getOrCreateStream = (sessionId: string): StreamState => {
+  let streamState = activeStreams.get(sessionId);
+  if (!streamState) {
+    streamState = {
       typingInterval: null,
       statusMessageId: null,
       statusCreatePromise: null,
@@ -44,9 +52,9 @@ const getStream = (sessionId: string): StreamState => {
       lastStreamedText: '',
       lastStreamAt: 0,
     };
-    streams.set(sessionId, s);
+    activeStreams.set(sessionId, streamState);
   }
-  return s;
+  return streamState;
 };
 
 const getChannel = (sessionId: string) => {
@@ -58,127 +66,129 @@ const getChannel = (sessionId: string) => {
 };
 
 const refreshTyping = (sessionId: string): void => {
-  const ch = getChannel(sessionId);
-  if (ch) ch.adapter.sendTypingIndicator(ch.userId).catch(() => {});
+  const channel = getChannel(sessionId);
+  if (channel) channel.adapter.sendTypingIndicator(channel.userId).catch(() => {});
 };
 
 export const startTypingLoop = (sessionId: string): void => {
-  const s = getStream(sessionId);
-  if (s.typingInterval) return;
+  const streamState = getOrCreateStream(sessionId);
+  if (streamState.typingInterval) return;
   refreshTyping(sessionId);
-  s.typingInterval = setInterval(() => refreshTyping(sessionId), 4000);
+  streamState.typingInterval = setInterval(() => refreshTyping(sessionId), TYPING_REFRESH_INTERVAL_MS);
 };
 
 export const stopTypingLoop = (sessionId: string): void => {
-  const s = streams.get(sessionId);
-  if (s?.typingInterval) {
-    clearInterval(s.typingInterval);
-    s.typingInterval = null;
+  const streamState = activeStreams.get(sessionId);
+  if (streamState?.typingInterval) {
+    clearInterval(streamState.typingInterval);
+    streamState.typingInterval = null;
   }
 };
 
-// Send or edit the status message (thinking, tool running, etc.)
 const sendOrEditStatus = (sessionId: string, text: string): void => {
-  const s = getStream(sessionId);
+  const streamState = getOrCreateStream(sessionId);
   const now = Date.now();
-  if (text === s.lastStatusText && now - s.lastStatusAt < STATUS_DEBOUNCE_MS) return;
+  const isDuplicate = text === streamState.lastStatusText && now - streamState.lastStatusAt < STATUS_DEBOUNCE_MS;
+  if (isDuplicate) return;
 
-  const ch = getChannel(sessionId);
-  if (!ch) return;
+  const channel = getChannel(sessionId);
+  if (!channel) return;
 
-  s.lastStatusText = text;
-  s.lastStatusAt = now;
+  streamState.lastStatusText = text;
+  streamState.lastStatusAt = now;
 
-  if (s.statusMessageId && ch.adapter.editMessage) {
-    ch.adapter.editMessage(ch.userId, s.statusMessageId, text).catch(() => {});
-  } else if (!s.statusCreatePromise && ch.adapter.sendAndTrackMessage) {
-    const promise = ch.adapter.sendAndTrackMessage(ch.userId, text)
-      .then(msgId => { if (msgId) s.statusMessageId = msgId; return msgId; })
+  if (streamState.statusMessageId && channel.adapter.editMessage) {
+    channel.adapter.editMessage(channel.userId, streamState.statusMessageId, text).catch(() => {});
+  } else if (!streamState.statusCreatePromise && channel.adapter.sendAndTrackMessage) {
+    const promise = channel.adapter.sendAndTrackMessage(channel.userId, text)
+      .then(msgId => { if (msgId) streamState.statusMessageId = msgId; return msgId; })
       .catch(() => null)
-      .finally(() => { if (s.statusCreatePromise === promise) s.statusCreatePromise = null; });
-    s.statusCreatePromise = promise;
+      .finally(() => { if (streamState.statusCreatePromise === promise) streamState.statusCreatePromise = null; });
+    streamState.statusCreatePromise = promise;
   } else {
-    ch.adapter.sendTextMessage(ch.userId, text).catch(() => {});
+    channel.adapter.sendTextMessage(channel.userId, text).catch(() => {});
   }
 };
 
-// Delete the status message (when text streaming starts, status is no longer needed)
+// Once text streaming begins, the status message (thinking/tool indicators) is obsolete
 const clearStatusMessage = (sessionId: string): void => {
-  const s = streams.get(sessionId);
-  if (s) {
-    s.statusMessageId = null;
-    s.statusCreatePromise = null;
+  const streamState = activeStreams.get(sessionId);
+  if (streamState) {
+    streamState.statusMessageId = null;
+    streamState.statusCreatePromise = null;
   }
 };
 
-// Stream partial text by editing a single message
+// Edits a single message in-place — avoids flooding the chat with partial updates
 export const onChannelTextStream = (sessionState: SessionState, fullText: string): void => {
   const sessionId = sessionState.sessionId;
   if (!globalState.channelSessions.has(sessionId)) return;
 
-  const s = getStream(sessionId);
+  const streamStatus = getOrCreateStream(sessionId);
   const now = Date.now();
 
-  if (now - s.lastStreamAt < TEXT_STREAM_INTERVAL_MS) return;
-  if (fullText.length < s.lastStreamedText.length + 20 && fullText.length < 200) return;
+  const tooSoon = now - streamStatus.lastStreamAt < TEXT_STREAM_INTERVAL_MS;
+  const tooSmall = fullText.length < streamStatus.lastStreamedText.length + MIN_TEXT_GROWTH
+    && fullText.length < INITIAL_STREAM_THRESHOLD;
+  if (tooSoon || tooSmall) return;
 
-  s.lastStreamAt = now;
+  streamStatus.lastStreamAt = now;
 
-  const ch = getChannel(sessionId);
-  if (!ch) return;
-  if (!ch.adapter.sendAndTrackMessage || !ch.adapter.editMessage) return;
+  const channel = getChannel(sessionId);
+  if (!channel) return;
+  if (!channel.adapter.sendAndTrackMessage || !channel.adapter.editMessage) return;
 
-  const displayText = fullText.length > STREAM_MESSAGE_MAX_LENGTH - 4
-    ? fullText.substring(0, STREAM_MESSAGE_MAX_LENGTH - 4) + '...'
+  const displayText = fullText.length > STREAM_MESSAGE_MAX_LENGTH - TRUNCATION_SUFFIX_LENGTH
+    ? fullText.substring(0, STREAM_MESSAGE_MAX_LENGTH - TRUNCATION_SUFFIX_LENGTH) + '...'
     : fullText + ' ▍';
 
-  s.lastStreamedText = fullText;
+  streamStatus.lastStreamedText = fullText;
 
-  if (s.streamMessageId) {
-    ch.adapter.editMessage(ch.userId, s.streamMessageId, displayText).catch(() => {});
+  if (streamStatus.streamMessageId) {
+    channel.adapter.editMessage(channel.userId, streamStatus.streamMessageId, displayText).catch(() => {});
     return;
   }
 
-  if (s.streamCreatePromise) return;
+  if (streamStatus.streamCreatePromise) return;
 
-  const createPromise = ch.adapter.sendAndTrackMessage(ch.userId, displayText)
+  const createPromise = channel.adapter.sendAndTrackMessage(channel.userId, displayText)
     .then((msgId) => {
-      if (msgId) s.streamMessageId = msgId;
+      if (msgId) streamStatus.streamMessageId = msgId;
       return msgId;
     })
     .catch(() => null)
     .finally(() => {
-      if (s.streamCreatePromise === createPromise) s.streamCreatePromise = null;
+      if (streamStatus.streamCreatePromise === createPromise) streamStatus.streamCreatePromise = null;
     });
 
-  s.streamCreatePromise = createPromise;
+  streamStatus.streamCreatePromise = createPromise;
 };
 
 export const finalizeStream = async (sessionId: string, finalText: string): Promise<boolean> => {
-  const s = streams.get(sessionId);
-  if (!s) return false;
+  const streamState = activeStreams.get(sessionId);
+  if (!streamState) return false;
 
-  if (s.streamCreatePromise) {
-    await s.streamCreatePromise.catch(() => null);
+  if (streamState.streamCreatePromise) {
+    await streamState.streamCreatePromise.catch(() => null);
   }
-  if (!s.streamMessageId) return false;
+  if (!streamState.streamMessageId) return false;
 
-  const ch = getChannel(sessionId);
-  if (!ch?.adapter.editMessage) return false;
+  const channel = getChannel(sessionId);
+  if (!channel?.adapter.editMessage) return false;
 
   const displayText = finalText.length > STREAM_MESSAGE_MAX_LENGTH
     ? finalText.substring(0, STREAM_MESSAGE_MAX_LENGTH - 3) + '...'
     : finalText;
-  await ch.adapter.editMessage(ch.userId, s.streamMessageId, displayText).catch(() => {});
+  await channel.adapter.editMessage(channel.userId, streamState.streamMessageId, displayText).catch(() => {});
   return true;
 };
 
 export const cleanupSession = (sessionId: string): void => {
   stopTypingLoop(sessionId);
-  streams.delete(sessionId);
+  activeStreams.delete(sessionId);
 };
 
-// --- Event handlers (called from messageHandlers.ts) ---
+// ── Event handlers (called from messageHandlers.ts) ──
 
 export const onChannelReasoning = (sessionState: SessionState, _reasoningText: string): void => {
   const sessionId = sessionState.sessionId;
@@ -209,6 +219,6 @@ export const onChannelAgentSwitch = (sessionState: SessionState, agentName: stri
   const sessionId = sessionState.sessionId;
   if (!globalState.channelSessions.has(sessionId)) return;
 
-  const desc = description ? `: ${description.substring(0, 80)}` : '';
-  sendOrEditStatus(sessionId, `_Delegating to ${agentName}${desc}_`);
+  const truncatedDesc = description ? `: ${description.substring(0, AGENT_DESCRIPTION_MAX_LENGTH)}` : '';
+  sendOrEditStatus(sessionId, `_Delegating to ${agentName}${truncatedDesc}_`);
 };

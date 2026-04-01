@@ -54,9 +54,7 @@ const __dirname = path.dirname(__filename);
 
 const log = createLogger('CHANNEL');
 
-// ---------------------------------------------------------------------------
-// Shared context resolver — avoids redundant DB queries across commands
-// ---------------------------------------------------------------------------
+// ── Shared Context Resolver ──
 
 interface ChannelContext {
   user: Awaited<ReturnType<typeof getUser>>;
@@ -71,16 +69,13 @@ const resolveChannelContext = async (channelType: string, channelUserId: string)
   return { user, sessionState, slug };
 };
 
-// ---------------------------------------------------------------------------
-// Command dispatcher
-// ---------------------------------------------------------------------------
+// ── Command Dispatcher ──
 
 export const executeCommand = async (
   cmd: ReturnType<typeof parseCommand>,
   msg: ChannelMessage,
   adapter: ChannelAdapter,
 ): Promise<void> => {
-  // Resolve context once — all commands reuse this (no redundant DB queries)
   const ctx = await resolveChannelContext(msg.channelType, msg.channelUserId);
 
   switch (cmd.command) {
@@ -194,9 +189,7 @@ export const executeCommand = async (
   }
 };
 
-// ---------------------------------------------------------------------------
-// Button press handler
-// ---------------------------------------------------------------------------
+// ── Button Press Handler ──
 
 export const handleButtonPress = async (
   adapter: ChannelAdapter,
@@ -210,7 +203,6 @@ export const handleButtonPress = async (
     const channelType = adapter.channelType;
     const ctx = await resolveChannelContext(channelType, userId);
 
-    // Ensure DB is ready
     if (ctx.slug) {
       await initDatabase(ctx.slug);
     }
@@ -237,9 +229,7 @@ export const handleButtonPress = async (
   }
 };
 
-// ---------------------------------------------------------------------------
-// Provider / Model commands
-// ---------------------------------------------------------------------------
+// ── Provider / Model Commands ──
 
 const handleProviderCommand = async (
   cmd: ReturnType<typeof parseCommand>,
@@ -370,9 +360,7 @@ const switchModel = async (
   await adapter.sendTextMessage(msg.channelUserId, `Switched to model: *${modelId}*`);
 };
 
-// ---------------------------------------------------------------------------
-// Project commands
-// ---------------------------------------------------------------------------
+// ── Project Commands ──
 
 const handleProjectsCommand = async (
   msg: ChannelMessage,
@@ -473,9 +461,7 @@ const handleDynamicProjectCommand = async (
   }
 };
 
-// ---------------------------------------------------------------------------
-// Session commands
-// ---------------------------------------------------------------------------
+// ── Session Commands ──
 
 const handleSessionsCommand = async (
   msg: ChannelMessage,
@@ -640,9 +626,7 @@ const handleExitCommand = async (
   }
 };
 
-// ---------------------------------------------------------------------------
-// MCP command
-// ---------------------------------------------------------------------------
+// ── MCP Command ──
 
 const handleMcpCommand = async (
   cmd: ReturnType<typeof parseCommand>,

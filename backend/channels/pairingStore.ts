@@ -7,9 +7,7 @@ import type {
   ChannelUser,
 } from './types.js';
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+// ── Helpers ──
 
 const toChannelUser = (row: any): ChannelUser => ({
   channelType: row.channelType as ChannelType,
@@ -22,11 +20,9 @@ const toChannelUser = (row: any): ChannelUser => ({
   lastMessageAt: new Date(row.lastMessageAt).getTime(),
 });
 
-// ---------------------------------------------------------------------------
-// User lookups
-// ---------------------------------------------------------------------------
+// ── User Lookups ──
 
-// Short-lived cache to avoid redundant DB queries within the same message pipeline
+// 5s TTL — prevents redundant DB queries within the same message pipeline pass
 const userCache = new Map<string, { user: ChannelUser | null; expiresAt: number }>();
 const USER_CACHE_TTL = 5000;
 
@@ -60,9 +56,7 @@ export const getAllUsers = async (): Promise<ChannelUser[]> => {
   return rows.map(toChannelUser);
 };
 
-// ---------------------------------------------------------------------------
-// User creation / update helpers
-// ---------------------------------------------------------------------------
+// ── User Creation / Update ──
 
 export const ensureApprovedUser = async (
   channelType: ChannelType,
@@ -89,9 +83,14 @@ export const ensureApprovedUser = async (
   return toChannelUser(row);
 };
 
-// ---------------------------------------------------------------------------
-// Session binding
-// ---------------------------------------------------------------------------
+// ── Session Binding ──
+
+export const getUserBySessionId = async (sessionId: string): Promise<ChannelUser | null> => {
+  const row = await prisma.channelLink.findFirst({
+    where: { sessionId },
+  });
+  return row ? toChannelUser(row) : null;
+};
 
 export const bindSession = async (
   channelType: ChannelType,
@@ -104,9 +103,3 @@ export const bindSession = async (
   });
 };
 
-export const getUserBySessionId = async (sessionId: string): Promise<ChannelUser | null> => {
-  const row = await prisma.channelLink.findFirst({
-    where: { sessionId },
-  });
-  return row ? toChannelUser(row) : null;
-};

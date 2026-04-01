@@ -5,9 +5,6 @@ export type ChannelType = 'whatsapp' | 'telegram' | 'discord';
 
 export type UserStatus = 'pending' | 'approved' | 'blocked';
 
-/**
- * Normalized message from any messaging platform
- */
 export interface ChannelMessage {
   channelType: ChannelType;
   channelUserId: string;       // Platform-specific user ID (e.g. WhatsApp JID)
@@ -23,9 +20,6 @@ export interface ChannelMessage {
   };
 }
 
-/**
- * Channel user record stored in the pairing store
- */
 export interface ChannelUser {
   channelType: ChannelType;
   channelUserId: string;
@@ -37,35 +31,23 @@ export interface ChannelUser {
   lastMessageAt: number;
 }
 
-/**
- * On-disk JSON format for the pairing store
- */
 export interface PairingStoreData {
-  users: Record<string, ChannelUser>;  // key: `${channelType}:${channelUserId}`
+  users: Record<string, ChannelUser>;
 }
 
-/**
- * Maps a session ID to the channel user that owns it.
- * Stored in globalState.channelSessions for fast lookup in onSessionIdle.
- */
+// Stored in globalState.channelSessions — looked up by onSessionIdle to route responses back
 export interface ChannelSessionBinding {
   channelType: ChannelType;
   channelUserId: string;
   adapterKey: string;  // key to look up the adapter
 }
 
-/**
- * A menu item for interactive list messages (WhatsApp sections)
- */
 export interface MenuItem {
   id: string;
   title: string;
   description?: string;
 }
 
-/**
- * Parsed slash command from user input
- */
 export interface ParsedCommand {
   command: string;      // e.g. 'help', 'status', 'mcp'
   subcommand: string;   // e.g. 'list' (for /mcp list)
@@ -73,42 +55,21 @@ export interface ParsedCommand {
   raw: string;          // original text
 }
 
-/**
- * Common interface that all channel adapters must implement
- */
+// Every channel (WhatsApp, Telegram, Discord) implements this to plug into the router
 export interface ChannelAdapter {
   channelType: ChannelType;
 
-  /** Initialize the adapter (connect to platform) */
   initialize(): Promise<void>;
-
-  /** Clean shutdown */
   shutdown(): Promise<void>;
-
-  /** Send a text message to a user */
   sendTextMessage(userId: string, text: string): Promise<void>;
-
-  /** Send a text message and return the platform message ID (for later editing) */
+  // Returns platform message ID for later in-place editing (used by channelProgress streaming)
   sendAndTrackMessage?(userId: string, text: string): Promise<string | null>;
-
-  /** Edit an existing message by platform message ID */
   editMessage?(userId: string, messageId: string, newText: string): Promise<void>;
-
-  /** Show typing/composing indicator */
   sendTypingIndicator(userId: string): Promise<void>;
-
-  /** Send an interactive list/menu message */
   sendMenu(userId: string, title: string, body: string, buttonText: string, items: MenuItem[]): Promise<void>;
-
-  /** Send a file (image, document, etc.) to a user */
   sendFile(userId: string, buffer: Buffer, mimetype: string, filename: string, caption?: string): Promise<void>;
-
-  /** Callback set by the channel router when a new message arrives */
+  // Set by channelRouter.registerAdapter — not by the adapter itself
   onMessage: ((msg: ChannelMessage) => void) | null;
-
-  /** Callback set by the channel router when a button/menu item is pressed */
   onButtonPress: ((userId: string, buttonId: string) => void) | null;
-
-  /** Whether the adapter is currently connected */
   isConnected(): boolean;
 }

@@ -14,6 +14,12 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('WHATSAPP');
 
+// ── Reconnect Configuration ──
+const LOGOUT_RECONNECT_DELAY_MS = 1_500;
+const RECONNECT_BASE_DELAY_MS = 1_000;
+const RECONNECT_BACKOFF_MULTIPLIER = 1.5;
+const MAX_RECONNECT_DELAY_MS = 30_000;
+
 // Baileys is a CJS library; dynamic import for ESM compat
 let makeWASocket: any;
 let useMultiFileAuthState: any;
@@ -30,9 +36,6 @@ const loadBaileys = async () => {
   downloadMediaMessage = baileys.downloadMediaMessage;
 };
 
-/**
- * Map common MIME types to file extensions
- */
 const mimeToExt = (mimetype: string): string => {
   const map: Record<string, string> = {
     'image/jpeg': 'jpg',
@@ -68,7 +71,7 @@ export class WhatsAppService implements ChannelAdapter {
   private initializing = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // In-memory menu state for numbered reply detection (no DB hit)
+  // Menu lifecycle: sendMenu() stores items → numbered text reply triggers onButtonPress → any other message clears
   private pendingMenus = new Map<string, MenuItem[]>();
 
   isConnected(): boolean {
@@ -87,7 +90,6 @@ export class WhatsAppService implements ChannelAdapter {
     this.initializing = true;
     this.shuttingDown = false;
 
-    // Clean up any existing socket before creating a new one
     if (this.socket) {
       try { this.socket.ev.removeAllListeners(); } catch {}
       try { this.socket.end(undefined); } catch {}
@@ -136,9 +138,7 @@ export class WhatsAppService implements ChannelAdapter {
     // this closure should not trigger reconnects for the replaced socket
     const currentSocket = this.socket;
 
-    // Connection updates
     this.socket.ev.on('connection.update', (update: any) => {
-      // Ignore events from a replaced socket
       if (this.socket !== currentSocket) return;
 
       const { connection, lastDisconnect, qr } = update;
@@ -169,10 +169,10 @@ export class WhatsAppService implements ChannelAdapter {
           this.socket = null;
           this.clearAuthState();
           this.reconnectAttempts = 0;
-          this.scheduleReconnect(1500);
+          this.scheduleReconnect(LOGOUT_RECONNECT_DELAY_MS);
         } else if (this.reconnectAttempts < this.maxReconnectAttempts) {
           this.reconnectAttempts++;
-          const delay = Math.min(1000 * Math.pow(1.5, this.reconnectAttempts), 30000);
+          const delay = Math.min(RECONNECT_BASE_DELAY_MS * Math.pow(RECONNECT_BACKOFF_MULTIPLIER, this.reconnectAttempts), MAX_RECONNECT_DELAY_MS);
           log.info(`Reconnecting in ${Math.round(delay)}ms (attempt ${this.reconnectAttempts})`);
           sendSSE('whatsapp_status', { status: 'reconnecting', attempt: this.reconnectAttempts });
           sendChannelError('whatsapp', 'CONNECTION_LOST', undefined, true);
@@ -194,15 +194,12 @@ export class WhatsAppService implements ChannelAdapter {
       }
     });
 
-    // Save credentials on update
     this.socket.ev.on('creds.update', saveCreds);
 
-    // Incoming messages
     this.socket.ev.on('messages.upsert', async (upsert: any) => {
       if (upsert.type !== 'notify') return;
 
       for (const msg of upsert.messages) {
-        // Skip messages from self
         if (msg.key.fromMe) continue;
 
         // Skip status broadcasts
@@ -224,13 +221,11 @@ export class WhatsAppService implements ChannelAdapter {
           continue;
         }
 
-        // Extract text
         let text =
           msg.message?.conversation ||
           msg.message?.extendedTextMessage?.text ||
           '';
 
-        // Check for media messages (images, documents, audio, video)
         const imageMsg = msg.message?.imageMessage;
         const docMsg = msg.message?.documentMessage;
         const audioMsg = msg.message?.audioMessage;
@@ -257,14 +252,13 @@ export class WhatsAppService implements ChannelAdapter {
 
         if (!text.trim() && !fileAttachment) continue;
 
-        // Check for numbered reply to a pending menu
         const pendingMenu = this.pendingMenus.get(channelUserId);
         if (pendingMenu && !fileAttachment && /^\d+$/.test(text.trim())) {
-          const idx = parseInt(text.trim(), 10) - 1;
-          if (idx >= 0 && idx < pendingMenu.length) {
+          const selectedIndex = parseInt(text.trim(), 10) - 1;
+          if (selectedIndex >= 0 && selectedIndex < pendingMenu.length) {
             this.pendingMenus.delete(channelUserId);
             if (this.onButtonPress) {
-              this.onButtonPress(channelUserId, pendingMenu[idx].id);
+              this.onButtonPress(channelUserId, pendingMenu[selectedIndex].id);
             }
             continue;
           }

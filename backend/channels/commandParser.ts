@@ -6,22 +6,15 @@ import { getRegisteredProjects, type RegisteredProject } from '../services/skill
 
 const KNOWN_COMMANDS = ['start', 'help', 'status', 'mcp', 'model', 'provider', 'current', 'session', 'projects', 'sessions', 'continue', 'exit', 'cancel'];
 
-/**
- * Check if a message starts with a known slash command.
- * Also returns true for dynamic project-name commands (e.g. /my-app).
- */
+// Also matches dynamic project-name commands (e.g. /my-app) beyond the static KNOWN_COMMANDS list
 export const isCommand = (text: string): boolean => {
   if (!text.startsWith('/')) return false;
   const firstWord = text.slice(1).split(/\s/)[0].toLowerCase();
   if (KNOWN_COMMANDS.includes(firstWord)) return true;
-  // Check for dynamic project-name command
   if (matchProjectCommand(firstWord)) return true;
   return false;
 };
 
-/**
- * Parse a slash command into structured form
- */
 export const parseCommand = (text: string): ParsedCommand => {
   const trimmed = text.trim();
   const parts = trimmed.slice(1).split(/\s+/); // remove leading /
@@ -32,43 +25,35 @@ export const parseCommand = (text: string): ParsedCommand => {
   return { command, subcommand, args, raw: trimmed };
 };
 
-/**
- * Match a command word against registered project names (case-insensitive).
- * Returns the matched project or null.
- */
 export const matchProjectCommand = (commandWord: string): RegisteredProject | null => {
   const projects = getRegisteredProjects();
   const lower = commandWord.toLowerCase();
   return projects.find((p) => p.name.toLowerCase() === lower) ?? null;
 };
 
-/**
- * Generate help text shown when user sends /help
- */
+
+// Text fallback for /help — used when platform doesn't support interactive menus
 export const generateHelpText = (): string => {
   return [
-    '*Crux AI -- Commands*',
+    '*Crux AI — Commands*',
     '',
-    '/projects -- List registered project folders',
-    '/<folder-name> -- Open a project session',
-    '/sessions -- List 10 most recent sessions',
-    '/continue <title> -- Resume a session (fuzzy match)',
-    '/exit -- Exit current session',
-    '/mcp <name> -- Connect an MCP (or "list")',
-    '/provider [name] -- Switch AI provider',
-    '/model [name] -- Switch AI model',
-    '/current -- Show current provider & model',
-    '/cancel -- Cancel queued messages',
-    '/status -- Session info',
-    '/help -- This message',
+    '/projects — List registered project folders',
+    '/<folder-name> — Open a project session',
+    '/sessions — List 10 most recent sessions',
+    '/continue <title> — Resume a session (fuzzy match)',
+    '/exit — Exit current session',
+    '/mcp <name> — Connect an MCP (or "list")',
+    '/provider [name] — Switch AI provider',
+    '/model [name] — Switch AI model',
+    '/current — Show current provider & model',
+    '/cancel — Cancel queued messages',
+    '/status — Session info',
+    '/help — This message',
     '',
     'Just type normally to chat with the AI assistant.',
   ].join('\n');
 };
 
-/**
- * Generate welcome text shown when user sends /start
- */
 export const generateStartText = (): string => {
   return [
     'Welcome to *Crux AI*!',
@@ -81,9 +66,6 @@ export const generateStartText = (): string => {
   ].join('\n');
 };
 
-/**
- * Generate status text
- */
 export const generateStatusText = (
   isApproved: boolean,
   sessionId: string | null,

@@ -22,6 +22,17 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('DISCORD');
 
+// ── Discord API Limits ──
+const MESSAGE_CHAR_LIMIT = 2000;
+const BUTTON_LABEL_CHAR_LIMIT = 80;
+const MAX_BUTTONS_PER_ROW = 5;
+const MAX_BUTTON_ROWS = 5;
+
+// ── Timeouts & Queue Limits ──
+const READY_TIMEOUT_MS = 30_000;
+const SEND_QUEUE_DELAY_MS = 1_000;
+const MAX_PENDING_RETRY_MESSAGES = 50;
+
 interface SendQueueEntry {
   fn: () => Promise<void>;
   resolve: () => void;
@@ -45,7 +56,7 @@ export class DiscordService implements ChannelAdapter {
   private sendQueues = new Map<string, SendQueueEntry[]>();
   private sendQueueActive = new Map<string, boolean>();
 
-  // Retry queue: messages that failed to send during disconnect
+  // Queued during disconnect — drained on ShardResume
   private pendingRetry: Array<{ userId: string; text: string }> = [];
 
   constructor(botToken: string) {
@@ -79,7 +90,7 @@ export class DiscordService implements ChannelAdapter {
     this.setupEventHandlers();
 
     const readyPromise = new Promise<void>((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('Discord client ready timeout')), 30000);
+      const timeout = setTimeout(() => reject(new Error('Discord client ready timeout')), READY_TIMEOUT_MS);
       this.client.once(Events.ClientReady, () => {
         clearTimeout(timeout);
         resolve();
@@ -121,7 +132,6 @@ export class DiscordService implements ChannelAdapter {
       const displayName = message.author.globalName || message.author.username;
       const isDM = !message.guild;
 
-      // Only accept DMs — ignore guild messages entirely
       if (!isDM) {
         log.debug(`Ignoring guild message from ${displayName} (${userId})`);
         return;
@@ -138,10 +148,8 @@ export class DiscordService implements ChannelAdapter {
 
       const text = message.content.trim();
 
-      // Cache DM channel
       this.dmChannels.set(userId, message.channel.id);
 
-      // Handle file attachments
       if (message.attachments.size > 0) {
         const attachment = message.attachments.first()!;
         try {
@@ -187,7 +195,6 @@ export class DiscordService implements ChannelAdapter {
       this.onMessage(channelMsg);
     });
 
-    // Handle button interactions
     this.client.on(Events.InteractionCreate, async (interaction: Interaction) => {
       if (!interaction.isButton()) return;
       if (!this.onButtonPress) return;
@@ -213,7 +220,6 @@ export class DiscordService implements ChannelAdapter {
       this.connected = true;
       sendSSE('discord_status', { status: 'connected', botUsername: this.botUsername });
 
-      // Drain pending retry queue
       if (this.pendingRetry.length > 0) {
         log.info(`Draining ${this.pendingRetry.length} pending messages after reconnect`);
         const pending = [...this.pendingRetry];
@@ -273,8 +279,7 @@ export class DiscordService implements ChannelAdapter {
 
   async sendTextMessage(userId: string, text: string): Promise<void> {
     if (!this.connected) {
-      // Queue for retry when bot reconnects (max 50 messages)
-      if (this.pendingRetry.length < 50) {
+      if (this.pendingRetry.length < MAX_PENDING_RETRY_MESSAGES) {
         this.pendingRetry.push({ userId, text });
         log.debug(`Queued message for ${userId} (bot disconnected, ${this.pendingRetry.length} pending)`);
       }
@@ -286,10 +291,10 @@ export class DiscordService implements ChannelAdapter {
       const channel = await this.client.channels.fetch(channelId);
       if (!channel || !channel.isTextBased()) throw new Error('Invalid DM channel');
 
-      if (text.length <= 2000) {
+      if (text.length <= MESSAGE_CHAR_LIMIT) {
         await (channel as any).send(text);
       } else {
-        const chunks = splitDiscordMessage(text, 2000);
+        const chunks = splitDiscordMessage(text, MESSAGE_CHAR_LIMIT);
         for (const chunk of chunks) {
           await (channel as any).send(chunk);
         }
@@ -303,7 +308,7 @@ export class DiscordService implements ChannelAdapter {
       const channelId = await this.getReplyChannel(userId);
       const channel = await this.client.channels.fetch(channelId);
       if (!channel || !channel.isTextBased()) return null;
-      const msg = await (channel as any).send(text.substring(0, 2000));
+      const msg = await (channel as any).send(text.substring(0, MESSAGE_CHAR_LIMIT));
       return msg.id;
     } catch { return null; }
   }
@@ -315,7 +320,7 @@ export class DiscordService implements ChannelAdapter {
       const channel = await this.client.channels.fetch(channelId);
       if (!channel || !channel.isTextBased()) return;
       const msg = await (channel as any).messages.fetch(messageId);
-      await msg.edit(newText.substring(0, 2000));
+      await msg.edit(newText.substring(0, MESSAGE_CHAR_LIMIT));
     } catch { /* edit may fail */ }
   }
 
@@ -345,14 +350,14 @@ export class DiscordService implements ChannelAdapter {
       if (!channel || !channel.isTextBased()) throw new Error('Invalid DM channel');
 
       const rows: ActionRowBuilder<ButtonBuilder>[] = [];
-      for (let i = 0; i < items.length && rows.length < 5; i += 5) {
+      for (let i = 0; i < items.length && rows.length < MAX_BUTTON_ROWS; i += MAX_BUTTONS_PER_ROW) {
         const row = new ActionRowBuilder<ButtonBuilder>();
-        const slice = items.slice(i, i + 5);
+        const slice = items.slice(i, i + MAX_BUTTONS_PER_ROW);
         for (const item of slice) {
           row.addComponents(
             new ButtonBuilder()
               .setCustomId(item.id)
-              .setLabel(item.title.substring(0, 80))
+              .setLabel(item.title.substring(0, BUTTON_LABEL_CHAR_LIMIT))
               .setStyle(ButtonStyle.Secondary),
           );
         }
@@ -409,7 +414,7 @@ export class DiscordService implements ChannelAdapter {
         entry.reject(err);
       }
       if (queue.length > 0) {
-        await new Promise((r) => setTimeout(r, 1000));
+        await new Promise((resolve) => setTimeout(resolve, SEND_QUEUE_DELAY_MS));
       }
     }
 

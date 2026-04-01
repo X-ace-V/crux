@@ -21,6 +21,12 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('TELEGRAM');
 
+// ── Error Classification ──
+const FATAL_ERROR_PATTERN = /401|403|409|ETELEGRAM.*Unauthorized|bot was blocked/i;
+
+// ── Queue Configuration ──
+const SEND_QUEUE_DELAY_MS = 1_000;
+
 interface SendQueueEntry {
   fn: () => Promise<void>;
   resolve: () => void;
@@ -63,8 +69,7 @@ export class TelegramService implements ChannelAdapter {
       const msg = err?.message || String(err);
       log.error('Bot error:', msg);
 
-      // Fatal errors: mark as disconnected
-      const isFatal = /401|403|409|ETELEGRAM.*Unauthorized|bot was blocked/i.test(msg);
+      const isFatal = FATAL_ERROR_PATTERN.test(msg);
       if (isFatal) {
         this.connected = false;
         sendChannelError('telegram', 'AUTH_FAILED');
@@ -82,7 +87,6 @@ export class TelegramService implements ChannelAdapter {
       sendChannelError('telegram', 'INIT_FAILED');
     });
 
-    // Wait for bot info to be available
     let botInfo;
     try {
       botInfo = await this.bot.telegram.getMe();
@@ -94,7 +98,6 @@ export class TelegramService implements ChannelAdapter {
     this.botUsername = botInfo.username;
     this.connected = true;
 
-    // Persist config
     const config: TelegramConfig = {
       botToken: (this.bot as any).token,
       botUsername: this.botUsername,
@@ -140,11 +143,9 @@ export class TelegramService implements ChannelAdapter {
         return;
       }
 
-      // Not linked — send auth URL
       this.sendAuthPrompt(telegramUserId, displayName, ctx);
     });
 
-    // Handle /logout — unlink Telegram account from Crux
     this.bot.command('logout', async (ctx) => {
       const telegramUserId = ctx.from.id.toString();
       const displayName = buildDisplayName(ctx.from);
@@ -494,7 +495,7 @@ export class TelegramService implements ChannelAdapter {
     });
   }
 
-  // -- Rate-limiting send queue (1 msg/sec/chat) --
+  // ── Rate-limiting send queue (1 msg/sec/chat) ──
 
   private enqueueSend(chatId: string, fn: () => Promise<void>): Promise<void> {
     return new Promise<void>((resolve, reject) => {
@@ -520,7 +521,7 @@ export class TelegramService implements ChannelAdapter {
         entry.reject(err);
       }
       if (queue.length > 0) {
-        await new Promise((r) => setTimeout(r, 1000));
+        await new Promise((resolve) => setTimeout(resolve, SEND_QUEUE_DELAY_MS));
       }
     }
 

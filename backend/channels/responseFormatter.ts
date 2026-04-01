@@ -4,11 +4,10 @@
 
 import type { MessagePart } from '../state.js';
 
-/**
- * Format an AI response for text-only delivery.
- * Only sends the AI's natural language text — tool call summaries and
- * file diff details are stripped to keep WhatsApp/Telegram messages clean.
- */
+const DEFAULT_MAX_MESSAGE_LENGTH = 4000;
+const MIN_SPLIT_RATIO = 0.3;
+
+// Tool call summaries and file diffs are stripped — only natural language text goes to WhatsApp/Telegram
 export const formatAIResponse = (
   finalText: string,
   _parts: MessagePart[],
@@ -16,16 +15,13 @@ export const formatAIResponse = (
   return finalText.trim() || '(No response)';
 };
 
-/**
- * Split a long message into chunks that fit within platform limits.
- * Splits at paragraph boundaries (double newline), falls back to single newline,
- * then hard-cuts if necessary.
- */
-export const splitMessage = (text: string, maxLength: number = 4000): string[] => {
+// Splits at paragraph boundaries → single newline → space → hard cut
+export const splitMessage = (text: string, maxLength: number = DEFAULT_MAX_MESSAGE_LENGTH): string[] => {
   if (text.length <= maxLength) return [text];
 
   const chunks: string[] = [];
   let remaining = text;
+  const minSplitPosition = maxLength * MIN_SPLIT_RATIO;
 
   while (remaining.length > 0) {
     if (remaining.length <= maxLength) {
@@ -33,20 +29,16 @@ export const splitMessage = (text: string, maxLength: number = 4000): string[] =
       break;
     }
 
-    // Try to split at paragraph boundary (double newline)
     let splitIdx = remaining.lastIndexOf('\n\n', maxLength);
 
-    // Fallback: single newline
-    if (splitIdx <= 0 || splitIdx < maxLength * 0.3) {
+    if (splitIdx <= 0 || splitIdx < minSplitPosition) {
       splitIdx = remaining.lastIndexOf('\n', maxLength);
     }
 
-    // Fallback: hard cut at space
-    if (splitIdx <= 0 || splitIdx < maxLength * 0.3) {
+    if (splitIdx <= 0 || splitIdx < minSplitPosition) {
       splitIdx = remaining.lastIndexOf(' ', maxLength);
     }
 
-    // Last resort: hard cut
     if (splitIdx <= 0) {
       splitIdx = maxLength;
     }

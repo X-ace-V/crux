@@ -50,9 +50,7 @@ import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('CHANNEL');
 
-// ---------------------------------------------------------------------------
-// Adapter registry
-// ---------------------------------------------------------------------------
+// ── Adapter Registry ──
 
 const adapters = new Map<ChannelType, ChannelAdapter>();
 setAdaptersRef(adapters);
@@ -61,18 +59,23 @@ const userQueues = new Map<string, Promise<void>>();
 
 const processedMessages = new Map<string, number>();
 const DEDUP_TTL = 5 * 60 * 1000;
+const DEDUP_CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
+const MAX_PROMPT_BUFFER = 5;
+const ERROR_MESSAGE_TRUNCATE_LENGTH = 200;
 
-// Sessions that need a title generated on first user message (no DB query needed)
+// ── Channel File Size Limits ──
+const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
+const MAX_VIDEO_SIZE = 30 * 1024 * 1024;
+const MAX_AUDIO_SIZE = 10 * 1024 * 1024;
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
 const sessionsNeedingTitle = new Set<string>();
 
-/** Mark a session to get an AI-generated title on its first user message */
 export const markSessionNeedsTitle = (sessionId: string): void => {
   sessionsNeedingTitle.add(sessionId);
 };
 
-// ---------------------------------------------------------------------------
-// Per-session prompt queue
-// ---------------------------------------------------------------------------
+// ── Per-Session Prompt Queue ──
 
 interface QueuedPrompt {
   msg: ChannelMessage;
@@ -82,7 +85,6 @@ interface QueuedPrompt {
 const busySessions = new Set<string>();
 const promptBuffer = new Map<string, QueuedPrompt[]>();
 
-/** Clear prompt buffer for a session (used by /cancel command) */
 export const clearSessionBuffer = (sessionId: string): number => {
   const buf = promptBuffer.get(sessionId);
   const count = buf?.length ?? 0;
@@ -90,15 +92,13 @@ export const clearSessionBuffer = (sessionId: string): number => {
   return count;
 };
 
-// Expose queue cleanup for sessionHelpers (avoids circular dependency)
+// sessionHelpers needs this to clean up on /exit — can't import directly due to circular dependency
 setCleanupSessionQueue((sessionId: string) => {
   busySessions.delete(sessionId);
   promptBuffer.delete(sessionId);
 });
 
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
+// ── Public API ──
 
 export const registerAdapter = (adapter: ChannelAdapter): void => {
   adapters.set(adapter.channelType, adapter);
@@ -124,9 +124,7 @@ export const removeAdapter = (channelType: ChannelType): void => {
   adapters.delete(channelType);
 };
 
-// ---------------------------------------------------------------------------
-// Session idle handler (called from sessionHandlers.ts)
-// ---------------------------------------------------------------------------
+// ── Session Idle Handler ──
 
 export const onSessionIdle = async (sessionState: SessionState): Promise<void> => {
   const sessionId = sessionState.sessionId;
@@ -194,9 +192,7 @@ export const onSessionIdle = async (sessionState: SessionState): Promise<void> =
   }
 };
 
-// ---------------------------------------------------------------------------
-// Internal pipeline
-// ---------------------------------------------------------------------------
+// ── Internal Pipeline ──
 
 const enqueueMessage = (msg: ChannelMessage): void => {
   const queueKey = `${msg.channelType}:${msg.channelUserId}`;
@@ -218,7 +214,7 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
       log.debug(`Telegram user ${msg.channelUserId} not linked — dropping message`);
       return false;
     }
-    // Fire-and-forget — don't block the message pipeline for a lastMessageAt update
+    // Fire-and-forget — lastMessageAt update should never block message processing
     ensureApprovedUser('telegram', msg.channelUserId, msg.displayName, linked.userId).catch(() => {});
     return true;
   },
@@ -236,10 +232,9 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
     const pendingCruxUserId = (wa as any)?.pendingCruxUserId as string | undefined;
     if (pendingCruxUserId) {
       log.info(`Auto-linking WhatsApp ${msg.channelUserId} to Crux user ${pendingCruxUserId}`);
-      // Fire-and-forget the DB write
-      ensureApprovedUser('whatsapp', msg.channelUserId, msg.displayName, pendingCruxUserId).catch(() => {});
+        ensureApprovedUser('whatsapp', msg.channelUserId, msg.displayName, pendingCruxUserId).catch(() => {});
       delete (wa as any).pendingCruxUserId;
-      // Seed cache directly so resolveSession finds it without a DB round-trip
+      // Seed the in-memory cache immediately — resolveSession will need it before the DB write completes
       const now = Date.now();
       seedUserCache({
         channelType: 'whatsapp',
@@ -294,9 +289,7 @@ const routeApprovedMessage = async (
   }
 };
 
-// ---------------------------------------------------------------------------
-// AI message pipeline
-// ---------------------------------------------------------------------------
+// ── AI Message Pipeline ──
 
 const sendToAI = async (
   msg: ChannelMessage,
@@ -316,11 +309,9 @@ const sendToAI = async (
 
     if (busySessions.has(sessionId)) {
       const buf = promptBuffer.get(sessionId) ?? [];
-      const MAX_BUFFER = 5;
-      if (buf.length >= MAX_BUFFER) {
-        // Coalesce: drop oldest, keep latest messages
-        await adapter.sendTextMessage(msg.channelUserId, `Message queued. (${MAX_BUFFER} messages waiting — older messages will be combined)`).catch(() => {});
-        // Merge the oldest messages into one combined prompt
+      if (buf.length >= MAX_PROMPT_BUFFER) {
+        // Buffer full — merge oldest into second-oldest to prevent unbounded growth
+        await adapter.sendTextMessage(msg.channelUserId, `Message queued. (${MAX_PROMPT_BUFFER} messages waiting — older messages will be combined)`).catch(() => {});
         const oldest = buf.shift()!;
         if (buf.length > 0) {
           buf[0].msg = {
@@ -357,7 +348,7 @@ const firePrompt = async (
 
   const storedKeys = getAllProviderKeys(sessionState.username);
 
-  // Use the user's switched model/provider if set, otherwise fall back to defaults
+  // User may have switched provider/model via /provider or /model commands mid-session
   let provider: string | undefined = sessionState.currentProvider;
   let model: string | undefined = sessionState.currentModel;
   if (!provider || !model) {
@@ -417,14 +408,9 @@ const firePrompt = async (
     const { buffer, mimetype, filename } = msg.fileAttachment;
     const sessionPath = sessionState.sandboxPath || sessionState.folderPath;
 
-    // File size limits per media type
     const isImage = mimetype.startsWith('image/');
     const isVideo = mimetype.startsWith('video/');
     const isAudio = mimetype.startsWith('audio/');
-    const MAX_IMAGE_SIZE = 10 * 1024 * 1024;  // 10MB
-    const MAX_VIDEO_SIZE = 30 * 1024 * 1024;  // 30MB
-    const MAX_AUDIO_SIZE = 10 * 1024 * 1024;  // 10MB
-    const MAX_FILE_SIZE  = 10 * 1024 * 1024;  // 10MB (documents, etc.)
 
     const sizeMB = (buffer.length / 1024 / 1024).toFixed(1);
     let sizeLimit = MAX_FILE_SIZE;
@@ -484,29 +470,31 @@ const firePrompt = async (
     log.debug(`Prompt completed for ${msg.channelType}:${msg.channelUserId} -> session ${sessionState.sessionId}`);
   } catch (err: any) {
     log.error(`Prompt error for ${msg.channelUserId}:`, err);
-    const errMsg = err?.message || '';
-
-    let userMessage: string;
-    if (/401|Unauthorized|invalid.*key|authentication/i.test(errMsg)) {
-      userMessage = `Your API key for ${provider} is invalid or expired. Please update it in the web interface.`;
-    } else if (/429|rate.?limit|quota|too many/i.test(errMsg)) {
-      userMessage = 'AI provider rate limit hit. Please wait a moment and try again.';
-      sendChannelError(msg.channelType as 'whatsapp' | 'telegram' | 'discord', 'RATE_LIMITED');
-    } else if (/ECONNREFUSED|ENOTFOUND|network|timeout|fetch failed/i.test(errMsg)) {
-      userMessage = 'AI service temporarily unavailable. Please try again.';
-    } else {
-      userMessage = `AI error: ${errMsg.substring(0, 200)}`;
-      sendChannelError(msg.channelType as 'whatsapp' | 'telegram' | 'discord', 'SESSION_FAILED');
+    const { userMessage, errorCode } = classifyPromptError(err?.message || '', provider!);
+    if (errorCode) {
+      sendChannelError(msg.channelType as 'whatsapp' | 'telegram' | 'discord', errorCode);
     }
 
     cleanupSession(sessionState.sessionId);
     adapter.sendTextMessage(msg.channelUserId, userMessage).catch(() => {});
 
-    // busySessions cleanup and drain happen in the finally of sendToAI's caller
-    // NOT here — onSessionIdle handles the normal path
+    // onSessionIdle handles the normal cleanup path — this is the error fallback
     busySessions.delete(sessionState.sessionId);
     drainPromptBuffer(sessionState.sessionId);
   }
+};
+
+const classifyPromptError = (errMsg: string, provider: string): { userMessage: string; errorCode: 'RATE_LIMITED' | 'SESSION_FAILED' | null } => {
+  if (/401|Unauthorized|invalid.*key|authentication/i.test(errMsg)) {
+    return { userMessage: `Your API key for ${provider} is invalid or expired. Please update it in the web interface.`, errorCode: null };
+  }
+  if (/429|rate.?limit|quota|too many/i.test(errMsg)) {
+    return { userMessage: 'AI provider rate limit hit. Please wait a moment and try again.', errorCode: 'RATE_LIMITED' };
+  }
+  if (/ECONNREFUSED|ENOTFOUND|network|timeout|fetch failed/i.test(errMsg)) {
+    return { userMessage: 'AI service temporarily unavailable. Please try again.', errorCode: null };
+  }
+  return { userMessage: `AI error: ${errMsg.substring(0, ERROR_MESSAGE_TRUNCATE_LENGTH)}`, errorCode: 'SESSION_FAILED' };
 };
 
 const drainPromptBuffer = async (sessionId: string): Promise<void> => {
@@ -521,8 +509,7 @@ const drainPromptBuffer = async (sessionId: string): Promise<void> => {
 
   log.debug(`Draining prompt buffer for ${sessionId} (${buf.length} remaining)`);
 
-  // Use session directly from global state — don't re-fetch through pairing store
-  // which could return a different session if the user switched channels mid-drain
+  // Must use global state directly — pairing store could return a different session if the user switched channels mid-drain
   const sessionState = smGetSession(sessionId);
 
   if (sessionState?.client && sessionState.opencodeSession?.id && sessionState.serverProcess) {
@@ -538,9 +525,7 @@ const drainPromptBuffer = async (sessionId: string): Promise<void> => {
   }
 };
 
-// ---------------------------------------------------------------------------
-// Session resolution
-// ---------------------------------------------------------------------------
+// ── Session Resolution ──
 
 const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null> => {
   const user = await getUser(msg.channelType, msg.channelUserId);
@@ -638,9 +623,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
   }
 };
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+// ── Helpers ──
 
 const cleanupDedup = (): void => {
   const now = Date.now();
@@ -649,14 +632,11 @@ const cleanupDedup = (): void => {
   }
 };
 
-// Periodic cleanup — runs every 5 minutes regardless of message activity
 setInterval(() => {
   cleanupDedup();
-  // Clean up resolved userQueues entries
   for (const [key, promise] of userQueues) {
-    // If the promise is settled, remove the entry
     Promise.race([promise, Promise.resolve('pending')]).then(result => {
       if (result !== 'pending') userQueues.delete(key);
     });
   }
-}, 5 * 60 * 1000);
+}, DEDUP_CLEANUP_INTERVAL_MS);

@@ -12,7 +12,7 @@ import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('CHANNEL');
 
-// Imported lazily to avoid circular dependency
+// Set by channelRouter at import time — avoids circular dependency between router ↔ sessionHelpers
 let _cleanupSessionQueue: ((sessionId: string) => void) | null = null;
 
 export const setCleanupSessionQueue = (fn: (sessionId: string) => void): void => {
@@ -22,10 +22,7 @@ export const setCleanupSessionQueue = (fn: (sessionId: string) => void): void =>
 // Permanent cache — slugs never change once assigned
 const slugCache = new Map<string, string>();
 
-/**
- * Resolve Crux user slug from userId.
- * API keys and storage are organized by slug (e.g. 'shivansh'), not by user ID.
- */
+// API keys and storage are keyed by slug (e.g. 'shivansh'), not by userId — this bridges the two
 export const resolveSlug = async (cruxUserId: string | null): Promise<string | null> => {
   if (!cruxUserId) return null;
   const cached = slugCache.get(cruxUserId);
