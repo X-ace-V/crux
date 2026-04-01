@@ -1,9 +1,9 @@
 // routes/browser-extension/extensionChat.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { agentState, type AgentMessage } from '../../services/browser-extension/agentState.js';
-import { getOrCreateAgentSession, getAgentSession } from '../../services/browser-extension/agentSessionManager.js';
+import { extensionState, type ExtensionMessage } from '../../services/browser-extension/extensionState.js';
+import { getOrCreateExtensionSession, getExtensionSession } from '../../services/browser-extension/extensionSessionManager.js';
 import { resolveCliPreference } from '../../services/browser-extension/cliPreferenceMap.js';
-import { sendAgentSSE } from '../../services/browser-extension/agentSse.js';
+import { sendExtensionSse } from '../../services/browser-extension/extensionSse.js';
 import { hasProviderKey, getAllProviderKeys } from '../../services/storage/apiKeys.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 import {
@@ -15,7 +15,7 @@ import { generateTitle } from '../../services/ai/titleGenerator.js';
 import { getImageAsBase64 } from '../upload.js';
 import { createLogger } from '../../utils/logger.js';
 
-const log = createLogger('AGENT-CHAT');
+const log = createLogger('EXT-CHAT');
 
 interface ChatImage {
   id: string;
@@ -84,10 +84,10 @@ export const actRoute = async (
     });
   }
 
-  log.info(`Agent chat: session=${sessionId}, provider=${provider}, model=${model}, user=${username}`);
+  log.info(`Extension chat: session=${sessionId}, provider=${provider}, model=${model}, user=${username}`);
 
   try {
-    const agentSession = await getOrCreateAgentSession(
+    const extensionSession = await getOrCreateExtensionSession(
       sessionId,
       projectId || 'default',
       provider,
@@ -96,32 +96,32 @@ export const actRoute = async (
     );
 
     // Tag username on session for downstream persistence
-    agentSession.username = username;
+    extensionSession.username = username;
 
-    const sessionState = agentSession.opencodeState;
+    const sessionState = extensionSession.opencodeState;
     if (!sessionState?.client || !sessionState.opencodeSession) {
-      return reply.code(503).send({ error: 'Agent session is starting up. Please try again.' });
+      return reply.code(503).send({ error: 'Extension session is starting up. Please try again.' });
     }
 
-    agentSession.activeRequestId = requestId;
-    agentSession.streamBuffer = '';
+    extensionSession.activeRequestId = requestId;
+    extensionSession.streamBuffer = '';
 
-    const isFirstMessage = agentSession.messages.filter(m => m.role === 'user').length === 0;
+    const isFirstMessage = extensionSession.messages.filter(message => message.role === 'user').length === 0;
 
     // Persist session to DB FIRST (so FK constraint is satisfied for messages)
     saveSession(username, {
-      id: agentSession.id,
-      projectId: agentSession.projectId,
-      title: agentSession.title,
-      opencodeSessionId: agentSession.opencodeState?.opencodeSession?.id || null,
-      engineName: agentSession.engineName,
-      model: agentSession.model,
-      provider: agentSession.provider,
-      createdAt: agentSession.createdAt,
+      id: extensionSession.id,
+      projectId: extensionSession.projectId,
+      title: extensionSession.title,
+      opencodeSessionId: extensionSession.opencodeState?.opencodeSession?.id || null,
+      engineName: extensionSession.engineName,
+      model: extensionSession.model,
+      provider: extensionSession.provider,
+      createdAt: extensionSession.createdAt,
       updatedAt: new Date().toISOString(),
     });
 
-    const userMessage: AgentMessage = {
+    const userMessage: ExtensionMessage = {
       id: `user-${Date.now()}`,
       sessionId,
       role: 'user',
@@ -129,7 +129,7 @@ export const actRoute = async (
       requestId,
       createdAt: new Date().toISOString(),
     };
-    agentSession.messages.push(userMessage);
+    extensionSession.messages.push(userMessage);
 
     // Persist user message to DB (store image IDs in metadata)
     saveMessage(username, {
@@ -144,7 +144,7 @@ export const actRoute = async (
       createdAt: userMessage.createdAt,
     });
 
-    const assistantMessage: AgentMessage = {
+    const assistantMessage: ExtensionMessage = {
       id: `assistant-${Date.now()}`,
       sessionId,
       role: 'assistant',
@@ -154,10 +154,9 @@ export const actRoute = async (
       isFinal: false,
       createdAt: new Date().toISOString(),
     };
-    agentSession.messages.push(assistantMessage);
+    extensionSession.messages.push(assistantMessage);
 
-    // Track the current assistant message ID (stable reference for event listener)
-    agentSession.currentAssistantMessageId = assistantMessage.id;
+    extensionSession.currentAssistantMessageId = assistantMessage.id;
 
     // Persist assistant placeholder to DB (so parts can reference it)
     saveMessage(username, {
@@ -172,7 +171,7 @@ export const actRoute = async (
       createdAt: assistantMessage.createdAt,
     });
 
-    sendAgentSSE(sessionId, 'status', { sessionId, requestId, status: 'running' });
+    sendExtensionSse(sessionId, 'status', { sessionId, requestId, status: 'running' });
 
     const { authenticate } = await import('../../services/session/opencode.js');
     const { getProviderKey } = await import('../../services/storage/apiKeys.js');
@@ -221,9 +220,9 @@ export const actRoute = async (
             await new Promise(resolve => setTimeout(resolve, (attempt + 1) * 500));
             continue;
           }
-          log.error('Agent prompt error:', err);
-          sendAgentSSE(sessionId, 'error', { sessionId, requestId, error: err.message });
-          sendAgentSSE(sessionId, 'status', { sessionId, requestId, status: 'error' });
+          log.error('Extension prompt error:', err);
+          sendExtensionSse(sessionId, 'error', { sessionId, requestId, error: err.message });
+          sendExtensionSse(sessionId, 'status', { sessionId, requestId, status: 'error' });
         }
       }
     };
@@ -232,9 +231,9 @@ export const actRoute = async (
     if (isFirstMessage) {
       generateTitle(instruction, username, provider)
         .then((title) => {
-          agentSession.title = title;
+          extensionSession.title = title;
           updateSessionTitle(username, sessionId, title);
-          sendAgentSSE(sessionId, 'session_updated', { sessionId, title });
+          sendExtensionSse(sessionId, 'session_updated', { sessionId, title });
           log.info(`Title generated for ${sessionId}: "${title}"`);
         })
         .catch((err) => {
@@ -244,7 +243,7 @@ export const actRoute = async (
 
     return { requestId };
   } catch (error) {
-    log.error('Agent chat error:', error);
+    log.error('Extension chat error:', error);
     return reply.code(500).send({ error: (error as Error).message });
   }
 };
@@ -256,19 +255,19 @@ export const cancelRoute = async (
 ) => {
   const { sessionId, requestId } = req.params;
 
-  const session = getAgentSession(sessionId);
-  if (!session?.opencodeState?.client || !session.opencodeState.opencodeSession) {
+  const extensionSession = getExtensionSession(sessionId);
+  if (!extensionSession?.opencodeState?.client || !extensionSession.opencodeState.opencodeSession) {
     return reply.code(404).send({ error: 'Session not found' });
   }
 
   try {
-    await session.opencodeState.client.session.abort({
-      path: { id: session.opencodeState.opencodeSession.id },
+    await extensionSession.opencodeState.client.session.abort({
+      path: { id: extensionSession.opencodeState.opencodeSession.id },
     });
 
-    sendAgentSSE(sessionId, 'status', { sessionId, requestId, status: 'cancelled' });
-    session.activeRequestId = null;
-    session.streamBuffer = '';
+    sendExtensionSse(sessionId, 'status', { sessionId, requestId, status: 'cancelled' });
+    extensionSession.activeRequestId = null;
+    extensionSession.streamBuffer = '';
 
     return { success: true, message: 'Request cancelled' };
   } catch (error) {
@@ -284,9 +283,9 @@ export const messagesRoute = async (
   const { projectId } = req.params;
   const limit = parseInt(req.query.limit || '100', 10);
 
-  for (const [, session] of agentState.sessions) {
-    if (session.projectId === projectId || session.id === projectId) {
-      return { messages: session.messages.slice(-limit) };
+  for (const [, extensionSession] of extensionState.sessions) {
+    if (extensionSession.projectId === projectId || extensionSession.id === projectId) {
+      return { messages: extensionSession.messages.slice(-limit) };
     }
   }
 

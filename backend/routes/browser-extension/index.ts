@@ -21,12 +21,12 @@ import {
   historyRoute,
   claudeInfoRoute,
 } from './extensionSessions.js';
-import { startAgentHeartbeat } from '../../services/browser-extension/agentSse.js';
+import { startExtensionHeartbeat } from '../../services/browser-extension/extensionSse.js';
 import { requireAuth } from '../../auth/authMiddleware.js';
 import { rl } from '../../middleware/rateLimit.js';
 import { createLogger } from '../../utils/logger.js';
 
-const log = createLogger('AGENT-ROUTES');
+const log = createLogger('EXT-ROUTES');
 
 export const registerBrowserExtensionRoutes = (fastify: FastifyInstance): void => {
   log.info('Registering browser extension /agent/* routes');
@@ -63,7 +63,7 @@ export const registerBrowserExtensionRoutes = (fastify: FastifyInstance): void =
   fastify.get('/agent/sessions/:sessionId/history', { config: { rateLimit: rl('read') } }, historyRoute);
   fastify.get('/agent/sessions/:sessionId/claude-info', { config: { rateLimit: rl('read') } }, claudeInfoRoute);
 
-  startAgentHeartbeat();
+  startExtensionHeartbeat();
 
   log.info('Browser extension routes registered');
 };

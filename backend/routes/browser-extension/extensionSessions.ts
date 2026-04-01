@@ -1,7 +1,7 @@
 // routes/browser-extension/extensionSessions.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { agentState } from '../../services/browser-extension/agentState.js';
-import { destroyAgentSession } from '../../services/browser-extension/agentSessionManager.js';
+import { extensionState } from '../../services/browser-extension/extensionState.js';
+import { destroyExtensionSession } from '../../services/browser-extension/extensionSessionManager.js';
 import {
   listSessionsPaginated,
   getSession as getDbSession,
@@ -46,20 +46,20 @@ export const getSessionRoute = async (
   const username = (req as any).authUser?.slug;
   const { sessionId } = req.params;
 
-  const memSession = agentState.sessions.get(sessionId);
-  if (memSession) {
+  const inMemorySession = extensionState.sessions.get(sessionId);
+  if (inMemorySession) {
     return {
       session: {
-        id: memSession.id,
-        projectId: memSession.projectId,
-        title: memSession.title,
-        name: memSession.name,
-        engineName: memSession.engineName,
-        model: memSession.model,
-        provider: memSession.provider,
-        messageCount: memSession.messages.length,
-        createdAt: memSession.createdAt,
-        updatedAt: memSession.updatedAt,
+        id: inMemorySession.id,
+        projectId: inMemorySession.projectId,
+        title: inMemorySession.title,
+        name: inMemorySession.name,
+        engineName: inMemorySession.engineName,
+        model: inMemorySession.model,
+        provider: inMemorySession.provider,
+        messageCount: inMemorySession.messages.length,
+        createdAt: inMemorySession.createdAt,
+        updatedAt: inMemorySession.updatedAt,
       },
     };
   }
@@ -82,8 +82,8 @@ export const deleteSessionRoute = async (
   const username = (req as any).authUser?.slug;
   const { sessionId } = req.params;
 
-  if (agentState.sessions.has(sessionId)) {
-    await destroyAgentSession(sessionId);
+  if (extensionState.sessions.has(sessionId)) {
+    await destroyExtensionSession(sessionId);
   }
 
   if (username) {
@@ -100,16 +100,16 @@ export const resetSessionRoute = async (
 ) => {
   const username = (req as any).authUser?.slug;
   const { sessionId } = req.params;
-  const session = agentState.sessions.get(sessionId);
+  const extensionSession = extensionState.sessions.get(sessionId);
 
-  if (!session) {
+  if (!extensionSession) {
     return reply.code(404).send({ error: 'Session not found' });
   }
 
-  const deletedCount = session.messages.length;
-  session.messages = [];
-  session.streamBuffer = '';
-  session.activeRequestId = null;
+  const deletedCount = extensionSession.messages.length;
+  extensionSession.messages = [];
+  extensionSession.streamBuffer = '';
+  extensionSession.activeRequestId = null;
 
   if (username) {
     deleteMessagesForSession(username, sessionId);
@@ -117,9 +117,9 @@ export const resetSessionRoute = async (
 
   return {
     session: {
-      id: session.id,
-      name: session.name,
-      engineName: session.engineName,
+      id: extensionSession.id,
+      name: extensionSession.name,
+      engineName: extensionSession.engineName,
     },
     deletedMessages: deletedCount,
   };
@@ -135,18 +135,13 @@ export const historyRoute = async (
   const limit = Math.min(Math.max(parseInt(req.query.limit || String(DEFAULT_HISTORY_PAGE_SIZE), 10) || DEFAULT_HISTORY_PAGE_SIZE, 1), MAX_HISTORY_PAGE_SIZE);
   const cursor = req.query.cursor || undefined;
 
-  // Always use DB for history retrieval — in-memory AgentMessage objects
-  // don't carry parts (reasoning, tools), so the frontend can't reconstruct
-  // inlineBlocks from them. The DB path returns messages with full parts.
   if (username) {
     const { messages, hasMore } = getMessagesWithParts(username, sessionId, limit);
 
-    // Enrich user messages that have images: resolve IDs → base64 data URLs.
-    // The extension CSP blocks http://localhost image loads, so we inline them.
-    for (const msg of messages) {
-      if (msg.role !== 'user' || !msg.metadata) continue;
+    for (const message of messages) {
+      if (message.role !== 'user' || !message.metadata) continue;
       try {
-        const meta = typeof msg.metadata === 'string' ? JSON.parse(msg.metadata) : msg.metadata;
+        const meta = typeof message.metadata === 'string' ? JSON.parse(message.metadata) : message.metadata;
         if (!meta.images || !Array.isArray(meta.images)) continue;
         const enriched = await Promise.all(
           meta.images.map(async (img: any) => {
@@ -159,14 +154,13 @@ export const historyRoute = async (
             };
           }),
         );
-        (msg as any).images = enriched.filter((i: any) => i.url);
+        (message as any).images = enriched.filter((image: any) => image.url);
       } catch { /* skip */ }
     }
 
-    // Enrich tool parts that have screenshotId: resolve to base64 data URL
-    for (const msg of messages) {
-      if (msg.role !== 'assistant' || !msg.parts) continue;
-      for (const part of msg.parts) {
+    for (const message of messages) {
+      if (message.role !== 'assistant' || !message.parts) continue;
+      for (const part of message.parts) {
         if (part.type !== 'tool' || !part.data?.screenshotId) continue;
         try {
           const data = await getImageAsBase64(part.data.screenshotId, username);
@@ -192,16 +186,16 @@ export const claudeInfoRoute = async (
   reply: FastifyReply,
 ) => {
   const { sessionId } = req.params;
-  const session = agentState.sessions.get(sessionId);
+  const extensionSession = extensionState.sessions.get(sessionId);
 
-  if (!session) {
+  if (!extensionSession) {
     return reply.code(404).send({ error: 'Session not found' });
   }
 
   let tools: string[] = [];
-  if (session.opencodeState?.client) {
+  if (extensionSession.opencodeState?.client) {
     try {
-      const result = await session.opencodeState.client.tool.ids();
+      const result = await extensionSession.opencodeState.client.tool.ids();
       tools = ((result.data as string[]) || []).filter(toolId =>
         toolId.startsWith('mcp_chrome-browser_') || toolId.startsWith('chrome-browser_'),
       );
@@ -210,10 +204,10 @@ export const claudeInfoRoute = async (
 
   return {
     sessionId,
-    engineName: session.engineName,
+    engineName: extensionSession.engineName,
     managementInfo: {
-      model: session.model,
-      provider: session.provider,
+      model: extensionSession.model,
+      provider: extensionSession.provider,
       tools,
     },
   };

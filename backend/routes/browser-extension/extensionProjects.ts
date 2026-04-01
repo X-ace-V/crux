@@ -3,14 +3,14 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { agentState, type AgentProject } from '../../services/browser-extension/agentState.js';
+import { extensionState, type ExtensionProject, type ExtensionSession } from '../../services/browser-extension/extensionState.js';
 
 // GET /agent/projects
 export const listProjectsRoute = async (_req: FastifyRequest, _reply: FastifyReply) => {
-  const projects = Array.from(agentState.projects.values());
+  const projects = Array.from(extensionState.projects.values());
 
   if (projects.length === 0) {
-    const defaultProject: AgentProject = {
+    const defaultProject: ExtensionProject = {
       id: 'default',
       name: 'Browser Agent',
       rootPath: path.join(os.homedir(), 'CruxBrowser'),
@@ -20,7 +20,7 @@ export const listProjectsRoute = async (_req: FastifyRequest, _reply: FastifyRep
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    agentState.projects.set('default', defaultProject);
+    extensionState.projects.set('default', defaultProject);
     projects.push(defaultProject);
   }
 
@@ -45,21 +45,21 @@ export const createProjectRoute = async (
   const { id, name, rootPath, preferredCli, selectedModel, useCcr, enableChromeMcp } = req.body;
 
   const projectId = id || `proj-${Date.now()}`;
-  const existing = agentState.projects.get(projectId);
+  const existingProject = extensionState.projects.get(projectId);
 
-  const project: AgentProject = {
+  const project: ExtensionProject = {
     id: projectId,
-    name: name || existing?.name || 'Browser Agent',
-    rootPath: rootPath || existing?.rootPath || path.join(os.homedir(), 'CruxBrowser'),
-    preferredCli: preferredCli ?? existing?.preferredCli,
-    selectedModel: selectedModel ?? existing?.selectedModel,
-    useCcr: useCcr ?? existing?.useCcr,
-    enableChromeMcp: enableChromeMcp ?? existing?.enableChromeMcp ?? true,
-    createdAt: existing?.createdAt || new Date().toISOString(),
+    name: name || existingProject?.name || 'Browser Agent',
+    rootPath: rootPath || existingProject?.rootPath || path.join(os.homedir(), 'CruxBrowser'),
+    preferredCli: preferredCli ?? existingProject?.preferredCli,
+    selectedModel: selectedModel ?? existingProject?.selectedModel,
+    useCcr: useCcr ?? existingProject?.useCcr,
+    enableChromeMcp: enableChromeMcp ?? existingProject?.enableChromeMcp ?? true,
+    createdAt: existingProject?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
 
-  agentState.projects.set(projectId, project);
+  extensionState.projects.set(projectId, project);
   return { project };
 };
 
@@ -97,15 +97,15 @@ export const listProjectSessionsRoute = async (
   reply: FastifyReply,
 ) => {
   const { projectId } = req.params;
-  const sessions = Array.from(agentState.sessions.values())
-    .filter(session => session.projectId === projectId)
-    .map(session => ({
-      id: session.id,
-      projectId: session.projectId,
-      name: session.name,
-      engineName: session.engineName,
-      createdAt: session.createdAt,
-      updatedAt: session.updatedAt,
+  const sessions = Array.from(extensionState.sessions.values())
+    .filter(extensionSession => extensionSession.projectId === projectId)
+    .map(extensionSession => ({
+      id: extensionSession.id,
+      projectId: extensionSession.projectId,
+      name: extensionSession.name,
+      engineName: extensionSession.engineName,
+      createdAt: extensionSession.createdAt,
+      updatedAt: extensionSession.updatedAt,
     }));
 
   return { sessions };
@@ -124,9 +124,8 @@ export const createProjectSessionRoute = async (
 
   const sessionId = `agent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-  // Create a placeholder session entry — OpenCode is spawned lazily on first /act call
   const username = (req as any).authUser?.slug || '';
-  const session = {
+  const session: ExtensionSession = {
     id: sessionId,
     projectId,
     name: name || 'Browser Session',
@@ -137,7 +136,7 @@ export const createProjectSessionRoute = async (
     username,
     opencodeState: null,
     messages: [],
-    sseClients: new Set<any>(),
+    sseClients: new Set(),
     activeRequestId: null,
     currentAssistantMessageId: null,
     sdkToDbMessageId: new Map(),
@@ -146,7 +145,7 @@ export const createProjectSessionRoute = async (
     updatedAt: new Date().toISOString(),
   };
 
-  agentState.sessions.set(sessionId, session);
+  extensionState.sessions.set(sessionId, session);
 
   return {
     session: {

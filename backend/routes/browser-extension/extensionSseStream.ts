@@ -1,9 +1,9 @@
 // routes/browser-extension/extensionSseStream.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { agentState } from '../../services/browser-extension/agentState.js';
+import { extensionState, type ExtensionSession } from '../../services/browser-extension/extensionState.js';
 import { createLogger } from '../../utils/logger.js';
 
-const log = createLogger('AGENT-STREAM');
+const log = createLogger('EXT-STREAM');
 
 // GET /agent/chat/:sessionId/stream — per-session SSE, unnamed events with {type, data} wrapper
 export const streamRoute = (
@@ -26,11 +26,9 @@ export const streamRoute = (
     'Access-Control-Allow-Credentials': 'true',
   });
 
-  // The extension connects SSE before sending the first message — create a placeholder if needed
-  let session = agentState.sessions.get(sessionId);
-  if (!session) {
-    // Create a minimal placeholder — will be fully populated on first /act call
-    session = {
+  let extensionSession = extensionState.sessions.get(sessionId);
+  if (!extensionSession) {
+    const placeholderSession: ExtensionSession = {
       id: sessionId,
       projectId: '',
       name: 'Browser Session',
@@ -49,11 +47,12 @@ export const streamRoute = (
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    agentState.sessions.set(sessionId, session);
+    extensionState.sessions.set(sessionId, placeholderSession);
+    extensionSession = placeholderSession;
   }
 
-  session.sseClients.add(raw);
-  log.info(`Extension SSE connected for session ${sessionId} (${session.sseClients.size} clients)`);
+  extensionSession.sseClients.add(raw);
+  log.info(`Extension SSE connected for session ${sessionId} (${extensionSession.sseClients.size} clients)`);
 
   const connectPayload = `data: ${JSON.stringify({
     type: 'connected',
@@ -62,10 +61,10 @@ export const streamRoute = (
   raw.write(connectPayload);
 
   req.raw.on('close', () => {
-    const session = agentState.sessions.get(sessionId);
-    if (session) {
-      session.sseClients.delete(raw);
-      log.info(`Extension SSE disconnected for session ${sessionId} (${session.sseClients.size} clients)`);
+    const extensionSession = extensionState.sessions.get(sessionId);
+    if (extensionSession) {
+      extensionSession.sseClients.delete(raw);
+      log.info(`Extension SSE disconnected for session ${sessionId} (${extensionSession.sseClients.size} clients)`);
     }
   });
 };
