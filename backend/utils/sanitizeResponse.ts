@@ -3,11 +3,7 @@
 
 import type { ChatSession } from '../services/storage/database.js';
 
-/**
- * Sanitize a session object for API response.
- * Strips: opencodeSessionId, opencodeProjectId, sandboxPath, needsSummary, userId
- * Adds: isSandbox boolean
- */
+// Strips internal IDs and paths, adds isSandbox boolean
 export const sanitizeSession = (session: ChatSession) => {
   const {
     opencodeSessionId,
@@ -24,20 +20,13 @@ export const sanitizeSession = (session: ChatSession) => {
   };
 };
 
-/**
- * Sanitize the Better Auth user object.
- * Strips: emailVerified (internal flag)
- */
 export const sanitizeUser = (user: any) => {
   if (!user) return user;
   const { emailVerified, ...safe } = user;
   return safe;
 };
 
-/**
- * Sanitize the Better Auth session object.
- * Strips: token, ipAddress, userAgent (sensitive/privacy data)
- */
+// Strips token, ipAddress, userAgent — privacy-sensitive fields
 export const sanitizeAuthSession = (session: any) => {
   if (!session) return session;
   const { token, ipAddress, userAgent, ...safe } = session;

@@ -28,8 +28,8 @@ const getLevel = (): number => {
   return LEVELS[env] ?? LEVELS.info;
 };
 
-// ── ANSI color codes ──
-const c = {
+// ── ANSI Color Codes ──
+const ansi = {
   reset:   '\x1b[0m',
   dim:     '\x1b[2m',     // dim/gray
   red:     '\x1b[31m',
@@ -42,8 +42,7 @@ const c = {
   gray:    '\x1b[90m',
 };
 
-/** Format a tag with dim/gray color */
-const colorTag = (tag: string): string => `${c.gray}[${tag}]${c.reset}`;
+const colorTag = (tag: string): string => `${ansi.gray}[${tag}]${ansi.reset}`;
 
 export interface Logger {
   debug:   (...args: any[]) => void;
@@ -58,22 +57,22 @@ export const createLogger = (tag: string): Logger => {
 
   return {
     debug(...args: any[]) {
-      if (getLevel() <= LEVELS.debug) console.debug(`${c.gray}[${tag}]`, ...args, c.reset);
+      if (getLevel() <= LEVELS.debug) console.debug(`${ansi.gray}[${tag}]`, ...args, ansi.reset);
     },
     info(...args: any[]) {
       if (getLevel() <= LEVELS.info) console.log(prefix, ...args);
     },
     success(...args: any[]) {
-      if (getLevel() <= LEVELS.info) console.log(prefix, `${c.green}${args.map(String).join(' ')}${c.reset}`);
+      if (getLevel() <= LEVELS.info) console.log(prefix, `${ansi.green}${args.map(String).join(' ')}${ansi.reset}`);
     },
     warn(...args: any[]) {
-      if (getLevel() <= LEVELS.warn) console.warn(prefix, `${c.yellow}${args.map(String).join(' ')}${c.reset}`);
+      if (getLevel() <= LEVELS.warn) console.warn(prefix, `${ansi.yellow}${args.map(String).join(' ')}${ansi.reset}`);
     },
     error(...args: any[]) {
-      if (getLevel() <= LEVELS.error) console.error(prefix, `${c.red}${args.map(String).join(' ')}${c.reset}`);
+      if (getLevel() <= LEVELS.error) console.error(prefix, `${ansi.red}${args.map(String).join(' ')}${ansi.reset}`);
     },
   };
 };
 
-/** Root logger (no tag) — use createLogger('TAG') for tagged loggers */
+// Root logger — use createLogger('TAG') for tagged loggers
 export const log = createLogger('APP');

@@ -17,18 +17,18 @@ const getEncoder = (): Tiktoken => {
   return encoder;
 };
 
-/** Count tokens in a string */
+const ESTIMATED_TOKENS_PER_IMAGE = 500;
+const CHARS_PER_TOKEN_ESTIMATE = 4;
+
 export const countTokens = (text: string): number => {
   if (!text) return 0;
   try {
     return getEncoder().encode(text).length;
   } catch {
-    // Fallback: rough estimation
-    return Math.ceil(text.length / 4);
+    return Math.ceil(text.length / CHARS_PER_TOKEN_ESTIMATE);
   }
 };
 
-/** Count tokens across an array of prompt parts (text + image estimates) */
 export const countPromptPartTokens = (
   parts: Array<{ type: string; text?: string; url?: string; mime?: string }>
 ): { text: number; images: number; total: number } => {
@@ -39,21 +39,19 @@ export const countPromptPartTokens = (
     if (part.type === 'text' && part.text) {
       text += countTokens(part.text);
     } else if (part.type === 'file' || part.type === 'image') {
-      // Image tokens vary by model, ~250-1000 per image. Use 500 as reasonable estimate.
-      images += 500;
+      // Varies by model (250–1000) — 500 is a reasonable cross-model average
+      images += ESTIMATED_TOKENS_PER_IMAGE;
     }
   }
 
   return { text, images, total: text + images };
 };
 
-/** Per-tool token count */
 export interface ToolTokenInfo {
   id: string;
   tokens: number;
 }
 
-/** Token breakdown for a single prompt exchange */
 export interface TokenBreakdown {
   systemPrompt: number;
   conversationHistory: number;
@@ -74,7 +72,7 @@ export interface TokenBreakdown {
   toolsAndOverhead?: number;
 }
 
-/** Count tokens for each tool definition from the SDK */
+// The model sees: tool name + description + JSON schema of parameters
 export const countToolTokens = (tools: Array<{ id: string; description: string; parameters: unknown }>): {
   details: ToolTokenInfo[];
   total: number;
@@ -83,7 +81,6 @@ export const countToolTokens = (tools: Array<{ id: string; description: string; 
   let total = 0;
 
   for (const tool of tools) {
-    // The model sees: tool name + description + JSON schema of parameters
     const schemaText = typeof tool.parameters === 'string'
       ? tool.parameters
       : JSON.stringify(tool.parameters || {});
@@ -93,12 +90,10 @@ export const countToolTokens = (tools: Array<{ id: string; description: string; 
     total += tokens;
   }
 
-  // Sort by token count descending
   details.sort((a, b) => b.tokens - a.tokens);
   return { details, total };
 };
 
-/** Create a breakdown by measuring each component */
 export const createBreakdown = (opts: {
   systemPrompt?: string;
   conversationReplay?: string;
@@ -120,11 +115,10 @@ export const createBreakdown = (opts: {
   };
 };
 
-/** Format a number as "1.2k" or "450" */
 const fmtK = (n: number): string => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`;
 
-/** ANSI colors */
-const c = {
+// ── ANSI Color Codes ──
+const ansi = {
   reset: '\x1b[0m',
   dim: '\x1b[2m',
   cyan: '\x1b[36m',
@@ -136,19 +130,17 @@ const c = {
   gray: '\x1b[90m',
 };
 
-/** Build a colored bar chart for the breakdown */
 const buildBar = (value: number, total: number, width: number = 20): string => {
-  if (total === 0) return c.dim + '░'.repeat(width) + c.reset;
+  if (total === 0) return ansi.dim + '░'.repeat(width) + ansi.reset;
   const filled = Math.round((value / total) * width);
-  return c.cyan + '█'.repeat(Math.min(filled, width)) + c.dim + '░'.repeat(Math.max(width - filled, 0)) + c.reset;
+  return ansi.cyan + '█'.repeat(Math.min(filled, width)) + ansi.dim + '░'.repeat(Math.max(width - filled, 0)) + ansi.reset;
 };
 
-/** Log a beautiful token distribution after message completion */
 export const logTokenDistribution = (breakdown: TokenBreakdown): void => {
   const total = breakdown.actualInput || breakdown.estimatedInput;
   if (total === 0) return;
 
-  // Calculate tools+overhead as the gap between actual and estimated
+  // toolsAndOverhead = tokens the SDK added that we didn't measure (tool schemas, framing, etc.)
   if (breakdown.actualInput && breakdown.estimatedInput > 0) {
     breakdown.toolsAndOverhead = Math.max(0, breakdown.actualInput - breakdown.estimatedInput);
   }
@@ -156,61 +148,56 @@ export const logTokenDistribution = (breakdown: TokenBreakdown): void => {
   const items: Array<{ label: string; value: number; color: string }> = [];
 
   if (breakdown.systemPrompt > 0)
-    items.push({ label: 'System Prompt', value: breakdown.systemPrompt, color: c.cyan });
+    items.push({ label: 'System Prompt', value: breakdown.systemPrompt, color: ansi.cyan });
   if (breakdown.conversationHistory > 0)
-    items.push({ label: 'Conversation', value: breakdown.conversationHistory, color: c.green });
+    items.push({ label: 'Conversation', value: breakdown.conversationHistory, color: ansi.green });
   if (breakdown.userMessage > 0)
-    items.push({ label: 'User Message', value: breakdown.userMessage, color: c.yellow });
+    items.push({ label: 'User Message', value: breakdown.userMessage, color: ansi.yellow });
   if (breakdown.images > 0)
-    items.push({ label: 'Images', value: breakdown.images, color: c.magenta });
+    items.push({ label: 'Images', value: breakdown.images, color: ansi.magenta });
   if (breakdown.agentInstructions > 0)
-    items.push({ label: 'Agent Prompt', value: breakdown.agentInstructions, color: c.blue });
+    items.push({ label: 'Agent Prompt', value: breakdown.agentInstructions, color: ansi.blue });
   if (breakdown.totalToolTokens && breakdown.totalToolTokens > 0) {
     // We have actual tool measurements
-    items.push({ label: 'Tool Schemas', value: breakdown.totalToolTokens, color: c.magenta });
+    items.push({ label: 'Tool Schemas', value: breakdown.totalToolTokens, color: ansi.magenta });
     // SDK overhead = actual input - everything we measured
     const measuredTotal = breakdown.estimatedInput + breakdown.totalToolTokens;
     const sdkOverhead = Math.max(0, total - measuredTotal);
     if (sdkOverhead > 0)
-      items.push({ label: 'SDK Overhead', value: sdkOverhead, color: c.gray });
+      items.push({ label: 'SDK Overhead', value: sdkOverhead, color: ansi.gray });
   } else if (breakdown.toolsAndOverhead && breakdown.toolsAndOverhead > 0) {
     // Fallback: no tool measurements, show combined
-    items.push({ label: 'Tools + SDK', value: breakdown.toolsAndOverhead, color: c.gray });
+    items.push({ label: 'Tools + SDK', value: breakdown.toolsAndOverhead, color: ansi.gray });
   }
 
-  // Output section
   const output = breakdown.actualOutput || 0;
   const reasoning = breakdown.actualReasoning || 0;
 
-  // Header
-  const tag = `${c.gray}[TOKENS]${c.reset}`;
-  console.log(`${tag} ${c.white}Token Distribution${c.reset} ${c.dim}(input: ${fmtK(total)}${output ? ` | output: ${fmtK(output)}` : ''}${reasoning ? ` | reasoning: ${fmtK(reasoning)}` : ''})${c.reset}`);
+  const tag = `${ansi.gray}[TOKENS]${ansi.reset}`;
+  console.log(`${tag} ${ansi.white}Token Distribution${ansi.reset} ${ansi.dim}(input: ${fmtK(total)}${output ? ` | output: ${fmtK(output)}` : ''}${reasoning ? ` | reasoning: ${fmtK(reasoning)}` : ''})${ansi.reset}`);
 
-  // Bars
   const maxLabel = Math.max(...items.map(i => i.label.length));
   for (const item of items) {
     const pct = total > 0 ? ((item.value / total) * 100).toFixed(1) : '0.0';
     const label = item.label.padEnd(maxLabel);
     const bar = buildBar(item.value, total);
-    console.log(`${tag}   ${item.color}${label}${c.reset} ${bar} ${c.white}${fmtK(item.value).padStart(6)}${c.reset} ${c.dim}(${pct}%)${c.reset}`);
+    console.log(`${tag}   ${item.color}${label}${ansi.reset} ${bar} ${ansi.white}${fmtK(item.value).padStart(6)}${ansi.reset} ${ansi.dim}(${pct}%)${ansi.reset}`);
   }
 
-  // Per-tool detail (all tools)
   if (breakdown.toolDetails && breakdown.toolDetails.length > 0) {
-    console.log(`${tag}   ${c.dim}─── Tool Schemas (${breakdown.toolDetails.length} tools, ${fmtK(breakdown.totalToolTokens || 0)} total) ───${c.reset}`);
+    console.log(`${tag}   ${ansi.dim}─── Tool Schemas (${breakdown.toolDetails.length} tools, ${fmtK(breakdown.totalToolTokens || 0)} total) ───${ansi.reset}`);
     for (const tool of breakdown.toolDetails) {
       const pct = total > 0 ? ((tool.tokens / total) * 100).toFixed(1) : '0.0';
       const miniBar = buildBar(tool.tokens, total, 10);
-      console.log(`${tag}   ${c.magenta}${tool.id.padEnd(22)}${c.reset} ${miniBar} ${c.white}${fmtK(tool.tokens).padStart(5)}${c.reset} ${c.dim}(${pct}%)${c.reset}`);
+      console.log(`${tag}   ${ansi.magenta}${tool.id.padEnd(22)}${ansi.reset} ${miniBar} ${ansi.white}${fmtK(tool.tokens).padStart(5)}${ansi.reset} ${ansi.dim}(${pct}%)${ansi.reset}`);
     }
   }
 
-  // Cache info
   if (breakdown.cacheRead || breakdown.cacheWrite) {
     const cacheInfo = [
       breakdown.cacheRead ? `read: ${fmtK(breakdown.cacheRead)}` : null,
       breakdown.cacheWrite ? `write: ${fmtK(breakdown.cacheWrite)}` : null,
     ].filter(Boolean).join(', ');
-    console.log(`${tag}   ${c.dim}Cache: ${cacheInfo}${c.reset}`);
+    console.log(`${tag}   ${ansi.dim}Cache: ${cacheInfo}${ansi.reset}`);
   }
 };

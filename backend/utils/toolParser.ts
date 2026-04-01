@@ -50,6 +50,8 @@ export const parseToolData = (
         error: outputData.error || '',
         warning: outputData.warning || '',
         success: outputData.success ?? false,
+        usedProvider: outputData.usedProvider || '',
+        selectedModel: outputData.selectedModel || '',
         textContent: typeof output === 'string' ? output : '',
       };
       return parsed;
@@ -453,9 +455,6 @@ export const parseToolData = (
   return parsed;
 };
 
-/**
- * Parse web search results from Tavily output
- */
 const parseWebSearchResults = (output: any): any[] => {
   if (!output || typeof output !== 'string') return [];
 
@@ -496,9 +495,6 @@ const parseWebSearchResults = (output: any): any[] => {
   return results;
 };
 
-/**
- * Parse skill count from find_skills output
- */
 const parseSkillCount = (output: any): number => {
   if (!output || typeof output !== 'string') return 0;
 
@@ -506,9 +502,6 @@ const parseSkillCount = (output: any): number => {
   return match ? parseInt(match[1]) : 0;
 };
 
-/**
- * Parse skills list from find_skills output
- */
 const parseSkillsList = (output: any): any[] => {
   if (!output || typeof output !== 'string') return [];
 
