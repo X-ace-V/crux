@@ -29,9 +29,11 @@ import { authSuccessRedirect, authErrorRedirect } from '../utils/authPages.js';
 
 const log = createLogger('CHANNEL');
 
+// ── Timing ──
+const LINK_TOKEN_TTL_MS = 10 * 60 * 1000;
 
 export const registerChannelRoutes = (fastify: FastifyInstance): void => {
-  // --- Status ---
+  // ── Status ──
   fastify.get('/api/channels/status', { config: { rateLimit: rl('unauthenticated') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
     const whatsapp = getAdapter('whatsapp');
     const telegram = getAdapter('telegram') as TelegramService | undefined;
@@ -53,7 +55,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     };
   });
 
-  // --- WhatsApp QR ---
+  // ── WhatsApp QR ──
   fastify.get('/api/channels/whatsapp/qr', { config: { rateLimit: rl('polling') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
     const whatsapp = getAdapter('whatsapp') as WhatsAppService | undefined;
     if (!whatsapp) {
@@ -65,7 +67,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     };
   });
 
-  // --- WhatsApp Connect (re-initialize adapter for fresh QR) ---
+  // ── WhatsApp Connect ──
   // Requires auth so we can link the WhatsApp device to the Crux user
   fastify.post(
     '/api/channels/whatsapp/connect',
@@ -78,7 +80,6 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
         return { status: 'already_connected' };
       }
 
-      // Shut down stale adapter if present
       if (existing) {
         try { await existing.shutdown(); } catch {}
         removeAdapter('whatsapp');
@@ -100,7 +101,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     },
   );
 
-  // --- WhatsApp Disconnect ---
+  // ── WhatsApp Disconnect ──
   fastify.post(
     '/api/channels/whatsapp/disconnect',
     { config: { rateLimit: rl('unauthenticated') } },
@@ -122,7 +123,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     },
   );
 
-  // --- Telegram Connect (Bot API) ---
+  // ── Telegram Connect ──
   fastify.post(
     '/api/channels/telegram/connect',
     { config: { rateLimit: rl('unauthenticated') } },
@@ -134,7 +135,6 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
         });
       }
 
-      // If already connected, shut down first
       const existing = getAdapter('telegram');
       if (existing) {
         try {
@@ -158,7 +158,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     },
   );
 
-  // --- Telegram Bot Link ---
+  // ── Telegram Bot Link ──
   fastify.get('/api/channels/telegram/qr', { config: { rateLimit: rl('polling') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
     const telegram = getAdapter('telegram') as TelegramService | undefined;
     if (!telegram || !telegram.isConnected()) {
@@ -172,7 +172,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     };
   });
 
-  // --- Telegram Deep-Link Pairing ---
+  // ── Telegram Deep-Link Pairing ──
   fastify.post(
     '/api/channels/telegram/link',
     { preHandler: requireAuth, config: { rateLimit: rl('write') } },
@@ -189,7 +189,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       return {
         linkToken: link.linkToken,
         botLink: `https://t.me/${botUsername}?start=${link.linkToken}`,
-        expiresInSeconds: 600,
+        expiresInSeconds: LINK_TOKEN_TTL_MS / 1000,
       };
     },
   );
@@ -209,7 +209,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       }
 
       const createdAt = new Date(link.createdAt).getTime();
-      const expired = link.status === 'pending' && Date.now() - createdAt > 10 * 60 * 1000;
+      const expired = link.status === 'pending' && Date.now() - createdAt > LINK_TOKEN_TTL_MS;
 
       return {
         status: expired ? 'expired' : link.status,
@@ -219,7 +219,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     },
   );
 
-  // --- Telegram Link Status (for current user) ---
+  // ── Telegram Link Status ──
   fastify.get(
     '/api/channels/telegram/link/me',
     { preHandler: requireAuth, config: { rateLimit: rl('read') } },
@@ -233,7 +233,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     },
   );
 
-  // --- Telegram Unlink (current user) ---
+  // ── Telegram Unlink ──
   fastify.delete(
     '/api/channels/telegram/link/me',
     { preHandler: requireAuth, config: { rateLimit: rl('write') } },
@@ -244,7 +244,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     },
   );
 
-  // --- Telegram Auth (Flow B: Telegram → Web) ---
+  // ── Telegram Auth (Flow B: Telegram → Web) ──
   fastify.get<{ Querystring: { token: string } }>(
     '/api/channels/telegram/auth',
     { preHandler: requireAuth, config: { rateLimit: rl('write') } },
@@ -263,10 +263,8 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
         return reply.code(400).send({ error: 'Token already used', status: link.status });
       }
 
-      // Check 10-minute expiry
-      const TOKEN_TTL_MS = 10 * 60 * 1000;
       const createdAt = new Date(link.createdAt).getTime();
-      if (Date.now() - createdAt > TOKEN_TTL_MS) {
+      if (Date.now() - createdAt > LINK_TOKEN_TTL_MS) {
         return reply.code(410).send({ error: 'Token expired. Please start a new conversation in Telegram.' });
       }
 
@@ -278,10 +276,8 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
         return reply.code(500).send({ error: 'Failed to complete linking' });
       }
 
-      // Create approved pairing store entry
       await ensureApprovedUser('telegram', telegramUserId, link.telegramDisplayName || 'Telegram User', user.id);
 
-      // Notify the user on Telegram
       const telegram = getAdapter('telegram') as TelegramService | undefined;
       if (telegram?.isConnected()) {
         telegram.sendTextMessage(
@@ -297,7 +293,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     },
   );
 
-  // --- Telegram Disconnect ---
+  // ── Telegram Disconnect ──
   fastify.post(
     '/api/channels/telegram/disconnect',
     { config: { rateLimit: rl('unauthenticated') } },
@@ -320,12 +316,12 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     },
   );
 
-  // --- Users ---
+  // ── Users ──
   fastify.get('/api/channels/users', { config: { rateLimit: rl('unauthenticated') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
     return { users: await getAllUsers() };
   });
 
-  // --- Discord ---
+  // ── Discord ──
   fastify.post('/api/channels/discord/connect', {
     preHandler: requireAuth, config: { rateLimit: rl('write') },
   }, async (req: FastifyRequest, reply: FastifyReply) => {
@@ -336,7 +332,6 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       return reply.code(400).send({ error: 'Bot token is required' });
     }
 
-    // Check if already connected
     const existing = getAdapter('discord');
     if (existing?.isConnected()) {
       return { success: true, status: 'already_connected', botUsername: (existing as DiscordService).getBotUsername() };
@@ -411,8 +406,8 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     try {
       const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
       userId = decoded.userId;
-      const age = Date.now() - decoded.ts;
-      if (age > 10 * 60 * 1000) {
+      const tokenAge = Date.now() - decoded.ts;
+      if (tokenAge > LINK_TOKEN_TTL_MS) {
         return reply.redirect(authErrorRedirect('Link expired. Please try again.'));
       }
     } catch {
@@ -424,7 +419,6 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     const redirectUri = `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/channels/discord/oauth/callback`;
 
     try {
-      // Exchange code for access token
       const { default: axios } = await import('axios');
       const tokenRes = await axios.post('https://discord.com/api/oauth2/token',
         new URLSearchParams({
@@ -439,7 +433,6 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
 
       const accessToken = tokenRes.data.access_token;
 
-      // Get Discord user info
       const userRes = await axios.get('https://discord.com/api/users/@me', {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
@@ -447,7 +440,6 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       const discordUserId = userRes.data.id;
       const displayName = userRes.data.global_name || userRes.data.username;
 
-      // Create the approved link in the database
       const { prisma: p } = await import('../lib/prisma.js');
       await p.channelLink.upsert({
         where: { channelType_channelUserId: { channelType: 'discord', channelUserId: discordUserId } },
@@ -493,7 +485,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     return { success: result };
   });
 
-  // --- Config ---
+  // ── Config ──
   fastify.get('/api/channels/config', { config: { rateLimit: rl('unauthenticated') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
     const whatsapp = getAdapter('whatsapp');
     const telegram = getAdapter('telegram');

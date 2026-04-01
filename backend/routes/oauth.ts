@@ -8,19 +8,15 @@ import {
   isConnectorConnected,
 } from '../services/mcp/connectors.js';
 
-// --- Types ---
+// ── Types ──
 
 interface ServiceParams {
   service: string;
 }
 
-// --- Routes ---
+// ── Routes ──
 
-/**
- * GET /api/connectors
- * Returns all connectors and their connection status.
- * Phase 6: authData is NOT included — only safe fields returned.
- */
+// GET /api/connectors — authData is NOT included (Phase 6), only safe fields returned
 export const getConnectorsRoute = async (
   req: FastifyRequest,
   reply: FastifyReply
@@ -32,10 +28,7 @@ export const getConnectorsRoute = async (
   return { connectors };
 };
 
-/**
- * POST /api/connectors/:service/disconnect
- * Disconnects a service
- */
+// POST /api/connectors/:service/disconnect
 export const disconnectRoute = async (
   req: FastifyRequest<{ Params: ServiceParams }>,
   reply: FastifyReply
@@ -53,10 +46,7 @@ export const disconnectRoute = async (
   return reply.code(404).send({ error: `Connector not found: ${service}` });
 };
 
-/**
- * GET /api/connectors/:service/status
- * Check connection status of a service
- */
+// GET /api/connectors/:service/status
 export const getStatusRoute = async (
   req: FastifyRequest<{ Params: ServiceParams }>,
   reply: FastifyReply

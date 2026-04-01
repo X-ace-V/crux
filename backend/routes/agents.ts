@@ -8,9 +8,7 @@ import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('AGENTS');
 
-/**
- * GET /api/agents — List all agent definitions from the static registry
- */
+// GET /api/agents — list all agent definitions from the static registry
 export const listAgentsRoute = async (_req: FastifyRequest, _reply: FastifyReply) => {
   const definitions = getAgentDefinitions();
 
@@ -24,12 +22,8 @@ export const listAgentsRoute = async (_req: FastifyRequest, _reply: FastifyReply
   }));
 };
 
-/**
- * GET /api/agents/live — Query running OpenCode server for live agent info,
- * falls back to static registry if no active session or query fails.
- */
+// GET /api/agents/live — queries running OpenCode server, falls back to static registry
 export const liveAgentsRoute = async (_req: FastifyRequest, reply: FastifyReply) => {
-  // Try to get live agent info from a running OpenCode server
   const activeState = globalState.activeSessionId
     ? globalState.sessions.get(globalState.activeSessionId)
     : undefined;
@@ -47,7 +41,6 @@ export const liveAgentsRoute = async (_req: FastifyRequest, reply: FastifyReply)
     }
   }
 
-  // Fall back to static registry
   const definitions = getAgentDefinitions();
   return {
     source: 'registry',

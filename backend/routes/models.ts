@@ -14,6 +14,9 @@ import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('MODELS');
 
+// ── Timing ──
+const VALIDATION_TIMEOUT_MS = 10_000;
+
 const PROVIDER_NAMES: Record<string, string> = {
   openai: 'Open AI',
   anthropic: 'Anthropic',
@@ -66,10 +69,7 @@ const PROVIDER_VALIDATION: Record<string, {
   },
 };
 
-/**
- * Validate an API key by making a real HTTP call to the provider's models endpoint.
- * Returns null on success, or an error message string on failure.
- */
+// Returns null on success, or an error message string on failure.
 async function validateProviderKey(providerId: string, apiKey: string): Promise<string | null> {
   const config = PROVIDER_VALIDATION[providerId];
   if (!config) {
@@ -86,7 +86,7 @@ async function validateProviderKey(providerId: string, apiKey: string): Promise<
       url,
       headers,
       data: config.body ? config.body(apiKey) : undefined,
-      timeout: 10000,
+      timeout: VALIDATION_TIMEOUT_MS,
       validateStatus: () => true,
     });
 
@@ -107,9 +107,9 @@ async function validateProviderKey(providerId: string, apiKey: string): Promise<
 
 export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyReply) => {
   const username = (_req as any).authUser?.slug;
-  const providers = getStoredProviders(username).map((p) => ({
-    ...p,
-    name: PROVIDER_NAMES[p.id] || p.id,
+  const providers = getStoredProviders(username).map((provider) => ({
+    ...provider,
+    name: PROVIDER_NAMES[provider.id] || provider.id,
   }));
 
   return reply.send({ providers });
@@ -138,7 +138,6 @@ export const saveProviderKeyRoute = async (
     return reply.code(400).send({ error: 'API key is required' });
   }
 
-  // Validate by making a real API call to the provider
   const validationError = await validateProviderKey(id, apiKey.trim());
   if (validationError) {
     return reply.code(400).send({ error: validationError });
@@ -148,19 +147,19 @@ export const saveProviderKeyRoute = async (
   const username = (req as any).authUser?.slug;
   saveProviderKey(id, apiKey.trim(), username);
 
-  for (const [, ss] of globalState.sessions) {
-    if (ss.client) {
+  for (const [, sessionState] of globalState.sessions) {
+    if (sessionState.client) {
       try {
-        await authenticate(ss, id, apiKey.trim());
-        log.info(`Authenticated ${id} on session ${ss.sessionId}`);
+        await authenticate(sessionState, id, apiKey.trim());
+        log.info(`Authenticated ${id} on session ${sessionState.sessionId}`);
       } catch (err) {
-        log.error(`authenticate() failed for ${id} on session ${ss.sessionId}:`, err);
+        log.error(`authenticate() failed for ${id} on session ${sessionState.sessionId}:`, err);
       }
     }
   }
 
   const providers = getStoredProviders(username);
-  const provider = providers.find((p) => p.id === id);
+  const provider = providers.find((provider) => provider.id === id);
 
   return reply.send({
     success: true,

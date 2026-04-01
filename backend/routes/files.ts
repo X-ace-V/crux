@@ -22,9 +22,7 @@ interface FileEntry {
   isDirectory: boolean;
 }
 
-/**
- * Recursively list files, respecting .gitignore and hard-coded exclusions.
- */
+// Recursively list files, respecting .gitignore and hard-coded exclusions
 function listFilesRecursive(
   rootDir: string,
   ig: ReturnType<typeof ignore>,
@@ -48,7 +46,6 @@ function listFilesRecursive(
     const fullPath = path.join(currentDir, entry.name);
     const relativePath = path.relative(rootDir, fullPath).replace(/\\/g, '/');
 
-    // Check .gitignore
     const testPath = entry.isDirectory() ? relativePath + '/' : relativePath;
     if (ig.ignores(testPath)) continue;
 
@@ -73,24 +70,18 @@ function listFilesRecursive(
   return false;
 }
 
-/**
- * Resolve the root directory for a session (sandbox or folder).
- * Checks in-memory sessions first (fast), then falls back to DB
- * so files are available even before the server has started on resume.
- */
+// Checks in-memory first, then falls back to DB so files are available even before the server has started on resume
 async function resolveSessionRoot(sessionId: string): Promise<string | null> {
-  // Check running session first (fastest)
   const memSession = getSession(sessionId);
   if (memSession) return memSession.sandboxPath || memSession.folderPath || null;
 
-  // Fall back to DB (session exists but server not running yet)
   const dbSession = await getDbSession(sessionId);
   if (dbSession) return dbSession.sandboxPath || dbSession.folderPath || null;
 
   return null;
 }
 
-// ─── GET /api/sessions/:sessionId/files ───
+// ── GET /api/sessions/:sessionId/files ──
 
 export const listFilesRoute = async (
   request: FastifyRequest<{ Params: { sessionId: string } }>,
@@ -116,7 +107,6 @@ export const listFilesRoute = async (
     return reply.status(404).send({ error: 'Directory does not exist' });
   }
 
-  // Load .gitignore if present
   const ig = ignore();
   const gitignorePath = path.join(rootDir, '.gitignore');
   try {
@@ -137,9 +127,8 @@ export const listFilesRoute = async (
   });
 };
 
-// ─── GET /api/sessions/:sessionId/file?path=relative/path ───
+// ── GET /api/sessions/:sessionId/file ──
 
-// Binary file extensions that should be returned as base64
 const BINARY_EXTENSIONS = new Set([
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'svg',
   'pdf',
@@ -167,7 +156,7 @@ const MIME_TYPES: Record<string, string> = {
   webm: 'video/webm',
 };
 
-const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
 export const readFileRoute = async (
   request: FastifyRequest<{ Params: { sessionId: string }; Querystring: { path?: string } }>,
@@ -226,7 +215,6 @@ export const readFileRoute = async (
     });
   }
 
-  // Text file
   const content = fs.readFileSync(resolved, 'utf-8');
   return reply.send({
     content,

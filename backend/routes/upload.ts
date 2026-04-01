@@ -15,6 +15,9 @@ import { createLogger } from '../utils/logger.js';
 const log = createLogger('UPLOAD');
 const execFileAsync = promisify(execFile);
 
+// ── Timing ──
+const UPLOAD_CACHE_MAX_AGE_SECONDS = 86_400;
+
 const ALLOWED_MIME_TYPES: Record<string, string> = {
   'image/png': '.png',
   'image/jpeg': '.jpg',
@@ -42,9 +45,8 @@ const ALLOWED_MEDIA_MIME_TYPES: Record<string, string> = {
   ...ALLOWED_AUDIO_MIME_TYPES,
 };
 
-// Max file sizes for media analysis
-const MAX_VIDEO_FILE_SIZE = 30 * 1024 * 1024; // 30MB for video
-const MAX_AUDIO_FILE_SIZE = 10 * 1024 * 1024; // 10MB for audio
+const MAX_VIDEO_FILE_SIZE = 30 * 1024 * 1024;
+const MAX_AUDIO_FILE_SIZE = 10 * 1024 * 1024;
 
 // Sandbox mode allows additional safe document types but blocks executables
 const SANDBOX_ALLOWED_MIME_TYPES: Record<string, string> = {
@@ -76,10 +78,7 @@ const BLOCKED_EXTENSIONS = new Set([
 
 // Upload directory is now per-user — created by ensureUserDataDir on start-session
 
-/**
- * Use ffprobe to detect if a media file contains video or audio-only streams.
- * Solves the WhatsApp audio-in-mp4 problem where MIME says video/mp4 but file has no video track.
- */
+// Solves the WhatsApp audio-in-mp4 problem where MIME says video/mp4 but file has no video track.
 async function probeMediaStreams(filePath: string): Promise<{ hasVideo: boolean; hasAudio: boolean }> {
   try {
     const { stdout } = await execFileAsync(ffprobePath.path, [
@@ -91,8 +90,8 @@ async function probeMediaStreams(filePath: string): Promise<{ hasVideo: boolean;
 
     const result = JSON.parse(stdout);
     const streams: Array<{ codec_type: string }> = result.streams || [];
-    const hasVideo = streams.some(s => s.codec_type === 'video');
-    const hasAudio = streams.some(s => s.codec_type === 'audio');
+    const hasVideo = streams.some(stream => stream.codec_type === 'video');
+    const hasAudio = streams.some(stream => stream.codec_type === 'audio');
     return { hasVideo, hasAudio };
   } catch (err) {
     log.warn(`ffprobe failed for ${filePath}: ${(err as Error).message}. Falling back to MIME type.`);
@@ -131,7 +130,6 @@ export const uploadImageRoute = async (
       return reply.code(400).send({ error: 'No file uploaded' });
     }
 
-    // Check if this is a sandbox session (allows all file types)
     const sessionIdField = data.fields?.sessionId;
     const sessionId = sessionIdField && 'value' in sessionIdField
       ? (sessionIdField as any).value as string
@@ -156,7 +154,6 @@ export const uploadImageRoute = async (
       });
     }
 
-    // Validate MIME type based on mode
     // Images and media (video/audio) are allowed in all modes.
     // In sandbox mode, allow all non-dangerous files (dangerous extensions already blocked above).
     // Browsers often misdetect MIME types (e.g. .ts → video/mp2t), so we rely on extension blocking.
@@ -171,7 +168,6 @@ export const uploadImageRoute = async (
     const uniqueName = `${id}${ext}`;
     const buffer = await data.toBuffer();
 
-    // Enforce separate size limits for video and audio
     if (isVideo && buffer.length > MAX_VIDEO_FILE_SIZE) {
       return reply.code(400).send({
         error: `Video file too large (${(buffer.length / 1024 / 1024).toFixed(1)}MB). Maximum allowed: ${MAX_VIDEO_FILE_SIZE / 1024 / 1024}MB`,
@@ -244,7 +240,6 @@ export const uploadImageRoute = async (
       sandboxFilePath,
     };
 
-    // Store metadata in-memory (cache) and in DB (persistent)
     uploadedImages.set(id, uploadedImage);
     if (username) {
       try {
@@ -275,11 +270,7 @@ export const uploadImageRoute = async (
   }
 };
 
-/**
- * GET /api/upload/image/:id — serve an uploaded file by its UUID.
- * Looks up in-memory cache first, then falls back to the extension DB.
- * Returns the raw file with correct Content-Type for display in <img> tags.
- */
+// GET /api/upload/image/:id — serve an uploaded file by its UUID.
 export const getImageRoute = async (
   req: FastifyRequest<{ Params: { id: string } }>,
   reply: FastifyReply
@@ -289,7 +280,6 @@ export const getImageRoute = async (
 
   let image = uploadedImages.get(id);
 
-  // Fall back to DB
   if (!image && username) {
     const dbImage = getUploadedImageFromDb(username, id);
     if (dbImage) {
@@ -320,18 +310,12 @@ export const getImageRoute = async (
   return reply
     .header('Content-Type', image.mimeType)
     .header('Content-Disposition', `inline; filename="${image.originalName}"`)
-    .header('Cache-Control', 'private, max-age=86400')
+    .header('Cache-Control', `private, max-age=${UPLOAD_CACHE_MAX_AGE_SECONDS}`)
     .send(buffer);
 };
 
-/**
- * Read an uploaded image and return as base64.
- * Falls back to DB lookup if not in memory (after restart).
- */
-/**
- * Register a generated image in the in-memory cache and DB so it can be
- * served via the existing GET /api/upload/image/:id route.
- */
+// Register a generated image in the in-memory cache and DB so it can be
+// served via the existing GET /api/upload/image/:id route.
 export const registerGeneratedImage = (
   id: string,
   filename: string,
@@ -371,7 +355,6 @@ export const registerGeneratedImage = (
 export const getImageAsBase64 = async (id: string, username?: string): Promise<{ data: string; mimeType: string } | null> => {
   let image = uploadedImages.get(id);
 
-  // Fall back to DB
   if (!image && username) {
     const dbImage = getUploadedImageFromDb(username, id);
     if (dbImage) {

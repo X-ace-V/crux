@@ -6,6 +6,9 @@ import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('AUDIO');
 
+// ── Validation ──
+const MIN_AUDIO_BYTES = 100;
+
 export const transcribeRoute = async (
   req: FastifyRequest,
   reply: FastifyReply
@@ -20,7 +23,7 @@ export const transcribeRoute = async (
     const buffer = await data.toBuffer();
     log.debug(`Audio: ${buffer.length} bytes, mime: ${data.mimetype}`);
 
-    if (buffer.length < 100) {
+    if (buffer.length < MIN_AUDIO_BYTES) {
       return reply.code(400).send({ error: 'Audio too short' });
     }
 
