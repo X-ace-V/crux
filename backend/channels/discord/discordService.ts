@@ -89,10 +89,12 @@ export class DiscordService implements ChannelAdapter {
   async initialize(): Promise<void> {
     this.setupEventHandlers();
 
+    let readyTimeout: ReturnType<typeof setTimeout>;
+
     const readyPromise = new Promise<void>((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('Discord client ready timeout')), READY_TIMEOUT_MS);
+      readyTimeout = setTimeout(() => reject(new Error('Discord client ready timeout')), READY_TIMEOUT_MS);
       this.client.once(Events.ClientReady, () => {
-        clearTimeout(timeout);
+        clearTimeout(readyTimeout);
         resolve();
       });
     });
@@ -100,6 +102,7 @@ export class DiscordService implements ChannelAdapter {
     try {
       await this.client.login(this.botToken);
     } catch (err) {
+      clearTimeout(readyTimeout!);
       log.error('Login failed:', err);
       sendChannelError('discord', 'INIT_FAILED');
       throw err;

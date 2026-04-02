@@ -2,7 +2,7 @@
 // Skills management tools for the OpenCode agent
 
 import { z } from 'zod';
-import { loadAllSkills, loadSkillForSession } from '../services/skills/skills.js';
+import { loadAllSkills, loadSkill, loadSkillForSession } from '../services/skills/skills.js';
 import type { ToolContext } from '@opencode-ai/plugin/tool';
 import { loadCustomSkillsRegistry } from '../services/skills/customSkills.js';
 import { extractErrorMessage } from './shared.js';
@@ -62,7 +62,10 @@ First use find_skills to see available skills, then use this tool with the skill
       }
 
       try {
-        const skill = loadSkillForSession(skill_name, ctx.directory);
+        // ctx.directory is undefined in sandbox sessions without a working directory
+        const skill = ctx.directory
+          ? loadSkillForSession(skill_name, ctx.directory)
+          : loadSkill(skill_name);
 
         if (!skill) {
           return `Skill not found: "${skill_name}"\n\nUse find_skills to see available skills.`;

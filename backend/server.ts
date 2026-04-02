@@ -86,8 +86,8 @@ const startTelegramAdapterIfConfigured = async (): Promise<void> => {
 
   try {
     const telegramService = new TelegramService(telegramBotToken);
-    registerAdapter(telegramService);
     await telegramService.initialize();
+    registerAdapter(telegramService);
     log.info('Telegram bot adapter started');
   } catch (err) {
     log.warn('Telegram auto-start failed:', (err as Error)?.message);
@@ -100,8 +100,8 @@ const startDiscordAdapterIfConfigured = async (): Promise<void> => {
 
   try {
     const discordService = new DiscordService(discordBotToken);
-    registerAdapter(discordService);
     await discordService.initialize();
+    registerAdapter(discordService);
     log.info('Discord bot adapter started');
   } catch (err) {
     log.warn('Discord auto-start failed:', (err as Error)?.message);
@@ -193,8 +193,6 @@ ensureEncryptionKey();
 ensureCruxRootDir();
 log.info(`Crux data directory: ${CRUX_DATA_DIR}`);
 loadMCPAuthConfigs();
-await startTelegramAdapterIfConfigured();
-await startDiscordAdapterIfConfigured();
 
 // ── Shutdown ──
 
@@ -242,6 +240,11 @@ try {
   startSSEHeartbeat();
   log.info(`Running on http://localhost:${PORT}`);
   scheduleBackgroundUserCatchUp();
+
+  // Channel adapters initialize in the background — server is already accepting
+  // requests, so slow/failing bot connections don't block startup
+  startTelegramAdapterIfConfigured();
+  startDiscordAdapterIfConfigured();
 } catch (err) {
   log.error('Failed to start server:', err);
   process.exit(1);
