@@ -12,6 +12,18 @@ interface AvatarBuddyProps {
 }
 
 const AvatarBuddy = ({ avatarName, state }: AvatarBuddyProps) => {
+  // Preload all GIF states so transitions are instant
+  useEffect(() => {
+    const states: AvatarState[] = ['idle', 'typing', 'working'];
+    states.forEach((s) => {
+      const src = getAvatarGif(avatarName, s);
+      if (src) {
+        const img = new Image();
+        img.src = src;
+      }
+    });
+  }, [avatarName]);
+
   // Position: 0 = left edge, 1 = right edge. Starts at right.
   const posRef = useRef(1);
   // Direction: -1 = heading left, 1 = heading right. Starts heading left.
