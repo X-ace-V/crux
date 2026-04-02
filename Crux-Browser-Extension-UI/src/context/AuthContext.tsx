@@ -14,7 +14,6 @@ interface AuthContextValue {
   isLoading: boolean;
   error: string | null;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (name: string, email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   googleSignIn: () => void;
   clearError: () => void;
@@ -69,27 +68,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const signUp = useCallback(async (name: string, email: string, password: string) => {
-    setError(null);
-    try {
-      const res = await fetch(`${BASE_URL}/api/auth/sign-up/email`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ name, email, password }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.message || data.error || 'Sign up failed');
-      }
-      setUser(data.user);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sign up failed';
-      setError(msg);
-      throw err;
-    }
-  }, []);
-
   const signOut = useCallback(async () => {
     try {
       await fetch(`${BASE_URL}/api/auth/sign-out`, {
@@ -115,7 +93,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       error,
       signIn,
-      signUp,
       signOut,
       googleSignIn,
       clearError,

@@ -1,16 +1,36 @@
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { useTheme } from '../context/ThemeContext';
-import { useState, useCallback } from 'react';
+import CopyButton from './CopyButton';
 
 interface Props {
   content: string;
 }
 
+// Strips background colors from the library theme so the parent container controls it
+const createNoBackgroundTheme = (theme: any) => {
+  const newTheme = { ...theme };
+  Object.keys(newTheme).forEach((key) => {
+    if (key.includes('pre') || key.includes('code')) {
+      newTheme[key] = {
+        ...newTheme[key],
+        background: 'transparent',
+        backgroundColor: 'transparent',
+        textShadow: 'none',
+      };
+    }
+  });
+  return newTheme;
+};
+
+const themeOneDark = createNoBackgroundTheme(oneDark);
+const themeOneLight = createNoBackgroundTheme(oneLight);
+
 export default function MarkdownRenderer({ content }: Props) {
   const { theme } = useTheme();
+  const isDark = theme === 'dark';
 
   return (
     <ReactMarkdown
@@ -22,7 +42,36 @@ export default function MarkdownRenderer({ content }: Props) {
 
           if (match) {
             return (
-              <CodeBlock language={match[1]} code={code} theme={theme} />
+              <div className="rounded-lg overflow-hidden my-4">
+                {/* Header Bar */}
+                <div className="bg-[#E7E7E7] dark:bg-accent-dark-tint px-2 h-6 text-xs text-[#000000] dark:text-[#ffffff] italic tracking-wider flex items-center justify-between">
+                  <span className="font-geist-mono">{match[1]}</span>
+                  <div className="ml-6">
+                    <CopyButton text={code} />
+                  </div>
+                </div>
+
+                {/* Code Container */}
+                <div className="bg-[#E7E7E7] dark:bg-accent-dark-tint">
+                  <SyntaxHighlighter
+                    language={match[1]}
+                    style={isDark ? themeOneDark : themeOneLight}
+                    PreTag="div"
+                    customStyle={{
+                      margin: 0,
+                      padding: '1rem',
+                      backgroundColor: 'transparent',
+                      fontSize: '13px',
+                      lineHeight: '1.5',
+                    }}
+                    codeTagProps={{
+                      style: { backgroundColor: 'transparent' },
+                    }}
+                  >
+                    {code}
+                  </SyntaxHighlighter>
+                </div>
+              </div>
             );
           }
 
@@ -82,41 +131,5 @@ export default function MarkdownRenderer({ content }: Props) {
     >
       {content}
     </ReactMarkdown>
-  );
-}
-
-function CodeBlock({ language, code, theme }: { language: string; code: string; theme: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = useCallback(() => {
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }, [code]);
-
-  return (
-    <div className="relative group my-2 rounded-xl overflow-hidden">
-      <div className="flex items-center justify-between px-3 py-1.5 text-xs bg-[#1e1e1e] dark:bg-[#1e1e1e] text-[#888]">
-        <span className="font-geist-mono">{language}</span>
-        <button
-          onClick={handleCopy}
-          className="opacity-0 group-hover:opacity-100 transition-opacity text-[#888] hover:text-white cursor-pointer"
-        >
-          {copied ? 'Copied!' : 'Copy'}
-        </button>
-      </div>
-      <SyntaxHighlighter
-        language={language}
-        style={oneDark}
-        customStyle={{
-          margin: 0,
-          borderRadius: 0,
-          fontSize: '13px',
-          background: theme === 'dark' ? '#1e1e1e' : '#f5f5f4',
-        }}
-      >
-        {code}
-      </SyntaxHighlighter>
-    </div>
   );
 }

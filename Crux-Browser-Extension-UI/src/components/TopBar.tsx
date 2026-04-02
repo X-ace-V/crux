@@ -1,12 +1,14 @@
 import { useState, useRef, useEffect } from 'react';
 import { useChat } from '../context/ChatContext';
 import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
 import ChatHistory from './ChatHistory';
 import ModelPicker from './ModelPicker';
 
 export default function TopBar() {
   const { startNewChat } = useChat();
   const { theme, toggleTheme } = useTheme();
+  const { signOut } = useAuth();
   const isDark = theme === 'dark';
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -92,10 +94,29 @@ export default function TopBar() {
                 >
                   <div
                     className={`absolute top-0.5 w-4 h-4 rounded-full shadow transition-transform ${
-                      isDark ? 'translate-x-4 bg-[#212121]' : 'translate-x-0.5 bg-white'
+                      isDark ? 'translate-x-4 bg-dark-input' : 'translate-x-0.5 bg-white'
                     }`}
                   />
                 </div>
+              </button>
+
+              {/* Divider */}
+              <div className="h-px bg-light-stroke dark:bg-dark-stroke my-1" />
+
+              {/* Log out */}
+              <button
+                onClick={() => {
+                  setMenuOpen(false);
+                  signOut();
+                }}
+                className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-xs font-satoshi hover:bg-red-100 dark:hover:bg-red-500/10 transition-colors cursor-pointer text-red-500"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" y1="12" x2="9" y2="12" />
+                </svg>
+                Log out
               </button>
             </div>
           )}

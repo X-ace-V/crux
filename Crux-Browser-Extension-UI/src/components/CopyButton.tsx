@@ -20,9 +20,7 @@ export default function CopyButton({ text }: Props) {
     }
   }, [text]);
 
-  const icon = copied
-    ? isDark ? '/assets/check-white.svg' : '/assets/check-black.svg'
-    : isDark ? '/assets/copy-white.svg' : '/assets/copy.svg';
+  const color = isDark ? '#ffffff' : '#000000';
 
   return (
     <button
@@ -30,11 +28,16 @@ export default function CopyButton({ text }: Props) {
       className="flex items-center justify-center cursor-pointer transition-all duration-200"
       aria-label={copied ? 'Copied' : 'Copy to clipboard'}
     >
-      <img
-        src={icon}
-        alt="Copy"
-        className="w-3.5 h-3.5 opacity-70 hover:opacity-100 transition-opacity"
-      />
+      {copied ? (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="opacity-70 hover:opacity-100 transition-opacity">
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
+      ) : (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="opacity-70 hover:opacity-100 transition-opacity">
+          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+        </svg>
+      )}
     </button>
   );
 }
