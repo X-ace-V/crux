@@ -257,8 +257,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     localStorage.setItem('cowork_selected_image_model', imageModelId);
   }, []);
 
-  // Available Providers
-  const [availableProviders, setAvailableProviders] = useState<ProviderStatus[]>([]);
+  // Available Providers — null means not yet fetched (avoids showing "no API key" before load)
+  const [availableProviders, setAvailableProviders] = useState<ProviderStatus[] | null>(null);
 
   const refreshProviders = useCallback(async () => {
     try {
@@ -276,7 +276,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
   // Auto-select image gen model based on available providers
   useEffect(() => {
-    const providerIds = availableProviders.filter(p => p.hasKey).map(p => p.id);
+    const providerIds = (availableProviders ?? []).filter(p => p.hasKey).map(p => p.id);
     const options = getAvailableImageGenOptions(providerIds);
     if (options.length === 1) {
       // Only one option: auto-select it

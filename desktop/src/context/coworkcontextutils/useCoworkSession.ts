@@ -4,6 +4,7 @@ import {
   useState,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
 } from 'react';
 import {
@@ -104,6 +105,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
     // Immediately update active session ref so SSE events route correctly
     sse.store.setActiveSessionId(id);
 
+    setError(null);
     setIsLoading(true);
     setMessages([]);
     // Reset ALL SSE state (including streamingText, isAgentWorking, etc.)
@@ -450,6 +452,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
     sse.store.setActiveSessionId(id);
 
     // Directly set all state from store — no resetState() to avoid flicker
+    setError(null);
     setSessionId(id);
     setSessionTitle(storeState.sessionTitle);
     setMessages(storeState.messages);
@@ -481,7 +484,8 @@ export const useCoworkSession = (sse: SSEDeps) => {
   // --- MAIN URL SYNC EFFECT ---
   // This is the ONLY effect that should react to URL changes
   // In overlay mode, skip URL sync entirely (no router navigation)
-  useEffect(() => {
+  // useLayoutEffect runs before browser paint — prevents one-frame flash of stale session content
+  useLayoutEffect(() => {
     if (isOverlayMode) return;
 
     // Skip if we just created a session (prevents reload after sendMessage creates one)

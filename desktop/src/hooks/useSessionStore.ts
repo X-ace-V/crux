@@ -547,11 +547,27 @@ export const useSessionStore = () => {
   const mapRef = useRef<Map<string, SessionLiveState>>(new Map());
   const activeSessionIdRef = useRef<string | null>(null);
   const syncRef = useRef<ActiveSessionSync | null>(null);
+  // Tracks a session whose idle-clear was deferred because syncRef wasn't registered yet.
+  // Applied immediately when setActiveSession fires for that session (race-condition fix).
+  const pendingIdleClear = useRef<string | null>(null);
 
   /** Register the active session ID and React state setters */
   const setActiveSession = useCallback((sessionId: string | null, sync: ActiveSessionSync | null) => {
     activeSessionIdRef.current = sessionId;
     syncRef.current = sync;
+
+    // Flush any idle-clear that arrived before this registration
+    if (pendingIdleClear.current && pendingIdleClear.current === sessionId && sync) {
+      const s = mapRef.current.get(sessionId);
+      if (s) {
+        sync.setIsAgentWorking(false);
+        sync.setCurrentMessageId(null);
+        sync.setMessages(s.messages);
+        sync.setIsLoading(false);
+        sync.setStreamingForSessionId(null);
+      }
+      pendingIdleClear.current = null;
+    }
   }, []);
 
   /** Immediately set active session ID (synchronous, no useEffect delay).
@@ -676,13 +692,19 @@ export const useSessionStore = () => {
   };
 
   const syncActiveAfterIdle = (sessionId: string, s: SessionLiveState) => {
-    if (!isActive(sessionId) || !syncRef.current) return;
+    if (!isActive(sessionId)) return;
+    if (!syncRef.current) {
+      // syncRef not registered yet — defer until setActiveSession fires
+      pendingIdleClear.current = sessionId;
+      return;
+    }
     const sync = syncRef.current;
     sync.setIsAgentWorking(false);
     sync.setCurrentMessageId(null);
     sync.setMessages(s.messages);
-    sync.setIsLoading(s.isLoading);
+    sync.setIsLoading(false);
     sync.setStreamingForSessionId(null);
+    pendingIdleClear.current = null;
   };
 
   // --- Process methods ---

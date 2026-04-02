@@ -46,7 +46,7 @@ export interface CoworkContextType {
   // Model Selection
   selectedModel: SelectedModel | null;
   setSelectedModel: (model: SelectedModel | null) => void;
-  availableProviders: ProviderStatus[];
+  availableProviders: ProviderStatus[] | null;
   refreshProviders: () => Promise<void>;
 
   // Image Generation Model Selection

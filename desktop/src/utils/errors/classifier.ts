@@ -10,6 +10,7 @@ import { sessionErrors } from './sessionErrors';
 import { networkErrors } from './networkErrors';
 import { mcpErrors } from './mcpErrors';
 import { validationErrors } from './validationErrors';
+import { httpErrors } from './httpErrors';
 
 // Merge all domain error maps into one lookup table
 const ERROR_MAP: Record<string, ErrorEntry> = {
@@ -20,6 +21,7 @@ const ERROR_MAP: Record<string, ErrorEntry> = {
   ...networkErrors,
   ...mcpErrors,
   ...validationErrors,
+  ...httpErrors,
 };
 
 /**

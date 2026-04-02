@@ -61,7 +61,7 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
       onAdded();
       onClose();
     } catch (err: any) {
-      setError(err?.message || "Failed to add custom skill");
+      setError(err?.response?.data?.error || err?.message || "Failed to add custom skill");
     } finally {
       setIsAdding(false);
     }

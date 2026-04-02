@@ -29,26 +29,48 @@ const ChatPage = () => {
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const prevSessionIdRef = useRef<string | null>(null);
   const scrollPositions = useRef<Map<string, number>>(new Map());
+  // Sidebar open/closed state saved per session (key = sessionId)
+  const sidebarStates = useRef<Map<string, boolean>>(new Map());
+  // Tracks whether files have ever appeared in each session (key = sessionId)
+  const prevDiffsEmptyBySession = useRef<Map<string, boolean>>(new Map());
+  // Ref so session-switch effect can read current isOpen without it as a dep
+  const isOpenRef = useRef(isOpen);
+  useEffect(() => { isOpenRef.current = isOpen; }, [isOpen]);
 
   const messages = coworkContext.messages;
   const isLoading = coworkContext.isLoading;
   const isConnected = coworkContext.isConnected;
   const chatError = coworkContext.error;
+  const clearError = coworkContext.clearError;
   const fileDiffs = coworkContext.fileDiffs;
 
-  // Save scroll position when switching away, restore when switching to
+  // Auto-dismiss transient error banners after 5 seconds
+  const errorDismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!chatError) return;
+    if (errorDismissTimer.current) clearTimeout(errorDismissTimer.current);
+    errorDismissTimer.current = setTimeout(clearError, 5000);
+    return () => {
+      if (errorDismissTimer.current) clearTimeout(errorDismissTimer.current);
+    };
+  }, [chatError, clearError]);
+
+  // Save scroll + sidebar state when switching away, restore when switching to
   useEffect(() => {
     const currentId = coworkContext.sessionId;
     const prevId = prevSessionIdRef.current;
 
-    // Save scroll position for the session we're leaving
-    if (prevId && prevId !== currentId && chatScrollRef.current) {
-      scrollPositions.current.set(prevId, chatScrollRef.current.scrollTop);
+    if (prevId && prevId !== currentId) {
+      // Save scroll position for the session we're leaving
+      if (chatScrollRef.current) {
+        scrollPositions.current.set(prevId, chatScrollRef.current.scrollTop);
+      }
+      // Save sidebar open/closed state for the session we're leaving
+      sidebarStates.current.set(prevId, isOpenRef.current);
     }
 
-    // Restore scroll position for the session we're switching to
     if (currentId && currentId !== prevId) {
-      // Wait for messages to render, then restore scroll
+      // Restore scroll position for the session we're switching to
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           const el = chatScrollRef.current;
@@ -60,10 +82,20 @@ const ChatPage = () => {
           // If no saved position (fresh session), ChatStream's auto-scroll handles it
         });
       });
+
+      // Restore sidebar state for the session we're switching to (if previously visited)
+      const savedSidebarState = sidebarStates.current.get(currentId);
+      if (savedSidebarState !== undefined) {
+        if (savedSidebarState) {
+          openEnvironment();
+        } else {
+          closeSidePanel();
+        }
+      }
     }
 
     prevSessionIdRef.current = currentId;
-  }, [coworkContext.sessionId]);
+  }, [coworkContext.sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen;
@@ -83,20 +115,23 @@ const ChatPage = () => {
       ? 'w-[50%] opacity-100'
       : 'w-0 opacity-0';
 
-  // Auto-open computer panel on first file change
-  const prevDiffsEmptyRef = useRef(true);
+  // Auto-open computer panel the first time files appear in a session.
+  // On return visits, sidebar state is restored by the session-switch effect instead.
   useEffect(() => {
-    const wasEmpty = prevDiffsEmptyRef.current;
-    const isNonEmpty = fileDiffs.length > 0;
-    prevDiffsEmptyRef.current = fileDiffs.length === 0;
+    const currentSessionId = coworkContext.sessionId;
+    if (!currentSessionId) return;
 
-    if (wasEmpty && isNonEmpty && !isOpen) {
+    const wasEmpty = prevDiffsEmptyBySession.current.get(currentSessionId) ?? true;
+    const isNonEmpty = fileDiffs.length > 0;
+    prevDiffsEmptyBySession.current.set(currentSessionId, !isNonEmpty);
+
+    // Skip auto-open if the user already has a saved preference for this session
+    const hasSavedPreference = sidebarStates.current.has(currentSessionId);
+    if (wasEmpty && isNonEmpty && !isOpen && !hasSavedPreference) {
       setComputerTab('files');
       openEnvironment();
     }
-  }, [fileDiffs, isOpen, openEnvironment]);
-
-  // Session resume: don't auto-open computer panel, user can open manually
+  }, [fileDiffs, isOpen, openEnvironment, coworkContext.sessionId]);
 
   // Drag-and-drop state
   const [isDragging, setIsDragging] = useState(false);
