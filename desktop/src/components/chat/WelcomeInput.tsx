@@ -22,6 +22,9 @@ import { useUser } from '../../context/UserContext';
 import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP } from '../../api/coworkApi';
 import type { ChatImage, MCPInfo } from '../../types/cowork';
 import useIsMobile from '../../hooks/useIsMobile';
+import AvatarBuddy from './AvatarBuddy';
+import { getStoredAvatar } from '../../utils/avatarRegistry';
+import type { AvatarName, AvatarState } from '../../utils/avatarRegistry';
 import WhatsAppQRModal from '../settings/WhatsAppQRModal';
 import TelegramQRModal from '../settings/TelegramQRModal';
 import DiscordLinkModal from '../settings/DiscordLinkModal';
@@ -98,6 +101,22 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [whatsappConnected, setWhatsappConnected] = useState(false);
   const [telegramLinked, setTelegramLinked] = useState(false);
   const [discordLinked, setDiscordLinked] = useState(false);
+
+  // Avatar buddy
+  const [selectedAvatar, setSelectedAvatar] = useState<AvatarName | null>(() => getStoredAvatar());
+  const [isTyping, setIsTyping] = useState(false);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
+  const avatarState: AvatarState = isAgentWorking ? 'working' : (isTyping ? 'typing' : 'idle');
+
+  // Re-read avatar selection when component mounts (covers Settings → Chat navigation)
+  useEffect(() => {
+    setSelectedAvatar(getStoredAvatar());
+  }, []);
+
+  // Cleanup typing timeout
+  useEffect(() => {
+    return () => { if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current); };
+  }, []);
 
   // Toast state
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
@@ -199,6 +218,12 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   // --- HANDLERS ---
   const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInputText(e.target.value);
+    // Avatar typing detection — active while user is pressing keys
+    if (!isAgentWorking) {
+      setIsTyping(true);
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = setTimeout(() => setIsTyping(false), 800);
+    }
   };
 
   // Sandbox mode = no folder connected
@@ -381,6 +406,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       );
       setInputText('');
       setSelectedFiles([]);
+      setIsTyping(false);
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       textareaRef.current?.focus();
       return;
     }
@@ -482,6 +509,16 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           accept={isSandboxMode ? undefined : (hasMediaAnalysis ? 'image/*,video/*,audio/*' : 'image/*')}
           className="hidden"
         />
+
+        {/* AVATAR BUDDY — sits on top of input bubble */}
+        {selectedAvatar && (
+          <div
+            className="absolute w-full px-8 z-20"
+            style={{ bottom: `${boxHeight}px` }}
+          >
+            <AvatarBuddy avatarName={selectedAvatar} state={avatarState} />
+          </div>
+        )}
 
         {/* INPUT BUBBLE */}
         <div

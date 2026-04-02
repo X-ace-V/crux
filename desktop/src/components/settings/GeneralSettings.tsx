@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { signOut } from "../../api/authApi";
 import CatAvatar from "../../assets/cat-avatar.svg";
 import useIsMobile from "../../hooks/useIsMobile";
+import { AVATAR_OPTIONS, getAvatarGif, getStoredAvatar, setStoredAvatar } from "../../utils/avatarRegistry";
+import type { AvatarName } from "../../utils/avatarRegistry";
 
 const workFunctions = [
   "Select your work function",
@@ -28,7 +30,13 @@ const GeneralSettings = () => {
   const [preferences, setPreferences] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [selectedAvatar, setSelectedAvatarState] = useState<AvatarName | null>(() => getStoredAvatar());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const handleAvatarSelect = (name: AvatarName | null) => {
+    setSelectedAvatarState(name);
+    setStoredAvatar(name);
+  };
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -167,6 +175,49 @@ const GeneralSettings = () => {
               style={{ minHeight: "80px", maxHeight: "500px" }}
             />
           </div>
+        </div>
+      </div>
+
+      {/* Avatar Buddy */}
+      <div className="mb-8">
+        <h2 className="text-md font-semibold text-black dark:text-white font-family-satoshi mb-4">
+          Avatar Buddy
+        </h2>
+        <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mb-4">
+          Pick a companion that sits on top of your input box
+        </p>
+        <div className="flex flex-wrap gap-3">
+          {/* None option */}
+          <button
+            onClick={() => handleAvatarSelect(null)}
+            className={`w-16 h-16 rounded-xl flex items-center justify-center cursor-pointer transition-all border-2
+              ${selectedAvatar === null
+                ? 'border-accent dark:border-accent-dark bg-accent/10 dark:bg-accent-dark/10'
+                : 'border-transparent bg-white dark:bg-dark-input hover:bg-accent-tint dark:hover:bg-accent-dark-tint'
+              }`}
+          >
+            <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">None</span>
+          </button>
+          {AVATAR_OPTIONS.map((name) => (
+            <button
+              key={name}
+              onClick={() => handleAvatarSelect(name)}
+              title={name.charAt(0).toUpperCase() + name.slice(1)}
+              className={`w-16 h-16 rounded-xl flex items-center justify-center cursor-pointer transition-all border-2
+                ${selectedAvatar === name
+                  ? 'border-accent dark:border-accent-dark bg-accent/10 dark:bg-accent-dark/10'
+                  : 'border-transparent bg-white dark:bg-dark-input hover:bg-accent-tint dark:hover:bg-accent-dark-tint'
+                }`}
+            >
+              <img
+                src={getAvatarGif(name, 'idle')}
+                alt={name}
+                className="w-10 h-10"
+                style={{ imageRendering: 'pixelated' }}
+                draggable={false}
+              />
+            </button>
+          ))}
         </div>
       </div>
 
