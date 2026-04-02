@@ -22,6 +22,20 @@ export default function ChatInput({ externalFiles, onExternalFilesProcessed }: P
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
+  // Auto-focus textarea on mount
+  useEffect(() => {
+    textareaRef.current?.focus();
+  }, []);
+
+  // Re-focus textarea when streaming finishes
+  const wasStreamingRef = useRef(false);
+  useEffect(() => {
+    if (wasStreamingRef.current && !isStreaming) {
+      textareaRef.current?.focus();
+    }
+    wasStreamingRef.current = isStreaming;
+  }, [isStreaming]);
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     clearTimeout(toastTimer.current);
@@ -56,6 +70,7 @@ export default function ChatInput({ externalFiles, onExternalFilesProcessed }: P
     setText('');
     setImages([]);
     reset();
+    textareaRef.current?.focus();
   }, [text, images, isStreaming, sendMessage, reset]);
 
   const handleKeyDown = useCallback(
