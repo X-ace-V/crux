@@ -97,29 +97,29 @@ export default function MarkdownRenderer({ content }: Props) {
           );
         },
         p({ children }) {
-          return <p className="mb-2 last:mb-0 leading-relaxed">{children}</p>;
+          return <p className="mb-2 last:mb-0 leading-relaxed text-light-text-primary dark:text-white">{children}</p>;
         },
         ul({ children }) {
-          return <ul className="list-disc pl-5 mb-2 space-y-1">{children}</ul>;
+          return <ul className="list-disc pl-5 mb-2 space-y-1 text-light-text-primary dark:text-white">{children}</ul>;
         },
         ol({ children }) {
-          return <ol className="list-decimal pl-5 mb-2 space-y-1">{children}</ol>;
+          return <ol className="list-decimal pl-5 mb-2 space-y-1 text-light-text-primary dark:text-white">{children}</ol>;
         },
         li({ children }) {
-          return <li className="leading-relaxed">{children}</li>;
+          return <li className="leading-relaxed text-light-text-primary dark:text-white">{children}</li>;
         },
         h1({ children }) {
-          return <h1 className="text-xl font-bold mb-2 mt-4">{children}</h1>;
+          return <h1 className="text-xl font-bold mb-2 mt-4 text-light-text-primary dark:text-white">{children}</h1>;
         },
         h2({ children }) {
-          return <h2 className="text-lg font-bold mb-2 mt-3">{children}</h2>;
+          return <h2 className="text-lg font-bold mb-2 mt-3 text-light-text-primary dark:text-white">{children}</h2>;
         },
         h3({ children }) {
-          return <h3 className="text-base font-bold mb-1 mt-2">{children}</h3>;
+          return <h3 className="text-base font-bold mb-1 mt-2 text-light-text-primary dark:text-white">{children}</h3>;
         },
         blockquote({ children }) {
           return (
-            <blockquote className="border-l-2 border-accent pl-3 my-2 opacity-80">
+            <blockquote className="border-l-2 border-light-stroke dark:border-dark-stroke pl-3 my-2 opacity-80">
               {children}
             </blockquote>
           );
