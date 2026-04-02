@@ -19,6 +19,9 @@ import OverlayPlusMenu from './OverlayPlusMenu';
 import OverlayModelMenu from './OverlayModelMenu';
 import OverlayFileMenu from './OverlayFileMenu';
 import OverlaySettingsBar from './OverlaySettingsBar';
+import AvatarBuddy from '../chat/AvatarBuddy';
+import { getStoredAvatar } from '../../utils/avatarRegistry';
+import type { AvatarName, AvatarState } from '../../utils/avatarRegistry';
 
 interface OverlayInputBoxProps {
   showResponseBox: boolean;
@@ -89,6 +92,15 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const [isScreenViewing, setIsScreenViewing] = useState(false);
   const [isMicActive, setIsMicActive] = useState(false);
   const isMicActiveRef = useRef(false); // sync guard for async voice callbacks
+
+  // Avatar buddy
+  const [selectedAvatar, setSelectedAvatar] = useState<AvatarName | null>(() => getStoredAvatar());
+  const [isTyping, setIsTypingState] = useState(false);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
+  const avatarState: AvatarState = isAgentWorking ? 'working' : (isTyping ? 'typing' : 'idle');
+
+  useEffect(() => { setSelectedAvatar(getStoredAvatar()); }, []);
+  useEffect(() => { return () => { if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current); }; }, []);
 
   // Continuous screen stream hook
   const { latestFrameRef, startStream, stopStream } = useScreenStream();
@@ -274,6 +286,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     );
     setInputText('');
     setSelectedFiles([]);
+    setIsTypingState(false);
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     setBoxHeight(MIN_BOX_H);
     textareaRef.current?.focus();
   }, [canSend, inputText, selectedFiles, sendMessage, isScreenViewing, sessionId, isMicActive, transcript, clearTranscript, latestFrameRef]);
@@ -451,6 +465,13 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         </div>
       )}
 
+      {/* Avatar buddy — sits on top of overlay pill */}
+      {selectedAvatar && (
+        <div className="w-full px-6 mb-0">
+          <AvatarBuddy avatarName={selectedAvatar} state={avatarState} />
+        </div>
+      )}
+
       {/* Input pill wrapper */}
       <div className="relative z-10 w-full">
         {/* Revolving arc track (waiting + active states) */}
@@ -495,7 +516,14 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                 ref={textareaRef}
                 placeholder={isMicActive ? (interimText || transcript.slice(-60) || '🎙 Listening...') : 'Ask anything'}
                 value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
+                onChange={(e) => {
+                  setInputText(e.target.value);
+                  if (!isAgentWorking) {
+                    setIsTypingState(true);
+                    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+                    typingTimeoutRef.current = setTimeout(() => setIsTypingState(false), 800);
+                  }
+                }}
                 onKeyDown={handleKeyDown}
                 rows={1}
                 className="

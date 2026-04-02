@@ -4,7 +4,7 @@ const avatarModules = import.meta.glob(
 ) as Record<string, string>;
 
 export const AVATAR_OPTIONS = [
-  'chicken', 'crab', 'deno', 'dog', 'fox', 'horse', 'monkey', 'panda', 'rat', 'skeleton',
+  'chicken', 'crab', 'deno', 'dog', 'fox', 'horse', 'monkey', 'panda', 'rat', 'snake',
 ] as const;
 
 export type AvatarName = (typeof AVATAR_OPTIONS)[number];
@@ -12,7 +12,7 @@ export type AvatarState = 'idle' | 'typing' | 'working';
 
 const AVATAR_STORAGE_KEY = 'crux-avatar';
 
-export function getAvatarGif(name: string, state: AvatarState): string {
+export function getAvatarGif(name: string, state: AvatarState | 'display'): string {
   const key = `/src/assets/avatars/${name}/${state}.gif`;
   return avatarModules[key] || '';
 }

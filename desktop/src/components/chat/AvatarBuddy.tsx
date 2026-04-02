@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getAvatarGif } from '../../utils/avatarRegistry';
 import type { AvatarName, AvatarState } from '../../utils/avatarRegistry';
 
-const AVATAR_SIZE = 40;
+const AVATAR_SIZE = 32;
 const WALK_SPEED = 0.1;  // fraction of container width per second (typing)
 const RUN_SPEED = 0.18;  // fraction of container width per second (working)
 

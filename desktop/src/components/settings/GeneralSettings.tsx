@@ -190,29 +190,29 @@ const GeneralSettings = () => {
           {/* None option */}
           <button
             onClick={() => handleAvatarSelect(null)}
-            className={`w-16 h-16 rounded-xl flex items-center justify-center cursor-pointer transition-all border-2
+            className={`w-24 h-24 rounded-xl flex items-center justify-center cursor-pointer transition-all border-2
               ${selectedAvatar === null
                 ? 'border-accent dark:border-accent-dark bg-accent/10 dark:bg-accent-dark/10'
                 : 'border-transparent bg-white dark:bg-dark-input hover:bg-accent-tint dark:hover:bg-accent-dark-tint'
               }`}
           >
-            <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">None</span>
+            <span className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">None</span>
           </button>
           {AVATAR_OPTIONS.map((name) => (
             <button
               key={name}
               onClick={() => handleAvatarSelect(name)}
               title={name.charAt(0).toUpperCase() + name.slice(1)}
-              className={`w-16 h-16 rounded-xl flex items-center justify-center cursor-pointer transition-all border-2
+              className={`w-24 h-24 rounded-xl flex items-center justify-center cursor-pointer transition-all border-2
                 ${selectedAvatar === name
                   ? 'border-accent dark:border-accent-dark bg-accent/10 dark:bg-accent-dark/10'
                   : 'border-transparent bg-white dark:bg-dark-input hover:bg-accent-tint dark:hover:bg-accent-dark-tint'
                 }`}
             >
               <img
-                src={getAvatarGif(name, 'idle')}
+                src={getAvatarGif(name, 'display')}
                 alt={name}
-                className="w-10 h-10"
+                className={`object-contain ${name === 'panda' || name === 'deno' || name === 'snake' ? 'w-11 h-11' : 'w-14 h-14'}`}
                 style={{ imageRendering: 'pixelated' }}
                 draggable={false}
               />
