@@ -431,6 +431,10 @@ html, body {
 }
 .overlay-markdown .prose p,
 .overlay-markdown .prose li,
+.overlay-markdown .prose ul,
+.overlay-markdown .prose ol,
+.overlay-markdown .prose td,
+.overlay-markdown .prose th,
 .overlay-markdown .prose strong,
 .overlay-markdown .prose span,
 .overlay-markdown .prose code {

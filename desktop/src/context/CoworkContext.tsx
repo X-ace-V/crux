@@ -83,7 +83,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   }, []);
 
   // Initialize backend session on mount (creates per-user dirs + boot sandbox)
-  const [backendReady, setBackendReady] = useState(false);
+  const [, setBackendReady] = useState(false);
   useEffect(() => {
     startSession()
       .then((res) => {

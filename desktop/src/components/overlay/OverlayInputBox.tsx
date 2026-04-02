@@ -187,10 +187,18 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const hasVoiceContent = isMicActive && transcript.trim().length > 0;
   const canSend = (inputText.trim().length > 0 || hasVoiceContent) && !isBusy;
 
-  // --- Auto-focus textarea on mount ---
+  // --- Auto-focus textarea on mount and when agent finishes ---
   useEffect(() => {
     textareaRef.current?.focus();
   }, []);
+
+  const wasAgentWorkingRef = useRef(false);
+  useEffect(() => {
+    if (wasAgentWorkingRef.current && !isAgentWorking) {
+      textareaRef.current?.focus();
+    }
+    wasAgentWorkingRef.current = isAgentWorking;
+  }, [isAgentWorking]);
 
   // --- Auto-resize textarea ---
   useEffect(() => {
@@ -267,6 +275,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     setInputText('');
     setSelectedFiles([]);
     setBoxHeight(MIN_BOX_H);
+    textareaRef.current?.focus();
   }, [canSend, inputText, selectedFiles, sendMessage, isScreenViewing, sessionId, isMicActive, transcript, clearTranscript, latestFrameRef]);
 
   const handleStop = () => {

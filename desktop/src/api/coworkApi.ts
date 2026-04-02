@@ -307,6 +307,14 @@ export const disconnectMCP = async (mcpId: string, sessionId?: string, sessionOn
 /**
  * Check Chrome bridge health (bridge running + extension connected)
  */
+export const checkChromeBridgeHealth = async (): Promise<{ extensionConnected: boolean }> => {
+  try {
+    const { data } = await api.get('/chrome-bridge/health');
+    return data;
+  } catch {
+    return { extensionConnected: false };
+  }
+};
 
 // --- Custom MCP APIs ---
 

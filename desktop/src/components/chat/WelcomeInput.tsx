@@ -46,6 +46,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Auto-focus textarea on mount
+  useEffect(() => {
+    textareaRef.current?.focus();
+  }, []);
+
   // --- STATE ---
   const [inputText, setInputText] = useState('');
   const [boxHeight, setBoxHeight] = useState(120);
@@ -57,6 +62,15 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const setCoworkMode = coworkContext?.setCoworkMode ?? setLocalCoworkMode;
   const isResuming = coworkContext?.isResuming ?? false;
   const isAgentWorking = coworkContext?.isAgentWorking ?? false;
+
+  // Re-focus textarea when agent finishes
+  const wasAgentWorkingRef = useRef(false);
+  useEffect(() => {
+    if (wasAgentWorkingRef.current && !isAgentWorking) {
+      textareaRef.current?.focus();
+    }
+    wasAgentWorkingRef.current = isAgentWorking;
+  }, [isAgentWorking]);
   const isLoading = coworkContext?.isLoading ?? false;
   const isCancelling = coworkContext?.isCancelling ?? false;
   const isBusy = isAgentWorking || isLoading;
@@ -367,6 +381,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       );
       setInputText('');
       setSelectedFiles([]);
+      textareaRef.current?.focus();
       return;
     }
   };
