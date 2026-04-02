@@ -427,6 +427,15 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
   // Surface provider errors to the frontend with structured error codes
   if (info.error) {
     const rawMsg = info.error.data?.message || info.error.name || 'Unknown provider error';
+
+    // Abort errors are expected when the user cancels — suppress the SSE error event
+    const isAbortError = sessionState.wasCancelled &&
+      (rawMsg.toLowerCase().includes('aborted') || info.error.name === 'AbortError');
+    if (isAbortError) {
+      log.info(`Provider abort (user cancelled): ${rawMsg}`);
+      return;
+    }
+
     log.error(`Provider error: ${rawMsg}`);
 
     const code = classifyProviderError({

@@ -101,6 +101,10 @@ export interface SessionState {
   activeAgent: string;
   eventAbortController: AbortController | null;
   lastTokenBreakdown: TokenBreakdown | null;
+  // True between cancelRoute calling abort() and session.idle arriving — suppresses the expected abort error
+  wasCancelled: boolean;
+  // Set after fetch failed so handleSessionIdle can cancel it if OpenCode recovers naturally
+  fetchFailedWatchdog: ReturnType<typeof setTimeout> | null;
 }
 
 // ── Global State ──
@@ -145,6 +149,8 @@ export const createSessionState = (
   activeAgent: DEFAULT_ACTIVE_AGENT,
   eventAbortController: null,
   lastTokenBreakdown: null,
+  wasCancelled: false,
+  fetchFailedWatchdog: null,
 });
 
 export const globalState: GlobalState = {

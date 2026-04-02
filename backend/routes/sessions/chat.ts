@@ -22,6 +22,7 @@ import {
   canCreateNewSession,
 } from '../../services/session/sessionManager.js';
 import { startEventListener } from '../../listeners/index.js';
+import { handleSessionIdle } from '../../listeners/sessionHandlers.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
 import { buildConversationReplay } from '../../services/session/contextReplay.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
@@ -30,13 +31,16 @@ import { getMCPAuthConfig } from '../../services/mcp/mcpAuth.js';
 import { createLogger } from '../../utils/logger.js';
 import { createBreakdown, countToolTokens } from '../../utils/tokenEstimator.js';
 import { buildError } from '../../utils/errors/buildError.js';
-import { VALIDATION, AUTH, SESSION } from '../../utils/errors/codes.js';
+import { VALIDATION, AUTH, SESSION, NETWORK } from '../../utils/errors/codes.js';
 import type { SessionState } from '../../state.js';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
 const log = createLogger('CHAT');
+
+// If fetch to OpenCode fails, give it this long to recover before force-idling the session
+const FETCH_FAILED_WATCHDOG_MS = 90_000;
 
 // ── Timing ──
 const LOCAL_MCP_TIMEOUT_MS = 300_000;
@@ -239,6 +243,7 @@ export const cancelRoute = async (req: FastifyRequest<{ Body: CancelBody }>, rep
   }
 
   try {
+    sessionState.wasCancelled = true;
     await sessionState.client.session.abort({
       path: { id: sessionState.opencodeSession.id },
     });
@@ -573,6 +578,25 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         }
       })
       .catch((err: Error) => {
+        // fetch failed = TCP-level drop to OpenCode — it may still be running via the event listener.
+        // Don't surface as a user-facing error. Start a watchdog: if OpenCode goes silent and never
+        // sends session.idle within 90s, force-idle the session so the frontend unblocks.
+        if (err instanceof TypeError && err.message === 'fetch failed') {
+          log.warn('Prompt connection lost (fetch failed) — starting watchdog');
+          const currentState = smGetSession(sessionId);
+          if (currentState) {
+            if (currentState.fetchFailedWatchdog) clearTimeout(currentState.fetchFailedWatchdog);
+            currentState.fetchFailedWatchdog = setTimeout(async () => {
+              currentState.fetchFailedWatchdog = null;
+              if (currentState.pendingMessageIds.size === 0) return; // Already went idle naturally
+              log.warn(`[WATCHDOG] Session ${sessionId} unresponsive — forcing session idle`);
+              await handleSessionIdle(currentState).catch(e => log.error('Watchdog idle error:', e));
+              // Tell the frontend the connection was lost so they know to retry
+              sendSSE('error', { sessionId, code: NETWORK.INTERRUPTED });
+            }, FETCH_FAILED_WATCHDOG_MS);
+          }
+          return;
+        }
         log.error('Prompt error:', err);
         sendSSE('error', { sessionId, message: err.message });
       });

@@ -24,6 +24,7 @@ export const PROVIDER = {
 export const NETWORK = {
   ERROR: 'NETWORK_ERROR',
   UNREACHABLE: 'PROVIDER_UNREACHABLE',
+  INTERRUPTED: 'NETWORK_INTERRUPTED',
 } as const;
 
 export const SESSION = {

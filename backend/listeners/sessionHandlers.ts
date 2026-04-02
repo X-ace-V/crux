@@ -64,6 +64,13 @@ export const handleSessionStatus = (properties: SessionStatusProperties, session
 export const handleSessionIdle = async (sessionState: SessionState): Promise<void> => {
   const sessionId = sessionState.sessionId;
   log.info(`Session idle (${sessionId})`);
+  sessionState.wasCancelled = false;
+
+  // Cancel any pending fetch-failed watchdog — OpenCode recovered naturally
+  if (sessionState.fetchFailedWatchdog) {
+    clearTimeout(sessionState.fetchFailedWatchdog);
+    sessionState.fetchFailedWatchdog = null;
+  }
 
   if (sessionId) {
     const pendingMessageIds = getPendingMessageIds(sessionState);
