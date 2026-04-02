@@ -61,7 +61,7 @@ export const listSessionsRoute = async (
     const cursor = req.query.cursor || undefined;
     const search = req.query.search?.trim() || undefined;
 
-    const { sessions, hasMore } = await getSessionsPaginated(rawLimit, cursor, search);
+    const { sessions, hasMore } = await getSessionsPaginated(rawLimit, username, cursor, search);
 
     const sessionList = sessions.map((dbSession: any) => ({
       id: dbSession.id,

@@ -376,6 +376,7 @@ export const getAllSessions = async (): Promise<ChatSession[]> => {
 
 export const getSessionsPaginated = async (
   limit: number,
+  userId: string,
   cursor?: string,
   search?: string
 ): Promise<{ sessions: (ChatSession & { messageCount: number; firstMessage: string | null })[]; hasMore: boolean }> => {
@@ -384,8 +385,8 @@ export const getSessionsPaginated = async (
     (SELECT m.content FROM messages m WHERE m.session_id = s.id AND m.role = 'user' ORDER BY m.rowid ASC LIMIT 1) AS first_message
     FROM sessions s`;
 
-  const conditions: string[] = [];
-  const params: any[] = [];
+  const conditions: string[] = ['s.user_id = ?'];
+  const params: any[] = [userId];
 
   if (cursor) {
     conditions.push('s.created_at < ?');
@@ -396,7 +397,7 @@ export const getSessionsPaginated = async (
     params.push(`%${search}%`);
   }
 
-  const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '';
+  const where = ` WHERE ${conditions.join(' AND ')}`;
   params.push(limit + 1);
 
   const rows = db.prepare(
