@@ -144,6 +144,10 @@ const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
       prose-strong:text-light-text-primary dark:prose-strong:text-white
       prose-li:marker:text-black dark:prose-li:marker:text-white
       prose-li:text-light-text-primary dark:prose-li:text-white
+      prose-ol:text-light-text-primary dark:prose-ol:text-white
+      prose-ul:text-light-text-primary dark:prose-ul:text-white
+      prose-td:text-light-text-primary dark:prose-td:text-white
+      prose-th:text-light-text-primary dark:prose-th:text-white
 
       prose-a:text-[#339cff] dark:prose-a:text-[#339cff]
       prose-a:no-underline hover:prose-a:underline
