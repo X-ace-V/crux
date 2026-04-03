@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { MODEL_PROVIDERS, displayModelName, GROUP_LABELS, getModelGroup, getAvailableImageGenOptions } from '../chat/ModelSelectMenu';
+import { MODEL_PROVIDERS, displayModelName, GROUP_LABELS, getModelGroup, getAvailableImageGenOptions, getModelCapabilities, BrainIcon, EyeIcon } from '../chat/ModelSelectMenu';
 import type { SelectedModel } from '../../types/cowork';
 
 import ImageGenWhite from '../../assets/image-gen-white.svg';
@@ -156,6 +156,7 @@ const OverlayModelMenu = ({
             const group = getModelGroup(model);
             const showGroupHeader = group && group !== lastGroup;
             if (group) lastGroup = group;
+            const caps = getModelCapabilities(model);
 
             return (
               <div key={model}>
@@ -170,11 +171,13 @@ const OverlayModelMenu = ({
                     onClose();
                   }}
                   className={`
-                    w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer
+                    w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer flex items-center gap-1
                     ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
                   `}
                 >
-                  {displayModelName(model)}
+                  <span className="flex-1 truncate min-w-0">{displayModelName(model)}</span>
+                  {caps.reasoning && <BrainIcon />}
+                  {caps.vision && <EyeIcon />}
                 </button>
               </div>
             );
@@ -233,6 +236,7 @@ const OverlayModelMenu = ({
             const group = getModelGroup(model);
             const showGroupHeader = group && group !== lastGroup;
             if (group) lastGroup = group;
+            const caps = getModelCapabilities(model);
 
             return (
               <div key={model}>
@@ -247,11 +251,13 @@ const OverlayModelMenu = ({
                     onClose();
                   }}
                   className={`
-                    w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer
+                    w-full px-2 py-1.5 rounded-lg text-left text-xs font-family-satoshi transition-colors cursor-pointer flex items-center gap-1
                     ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
                   `}
                 >
-                  {displayModelName(model)}
+                  <span className="flex-1 truncate min-w-0">{displayModelName(model)}</span>
+                  {caps.reasoning && <BrainIcon />}
+                  {caps.vision && <EyeIcon />}
                 </button>
               </div>
             );
