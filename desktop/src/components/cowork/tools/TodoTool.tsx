@@ -1,3 +1,5 @@
+/** Renders a task checklist with visual completion indicators (filled/outlined circles). */
+
 export interface TodoItem {
   id: string;
   text: string;

@@ -1,3 +1,5 @@
+/** Renders bash command execution results in a terminal-style monospace card. */
+
 interface BashToolProps {
   command: string;
   output?: string;

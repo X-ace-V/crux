@@ -1,7 +1,12 @@
+/**
+ * Utility functions for extracting displayable summaries, inputs, and outputs
+ * from raw tool events. Powers the ToolCard collapsed/expanded views.
+ */
+
 import type { ToolEvent } from '../../../types/cowork';
 
 /**
- * Strip sandbox/absolute prefix from file paths, showing only the relative portion.
+ * Strip sandbox/absolute prefixes from file paths so the UI shows clean relative paths.
  * e.g. "C:\Users\ASUS\AppData\Local\Crux\sandboxes\f38b64ef-...\index.html" → "index.html"
  */
 export const cleanPath = (filePath: string): string => {
@@ -33,7 +38,7 @@ export const cleanPath = (filePath: string): string => {
 export const getToolSummary = (event: ToolEvent): string => {
   const d = event.data;
 
-  // If there's an explicit input object, pull the best key from it
+  // Try explicit input object first — keys are ordered by display priority
   if (d.input && typeof d.input === 'object') {
     const inp = d.input as Record<string, any>;
     for (const key of ['url', 'command', 'filePath', 'path', 'query', 'pattern', 'ref', 'value', 'selector', 'name']) {
@@ -43,7 +48,7 @@ export const getToolSummary = (event: ToolEvent): string => {
     }
   }
 
-  // Terminal / bash
+  // Fallback to display-type–specific fields
   if (event.displayType === 'terminal') return d.command || '';
   if (event.displayType === 'file') return cleanPath(d.filePath) || d.url || '';
   if (event.displayType === 'web') return cleanPath(d.url) || cleanPath(d.filePath) || '';
@@ -55,7 +60,7 @@ export const getToolSummary = (event: ToolEvent): string => {
     return count > 0 ? `${count} task${count !== 1 ? 's' : ''}` : '';
   }
 
-  // Generic fallback
+  // Last resort: scan common keys on the raw data object
   for (const key of ['url', 'filePath', 'path', 'command', 'query', 'pattern', 'name', 'message', 'ref', 'value', 'selector']) {
     if (d[key] && typeof d[key] === 'string' && d[key].length < 200) {
       return (key === 'filePath' || key === 'path' || key === 'url') ? cleanPath(d[key]) : d[key];
@@ -65,15 +70,13 @@ export const getToolSummary = (event: ToolEvent): string => {
   return '';
 };
 
-/**
- * Extract input data for the expanded view.
- */
+/** Extract input data for the ToolCard expanded view, sanitizing any file paths. */
 const PATH_KEYS = new Set(['filePath', 'path', 'url']);
 
 export const getToolInput = (event: ToolEvent): Record<string, any> => {
   const d = event.data;
 
-  // Prefer explicit input field, but still sanitize path-like values
+  // Prefer explicit input field; sanitize path-like values either way
   if (d.input && typeof d.input === 'object') {
     const sanitized: Record<string, any> = {};
     for (const [key, val] of Object.entries(d.input as Record<string, any>)) {
@@ -94,13 +97,11 @@ export const getToolInput = (event: ToolEvent): Record<string, any> => {
   return result;
 };
 
-/**
- * Extract output data for the expanded view.
- */
+/** Extract output data for the ToolCard expanded view. */
 export const getToolOutput = (event: ToolEvent): Record<string, any> => {
   const d = event.data;
 
-  // Prefer explicit output field
+  // Prefer the structured output field when available
   if (d.output !== undefined) {
     if (typeof d.output === 'string') {
       try { return JSON.parse(d.output); } catch { return { result: d.output }; }
@@ -113,6 +114,6 @@ export const getToolOutput = (event: ToolEvent): Record<string, any> => {
   for (const key of ['stdout', 'stderr', 'result', 'matches', 'entries', 'diff', 'todos', 'message', 'success']) {
     if (d[key] !== undefined) result[key] = d[key];
   }
-  // Skip 'content' for output — it's often the full page HTML/text, too noisy
+  // 'content' is intentionally excluded — it's often full-page HTML that overwhelms the card
   return result;
 };

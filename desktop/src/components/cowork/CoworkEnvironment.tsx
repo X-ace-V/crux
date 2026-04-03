@@ -1,3 +1,8 @@
+/**
+ * Main Cowork side-panel with a tabbed layout: "Logs" shows a live feed of
+ * tool activity, "Diff" shows an aggregated view of all file changes.
+ */
+
 import { useState, useRef, useEffect } from 'react';
 import ToolCard from './tools/ToolCard';
 import DiffTool from './tools/DiffTool';
@@ -12,7 +17,6 @@ const CoworkEnvironment = () => {
   const [activeTab, setActiveTab] = useState<'logs' | 'diff'>('logs');
   const isMobile = useIsMobile();
 
-  // Get real data from context
   const { toolEvents, fileDiffs, isAgentWorking } = useCowork();
 
   // Auto-scroll to bottom when new events arrive
@@ -30,7 +34,7 @@ const CoworkEnvironment = () => {
       transition-colors duration-200
     ">
 
-      {/* Tabbed Header */}
+      {/* Logs / Diff tab switcher — floats above the scrollable area */}
       <div className={`absolute top-4 z-20 flex items-center gap-4 ${isMobile ? 'left-4' : 'left-10'}`}>
         <button
           onClick={() => setActiveTab('logs')}
@@ -54,7 +58,7 @@ const CoworkEnvironment = () => {
         </button>
       </div>
 
-      {/* Scrollable Feed Area */}
+      {/* Scrollable content — CSS mask fades the top so cards slide under the tabs */}
       <div
         ref={scrollRef}
         className={`flex-1 overflow-y-auto overflow-x-hidden pb-4 space-y-2 custom-scrollbar ${isMobile ? 'px-4' : 'px-10'}`}
@@ -75,7 +79,7 @@ const CoworkEnvironment = () => {
                 // Skip mcp_app events (rendered inline in chat) — except web_search which also shows as a log
                 if (event.displayType === 'mcp_app' && event.data?.appType !== 'web_search') return null;
 
-                // Diff tool keeps its own specialized UI
+                // Diff events use a dedicated component with truncated preview + "See full diff"
                 if (event.displayType === 'diff') {
                   return (
                     <DiffTool
@@ -87,7 +91,7 @@ const CoworkEnvironment = () => {
                   );
                 }
 
-                // All other tools use the unified ToolCard
+                // Everything else renders in the generic ToolCard
                 return (
                   <ToolCard
                     key={event.id}

@@ -1,3 +1,9 @@
+/**
+ * Generic collapsible card for displaying any tool's execution result.
+ * Sanitizes and truncates data to keep the UI compact — strips base64 blobs,
+ * limits key counts, and caps visible output lines.
+ */
+
 import { useState } from 'react';
 
 interface ToolCardProps {
@@ -11,7 +17,6 @@ interface ToolCardProps {
 /** Truncate any string value — strips long base64, huge blobs, etc. */
 const truncateValue = (val: unknown, maxLen = 80): unknown => {
   if (typeof val === 'string') {
-    // Collapse base64 and very long strings
     if (val.length > maxLen) {
       return val.slice(0, maxLen) + '…';
     }
@@ -29,10 +34,10 @@ const truncateValue = (val: unknown, maxLen = 80): unknown => {
 
 /** Strip noisy/large fields and truncate remaining values */
 const sanitizeData = (data: Record<string, any>): Record<string, any> => {
+  // These keys typically hold large binary/text blobs that would overwhelm the card
   const skipKeys = new Set(['base64Data', 'base64', 'screenshot', 'image', 'imageData', 'content']);
   const out: Record<string, any> = {};
   const keys = Object.keys(data);
-  // Show at most 6 keys
   const shownKeys = keys.slice(0, 6);
   for (const key of shownKeys) {
     if (skipKeys.has(key) && typeof data[key] === 'string' && data[key].length > 200) {
@@ -64,19 +69,16 @@ const formatData = (data: Record<string, any> | undefined, maxLines = 5): string
 const ToolCard = ({ toolName, summary, input, output }: ToolCardProps) => {
   const [expanded, setExpanded] = useState(false);
 
-  // One-line summary for collapsed view
   const summaryText = summary
     ? (summary.length > 50 ? summary.slice(0, 50) + '…' : summary)
     : '';
 
   return (
     <div className="w-full rounded-xl bg-white dark:bg-dark-input overflow-hidden transition-all duration-200">
-      {/* Collapsed header — always visible */}
       <button
         onClick={() => setExpanded((p) => !p)}
         className="w-full flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-black/3 dark:hover:bg-white/3 transition-colors"
       >
-        {/* Tool label + name */}
         <div className="flex-1 min-w-0 text-left truncate">
           <span className="text-[13px] text-[#808080] font-family-satoshi">
             Tool :
@@ -91,7 +93,6 @@ const ToolCard = ({ toolName, summary, input, output }: ToolCardProps) => {
           )}
         </div>
 
-        {/* Chevron */}
         <svg
           className={`w-4 h-4 text-[#808080] shrink-0 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
           fill="none"
@@ -103,10 +104,9 @@ const ToolCard = ({ toolName, summary, input, output }: ToolCardProps) => {
         </svg>
       </button>
 
-      {/* Expanded details — compact, heavily truncated */}
+      {/* Expanded detail panel — heavily truncated to stay compact */}
       {expanded && (
         <div className="px-4 pb-3 pt-0 border-t border-black/6 dark:border-white/6 space-y-2">
-          {/* Input */}
           {input && Object.keys(input).length > 0 && (
             <div>
               <div className="text-[10px] uppercase tracking-wider text-[#808080] mb-1 mt-2 font-family-satoshi">Input</div>
@@ -116,19 +116,16 @@ const ToolCard = ({ toolName, summary, input, output }: ToolCardProps) => {
             </div>
           )}
 
-          {/* Output */}
           {output && Object.keys(output).length > 0 && (
             <div>
               <div className="text-[10px] uppercase tracking-wider text-[#808080] mb-1 font-family-satoshi">Output</div>
               <pre className="text-[11px] text-[#808080] font-mono whitespace-pre-wrap bg-black/4 dark:bg-black/30 rounded-lg px-3 py-2 max-h-24 overflow-hidden relative">
                 {formatData(output, 4)}
-                {/* Fade overlay if content is long */}
                 <span className="absolute bottom-0 left-0 right-0 h-5 bg-linear-to-t from-white dark:from-[#1a1a1a] to-transparent pointer-events-none" />
               </pre>
             </div>
           )}
 
-          {/* If neither input nor output */}
           {(!input || Object.keys(input).length === 0) && (!output || Object.keys(output).length === 0) && (
             <div className="text-[11px] text-[#808080] font-family-satoshi py-1">No details available</div>
           )}

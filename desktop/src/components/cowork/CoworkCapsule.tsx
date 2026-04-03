@@ -1,3 +1,9 @@
+/**
+ * Animated pill-shaped control bar for the Cowork feature.
+ * Houses the plus-menu trigger, optional MCP icon, and build/plan mode toggle.
+ * Expands smoothly on mount and grows wider when an MCP is selected.
+ */
+
 import { useState, useEffect } from 'react';
 import PlusWhite from '../../assets/plus-white.svg';
 import PlusBlack from '../../assets/plus-black.svg';
@@ -22,7 +28,7 @@ interface CoworkCapsuleProps {
   onRemoveMcp: () => void;
 }
 
-// Icon mapping for MCPs
+/** Light/dark icon pairs for each supported MCP — exported so other components can reuse. */
 export const MCP_ICONS: Record<string, { light: string; dark: string }> = {
   github: { light: GithubIcon, dark: GithubDarkIcon },
   notion: { light: NotionDarkIcon, dark: NotionIcon },
@@ -46,20 +52,19 @@ const CoworkCapsule = ({
   const [isHoveringText, setIsHoveringText] = useState(false);
   const [isHoveringMcp, setIsHoveringMcp] = useState(false);
 
-  // Animation on mount
+  // Delay expansion by one frame so the CSS transition actually animates
   useEffect(() => {
     const timer = setTimeout(() => setIsExpanded(true), 10);
     return () => clearTimeout(timer);
   }, []);
 
-  // --- Styles ---
   const bgClass = isExpanded ? (isDark ? 'bg-accent-dark-surface' : 'bg-accent-tint') : 'bg-transparent';
   const dividerColor = isDark ? 'bg-white' : 'bg-black';
   const hoverCircleBg = isDark ? 'bg-[#212121]' : 'bg-[#FFFFFF]';
 
   const plusIcon = isDark ? PlusWhite : PlusBlack;
 
-  // Width depends on whether MCP is selected
+  // Capsule width grows in steps: collapsed → base → with MCP section
   const getWidthClass = () => {
     if (!isExpanded) return 'w-10';
     if (selectedMcp) return 'w-35'; // Plus + MCP + Mode
@@ -93,7 +98,7 @@ const CoworkCapsule = ({
         transition-all duration-500 ease-[cubic-bezier(0.25,1,0.5,1)]
       `}>
 
-        {/* Left Section: Plus Icon */}
+        {/* Plus-menu trigger (always visible, even when collapsed) */}
         <div className="w-10 h-full flex items-center justify-center shrink-0 z-20">
           <button
             onClick={handlePlusClick}
@@ -107,16 +112,15 @@ const CoworkCapsule = ({
           </button>
         </div>
 
-        {/* --- Animated Right Section --- */}
+        {/* Content that fades in after the capsule expands */}
         <div className={`
           absolute left-10 top-0 right-0 h-full flex items-center
           transition-opacity ${contentOpacity}
         `}>
 
-          {/* Divider */}
           <div className={`w-[0.5px] h-5 ${dividerColor} shrink-0`} />
 
-          {/* MCP Section (if selected) */}
+          {/* Selected MCP icon — hovering reveals a close (X) button */}
           {selectedMcp && (
             <>
               <div className="w-12.5 h-full flex items-center justify-center shrink-0">
@@ -140,12 +144,11 @@ const CoworkCapsule = ({
                 </button>
               </div>
 
-              {/* Divider after MCP */}
               <div className={`w-[0.5px] h-5 ${dividerColor} shrink-0`} />
             </>
           )}
 
-          {/* Right Section: Text Mode Toggle */}
+          {/* Build / Plan mode toggle */}
           <div className="flex-1 h-full flex items-center justify-center min-w-0">
             <button
               onClick={onToggleMode}

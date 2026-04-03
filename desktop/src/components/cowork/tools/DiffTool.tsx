@@ -1,3 +1,8 @@
+/**
+ * Compact diff preview card — shows a truncated snippet (max 10 lines)
+ * with a fade-out and a "See full diff" link to switch to the full diff tab.
+ */
+
 import DiffViewer from './DiffViewer';
 import { cleanPath } from './getToolSummary';
 
@@ -11,7 +16,6 @@ const DiffTool = ({ filename, diffContent, onSeeFullDiff }: DiffToolProps) => {
   return (
     <div className="w-full rounded-xl bg-white dark:bg--dark-input text-black/60 dark:text-[#A0A0A0] p-2.5 font-mono text-[11px] flex flex-col gap-2">
 
-      {/* Header */}
       <div className="flex items-center justify-between text-black/40 dark:text-[#A0A0A0] min-w-0">
         <div className="flex items-center min-w-0 overflow-hidden">
           <span className="shrink-0">Diff : </span>
@@ -19,7 +23,6 @@ const DiffTool = ({ filename, diffContent, onSeeFullDiff }: DiffToolProps) => {
         </div>
       </div>
 
-      {/* Truncated Diff Content (Max 10 lines) */}
       <div className="relative">
         <DiffViewer
           content={diffContent}
@@ -29,11 +32,9 @@ const DiffTool = ({ filename, diffContent, onSeeFullDiff }: DiffToolProps) => {
           showHunkHeaders={false}
         />
 
-        {/* Fade Out Effect */}
         <div className="absolute bottom-0 left-0 w-full h-6 bg-linear-to-t from-white dark:from--dark-input to-transparent pointer-events-none" />
       </div>
 
-      {/* Action Button */}
       <button
         onClick={onSeeFullDiff}
         className="

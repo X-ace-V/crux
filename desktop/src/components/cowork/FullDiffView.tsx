@@ -1,3 +1,8 @@
+/**
+ * Aggregated diff view for the "Diff" tab — lists every changed file with
+ * operation badges (created/deleted), +/- stats, and full diff content.
+ */
+
 import DiffViewer from './tools/DiffViewer';
 import { cleanPath } from './tools/getToolSummary';
 
@@ -12,11 +17,12 @@ interface FullDiffViewProps {
   diffs: FileDiff[];
 }
 
+/** Count additions/deletions from raw unified diff text, ignoring the +++ / --- file headers. */
 const getDiffStats = (diffContent: string) => {
   const lines = diffContent.split('\n');
   let additions = 0;
   let deletions = 0;
-  
+
   lines.forEach(line => {
     if (line.startsWith('+') && !line.startsWith('+++')) additions++;
     if (line.startsWith('-') && !line.startsWith('---')) deletions++;
@@ -43,13 +49,11 @@ const FullDiffView = ({ diffs }: FullDiffViewProps) => {
           className="rounded-md bg-white dark:bg-black overflow-hidden"
         >
           
-          {/* File Header */}
           <div className="
             px-3 py-2
             bg-white dark:bg-black
             flex items-center justify-between
           ">
-            {/* Left: Icon + Filename + Operation Badge */}
             <div className="flex items-center gap-2 min-w-0 overflow-hidden">
               <svg
                 className="w-4 h-4 text-[#8B949E] shrink-0"
@@ -69,7 +73,7 @@ const FullDiffView = ({ diffs }: FullDiffViewProps) => {
                 {cleanPath(file.filename)}
               </span>
 
-              {/* Operation Badge */}
+              {/* Only show badge for created/deleted — "modified" is the implicit default */}
               {file.operation && file.operation !== 'modified' && (
                 <span className={`
                   text-[9px] px-1.5 py-0.5 rounded font-medium uppercase
@@ -83,7 +87,6 @@ const FullDiffView = ({ diffs }: FullDiffViewProps) => {
               )}
             </div>
 
-            {/* Right: Diff Stats */}
             {(() => {
               const stats = getDiffStats(file.diffContent);
               return (
@@ -95,7 +98,6 @@ const FullDiffView = ({ diffs }: FullDiffViewProps) => {
             })()}
           </div>
 
-          {/* Full Diff Content */}
           <div className="p-0">
             <DiffViewer
               content={file.diffContent}

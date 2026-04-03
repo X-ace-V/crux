@@ -1,3 +1,8 @@
+/**
+ * Dropdown menu for adding MCPs and uploading files to the Cowork session.
+ * Renders as a bottom sheet on mobile and an absolute-positioned dropdown on desktop.
+ */
+
 import { useEffect, useRef } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import PinWhite from '../../assets/pin-white.svg';
@@ -24,7 +29,7 @@ interface CoworkPlusMenuProps {
   availableMcps: MCPInfo[];
 }
 
-// Icon mapping for MCPs
+/** Light/dark icon pairs for each supported MCP. */
 const MCP_ICONS: Record<string, { light: string; dark: string }> = {
   github: { light: GithubIcon, dark: GithubDarkIcon },
   notion: { light: NotionDarkIcon, dark: NotionIcon },
@@ -46,7 +51,7 @@ const CoworkPlusMenu = ({
   const isMobile = useIsMobile();
   const menuRef = useRef<HTMLDivElement>(null);
 
-  // Click-outside handler for desktop dropdown
+  // Close on outside click (desktop only — mobile uses a backdrop overlay instead)
   useEffect(() => {
     if (!isOpen || isMobile) return;
 
@@ -86,7 +91,7 @@ const CoworkPlusMenu = ({
     return isDark ? icons.dark : icons.light;
   };
 
-  // Shared menu items
+  // Shared across both mobile and desktop renders
   const menuItems = (
     <>
       <button
@@ -122,7 +127,7 @@ const CoworkPlusMenu = ({
     </>
   );
 
-  // Mobile: bottom sheet
+  // ── Mobile: full-width bottom sheet with backdrop ──
   if (isMobile) {
     return (
       <>
@@ -136,12 +141,10 @@ const CoworkPlusMenu = ({
           ${containerBg} border-t-[0.5px] ${borderColor}
           animate-slide-up
         `}>
-          {/* Handle bar */}
           <div className="flex justify-center pt-3 pb-1">
             <div className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-black/20'}`} />
           </div>
 
-          {/* Header with X */}
           <div className="flex items-center justify-between px-4 pb-2">
             <span className={`text-sm font-medium font-family-satoshi ${textColor}`}>Add to chat</span>
             <button onClick={onClose} className="p-1 cursor-pointer opacity-60 hover:opacity-100 transition-opacity">
@@ -152,10 +155,8 @@ const CoworkPlusMenu = ({
             </button>
           </div>
 
-          {/* Divider */}
           <div className={`border-b-[0.5px] ${borderColor}`} />
 
-          {/* Menu Items */}
           <div className="max-h-[60vh] overflow-y-auto custom-scrollbar pb-6">
             {menuItems}
           </div>
@@ -164,7 +165,7 @@ const CoworkPlusMenu = ({
     );
   }
 
-  // Desktop/Tablet: absolute dropdown (original behavior)
+  // ── Desktop / Tablet: compact dropdown anchored to the capsule ──
   return (
     <div ref={menuRef} className={`
       absolute bottom-15 left-2.5 w-44 z-50 rounded-xl overflow-y-auto max-h-72 custom-scrollbar

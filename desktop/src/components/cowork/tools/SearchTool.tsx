@@ -1,3 +1,5 @@
+/** Renders glob/grep search results — displays the pattern used and matching output. */
+
 export type SearchType = 'glob' | 'grep';
 
 interface SearchToolProps {

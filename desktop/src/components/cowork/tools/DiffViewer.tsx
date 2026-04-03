@@ -1,3 +1,8 @@
+/**
+ * Line-by-line diff renderer with per-line syntax highlighting, line numbers, and hunk headers.
+ * Used by DiffTool for truncated previews and FullDiffView for the complete diff tab.
+ */
+
 import { useMemo } from 'react';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
@@ -34,6 +39,7 @@ const DiffViewer = ({
       return { hunks: [], isEmpty: true, isTooLarge: false, totalLines: 0 };
     }
 
+    // In truncated mode, strip context lines and show only additions/deletions
     const displayHunks = truncated
       ? getChangedLinesOnly(parsed, maxLines, 1)
       : parsed.hunks;
@@ -83,7 +89,9 @@ const DiffViewer = ({
   );
 };
 
+/** Displays the @@ line-range header for each diff hunk. */
 const HunkHeader = ({ header }: { header: string }) => {
+  // Extract just the @@ range markers, dropping any trailing function context
   const match = header.match(/^(@@ -\d+,?\d* \+\d+,?\d* @@)/);
   const displayHeader = match ? match[1] : header;
 
@@ -101,6 +109,7 @@ const HunkHeader = ({ header }: { header: string }) => {
   );
 };
 
+// Inline Prism overrides — keeps highlighting from fighting the diff row layout
 const highlightStyle = {
   margin: 0,
   padding: 0,
@@ -124,6 +133,7 @@ const DiffLine = ({
 }) => {
   const isDark = theme === 'dark';
 
+  // Per-type visual styling: background tints, +/- markers, and gutter colours
   const styles = {
     added: {
       bg: 'bg-[rgba(46,160,67,0.08)] dark:bg-[rgba(46,160,67,0.15)]',
@@ -159,6 +169,7 @@ const DiffLine = ({
           border-r border-[#d0d7de] dark:border-[#30363d]
           ${style.lineNoBg}
         `}>
+          {/* Removed lines don't have a destination line number */}
           {line.type !== 'removed' ? line.lineNo : ''}
         </span>
       )}
@@ -186,7 +197,7 @@ const DiffLine = ({
             {line.content}
           </SyntaxHighlighter>
         ) : (
-          '\u00A0'
+          '\u00A0' // Non-breaking space keeps empty lines at full row height
         )}
 
         {line.noNewline && (

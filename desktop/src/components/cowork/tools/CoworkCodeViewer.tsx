@@ -1,3 +1,5 @@
+/** Prism-based syntax highlighter with a transparent background, designed for embedding inside tool cards. */
+
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 

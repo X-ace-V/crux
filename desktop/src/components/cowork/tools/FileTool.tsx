@@ -1,3 +1,8 @@
+/**
+ * Renders a file read/write or web-fetch preview with syntax-highlighted,
+ * height-capped content that fades out when truncated.
+ */
+
 import CoworkCodeViewer from './CoworkCodeViewer';
 import { parseFileContent, getLanguageFromPath } from '../../../utils/fileContentParser';
 import { cleanPath } from './getToolSummary';
@@ -16,6 +21,7 @@ const FileTool = ({ type, target, content }: FileToolProps) => {
   else if (type === 'write') headerPrefix = 'Writing';
   else if (type === 'web') headerPrefix = 'Web';
 
+  // Read operations store metadata alongside content — extract just the body
   const displayContent = type === 'read'
     ? parseFileContent(content).content
     : content;
