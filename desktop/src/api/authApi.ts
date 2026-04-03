@@ -1,5 +1,3 @@
-// api/authApi.ts
-
 import axios from 'axios';
 import { API_BASE_URL } from './axiosClient';
 
@@ -36,7 +34,7 @@ export interface AuthError {
 }
 
 /**
- * Parse better-auth error response into a typed AuthError
+ * Normalizes backend auth failures into stable codes and user-facing messages.
  */
 const parseAuthError = (responseData: any, fallback: string): AuthError => {
   try {
@@ -49,7 +47,7 @@ const parseAuthError = (responseData: any, fallback: string): AuthError => {
     if (code === 'USER_ALREADY_EXISTS' || message.toLowerCase().includes('already exists')) {
       return { code: 'USER_ALREADY_EXISTS', message: 'An account with this email already exists' };
     }
-    // Password strength errors from our custom backend validation
+    // Preserve backend password validation feedback so the form can show the exact rule that failed.
     if (message.toLowerCase().includes('password must contain') || message.toLowerCase().includes('password must be at least')) {
       return { code: 'WEAK_PASSWORD', message };
     }
@@ -60,9 +58,6 @@ const parseAuthError = (responseData: any, fallback: string): AuthError => {
   }
 };
 
-/**
- * Sign up with name, email, and password
- */
 export const signUp = async (
   name: string,
   email: string,
@@ -79,9 +74,6 @@ export const signUp = async (
   }
 };
 
-/**
- * Sign in with email and password
- */
 export const signIn = async (
   email: string,
   password: string
@@ -98,7 +90,8 @@ export const signIn = async (
 };
 
 /**
- * Get current session (checks if user is logged in via cookie)
+ * Treats any failure as "not authenticated" so app bootstrap can handle missing
+ * or expired cookies without special-case error handling.
  */
 export const getSession = async (): Promise<SessionResponse | null> => {
   try {
@@ -111,23 +104,24 @@ export const getSession = async (): Promise<SessionResponse | null> => {
 };
 
 /**
- * Sign out: stops user's backend sessions, clears auth cookie
+ * Ends the authenticated backend session, then resets the active-user marker
+ * used to scope local storage to a signed-in account.
  */
 export const signOut = async (): Promise<void> => {
   try {
-    // Call logout endpoint which stops OpenCode sessions + signs out
+    // Prefer the composite logout endpoint because it tears down OpenCode state as well as auth.
     await authClient.post('/logout');
   } catch {
-    // Fallback: direct sign-out if logout endpoint fails
+    // Fall back to auth-only sign-out if the broader logout path is unavailable.
     await authClient.post('/sign-out');
   }
-  // Clear active user so storage falls back to global keys (login page defaults)
+  // Reset to shared storage keys so pre-auth screens read the default values again.
   const { setActiveUserId } = await import('../utils/userStorage');
   setActiveUserId(null);
 };
 
 /**
- * Redirect to Google OAuth sign-in page
+ * Performs a full-page redirect to the backend OAuth entrypoint.
  */
 export const googleSignIn = (): void => {
   window.location.href = `${AUTH_API_URL}/login/google`;

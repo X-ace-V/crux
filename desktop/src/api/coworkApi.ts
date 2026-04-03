@@ -1,5 +1,3 @@
-// api/coworkApi.ts
-
 import api, { API_BASE_URL } from './axiosClient';
 import type {
   InitResponse,
@@ -21,13 +19,12 @@ import type {
   ProviderStatus,
 } from '../types/cowork';
 
-// --- Start Session (post-auth initialization) ---
+// Session bootstrap
 
 /**
- * Initialize the user's backend session.
- * Creates per-user data directories, SQLite DB, and boot sandbox.
- * Must be called once after authentication before any other API calls.
- * Deduplicated: concurrent calls share the same in-flight request.
+ * Share the post-auth bootstrap request across concurrent callers. App startup
+ * can fan into this helper from multiple places, but the backend only needs
+ * one initialization pass per signed-in session.
  */
 let _startSessionPromise: Promise<{ sessionId: string; username: string; alreadyActive: boolean }> | null = null;
 
@@ -44,11 +41,8 @@ export const startSession = (): Promise<{
   return _startSessionPromise;
 };
 
-// --- Session CRUD APIs ---
+// Session CRUD
 
-/**
- * Fetch sessions (paginated, searchable, for sidebar)
- */
 export const fetchSessions = async (
   limit?: number,
   cursor?: string,
@@ -64,22 +58,17 @@ export const fetchSessions = async (
   return data;
 };
 
-/**
- * Fetch a single session with messages
- */
 export const fetchSession = async (sessionId: string): Promise<ChatSessionFull | null> => {
   try {
     const { data } = await api.get(`/sessions/${sessionId}`);
     return data.session;
   } catch (err: any) {
+    // Missing sessions are a normal UI state (deleted elsewhere, stale tab, etc.).
     if (err.response?.status === 404) return null;
     throw err;
   }
 };
 
-/**
- * Create a new session
- */
 export const createSession = async (
   sessionId: string,
   mode: 'sandbox' | 'opencode' = 'sandbox',
@@ -89,9 +78,6 @@ export const createSession = async (
   return data.session;
 };
 
-/**
- * Update session (e.g., title)
- */
 export const updateSessionApi = async (
   sessionId: string,
   updates: { title?: string; mode?: 'sandbox' | 'opencode'; folderPath?: string }
@@ -100,31 +86,24 @@ export const updateSessionApi = async (
   return data.session;
 };
 
-/**
- * Delete a session
- */
 export const deleteSessionApi = async (sessionId: string): Promise<boolean> => {
   await api.delete(`/sessions/${sessionId}`);
   return true;
 };
 
 /**
- * End a running session (stop the backend process, free the session slot).
- * Unlike deleteSessionApi, this preserves the session in the database/history.
- * Used when closing an in-app tab — the user may want to resume later.
+ * Best-effort shutdown of the live backend process while preserving the saved
+ * conversation history. Used when a tab closes but the session itself should
+ * remain resumable.
  */
 export const endSessionApi = async (sessionId: string): Promise<void> => {
   try {
     await api.post(`/sessions/${sessionId}/end`);
   } catch {
-    // Best-effort: session may already be stopped or not exist
+    // Ignore races where the session was already stopped or removed.
   }
 };
 
-/**
- * Initialize OpenCode server with a folder path
- * Backend creates a new session and returns the new sessionId
- */
 export const initCoworkSession = async (
   folderPath: string,
   provider: string = 'google',
@@ -134,9 +113,6 @@ export const initCoworkSession = async (
   return data;
 };
 
-/**
- * Send message to OpenCode agent (when folder is connected)
- */
 export const sendAgentMessage = async (
   message: string,
   sessionId: string,
@@ -161,9 +137,8 @@ export const sendAgentMessage = async (
 };
 
 /**
- * Upload a file for use in chat.
- * In sandbox mode (sessionId provided), all file types are accepted.
- * In folder mode (no sessionId), only images are accepted.
+ * Uploads a chat attachment.
+ * Sandbox sessions accept any file type; folder-backed chats currently accept images only.
  */
 export const uploadImage = async (file: File, sessionId?: string): Promise<UploadResponse> => {
   const formData = new FormData();
@@ -177,16 +152,15 @@ export const uploadImage = async (file: File, sessionId?: string): Promise<Uploa
 };
 
 /**
- * Get the URL for a previously uploaded image by its ID.
- * Used to display images in historical chat sessions.
+ * Builds a stable URL for rendering previously uploaded images from chat history.
  */
 export const getUploadedImageUrl = (imageId: string): string => {
   return `${API_BASE_URL}/upload/image/${imageId}`;
 };
 
 /**
- * Resume a previous session (spawns OpenCode server if needed, injects history)
-*/
+ * Restores a persisted session and starts a worker if no live process is attached.
+ */
 export const resumeSessionApi = async (
   sessionId: string,
   provider: string = 'google',
@@ -196,71 +170,53 @@ export const resumeSessionApi = async (
   return data;
 };
 
-/**
- * Cancel an in-progress AI generation
- */
 export const cancelGeneration = async (sessionId: string): Promise<{ success: boolean }> => {
   const { data } = await api.post('/chat/cancel', { sessionId });
   return data;
 };
 
-// --- Connector APIs ---
+// Connectors
 
-/**
- * Fetch all connectors and their status
- */
 export const fetchConnectors = async (): Promise<ConnectorStatus[]> => {
   const { data } = await api.get('/connectors');
   return data.connectors;
 };
 
-/**
- * Disconnect a connector
- */
 export const disconnectConnector = async (service: string): Promise<boolean> => {
   await api.post(`/connectors/${service}/disconnect`);
   return true;
 };
 
-// --- MCP APIs ---
+// MCPs
 
-/**
- * Fetch all MCPs with connection status and auth type info
- */
 export const fetchAllMCPs = async (): Promise<MCPFullInfo[]> => {
   const { data } = await api.get('/mcp/all');
   return data.mcps;
 };
 
 /**
- * Get OAuth URL for an MCP
- * - custom_oauth: Returns { url: "https://..." } - frontend opens popup
- * - oauth: Backend opens browser, returns { success: true }
- * - none: Should not be called
+ * Normalizes the different auth handshakes the backend supports for an MCP:
+ * popup URL for custom OAuth, backend-driven browser launch for standard OAuth,
+ * or no-op for providers that do not need authentication.
  */
 export const getMCPAuthUrl = async (mcpId: string): Promise<MCPAuthUrlResponse> => {
   const { data } = await api.get(`/mcp/${mcpId}/auth-url`);
   return data;
 };
 
-/**
- * Fetch available MCPs for the plus menu (MCPs ready to use)
- */
 export const fetchAvailableMCPs = async (): Promise<MCPInfo[]> => {
   const { data } = await api.get('/mcp/available');
   return data.mcps;
 };
 
-/**
- * Get MCP connection status (which MCPs are currently connected)
- */
 export const getMCPStatus = async (): Promise<MCPStatusResponse> => {
   const { data } = await api.get('/mcp/status');
   return data;
 };
 
 /**
- * Connect an MCP to the OpenCode session
+ * Returns structured prompts for expected setup flows (OAuth, API key, MCP URL)
+ * and only throws when the backend returns an unexpected failure.
  */
 export const connectMCP = async (mcpId: string, apiKey?: string, mcpUrl?: string, sessionId?: string): Promise<{
   authUrl?: string;
@@ -294,9 +250,6 @@ export const connectMCP = async (mcpId: string, apiKey?: string, mcpUrl?: string
   }
 };
 
-/**
- * Disconnect an MCP from the OpenCode session
- */
 export const disconnectMCP = async (mcpId: string, sessionId?: string, sessionOnly?: boolean): Promise<void> => {
   const body: Record<string, any> = {};
   if (sessionId) body.sessionId = sessionId;
@@ -305,7 +258,8 @@ export const disconnectMCP = async (mcpId: string, sessionId?: string, sessionOn
 };
 
 /**
- * Check Chrome bridge health (bridge running + extension connected)
+ * Treats any bridge error as "disconnected" so polling code can stay
+ * optimistic and recover automatically when the bridge comes back.
  */
 export const checkChromeBridgeHealth = async (): Promise<{ extensionConnected: boolean }> => {
   try {
@@ -316,27 +270,18 @@ export const checkChromeBridgeHealth = async (): Promise<{ extensionConnected: b
   }
 };
 
-// --- Custom MCP APIs ---
+// Custom MCPs
 
-/**
- * Add a new custom MCP server
- */
 export const addCustomMCPApi = async (data: AddCustomMCPRequest): Promise<CustomMCPConfig> => {
   const { data: result } = await api.post('/mcp/custom', data);
   return result.mcp;
 };
 
-/**
- * List all custom MCPs
- */
 export const fetchCustomMCPs = async (): Promise<CustomMCPConfig[]> => {
   const { data } = await api.get('/mcp/custom');
   return data.mcps;
 };
 
-/**
- * Update a custom MCP server
- */
 export const updateCustomMCPApi = async (
   mcpId: string,
   reqData: UpdateCustomMCPRequest
@@ -345,14 +290,11 @@ export const updateCustomMCPApi = async (
   return data.mcp;
 };
 
-/**
- * Delete a custom MCP server
- */
 export const deleteCustomMCPApi = async (mcpId: string): Promise<void> => {
   await api.delete(`/mcp/custom/${mcpId}`);
 };
 
-// --- Skills APIs ---
+// Skills
 
 export interface SkillInfo {
   name: string;
@@ -363,17 +305,11 @@ export interface SkillInfo {
   id?: string;
 }
 
-/**
- * Fetch all skills (built-in + custom)
- */
 export const fetchAllSkills = async (): Promise<SkillInfo[]> => {
   const { data } = await api.get('/skills/all');
   return data.skills;
 };
 
-/**
- * Fetch a single skill's SKILL.md content by folder name
- */
 export const fetchSkillContent = async (
   skillName: string
 ): Promise<{ name: string; description: string; content: string }> => {
@@ -381,7 +317,7 @@ export const fetchSkillContent = async (
   return data;
 };
 
-// --- Custom Skills APIs ---
+// Custom skills
 
 export interface CustomSkillInfo {
   id: string;
@@ -399,17 +335,11 @@ export interface RegisteredProject {
   lastConnectedAt: string;
 }
 
-/**
- * Fetch all custom skills
- */
 export const fetchCustomSkills = async (): Promise<CustomSkillInfo[]> => {
   const { data } = await api.get('/skills/custom');
   return data.skills;
 };
 
-/**
- * Upload a new custom skill (SKILL.md or .zip)
- */
 export const addCustomSkillApi = async (
   file: File,
   scope: 'global' | 'project',
@@ -424,16 +354,10 @@ export const addCustomSkillApi = async (
   return data.skill;
 };
 
-/**
- * Delete a custom skill
- */
 export const deleteCustomSkillApi = async (skillId: string): Promise<void> => {
   await api.delete(`/skills/custom/${skillId}`);
 };
 
-/**
- * Fetch a custom skill's config and SKILL.md content
- */
 export const fetchCustomSkillContent = async (
   skillId: string
 ): Promise<{ skill: CustomSkillInfo; content: string }> => {
@@ -441,9 +365,6 @@ export const fetchCustomSkillContent = async (
   return data;
 };
 
-/**
- * Update SKILL.md content for a custom skill
- */
 export const updateSkillContentApi = async (
   skillId: string,
   content: string
@@ -452,27 +373,18 @@ export const updateSkillContentApi = async (
   return data.skill;
 };
 
-/**
- * Fetch registered project folders (for project picker)
- */
 export const fetchSkillProjects = async (): Promise<RegisteredProject[]> => {
   const { data } = await api.get('/skills/projects');
   return data.projects;
 };
 
-// --- Model Provider APIs ---
+// Model providers
 
-/**
- * Fetch all model providers with key status
- */
 export const fetchProviders = async (): Promise<ProviderStatus[]> => {
   const { data } = await api.get('/models/providers');
   return data.providers;
 };
 
-/**
- * Save an API key for a provider (validates on backend)
- */
 export const saveProviderKeyApi = async (
   providerId: string,
   apiKey: string
@@ -481,18 +393,15 @@ export const saveProviderKeyApi = async (
   return data;
 };
 
-/**
- * Delete an API key for a provider
- */
 export const deleteProviderKeyApi = async (providerId: string): Promise<void> => {
   await api.delete(`/models/providers/${providerId}/key`);
 };
 
-// --- Audio Transcription ---
+// Audio transcription
 
 /**
- * Send an audio blob to the backend for speech-to-text transcription.
- * Uses local Whisper on the backend — no API keys or cloud providers needed.
+ * Uses the local backend transcription pipeline, so this path does not depend
+ * on provider credentials or cloud speech services.
  */
 export const transcribeAudio = async (audioBlob: Blob): Promise<{ text: string }> => {
   const formData = new FormData();
@@ -502,13 +411,10 @@ export const transcribeAudio = async (audioBlob: Blob): Promise<{ text: string }
   return data;
 };
 
-// --- Project File APIs ---
+// Project files
 
 import type { FileEntry } from '../types/chat';
 
-/**
- * Fetch the file tree for a session (sandbox or folder)
- */
 export const fetchProjectFiles = async (
   sessionId: string
 ): Promise<{ files: FileEntry[]; truncated: boolean }> => {
@@ -516,9 +422,6 @@ export const fetchProjectFiles = async (
   return data;
 };
 
-/**
- * Fetch a single file's content from the session directory
- */
 export const fetchFileContent = async (
   sessionId: string,
   filePath: string
@@ -529,7 +432,7 @@ export const fetchFileContent = async (
   return data;
 };
 
-// --- Usage APIs ---
+// Usage
 
 export interface ModelTotalUsage {
   provider: string;
@@ -554,7 +457,7 @@ export interface TotalUsageData {
 }
 
 /**
- * Fetch total usage (fast O(1) read from pre-aggregated data)
+ * Reads from backend-maintained aggregates rather than replaying raw usage logs.
  */
 export const fetchTotalUsage = async (): Promise<TotalUsageData> => {
   const { data } = await api.get('/usage/total');
