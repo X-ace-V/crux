@@ -3,7 +3,7 @@
 // Uses a single editable status message + a single editable stream message.
 
 import { globalState, type SessionState } from '../state.js';
-import type { ChannelAdapter, ChannelType } from './types.js';
+import type { ChannelAdapter, ChannelType } from '../types/channel.js';
 
 // Platform connectors (WhatsApp, Telegram, Discord) — shared ref set by channelRouter at boot
 let adapters: Map<ChannelType, ChannelAdapter>;

@@ -46,7 +46,7 @@ import type {
   ChannelMessage,
   ChannelSessionBinding,
   MenuItem,
-} from './types.js';
+} from '../types/channel.js';
 import { createLogger } from '../utils/logger.js';
 
 const __filename = fileURLToPath(import.meta.url);

@@ -1,5 +1,7 @@
-// channels/types.ts
-// Shared interfaces for the messaging channel system (WhatsApp, Telegram, etc.)
+// types/channel.ts
+// Shared type definitions for the messaging channel system (WhatsApp, Telegram, Discord)
+
+// ── Core Channel Types ──
 
 export type ChannelType = 'whatsapp' | 'telegram' | 'discord';
 
@@ -9,7 +11,7 @@ export interface ChannelMessage {
   channelType: ChannelType;
   channelUserId: string;       // Platform-specific user ID (e.g. WhatsApp JID)
   displayName: string;         // User's display name on the platform
-  text: string;                // Message text content
+  text: string;
   isCommand: boolean;          // Whether message starts with a slash command
   rawMessageId: string;        // Platform's native message ID (for dedup)
   timestamp: number;
@@ -39,7 +41,7 @@ export interface PairingStoreData {
 export interface ChannelSessionBinding {
   channelType: ChannelType;
   channelUserId: string;
-  adapterKey: string;  // key to look up the adapter
+  adapterKey: string;  // key used to look up the adapter in channelRouter
 }
 
 export interface MenuItem {
@@ -72,4 +74,41 @@ export interface ChannelAdapter {
   onMessage: ((msg: ChannelMessage) => void) | null;
   onButtonPress: ((userId: string, buttonId: string) => void) | null;
   isConnected(): boolean;
+}
+
+// ── Error Types ──
+
+export type ChannelErrorCode =
+  | 'CONNECTION_LOST'
+  | 'LOGGED_OUT'
+  | 'AUTH_FAILED'
+  | 'QR_TIMEOUT'
+  | 'MAX_RECONNECT'
+  | 'SEND_FAILED'
+  | 'MEDIA_DOWNLOAD_FAILED'
+  | 'MEDIA_TOO_LARGE'
+  | 'UNSUPPORTED_MEDIA'
+  | 'RATE_LIMITED'
+  | 'SESSION_FAILED'
+  | 'BOT_POLLING_ERROR'
+  | 'INIT_FAILED';
+
+export interface ChannelErrorPayload {
+  code: ChannelErrorCode;
+  channel: ChannelType;
+  message: string;
+  recoverable: boolean;
+}
+
+// ── Platform Config Types ──
+
+export interface TelegramConfig {
+  botToken: string;
+  botUsername: string;
+}
+
+export interface DiscordConfig {
+  botToken: string;
+  botUsername: string;
+  botId: string;
 }

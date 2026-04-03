@@ -1,28 +1,9 @@
 // channels/errors/channelErrors.ts
 
 import { sendSSE } from '../../services/sse.js';
+import type { ChannelType, ChannelErrorCode, ChannelErrorPayload } from '../../types/channel.js';
 
-export type ChannelErrorCode =
-  | 'CONNECTION_LOST'
-  | 'LOGGED_OUT'
-  | 'AUTH_FAILED'
-  | 'QR_TIMEOUT'
-  | 'MAX_RECONNECT'
-  | 'SEND_FAILED'
-  | 'MEDIA_DOWNLOAD_FAILED'
-  | 'MEDIA_TOO_LARGE'
-  | 'UNSUPPORTED_MEDIA'
-  | 'RATE_LIMITED'
-  | 'SESSION_FAILED'
-  | 'BOT_POLLING_ERROR'
-  | 'INIT_FAILED';
-
-export interface ChannelErrorPayload {
-  code: ChannelErrorCode;
-  channel: 'whatsapp' | 'telegram' | 'discord';
-  message: string;
-  recoverable: boolean;
-}
+export type { ChannelErrorCode, ChannelErrorPayload };
 
 const ERROR_MESSAGES: Record<ChannelErrorCode, { message: string; recoverable: boolean }> = {
   CONNECTION_LOST:       { message: 'Connection lost unexpectedly',            recoverable: true },
@@ -41,7 +22,7 @@ const ERROR_MESSAGES: Record<ChannelErrorCode, { message: string; recoverable: b
 };
 
 export const sendChannelError = (
-  channel: 'whatsapp' | 'telegram' | 'discord',
+  channel: ChannelType,
   code: ChannelErrorCode,
   message?: string,
   recoverable?: boolean,

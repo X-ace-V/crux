@@ -2,12 +2,9 @@
 
 import { getUserPaths } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../../services/storage/storage.js';
+import type { DiscordConfig } from '../../types/channel.js';
 
-export interface DiscordConfig {
-  botToken: string;
-  botUsername: string;
-  botId: string;
-}
+export type { DiscordConfig };
 
 const DEFAULT_CONFIG: DiscordConfig = {
   botToken: '',

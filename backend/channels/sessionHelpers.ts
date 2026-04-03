@@ -2,7 +2,7 @@
 // Session-related utilities shared by the router and command handlers
 
 import type { SessionState } from '../state.js';
-import type { ChannelType } from './types.js';
+import type { ChannelType } from '../types/channel.js';
 import { globalState } from '../state.js';
 import { stopSession } from '../services/session/sessionManager.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../services/session/systemPrompt.js';

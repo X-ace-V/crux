@@ -1,7 +1,7 @@
 // channels/commandParser.ts
 // Slash command parsing for messaging channels
 
-import type { ParsedCommand } from './types.js';
+import type { ParsedCommand } from '../types/channel.js';
 import { getRegisteredProjects, type RegisteredProject } from '../services/skills/projectRegistry.js';
 
 const KNOWN_COMMANDS = ['start', 'help', 'status', 'mcp', 'model', 'provider', 'current', 'session', 'projects', 'sessions', 'continue', 'exit', 'cancel'];

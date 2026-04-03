@@ -2,7 +2,7 @@
 
 import { Telegraf } from 'telegraf';
 import axios from 'axios';
-import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../types.js';
+import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../../types/channel.js';
 import { sendSSE } from '../../services/sse.js';
 import { sendChannelError } from '../errors/channelErrors.js';
 import {

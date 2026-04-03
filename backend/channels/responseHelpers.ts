@@ -4,7 +4,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { SessionState } from '../state.js';
-import type { ChannelSessionBinding, ChannelAdapter } from './types.js';
+import type { ChannelSessionBinding, ChannelAdapter } from '../types/channel.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('CHANNEL');

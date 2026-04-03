@@ -41,7 +41,7 @@ import type {
   ChannelMessage,
   ChannelType,
   ChannelSessionBinding,
-} from './types.js';
+} from '../types/channel.js';
 import { sendChannelError } from './errors/channelErrors.js';
 import { setAdaptersRef, startTypingLoop, cleanupSession, finalizeStream, STREAM_MESSAGE_MAX_LENGTH } from './channelProgress.js';
 import { generateTitle } from '../services/ai/titleGenerator.js';

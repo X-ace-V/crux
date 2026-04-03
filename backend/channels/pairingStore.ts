@@ -5,7 +5,7 @@ import { prisma } from '../lib/prisma.js';
 import type {
   ChannelType,
   ChannelUser,
-} from './types.js';
+} from '../types/channel.js';
 
 // ── Helpers ──
 

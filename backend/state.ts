@@ -3,7 +3,7 @@ import type { ServerResponse } from 'http';
 import type { ChildProcess } from 'child_process';
 import type { Session } from '@opencode-ai/sdk';
 import { createOpencodeClient } from '@opencode-ai/sdk';
-import type { ChannelSessionBinding } from './channels/types.js';
+import type { ChannelSessionBinding } from './types/channel.js';
 import type { TokenBreakdown } from './utils/tokenEstimator.js';
 
 // Infer client type from SDK

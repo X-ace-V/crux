@@ -9,7 +9,7 @@ import { CRUX_DATA_DIR } from '../../config.js';
 const WHATSAPP_AUTH_DIR = path.join(CRUX_DATA_DIR, 'whatsapp-auth');
 import { sendSSE } from '../../services/sse.js';
 import { sendChannelError } from '../errors/channelErrors.js';
-import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../types.js';
+import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../../types/channel.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('WHATSAPP');

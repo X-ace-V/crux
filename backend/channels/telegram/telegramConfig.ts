@@ -2,11 +2,9 @@
 
 import { getUserPaths } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../../services/storage/storage.js';
+import type { TelegramConfig } from '../../types/channel.js';
 
-export interface TelegramConfig {
-  botToken: string;
-  botUsername: string;
-}
+export type { TelegramConfig };
 
 const DEFAULT_CONFIG: TelegramConfig = {
   botToken: '',
