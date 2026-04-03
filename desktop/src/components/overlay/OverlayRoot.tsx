@@ -5,6 +5,12 @@ import { useOverlayShortcut } from '../../hooks/useOverlayShortcut';
 import OverlayInputBox from './OverlayInputBox';
 import OverlayResponseBox from './OverlayResponseBox';
 
+/**
+ * Root component for the transparent overlay window. Renders a draggable input
+ * pill and response box over the user's desktop. Manages Electron mouse
+ * forwarding via a MutationObserver so only interactive elements capture clicks
+ * while the rest of the window remains click-through.
+ */
 const OverlayRoot = () => {
   const { setOverlayMode } = useEnvironment();
   const { sessionId, messages } = useCowork();

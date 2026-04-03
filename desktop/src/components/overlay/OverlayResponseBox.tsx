@@ -47,7 +47,6 @@ const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
         flex flex-col overflow-hidden
       "
     >
-      {/* Messages */}
       <div
         ref={scrollRef}
         className="flex-1 overflow-y-auto px-3 py-2 custom-scrollbar"

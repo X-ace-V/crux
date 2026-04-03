@@ -45,7 +45,6 @@ const PROVIDER_ARC_COLORS: Record<string, string | string[]> = {
 function getArcBackground(providerId: string | undefined): string {
   const colors = providerId ? PROVIDER_ARC_COLORS[providerId] : undefined;
   if (!colors) {
-    // Fallback: white
     return `conic-gradient(from var(--arc-angle), transparent 0deg, transparent 260deg, rgba(255,255,255,0) 280deg, rgba(255,255,255,0.7) 310deg, rgba(255,255,255,0.9) 330deg, rgba(255,255,255,0.7) 350deg, transparent 360deg)`;
   }
   if (Array.isArray(colors)) {
@@ -56,6 +55,12 @@ function getArcBackground(providerId: string | undefined): string {
   return `conic-gradient(from var(--arc-angle), transparent 0deg, transparent 260deg, ${colors}00 280deg, ${colors}B3 310deg, ${colors}E6 330deg, ${colors}B3 350deg, transparent 360deg)`;
 }
 
+/**
+ * Floating draggable input pill for overlay mode. Supports text input, file
+ * attachments, screen viewing with continuous capture, and voice input via
+ * local Whisper STT. Position-aware: menus and settings bar render above or
+ * below the pill depending on which screen half it occupies.
+ */
 const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop }: OverlayInputBoxProps) => {
   const {
     isAgentWorking,
@@ -93,7 +98,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const [isMicActive, setIsMicActive] = useState(false);
   const isMicActiveRef = useRef(false); // sync guard for async voice callbacks
 
-  // Avatar buddy
   const [selectedAvatar, setSelectedAvatar] = useState<AvatarName | null>(() => getStoredAvatar());
   const [isTyping, setIsTypingState] = useState(false);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -102,7 +106,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   useEffect(() => { setSelectedAvatar(getStoredAvatar()); }, []);
   useEffect(() => { return () => { if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current); }; }, []);
 
-  // Continuous screen stream hook
   const { latestFrameRef, startStream, stopStream } = useScreenStream();
 
   const { position, onMouseDown, elementRef } = useDraggable({
@@ -112,13 +115,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     },
   });
 
-  // Is the input box in the top half of the screen?
   const isTopHalf = position.y < window.innerHeight / 2;
 
   // Menus open downward when box is in top half, upward when in bottom half
   const menuDirection: 'above' | 'below' = isTopHalf ? 'below' : 'above';
 
-  // Derive visual state
   const hasRunningToolEvents = toolEvents.some(e => e.status === 'running');
   const hasThinkingSteps = thinkingSteps.length > 0;
   const isBusy = isAgentWorking || isLoading || isSending;
@@ -134,7 +135,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
     const images: ChatImage[] = [];
 
-    // Attach screen if viewing
     if (isScreenViewing) {
       try {
         const dataUrl = latestFrameRef.current || await window.electronAPI?.captureScreen?.();
@@ -176,7 +176,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     silenceTimeout: 800,
   });
 
-  // Status text for active state
   let statusText = '';
   if (isActive) {
     const runningTool = [...toolEvents].reverse().find(e => e.status === 'running');
@@ -188,7 +187,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     }
   }
 
-  // Provider icon for selected model
   const providerData = selectedModel
     ? MODEL_PROVIDERS.find(p => p.id === selectedModel.providerId)
     : null;
@@ -240,7 +238,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
     const attachments = selectedFiles.filter(att => att.uploadedId && !att.uploading && !att.error);
 
-    // If screen viewing is active, use the latest frame from the continuous stream
     if (isScreenViewing) {
       try {
         // Prefer latest frame from continuous stream; fall back to one-shot capture
@@ -348,7 +345,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     }
   }, [isAgentWorking]);
 
-  // --- Screen viewing mode: start/stop continuous capture ---
   const handleToggleScreenViewing = useCallback(() => {
     setIsScreenViewing(prev => {
       const next = !prev;
@@ -368,7 +364,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     });
   }, [startStream, stopStream, isMicActive, stopListening]);
 
-  // --- Mic toggle: start/stop speech recognition ---
   const handleToggleMic = useCallback(() => {
     setIsMicActive(prev => {
       const next = !prev;
