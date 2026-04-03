@@ -23,12 +23,10 @@ const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
           hover:bg-accent-hover dark:hover:bg-accent-dark-tint
         "
       >
-        {/* Icon Anchor */}
         <div className="w-8 flex items-center justify-center shrink-0">
           <img src={CatAvatar} alt="Profile" className="w-6.25 h-6.25 rounded-full" />
         </div>
         
-        {/* Text Details */}
         <div className={`
           flex flex-col items-start overflow-hidden whitespace-nowrap ml-2
           transition-all duration-300 ease-in-out

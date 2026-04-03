@@ -19,12 +19,10 @@ const SidebarHeader = ({ isExpanded, onCollapse }: SidebarHeaderProps) => {
   return (
     <div className="flex items-center pt-4.75 mb-6 min-h-10">
       
-      {/* Anchor */}
       <div className="w-11.5 flex justify-center shrink-0">
         <img src={logo} alt="Logo" className="w-5 h-7.5" />
       </div>
       
-      {/* Collapse Icon */}
       <div className={`
         flex-1 flex justify-end pr-3 transition-opacity duration-300 delay-100
         ${isExpanded ? 'opacity-100' : 'opacity-0 pointer-events-none'}
