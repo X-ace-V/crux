@@ -10,7 +10,7 @@ import { getSession as smGetSession, getActiveSession, getAnySessionWithClient }
 import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../../services/mcp/connectors.js';
 import { getMCPAuthConfig, isCustomMCP, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, generateCustomOAuthUrl } from '../../services/mcp/mcpAuth.js';
 import { log, MCP_URL_PROBE_TIMEOUT_MS, LOCAL_MCP_TIMEOUT_MS, notifyAgentOfToolChange } from './shared.js';
-import type { MCPParams } from './shared.js';
+import type { MCPParams } from '../../types/routes.js';
 import { fetchOAuthMetadata, performDCR, generatePKCE, getOAuthCallbackUrl, pendingOAuthFlows } from './oauthFlows.js';
 
 const __filename = fileURLToPath(import.meta.url);

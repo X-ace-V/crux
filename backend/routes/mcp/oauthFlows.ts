@@ -16,7 +16,7 @@ import {
   TOKEN_EXCHANGE_TIMEOUT_MS,
   DEFAULT_TOKEN_EXPIRY_MS,
 } from './shared.js';
-import type { MCPParams } from './shared.js';
+import type { MCPParams } from '../../types/routes.js';
 
 // ── OpenCode OAuth helpers (DCR + PKCE) ──
 // The OpenCode SDK's auth.start() is CLI-only — we implement the MCP OAuth spec

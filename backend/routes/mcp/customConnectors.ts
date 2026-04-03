@@ -5,7 +5,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { markConnectorConnected, disconnectConnector } from '../../services/mcp/connectors.js';
 import { getMCPAuthConfig, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP } from '../../services/mcp/mcpAuth.js';
 import { log, getActiveClient } from './shared.js';
-import type { MCPParams } from './shared.js';
+import type { MCPParams } from '../../types/routes.js';
 
 interface AddCustomMCPBody {
   name: string;

@@ -31,12 +31,6 @@ export const TOOLS_LIST_CACHE_TTL_MS = 120_000;
 // ── Caching ──
 export const IMAGE_CACHE_MAX_AGE_SECONDS = 86_400;
 
-// ── Shared Types ──
-
-export interface MCPParams {
-  id: string;
-}
-
 // ── Shared Helpers ──
 
 export const getActiveClient = () => {

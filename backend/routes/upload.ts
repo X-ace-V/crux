@@ -11,6 +11,7 @@ import { getUserPaths } from '../config.js';
 import { getSession as smGetSession } from '../services/session/sessionManager.js';
 import { saveUploadedImage, getUploadedImageFromDb } from '../services/browser-extension/extensionDb.js';
 import { createLogger } from '../utils/logger.js';
+import type { UploadedImage } from '../types/routes.js';
 
 const log = createLogger('UPLOAD');
 const execFileAsync = promisify(execFile);
@@ -99,18 +100,7 @@ async function probeMediaStreams(filePath: string): Promise<{ hasVideo: boolean;
   }
 }
 
-export interface UploadedImage {
-  id: string;
-  filename: string;
-  originalName: string;
-  mimeType: string;
-  path: string;
-  size: number;
-  isImage: boolean;
-  isVideo: boolean;
-  isAudio: boolean;
-  sandboxFilePath?: string | null;
-}
+export type { UploadedImage } from '../types/routes.js';
 
 // Per-user in-memory cache for upload metadata — keyed by username then image ID
 const uploadedImagesByUser = new Map<string, Map<string, UploadedImage>>();

@@ -13,6 +13,7 @@ import {
 import { ensureUserDataDir } from '../../services/storage/storage.js';
 import { generateTitle } from '../../services/ai/titleGenerator.js';
 import { getImageAsBase64, getUploadedImage } from '../upload.js';
+import type { ChatImage } from '../../types/routes.js';
 import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../../services/storage/apiKeys.js';
 import { authenticate } from '../../services/session/opencode.js';
 import {
@@ -117,10 +118,6 @@ async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Pr
   }
 }
 
-interface ChatImage {
-  id: string;        // Upload ID from /api/upload/image
-  name?: string;     // Optional display name
-}
 
 interface ChatBody {
   message: string;

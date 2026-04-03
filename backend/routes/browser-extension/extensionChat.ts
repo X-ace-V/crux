@@ -13,14 +13,11 @@ import {
 } from '../../services/browser-extension/extensionDb.js';
 import { generateTitle } from '../../services/ai/titleGenerator.js';
 import { getImageAsBase64 } from '../upload.js';
+import type { ChatImage } from '../../types/routes.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('EXT-CHAT');
 
-interface ChatImage {
-  id: string;
-  name?: string;
-}
 
 interface ActBody {
   instruction: string;
