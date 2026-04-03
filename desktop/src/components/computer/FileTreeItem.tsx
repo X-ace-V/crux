@@ -26,7 +26,11 @@ interface FileTreeItemProps {
   onSelect: (node: FileSystemNode) => void;
 }
 
-const FileTreeItem = ({ 
+/**
+ * Recursive tree node for the file explorer sidebar.
+ * Folders expand/collapse on click; files trigger content loading via onSelect.
+ */
+const FileTreeItem = ({
   node, 
   depth = 0, 
   activeFileId, 
@@ -70,7 +74,6 @@ const FileTreeItem = ({
           <span className="truncate">{node.name}</span>
         </div>
 
-        {/* Right Side*/}
         {node.type === 'folder' && (
           <img 
             src={chevronIcon} 

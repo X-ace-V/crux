@@ -54,6 +54,12 @@ const determineFileType = (filename: string): FileSystemNode['fileType'] => {
   return 'text';
 };
 
+/**
+ * IDE-like file explorer and viewer panel. Builds a navigable file tree from
+ * flat API data and renders format-specific viewers (code, images, PDFs,
+ * Markdown, HTML) with preview toggle. Adapts between mobile (single-panel
+ * swap) and desktop (side-by-side split) layouts.
+ */
 const CruxEnvironment = () => {
   const { theme } = useTheme();
   const { folderPath, folderName } = useCowork();
@@ -124,7 +130,6 @@ const CruxEnvironment = () => {
     return root;
   }, [files]);
 
-  // Selection handler — load file content via API
   const handleNodeSelect = (node: FileSystemNode) => {
     if (node.type === 'file' && node.id.startsWith('file-')) {
       const filePath = node.id.replace('file-', '');
@@ -135,12 +140,10 @@ const CruxEnvironment = () => {
     }
   };
 
-  // Mobile: close viewer and go back to explorer
   const handleMobileCloseViewer = () => {
     setMobileViewerOpen(false);
   };
 
-  // Theme Configs
   const colors = {
     topStrip: isDark ? 'bg-[#141414]' : 'bg-[#FAF9F5]',
     explorerBg: isDark ? 'bg-[#181818]' : 'bg-[#F3F3F3]',
@@ -166,7 +169,6 @@ const CruxEnvironment = () => {
 
   const hasFiles = files.length > 0;
 
-  // Header title: folder name for folder mode, generic for sandbox
   const headerTitle = isFolderMode && folderName ? folderName : 'CRUX Environment';
 
   // File viewer content (shared between mobile and desktop)
