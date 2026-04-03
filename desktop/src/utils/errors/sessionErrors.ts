@@ -1,4 +1,3 @@
-// utils/errors/sessionErrors.ts
 import type { ErrorEntry } from './types';
 
 export const sessionErrors: Record<string, ErrorEntry> = {

@@ -1,4 +1,3 @@
-// utils/errors/providerErrors.ts
 import type { ErrorEntry } from './types';
 
 export const providerErrors: Record<string, ErrorEntry> = {

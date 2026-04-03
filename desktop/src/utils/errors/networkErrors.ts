@@ -1,4 +1,3 @@
-// utils/errors/networkErrors.ts
 import type { ErrorEntry } from './types';
 
 export const networkErrors: Record<string, ErrorEntry> = {

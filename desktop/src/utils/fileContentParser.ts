@@ -1,5 +1,3 @@
-// utils/fileContentParser.ts
-
 export interface ParsedFileContent {
   content: string;      // Clean file content (no line numbers, no tags)
   totalLines: number;   // Total line count
@@ -26,7 +24,6 @@ export function parseFileContent(rawContent: string): ParsedFileContent {
 
   let content = rawContent;
 
-  // Remove <file> and </file> tags
   content = content.replace(/^<file>\n?/i, '');
   content = content.replace(/\n?<\/file>$/i, '');
 
@@ -34,7 +31,6 @@ export function parseFileContent(rawContent: string): ParsedFileContent {
   content = content.replace(/\n?\(End of file - total \d+ lines?\)\n?$/i, '');
 
   // Remove line number prefixes: "00001| " → ""
-  // Each line starts with 5 digits, a pipe, and optionally a space
   const lines = content.split('\n');
   const cleanedLines = lines.map(line => line.replace(/^\d{5}\| ?/, ''));
 

@@ -1,4 +1,3 @@
-// utils/userStorage.ts
 // Per-user localStorage wrapper — prefixes keys with active user ID for isolation.
 // Before a user is identified (e.g., login page), reads/writes fall back to global keys.
 // On first user-scoped read, migrates any existing global value automatically.

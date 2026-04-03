@@ -1,5 +1,3 @@
-// utils/diffParser.ts
-
 export type DiffLineType = 'added' | 'removed' | 'context';
 
 export interface ParsedDiffLine {
@@ -85,7 +83,6 @@ export function parseDiff(rawDiff: string, maxLines: number = LINES_LIMIT): Pars
       continue;
     }
 
-    // Parse content lines
     const firstChar = line[0];
     let type: DiffLineType;
     let content = line.substring(1); // Remove the prefix character

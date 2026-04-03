@@ -1,4 +1,3 @@
-// utils/errors/rateLimitErrors.ts
 import type { ErrorEntry } from './types';
 
 export const rateLimitErrors: Record<string, ErrorEntry> = {

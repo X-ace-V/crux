@@ -1,5 +1,3 @@
-// utils/errors/types.ts
-
 export type ErrorSeverity = 'error' | 'warning';
 
 export interface ClassifiedError {

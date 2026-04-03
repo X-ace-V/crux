@@ -1,4 +1,3 @@
-// utils/errors/validationErrors.ts
 import type { ErrorEntry } from './types';
 
 export const validationErrors: Record<string, ErrorEntry> = {

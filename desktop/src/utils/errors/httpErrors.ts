@@ -1,4 +1,3 @@
-// utils/errors/httpErrors.ts
 // Maps Axios HTTP error strings (e.g. "Request failed with status code 403")
 // to user-friendly messages. Keyed by the exact string Axios puts in err.message.
 import type { ErrorEntry } from './types';

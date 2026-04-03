@@ -1,4 +1,3 @@
-// utils/errors/mcpErrors.ts
 import type { ErrorEntry } from './types';
 
 export const mcpErrors: Record<string, ErrorEntry> = {

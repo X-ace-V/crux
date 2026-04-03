@@ -1,4 +1,3 @@
-// utils/errors/classifier.ts
 // Simple lookup-based classifier. Each domain registers its own codes.
 // No regex, no if/else ladders — just a flat map merge.
 
@@ -12,7 +11,6 @@ import { mcpErrors } from './mcpErrors';
 import { validationErrors } from './validationErrors';
 import { httpErrors } from './httpErrors';
 
-// Merge all domain error maps into one lookup table
 const ERROR_MAP: Record<string, ErrorEntry> = {
   ...authErrors,
   ...rateLimitErrors,
