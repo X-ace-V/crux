@@ -1,3 +1,5 @@
+/** Placeholder for the billing settings tab — feature not yet implemented. */
+
 const BillingSettings = () => {
   return (
     <div className="flex items-center justify-center h-full">

@@ -1,3 +1,5 @@
+/** Pie chart for total token distribution across input, output, and reasoning types. */
+
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
 import useIsMobile from "../../../hooks/useIsMobile";
 

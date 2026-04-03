@@ -1,3 +1,5 @@
+/** Read-only modal for previewing a skill's rendered markdown content. */
+
 import { useEffect, useState } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import MarkdownRenderer from "../../chat/MarkdownRenderer";
@@ -42,7 +44,6 @@ const SkillPreviewDialog = ({ skillName, onClose }: SkillPreviewDialogProps) => 
     load();
   }, [skillName]);
 
-  // Close on Escape
   useEffect(() => {
     if (!skillName) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -59,10 +60,8 @@ const SkillPreviewDialog = ({ skillName, onClose }: SkillPreviewDialogProps) => 
       className="fixed inset-0 z-50 flex items-center justify-center"
       onClick={onClose}
     >
-      {/* Backdrop — no blur */}
       <div className="absolute inset-0 bg-black/60" />
 
-      {/* Dialog */}
       <div
         className={`
           relative w-full max-w-2xl max-h-[80vh] flex flex-col rounded-xl overflow-hidden mx-4
@@ -70,7 +69,6 @@ const SkillPreviewDialog = ({ skillName, onClose }: SkillPreviewDialogProps) => 
         `}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Close button — top right of dialog, rotated plus */}
         <button
           onClick={onClose}
           className={`
@@ -83,7 +81,6 @@ const SkillPreviewDialog = ({ skillName, onClose }: SkillPreviewDialogProps) => 
           </svg>
         </button>
 
-        {/* Header: icon + name */}
         <div className="px-6 pt-6 pb-4 shrink-0">
           <div
             className={`
@@ -102,7 +99,6 @@ const SkillPreviewDialog = ({ skillName, onClose }: SkillPreviewDialogProps) => 
           </h2>
         </div>
 
-        {/* Markdown content area — curved inner box */}
         <div
           className={`
             mx-4 mb-4 flex-1 overflow-auto rounded-xl custom-scrollbar min-h-0
@@ -111,11 +107,9 @@ const SkillPreviewDialog = ({ skillName, onClose }: SkillPreviewDialogProps) => 
         >
           {loading ? (
             <div className="p-5 space-y-4">
-              {/* Heading skeleton */}
               <div className="h-6 w-48 rounded bg-[#ADADAD] dark:bg-dark-circle-bg overflow-hidden relative">
                 <div className="absolute inset-0 shimmer" />
               </div>
-              {/* Paragraph skeletons */}
               {[...Array(4)].map((_, i) => (
                 <div key={i} className="space-y-2">
                   <div className="h-3.5 w-full rounded bg-[#ADADAD] dark:bg-dark-circle-bg overflow-hidden relative">

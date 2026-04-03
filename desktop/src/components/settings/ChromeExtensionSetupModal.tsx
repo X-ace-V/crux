@@ -1,3 +1,5 @@
+/** Step-by-step Chrome extension setup modal — polls for the extension to connect. */
+
 import { useState, useEffect, useRef } from "react";
 import { checkChromeBridgeHealth } from "../../api/coworkApi";
 import { openExternalUrl } from "../../utils/openExternal";
@@ -18,7 +20,7 @@ const ChromeExtensionSetupModal = ({
   const [extensionDetected, setExtensionDetected] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Poll for extension connection when modal is open
+  // Poll until the extension connects, then auto-close after a short delay
   useEffect(() => {
     if (!isOpen) {
       setExtensionDetected(false);
@@ -53,10 +55,8 @@ const ChromeExtensionSetupModal = ({
 
   return (
     <>
-      {/* Backdrop */}
       <div className="fixed inset-0 bg-black/50 z-50" onClick={onClose} />
 
-      {/* Modal */}
       <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-md rounded-xl p-6 shadow-xl border bg-white dark:bg-dark-bg border-[#e0e0e0] dark:border-[#333]">
         <h3 className="text-sm font-semibold font-family-satoshi text-light-text-primary dark:text-white mb-1">
           Connect Chrome Browser
@@ -65,9 +65,7 @@ const ChromeExtensionSetupModal = ({
           Install the Chrome extension to let Crux control your browser.
         </p>
 
-        {/* Steps */}
         <div className="space-y-4 mb-6">
-          {/* Step 1 */}
           <div className="flex gap-3">
             <div className="shrink-0 w-6 h-6 rounded-full bg-light-sidebar-stroke dark:bg-dark-sidebar-stroke flex items-center justify-center text-xs font-semibold text-light-text-primary dark:text-white">
               1
@@ -90,7 +88,6 @@ const ChromeExtensionSetupModal = ({
             </div>
           </div>
 
-          {/* Step 2 */}
           <div className="flex gap-3">
             <div className="shrink-0 w-6 h-6 rounded-full bg-light-sidebar-stroke dark:bg-dark-sidebar-stroke flex items-center justify-center text-xs font-semibold text-light-text-primary dark:text-white">
               2
@@ -106,7 +103,6 @@ const ChromeExtensionSetupModal = ({
             </div>
           </div>
 
-          {/* Step 3 */}
           <div className="flex gap-3">
             <div className="shrink-0 w-6 h-6 rounded-full bg-light-sidebar-stroke dark:bg-dark-sidebar-stroke flex items-center justify-center text-xs font-semibold text-light-text-primary dark:text-white">
               3
@@ -122,7 +118,6 @@ const ChromeExtensionSetupModal = ({
           </div>
         </div>
 
-        {/* Status indicator */}
         <div className="flex items-center gap-2 mb-4 px-3 py-2.5 rounded-lg bg-[#f5f5f5] dark:bg-[#1a1a1a]">
           {extensionDetected ? (
             <>
@@ -141,7 +136,6 @@ const ChromeExtensionSetupModal = ({
           )}
         </div>
 
-        {/* Actions */}
         <div className="flex justify-end">
           <button
             onClick={onClose}

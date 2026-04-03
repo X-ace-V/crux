@@ -1,6 +1,6 @@
-import { useTheme, PALETTES, DARK_PALETTES } from '../../context/ThemeContext';
+/** Appearance settings — light/dark/auto mode selection and accent colour palette pickers. */
 
-/* ── Mini light-theme mockup ── */
+import { useTheme, PALETTES, DARK_PALETTES } from '../../context/ThemeContext';
 const LightPreviewCard = ({ bubble, circle }: { bubble: string; circle: string }) => (
   <div className="w-full aspect-4/3 rounded-xl overflow-hidden px-2.5 pt-2.5 pb-2 flex flex-col justify-between" style={{ backgroundColor: '#FAF9F5' }}>
     <div className="flex flex-col gap-1">
@@ -18,7 +18,6 @@ const LightPreviewCard = ({ bubble, circle }: { bubble: string; circle: string }
   </div>
 );
 
-/* ── Mini dark-theme mockup ── */
 const DarkPreviewCard = ({ bubble, circle }: { bubble: string; circle: string }) => (
   <div className="w-full aspect-4/3 rounded-xl overflow-hidden px-2.5 pt-2.5 pb-2 flex flex-col justify-between" style={{ backgroundColor: '#141414' }}>
     <div className="flex flex-col gap-1">
@@ -36,7 +35,6 @@ const DarkPreviewCard = ({ bubble, circle }: { bubble: string; circle: string })
   </div>
 );
 
-/* ── Theme mode previews (use default accents) ── */
 const LightModePreview = () => (
   <LightPreviewCard bubble="#CAE8BD" circle="#b9e0a6" />
 );
@@ -58,7 +56,6 @@ const AutoModePreview = () => (
   </div>
 );
 
-/* ── Shared card wrapper ── */
 const CardWrapper = ({ isActive, ringColor, onClick, children, label }: {
   isActive: boolean;
   ringColor: string;
@@ -91,7 +88,6 @@ const CardWrapper = ({ isActive, ringColor, onClick, children, label }: {
   </button>
 );
 
-/* ── Main component ── */
 const AppearanceSettings = () => {
   const { themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId, theme } = useTheme();
   const isDark = theme === 'dark';
@@ -108,7 +104,6 @@ const AppearanceSettings = () => {
         Appearance
       </h2>
 
-      {/* ── Color mode ── */}
       <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-4">
         Color mode
       </p>
@@ -126,7 +121,6 @@ const AppearanceSettings = () => {
         ))}
       </div>
 
-      {/* ── Light mode accent color ── */}
       <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-4">
         Light mode accent color
       </p>
@@ -144,7 +138,6 @@ const AppearanceSettings = () => {
         ))}
       </div>
 
-      {/* ── Dark mode accent color ── */}
       <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-4">
         Dark mode accent color
       </p>

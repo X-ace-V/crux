@@ -1,3 +1,5 @@
+/** Stacked bar chart showing per-provider token usage with balanced minimum-visibility segments. */
+
 import {
   BarChart,
   Bar,

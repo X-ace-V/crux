@@ -1,3 +1,5 @@
+/** Single row for a user-added custom MCP — shows connection status, tool count, edit, and delete. */
+
 import { useState } from "react";
 import { useTheme } from "../../context/ThemeContext";
 import { deleteCustomMCPApi } from "../../api/coworkApi";
@@ -39,7 +41,6 @@ const CustomMCPRow = ({ mcp, status, onEdit, onRefresh, onError }: CustomMCPRowP
 
   return (
     <div className={`py-3 ${isMobile ? 'flex flex-col gap-3' : 'flex items-center justify-between'}`}>
-      {/* Left: Web icon + name + tool count */}
       <div className="flex items-center gap-4">
         <div className="w-10 h-10 rounded-full flex items-center justify-center bg-light-sidebar-stroke/30 dark:bg-dark-circle-bg shrink-0">
           <img src={isDark ? WebWhite : WebBlack} alt={mcp.name} className="w-5 h-5" />
@@ -56,7 +57,6 @@ const CustomMCPRow = ({ mcp, status, onEdit, onRefresh, onError }: CustomMCPRowP
         </div>
       </div>
 
-      {/* Right: Status badge + Edit + Delete */}
       <div className={`flex items-center gap-3 ${isMobile ? 'pl-14' : ''}`}>
         <span className="flex items-center gap-1.5 text-xs font-family-satoshi">
           <span

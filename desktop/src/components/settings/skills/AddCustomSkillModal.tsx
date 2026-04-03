@@ -1,3 +1,5 @@
+/** Modal for uploading a new custom skill (.md or .zip) with global or per-project scope. */
+
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { addCustomSkillApi, fetchSkillProjects } from "../../../api/coworkApi";
@@ -26,7 +28,6 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Reset form when modal opens
   useEffect(() => {
     if (isOpen) {
       setScope("global");
@@ -42,7 +43,6 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
     }
   }, [isOpen]);
 
-  // Close on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isOpen) onClose();
@@ -118,31 +118,25 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
       className="fixed inset-0 z-50 flex items-center justify-center"
       onClick={onClose}
     >
-      {/* Backdrop */}
       <div className="absolute inset-0 bg-black/60" />
 
-      {/* Modal */}
       <div
         className="relative w-full max-w-md mx-4 rounded-2xl bg-light-bg dark:bg-dark-input border border-light-sidebar-stroke dark:border-dark-sidebar-stroke p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="mb-5">
           <h2 className="text-lg font-semibold text-light-text-primary dark:text-white font-family-satoshi">
             Add Skills
           </h2>
         </div>
 
-        {/* Error */}
         {error && (
           <div className="mb-4 p-3 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-lg text-sm font-family-satoshi">
             {error}
           </div>
         )}
 
-        {/* Form */}
         <div className="space-y-4">
-          {/* Scope dropdown — custom, not native select */}
           <div>
             <label className="block text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi mb-1.5">
               Scope
@@ -195,7 +189,6 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
             </div>
           </div>
 
-          {/* Project picker (when scope = project) */}
           {scope === "project" && (
             <div>
               <label className="block text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi mb-1.5">
@@ -254,13 +247,11 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
             </div>
           )}
 
-          {/* Drag-and-drop upload area */}
           <div>
             <label className="block text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi mb-1.5">
               Upload
             </label>
             {file ? (
-              /* File selected state — show filename with remove button */
               <div
                 className={`
                   w-full px-4 py-3 rounded-xl border flex items-center justify-between
@@ -283,7 +274,6 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
                 </button>
               </div>
             ) : (
-              /* Drop zone */
               <div
                 onDragOver={handleDragOver}
                 onDragEnter={handleDragOver}
@@ -298,7 +288,6 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
                   }
                 `}
               >
-                {/* Cloud upload icon */}
                 <svg width="32" height="32" viewBox="0 0 24 24" fill="none" className="text-light-text-secondary dark:text-dark-text-secondary">
                   <path d="M12 16V8m0 0l-3 3m3-3l3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                   <path d="M20 16.7428C21.2215 15.734 22 14.2195 22 12.5C22 9.46243 19.5376 7 16.5 7C16.2815 7 16.0771 6.886 15.9661 6.69774C14.6621 4.48484 12.2544 3 9.5 3C5.35786 3 2 6.35786 2 10.5C2 12.5661 2.83545 14.4371 4.18695 15.7935" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -322,13 +311,11 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
             />
           </div>
 
-          {/* Note */}
           <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi leading-relaxed">
             Your file must include a SKILL.md with name and description in frontmatter.
           </p>
         </div>
 
-        {/* Actions */}
         <div className="flex justify-end gap-3 mt-6">
           <button
             onClick={onClose}

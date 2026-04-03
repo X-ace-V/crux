@@ -1,3 +1,8 @@
+/**
+ * Connectors hub — manages built-in MCPs, user-added custom MCPs,
+ * and messaging channel integrations (WhatsApp, Telegram, Discord).
+ */
+
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useTheme } from "../../context/ThemeContext";
 import { classifyError } from "../../utils/errors";
@@ -28,7 +33,7 @@ import AddCustomMCPModal from "./AddCustomMCPModal";
 import EditCustomMCPModal from "./EditCustomMCPModal";
 import CustomMCPRow from "./CustomMCPRow";
 
-// Icon config for built-in MCPs
+/** Icon overrides for built-in MCPs — falls back to a generic web icon for unknown IDs. */
 const MCP_ICONS: Record<string, { icon: string; iconDark?: string; bg?: string; innerBg?: string }> = {
   github: { icon: GithubIcon, iconDark: GithubDarkIcon },
   notion: { icon: NotionDarkIcon, iconDark: NotionIcon },
@@ -48,21 +53,16 @@ const ConnectorsSettings = () => {
   const [mcpStatus, setMcpStatus] = useState<Record<string, MCPStatusItem>>({});
   const [error, setError] = useState<string | null>(null);
 
-  // Connect/disconnect state
   const [connectingId, setConnectingId] = useState<string | null>(null);
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Modal state
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingMcp, setEditingMcp] = useState<MCPFullInfo | null>(null);
 
-  // API key modal state
   const [apiKeyMcp, setApiKeyMcp] = useState<MCPFullInfo | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [apiKeyError, setApiKeyError] = useState<string | null>(null);
 
-
-  // Toast state
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -72,22 +72,17 @@ const ConnectorsSettings = () => {
     toastTimer.current = setTimeout(() => setToast(null), 3000);
   };
 
-  // WhatsApp QR modal state
+  // Messaging channel states
   const [showWhatsAppQR, setShowWhatsAppQR] = useState(false);
   const [whatsappConnected, setWhatsappConnected] = useState(false);
   const [whatsappDisconnecting, setWhatsappDisconnecting] = useState(false);
-
-  // Telegram state
   const [showTelegramQR, setShowTelegramQR] = useState(false);
   const [telegramLinked, setTelegramLinked] = useState(false);
   const [telegramUnlinking, setTelegramUnlinking] = useState(false);
-
-  // Discord state
   const [showDiscordLink, setShowDiscordLink] = useState(false);
   const [discordLinked, setDiscordLinked] = useState(false);
   const [discordUnlinking, setDiscordUnlinking] = useState(false);
 
-  // --- Fetch MCPs on mount ---
   const loadMCPs = useCallback(async () => {
     try {
       setError(null);
@@ -100,19 +95,16 @@ const ConnectorsSettings = () => {
     }
   }, []);
 
-  // Fetch channel statuses (WhatsApp, Telegram)
   const loadChannelStatus = useCallback(async () => {
     try {
       const { data } = await api.get("/channels/status");
       setWhatsappConnected(data.whatsapp?.connected ?? false);
 
-      // Check Telegram account link status
       try {
         const { data: tgData } = await api.get("/channels/telegram/link/me");
         setTelegramLinked(tgData.linked ?? false);
       } catch { /* non-critical */ }
 
-      // Check Discord account link status
       try {
         const { data: dcData } = await api.get("/channels/discord/link/me");
         setDiscordLinked(dcData.linked ?? false);
@@ -130,14 +122,12 @@ const ConnectorsSettings = () => {
     };
   }, [loadMCPs, loadChannelStatus]);
 
-  // --- Get icon for MCP (falls back to web icon) ---
   const getIcon = (mcpId: string) => {
     const icons = MCP_ICONS[mcpId];
     if (!icons) return isDark ? WebWhite : WebBlack;
     return isDark && icons.iconDark ? icons.iconDark : icons.icon;
   };
 
-  // --- Connect / Disconnect a built-in MCP ---
   const handleToggleConnect = async (mcp: MCPFullInfo, apiKey?: string) => {
     try {
       setConnectingId(mcp.id);
@@ -146,7 +136,7 @@ const ConnectorsSettings = () => {
         await disconnectMCP(mcp.id);
         showToast(`${mcp.name} disconnected`, 'success');
       } else {
-        // For api_key MCPs, show key input first (unless key already provided)
+        // api_key / mcp_url MCPs need credentials before connecting
         if ((mcp.authType === 'api_key' || mcp.authType === 'mcp_url') && !apiKey) {
           setApiKeyMcp(mcp);
           setConnectingId(null);
@@ -160,7 +150,7 @@ const ConnectorsSettings = () => {
         if (result.authUrl) {
           const authTarget = result.authUrl.startsWith('http') ? result.authUrl : `${API_ORIGIN}${result.authUrl}`;
           openExternalUrl(authTarget);
-          // Poll with connectMCP to detect auth completion and establish connection
+          // Poll connectMCP until the auth flow completes (browser redirect)
           let attempts = 0;
           let inFlight = false;
           if (pollingRef.current) clearInterval(pollingRef.current);
@@ -215,17 +205,14 @@ const ConnectorsSettings = () => {
     }
   };
 
-  // Submitting state for the modal Connect button
   const [apiKeySubmitting, setApiKeySubmitting] = useState(false);
-
-  // --- Submit API key / MCP URL and connect ---
   const handleApiKeySubmit = async () => {
     if (!apiKeyMcp || !apiKeyInput.trim() || apiKeySubmitting) return;
     setApiKeyError(null);
     const mcp = apiKeyMcp;
     const key = apiKeyInput.trim();
 
-    // For mcp_url, validate URL format client-side
+    // Client-side URL validation for mcp_url connectors
     if (mcp.authType === 'mcp_url') {
       try {
         const parsed = new URL(key);
@@ -239,7 +226,7 @@ const ConnectorsSettings = () => {
       }
     }
 
-    // Keep modal open, show loading, attempt connection
+    // Attempt connection while keeping the modal visible for error feedback
     setApiKeySubmitting(true);
     try {
       const result = await connectMCP(
@@ -248,7 +235,7 @@ const ConnectorsSettings = () => {
         mcp.authType === 'mcp_url' ? key : undefined
       );
 
-      // Connection returned an error — show it inline
+      // Connection returned an error — keep modal open with inline feedback
       if (result.mcpUrlRequired || result.apiKeyRequired) {
         setApiKeyError(result.errorMessage || 'Connection failed. Check the URL and try again.');
         return;
@@ -261,7 +248,7 @@ const ConnectorsSettings = () => {
         return;
       }
 
-      // Success — close modal and refresh
+      // Success — close and refresh the connectors list
       setApiKeyMcp(null);
       setApiKeyInput("");
       await loadMCPs();
@@ -272,7 +259,7 @@ const ConnectorsSettings = () => {
     }
   };
 
-  // Split MCPs
+  // Separate built-in connectors from user-added custom ones
   const builtInMcps = mcps.filter((mcp) => !mcp.requiresExtension && !mcp.isCustom);
   const customMcps = mcps.filter((mcp) => mcp.isCustom);
 
@@ -307,7 +294,6 @@ const ConnectorsSettings = () => {
         </div>
       )}
 
-      {/* Header */}
       <div className="mb-6">
         <h2 className="text-md font-semibold text-light-text-primary dark:text-white font-family-satoshi mb-2">
           Connectors
@@ -317,20 +303,18 @@ const ConnectorsSettings = () => {
         </p>
       </div>
 
-      {/* Error Message */}
       {error && (
         <div className="mb-4 p-3 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-lg text-sm font-family-satoshi">
           {classifyError(error).message}
         </div>
       )}
 
-      {/* Apps Section */}
+      {/* Messaging channels — WhatsApp, Telegram, Discord */}
       <div className="mb-6">
         <h3 className="text-sm font-semibold text-light-text-primary dark:text-white font-family-satoshi mb-3">
           Apps
         </h3>
         <div className="flex flex-col">
-          {/* WhatsApp */}
           <div className="flex items-center justify-between py-3">
             <div className="flex items-center gap-4">
               <div
@@ -371,7 +355,6 @@ const ConnectorsSettings = () => {
             </button>
           </div>
 
-          {/* Telegram */}
           <div className="flex items-center justify-between py-3">
             <div className="flex items-center gap-4">
               <div
@@ -412,7 +395,6 @@ const ConnectorsSettings = () => {
             </button>
           </div>
 
-          {/* Discord */}
           <div className="flex items-center justify-between py-3">
             <div className="flex items-center gap-4">
               <div
@@ -455,10 +437,9 @@ const ConnectorsSettings = () => {
         </div>
       </div>
 
-      {/* Divider */}
       <hr className="border-light-sidebar-stroke dark:border-dark-sidebar-stroke mb-6" />
 
-      {/* Built-in Connectors with Connect/Disconnect */}
+      {/* Built-in MCP connectors */}
       <div className="flex flex-col">
         {builtInMcps.map((mcp) => {
           const icon = getIcon(mcp.id);
@@ -507,7 +488,6 @@ const ConnectorsSettings = () => {
         })}
       </div>
 
-      {/* "Add custom connector" button */}
       <div className="mt-6">
         <button
           onClick={() => setShowAddModal(true)}
@@ -517,7 +497,6 @@ const ConnectorsSettings = () => {
         </button>
       </div>
 
-      {/* Custom MCPs list (Edit + Delete only — connect via plus menu) */}
       {customMcps.length > 0 && (
         <div className="mt-4 flex flex-col">
           {customMcps.map((mcp) => (
@@ -533,7 +512,6 @@ const ConnectorsSettings = () => {
         </div>
       )}
 
-      {/* WhatsApp QR Modal */}
       <WhatsAppQRModal
         isOpen={showWhatsAppQR}
         onClose={() => setShowWhatsAppQR(false)}
@@ -544,7 +522,6 @@ const ConnectorsSettings = () => {
         }}
       />
 
-      {/* Telegram QR Modal */}
       <TelegramQRModal
         isOpen={showTelegramQR}
         onClose={() => setShowTelegramQR(false)}
@@ -555,7 +532,6 @@ const ConnectorsSettings = () => {
         }}
       />
 
-      {/* Discord Link Modal */}
       <DiscordLinkModal
         isOpen={showDiscordLink}
         onClose={() => setShowDiscordLink(false)}
@@ -566,14 +542,12 @@ const ConnectorsSettings = () => {
         }}
       />
 
-      {/* Add Modal */}
       <AddCustomMCPModal
         isOpen={showAddModal}
         onClose={() => setShowAddModal(false)}
         onAdded={loadMCPs}
       />
 
-      {/* Edit Modal */}
       <EditCustomMCPModal
         isOpen={!!editingMcp}
         mcp={editingMcp}
@@ -581,7 +555,6 @@ const ConnectorsSettings = () => {
         onUpdated={loadMCPs}
       />
 
-      {/* API Key Modal */}
       {apiKeyMcp && (
         <>
           <div className="fixed inset-0 bg-black/50 z-50" onClick={() => { if (!apiKeySubmitting) { setApiKeyMcp(null); setApiKeyInput(""); setApiKeyError(null); } }} />

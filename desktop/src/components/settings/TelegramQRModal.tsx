@@ -1,3 +1,5 @@
+/** Telegram linking modal — shows the bot QR code and polls until the account is linked. */
+
 import { useState, useEffect, useRef, useCallback } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import TelegramIcon from "../../assets/telegram.svg";
@@ -67,7 +69,6 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
     }
   }, [onConnected]);
 
-  // Fetch bot link when modal opens
   useEffect(() => {
     if (!isOpen) return;
     mountedRef.current = true;
@@ -78,7 +79,7 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
     };
   }, [isOpen, fetchBotLink]);
 
-  // Poll /link/me to detect when account is linked (user completes auth in browser)
+  // Poll /link/me to detect when the user completes auth in the browser
   useEffect(() => {
     if (status !== "ready") {
       stopPolling();
@@ -102,7 +103,6 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
     return stopPolling;
   }, [status, onConnected]);
 
-  // Close on Escape
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isOpen) onClose();
@@ -118,15 +118,12 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
       className="fixed inset-0 z-50 flex items-center justify-center"
       onClick={onClose}
     >
-      {/* Backdrop */}
       <div className="absolute inset-0 bg-black/60" />
 
-      {/* Modal */}
       <div
         className="relative w-full max-w-sm mx-4 rounded-2xl bg-light-bg dark:bg-dark-input border border-light-sidebar-stroke dark:border-dark-sidebar-stroke p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="flex items-center gap-3 mb-5">
           <img src={TelegramIcon} alt="Telegram" className="w-7 h-7" />
           <div>
@@ -139,10 +136,7 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
           </div>
         </div>
 
-        {/* Content */}
         <div className="flex flex-col items-center">
-
-          {/* Loading */}
           {status === "loading" && (
             <div className="w-52 h-52 rounded-xl bg-white dark:bg-[#2a2a2a] flex items-center justify-center">
               <div
@@ -155,7 +149,6 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
             </div>
           )}
 
-          {/* QR Code — plain bot link */}
           {status === "ready" && botLink && (
             <>
               <div className="p-4 rounded-xl bg-white">
@@ -184,7 +177,6 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
             </>
           )}
 
-          {/* Linked — success */}
           {status === "linked" && (
             <div className="w-52 h-52 rounded-xl flex flex-col items-center justify-center gap-3" style={{ backgroundColor: `${TELEGRAM_BLUE}15` }}>
               <svg className="w-12 h-12" fill="none" viewBox="0 0 24 24" stroke={TELEGRAM_BLUE} strokeWidth={2.5}>
@@ -201,7 +193,6 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
             </div>
           )}
 
-          {/* Error */}
           {status === "error" && (
             <div className="w-full py-8 rounded-xl bg-red-50 dark:bg-red-900/10 flex flex-col items-center justify-center gap-3 px-4">
               <svg className="w-10 h-10 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -214,7 +205,6 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
           )}
         </div>
 
-        {/* Close button */}
         <div className="flex justify-end mt-5">
           <button
             onClick={onClose}

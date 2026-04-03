@@ -1,3 +1,5 @@
+/** WhatsApp pairing modal — generates a session QR code and polls until the device is linked. */
+
 import { useState, useEffect, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import WhatsAppIcon from "../../assets/whatsapp.svg";
@@ -20,7 +22,6 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const mountedRef = useRef(true);
 
-  // Fetch + poll
   useEffect(() => {
     if (!isOpen) return;
 
@@ -29,7 +30,7 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
     setError(null);
     setQrData(null);
 
-    // Ensure WhatsApp adapter is running, then fetch QR
+    // Ensure the WhatsApp adapter is running before fetching the QR code
     const doFetch = async () => {
       try {
         let response = await api.get("/channels/whatsapp/qr");
@@ -70,7 +71,7 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
 
     doFetch();
 
-    // Poll for QR updates (QR refreshes periodically, and we need to detect connection)
+    // QR codes expire periodically — polling keeps it fresh and detects connection
     pollRef.current = setInterval(async () => {
       if (!mountedRef.current) return;
       try {
@@ -100,7 +101,6 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
     };
   }, [isOpen, onConnected]);
 
-  // Stop polling once connected/errored/disabled
   useEffect(() => {
     if (status === "connected" || status === "error" || status === "disabled") {
       if (pollRef.current) {
@@ -110,7 +110,6 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
     }
   }, [status]);
 
-  // Close on Escape
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isOpen) onClose();
@@ -126,15 +125,12 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
       className="fixed inset-0 z-50 flex items-center justify-center"
       onClick={onClose}
     >
-      {/* Backdrop */}
       <div className="absolute inset-0 bg-black/60" />
 
-      {/* Modal */}
       <div
         className="relative w-full max-w-sm mx-4 rounded-2xl bg-light-bg dark:bg-dark-input border border-light-sidebar-stroke dark:border-dark-sidebar-stroke p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="flex items-center gap-3 mb-5">
           <img src={WhatsAppIcon} alt="WhatsApp" className="w-7 h-7" />
           <div>
@@ -147,17 +143,13 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
           </div>
         </div>
 
-        {/* Content */}
         <div className="flex flex-col items-center">
-
-          {/* Loading */}
           {status === "loading" && (
             <div className="w-52 h-52 rounded-xl bg-white dark:bg-[#2a2a2a] flex items-center justify-center">
               <div className="w-8 h-8 border-2 border-light-text-secondary/30 border-t-[#25D366] rounded-full animate-spin" />
             </div>
           )}
 
-          {/* QR Code */}
           {status === "waiting_for_scan" && qrData && (
             <div className="p-4 rounded-xl bg-white">
               <QRCodeSVG
@@ -170,7 +162,6 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
             </div>
           )}
 
-          {/* Waiting but no QR yet */}
           {status === "waiting_for_scan" && !qrData && (
             <div className="w-52 h-52 rounded-xl bg-white dark:bg-[#2a2a2a] flex flex-col items-center justify-center gap-3">
               <div className="w-8 h-8 border-2 border-light-text-secondary/30 border-t-[#25D366] rounded-full animate-spin" />
@@ -180,7 +171,6 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
             </div>
           )}
 
-          {/* Connected */}
           {status === "connected" && (
             <div className="w-52 h-52 rounded-xl bg-[#25D366]/10 flex flex-col items-center justify-center gap-3">
               <svg className="w-12 h-12 text-[#25D366]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -192,7 +182,6 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
             </div>
           )}
 
-          {/* Error / Disabled */}
           {(status === "error" || status === "disabled") && (
             <div className="w-full py-8 rounded-xl bg-red-50 dark:bg-red-900/10 flex flex-col items-center justify-center gap-3 px-4">
               <svg className="w-10 h-10 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -204,7 +193,6 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
             </div>
           )}
 
-          {/* Instructions */}
           {status === "waiting_for_scan" && (
             <div className="mt-4 space-y-1.5">
               <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi text-center">
@@ -220,7 +208,6 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
           )}
         </div>
 
-        {/* Close button */}
         <div className="flex justify-end mt-5">
           <button
             onClick={onClose}

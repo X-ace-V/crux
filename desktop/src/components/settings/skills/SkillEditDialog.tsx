@@ -1,3 +1,5 @@
+/** Full-screen modal for editing a custom skill's raw markdown content. */
+
 import { useEffect, useState } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { fetchCustomSkillContent, updateSkillContentApi } from "../../../api/coworkApi";
@@ -47,7 +49,6 @@ const SkillEditDialog = ({ skillId, onClose, onSaved }: SkillEditDialogProps) =>
     load();
   }, [skillId]);
 
-  // Close on Escape
   useEffect(() => {
     if (!skillId) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -80,10 +81,8 @@ const SkillEditDialog = ({ skillId, onClose, onSaved }: SkillEditDialogProps) =>
       className="fixed inset-0 z-50 flex items-center justify-center"
       onClick={onClose}
     >
-      {/* Backdrop */}
       <div className="absolute inset-0 bg-black/60" />
 
-      {/* Dialog */}
       <div
         className={`
           relative w-full max-w-2xl h-[80vh] flex flex-col rounded-xl overflow-hidden mx-4
@@ -91,7 +90,6 @@ const SkillEditDialog = ({ skillId, onClose, onSaved }: SkillEditDialogProps) =>
         `}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Close button */}
         <button
           onClick={onClose}
           className={`
@@ -104,7 +102,6 @@ const SkillEditDialog = ({ skillId, onClose, onSaved }: SkillEditDialogProps) =>
           </svg>
         </button>
 
-        {/* Header: icon + name */}
         <div className="px-6 pt-6 pb-4 shrink-0">
           <div
             className={`
@@ -123,14 +120,12 @@ const SkillEditDialog = ({ skillId, onClose, onSaved }: SkillEditDialogProps) =>
           </h2>
         </div>
 
-        {/* Error */}
         {error && (
           <div className="mx-4 mb-2 p-3 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-lg text-sm font-family-satoshi">
             {error}
           </div>
         )}
 
-        {/* Editable content area */}
         <div
           className={`
             mx-4 flex-1 overflow-hidden rounded-xl min-h-0
@@ -139,7 +134,6 @@ const SkillEditDialog = ({ skillId, onClose, onSaved }: SkillEditDialogProps) =>
         >
           {loading ? (
             <div className="p-5 space-y-4">
-              {/* Skeleton */}
               <div className="h-6 w-48 rounded bg-[#ADADAD] dark:bg-dark-circle-bg overflow-hidden relative">
                 <div className="absolute inset-0 shimmer" />
               </div>
@@ -167,7 +161,6 @@ const SkillEditDialog = ({ skillId, onClose, onSaved }: SkillEditDialogProps) =>
           )}
         </div>
 
-        {/* Footer with buttons */}
         <div className="flex justify-end gap-3 px-4 py-4 shrink-0">
           <button
             onClick={onClose}

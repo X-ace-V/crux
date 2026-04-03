@@ -1,3 +1,5 @@
+/** Clickable card for a single skill — custom skills reveal edit/delete on hover. */
+
 import { useTheme } from "../../../context/ThemeContext";
 import DocsWhite from "../../../assets/docs-white.svg";
 
@@ -27,7 +29,6 @@ const SkillCard = ({ name, description, onClick, isCustom, onEdit, onDelete, isD
         }
       `}
     >
-      {/* Icon */}
       <div
         className={`
           w-10 h-10 rounded-lg flex items-center justify-center mb-3
@@ -41,17 +42,14 @@ const SkillCard = ({ name, description, onClick, isCustom, onEdit, onDelete, isD
         />
       </div>
 
-      {/* Name */}
       <h3 className="text-sm font-bold text-light-text-primary dark:text-white font-family-satoshi mb-1 uppercase">
         {name}
       </h3>
 
-      {/* Description — truncated to 2 lines */}
       <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi line-clamp-2 leading-relaxed">
         {description}
       </p>
 
-      {/* Edit / Delete buttons (custom skills only, visible on hover) */}
       {isCustom && (
         <div className="flex gap-2 mt-3 opacity-0 group-hover:opacity-100 transition-opacity">
           <button

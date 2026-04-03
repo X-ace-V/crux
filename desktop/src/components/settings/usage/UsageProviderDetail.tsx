@@ -1,3 +1,8 @@
+/**
+ * Drilldown panel for a single provider — level 1 shows per-model distribution,
+ * clicking a model drills into level 2 (input/output/reasoning) with a token/cost toggle.
+ */
+
 import { useState } from "react";
 import {
   PieChart,
@@ -90,7 +95,7 @@ const formatCost = (cost: number): string => {
   return `$${cost.toFixed(6)}`;
 };
 
-// Level 1 tooltip — shows full model breakdown (uses original values, not balanced)
+/** Level 1 tooltip — full model breakdown (uses real values, not balanced display values). */
 const ProviderTooltip = ({ active, payload }: any) => {
   if (!active || !payload?.[0]) return null;
   const d = payload[0].payload;
@@ -115,7 +120,7 @@ const ProviderTooltip = ({ active, payload }: any) => {
   );
 };
 
-// Level 2 tooltip — single token type or cost (uses _real for accurate display)
+/** Level 2 tooltip — single token type or cost (uses _real for accurate display). */
 const ModelTooltip = ({
   active,
   payload,
@@ -149,12 +154,12 @@ const UsageProviderDetail = ({
     ? models.find((m) => m.name === selectedModel) || null
     : null;
 
-  // Build color map for model list dots
+  // Stable colour assignment so each model keeps the same dot colour
   const modelColorMap = new Map(
     models.map((m, i) => [m.name, MODEL_PIE_COLORS[i % MODEL_PIE_COLORS.length]])
   );
 
-  // Determine pie data based on level
+  // Level 1: per-model breakdown / Level 2: token type breakdown for selected model
   let pieData: any[];
   let pieColors: string[];
 
@@ -200,7 +205,6 @@ const UsageProviderDetail = ({
 
   return (
     <div className="flex flex-col">
-      {/* Header: icon + name + toggle (toggle only in Level 2) */}
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           {providerIcon && (
@@ -236,9 +240,7 @@ const UsageProviderDetail = ({
         )}
       </div>
 
-      {/* Pie chart + Model list */}
       <div className={`flex ${isMobile ? 'flex-col items-center gap-4' : 'items-start gap-4'}`}>
-        {/* Pie chart */}
         <div className={`${isMobile ? 'w-40 h-40' : 'w-44 h-44'} shrink-0`}>
           {isEmpty ? (
             <div className="w-full h-full flex items-center justify-center">
@@ -281,7 +283,6 @@ const UsageProviderDetail = ({
           )}
         </div>
 
-        {/* Model list */}
         <div className="flex flex-col gap-1 pt-2 min-w-0 flex-1">
           {models.map((m) => {
             const isActive = selectedModel === m.name;

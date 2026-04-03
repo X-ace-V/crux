@@ -1,3 +1,5 @@
+/** General profile settings — name, display name, work function, preferences, avatar buddy, and logout. */
+
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { signOut } from "../../api/authApi";
@@ -48,7 +50,6 @@ const GeneralSettings = () => {
     }
   };
 
-  // Auto-resize textarea based on content
   useEffect(() => {
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
@@ -60,15 +61,12 @@ const GeneralSettings = () => {
 
   return (
     <div>
-      {/* Profile Section */}
       <div className="mb-8">
         <h2 className="text-md font-semibold text-black dark:text-white font-family-satoshi mb-6">
           Profile
         </h2>
 
-        {/* Name Fields Row */}
         <div className={`${isMobile ? 'flex flex-col gap-4' : 'flex gap-6'} mb-6`}>
-          {/* Full Name */}
           <div className="flex-1">
             <label className="block text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-2">
               Full name
@@ -87,7 +85,6 @@ const GeneralSettings = () => {
             </div>
           </div>
 
-          {/* Display Name */}
           <div className="flex-1">
             <label className="block text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-2">
               What should Crux call you?
@@ -102,7 +99,6 @@ const GeneralSettings = () => {
           </div>
         </div>
 
-        {/* Work Function Dropdown */}
         <div className="mb-6">
           <label className="block text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-2">
             What best describes your work?
@@ -159,7 +155,6 @@ const GeneralSettings = () => {
           </div>
         </div>
 
-        {/* Personal Preferences */}
         <div>
           <label className="block text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-2">
             What personal preferences should Crux consider in responses
@@ -178,7 +173,6 @@ const GeneralSettings = () => {
         </div>
       </div>
 
-      {/* Avatar Buddy */}
       <div className="mb-8">
         <h2 className="text-md font-semibold text-black dark:text-white font-family-satoshi mb-4">
           Avatar Buddy
@@ -187,7 +181,6 @@ const GeneralSettings = () => {
           Pick a companion that sits on top of your input box
         </p>
         <div className="flex flex-wrap gap-3">
-          {/* None option */}
           <button
             onClick={() => handleAvatarSelect(null)}
             className={`w-24 h-24 rounded-xl flex items-center justify-center cursor-pointer transition-all border-2
@@ -221,7 +214,6 @@ const GeneralSettings = () => {
         </div>
       </div>
 
-      {/* Log Out */}
       <div className="mt-8 pt-6 border-t border-[#e0e0e0] dark:border-dark-sidebar-stroke">
         <div className="flex items-center justify-between">
           <div>

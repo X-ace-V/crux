@@ -1,3 +1,5 @@
+/** Usage settings tab with sub-navigation between total and per-provider token views. */
+
 import { useState } from "react";
 import UsageTotal from "./usage/UsageTotal";
 import UsagePerModel from "./usage/UsagePerModel";
@@ -9,7 +11,6 @@ const UsageSettings = () => {
 
   return (
     <div>
-      {/* Sub-tabs — same pattern as Skills */}
       <div className="flex gap-6 mb-3">
         <button
           onClick={() => setActiveTab("total")}
@@ -43,7 +44,6 @@ const UsageSettings = () => {
         Track your token usage and costs across all models.
       </p>
 
-      {/* Tab Content */}
       {activeTab === "total" && <UsageTotal />}
       {activeTab === "per-provider" && <UsagePerModel />}
     </div>

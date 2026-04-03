@@ -1,3 +1,8 @@
+/**
+ * Modal for adding a custom MCP connector — supports both a simple URL mode
+ * and an advanced JSON config mode for command-based servers.
+ */
+
 import { useState, useEffect, useCallback } from "react";
 import { addCustomMCPApi } from "../../api/coworkApi";
 
@@ -26,9 +31,7 @@ const PLACEHOLDER_JSON = `{
   }
 }`;
 
-/**
- * Parse mcpServers JSON config. Returns the first server entry.
- */
+/** Parse mcpServers JSON config — only the first server entry is used. */
 const parseMCPJson = (jsonStr: string): ParsedMCPConfig => {
   const parsed = JSON.parse(jsonStr);
 
@@ -65,20 +68,16 @@ const parseMCPJson = (jsonStr: string): ParsedMCPConfig => {
 const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps) => {
   const [mode, setMode] = useState<"simple" | "advanced">("simple");
 
-  // Simple mode fields
   const [simpleName, setSimpleName] = useState("");
   const [simpleUrl, setSimpleUrl] = useState("");
   const [envVars, setEnvVars] = useState<{ key: string; value: string }[]>([]);
 
-  // Advanced mode fields
   const [mcpJson, setMcpJson] = useState("");
   const [jsonError, setJsonError] = useState<string | null>(null);
 
-  // Shared
   const [isAdding, setIsAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Reset form when modal opens
   useEffect(() => {
     if (isOpen) {
       setMode("simple");
@@ -91,7 +90,6 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
     }
   }, [isOpen]);
 
-  // Close on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isOpen) onClose();
@@ -99,8 +97,6 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
-
-  // Validate JSON on change
   const handleJsonChange = (value: string) => {
     setMcpJson(value);
     setJsonError(null);
@@ -181,15 +177,12 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
       className="fixed inset-0 z-50 flex items-center justify-center"
       onClick={onClose}
     >
-      {/* Backdrop */}
       <div className="absolute inset-0 bg-black/60" />
 
-      {/* Modal */}
       <div
         className="relative w-full max-w-lg mx-4 rounded-2xl bg-light-bg dark:bg-dark-input border border-light-sidebar-stroke dark:border-dark-sidebar-stroke p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="mb-5">
           <div className="flex items-center gap-2 mb-1">
             <h2 className="text-lg font-semibold text-light-text-primary dark:text-white font-family-satoshi">
@@ -201,7 +194,6 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
           </p>
         </div>
 
-        {/* Simple / Advanced Toggle */}
         <div className="flex mb-5 rounded-lg border border-light-sidebar-stroke dark:border-dark-sidebar-stroke overflow-hidden">
           <button
             onClick={() => setMode("simple")}
@@ -225,18 +217,15 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
           </button>
         </div>
 
-        {/* Error */}
         {error && (
           <div className="mb-4 p-3 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-lg text-sm font-family-satoshi">
             {error}
           </div>
         )}
 
-        {/* Form */}
         <div className="space-y-4">
           {mode === "simple" ? (
             <>
-              {/* Server Name */}
               <div>
                 <label className="block text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary mb-1.5 font-family-satoshi">
                   Server Name
@@ -251,7 +240,6 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
                 />
               </div>
 
-              {/* Server URL */}
               <div>
                 <label className="block text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary mb-1.5 font-family-satoshi">
                   Server URL
@@ -265,7 +253,6 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
                 />
               </div>
 
-              {/* Environment Variables (optional) */}
               <div>
                 <label className="block text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary mb-1.5 font-family-satoshi">
                   Environment Variables
@@ -321,7 +308,6 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
             </>
           ) : (
             <>
-              {/* JSON Config */}
               <div>
                 <label className="block text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary mb-1.5 font-family-satoshi">
                   MCP Server Configuration (JSON)
@@ -352,7 +338,6 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
             </>
           )}
 
-          {/* Disclaimer */}
           <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi leading-relaxed">
             Only use connectors from developers you trust. Crux does not control
             which tools developers make available and cannot verify that they
@@ -360,7 +345,6 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
           </p>
         </div>
 
-        {/* Actions */}
         <div className="flex justify-end gap-3 mt-6">
           <button
             onClick={onClose}

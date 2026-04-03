@@ -1,3 +1,5 @@
+/** Model provider settings — add, view, and delete API keys for each AI provider. */
+
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useTheme } from "../../context/ThemeContext";
 import { useCowork } from "../../context/CoworkContext";
@@ -67,7 +69,6 @@ const ModelsSettings = () => {
   const [saving, setSaving] = useState<Record<string, boolean>>({});
   const [borderStates, setBorderStates] = useState<Record<string, BorderState>>({});
   const [toast, setToast] = useState<Toast | null>(null);
-  // Track which providers the user is actively editing (typed into)
   const [editing, setEditing] = useState<Record<string, boolean>>({});
   const borderTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -89,7 +90,6 @@ const ModelsSettings = () => {
     loadProviders();
   }, [loadProviders]);
 
-  // Cleanup timers on unmount
   useEffect(() => {
     return () => {
       Object.values(borderTimers.current).forEach(clearTimeout);
@@ -97,10 +97,9 @@ const ModelsSettings = () => {
     };
   }, []);
 
+  /** Flash a coloured border ring on the input and show a toast, both auto-clearing. */
   const showFeedback = (id: string, type: 'success' | 'error', message: string) => {
-    // Set border ring color
     setBorderStates((prev) => ({ ...prev, [id]: type }));
-    // Auto-clear border after 1.5s
     if (borderTimers.current[id]) clearTimeout(borderTimers.current[id]);
     borderTimers.current[id] = setTimeout(() => {
       setBorderStates((prev) => ({ ...prev, [id]: null }));
@@ -117,7 +116,6 @@ const ModelsSettings = () => {
   const handleKeyChange = (id: string, value: string) => {
     setApiKeys((prev) => ({ ...prev, [id]: value }));
     setEditing((prev) => ({ ...prev, [id]: true }));
-    // Clear border state when user types
     setBorderStates((prev) => ({ ...prev, [id]: null }));
   };
 
@@ -165,8 +163,7 @@ const ModelsSettings = () => {
   };
 
   const handleInputFocus = (id: string) => {
-    // When user focuses the input on a connected provider, mark as editing
-    // so the masked key clears and they can type fresh
+    // Clear the masked placeholder so the user can type a fresh key
     const status = providerStatuses[id];
     if (status?.hasKey && !apiKeys[id]) {
       setEditing((prev) => ({ ...prev, [id]: true }));
@@ -174,7 +171,6 @@ const ModelsSettings = () => {
   };
 
   const handleInputBlur = (id: string) => {
-    // If the user leaves without typing anything, revert to showing masked key
     if (!apiKeys[id]) {
       setEditing((prev) => ({ ...prev, [id]: false }));
     }
@@ -192,7 +188,6 @@ const ModelsSettings = () => {
 
   return (
     <div className="relative">
-      {/* Toast popup */}
       {toast && (
         <div className="fixed top-0 left-0 right-0 z-50 pointer-events-none flex flex-col items-center pt-14 px-4 animate-fade-in">
           <div
@@ -220,7 +215,6 @@ const ModelsSettings = () => {
         </div>
       )}
 
-      {/* Header */}
       <h2 className="text-md font-semibold text-black dark:text-white font-family-satoshi mb-2">
         Models
       </h2>
@@ -228,7 +222,6 @@ const ModelsSettings = () => {
         Securely connect any AI model to Crux by adding your API key
       </p>
 
-      {/* Provider Rows */}
       <div className="flex flex-col gap-4">
         {MODEL_PROVIDERS.map((provider) => {
           const icon = isDark ? provider.darkIcon : provider.lightIcon;
@@ -238,14 +231,12 @@ const ModelsSettings = () => {
           const isSaving = saving[provider.id] ?? false;
           const isEditing = editing[provider.id] ?? false;
 
-          // Show masked placeholder when provider has a key and user isn't actively typing
           const showMasked = hasKey && !isEditing && !apiKeys[provider.id];
           const inputValue = showMasked ? '••••••••••••••••••••' : apiKeys[provider.id];
 
           return (
             <div key={provider.id}>
               <div className={`${isMobile ? 'flex flex-col gap-2' : 'flex items-center gap-3'}`}>
-                {/* Row 1: Icon + Name */}
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-white dark:bg-dark-input shrink-0">
                     <img src={icon} alt={provider.name} className="w-5 h-5" />
@@ -263,7 +254,6 @@ const ModelsSettings = () => {
                   </div>
                 </div>
 
-                {/* Row 2 (mobile) / inline (desktop): Input */}
                 <div className="flex-1 relative">
                   <input
                     type={showMasked || isVisible ? "text" : "password"}
@@ -289,7 +279,6 @@ const ModelsSettings = () => {
                   )}
                 </div>
 
-                {/* Row 3 (mobile) / inline (desktop): Buttons */}
                 <div className={`flex gap-2 ${isMobile ? '' : 'shrink-0'}`}>
                   <button
                     onClick={() => handleSave(provider.id)}

@@ -1,3 +1,5 @@
+/** Horizontal progress bar with optional stacked coloured segments, token count, and cost label. */
+
 export interface Segment {
   value: number;
   color: string;

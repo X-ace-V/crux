@@ -1,3 +1,5 @@
+/** Modal for editing an existing custom MCP connector's name, URL, or JSON config. */
+
 import { useState, useEffect, useCallback } from "react";
 import { updateCustomMCPApi } from "../../api/coworkApi";
 import type { MCPFullInfo } from "../../types/cowork";
@@ -23,9 +25,7 @@ const PLACEHOLDER_JSON = `{
   }
 }`;
 
-/**
- * Parse a JSON config with command/args/env fields.
- */
+/** Parse a JSON config with command/args/env fields. */
 const parseConfigJson = (jsonStr: string): ParsedMCPConfig => {
   const parsed = JSON.parse(jsonStr);
 
@@ -61,19 +61,15 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
   const [mode, setMode] = useState<"simple" | "advanced">("simple");
   const [name, setName] = useState("");
 
-  // Simple mode
   const [url, setUrl] = useState("");
   const [envVars, setEnvVars] = useState<{ key: string; value: string }[]>([]);
 
-  // Advanced mode
   const [configJson, setConfigJson] = useState("");
   const [jsonError, setJsonError] = useState<string | null>(null);
 
-  // Shared
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Pre-fill when modal opens
   useEffect(() => {
     if (isOpen && mcp) {
       setMode("simple");
@@ -86,7 +82,6 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
     }
   }, [isOpen, mcp]);
 
-  // Close on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isOpen) onClose();
@@ -94,8 +89,6 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
-
-  // Validate JSON on change
   const handleJsonChange = (value: string) => {
     setConfigJson(value);
     setJsonError(null);
@@ -191,15 +184,12 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
       className="fixed inset-0 z-50 flex items-center justify-center"
       onClick={onClose}
     >
-      {/* Backdrop */}
       <div className="absolute inset-0 bg-black/60" />
 
-      {/* Modal */}
       <div
         className="relative w-full max-w-lg mx-4 rounded-2xl bg-light-bg dark:bg-dark-input border border-light-sidebar-stroke dark:border-dark-sidebar-stroke p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="mb-5">
           <h2 className="text-lg font-semibold text-light-text-primary dark:text-white font-family-satoshi">
             Edit connector
@@ -209,7 +199,6 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
           </p>
         </div>
 
-        {/* Simple / Advanced Toggle */}
         <div className="flex mb-5 rounded-lg border border-light-sidebar-stroke dark:border-dark-sidebar-stroke overflow-hidden">
           <button
             onClick={() => setMode("simple")}
@@ -233,16 +222,13 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
           </button>
         </div>
 
-        {/* Error */}
         {error && (
           <div className="mb-4 p-3 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-lg text-sm font-family-satoshi">
             {error}
           </div>
         )}
 
-        {/* Form */}
         <div className="space-y-4">
-          {/* Name (shared between both modes) */}
           <div>
             <label className="block text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary mb-1.5 font-family-satoshi">
               Server Name
@@ -272,7 +258,6 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
                 />
               </div>
 
-              {/* Environment Variables (optional) */}
               <div>
                 <label className="block text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary mb-1.5 font-family-satoshi">
                   Environment Variables
@@ -356,7 +341,6 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
           )}
         </div>
 
-        {/* Actions */}
         <div className="flex justify-end gap-3 mt-6">
           <button
             onClick={onClose}

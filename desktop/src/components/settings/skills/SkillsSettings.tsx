@@ -1,3 +1,5 @@
+/** Skills management tab — lists built-in ("By Crux") and user-uploaded custom skills. */
+
 import { useState, useEffect, useCallback } from "react";
 import { fetchAllSkills, fetchCustomSkills, deleteCustomSkillApi } from "../../../api/coworkApi";
 import type { SkillInfo, CustomSkillInfo } from "../../../api/coworkApi";
@@ -38,7 +40,6 @@ const SkillsSettings = () => {
   const [error, setError] = useState<string | null>(null);
   const [selectedSkillName, setSelectedSkillName] = useState<string | null>(null);
 
-  // Custom skills state
   const [customSkills, setCustomSkills] = useState<CustomSkillInfo[]>([]);
   const [customLoading, setCustomLoading] = useState(false);
   const [showAddSkillModal, setShowAddSkillModal] = useState(false);
@@ -98,7 +99,6 @@ const SkillsSettings = () => {
 
   return (
     <div>
-      {/* Sub-tabs: By Crux | Custom */}
       <div className="flex gap-6 mb-3">
         <button
           onClick={() => setActiveSubTab("crux")}
@@ -128,19 +128,16 @@ const SkillsSettings = () => {
         </button>
       </div>
 
-      {/* Subtitle */}
       <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mb-6">
         Extend how Crux performs tasks with specialized skills and instructions.
       </p>
 
-      {/* Error */}
       {error && (
         <div className="mb-4 p-3 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-lg text-sm font-family-satoshi">
           {error}
         </div>
       )}
 
-      {/* Tab content: By Crux */}
       {activeSubTab === "crux" && (
         <div className={`grid gap-4 ${isMobile ? 'grid-cols-1' : 'grid-cols-2'}`}>
           {loading
@@ -161,7 +158,6 @@ const SkillsSettings = () => {
         </div>
       )}
 
-      {/* Tab content: Custom */}
       {activeSubTab === "custom" && (
         <>
           {customLoading ? (
@@ -171,7 +167,6 @@ const SkillsSettings = () => {
               ))}
             </div>
           ) : customSkills.length === 0 ? (
-            /* Empty state */
             <div className="flex flex-col items-center justify-center py-16">
               <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mb-4">
                 Add a custom skill to start and enhance your process
@@ -187,7 +182,6 @@ const SkillsSettings = () => {
               </button>
             </div>
           ) : (
-            /* Filled state */
             <>
               <div className={`grid gap-4 ${isMobile ? 'grid-cols-1' : 'grid-cols-2'}`}>
                 {customSkills.map((skill) => (
@@ -217,14 +211,12 @@ const SkillsSettings = () => {
             </>
           )}
 
-          {/* Add Skill Modal */}
           <AddCustomSkillModal
             isOpen={showAddSkillModal}
             onClose={() => setShowAddSkillModal(false)}
             onAdded={loadCustomSkills}
           />
 
-          {/* Edit Skill Dialog */}
           <SkillEditDialog
             skillId={editingSkillId}
             onClose={() => setEditingSkillId(null)}
@@ -233,7 +225,6 @@ const SkillsSettings = () => {
         </>
       )}
 
-      {/* Preview overlay (for both built-in and custom skills) */}
       <SkillPreviewDialog
         skillName={selectedSkillName}
         onClose={() => setSelectedSkillName(null)}

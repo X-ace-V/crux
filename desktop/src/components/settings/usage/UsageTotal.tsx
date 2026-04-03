@@ -1,3 +1,5 @@
+/** Aggregated usage dashboard — pie chart, cost/request summary, and per-token-type bars. */
+
 import { useEffect, useState } from "react";
 import UsagePieChart from "./UsagePieChart";
 import UsageTokenBar from "./UsageTokenBar";
@@ -55,7 +57,7 @@ const UsageTotal = () => {
 
   const { inputTokens, outputTokens, reasoningTokens, totalTokens, totalCost, requestCount } = usage;
 
-  // Proportional cost estimate per token type
+  // Estimate per-type cost proportionally (backend doesn't break cost down by type)
   const costRatio = totalTokens > 0 ? totalCost / totalTokens : 0;
   const inputCost = inputTokens * costRatio;
   const outputCost = outputTokens * costRatio;
@@ -63,14 +65,12 @@ const UsageTotal = () => {
 
   return (
     <div className="flex flex-col gap-8">
-      {/* Pie Chart + Legend (side by side) */}
       <UsagePieChart
         input={inputTokens}
         output={outputTokens}
         reasoning={reasoningTokens}
       />
 
-      {/* Cost + Requests row below chart */}
       <div className="flex flex-wrap items-center gap-x-12 gap-y-2">
         <p className="text-sm font-family-satoshi">
           <span className="text-light-text-secondary dark:text-dark-text-secondary">Total Cost : </span>
@@ -82,7 +82,6 @@ const UsageTotal = () => {
         </p>
       </div>
 
-      {/* Token Bars */}
       <div className="flex flex-col gap-4">
         <UsageTokenBar
           label="Input"

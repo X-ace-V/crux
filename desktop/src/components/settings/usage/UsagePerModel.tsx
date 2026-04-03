@@ -1,3 +1,5 @@
+/** Per-provider usage view — histogram with drilldown detail panel and per-provider token bars. */
+
 import { useEffect, useState } from "react";
 import { fetchTotalUsage, type TotalUsageData, type ModelTotalUsage } from "../../../api/coworkApi";
 import { MODEL_PROVIDERS } from "../../chat/ModelSelectMenu";
@@ -172,7 +174,6 @@ const UsagePerModel = () => {
 
   return (
     <div className="flex flex-col gap-8">
-      {/* Legend */}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         {LEGEND.map((item) => (
           <div key={item.label} className="flex items-center gap-2">
@@ -187,7 +188,6 @@ const UsagePerModel = () => {
         ))}
       </div>
 
-      {/* Histogram + Provider Detail */}
       <div className={`flex ${isMobile ? 'flex-col gap-6' : 'items-start gap-6'}`}>
         <div className={selectedProviderData && !isMobile ? "flex-1 min-w-0" : "w-full"}>
           <UsageHistogram
@@ -213,7 +213,6 @@ const UsagePerModel = () => {
         )}
       </div>
 
-      {/* Per-provider pill bars */}
       <div className="flex flex-col gap-4">
         {providers.map((p) => (
           <UsageTokenBar
