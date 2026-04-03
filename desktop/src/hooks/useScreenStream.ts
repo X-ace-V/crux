@@ -14,7 +14,6 @@ export function useScreenStream() {
     if (isStreaming) return;
     if (!window.electronAPI?.startScreenStream) return;
 
-    // Listen for incoming frames
     const cleanup = window.electronAPI.onScreenFrame?.((dataUrl: string) => {
       latestFrameRef.current = dataUrl;
     });
@@ -34,7 +33,6 @@ export function useScreenStream() {
     setIsStreaming(false);
   }, [isStreaming]);
 
-  // Cleanup on unmount
   useEffect(() => {
     return () => {
       window.electronAPI?.stopScreenStream?.();

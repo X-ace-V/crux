@@ -1,5 +1,3 @@
-// hooks/useCoworkSSE.ts
-
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type {
   ToolEvent,
@@ -19,8 +17,6 @@ import type { SessionStore } from './useSessionStore';
 import { API_BASE_URL } from '../api/axiosClient';
 
 const SSE_URL = `${API_BASE_URL}/events`;
-
-// --- Interface ---
 
 interface UseCoworkSSEOptions {
   enabled?: boolean;
@@ -57,8 +53,6 @@ interface UseCoworkSSEReturn {
   setIsLoading: React.Dispatch<React.SetStateAction<boolean>>;
   setStreamingForSessionId: React.Dispatch<React.SetStateAction<string | null>>;
 }
-
-// --- Hook ---
 
 export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn => {
   const { enabled = true, store } = options;

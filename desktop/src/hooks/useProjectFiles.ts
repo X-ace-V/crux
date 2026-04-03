@@ -1,4 +1,3 @@
-// hooks/useProjectFiles.ts — Manages project file tree state and content loading
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useCowork } from '../context/CoworkContext';
 import { fetchProjectFiles, fetchFileContent } from '../api/coworkApi';

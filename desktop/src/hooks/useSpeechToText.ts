@@ -166,7 +166,6 @@ export function useSpeechToText(options?: UseSpeechToTextOptions) {
         });
         setInterimText('');
 
-        // Fire utterance end callback
         if (onUtteranceEndRef.current) {
           onUtteranceEndRef.current(text);
         }
@@ -202,7 +201,6 @@ export function useSpeechToText(options?: UseSpeechToTextOptions) {
     }
   }, []);
 
-  // Monitor audio levels to detect speech/silence
   const monitorAudio = useCallback(() => {
     const analyser = analyserRef.current;
     if (!analyser) return;
@@ -229,12 +227,10 @@ export function useSpeechToText(options?: UseSpeechToTextOptions) {
           isSpeakingRef.current = true;
           setInterimText('Listening...');
 
-          // Start recording if not already
           if (!isRecordingRef.current) {
             startNewRecording();
           }
         }
-        // Reset silence timer
         clearSilenceTimer();
       } else if (isSpeakingRef.current) {
         // Silence after speech — start silence timer
@@ -282,10 +278,7 @@ export function useSpeechToText(options?: UseSpeechToTextOptions) {
 
       setIsListening(true);
 
-      // Start monitoring audio levels
       monitorAudio();
-
-      // Start first recording
       startNewRecording();
     } catch (err) {
       console.error('[STT] Failed to access microphone:', err);
@@ -330,7 +323,6 @@ export function useSpeechToText(options?: UseSpeechToTextOptions) {
     setInterimText('');
   }, []);
 
-  // Cleanup on unmount
   useEffect(() => {
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);

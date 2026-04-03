@@ -1,4 +1,3 @@
-// hooks/useSessionStore.ts
 // Per-session state store. Manages a Map<string, SessionLiveState> in a ref.
 // SSE events route here; only the active session's data flows to React state.
 
@@ -618,7 +617,6 @@ export const useSessionStore = () => {
     const s = mapRef.current.get(sessionId);
     if (!s) return;
     Object.assign(s, partial);
-    // If active, push to React
     if (sessionId === activeSessionIdRef.current && syncRef.current) {
       const sync = syncRef.current;
       if (partial.messages !== undefined) sync.setMessages(partial.messages);
@@ -738,12 +736,10 @@ export const useSessionStore = () => {
       s.currentTextMessageId = messageId;
     }
 
-    // Store/update text part
     if (partId && data.text) {
       s.textParts.set(partId, data.text);
     }
 
-    // Build accumulated text
     s.streamingText = buildAccumulatedText(s);
 
     // Update flags based on streamStatus
@@ -795,10 +791,7 @@ export const useSessionStore = () => {
       syncInlineBlocksToMessages(s);
     }
 
-    // Imperatively sync streaming text to messages
     syncStreamingTextToMessages(s);
-
-    // Sync to React if active
     syncActiveAfterStream(sessionId, s);
   }, []);
 
@@ -884,10 +877,7 @@ export const useSessionStore = () => {
     s.lastBlockType = 'reasoning';
     syncInlineBlocksToMessages(s);
 
-    // Imperatively sync thinking steps to messages
     syncThinkingStepsToMessages(s);
-
-    // Sync to React if active
     syncActiveAfterReasoning(sessionId, s);
   }, []);
 
@@ -961,7 +951,6 @@ export const useSessionStore = () => {
           s.frozenTextContents = [...s.frozenTextContents, currentTextContent];
         }
       }
-      // Extract a short detail from tool data
       const toolDetail = extractToolDetail(data);
       const toolItem = { name: data.tool, status: data.status, id: data.id, detail: toolDetail };
 
@@ -1000,11 +989,8 @@ export const useSessionStore = () => {
       syncInlineBlocksToMessages(s);
     }
 
-    // Sync tool events to messages
     syncToolEventsToMessages(s);
     syncMcpAppEventsToMessages(s);
-
-    // Sync to React if active
     syncActiveAfterTool(sessionId, s);
   }, []);
 
@@ -1061,10 +1047,7 @@ export const useSessionStore = () => {
     // Final MCP app sync (remotion deferred until idle)
     syncMcpAppEventsToMessages(s);
 
-    // Mark streaming message as complete
     markMessageComplete(s);
-
-    // Sync to React if active
     syncActiveAfterIdle(sessionId, s);
   }, []);
 
