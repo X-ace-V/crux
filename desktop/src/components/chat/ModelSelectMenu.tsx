@@ -88,14 +88,13 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
 
 import type { SelectedModel } from '../../types/cowork';
 
-// --- Image Generation Model Options ---
 
 export interface ImageGenOption {
-  id: string;       // 'gemini' | 'openai'
+  id: string;
   name: string;
   darkIcon: string;
   lightIcon: string;
-  /** Available when ANY of these provider keys are configured */
+  /** Any configured provider in this list unlocks the option. */
   requiredProviders: string[];
 }
 
@@ -144,11 +143,11 @@ export const IMAGE_GEN_OPTIONS: ImageGenOption[] = [
   },
 ];
 
-/** Given available provider IDs, return which image gen options the user can access */
+/** Returns only the image-generation options the user can actually run. */
 export const getAvailableImageGenOptions = (providerIds: string[]): ImageGenOption[] =>
   IMAGE_GEN_OPTIONS.filter((opt) => opt.requiredProviders.some((p) => providerIds.includes(p)));
 
-/** Strip provider prefix (e.g. "meta-llama/") and ":free" suffix for display */
+/** Normalizes provider-qualified model ids into shorter labels for the menu UI. */
 export const displayModelName = (model: string): string => {
   let name = model;
   if (name.includes('/')) name = name.split('/').pop()!;
@@ -156,7 +155,7 @@ export const displayModelName = (model: string): string => {
   return name;
 };
 
-/** Group prefix display names for OpenRouter sub-providers */
+/** Human-readable labels for grouped provider prefixes such as OpenRouter sub-providers. */
 export const GROUP_LABELS: Record<string, string> = {
   openai: 'OpenAI', google: 'Google', anthropic: 'Anthropic',
   'x-ai': 'Grok', deepseek: 'DeepSeek', 'z-ai': 'ZhipuAI',
@@ -164,7 +163,7 @@ export const GROUP_LABELS: Record<string, string> = {
   'meta-llama': 'Meta Llama', mistralai: 'Mistral',
 };
 
-/** Extract group prefix from a model ID (e.g. "openai/gpt-5" → "openai") */
+/** Returns the provider prefix from a model id when one is present. */
 export const getModelGroup = (model: string): string | null =>
   model.includes('/') ? model.split('/')[0] : null;
 
@@ -197,7 +196,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
     setHoveredProvider(providerId);
   }, []);
 
-  // Calculate sub-menu position (fixed) based on the hovered row's viewport rect
+  // Position desktop hover menus in viewport coordinates so they are not clipped by parent overflow.
   const handleProviderHover = useCallback((providerId: string, e: React.MouseEvent<HTMLDivElement>) => {
     if (hoverTimeoutRef.current) { clearTimeout(hoverTimeoutRef.current); hoverTimeoutRef.current = null; }
     setHoveredProvider(providerId);
@@ -214,7 +213,6 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
       zIndex: 9999,
     };
 
-    // Horizontal: to the right if space, otherwise to the left
     const spaceRight = window.innerWidth - menuRect.right;
     if (spaceRight >= 208 + gap) {
       style.left = menuRect.right + gap;
@@ -222,7 +220,6 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
       style.left = Math.max(edgePad, menuRect.left - 208 - gap);
     }
 
-    // Vertical: bottom-align with hovered row, but clamp to viewport
     const bottomVal = window.innerHeight - rowRect.bottom;
     const availableHeight = window.innerHeight - bottomVal - edgePad;
     if (availableHeight >= 80) {
@@ -236,7 +233,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
     setSubMenuStyle(style);
   }, []);
 
-  // Click-outside handler for desktop dropdown (accounts for portal sub-menu)
+  // The submenu lives in a portal, so outside-click detection has to account for both roots.
   useEffect(() => {
     if (!isOpen || isMobile) return;
 
@@ -267,16 +264,13 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
   const hoverColor = isDark ? 'hover:bg-accent-dark-tint' : 'hover:bg-accent-tint';
   const hoverBg = isDark ? 'bg-accent-dark-surface' : 'bg-accent-tint';
 
-  // Filter to only providers that have a key configured
   const filteredProviders = availableProviderIds
     ? MODEL_PROVIDERS.filter((p) => availableProviderIds.includes(p.id))
     : MODEL_PROVIDERS;
 
-  // Image gen options: only show selector when 2+ options available
   const imageGenOptions = getAvailableImageGenOptions(availableProviderIds || []);
   const showImageGenSelector = imageGenOptions.length >= 2 && !!onSelectImageModel;
 
-  // Empty state
   if (filteredProviders.length === 0) {
     if (isMobile) {
       return (
@@ -312,7 +306,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
     );
   }
 
-  // --- Mobile: bottom sheet with two-level tap navigation ---
+  // Mobile collapses provider and model selection into a two-step bottom sheet.
   if (isMobile) {
     const singleProvider = filteredProviders.length === 1 ? filteredProviders[0] : null;
 
@@ -332,15 +326,12 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
           fixed bottom-0 left-0 right-0 z-75 rounded-t-2xl overflow-hidden
           ${containerBg} border-t-[0.5px] ${borderColor} animate-slide-up
         `}>
-          {/* Handle bar */}
           <div className="flex justify-center pt-3 pb-1">
             <div className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-black/20'}`} />
           </div>
 
-          {/* Header */}
           <div className="flex items-center justify-between px-4 pb-2">
             <div className="flex items-center gap-2">
-              {/* Back button (when viewing models or image gen options with multiple providers) */}
               {(showModels || isImageGenView) && !singleProvider && (
                 <button
                   onClick={() => setActiveProvider(null)}
@@ -377,13 +368,10 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
             </button>
           </div>
 
-          {/* Divider */}
           <div className={`border-b-[0.5px] ${borderColor}`} />
 
-          {/* Content */}
           <div className="max-h-[60vh] overflow-y-auto custom-scrollbar pb-6">
             {isImageGenView ? (
-              /* Image Generation Model List */
               imageGenOptions.map((opt) => {
                 const isSelected = selectedImageModel === opt.id;
                 const icon = isDark ? opt.darkIcon : opt.lightIcon;
@@ -405,7 +393,6 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                 );
               })
             ) : showProviders ? (
-              /* Provider List */
               <>
                 {filteredProviders.map((provider) => {
                   const icon = isDark ? provider.darkIcon : provider.lightIcon;
@@ -438,7 +425,6 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                   );
                 })}
 
-                {/* Image Generation entry */}
                 {showImageGenSelector && (
                   <>
                     <button
@@ -458,7 +444,6 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                 )}
               </>
             ) : (
-              /* Model List — with group headers for providers like OpenRouter */
               (() => {
                 let lastGroup: string | null | undefined = undefined;
                 return currentProvider!.models!.map((model) => {
@@ -497,11 +482,10 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
     );
   }
 
-  // --- Desktop/Tablet: absolute dropdown ---
+  // Desktop keeps providers in the root menu and uses hover submenus for model lists.
   const providerCount = filteredProviders.length;
   const singleProvider = providerCount === 1 ? filteredProviders[0] : null;
 
-  // Single provider: show model list directly
   if (singleProvider && singleProvider.models && singleProvider.models.length > 0) {
     let lastGroupSingle: string | null | undefined = undefined;
     return (
@@ -543,8 +527,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
     );
   }
 
-  // Multiple providers: hover sub-menus
-  // Render the sub-menu via portal so it escapes any overflow/positioning context
+  // Render hover submenus in a portal so parent overflow never clips them.
   const isHoveringImageGen = hoveredProvider === '__image_gen__';
   const hoveredProviderData = (hoveredProvider && !isHoveringImageGen)
     ? filteredProviders.find(p => p.id === hoveredProvider)
@@ -563,7 +546,6 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
       onMouseLeave={clearHoverWithDelay}
     >
       {isHoveringImageGen ? (
-        /* Image gen model options */
         imageGenOptions.map((opt) => {
           const isSelected = selectedImageModel === opt.id;
           const optIcon = isDark ? opt.darkIcon : opt.lightIcon;
@@ -585,7 +567,6 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
           );
         })
       ) : (
-        /* Provider model list */
         (() => {
           let lastGroupHover: string | null | undefined = undefined;
           return hoveredProviderData!.models!.map((model) => {
@@ -664,7 +645,6 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
           );
         })}
 
-        {/* Image Generation entry */}
         {showImageGenSelector && (
           <>
             <div

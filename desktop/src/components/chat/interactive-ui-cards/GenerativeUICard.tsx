@@ -51,11 +51,11 @@ ${html}
   }
   var ro = new ResizeObserver(report);
   ro.observe(document.body);
-  // Staggered reports to catch late-rendering libraries like Chart.js
+  // Re-measure a few times so late-rendering libraries can settle before the parent locks height.
   setTimeout(report, 150);
   setTimeout(report, 500);
   setTimeout(report, 1000);
-  // After iframe is sized by parent, check if content overflows viewport and enable scroll
+  // Allow internal scrolling only when the final content still exceeds the iframe viewport.
   function enableScrollIfNeeded() {
     if (document.body.scrollHeight > window.innerHeight + 10) {
       document.body.classList.add('scrollable');

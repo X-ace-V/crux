@@ -3,11 +3,9 @@ import { createPortal } from 'react-dom';
 import { API_BASE_URL } from '../../../api/axiosClient';
 import type { McpAppCardProps } from './shared';
 
-/** Proxy an image URL through the backend to avoid CORS / hotlinking issues */
+/** Proxy remote images through the backend to avoid hotlinking and CORS issues. */
 const proxyImage = (url: string) =>
   `${API_BASE_URL}/mcp/image-proxy?url=${encodeURIComponent(url)}`;
-
-// ─── Full-Page Lightbox Gallery ───────────────────────────────────────────────
 
 interface LightboxProps {
   images: { url: string; description?: string }[];
@@ -47,7 +45,6 @@ const Lightbox = ({ images, startIndex, onClose }: LightboxProps) => {
       onClick={onClose}
       data-overlay-interactive
     >
-      {/* Close button */}
       <button
         onClick={onClose}
         className="absolute top-8 right-6 z-10 w-10 h-10 flex items-center justify-center rounded-full text-white/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
@@ -57,7 +54,6 @@ const Lightbox = ({ images, startIndex, onClose }: LightboxProps) => {
         </svg>
       </button>
 
-      {/* Main image area */}
       <div
         className="flex-1 flex items-center justify-center p-12 min-h-0"
         onClick={(e) => e.stopPropagation()}
@@ -71,19 +67,16 @@ const Lightbox = ({ images, startIndex, onClose }: LightboxProps) => {
         />
       </div>
 
-      {/* Bottom bar */}
       <div
         className="flex items-center justify-between px-6 pb-5 shrink-0"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Description */}
         <div className="max-w-[50%]">
           {current.description && (
             <p className="text-white/80 text-sm truncate">{current.description}</p>
           )}
         </div>
 
-        {/* Navigation */}
         {total > 1 && (
           <div className="flex items-center gap-3">
             <button
@@ -113,8 +106,6 @@ const Lightbox = ({ images, startIndex, onClose }: LightboxProps) => {
   );
 };
 
-// ─── Main Card ────────────────────────────────────────────────────────────────
-
 const MAX_GRID_IMAGES = 3;
 
 const WebSearchCard = ({ app }: McpAppCardProps) => {
@@ -127,7 +118,7 @@ const WebSearchCard = ({ app }: McpAppCardProps) => {
     setImgErrors((prev) => new Set(prev).add(idx));
   }, []);
 
-  // Only show images that loaded successfully — no placeholders
+  // Drop failed images so the masonry grid never renders empty tiles.
   const validImages = allImages.filter((_, i) => !imgErrors.has(i));
   const gridImages = validImages.slice(0, MAX_GRID_IMAGES);
   const hasImages = gridImages.length > 0;
@@ -140,14 +131,12 @@ const WebSearchCard = ({ app }: McpAppCardProps) => {
   const isTriple = gridImages.length >= 3;
 
   const openLightbox = (gridIdx: number) => {
-    // Map grid index to validImages index (grid is a slice of validImages)
     setLightboxIndex(gridIdx);
   };
 
   return (
     <>
       <div className="my-3" style={{ maxWidth: '75%' }}>
-        {/* Claude-style masonry: 1 large left + 2 stacked right */}
         <div
           className="overflow-hidden rounded-xl"
           style={{
@@ -177,7 +166,6 @@ const WebSearchCard = ({ app }: McpAppCardProps) => {
                 }}
               />
 
-              {/* Description pill overlay */}
               {img.description && (
                 <div className="absolute bottom-1.5 left-1.5 bg-black/60 backdrop-blur-sm rounded-full px-2.5 py-0.5 max-w-[85%]">
                   <span className="text-[11px] text-white/90 truncate block">
@@ -186,7 +174,6 @@ const WebSearchCard = ({ app }: McpAppCardProps) => {
                 </div>
               )}
 
-              {/* Extra count badge on last grid image */}
               {i === gridImages.length - 1 && extraCount > 0 && (
                 <div className="absolute bottom-1.5 right-1.5 flex items-center gap-0.5 bg-black/60 backdrop-blur-sm rounded-full px-2 py-0.5">
                   <svg className="w-3 h-3 text-white/80" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -200,7 +187,6 @@ const WebSearchCard = ({ app }: McpAppCardProps) => {
         </div>
       </div>
 
-      {/* Lightbox Gallery — pass only valid images, renders at document root level z */}
       {lightboxIndex !== null && (
         <Lightbox
           images={validImages}

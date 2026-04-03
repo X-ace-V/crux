@@ -13,14 +13,13 @@ interface MarkdownRendererProps {
   mcpApps?: McpAppData[];
 }
 
-// Regex to match {ui_card:MARKER_ID} markers
+// Inline UI cards are referenced from markdown via {ui_card:markerId}.
 const UI_CARD_MARKER_RE = /\{ui_card:([^}]+)\}/g;
 
-// Completely strips background colors from the library theme
+// Strip the syntax-highlighter backgrounds so code blocks inherit the card chrome instead.
 const createNoBackgroundTheme = (theme: any) => {
   const newTheme = { ...theme };
-  
-  // Locate the keys that control the main background and text background and force them to be transparent.
+
   Object.keys(newTheme).forEach((key) => {
     if (key.includes('pre') || key.includes('code')) {
       newTheme[key] = {
@@ -39,11 +38,10 @@ const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  // 2. Create the "Naked" Themes
   const themeOneDark = createNoBackgroundTheme(oneDark);
   const themeOneLight = createNoBackgroundTheme(oneLight);
 
-  // Build a map of markerId → McpAppData for inline rendering
+  // Resolve marker ids up front so inline markdown markers can render cards in place.
   const markerMap = new Map<string, McpAppData>();
   if (mcpApps) {
     for (const app of mcpApps) {
@@ -53,25 +51,21 @@ const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
     }
   }
 
-  // Check if content contains any markers that match available mcpApps
   const hasInlineMarkers = markerMap.size > 0 && UI_CARD_MARKER_RE.test(content);
 
-  // If we have inline markers, split content and render alternating markdown + cards
   if (hasInlineMarkers) {
-    // Reset regex state after test()
     UI_CARD_MARKER_RE.lastIndex = 0;
 
     const segments: Array<{ type: 'text'; content: string } | { type: 'card'; app: McpAppData }> = [];
     let lastIndex = 0;
     let match: RegExpExecArray | null;
-    // Track rendered markers to prevent duplicate cards (e.g. from text duplication)
+    // Guard against duplicated markers in streamed or repeated content.
     const renderedMarkers = new Set<string>();
 
     while ((match = UI_CARD_MARKER_RE.exec(content)) !== null) {
       const markerId = match[1];
       const app = markerMap.get(markerId);
 
-      // Add preceding text
       if (match.index > lastIndex) {
         const text = content.slice(lastIndex, match.index).trim();
         if (text) segments.push({ type: 'text', content: text });
@@ -81,12 +75,10 @@ const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
         segments.push({ type: 'card', app });
         renderedMarkers.add(markerId);
       }
-      // If no matching app or already rendered, just skip the marker
 
       lastIndex = match.index + match[0].length;
     }
 
-    // Add trailing text
     if (lastIndex < content.length) {
       const text = content.slice(lastIndex).trim();
       if (text) segments.push({ type: 'text', content: text });
@@ -126,7 +118,7 @@ const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
   );
 };
 
-/** Extracted markdown rendering component to avoid duplication */
+/** Shared markdown presentation used for both plain text and segmented inline-card rendering. */
 const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
   content: string;
   isDark: boolean;
@@ -185,20 +177,17 @@ const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
           ),
           code({ node, inline, className, children, ...props }: any) {
             const match = /language-(\w+)/.exec(className || '');
-            
-            // BLOCK CODE (Triple backticks)
+
             if (!inline && match) {
               return (
                 <div className="rounded-lg overflow-hidden my-4">
-                  {/* Header Bar */}
                   <div className="bg-[#E7E7E7] dark:bg-accent-dark-tint px-2 h-6 text-xs text-[#000000] dark:text-[#ffffff] italic tracking-wider flex items-center justify-between">
                     <span>{match[1]}</span>
                     <div className="ml-6">
                         <CopyButton text={String(children).replace(/\n$/, '')} />
                     </div>
                   </div>
-                  
-                  {/* Container: Controls the REAL Background Color */}
+
                   <div className="bg-[#E7E7E7] dark:bg-accent-dark-tint">
                     <SyntaxHighlighter
                       className="code-scrollbar"
@@ -208,7 +197,7 @@ const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
                       customStyle={{
                         margin: 0,
                         padding: '1.5rem',
-                        backgroundColor: 'transparent', 
+                        backgroundColor: 'transparent',
                         fontSize: '0.9rem',
                         lineHeight: '1.5'
                       }}
@@ -224,7 +213,6 @@ const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
               );
             }
 
-            // INLINE CODE
             return (
               <code className={className} {...props}>
                 {children}

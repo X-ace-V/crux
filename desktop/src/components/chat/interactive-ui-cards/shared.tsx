@@ -6,15 +6,14 @@ export interface McpAppCardProps {
   app: import('../../../types/chat').McpAppData;
 }
 
-/** Returns dynamic left offset for expanded overlay based on sidebar state */
+/** Returns the left offset for expanded overlays based on the current sidebar width. */
 export const useOverlayLeft = () => {
   const { isSidebarExpanded } = useEnvironment();
-  // Sidebar: w-65 = 260px expanded, w-11.5 = 46px collapsed + some padding
+  // Sidebar widths map to 260px expanded and 46px collapsed, plus local padding.
   return isSidebarExpanded ? '280px' : '66px';
 };
 
-// ─── Shared Expanded Overlay Wrapper ──────────────────────────────────────────
-
+// Shared expanded-overlay wrapper for cards that need a full-height preview.
 export const ExpandedOverlay = ({ onClose, children }: { onClose: () => void; children: React.ReactNode }) => {
   const overlayLeft = useOverlayLeft();
 
@@ -40,12 +39,11 @@ export const ExpandedOverlay = ({ onClose, children }: { onClose: () => void; ch
   );
 };
 
-// ─── Shared Zoom Hook ─────────────────────────────────────────────────────────
-
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 5;
 const ZOOM_STEP = 0.15;
 
+// Shared pan-and-zoom behavior for image-based interactive cards.
 export const useZoom = () => {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -103,8 +101,7 @@ export const useZoom = () => {
   return { zoom, imgStyle, containerProps, zoomIn, zoomOut, resetZoom };
 };
 
-// ─── Zoom Controls Overlay ──────────────────────────────────────────────────
-
+// Shared zoom controls overlay for image previews.
 export const ZoomControls = ({ zoom, zoomIn, zoomOut, resetZoom, isDark }: {
   zoom: number; zoomIn: () => void; zoomOut: () => void; resetZoom: () => void; isDark: boolean;
 }) => (
@@ -119,7 +116,7 @@ export const ZoomControls = ({ zoom, zoomIn, zoomOut, resetZoom, isDark }: {
         isDark ? 'text-gray-300 hover:bg-white/10' : 'text-gray-600 hover:bg-black/5'
       }`}
       title="Zoom out"
-    >−</button>
+    >-</button>
     <button
       onClick={resetZoom}
       className={`px-1.5 h-6 flex items-center justify-center rounded text-[10px] font-family-satoshi cursor-pointer transition-colors ${

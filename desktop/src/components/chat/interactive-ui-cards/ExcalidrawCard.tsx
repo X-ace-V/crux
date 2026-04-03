@@ -7,19 +7,19 @@ import ExpandBlack from '../../../assets/expand-black.svg';
 import { ExpandedOverlay } from './shared';
 import type { McpAppCardProps } from './shared';
 
-// Lazy-load Excalidraw to avoid bloating the main bundle
+// Lazy-load Excalidraw so the base chat bundle does not pay for the editor upfront.
 const ExcalidrawComponent = lazy(() =>
   import('@excalidraw/excalidraw').then((mod) => ({ default: mod.Excalidraw }))
 );
 
-// Valid Excalidraw element types (filter out MCP pseudo-elements)
+// MCP payloads can include helper records such as delete instructions that are not real scene nodes.
 const VALID_TYPES = new Set([
   'rectangle', 'ellipse', 'diamond', 'text', 'arrow', 'line', 'freedraw', 'image', 'frame',
 ]);
 
 /**
- * Convert MCP convenience format (label on shapes) to proper Excalidraw format
- * (bound text elements), and filter out pseudo-elements like cameraUpdate/delete.
+ * Converts MCP-friendly shape labels into Excalidraw's bound-text format and
+ * strips out pseudo-elements such as delete instructions.
  */
 function processElements(rawJson: string): any[] {
   let raw: any[];
@@ -31,7 +31,7 @@ function processElements(rawJson: string): any[] {
 
   if (!Array.isArray(raw)) return [];
 
-  // Collect IDs to delete
+  // Apply delete pseudo-elements before building the final scene list.
   const deleteIds = new Set<string>();
   for (const el of raw) {
     if (el.type === 'delete' && el.ids) {
@@ -47,7 +47,7 @@ function processElements(rawJson: string): any[] {
 
     const elem = { ...el };
 
-    // Convert label shorthand to bound text element
+    // Expand shape labels into separate bound text nodes.
     if (elem.label && (elem.type === 'rectangle' || elem.type === 'ellipse' || elem.type === 'diamond')) {
       const textId = `${elem.id}_label`;
       const textEl: any = {
@@ -71,7 +71,7 @@ function processElements(rawJson: string): any[] {
       result.push(elem);
       result.push(textEl);
     }
-    // Convert label on arrows
+    // Arrow labels use the same bound-text model, but sit above the line.
     else if (elem.label && elem.type === 'arrow') {
       const textId = `${elem.id}_label`;
       const textEl: any = {
@@ -149,7 +149,6 @@ const ExcalidrawCard = ({ app }: McpAppCardProps) => {
       }`}
       style={{ width: '100%' }}
     >
-      {/* Header */}
       <div
         className="flex items-center justify-between px-3 py-2"
         style={{ backgroundColor: isDark ? '#212121' : '#ffffff' }}
@@ -174,7 +173,6 @@ const ExcalidrawCard = ({ app }: McpAppCardProps) => {
         </button>
       </div>
 
-      {/* Excalidraw canvas */}
       <div className="bg-white" style={{ height: expanded ? '80vh' : '350px' }}>
         {excalidrawContent}
       </div>

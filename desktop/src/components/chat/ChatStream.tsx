@@ -6,9 +6,9 @@ import CruxLogoLoader from './CruxLogoLoader';
 interface ChatStreamProps {
   messages: Message[];
   isLoading?: boolean;
-  /** Ref to the external scroll container (in ChatPage) */
+  /** Ref to the external scroll container managed by ChatPage. */
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
-  /** Current session ID — used to detect session switches */
+  /** Current session ID, used to suppress auto-scroll during session switches. */
   sessionId?: string | null;
 }
 
@@ -19,21 +19,20 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
   const prevSessionIdRef = useRef(sessionId);
   const isSessionSwitch = useRef(false);
 
-  // Detect session switches — suppress auto-scroll on switch
+  // Let ChatPage restore the saved scroll position before streaming resumes auto-scroll.
   useEffect(() => {
     if (prevSessionIdRef.current !== sessionId) {
       isSessionSwitch.current = true;
-      isUserNearBottom.current = false; // Don't auto-scroll on switch
-      prevMessageCount.current = messages.length; // Reset count to prevent "new message" detection
+      isUserNearBottom.current = false;
+      prevMessageCount.current = messages.length;
       prevSessionIdRef.current = sessionId;
-      // Clear the flag after render so streaming resumes auto-scroll behavior
       requestAnimationFrame(() => {
         isSessionSwitch.current = false;
       });
     }
   }, [sessionId, messages.length]);
 
-  // Track scroll position on the external scroll container
+  // Follow the external scroll container so the chat view can decide when auto-scroll is still welcome.
   useEffect(() => {
     const el = scrollContainerRef?.current;
     if (!el) return;
@@ -48,9 +47,8 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
     return () => el.removeEventListener('scroll', handleScroll);
   }, [scrollContainerRef]);
 
-  // Auto-scroll only when user is near bottom, or when a new user message is sent
+  // Keep new user messages visible, but do not yank the viewport away from someone reading history.
   useEffect(() => {
-    // Skip auto-scroll during session switch (ChatPage restores saved position)
     if (isSessionSwitch.current) return;
 
     const isNewUserMessage =
@@ -66,18 +64,14 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
   return (
     <div className="flex-1 w-full overflow-y-auto custom-scrollbar px-4">
       <div className="w-full max-w-200 mx-auto pt-8 pb-4">
-        
-        {/* Skeleton when loading previous conversation */}
         {isLoading && messages.length === 0 ? (
           <div className="flex flex-col gap-6">
-            {/* Fake user bubble - right aligned */}
             <div className="flex justify-end">
               <div className="w-[30%] h-12 rounded-[20px] bg-[#DBDBDB] dark:bg-dark-circle-bg overflow-hidden relative">
                 <div className="absolute inset-0 shimmer" />
               </div>
             </div>
-            
-            {/* Fake AI response - left aligned */}
+
             <div className="flex flex-col gap-2">
               {[100, 85, 90, 75, 95, 60, 80, 70, 88, 45].map((width, j) => (
                 <div
@@ -100,7 +94,7 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
             )}
           </>
         )}
-        
+
         <div ref={bottomRef} />
       </div>
     </div>

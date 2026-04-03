@@ -12,7 +12,7 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming, activeToolCalls }: Thinki
   const isComplete = !isStreaming;
   const hasTools = activeToolCalls && activeToolCalls.length > 0;
 
-  // --- Completed state: show "Thinking" label (legacy, no sidebar) ---
+  // Legacy messages collapse completed reasoning into a single label.
   if (isComplete) {
     const headerTitle = thinkingSteps[thinkingSteps.length - 1]?.title;
     const label = headerTitle && headerTitle !== 'Thinking' ? headerTitle : 'Thinking';
@@ -25,9 +25,7 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming, activeToolCalls }: Thinki
     );
   }
 
-  // --- Streaming state ---
-
-  // When tools are active, show "Using tool : tool_name" with shimmer
+  // Active tool calls take precedence over reasoning text while streaming.
   if (hasTools) {
     const latestTool = activeToolCalls[activeToolCalls.length - 1];
     const toolText = `Using tool : ${latestTool.name}`;
@@ -41,7 +39,6 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming, activeToolCalls }: Thinki
     );
   }
 
-  // Reasoning active — show "Thinking : header_title" with shimmer
   const currentStep = thinkingSteps[thinkingSteps.length - 1];
   const headerTitle = currentStep?.title && currentStep.title !== 'Thinking'
     ? currentStep.title

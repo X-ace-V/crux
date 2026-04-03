@@ -15,7 +15,7 @@ const CanvaCard = ({ app }: McpAppCardProps) => {
   const candidates = app.candidates;
   const hasCandidates = candidates && candidates.length > 0;
 
-  // For single-design responses (get-design, create-design)
+  // Normalize single-design payloads into the same shape used by multi-design responses.
   const singleDesign = !hasCandidates && (app.thumbnailUrl || app.editUrl || app.viewUrl)
     ? { candidateId: app.designId || '', url: app.editUrl || app.viewUrl || '', thumbnailUrl: app.thumbnailUrl || '' }
     : null;
@@ -53,7 +53,6 @@ const CanvaCard = ({ app }: McpAppCardProps) => {
       }`}
       style={{ width: '100%' }}
     >
-      {/* Header */}
       <div
         className="flex items-center justify-between px-3 py-2"
         style={{ backgroundColor: isDark ? '#212121' : '#ffffff' }}
@@ -78,12 +77,10 @@ const CanvaCard = ({ app }: McpAppCardProps) => {
         </button>
       </div>
 
-      {/* Body: sidebar thumbnails + large preview */}
       <div
         className={`flex ${isDark ? 'bg-[#1a1a1a]' : 'bg-[#f5f5f5]'}`}
         style={{ height: expanded ? '75vh' : '320px' }}
       >
-        {/* Sidebar — vertical thumbnail list (only if multiple designs) */}
         {allDesigns.length > 1 && (
           <div
             className="flex flex-col gap-2 p-2 overflow-y-auto overflow-x-hidden shrink-0"
@@ -119,7 +116,6 @@ const CanvaCard = ({ app }: McpAppCardProps) => {
           </div>
         )}
 
-        {/* Main preview area with zoom */}
         <div
           className="flex-1 relative flex items-center justify-center p-4 min-w-0 overflow-hidden"
           {...containerProps}
@@ -141,7 +137,6 @@ const CanvaCard = ({ app }: McpAppCardProps) => {
             </div>
           )}
 
-          {/* "Edit in Canva" button — bottom right */}
           {selected?.url && (
             <button
               onClick={handleEditInCanva}
@@ -161,7 +156,6 @@ const CanvaCard = ({ app }: McpAppCardProps) => {
     </div>
   );
 
-  // Expanded: render as fixed overlay
   if (expanded) {
     return (
       <ExpandedOverlay onClose={() => setExpanded(false)}>

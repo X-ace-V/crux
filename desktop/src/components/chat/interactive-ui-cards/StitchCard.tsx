@@ -8,18 +8,16 @@ import { openExternalUrl } from '../../../utils/openExternal';
 import { ExpandedOverlay, useZoom, ZoomControls } from './shared';
 import type { McpAppCardProps } from './shared';
 
-// ─── Stitch helpers ─────────────────────────────────────────────────────────
-
-/** Extract imageUrl from a screen object — handles both normalized and raw API shapes */
+/** Returns the best available screenshot URL from either normalized or raw Stitch payloads. */
 const getScreenImageUrl = (screen: any): string => {
   if (!screen) return '';
   return screen.imageUrl || screen.screenshot?.downloadUrl || screen.thumbnailScreenshot?.downloadUrl || '';
 };
 
-/** Proxy Google image URLs through backend to attach auth headers */
+/** Routes Google-hosted assets through the backend so auth headers can be attached. */
 const proxyImageUrl = (url: string): string => {
   if (!url) return '';
-  // Only proxy Google-hosted URLs that likely need auth
+  // Google-hosted assets often require authenticated fetches.
   if (url.includes('googleapis.com') || url.includes('googleusercontent.com')) {
     return `${API_BASE_URL}/mcp/image-proxy?url=${encodeURIComponent(url)}`;
   }
@@ -56,12 +54,12 @@ const StitchCard = ({ app }: McpAppCardProps) => {
   const selectedImageUrl = proxyImageUrl(getScreenImageUrl(selected) || app.imageUrl || '');
   const hasScreens = screens.length > 0 && screens.some((s) => getScreenImageUrl(s));
 
-  // Determine code URL for the selected screen
+  // A screen-specific code payload takes precedence over the card-level fallback.
   const codeUrl = selected?.codeUrl || app.code || '';
   const isCodeUrl = codeUrl.startsWith('http');
-  const hasCode = isCodeUrl || (!!codeUrl && codeUrl.length > 10); // Only show code tab if there's a real URL or inline code
+  const hasCode = isCodeUrl || (!!codeUrl && codeUrl.length > 10);
 
-  // Fetch HTML code when preview/code tab is active and we have a URL to fetch
+  // Fetch remote HTML only when one of the tabs actually needs it.
   useEffect(() => {
     if ((activeTab === 'preview' || activeTab === 'code') && isCodeUrl && !fetchedCode && !codeLoading && !codeError) {
       setCodeLoading(true);
@@ -80,14 +78,13 @@ const StitchCard = ({ app }: McpAppCardProps) => {
     }
   }, [activeTab, codeUrl, isCodeUrl, fetchedCode, codeLoading, codeError]);
 
-  // Reset fetched code when selected screen changes
+  // Switching screens invalidates any fetched preview from the previous selection.
   useEffect(() => {
     setFetchedCode(null);
     setCodeError(null);
     setCodeLoading(false);
   }, [selectedIndex]);
 
-  // Resolved HTML code: fetched from URL or inline content
   const htmlCode = isCodeUrl ? fetchedCode : (codeUrl || null);
 
   const handleImgError = (index: number) => {
@@ -108,7 +105,6 @@ const StitchCard = ({ app }: McpAppCardProps) => {
     openExternalUrl(url);
   };
 
-  // Tab button component
   const TabButton = ({ tab, label }: { tab: StitchTab; label: string }) => (
     <button
       onClick={() => setActiveTab(tab)}
@@ -122,7 +118,6 @@ const StitchCard = ({ app }: McpAppCardProps) => {
     </button>
   );
 
-  // Loading spinner
   const LoadingSpinner = () => (
     <div className="flex flex-col items-center justify-center gap-3 h-full">
       <div className="w-6 h-6 border-2 border-[#ffb4f6] border-t-transparent rounded-full animate-spin" />
@@ -132,11 +127,10 @@ const StitchCard = ({ app }: McpAppCardProps) => {
     </div>
   );
 
-  // Preview tab content — live HTML in sandboxed iframe, falls back to image
   const PreviewContent = () => {
     if (codeLoading) return <LoadingSpinner />;
     if (codeError || !htmlCode) {
-      // Fallback to screenshot if code not available or failed to load
+      // Fall back to the screenshot when live HTML is unavailable.
       return <ImageContent />;
     }
     return (
@@ -150,7 +144,6 @@ const StitchCard = ({ app }: McpAppCardProps) => {
     );
   };
 
-  // Code tab content — syntax display with copy button
   const CodeContent = () => {
     if (codeLoading) return <LoadingSpinner />;
     if (codeError) {
@@ -179,7 +172,6 @@ const StitchCard = ({ app }: McpAppCardProps) => {
     }
     return (
       <div className="relative h-full flex flex-col">
-        {/* Copy button */}
         <div className="flex items-center justify-between px-3 py-1.5 shrink-0" style={{ borderBottom: isDark ? '1px solid #333' : '1px solid #e0e0e0' }}>
           <span className={`text-xs font-family-satoshi ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
             HTML • {(htmlCode.length / 1024).toFixed(1)} KB
@@ -195,7 +187,6 @@ const StitchCard = ({ app }: McpAppCardProps) => {
             {codeCopied ? 'Copied!' : 'Copy'}
           </button>
         </div>
-        {/* Code block */}
         <pre
           className={`flex-1 overflow-auto p-3 text-xs font-mono leading-relaxed ${
             isDark ? 'text-gray-300' : 'text-gray-700'
@@ -208,7 +199,6 @@ const StitchCard = ({ app }: McpAppCardProps) => {
     );
   };
 
-  // Image tab content (screenshot) with zoom
   const ImageContent = () => (
     <div
       className="flex-1 relative flex items-center justify-center p-4 min-w-0 h-full overflow-hidden"
@@ -250,7 +240,6 @@ const StitchCard = ({ app }: McpAppCardProps) => {
       }`}
       style={{ width: '100%' }}
     >
-      {/* Header with tabs */}
       <div
         className="flex items-center justify-between px-3 py-2"
         style={{ backgroundColor: isDark ? '#212121' : '#ffffff' }}
@@ -268,7 +257,6 @@ const StitchCard = ({ app }: McpAppCardProps) => {
           </span>
         </div>
 
-        {/* Tabs + expand */}
         <div className="flex items-center gap-1">
           <div className={`flex items-center gap-0.5 rounded-lg px-1 py-0.5 ${isDark ? 'bg-white/5' : 'bg-black/5'}`}>
             <TabButton tab="preview" label="Preview" />
@@ -286,12 +274,10 @@ const StitchCard = ({ app }: McpAppCardProps) => {
         </div>
       </div>
 
-      {/* Body: sidebar thumbnails + main content area */}
       <div
         className={`flex ${isDark ? 'bg-[#1a1a1a]' : 'bg-[#f5f5f5]'}`}
         style={{ height: expanded ? '75vh' : '350px' }}
       >
-        {/* Sidebar — vertical thumbnail list (only if multiple screens) */}
         {screens.length > 1 && (
           <div
             className="flex flex-col gap-2 p-2 overflow-y-auto overflow-x-hidden shrink-0"
@@ -328,7 +314,6 @@ const StitchCard = ({ app }: McpAppCardProps) => {
           </div>
         )}
 
-        {/* Main content area — changes based on active tab */}
         <div className="flex-1 relative min-w-0 flex flex-col">
           <div className="flex-1 overflow-hidden">
             {activeTab === 'preview' && <PreviewContent />}
@@ -336,18 +321,15 @@ const StitchCard = ({ app }: McpAppCardProps) => {
             {activeTab === 'image' && <ImageContent />}
           </div>
 
-          {/* Bottom bar: screen name + action buttons */}
           <div
             className={`flex items-center justify-between px-3 py-2 shrink-0 ${
               isDark ? 'border-t border-[#333]' : 'border-t border-[#e0e0e0]'
             }`}
           >
-            {/* Screen name */}
             <span className={`text-xs font-family-satoshi truncate ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
               {selected?.name || 'Design Preview'}
             </span>
 
-            {/* Action buttons */}
             <div className="flex items-center gap-2 shrink-0">
               {htmlCode && activeTab !== 'code' && (
                 <button

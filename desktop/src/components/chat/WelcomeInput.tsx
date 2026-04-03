@@ -31,7 +31,7 @@ import DiscordLinkModal from '../settings/DiscordLinkModal';
 
 const MAX_FILES = 10;
 
-// Module-level map: survives component unmount (e.g. navigating to Settings and back)
+// Persist the selected MCP per session so leaving chat and returning does not clear it.
 const sessionMcpMap = new Map<string, string>();
 
 interface WelcomeInputProps {
@@ -49,16 +49,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Auto-focus textarea on mount
   useEffect(() => {
     textareaRef.current?.focus();
   }, []);
 
-  // --- STATE ---
   const [inputText, setInputText] = useState('');
   const [boxHeight, setBoxHeight] = useState(120);
 
-  // cowork mode
   const coworkContext = useCowork();
   const [localCoworkMode, setLocalCoworkMode] = useState<'build' | 'plan'>('build');
   const coworkMode = coworkContext?.coworkMode ?? localCoworkMode;
@@ -66,7 +63,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const isResuming = coworkContext?.isResuming ?? false;
   const isAgentWorking = coworkContext?.isAgentWorking ?? false;
 
-  // Re-focus textarea when agent finishes
+  // Return focus after the assistant finishes so keyboard users can continue typing immediately.
   const wasAgentWorkingRef = useRef(false);
   useEffect(() => {
     if (wasAgentWorkingRef.current && !isAgentWorking) {
@@ -78,11 +75,9 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const isCancelling = coworkContext?.isCancelling ?? false;
   const isBusy = isAgentWorking || isLoading;
 
-  // File/Folder upload
   const [selectedFiles, setSelectedFiles] = useState<Attachment[]>([]);
   const [localSelectedFolder, setLocalSelectedFolder] = useState<{ path: string; name: string } | null>(null);
 
-  // Available MCPs for cowork
   const [availableMcps, setAvailableMcps] = useState<MCPInfo[]>([]);
   const [selectedMcp, setSelectedMcpRaw] = useState<string | null>(null);
   const setSelectedMcp = useCallback((mcpId: string | null) => {
@@ -102,23 +97,20 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [telegramLinked, setTelegramLinked] = useState(false);
   const [discordLinked, setDiscordLinked] = useState(false);
 
-  // Avatar buddy
   const [selectedAvatar, setSelectedAvatar] = useState<AvatarName | null>(() => getStoredAvatar());
   const [isTyping, setIsTyping] = useState(false);
-  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const avatarState: AvatarState = isAgentWorking ? 'working' : (isTyping ? 'typing' : 'idle');
 
-  // Re-read avatar selection when component mounts (covers Settings → Chat navigation)
+  // Re-read avatar selection on mount so Settings changes are reflected when chat remounts.
   useEffect(() => {
     setSelectedAvatar(getStoredAvatar());
   }, []);
 
-  // Cleanup typing timeout
   useEffect(() => {
     return () => { if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current); };
   }, []);
 
-  // Toast state
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -128,20 +120,16 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     toastTimer.current = setTimeout(() => setToast(null), 3000);
   }, []);
 
-  // Use context for selectedModel (persisted + shared across components)
   const selectedModel = coworkContext?.selectedModel ?? null;
   const setSelectedModel = coworkContext?.setSelectedModel ?? (() => {});
 
-  // Image generation model selection
   const selectedImageModel = coworkContext?.selectedImageModel ?? null;
   const setSelectedImageModel = coworkContext?.setSelectedImageModel ?? (() => {});
 
-  // Compute available provider IDs (only providers with saved keys)
   const availableProviderIds = coworkContext?.availableProviders
     ?.filter((p) => p.hasKey)
     .map((p) => p.id);
 
-  // Use context folder state if available
   const selectedFolder = coworkContext?.folderPath
     ? { path: coworkContext.folderPath, name: coworkContext.folderName || 'Workspace' }
     : localSelectedFolder;
@@ -152,7 +140,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const hasReadyFiles = selectedFiles.some(f => !f.uploading && !f.error && f.uploadedId);
   const canSend = (inputText.trim().length > 0 || hasReadyFiles) && !hasUploadingFiles && !isResuming;
 
-  // Fetch available MCPs
   const loadAvailableMcps = useCallback(async () => {
     try {
       const mcps = await fetchAvailableMCPs();
@@ -167,18 +154,17 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       const { data } = await api.get('/channels/status');
       setWhatsappConnected(data.whatsapp?.connected ?? false);
 
-      // Check user link status for bot-token channels (always online on server)
+      // Telegram and Discord expose per-user link state even though the bot itself stays online.
       try {
         const { data: tgData } = await api.get('/channels/telegram/link/me');
         setTelegramLinked(tgData.linked ?? false);
-      } catch { /* non-critical */ }
+      } catch {}
 
       try {
         const { data: dcData } = await api.get('/channels/discord/link/me');
         setDiscordLinked(dcData.linked ?? false);
-      } catch { /* non-critical */ }
+      } catch {}
     } catch {
-      // non-critical
     }
   }, []);
 
@@ -187,18 +173,15 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     loadChannelStatus();
   }, [loadAvailableMcps, loadChannelStatus]);
 
-  // Restore per-session MCP selection (new chats start clean)
   const sessionId = coworkContext?.sessionId;
   useEffect(() => {
     setSelectedMcpRaw(sessionId ? sessionMcpMap.get(sessionId) ?? null : null);
   }, [sessionId]);
 
-  // Refresh MCPs whenever the plus menu opens (availability may have changed)
   useEffect(() => {
     if (isCoworkPlusMenuOpen) loadAvailableMcps();
   }, [isCoworkPlusMenuOpen, loadAvailableMcps]);
 
-  // --- ICONS LOGIC ---
   const modelIcon = isDark ? ModelWhite : ModelBlack;
 
   let currentArrowIcon;
@@ -215,10 +198,9 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     sendButtonBg = canSend ? 'bg-accent' : 'bg-accent-tint';
   }
 
-  // --- HANDLERS ---
   const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInputText(e.target.value);
-    // Avatar typing detection — active while user is pressing keys
+    // Keep the avatar in its typing state briefly after the last keystroke.
     if (!isAgentWorking) {
       setIsTyping(true);
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
@@ -226,17 +208,14 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     }
   };
 
-  // Sandbox mode = no folder connected
   const isSandboxMode = !coworkContext?.folderPath;
 
-  // Check if media analysis is available (Google or OpenRouter key exists)
   const hasMediaAnalysis = availableProviderIds?.some(
     (id) => id === 'google' || id === 'openrouter'
   ) ?? false;
 
   const processFiles = useCallback(async (files: File[]) => {
     for (const file of files) {
-      // Check limit before adding
       const currentCount = selectedFiles.length;
       if (currentCount >= MAX_FILES) {
         showToast(`Maximum ${MAX_FILES} files allowed`, 'error');
@@ -245,22 +224,19 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
       const attachmentId = Math.random().toString(36).substring(7);
 
-      // Allow media files (video/audio) if media analysis is available
       const isMediaFile = file.type.startsWith('video/') || file.type.startsWith('audio/');
 
-      // In folder mode, only allow images + media (if media analysis available)
+      // Folder-backed chats only accept images unless media analysis is enabled.
       if (!isSandboxMode && !file.type.startsWith('image/') && !(isMediaFile && hasMediaAnalysis)) {
         console.warn('[Upload] Skipping file (folder mode, no media analysis):', file.name);
         continue;
       }
 
-      // Block media files if no Google/OpenRouter key
       if (isMediaFile && !hasMediaAnalysis) {
         showToast('Video/audio analysis requires a Google or OpenRouter API key', 'error');
         continue;
       }
 
-      // Enforce file size limits for media files
       const isVideoFile = file.type.startsWith('video/');
       const isAudioFile = file.type.startsWith('audio/');
       const MAX_VIDEO_SIZE = 30 * 1024 * 1024; // 30MB
@@ -275,17 +251,15 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         continue;
       }
 
-      // Add with uploading state
+      // Insert a temporary row immediately so the attachment tray reflects upload progress.
       setSelectedFiles(prev => {
         if (prev.length >= MAX_FILES) return prev;
         return [...prev, { id: attachmentId, file, uploading: true }];
       });
 
-      // Upload to backend (pass sessionId for sandbox mode)
       try {
         const result = await uploadImage(file, coworkContext?.sessionId || undefined);
 
-        // Update with uploadedId
         setSelectedFiles(prev => prev.map(att =>
           att.id === attachmentId
             ? { ...att, uploading: false, uploadedId: result.id }
@@ -293,14 +267,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         ));
         console.log('[Upload] Success:', file.name, '→', result.id);
       } catch (err: any) {
-        // Extract error message from backend response if available
         const serverMsg = err?.response?.data?.error;
         const errorMsg = serverMsg || 'Upload failed';
 
-        // Show toast for upload errors
         showToast(errorMsg, 'error');
 
-        // Mark as error and remove from list (file never uploaded)
         setSelectedFiles(prev => prev.filter(att => att.id !== attachmentId));
         console.error('[Upload] Failed:', file.name, errorMsg);
       }
@@ -310,12 +281,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files) return;
     const files = Array.from(e.target.files);
-    // Reset input so same file can be selected again
+    // Clear the native input so selecting the same file again still triggers onChange.
     if (fileInputRef.current) fileInputRef.current.value = '';
     processFiles(files);
   };
 
-  // Process externally dropped files (from ChatPage drag-and-drop)
   useEffect(() => {
     if (externalFiles && externalFiles.length > 0) {
       processFiles(externalFiles);
@@ -327,7 +297,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     setSelectedFiles(prev => prev.filter(f => f.id !== id));
   };
 
-  // Clipboard paste — intercept image pastes
+  // Treat pasted images the same as uploaded files.
   const handlePaste = useCallback((e: React.ClipboardEvent) => {
     const items = e.clipboardData?.items;
     if (!items) return;
@@ -367,7 +337,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     textarea.style.height = saved.height;
     textarea.style.flex = saved.flex;
 
-    // Constants
     const TOOLBAR_HEIGHT = 56;
     const FILE_ROW_HEIGHT = 85;
     const MIN_TEXTAREA = 52;
@@ -377,7 +346,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
     const fileHeight = selectedFiles.length > 0 ? FILE_ROW_HEIGHT : 0;
 
-    // ignore small scrollHeight variations
+    // Ignore small scroll-height fluctuations until the textarea genuinely expands.
     const textareaHeight = contentHeight > MIN_TEXTAREA + EXPANSION_THRESHOLD ? contentHeight : MIN_TEXTAREA;
 
     const totalNeeded = textareaHeight + fileHeight + TOOLBAR_HEIGHT;
@@ -390,12 +359,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     if (!canSend) return;
 
     if (coworkContext) {
-      // Extract uploaded image IDs for API
+      // Split the payload into backend image ids and UI attachment metadata.
       const images: ChatImage[] = selectedFiles
         .filter(att => att.uploadedId && !att.uploading && !att.error)
         .map(att => ({ id: att.uploadedId!, name: att.file?.name || att.name || att.id }));
 
-      // Get attachments for UI display
       const attachments = selectedFiles.filter(att => att.uploadedId && !att.uploading && !att.error);
 
       coworkContext.sendMessage(
@@ -430,7 +398,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       const folder = await window.electronAPI.selectFolder();
       if (folder) {
         if (coworkContext) {
-          // Use context to connect folder (initializes OpenCode server)
           await coworkContext.connectFolder(folder.path, folder.name);
         } else {
           setLocalSelectedFolder(folder);
@@ -470,8 +437,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       )}
 
       <div className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'}`}>
-
-        {/* --- Menus: inside relative container for absolute positioning on desktop --- */}
         <CoworkPlusMenu
           isOpen={isCoworkPlusMenuOpen}
           onClose={() => setIsCoworkPlusMenuOpen(false)}
@@ -500,7 +465,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           onSelectImageModel={setSelectedImageModel}
         />
 
-        {/* Hidden File Input */}
         <input
           type="file"
           multiple
@@ -510,7 +474,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           className="hidden"
         />
 
-        {/* AVATAR BUDDY — sits on top of input bubble */}
         {selectedAvatar && (
           <div
             className="absolute w-full px-8 z-20"
@@ -520,7 +483,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           </div>
         )}
 
-        {/* INPUT BUBBLE */}
         <div
           style={{ height: `${boxHeight}px` }}
           className={`
@@ -530,7 +492,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             ${!isDark ? 'border border-accent/40' : ''}
           `}
         >
-          {/* Render Files Here */}
           {selectedFiles.length > 0 && (
             <div className="w-full overflow-hidden">
               <FileAttachmentRow
@@ -565,13 +526,10 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             bg-linear-to-b from-transparent to-light-input dark:to-dark-input
           " />
 
-          {/* BOTTOM SECTION: Footer Toolbar */}
           <div className="h-14 w-full flex items-center justify-between px-2.5 shrink-0 z-30 bg-light-input dark:bg-dark-input mb-1">
 
-            {/* Left side */}
             <div className="flex items-center gap-2">
               {isMobile ? (
-                /* Mobile: standalone + button */
                 <button
                   onClick={() => setIsCoworkPlusMenuOpen(!isCoworkPlusMenuOpen)}
                   className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors duration-200 hover:bg-accent-tint dark:hover:bg-accent-dark-tint"
@@ -579,7 +537,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   <span className="text-xl leading-none text-light-text-primary dark:text-white">+</span>
                 </button>
               ) : (
-                /* Desktop: CoworkCapsule + Workspace */
                 <>
                   <CoworkCapsule
                     isDark={isDark}
@@ -598,7 +555,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                     }}
                   />
 
-                  {/* Workspace Folder Button */}
                   <button
                     onClick={handleFolderSelect}
                     className={`
@@ -616,7 +572,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                       {coworkContext?.isInitializing ? 'Connecting...' : selectedFolder ? truncateFolderName(selectedFolder.name) : 'Workspace'}
                     </span>
 
-                    {/* Clear button when folder is selected */}
                     {selectedFolder && (
                       <span
                         onClick={(e) => {
@@ -633,7 +588,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
               )}
             </div>
 
-            {/* Right: Tools & Send */}
             <div className="flex items-center gap-1.25">
 
               {selectedModel ? (
@@ -698,7 +652,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         </div>
       </div>
 
-      {/* Channel buttons – only on welcome screen when not connected/linked, hidden on mobile */}
+      {/* Show setup actions only for channels the current user has not linked yet. */}
       {!isChatMode && !isMobile && (!whatsappConnected || !telegramLinked || !discordLinked) && (
         <div className="flex items-center justify-center gap-2.5 mt-3 z-10">
           {!whatsappConnected && (
@@ -752,7 +706,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         </div>
       )}
 
-      {/* QR Modals – portaled to body to avoid stacking context issues */}
+      {/* Portal the modals so local overflow and stacking contexts cannot clip them. */}
       {createPortal(
         <WhatsAppQRModal
           isOpen={showWhatsAppQR}

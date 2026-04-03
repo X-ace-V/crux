@@ -15,7 +15,6 @@ interface InlineStepsProps {
   webSearchApps?: McpAppData[];
 }
 
-// --- Reasoning Section ---
 const ReasoningSection = ({
   steps,
   isStreaming,
@@ -36,7 +35,7 @@ const ReasoningSection = ({
     ? latestStep.title
     : 'Thinking';
 
-  // Actively streaming reasoning = last block + streaming + no text after
+  // Only the trailing reasoning block should shimmer while the assistant is still producing it.
   const isActivelyStreaming = isStreaming && isLastBlock;
 
   return (
@@ -80,7 +79,6 @@ const ReasoningSection = ({
   );
 };
 
-// --- Tools Section ---
 const ToolsSection = ({
   items,
   isStreaming,
@@ -121,7 +119,6 @@ const ToolsSection = ({
   );
 };
 
-// --- Agent Switch Section ---
 const AgentSwitchSection = ({
   displayName,
   color,
@@ -160,7 +157,6 @@ const AgentSwitchSection = ({
   );
 };
 
-// --- Text Section ---
 const TextSection = ({ content, mcpApps }: { content: string; mcpApps?: McpAppData[] }) => {
   if (!content) return null;
   return (
@@ -170,9 +166,8 @@ const TextSection = ({ content, mcpApps }: { content: string; mcpApps?: McpAppDa
   );
 };
 
-// --- Main Component ---
 const InlineSteps = ({ blocks, isStreaming = false, mcpApps, webSearchApps }: InlineStepsProps) => {
-  // Track whether we've injected web search cards (inject before first text block)
+  // Web-search image cards are injected once, immediately before the first text block.
   let webSearchInjected = false;
 
   return (
@@ -225,7 +220,6 @@ const InlineSteps = ({ blocks, isStreaming = false, mcpApps, webSearchApps }: In
         }
 
         if (block.type === 'text') {
-          // Inject web search image cards BEFORE the first text block
           const shouldInjectWebSearch = !webSearchInjected && webSearchApps && webSearchApps.length > 0;
           if (shouldInjectWebSearch) webSearchInjected = true;
 

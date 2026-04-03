@@ -15,7 +15,7 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
   const [showCode, setShowCode] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
 
-  // Compiled player HTML (fetched from backend)
+  // Cache the compiled player markup returned by the backend.
   const [playerHtml, setPlayerHtml] = useState<string | null>(null);
   const [compileLoading, setCompileLoading] = useState(false);
   const [compileError, setCompileError] = useState<string | null>(null);
@@ -27,13 +27,13 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
   const hasFiles = !!(app.files && Object.keys(app.files).length > 0);
   const hasSource = sourceCode.length > 0 || hasFiles;
 
-  // Stable key including source AND metadata — changes trigger recompilation
+  // Include render metadata so dimension or timing changes trigger a fresh compile.
   const compilationKey = useMemo(() => {
     const src = hasFiles ? JSON.stringify(app.files) : sourceCode;
     return `${src}::${app.durationInFrames || 0}::${app.fps || 0}`;
   }, [app.files, sourceCode, hasFiles, app.durationInFrames, app.fps]);
 
-  // Compile source code via backend — single effect with AbortController to prevent races
+  // Compile through the backend whenever the visible player inputs change.
   useEffect(() => {
     if (!hasSource || showCode) {
       setPlayerHtml(null);
@@ -42,7 +42,6 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
       return;
     }
 
-    // Reset and start fresh compilation
     setPlayerHtml(null);
     setCompileLoading(true);
     setCompileError(null);
@@ -66,8 +65,8 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
         setCompileLoading(false);
       })
       .catch((err) => {
-        if (err.name === 'AbortError') return; // Cancelled by cleanup — ignore
-        if (err.code === 'ERR_CANCELED') return; // AbortController cleanup
+        // Ignore requests canceled by effect cleanup when inputs change mid-compile.
+        if (err.name === 'AbortError' || err.code === 'ERR_CANCELED') return;
         console.error('[Remotion] Compile failed:', err);
         setCompileError(err.response?.data?.error || err.message || 'Compilation failed');
         setCompileLoading(false);
@@ -98,7 +97,6 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
     setRetryKey((k) => k + 1);
   };
 
-  // Status indicator color
   const statusColor = renderStatus === 'done'
     ? 'bg-green-500'
     : renderStatus === 'rendering'
@@ -114,7 +112,6 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
       }`}
       style={{ width: '100%' }}
     >
-      {/* Header */}
       <div
         className="flex items-center justify-between px-3 py-2"
         style={{ backgroundColor: isDark ? '#212121' : '#ffffff' }}
@@ -135,7 +132,6 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
         </div>
 
         <div className="flex items-center gap-1">
-          {/* Code toggle */}
           {hasSource && (
             <button
               onClick={() => setShowCode(!showCode)}
@@ -159,13 +155,11 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
         </div>
       </div>
 
-      {/* Body */}
       <div
         className={`${isDark ? 'bg-[#1a1a1a]' : 'bg-[#f5f5f5]'}`}
         style={{ height: expanded ? '75vh' : '350px' }}
       >
         {showCode ? (
-          /* Source code view */
           <div className="relative h-full flex flex-col">
             <div className="flex items-center justify-between px-3 py-1.5 shrink-0" style={{ borderBottom: isDark ? '1px solid #333' : '1px solid #e0e0e0' }}>
               <span className={`text-xs font-family-satoshi ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
@@ -192,7 +186,6 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
             </pre>
           </div>
         ) : (
-          /* Player view — compiled via backend */
           <div className="relative w-full h-full">
             {compileLoading && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 z-10">

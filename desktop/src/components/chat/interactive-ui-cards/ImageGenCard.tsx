@@ -5,9 +5,8 @@ import ImageLightbox from '../../uploads/ImageLightbox';
 import LogoWhite from '../../../assets/logo-white.svg';
 import type { McpAppCardProps } from './shared';
 
-/** Download image with Crux watermark baked in via canvas compositing */
+/** Download the generated image after compositing the Crux watermark client-side. */
 async function downloadWithWatermark(imageUrl: string, logoSrc: string, filename: string) {
-  // Load the image
   const img = new Image();
   img.crossOrigin = 'use-credentials';
   await new Promise<void>((resolve, reject) => {
@@ -16,7 +15,6 @@ async function downloadWithWatermark(imageUrl: string, logoSrc: string, filename
     img.src = imageUrl;
   });
 
-  // Load the logo
   const logo = new Image();
   await new Promise<void>((resolve, reject) => {
     logo.onload = () => resolve();
@@ -24,21 +22,19 @@ async function downloadWithWatermark(imageUrl: string, logoSrc: string, filename
     logo.src = logoSrc;
   });
 
-  // Draw on canvas
   const canvas = document.createElement('canvas');
   canvas.width = img.naturalWidth;
   canvas.height = img.naturalHeight;
   const ctx = canvas.getContext('2d')!;
   ctx.drawImage(img, 0, 0);
 
-  // Draw watermark — bottom-right, proportional to image size
+  // Scale the watermark with the generated asset so it stays readable across sizes.
   const logoH = Math.max(40, img.naturalHeight * 0.06);
   const logoW = logoH * (logo.naturalWidth / logo.naturalHeight);
   const padding = Math.max(12, img.naturalHeight * 0.02);
   ctx.globalAlpha = 0.55;
   ctx.drawImage(logo, img.naturalWidth - logoW - padding, img.naturalHeight - logoH - padding, logoW, logoH);
 
-  // Export and download
   canvas.toBlob((blob) => {
     if (!blob) return;
     const url = URL.createObjectURL(blob);
@@ -66,18 +62,17 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
   const prompt = app.imagePrompt || app.toolName || '';
 
   const handleDownload = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation(); // Don't open lightbox
+    e.stopPropagation();
     const name = prompt ? prompt.slice(0, 40).replace(/[^a-zA-Z0-9 ]/g, '').trim().replace(/\s+/g, '-') : 'crux-image';
     downloadWithWatermark(imageUrl, LogoWhite, `${name}.png`).catch(console.error);
   }, [imageUrl, prompt]);
 
-  // --- Loading shimmer state ---
   if (isRunning) {
     return (
       <div className="mt-3 mb-2 max-w-md">
         <div
           className={`image-gen-shimmer rounded-xl overflow-hidden border ${
-            isDark ? 'border-white/[0.06]' : 'border-black/[0.06]'
+            isDark ? 'border-white/6' : 'border-black/6'
           }`}
           style={{
             aspectRatio: app.imageAspectRatio === '16:9' ? '16/9'
@@ -92,7 +87,6 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
     );
   }
 
-  // --- Error state ---
   if (hasError) {
     return (
       <div className="mt-3 mb-2 max-w-md">
@@ -109,7 +103,6 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
     );
   }
 
-  // --- Warning state (no API key) ---
   if (hasWarning) {
     return (
       <div className="mt-3 mb-2 max-w-md">
@@ -126,7 +119,6 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
     );
   }
 
-  // --- Completed with image ---
   if (hasImage) {
     const aspectRatio = app.imageAspectRatio === '16:9' ? '16/9'
       : app.imageAspectRatio === '9:16' ? '9/16'
@@ -143,7 +135,6 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
           style={!imageLoaded && !imageError ? { aspectRatio, maxHeight: '400px' } : undefined}
           onClick={() => setLightboxOpen(true)}
         >
-          {/* Image — absolute + invisible while loading, normal flow once loaded */}
           <img
             src={imageUrl}
             alt={prompt}
@@ -163,7 +154,6 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
             </div>
           )}
 
-          {/* Download button — top-right, visible on hover */}
           {imageLoaded && (
             <button
               onClick={handleDownload}
@@ -178,7 +168,6 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
             </button>
           )}
 
-          {/* Watermark — Crux logo, bottom-right */}
           {imageLoaded && (
             <img
               src={LogoWhite}
@@ -190,7 +179,6 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
           )}
         </div>
 
-        {/* Lightbox */}
         {lightboxOpen && (
           <ImageLightbox
             src={imageUrl}
@@ -202,7 +190,6 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
     );
   }
 
-  // Fallback — no image, no error (shouldn't happen)
   return null;
 };
 
