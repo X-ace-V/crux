@@ -170,7 +170,7 @@ async function buildPromptParts(
 
   if (hasImages) {
     for (const img of imageUploads) {
-      const imageData = await getImageAsBase64(img.id);
+      const imageData = await getImageAsBase64(img.id, username);
 
       if (imageData) {
         parts.push({
