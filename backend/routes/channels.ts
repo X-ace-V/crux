@@ -127,7 +127,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   fastify.post(
     '/api/channels/telegram/connect',
     { config: { rateLimit: rl('unauthenticated') } },
-    async (_req: FastifyRequest, reply: FastifyReply) => {
+    async (req: FastifyRequest, reply: FastifyReply) => {
       const botToken = process.env.TELEGRAM_BOT_TOKEN;
       if (!botToken) {
         return reply.code(400).send({
@@ -144,7 +144,8 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       }
 
       try {
-        const telegram = new TelegramService(botToken);
+        const telegramSlug = (req as any).authUser?.slug || '';
+        const telegram = new TelegramService(botToken, telegramSlug);
         registerAdapter(telegram);
         await telegram.initialize();
 
@@ -307,7 +308,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
         await telegram.shutdown();
       } catch {}
       removeAdapter('telegram');
-      clearTelegramConfig();
+      // clearTelegramConfig requires a username — route is unauthenticated, so skip per-user clear
 
       sendSSE('telegram_status', { status: 'disconnected' });
       log.info('Telegram disconnected via API');
@@ -338,7 +339,8 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     }
 
     try {
-      const discord = new DiscordService(token);
+      const discordUsername = (req as any).authUser?.slug || '';
+      const discord = new DiscordService(token, discordUsername);
       registerAdapter(discord);
       await discord.initialize();
       log.info('Discord bot connected via API');
@@ -350,7 +352,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
 
   fastify.post('/api/channels/discord/disconnect', {
     preHandler: requireAuth, config: { rateLimit: rl('write') },
-  }, async (_req: FastifyRequest, _reply: FastifyReply) => {
+  }, async (req: FastifyRequest, _reply: FastifyReply) => {
     const discord = getAdapter('discord');
     if (!discord) {
       return { success: true, status: 'not_connected' };
@@ -360,7 +362,8 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       await discord.shutdown();
     } catch { /* ignore */ }
     removeAdapter('discord');
-    clearDiscordConfig();
+    const discordSlug = (req as any).authUser?.slug;
+    if (discordSlug) clearDiscordConfig(discordSlug);
 
     sendSSE('discord_status', { status: 'disconnected' });
     log.info('Discord disconnected via API');

@@ -27,5 +27,7 @@ export const requireAuth = async (req: FastifyRequest, reply: FastifyReply) => {
     (req as any).authUser.slug = userSlug;
   } catch (err) {
     log.error('Failed to resolve user slug:', err);
+    reply.code(HTTP_UNAUTHORIZED).send({ error: "Could not resolve user account" });
+    return;
   }
 };

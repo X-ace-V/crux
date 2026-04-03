@@ -3,11 +3,13 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { extensionState, type ExtensionProject, type ExtensionSession } from '../../services/browser-extension/extensionState.js';
+import { extensionState, getUserProjects, getUserSessions, type ExtensionProject, type ExtensionSession } from '../../services/browser-extension/extensionState.js';
 
 // GET /agent/projects
-export const listProjectsRoute = async (_req: FastifyRequest, _reply: FastifyReply) => {
-  const projects = Array.from(extensionState.projects.values());
+export const listProjectsRoute = async (req: FastifyRequest, reply: FastifyReply) => {
+  const username = (req as any).authUser?.slug;
+  if (!username) return reply.code(401).send({ error: 'Authentication required' });
+  const projects = getUserProjects(username);
 
   if (projects.length === 0) {
     const defaultProject: ExtensionProject = {
@@ -17,10 +19,11 @@ export const listProjectsRoute = async (_req: FastifyRequest, _reply: FastifyRep
       preferredCli: 'claude',
       selectedModel: '',
       enableChromeMcp: true,
+      username,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    extensionState.projects.set('default', defaultProject);
+    extensionState.projects.set(`${username}:default`, defaultProject);
     projects.push(defaultProject);
   }
 
@@ -42,10 +45,13 @@ export const createProjectRoute = async (
   }>,
   reply: FastifyReply,
 ) => {
+  const username = (req as any).authUser?.slug;
+  if (!username) return reply.code(401).send({ error: 'Authentication required' });
   const { id, name, rootPath, preferredCli, selectedModel, useCcr, enableChromeMcp } = req.body;
 
   const projectId = id || `proj-${Date.now()}`;
-  const existingProject = extensionState.projects.get(projectId);
+  const mapKey = `${username}:${projectId}`;
+  const existingProject = extensionState.projects.get(mapKey);
 
   const project: ExtensionProject = {
     id: projectId,
@@ -55,11 +61,12 @@ export const createProjectRoute = async (
     selectedModel: selectedModel ?? existingProject?.selectedModel,
     useCcr: useCcr ?? existingProject?.useCcr,
     enableChromeMcp: enableChromeMcp ?? existingProject?.enableChromeMcp ?? true,
+    username,
     createdAt: existingProject?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
 
-  extensionState.projects.set(projectId, project);
+  extensionState.projects.set(mapKey, project);
   return { project };
 };
 
@@ -96,8 +103,10 @@ export const listProjectSessionsRoute = async (
   req: FastifyRequest<{ Params: { projectId: string } }>,
   reply: FastifyReply,
 ) => {
+  const username = (req as any).authUser?.slug;
+  if (!username) return reply.code(401).send({ error: 'Authentication required' });
   const { projectId } = req.params;
-  const sessions = Array.from(extensionState.sessions.values())
+  const sessions = getUserSessions(username)
     .filter(extensionSession => extensionSession.projectId === projectId)
     .map(extensionSession => ({
       id: extensionSession.id,
@@ -119,12 +128,14 @@ export const createProjectSessionRoute = async (
   }>,
   reply: FastifyReply,
 ) => {
+  const username = (req as any).authUser?.slug;
+  if (!username) return reply.code(401).send({ error: 'Authentication required' });
+
   const { projectId } = req.params;
   const { engineName, name } = req.body;
 
   const sessionId = `agent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-  const username = (req as any).authUser?.slug || '';
   const session: ExtensionSession = {
     id: sessionId,
     projectId,

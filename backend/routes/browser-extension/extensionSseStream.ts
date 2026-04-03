@@ -1,6 +1,6 @@
 // routes/browser-extension/extensionSseStream.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { extensionState, type ExtensionSession } from '../../services/browser-extension/extensionState.js';
+import { extensionState, getSessionForUser, type ExtensionSession } from '../../services/browser-extension/extensionState.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('EXT-STREAM');
@@ -11,11 +11,18 @@ export const streamRoute = (
   reply: FastifyReply,
 ): void => {
   const { sessionId } = req.params;
+  const username = (req as any).authUser?.slug;
 
   // CRITICAL: Tell Fastify we're handling the response ourselves
   reply.hijack();
 
   const { raw } = reply;
+
+  if (!username) {
+    raw.writeHead(401, { 'Content-Type': 'text/plain' });
+    raw.end('Authentication required');
+    return;
+  }
   const origin = req.headers.origin || '*';
 
   raw.writeHead(200, {
@@ -26,8 +33,9 @@ export const streamRoute = (
     'Access-Control-Allow-Credentials': 'true',
   });
 
-  let extensionSession = extensionState.sessions.get(sessionId);
+  let extensionSession = getSessionForUser(sessionId, username);
   if (!extensionSession) {
+    // Create a placeholder owned by this user — will be populated when act is called
     const placeholderSession: ExtensionSession = {
       id: sessionId,
       projectId: '',
@@ -36,7 +44,7 @@ export const streamRoute = (
       engineName: '',
       provider: '',
       model: '',
-      username: '',
+      username,
       opencodeState: null,
       messages: [],
       sseClients: new Set(),
@@ -61,7 +69,7 @@ export const streamRoute = (
   raw.write(connectPayload);
 
   req.raw.on('close', () => {
-    const extensionSession = extensionState.sessions.get(sessionId);
+    const extensionSession = getSessionForUser(sessionId, username);
     if (extensionSession) {
       extensionSession.sseClients.delete(raw);
       log.info(`Extension SSE disconnected for session ${sessionId} (${extensionSession.sseClients.size} clients)`);

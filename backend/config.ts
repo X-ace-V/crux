@@ -64,5 +64,7 @@ export const getUserPaths = (username: string) => {
     pairingStorePath: path.join(userDir, 'channels', 'pairing-store.json'),
     telegramConfigPath: path.join(userDir, 'channels', 'telegram-config.json'),
     telegramSessionPath: path.join(userDir, 'channels', 'telegram-session'),
+    discordConfigPath: path.join(userDir, 'channels', 'discord-config.json'),
+    browserAgentDir: path.join(userDir, 'browser-agent'),
   };
 };

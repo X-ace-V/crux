@@ -2,9 +2,6 @@
 
 import type { ServerResponse } from 'http';
 import type { SessionState } from '../../state.js';
-import fs from 'fs';
-import path from 'path';
-import { CRUX_DATA_DIR } from '../../config.js';
 
 export interface ExtensionProject {
   id: string;
@@ -14,6 +11,7 @@ export interface ExtensionProject {
   selectedModel?: string;
   useCcr?: boolean;
   enableChromeMcp?: boolean;
+  username: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -56,44 +54,35 @@ interface BrowserExtensionStateStore {
   projects: Map<string, ExtensionProject>;
   sessions: Map<string, ExtensionSession>;
   usedPorts: Set<number>;
-  resolvedUsername: string | null;
 }
 
 export const extensionState: BrowserExtensionStateStore = {
   projects: new Map(),
   sessions: new Map(),
   usedPorts: new Set(),
-  resolvedUsername: null,
 };
 
-export const resolveExtensionUsername = (): string | null => {
-  if (extensionState.resolvedUsername) return extensionState.resolvedUsername;
+// ── User-Scoped Access Helpers ──
 
-  try {
-    const userDirectories = fs.readdirSync(CRUX_DATA_DIR, { withFileTypes: true });
-    for (const userDirectory of userDirectories) {
-      if (!userDirectory.isDirectory()) continue;
-
-      const modelsPath = path.join(CRUX_DATA_DIR, userDirectory.name, 'models.json');
-      if (fs.existsSync(modelsPath)) {
-        try {
-          const providerConfig = JSON.parse(fs.readFileSync(modelsPath, 'utf-8'));
-          const hasConfiguredProviderKey = Object.values(providerConfig).some((providerEntry: any) => providerEntry?.apiKey);
-
-          if (hasConfiguredProviderKey) {
-            extensionState.resolvedUsername = userDirectory.name;
-            return userDirectory.name;
-          }
-        } catch {}
-      }
-    }
-  } catch {}
-
-  return null;
+export const getSessionForUser = (sessionId: string, username: string): ExtensionSession | undefined => {
+  const session = extensionState.sessions.get(sessionId);
+  if (!session || session.username !== username) return undefined;
+  return session;
 };
+
+export const getProjectForUser = (projectId: string, username: string): ExtensionProject | undefined => {
+  const project = extensionState.projects.get(projectId);
+  if (!project || project.username !== username) return undefined;
+  return project;
+};
+
+export const getUserSessions = (username: string): ExtensionSession[] =>
+  Array.from(extensionState.sessions.values()).filter(session => session.username === username);
+
+export const getUserProjects = (username: string): ExtensionProject[] =>
+  Array.from(extensionState.projects.values()).filter(project => project.username === username);
 
 export type AgentProject = ExtensionProject;
 export type AgentMessage = ExtensionMessage;
 export type AgentSession = ExtensionSession;
 export const agentState = extensionState;
-export const resolveAgentUsername = resolveExtensionUsername;

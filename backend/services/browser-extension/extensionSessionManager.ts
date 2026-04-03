@@ -5,8 +5,8 @@ import path from 'path';
 import fs from 'fs';
 import { spawn } from 'child_process';
 import { createSessionState, type SessionState } from '../../state.js';
-import { extensionState, type ExtensionSession } from './extensionState.js';
-import { AGENT_OPENCODE_BASE_PORT, MAX_AGENT_SESSIONS, CRUX_DATA_DIR, PORT, OPENCODE_CMD } from '../../config.js';
+import { extensionState, getSessionForUser, type ExtensionSession } from './extensionState.js';
+import { AGENT_OPENCODE_BASE_PORT, MAX_AGENT_SESSIONS, PORT, OPENCODE_CMD, getUserPaths } from '../../config.js';
 import {
   createClient,
   authenticate,
@@ -49,8 +49,9 @@ const PROVIDER_API_KEY_ENV_BY_ID: Record<string, string> = {
   minimax: 'MINIMAX_API_KEY',
 };
 
-let currentSessionId: string | null = null;
-let previousSessionId: string | null = null;
+// Per-user session rotation — keyed by username
+const currentSessionByUser = new Map<string, string>();
+const previousSessionByUser = new Map<string, string>();
 
 const buildExtensionOpencodeConfig = () => ({
   permission: {
@@ -98,8 +99,9 @@ const allocatePort = async (): Promise<number> => {
   throw new Error('No available ports for browser extension agent session');
 };
 
-const getExtensionWorkDir = (): string => {
-  const workDirectory = path.join(CRUX_DATA_DIR, 'browser-agent');
+const getExtensionWorkDir = (username?: string): string => {
+  if (!username) throw new Error('getExtensionWorkDir requires a username');
+  const workDirectory = getUserPaths(username).browserAgentDir;
   fs.mkdirSync(workDirectory, { recursive: true });
   return workDirectory;
 };
@@ -168,22 +170,24 @@ const startExtensionOpencodeServer = (
   });
 };
 
-async function rotateActiveSession(newSessionId: string): Promise<void> {
-  if (newSessionId === currentSessionId) return;
-  if (newSessionId === previousSessionId) {
-    const oldCurrent = currentSessionId;
-    currentSessionId = newSessionId;
-    previousSessionId = oldCurrent;
+async function rotateActiveSession(username: string, newSessionId: string): Promise<void> {
+  const currentId = currentSessionByUser.get(username) || null;
+  const previousId = previousSessionByUser.get(username) || null;
+
+  if (newSessionId === currentId) return;
+  if (newSessionId === previousId) {
+    currentSessionByUser.set(username, newSessionId);
+    if (currentId) previousSessionByUser.set(username, currentId);
     return;
   }
 
-  if (previousSessionId && previousSessionId !== currentSessionId) {
-    log.info(`Destroying previous session: ${previousSessionId}`);
-    await destroyExtensionSession(previousSessionId);
+  if (previousId && previousId !== currentId) {
+    log.info(`Destroying previous session: ${previousId}`);
+    await destroyExtensionSession(previousId);
   }
 
-  previousSessionId = currentSessionId;
-  currentSessionId = newSessionId;
+  if (currentId) previousSessionByUser.set(username, currentId);
+  currentSessionByUser.set(username, newSessionId);
 }
 
 export const getOrCreateExtensionSession = async (
@@ -194,6 +198,10 @@ export const getOrCreateExtensionSession = async (
   username?: string,
 ): Promise<ExtensionSession> => {
   const existingSession = extensionState.sessions.get(sessionId);
+  // Reject if session exists but belongs to a different user
+  if (existingSession && username && existingSession.username && existingSession.username !== username) {
+    throw new Error('Session belongs to a different user');
+  }
   if (existingSession?.opencodeState?.client && existingSession.opencodeState.serverProcess) {
     if (existingSession.provider !== provider || existingSession.model !== model) {
       existingSession.provider = provider;
@@ -207,11 +215,11 @@ export const getOrCreateExtensionSession = async (
         }
       }
     }
-    await rotateActiveSession(sessionId);
+    await rotateActiveSession(username || '', sessionId);
     return existingSession;
   }
 
-  await rotateActiveSession(sessionId);
+  await rotateActiveSession(username || '', sessionId);
 
   log.info(`Creating extension session: ${sessionId} (${provider}/${model})`);
 
@@ -247,7 +255,7 @@ export const getOrCreateExtensionSession = async (
   extensionState.sessions.set(sessionId, extensionSession);
 
   try {
-    const workingDirectory = getExtensionWorkDir();
+    const workingDirectory = getExtensionWorkDir(username);
     const opencodeConfig = buildExtensionOpencodeConfig();
     const serverUrl = await startExtensionOpencodeServer(sessionState, workingDirectory, opencodeConfig);
     log.info(`Extension OpenCode server started on ${serverUrl}`);
@@ -418,7 +426,8 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
   }
 }
 
-export const getExtensionSession = (sessionId: string): ExtensionSession | undefined => {
+export const getExtensionSession = (sessionId: string, username?: string): ExtensionSession | undefined => {
+  if (username) return getSessionForUser(sessionId, username);
   return extensionState.sessions.get(sessionId);
 };
 
@@ -429,8 +438,8 @@ export const destroyAllExtensionSessions = async (): Promise<void> => {
   for (const sessionId of sessionIds) {
     await destroyExtensionSession(sessionId);
   }
-  currentSessionId = null;
-  previousSessionId = null;
+  currentSessionByUser.clear();
+  previousSessionByUser.clear();
 };
 
 export const destroyExtensionSession = async (sessionId: string): Promise<void> => {
@@ -455,8 +464,11 @@ export const destroyExtensionSession = async (sessionId: string): Promise<void> 
 
   extensionState.sessions.delete(sessionId);
 
-  if (currentSessionId === sessionId) currentSessionId = null;
-  if (previousSessionId === sessionId) previousSessionId = null;
+  const sessionOwner = extensionSession.username;
+  if (sessionOwner) {
+    if (currentSessionByUser.get(sessionOwner) === sessionId) currentSessionByUser.delete(sessionOwner);
+    if (previousSessionByUser.get(sessionOwner) === sessionId) previousSessionByUser.delete(sessionOwner);
+  }
 };
 
 export const getAgentSession = getExtensionSession;

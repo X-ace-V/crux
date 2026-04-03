@@ -42,15 +42,17 @@ export class TelegramService implements ChannelAdapter {
   private bot: Telegraf;
   private connected = false;
   private botUsername = '';
+  private ownerUsername: string;
 
   private sendQueues = new Map<string, SendQueueEntry[]>();
   private sendQueueActive = new Map<string, boolean>();
 
-  constructor(botToken: string) {
+  constructor(botToken: string, username: string = '') {
     if (!botToken) {
       throw new Error('TELEGRAM_BOT_TOKEN is required. Get it from @BotFather on Telegram.');
     }
     this.bot = new Telegraf(botToken);
+    this.ownerUsername = username;
   }
 
   isConnected(): boolean {
@@ -102,7 +104,7 @@ export class TelegramService implements ChannelAdapter {
       botToken: (this.bot as any).token,
       botUsername: this.botUsername,
     };
-    saveTelegramConfig(config);
+    if (this.ownerUsername) saveTelegramConfig(this.ownerUsername, config);
 
     log.info(`Bot started: @${this.botUsername}`);
     sendSSE('telegram_status', { status: 'connected', botUsername: this.botUsername });

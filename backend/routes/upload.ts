@@ -112,11 +112,21 @@ export interface UploadedImage {
   sandboxFilePath?: string | null;
 }
 
-// In-memory store for upload metadata (could move to database if needed)
-const uploadedImages = new Map<string, UploadedImage>();
+// Per-user in-memory cache for upload metadata — keyed by username then image ID
+const uploadedImagesByUser = new Map<string, Map<string, UploadedImage>>();
 
-export const getUploadedImage = (id: string): UploadedImage | undefined => {
-  return uploadedImages.get(id);
+const getUserImageCache = (username: string): Map<string, UploadedImage> => {
+  let cache = uploadedImagesByUser.get(username);
+  if (!cache) {
+    cache = new Map();
+    uploadedImagesByUser.set(username, cache);
+  }
+  return cache;
+};
+
+export const getUploadedImage = (id: string, username?: string): UploadedImage | undefined => {
+  if (!username) return undefined;
+  return getUserImageCache(username).get(id);
 };
 
 export const uploadImageRoute = async (
@@ -240,7 +250,7 @@ export const uploadImageRoute = async (
       sandboxFilePath,
     };
 
-    uploadedImages.set(id, uploadedImage);
+    getUserImageCache(username).set(id, uploadedImage);
     if (username) {
       try {
         saveUploadedImage(username, {
@@ -278,9 +288,13 @@ export const getImageRoute = async (
   const { id } = req.params;
   const username = (req as any).authUser?.slug;
 
-  let image = uploadedImages.get(id);
+  if (!username) {
+    return reply.code(401).send({ error: 'Authentication required' });
+  }
 
-  if (!image && username) {
+  let image = getUserImageCache(username).get(id);
+
+  if (!image) {
     const dbImage = getUploadedImageFromDb(username, id);
     if (dbImage) {
       image = {
@@ -294,7 +308,7 @@ export const getImageRoute = async (
         isVideo: dbImage.mimeType.startsWith('video/'),
         isAudio: dbImage.mimeType.startsWith('audio/'),
       };
-      uploadedImages.set(id, image);
+      getUserImageCache(username).set(id, image);
     }
   }
 
@@ -335,7 +349,7 @@ export const registerGeneratedImage = (
     isVideo: false,
     isAudio: false,
   };
-  uploadedImages.set(id, image);
+  getUserImageCache(username).set(id, image);
   try {
     saveUploadedImage(username, {
       id,
@@ -353,9 +367,14 @@ export const registerGeneratedImage = (
 };
 
 export const getImageAsBase64 = async (id: string, username?: string): Promise<{ data: string; mimeType: string } | null> => {
-  let image = uploadedImages.get(id);
+  if (!username) {
+    log.warn(`getImageAsBase64 called without username for id: ${id}`);
+    return null;
+  }
 
-  if (!image && username) {
+  let image = getUserImageCache(username).get(id);
+
+  if (!image) {
     const dbImage = getUploadedImageFromDb(username, id);
     if (dbImage) {
       image = {
@@ -369,7 +388,7 @@ export const getImageAsBase64 = async (id: string, username?: string): Promise<{
         isVideo: dbImage.mimeType.startsWith('video/'),
         isAudio: dbImage.mimeType.startsWith('audio/'),
       };
-      uploadedImages.set(id, image);
+      getUserImageCache(username).set(id, image);
     }
   }
 

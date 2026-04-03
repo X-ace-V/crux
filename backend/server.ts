@@ -116,7 +116,7 @@ const shutdownRegisteredAdapter = async (adapterName: 'telegram' | 'discord'): P
 
 const runBackgroundUserCatchUp = async (): Promise<void> => {
   const userDirectories = fs.readdirSync(CRUX_DATA_DIR, { withFileTypes: true });
-  const { initDatabase } = await import('./services/storage/database.js');
+  const { initDatabase, closeDatabase } = await import('./services/storage/database.js');
   const { catchUpPendingSummaries } = await import('./services/ai/dailySummary.js');
 
   for (const userDirectory of userDirectories) {
@@ -127,6 +127,8 @@ const runBackgroundUserCatchUp = async (): Promise<void> => {
 
     await initDatabase(userDirectory.name);
     await catchUpPendingSummaries();
+    // Close the connection after catch-up to avoid holding resources for inactive users
+    closeDatabase(userDirectory.name);
     log.info(`Background catch-up complete for user: ${userDirectory.name}`);
   }
 };

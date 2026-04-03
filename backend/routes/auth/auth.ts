@@ -116,10 +116,18 @@ fetch('/api/auth/sign-in/social', {
     { preHandler: requireAuth, config: { rateLimit: rl('auth') } },
     async (req, reply) => {
       const userId = (req as any).authUser?.id;
+      const userSlug = (req as any).authUser?.slug;
 
       if (userId) {
         const stopped = await stopUserSessions(userId);
         log.info(`Logout cleanup: stopped ${stopped} session(s) for user ${userId}`);
+      }
+
+      // Close the user's SQLite connection so the next login gets a fresh one
+      if (userSlug) {
+        const { closeDatabase } = await import('../../services/storage/database.js');
+        closeDatabase(userSlug);
+        log.info(`Closed database for user: ${userSlug}`);
       }
 
       // SSE clients disconnect on navigation — clear the active session reference immediately

@@ -1,6 +1,6 @@
 // routes/browser-extension/extensionSessions.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { extensionState } from '../../services/browser-extension/extensionState.js';
+import { getSessionForUser } from '../../services/browser-extension/extensionState.js';
 import { destroyExtensionSession } from '../../services/browser-extension/extensionSessionManager.js';
 import {
   listSessionsPaginated,
@@ -44,9 +44,10 @@ export const getSessionRoute = async (
   reply: FastifyReply,
 ) => {
   const username = (req as any).authUser?.slug;
+  if (!username) return reply.code(401).send({ error: 'Authentication required' });
   const { sessionId } = req.params;
 
-  const inMemorySession = extensionState.sessions.get(sessionId);
+  const inMemorySession = getSessionForUser(sessionId, username);
   if (inMemorySession) {
     return {
       session: {
@@ -64,11 +65,9 @@ export const getSessionRoute = async (
     };
   }
 
-  if (username) {
-    const dbSession = getDbSession(username, sessionId);
-    if (dbSession) {
-      return { session: dbSession };
-    }
+  const dbSession = getDbSession(username, sessionId);
+  if (dbSession) {
+    return { session: dbSession };
   }
 
   return reply.code(404).send({ error: 'Session not found' });
@@ -77,18 +76,19 @@ export const getSessionRoute = async (
 // DELETE /agent/sessions/:sessionId
 export const deleteSessionRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string } }>,
-  _reply: FastifyReply,
+  reply: FastifyReply,
 ) => {
   const username = (req as any).authUser?.slug;
+  if (!username) return reply.code(401).send({ error: 'Authentication required' });
   const { sessionId } = req.params;
 
-  if (extensionState.sessions.has(sessionId)) {
+  // Only destroy if this user owns the in-memory session
+  const owned = getSessionForUser(sessionId, username);
+  if (owned) {
     await destroyExtensionSession(sessionId);
   }
 
-  if (username) {
-    deleteSessionFromDb(username, sessionId);
-  }
+  deleteSessionFromDb(username, sessionId);
 
   return { success: true };
 };
@@ -99,9 +99,10 @@ export const resetSessionRoute = async (
   reply: FastifyReply,
 ) => {
   const username = (req as any).authUser?.slug;
+  if (!username) return reply.code(401).send({ error: 'Authentication required' });
   const { sessionId } = req.params;
-  const extensionSession = extensionState.sessions.get(sessionId);
 
+  const extensionSession = getSessionForUser(sessionId, username);
   if (!extensionSession) {
     return reply.code(404).send({ error: 'Session not found' });
   }
@@ -111,9 +112,7 @@ export const resetSessionRoute = async (
   extensionSession.streamBuffer = '';
   extensionSession.activeRequestId = null;
 
-  if (username) {
-    deleteMessagesForSession(username, sessionId);
-  }
+  deleteMessagesForSession(username, sessionId);
 
   return {
     session: {
@@ -131,53 +130,49 @@ export const historyRoute = async (
   _reply: FastifyReply,
 ) => {
   const username = (req as any).authUser?.slug;
+  if (!username) return { messages: [], hasMore: false };
   const { sessionId } = req.params;
   const limit = Math.min(Math.max(parseInt(req.query.limit || String(DEFAULT_HISTORY_PAGE_SIZE), 10) || DEFAULT_HISTORY_PAGE_SIZE, 1), MAX_HISTORY_PAGE_SIZE);
-  const cursor = req.query.cursor || undefined;
 
-  if (username) {
-    const { messages, hasMore } = getMessagesWithParts(username, sessionId, limit);
+  const { messages, hasMore } = getMessagesWithParts(username, sessionId, limit);
 
-    for (const message of messages) {
-      if (message.role !== 'user' || !message.metadata) continue;
-      try {
-        const meta = typeof message.metadata === 'string' ? JSON.parse(message.metadata) : message.metadata;
-        if (!meta.images || !Array.isArray(meta.images)) continue;
-        const enriched = await Promise.all(
-          meta.images.map(async (img: any) => {
-            const data = await getImageAsBase64(img.id, username);
-            return {
-              id: img.id,
-              name: img.name || '',
-              mimeType: data?.mimeType || 'image/png',
-              url: data ? `data:${data.mimeType};base64,${data.data}` : undefined,
-            };
-          }),
-        );
-        (message as any).images = enriched.filter((image: any) => image.url);
-      } catch { /* skip */ }
-    }
-
-    for (const message of messages) {
-      if (message.role !== 'assistant' || !message.parts) continue;
-      for (const part of message.parts) {
-        if (part.type !== 'tool' || !part.data?.screenshotId) continue;
-        try {
-          const data = await getImageAsBase64(part.data.screenshotId, username);
-          if (data) {
-            part.data.screenshotDataUrl = `data:${data.mimeType};base64,${data.data}`;
-          }
-        } catch { /* skip */ }
-      }
-    }
-
-    const nextCursor = hasMore && messages.length > 0
-      ? messages[messages.length - 1].createdAt
-      : null;
-    return { messages, nextCursor, hasMore };
+  for (const message of messages) {
+    if (message.role !== 'user' || !message.metadata) continue;
+    try {
+      const meta = typeof message.metadata === 'string' ? JSON.parse(message.metadata) : message.metadata;
+      if (!meta.images || !Array.isArray(meta.images)) continue;
+      const enriched = await Promise.all(
+        meta.images.map(async (img: any) => {
+          const data = await getImageAsBase64(img.id, username);
+          return {
+            id: img.id,
+            name: img.name || '',
+            mimeType: data?.mimeType || 'image/png',
+            url: data ? `data:${data.mimeType};base64,${data.data}` : undefined,
+          };
+        }),
+      );
+      (message as any).images = enriched.filter((image: any) => image.url);
+    } catch { /* skip */ }
   }
 
-  return { messages: [], hasMore: false };
+  for (const message of messages) {
+    if (message.role !== 'assistant' || !message.parts) continue;
+    for (const part of message.parts) {
+      if (part.type !== 'tool' || !part.data?.screenshotId) continue;
+      try {
+        const data = await getImageAsBase64(part.data.screenshotId, username);
+        if (data) {
+          part.data.screenshotDataUrl = `data:${data.mimeType};base64,${data.data}`;
+        }
+      } catch { /* skip */ }
+    }
+  }
+
+  const nextCursor = hasMore && messages.length > 0
+    ? messages[messages.length - 1].createdAt
+    : null;
+  return { messages, nextCursor, hasMore };
 };
 
 // GET /agent/sessions/:sessionId/claude-info
@@ -185,9 +180,11 @@ export const claudeInfoRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string } }>,
   reply: FastifyReply,
 ) => {
+  const username = (req as any).authUser?.slug;
+  if (!username) return reply.code(401).send({ error: 'Authentication required' });
   const { sessionId } = req.params;
-  const extensionSession = extensionState.sessions.get(sessionId);
 
+  const extensionSession = getSessionForUser(sessionId, username);
   if (!extensionSession) {
     return reply.code(404).send({ error: 'Session not found' });
   }

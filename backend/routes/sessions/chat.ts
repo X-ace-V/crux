@@ -136,6 +136,7 @@ interface ChatBody {
 async function buildPromptParts(
   message: string,
   images?: ChatImage[],
+  username?: string,
 ): Promise<Array<{ type: 'text'; text: string } | { type: 'file'; url: string; mime: string; name?: string }>> {
   const parts: Array<{ type: 'text'; text: string } | { type: 'file'; url: string; mime: string; name?: string }> = [];
 
@@ -145,7 +146,7 @@ async function buildPromptParts(
 
   if (images && images.length > 0) {
     for (const img of images) {
-      const uploaded = getUploadedImage(img.id);
+      const uploaded = getUploadedImage(img.id, username);
       if (!uploaded) continue;
 
       if (uploaded.isVideo || uploaded.isAudio) {
@@ -196,7 +197,7 @@ async function buildPromptParts(
 
     const imagePathLines: string[] = [];
     for (const img of imageUploads) {
-      const uploaded = getUploadedImage(img.id);
+      const uploaded = getUploadedImage(img.id, username);
       if (uploaded) {
         imagePathLines.push(`The uploaded image file is available at: ./${uploaded.originalName}`);
       }
@@ -428,7 +429,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     // Keep the persistent copy in uploads dir so images survive sandbox cleanup.
     if (activeState.isSandboxMode && activeState.sandboxPath && images && images.length > 0) {
       for (const img of images) {
-        const uploaded = getUploadedImage(img.id);
+        const uploaded = getUploadedImage(img.id, chatSlug);
         if (uploaded && !uploaded.sandboxFilePath) {
           const sandboxFilePath = path.join(activeState.sandboxPath, uploaded.originalName);
           fs.copyFileSync(uploaded.path, sandboxFilePath);
@@ -507,7 +508,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       });
     }
 
-    const parts = await buildPromptParts(message, images);
+    const parts = await buildPromptParts(message, images, chatSlug);
 
     const currentSystemPrompt = activeState.isSandboxMode
       ? generateSandboxSystemPrompt(model, provider)

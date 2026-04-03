@@ -100,14 +100,36 @@ export interface StoredFileDiffPart {
 
 export type StoredMessagePart = StoredReasoningPart | StoredTextPart | StoredToolCallPart | StoredFileDiffPart;
 
-// ============================================
-// SQLite database instance
-// ============================================
+// ── Per-User SQLite Connection Pool ──
 
-let db: Database.Database;
+interface PreparedStatements {
+  insertSession: Database.Statement;
+  getSession: Database.Statement;
+  getAllSessions: Database.Statement;
+  updateSessionTitle: Database.Statement;
+  deleteSession: Database.Statement;
+  insertMessage: Database.Statement;
+  upsertPart: Database.Statement;
+  getSessionsNeedingSummary: Database.Statement;
+}
 
-const createTables = () => {
-  db.exec(`
+interface UserDbConnection {
+  db: Database.Database;
+  stmts: PreparedStatements;
+}
+
+const connections = new Map<string, UserDbConnection>();
+let activeUsername: string | null = null;
+
+const active = (): UserDbConnection => {
+  if (!activeUsername) throw new Error('No active database — call initDatabase first');
+  const connection = connections.get(activeUsername);
+  if (!connection) throw new Error(`Database not initialized for: ${activeUsername}`);
+  return connection;
+};
+
+const createTablesOn = (database: Database.Database) => {
+  database.exec(`
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,
       user_id TEXT,
@@ -154,15 +176,39 @@ const createTables = () => {
 
   // Migration: add user_id column if missing (for existing databases)
   try {
-    db.exec(`ALTER TABLE sessions ADD COLUMN user_id TEXT`);
+    database.exec(`ALTER TABLE sessions ADD COLUMN user_id TEXT`);
     log.info('Added user_id column to sessions table');
   } catch {
     // Column already exists — ignore
   }
 
   // Index on user_id (must come after ALTER in case column was just added)
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);`);
+  database.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);`);
 };
+
+const prepareStatementsOn = (database: Database.Database): PreparedStatements => ({
+  insertSession: database.prepare(`
+    INSERT INTO sessions (id, user_id, title, mode, folder_path, sandbox_path, opencode_session_id, opencode_project_id, needs_summary, created_at, updated_at)
+    VALUES (@id, @userId, @title, @mode, @folderPath, @sandboxPath, @opencodeSessionId, @opencodeProjectId, @needsSummary, @createdAt, @updatedAt)
+  `),
+  getSession: database.prepare(`SELECT * FROM sessions WHERE id = ?`),
+  getAllSessions: database.prepare(`SELECT * FROM sessions ORDER BY created_at DESC`),
+  updateSessionTitle: database.prepare(`UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?`),
+  deleteSession: database.prepare(`DELETE FROM sessions WHERE id = ?`),
+  insertMessage: database.prepare(`
+    INSERT INTO messages (session_id, id, role, content, images, final_text, final_reasoning, timestamp)
+    VALUES (@sessionId, @id, @role, @content, @images, @finalText, @finalReasoning, @timestamp)
+  `),
+  upsertPart: database.prepare(`
+    INSERT INTO message_parts (session_id, message_id, id, type, data, part_order, timestamp)
+    VALUES (@sessionId, @messageId, @id, @type, @data, @partOrder, @timestamp)
+    ON CONFLICT(session_id, message_id, id) DO UPDATE SET
+      data = @data, part_order = @partOrder, timestamp = @timestamp
+  `),
+  getSessionsNeedingSummary: database.prepare(
+    `SELECT * FROM sessions WHERE needs_summary = 1`
+  ),
+});
 
 /**
  * Derive toolCalls and fileDiffs from the parts array.
@@ -227,6 +273,7 @@ const rowToMessage = (
 
 /** Load all messages for a session */
 const loadMessages = (sessionId: string): Message[] => {
+  const { db } = active();
   const msgRows = db.prepare(
     `SELECT * FROM messages WHERE session_id = ? ORDER BY rowid ASC`
   ).all(sessionId);
@@ -267,68 +314,51 @@ const rowToSession = (row: any, messages: Message[]): ChatSession => ({
   needsSummary: row.needs_summary === 1,
 });
 
-let stmts: {
-  insertSession: Database.Statement;
-  getSession: Database.Statement;
-  getAllSessions: Database.Statement;
-  updateSessionTitle: Database.Statement;
-  deleteSession: Database.Statement;
-  insertMessage: Database.Statement;
-  upsertPart: Database.Statement;
-  getSessionsNeedingSummary: Database.Statement;
-};
-
-const prepareStatements = () => {
-  stmts = {
-    insertSession: db.prepare(`
-      INSERT INTO sessions (id, user_id, title, mode, folder_path, sandbox_path, opencode_session_id, opencode_project_id, needs_summary, created_at, updated_at)
-      VALUES (@id, @userId, @title, @mode, @folderPath, @sandboxPath, @opencodeSessionId, @opencodeProjectId, @needsSummary, @createdAt, @updatedAt)
-    `),
-    getSession: db.prepare(`SELECT * FROM sessions WHERE id = ?`),
-    getAllSessions: db.prepare(`SELECT * FROM sessions ORDER BY created_at DESC`),
-    updateSessionTitle: db.prepare(`UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?`),
-    deleteSession: db.prepare(`DELETE FROM sessions WHERE id = ?`),
-    insertMessage: db.prepare(`
-      INSERT INTO messages (session_id, id, role, content, images, final_text, final_reasoning, timestamp)
-      VALUES (@sessionId, @id, @role, @content, @images, @finalText, @finalReasoning, @timestamp)
-    `),
-    upsertPart: db.prepare(`
-      INSERT INTO message_parts (session_id, message_id, id, type, data, part_order, timestamp)
-      VALUES (@sessionId, @messageId, @id, @type, @data, @partOrder, @timestamp)
-      ON CONFLICT(session_id, message_id, id) DO UPDATE SET
-        data = @data, part_order = @partOrder, timestamp = @timestamp
-    `),
-    getSessionsNeedingSummary: db.prepare(
-      `SELECT * FROM sessions WHERE needs_summary = 1`
-    ),
-  };
-};
-
 /**
  * Initialize per-user SQLite database.
+ * Opens a new connection if this user has not been seen, otherwise switches active user.
  * @param username — the user's slug (folder name under Crux/)
  */
 export const initDatabase = async (username?: string): Promise<void> => {
-  // If already initialized for this user, skip
-  if (db) return;
-
   if (!username) {
     throw new Error('[DATABASE] initDatabase requires a username (per-user SQLite)');
   }
 
+  // Already initialized for this user — just switch active
+  if (connections.has(username)) {
+    activeUsername = username;
+    return;
+  }
+
   const sqlitePath = getUserPaths(username).sqlitePath;
   ensureParentDir(sqlitePath);
-  db = new Database(sqlitePath);
+  const newDb = new Database(sqlitePath);
 
   // Performance: WAL mode + busy timeout for concurrency
-  db.pragma('journal_mode = WAL');
-  db.pragma('busy_timeout = 5000');
-  db.pragma('foreign_keys = ON');
+  newDb.pragma('journal_mode = WAL');
+  newDb.pragma('busy_timeout = 5000');
+  newDb.pragma('foreign_keys = ON');
 
-  createTables();
-  prepareStatements();
+  createTablesOn(newDb);
+  const newStmts = prepareStatementsOn(newDb);
+
+  connections.set(username, { db: newDb, stmts: newStmts });
+  activeUsername = username;
 
   log.info('SQLite initialized at', sqlitePath);
+};
+
+/**
+ * Close and remove a user's database connection.
+ * Called on logout to ensure the next user gets a fresh connection.
+ */
+export const closeDatabase = (username: string): void => {
+  const connection = connections.get(username);
+  if (!connection) return;
+  try { connection.db.close(); } catch {}
+  connections.delete(username);
+  if (activeUsername === username) activeUsername = null;
+  log.info(`Closed database for user: ${username}`);
 };
 
 export const createSession = async (
@@ -338,6 +368,7 @@ export const createSession = async (
   sandboxPath: string | null = null,
   userId: string | null = null
 ): Promise<ChatSession> => {
+  const { stmts } = active();
   const now = new Date().toISOString();
   stmts.insertSession.run({
     id,
@@ -362,6 +393,7 @@ export const createSession = async (
 };
 
 export const getSession = async (id: string): Promise<ChatSession | null> => {
+  const { stmts } = active();
   const row = stmts.getSession.get(id) as any;
   if (!row) return null;
   const messages = loadMessages(id);
@@ -369,6 +401,7 @@ export const getSession = async (id: string): Promise<ChatSession | null> => {
 };
 
 export const getAllSessions = async (): Promise<ChatSession[]> => {
+  const { stmts } = active();
   const rows = stmts.getAllSessions.all() as any[];
   // For listing, don't load messages (performance)
   return rows.map(row => rowToSession(row, []));
@@ -380,6 +413,7 @@ export const getSessionsPaginated = async (
   cursor?: string,
   search?: string
 ): Promise<{ sessions: (ChatSession & { messageCount: number; firstMessage: string | null })[]; hasMore: boolean }> => {
+  const { db } = active();
   const baseSelect = `SELECT s.*,
     (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count,
     (SELECT m.content FROM messages m WHERE m.session_id = s.id AND m.role = 'user' ORDER BY m.rowid ASC LIMIT 1) AS first_message
@@ -420,6 +454,7 @@ export const updateSession = async (
   id: string,
   updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'opencodeProjectId' | 'folderPath' | 'mode' | 'needsSummary' | 'sandboxPath'>>
 ): Promise<ChatSession | null> => {
+  const { db, stmts } = active();
   const row = stmts.getSession.get(id) as any;
   if (!row) return null;
 
@@ -443,6 +478,7 @@ export const updateSession = async (
 };
 
 export const deleteSession = async (id: string): Promise<boolean> => {
+  const { stmts } = active();
   const result = stmts.deleteSession.run(id);
   if (result.changes === 0) return false;
   log.debug(`Deleted session: ${id}`);
@@ -455,6 +491,7 @@ export const addMessage = async (
   sessionId: string,
   message: Omit<Message, 'timestamp'>
 ): Promise<Message | null> => {
+  const { db, stmts } = active();
   const row = stmts.getSession.get(sessionId) as any;
   if (!row) {
     log.error(`addMessage: Session not found: ${sessionId}`);
@@ -505,6 +542,7 @@ export const addMessages = async (
   sessionId: string,
   messages: Omit<Message, 'timestamp'>[]
 ): Promise<Message[]> => {
+  const { db, stmts } = active();
   const row = stmts.getSession.get(sessionId) as any;
   if (!row) {
     log.error(`addMessages: Session not found: ${sessionId}`);
@@ -568,6 +606,7 @@ export const updateAssistantMessage = async (
   messageId: string,
   finalText: string
 ): Promise<Message | null> => {
+  const { db } = active();
   log.debug(`updateAssistantMessage:`, {
     sessionId, messageId, finalTextLength: finalText?.length || 0,
   });
@@ -606,6 +645,7 @@ export const appendMessagePart = async (
   }
 
   try {
+    const { stmts } = active();
     stmts.upsertPart.run({
       sessionId,
       messageId,
@@ -629,6 +669,7 @@ export const updateMessageFinals = async (
   finalText: string,
   finalReasoning?: string
 ): Promise<boolean> => {
+  const { db } = active();
   const params: any[] = [finalText];
   let sql = `UPDATE messages SET final_text = ?`;
   if (finalReasoning) {
@@ -648,6 +689,7 @@ export const updateMessageFinals = async (
 export const getLastEmptyAssistantMessageId = async (
   sessionId: string
 ): Promise<string | null> => {
+  const { db } = active();
   // Find last assistant message with empty final_text
   const row = db.prepare(`
     SELECT id FROM messages
@@ -670,6 +712,7 @@ export const getMessageById = async (
   sessionId: string,
   messageId: string
 ): Promise<Message | null> => {
+  const { db } = active();
   const row = db.prepare(
     `SELECT * FROM messages WHERE session_id = ? AND id = ?`
   ).get(sessionId, messageId) as any;
@@ -688,6 +731,7 @@ export const updateLastEmptyAssistantMessage = async (
   finalReasoning?: string,
   parts?: StoredMessagePart[]
 ): Promise<Message | null> => {
+  const { db, stmts } = active();
   log.debug(`updateLastEmptyAssistantMessage called:`, {
     sessionId,
     finalTextLength: finalText?.length || 0,
@@ -764,6 +808,7 @@ export const updateLastEmptyAssistantMessage = async (
 };
 
 export const getSessionsNeedingSummary = async (): Promise<ChatSession[]> => {
+  const { stmts } = active();
   const rows = stmts.getSessionsNeedingSummary.all() as any[];
   // Only load session metadata — messages are loaded lazily by generateSessionSummary
   return rows.map(row => rowToSession(row, []));

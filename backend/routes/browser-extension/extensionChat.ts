@@ -1,6 +1,6 @@
 // routes/browser-extension/extensionChat.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { extensionState, type ExtensionMessage } from '../../services/browser-extension/extensionState.js';
+import { type ExtensionMessage, getSessionForUser, getUserSessions } from '../../services/browser-extension/extensionState.js';
 import { getOrCreateExtensionSession, getExtensionSession } from '../../services/browser-extension/extensionSessionManager.js';
 import { resolveCliPreference } from '../../services/browser-extension/cliPreferenceMap.js';
 import { sendExtensionSse } from '../../services/browser-extension/extensionSse.js';
@@ -254,8 +254,10 @@ export const cancelRoute = async (
   reply: FastifyReply,
 ) => {
   const { sessionId, requestId } = req.params;
+  const username = (req as any).authUser?.slug;
+  if (!username) return reply.code(401).send({ error: 'Authentication required' });
 
-  const extensionSession = getExtensionSession(sessionId);
+  const extensionSession = getSessionForUser(sessionId, username);
   if (!extensionSession?.opencodeState?.client || !extensionSession.opencodeState.opencodeSession) {
     return reply.code(404).send({ error: 'Session not found' });
   }
@@ -280,10 +282,13 @@ export const messagesRoute = async (
   req: FastifyRequest<{ Params: { projectId: string }; Querystring: { limit?: string } }>,
   _reply: FastifyReply,
 ) => {
+  const username = (req as any).authUser?.slug;
+  if (!username) return { messages: [] };
+
   const { projectId } = req.params;
   const limit = parseInt(req.query.limit || '100', 10);
 
-  for (const [, extensionSession] of extensionState.sessions) {
+  for (const extensionSession of getUserSessions(username)) {
     if (extensionSession.projectId === projectId || extensionSession.id === projectId) {
       return { messages: extensionSession.messages.slice(-limit) };
     }

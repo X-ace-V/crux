@@ -36,7 +36,9 @@ const verifyOwnership = async (
   // Sessions store username (slug) as userId, not the CUID
   const userSlug = (req as any).authUser?.slug;
   const userCuid = (req as any).authUser?.id;
-  if (session.userId && userSlug && session.userId !== userSlug && session.userId !== userCuid) {
+  const ownerMissing = !session.userId;
+  const userMismatch = session.userId && userSlug && session.userId !== userSlug && session.userId !== userCuid;
+  if (ownerMissing || userMismatch) {
     reply.code(403).send({ error: 'Access denied' });
     return null;
   }
@@ -103,13 +105,18 @@ export const createSessionRoute = async (
     return reply.code(400).send({ error: 'Session ID is required' });
   }
 
+  const username = (req as any).authUser?.slug;
+  if (!username) {
+    return reply.code(401).send({ error: 'Authentication required' });
+  }
+
   try {
     const existing = await getSession(id);
     if (existing) {
       return { session: sanitizeSession(existing), created: false };
     }
 
-    const session = await createSession(id, mode, folderPath);
+    const session = await createSession(id, mode, folderPath, null, username);
     return { session: sanitizeSession(session), created: true };
   } catch (error) {
     log.error('Create error:', error);

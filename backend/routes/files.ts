@@ -93,7 +93,9 @@ export const listFilesRoute = async (
   const dbSession = await getDbSession(sessionId);
   const userSlug = (request as any).authUser?.slug;
   const userCuid = (request as any).authUser?.id;
-  if (dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid) {
+  const fileOwnerMissing = !dbSession?.userId;
+  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
+  if (fileOwnerMissing || fileUserMismatch) {
     return reply.status(403).send({ error: 'Access denied' });
   }
 
@@ -173,7 +175,9 @@ export const readFileRoute = async (
   const dbSession = await getDbSession(sessionId);
   const userSlug = (request as any).authUser?.slug;
   const userCuid = (request as any).authUser?.id;
-  if (dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid) {
+  const fileOwnerMissing = !dbSession?.userId;
+  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
+  if (fileOwnerMissing || fileUserMismatch) {
     return reply.status(403).send({ error: 'Access denied' });
   }
 
