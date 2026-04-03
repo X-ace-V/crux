@@ -1,4 +1,8 @@
-// context/CoworkContext.tsx
+/**
+ * Central Cowork context — wires together SSE event streams, the per-session store,
+ * session lifecycle (create / load / resume / cancel), model selection, file uploads,
+ * and error handling. Provides the useCowork() hook consumed by all chat components.
+ */
 
 import {
   createContext,
@@ -31,11 +35,11 @@ import * as userStorage from '../utils/userStorage';
 
 const CoworkContext = createContext<CoworkContextType | null>(null);
 
-// Detect overlay window via URL params (constant, never changes)
+// Constant — overlay windows are identified by a query param, never changes at runtime
 const isOverlayWindow = typeof window !== 'undefined'
   && new URLSearchParams(window.location.search).get('overlay') === 'true';
 
-// --- Route Info Context (for RouteSync bridge) ---
+// Route info bridge — decouples Cowork from react-router so it works in overlay windows too
 
 export interface RouteInfo {
   urlSessionId?: string;
@@ -55,8 +59,6 @@ export const useRouteInfo = (): SetRouteInfo => {
   return ctx;
 };
 
-// --- Provider ---
-
 interface CoworkProviderProps {
   children: ReactNode;
 }
@@ -66,7 +68,6 @@ const noopNavigate = (_path: string, _options?: { replace?: boolean }) => {};
 export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   const { isOverlayMode } = useEnvironment();
 
-  // Route info from RouteSync bridge
   const routeInfoRef = useRef<RouteInfo>({
     urlSessionId: undefined,
     navigate: noopNavigate,
@@ -83,7 +84,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setRouteInfoState(info);
   }, []);
 
-  // Initialize backend session on mount (creates per-user dirs + boot sandbox)
+  // Boot the backend session (creates user dirs + sandbox) — non-blocking
   const [, setBackendReady] = useState(false);
   useEffect(() => {
     startSession()
@@ -93,20 +94,17 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       })
       .catch((err) => {
         console.error('[CoworkProvider] Failed to start backend session:', err);
-        // Still set ready so the UI doesn't hang — features will fail gracefully
+        // Still mark ready so the UI doesn't hang — features fail gracefully
         setBackendReady(true);
       });
   }, []);
 
-  // --- Tab close / page unload cleanup ---
-  // When the user closes the tab or navigates away, fire a beacon to the backend
-  // so it can stop all running sessions for this user and free up session slots.
-  // Uses fetch with keepalive:true (survives page unload, sends cookies unlike sendBeacon cross-origin).
+  // On tab close / page unload, notify the backend to release session slots.
+  // fetch + keepalive survives unload and sends cookies (unlike sendBeacon cross-origin).
   useEffect(() => {
     const cleanup = () => {
       const url = `${API_BASE_URL}/sessions/cleanup`;
       try {
-        // fetch with keepalive survives tab close AND sends credentials (cookies)
         fetch(url, {
           method: 'POST',
           keepalive: true,
@@ -115,12 +113,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           body: '',
         });
       } catch {
-        // Best-effort — if this fails, the SSE disconnect grace timer on the backend
-        // will clean up orphaned sessions after 30 seconds.
+        // Best-effort — backend's SSE disconnect grace timer handles orphans
       }
     };
 
-    // 'pagehide' is more reliable than 'beforeunload' on mobile Safari and bfcache scenarios
+    // pagehide is more reliable than beforeunload on mobile Safari / bfcache
     window.addEventListener('pagehide', cleanup);
     window.addEventListener('beforeunload', cleanup);
 
@@ -130,7 +127,6 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     };
   }, []);
 
-  // API key error toast state
   const [apiKeyError, setApiKeyError] = useState<string | null>(null);
   const apiKeyErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -140,17 +136,13 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     apiKeyErrorTimer.current = setTimeout(() => setApiKeyError(null), 5000);
   }, []);
 
-
-  // Per-session state store (ref-based map, no re-renders for background sessions)
   const store = useSessionStore();
 
-  // SSE Hook (routes all events to the store)
   const sse = useCoworkSSE({
     enabled: true,
     store,
   });
 
-  // Ref for selectedModel (so session hook can read it)
   const selectedModelRef = useRef<SelectedModel | null>(
     (() => {
       try {
@@ -162,7 +154,6 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     })()
   );
 
-  // Session Hook (encapsulates session state, loading, URL sync, etc.)
   const session = useCoworkSession({
     sessionUpdates: sse.sessionUpdates,
     clearToolEvents: sse.clearToolEvents,
@@ -174,18 +165,14 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setFileDiffsState: sse.setFileDiffsState,
     setThinkingStepsState: sse.setThinkingStepsState,
     getSelectedModel: () => selectedModelRef.current as SelectedModel | null,
-    // Session store
     store,
-    // Injected route params
     urlSessionId: routeInfo.urlSessionId,
     navigate: routeInfo.navigate,
     locationPathname: routeInfo.locationPathname,
     isOverlayMode,
   });
 
-  // Keep the store's active session in sync with the session hook's sessionId.
-  // This is the bridge: when the active tab changes, the store knows where to
-  // route React state updates.
+  // Bridge: keep the store's active session in sync with the session hook
   useEffect(() => {
     if (session.sessionId) {
       store.initSession(session.sessionId);
@@ -204,7 +191,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     });
   }, [session.sessionId, store, session.setMessages, sse.setStreamingText, sse.setCurrentMessageId, sse.setIsAgentWorking, sse.setIsThinkingComplete, sse.setThinkingStepsState, sse.setToolEventsState, sse.setFileDiffsState, sse.setStreamingForSessionId, session.setIsLoading]);
 
-  // Overlay activation — listen for IPC with sessionId each time overlay is shown
+  // Overlay: listen for IPC activation with a sessionId each time the overlay opens
   useEffect(() => {
     if (!isOverlayWindow) return;
     const cleanup = window.electronAPI?.onOverlayActivate?.((sessionId) => {
@@ -217,14 +204,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // Stable IPC listener — session methods are ref-stable
 
-  // Cowork Mode
   const [coworkMode, setCoworkMode] = useState<'build' | 'plan'>('build');
-
-  // Cancel state
   const [isCancelling, setIsCancelling] = useState(false);
   const cancelFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Model Selection - persist to user-scoped storage
+  // Model selection — persisted to user-scoped localStorage
   const [selectedModel, setSelectedModelState] = useState<SelectedModel | null>(() => {
     try {
       const stored = userStorage.getItem('cowork_selected_model');
@@ -244,7 +228,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     }
   }, []);
 
-  // Image Generation Model Selection - persist to user-scoped storage
+  // Image generation model — also user-scoped
   const [selectedImageModel, setSelectedImageModelState] = useState<string | null>(() => {
     return userStorage.getItem('cowork_selected_image_model');
   });
@@ -254,8 +238,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     userStorage.setItem('cowork_selected_image_model', imageModelId);
   }, []);
 
-  // Available Providers — null means not yet fetched (avoids showing "no API key" before load)
-  // Re-read model preferences when user identity becomes available
+  // Re-read model preferences once the user identity resolves
   useEffect(() => {
     const handleUserReady = () => {
       try {
@@ -281,12 +264,12 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     }
   }, []);
 
-  // Fetch providers on mount
+  // null = not yet fetched (avoids premature "no API key" UI)
   useEffect(() => {
     refreshProviders();
   }, [refreshProviders]);
 
-  // Auto-select image gen model based on available providers
+  // Auto-select image gen model: single option → auto-pick, multiple → default to gemini
   useEffect(() => {
     const providerIds = (availableProviders ?? []).filter(p => p.hasKey).map(p => p.id);
     const options = getAvailableImageGenOptions(providerIds);

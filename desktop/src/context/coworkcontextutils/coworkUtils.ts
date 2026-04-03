@@ -1,8 +1,11 @@
-// context/coworkUtils.ts
+/**
+ * Pure helpers for converting stored session data back into runtime types.
+ * Used when loading a session from the DB (tool calls → ToolEvents, raw diffs → hunks, etc.).
+ */
 
 import type { ToolEvent, FileDiff, ToolStatus, DisplayType, DiffHunk } from '../../types/cowork';
 
-//  Parse raw diff string into hunks (for DB retrieval
+/** Parse a raw unified diff string into structured hunks. */
 export const parseDiffToHunks = (diffString: string | undefined): DiffHunk[] => {
   if (!diffString) return [];
 
@@ -43,7 +46,7 @@ export const parseDiffToHunks = (diffString: string | undefined): DiffHunk[] => 
   return hunks;
 };
 
-// Build thinking steps from reasoning text (one step per header)
+/** Build ThinkingStep[] from reasoning markdown — splits on **bold** headers. */
 import type { ThinkingStep, InlineBlock } from '../../types/chat';
 import type { StoredMessagePart } from '../../types/cowork';
 
@@ -58,7 +61,7 @@ export const buildThinkingStepsFromReasoning = (messageId: string, text: string)
     headers.push({ title: match[1].trim(), index: match.index });
   }
 
-  // No headers found - create single step with raw text
+  // No headers — wrap the entire text in a single "Thinking" step
   if (headers.length === 0) {
     return [{
       id: `loaded-reasoning-${messageId}-0`,
@@ -68,7 +71,7 @@ export const buildThinkingStepsFromReasoning = (messageId: string, text: string)
     }];
   }
 
-  // Create one ThinkingStep per header
+  // One ThinkingStep per **header** section
   const steps: ThinkingStep[] = [];
 
   for (let i = 0; i < headers.length; i++) {
@@ -89,17 +92,13 @@ export const buildThinkingStepsFromReasoning = (messageId: string, text: string)
   return steps;
 };
 
-// Convert stored tool call to ToolEvent
+/** Convert a stored tool call into a ToolEvent for the Cowork UI. */
 export const convertToolCallToEvent = (tc: any, messageId: string): ToolEvent => {
-  // Use parsedData for the `data` field if available
-  // parsedData contains the properly formatted display data
   let toolData: Record<string, any> = {};
 
   if (tc.parsedData && Object.keys(tc.parsedData).length > 0) {
-    // Use parsedData (already parsed by toolParser.ts)
     toolData = tc.parsedData;
   } else {
-    // Fallback: combine input and output
     toolData = {
       ...tc.input,
       ...tc.output,
@@ -118,11 +117,8 @@ export const convertToolCallToEvent = (tc: any, messageId: string): ToolEvent =>
   };
 };
 
-//  Convert stored file diff with hunk re-parsing
+/** Convert a stored file diff — re-parses hunks from raw text if the hunk array is empty. */
 export const convertFileDiff = (diff: any): FileDiff => {
-
-  // Re-parse hunks from raw if hunks are empty
-
   let hunks = diff.hunks || [];
 
   if ((!hunks || hunks.length === 0) && diff.raw) {
@@ -141,7 +137,7 @@ export const convertFileDiff = (diff: any): FileDiff => {
   };
 };
 
-// Build InlineBlock[] from sorted message parts (for DB retrieval)
+/** Build InlineBlock[] from stored message parts for chronological chat rendering. */
 export const buildInlineBlocksFromParts = (
   messageId: string,
   parts: StoredMessagePart[]

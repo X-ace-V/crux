@@ -1,3 +1,5 @@
+/** Fetches the authenticated user on mount and broadcasts a storage-ready event for user-scoped contexts. */
+
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
 import { getSession, type AuthUser } from '../api/authApi';
 import { setActiveUserId } from '../utils/userStorage';
@@ -16,7 +18,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       if (session?.user) {
         setUser(session.user);
         setActiveUserId(session.user.id);
-        // Notify contexts that user-scoped storage is now available
+        // Signal other contexts (Theme, Cowork) that user-scoped storage keys are ready
         window.dispatchEvent(new Event('user-storage-ready'));
       }
     });

@@ -1,3 +1,8 @@
+/**
+ * Theme context — manages light/dark/system mode, light and dark accent palettes,
+ * and applies the corresponding CSS variables to :root.
+ */
+
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import * as userStorage from '../utils/userStorage';
@@ -5,8 +10,7 @@ import * as userStorage from '../utils/userStorage';
 type Theme = 'dark' | 'light';
 type ThemeMode = 'dark' | 'light' | 'system';
 
-// --- Palette definitions ---
-// 10 = tint (lightest), 20 = hover, 30 = surface, 40 = accent (darkest)
+// Palette shades: 10 = tint (lightest), 20 = hover, 30 = surface, 40 = accent (darkest)
 export interface PaletteColors {
   10: string;
   20: string;
@@ -54,8 +58,7 @@ export const PALETTES: Palette[] = [
   },
 ];
 
-// Dark mode palettes
-// 10 = tint (subtle hover), 20 = hover (active hover), 30 = surface (selected/bubbles), 40 = accent (primary/buttons)
+// Dark shades: 10 = tint, 20 = hover, 30 = surface, 40 = accent
 export const DARK_PALETTES: DarkPalette[] = [
   {
     id: 'dark-default',
@@ -84,7 +87,6 @@ export const DARK_PALETTES: DarkPalette[] = [
   },
 ];
 
-// --- Context ---
 interface ThemeContextType {
   theme: Theme;
   themeMode: ThemeMode;
@@ -138,7 +140,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     return userStorage.getItem('crux-dark-palette') || 'dark-default';
   });
 
-  // Re-read preferences when user identity becomes available (user-scoped keys)
+  // Re-read preferences once the user identity resolves (keys are user-scoped)
   useEffect(() => {
     const handleUserReady = () => {
       const savedMode = (userStorage.getItem('crux-theme-mode') as ThemeMode) || 'dark';
@@ -150,7 +152,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     return () => window.removeEventListener('user-storage-ready', handleUserReady);
   }, []);
 
-  // Resolve theme from mode + listen for system changes
+  // Resolve effective theme from mode and listen for OS-level changes
   useEffect(() => {
     if (themeMode === 'system') {
       setTheme(getSystemTheme());
@@ -163,7 +165,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [themeMode]);
 
-  // Apply dark/light class
+  // Toggle the root dark/light class for Tailwind
   useEffect(() => {
     const root = document.documentElement;
     root.classList.remove('dark', 'light');
@@ -171,14 +173,13 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     userStorage.setItem('crux-theme', theme);
   }, [theme]);
 
-  // Apply light palette whenever it changes
+  // Push palette CSS variables whenever the selection changes
   useEffect(() => {
     const palette = PALETTES.find((p) => p.id === paletteId) || PALETTES[0];
     applyLightPalette(palette);
     userStorage.setItem('crux-palette', paletteId);
   }, [paletteId]);
 
-  // Apply dark palette whenever it changes
   useEffect(() => {
     const palette = DARK_PALETTES.find((p) => p.id === darkPaletteId) || DARK_PALETTES[0];
     applyDarkPalette(palette);

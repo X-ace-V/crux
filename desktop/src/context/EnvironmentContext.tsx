@@ -1,3 +1,5 @@
+/** Controls the side panel (files / logs), sidebar expansion, overlay mode, and artifact display. */
+
 import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import type { ArtifactFile } from '../types/chat';
@@ -31,13 +33,13 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
   const [isOverlayMode, setOverlayModeState] = useState(initialOverlay);
   const [computerTab, setComputerTab] = useState<ComputerTab>('files');
 
-  // Wrapper that also tells Electron to change OS window state
+  // Sync overlay state with Electron so the native window updates (click-through, always-on-top)
   const setOverlayMode = useCallback((enabled: boolean, payload?: { sessionId?: string | null }) => {
     setOverlayModeState(enabled);
     window.electronAPI?.setOverlayMode?.(enabled, payload);
   }, []);
 
-  // Listen for Electron main process pushing overlay mode changes
+  // Electron main process can also push overlay changes (e.g. hotkey toggle)
   useEffect(() => {
     const cleanup = window.electronAPI?.onOverlayModeChanged?.((enabled) => {
       setOverlayModeState(enabled);

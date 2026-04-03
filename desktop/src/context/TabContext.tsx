@@ -1,3 +1,8 @@
+/**
+ * Browser-style tab management — tracks open tabs (chat + settings),
+ * syncs with URL routing, and cleans up backend sessions on close.
+ */
+
 import {
   createContext,
   useContext,
@@ -42,7 +47,7 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
   const [activeTabId, setActiveTabId] = useState<string>('');
   const isInitialMount = useRef(true);
 
-  // On initial mount, if URL has a session, create a tab for it
+  // Bootstrap: create a tab for whatever the URL already points to on first load
   useEffect(() => {
     if (!isInitialMount.current) return;
     isInitialMount.current = false;
@@ -88,8 +93,7 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
   }, [navigateToTab]);
 
   const closeTab = useCallback((tabId: string) => {
-    // End the backend session OUTSIDE the state updater to avoid double-fire
-    // in React strict mode (updaters must be pure).
+    // End the backend session outside the updater (updaters must be pure in strict mode)
     const closing = tabs.find((t) => t.id === tabId);
     if (closing?.sessionId && closing.type !== 'settings') {
       endSessionApi(closing.sessionId);
@@ -101,15 +105,13 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
 
       const next = prev.filter((t) => t.id !== tabId);
 
-      // If closing the active tab, switch to adjacent or go to empty state
       if (tabId === activeTabId) {
         if (next.length === 0) {
-          // Last tab closed — go to empty state (no tabs)
           setActiveTabId('');
           setTimeout(() => navigate('/'), 0);
           return [];
         }
-        // Prefer the tab to the right, else left
+        // Prefer the tab to the right; fall back to the left
         const newActiveIdx = Math.min(idx, next.length - 1);
         const newActive = next[newActiveIdx];
         setActiveTabId(newActive.id);
@@ -157,11 +159,10 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
   }, [tabs, activeTabId]);
 
   const openSettingsTab = useCallback((subTab: string = 'general') => {
-    // If a settings tab already exists, switch to it and update its route
+    // Reuse existing settings tab if one is already open
     const existing = tabs.find((t) => t.type === 'settings');
     if (existing) {
       setActiveTabId(existing.id);
-      // Update the sessionId field to reflect the sub-tab for navigation
       setTabs((prev) =>
         prev.map((t) =>
           t.id === existing.id
@@ -173,7 +174,7 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
 
-    // Create a new settings tab
+    // No existing settings tab — create one
     const label = subTab.charAt(0).toUpperCase() + subTab.slice(1);
     const newTab: Tab = {
       id: generateTabId(),
@@ -186,14 +187,11 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
     navigate(`/settings/${subTab}`);
   }, [tabs, navigate]);
 
-  // Sync activeTabId when the URL changes externally (back/forward buttons, sidebar links, etc.)
+  // Sync activeTabId when the URL changes externally (back/forward, sidebar clicks)
   useEffect(() => {
-    // Skip initial mount — handled by the dedicated initialiser above
     if (tabs.length === 0) return;
 
     const path = location.pathname;
-
-    // Match chat routes: /c/:sessionId
     const chatMatch = path.match(/^\/c\/(.+)$/);
     if (chatMatch) {
       const urlSessionId = chatMatch[1];
@@ -204,7 +202,6 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
 
-    // Match settings routes: /settings/:subTab?
     const settingsMatch = path.match(/^\/settings(?:\/(.+))?$/);
     if (settingsMatch) {
       const matching = tabs.find((t) => t.type === 'settings');
@@ -214,7 +211,6 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
 
-    // Root path (/) — match a blank chat tab (no sessionId)
     if (path === '/') {
       const matching = tabs.find((t) => t.type !== 'settings' && !t.sessionId);
       if (matching && matching.id !== activeTabId) {
@@ -223,7 +219,7 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Listen for cowork-new-tab event (from sidebar New Chat or title bar +)
+  // Listen for "new tab" events dispatched by the sidebar or title bar +
   useEffect(() => {
     const handler = () => {
       addTab(null, 'New Chat');

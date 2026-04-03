@@ -1,4 +1,7 @@
-// context/useCoworkSession.ts
+/**
+ * Session lifecycle hook — handles creating, loading, resuming, and URL-syncing
+ * chat sessions. Extracted from CoworkContext to keep the provider manageable.
+ */
 
 import {
   useState,
@@ -22,8 +25,7 @@ import type { ToolEvent, FileDiff, StoredMessage, StoredMessagePart } from '../.
 import type { Message, ThinkingStep, McpAppData, Attachment } from '../../types/chat';
 import type { SessionStore } from '../../hooks/useSessionStore';
 
-// --- SSE Dependencies ---
-// These are the SSE hook outputs that this session hook needs
+// SSE hook outputs that this session hook depends on
 interface SSEDeps {
   sessionUpdates: { sessionId: string; title: string } | null;
   clearToolEvents: () => void;
@@ -45,10 +47,8 @@ interface SSEDeps {
 }
 
 export const useCoworkSession = (sse: SSEDeps) => {
-  // Injected route params (decoupled from react-router)
   const { urlSessionId, navigate, locationPathname, isOverlayMode } = sse;
 
-  // Session State
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sessionTitle, setSessionTitle] = useState<string | null>(null);
   const [folderPath, setFolderPath] = useState<string | null>(null);
@@ -56,20 +56,17 @@ export const useCoworkSession = (sse: SSEDeps) => {
   const [isInitializing, setIsInitializing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Messages State
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isResuming, setIsResuming] = useState(false);
 
-  // Refs for tracking
   const lastLoadedSessionRef = useRef<string | null>(null);
   const isCurrentlyLoadingRef = useRef(false);
   const skipNextUrlEffectRef = useRef(false);
 
-  // Derived state
   const isFolderConnected = !!sessionId && !!folderPath;
 
-  // --- Reset all state helper ---
+  /** Wipe all session state — used when starting fresh or navigating to /. */
   const resetAllState = useCallback(() => {
     console.log('[Cowork] Resetting all state');
     setSessionId(null);
@@ -86,7 +83,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
     lastLoadedSessionRef.current = null;
   }, [sse.clearToolEvents, sse.clearFileDiffs, sse.clearThinkingSteps, sse.resetState]);
 
-  // --- Load session from API ---
+  /** Load a session from the DB — fetches messages, tool events, diffs, then resumes the backend. */
   const loadSession = useCallback(async (id: string) => {
     // Prevent duplicate loads
     if (isCurrentlyLoadingRef.current) {
@@ -440,7 +437,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
     }
   }, [sse.resetState, sse.setToolEventsState, sse.setFileDiffsState, sse.setThinkingStepsState, sse.store]);
 
-  // --- Restore session from store (instant, no DB fetch) ---
+  /** Restore session from the in-memory store (instant tab switch, no DB fetch). */
   const restoreFromStore = useCallback((id: string) => {
     const storeState = sse.store.getState(id);
     if (!storeState) return false;
@@ -465,8 +462,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
     return true;
   }, [sse.resetState, sse.store]);
 
-  // --- Force-reload session from DB when returning from overlay ---
-  // Overlay may have added messages that only exist in the DB
+  // Force-reload from DB when returning from overlay (may have added messages)
   useEffect(() => {
     const handler = (e: Event) => {
       const sid = (e as CustomEvent).detail?.sessionId;
@@ -481,10 +477,8 @@ export const useCoworkSession = (sse: SSEDeps) => {
     return () => window.removeEventListener('overlay-session-return', handler);
   }, [loadSession, sse.store]);
 
-  // --- MAIN URL SYNC EFFECT ---
-  // This is the ONLY effect that should react to URL changes
-  // In overlay mode, skip URL sync entirely (no router navigation)
-  // useLayoutEffect runs before browser paint — prevents one-frame flash of stale session content
+  // Main URL sync — the single source of truth for which session to display.
+  // useLayoutEffect prevents a one-frame flash of stale content on navigation.
   useLayoutEffect(() => {
     if (isOverlayMode) return;
 
@@ -516,8 +510,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlSessionId, locationPathname, isOverlayMode]); // Include locationPathname to catch all navigation
 
-  // --- Handle session title updates from SSE ---
-  // Process ALL title updates (not just active session) so tabs and sidebar stay in sync
+  // Process all title updates (not just active session) so tabs and sidebar stay in sync
   useEffect(() => {
     if (sse.sessionUpdates) {
       const { sessionId: updatedSessionId, title } = sse.sessionUpdates;
@@ -542,7 +535,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
     }
   }, [sse.sessionUpdates, sessionId, sse.clearSessionUpdates, sse.store]);
 
-  // --- Listen for "New Chat" click when already at /cowork ---
+  // "New Chat" event — reset everything when the user starts fresh
   useEffect(() => {
     const handleNewChat = () => {
       console.log('[Cowork] New chat event received');
@@ -554,7 +547,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
   }, [resetAllState]);
 
   return {
-    // Session state
     sessionId,
     setSessionId,
     sessionTitle,
@@ -566,26 +558,21 @@ export const useCoworkSession = (sse: SSEDeps) => {
     setIsInitializing,
     isFolderConnected,
 
-    // Messages state
     messages,
     setMessages,
     isLoading,
     setIsLoading,
     isResuming,
 
-    // Error state
     error,
     setError,
 
-    // Refs
     lastLoadedSessionRef,
     skipNextUrlEffectRef,
 
-    // Actions
     resetAllState,
     loadSession,
 
-    // Router
     navigate,
   };
 };
