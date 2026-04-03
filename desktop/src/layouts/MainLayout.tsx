@@ -32,17 +32,14 @@ const MainLayout = () => {
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-light-bg dark:bg-dark-bg">
 
-      {/* Custom Title Bar */}
       <TitleBar />
 
       <div className="flex w-full h-screen bg-light-bg dark:bg-dark-bg transition-colors duration-200 overflow-hidden">
 
-        {/* Left Sidebar */}
         <Sidebar />
 
         <main className="flex-1 h-full relative flex flex-col min-w-0">
 
-          {/* MOBILE: Sidebar toggle (top-left) */}
           {isMobile && (
             <div className="absolute top-2.5 left-4 z-50">
               <button
@@ -95,7 +92,6 @@ const MainLayout = () => {
             )}
           </div>
 
-          {/* This is where pages (Chat, Search) will be injected */}
           <Outlet />
 
         </main>
