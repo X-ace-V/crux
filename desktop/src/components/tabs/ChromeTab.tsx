@@ -1,3 +1,8 @@
+/**
+ * Single Chrome-style tab — shows title, highlights on active/hover,
+ * and reveals a close button (rotated plus icon) on interaction.
+ */
+
 import { useState } from 'react';
 import plusWhite from '../../assets/plus-white.svg';
 
@@ -21,7 +26,6 @@ const ChromeTab = ({ title, isActive, showLeftSeparator, onClick, onClose }: Chr
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      {/* Separator */}
       {showLeftSeparator && !isHovered && (
         <div className="absolute left-0 top-1.75 bottom-1.75 w-px bg-white/12" />
       )}
@@ -51,10 +55,8 @@ const ChromeTab = ({ title, isActive, showLeftSeparator, onClick, onClose }: Chr
           {title}
         </span>
 
-        {/* Spacer pushes close to the end */}
         <div className="flex-1" />
 
-        {/* Close — rotated plus as × */}
         <div
           onClick={showClose ? onClose : undefined}
           className={`

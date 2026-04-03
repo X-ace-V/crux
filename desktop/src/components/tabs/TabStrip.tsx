@@ -1,3 +1,5 @@
+/** Horizontally scrollable tab bar — renders Chrome-style tabs with a "new tab" button. */
+
 import { useRef, useCallback } from 'react';
 import ChromeTab from './ChromeTab';
 import { useTabs } from '../../context/TabContext';
@@ -7,6 +9,7 @@ const TabStrip = () => {
   const { tabs, activeTabId, addTab, closeTab, switchTab } = useTabs();
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  // Convert vertical scroll to horizontal so the mouse wheel navigates tabs
   const handleWheel = useCallback((e: React.WheelEvent) => {
     if (scrollRef.current) {
       e.preventDefault();
@@ -26,6 +29,7 @@ const TabStrip = () => {
 
   if (tabs.length === 0) return null;
 
+  // Needed to suppress separators adjacent to the active tab
   const activeIdx = tabs.findIndex((t) => t.id === activeTabId);
 
   return (
@@ -39,6 +43,7 @@ const TabStrip = () => {
         className="flex items-center overflow-x-auto no-scrollbar h-full gap-0.5 min-w-0"
       >
         {tabs.map((tab, idx) => {
+          // Hide separator next to the active tab so it blends visually
           const showLeftSeparator = idx > 0 && idx !== activeIdx && idx !== activeIdx + 1;
 
           return (
@@ -54,10 +59,8 @@ const TabStrip = () => {
         })}
       </div>
 
-      {/* Separator before + */}
       <div className="w-px h-3.5 bg-white/12 shrink-0" />
 
-      {/* + button */}
       <button
         onClick={handleNewTab}
         className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-dark-input transition-colors shrink-0 cursor-pointer"
