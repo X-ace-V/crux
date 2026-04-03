@@ -2,35 +2,11 @@
 import { isConnectorConnected } from './connectors.js';
 import { MCP_AUTH_CONFIGS, initCustomMCPs, isCustomMCP } from './mcpAuth.js';
 import { createLogger } from '../../utils/logger.js';
+import type { MCPServerConfig, MCPConfig, MCPInfo } from '../../types/mcp.js';
+
+export type { MCPServerConfig, MCPConfig, MCPInfo };
 
 const log = createLogger('MCP');
-
-export interface MCPServerConfig {
-  type: 'remote' | 'local';
-  url?: string;
-  command?: string[];
-  enabled: boolean;
-  environment?: Record<string, string>;
-  headers?: Record<string, string>;
-  oauth?: {
-    clientId: string;
-    clientSecret: string;
-  } | false;
-  timeout?: number;
-}
-
-export interface MCPConfig {
-  [serverName: string]: MCPServerConfig;
-}
-
-export interface MCPInfo {
-  id: string;
-  name: string;
-  connected: boolean;
-  authType?: string;
-  isCustom?: boolean;
-  available?: boolean;
-}
 
 // ── Helpers ──
 

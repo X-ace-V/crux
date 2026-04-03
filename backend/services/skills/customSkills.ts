@@ -23,15 +23,9 @@ interface SkillValidationResult {
   error?: string;
 }
 
-export interface CustomSkillConfig {
-  id: string;
-  name: string;
-  description: string;
-  scope: 'global' | 'project';
-  projects: string[];
-  hasScripts: boolean;
-  addedAt: string;
-}
+import type { CustomSkillConfig } from '../../types/skills.js';
+
+export type { CustomSkillConfig };
 
 // ── Helpers ──
 

@@ -15,12 +15,9 @@ const SKILL_MARKDOWN_FILE = 'SKILL.md';
 const SESSION_SKILLS_DIRECTORY = '.crux-skills';
 const BUNDLED_SKILLS_DIRECTORY = path.join(__dirname, '..', '..', 'skills');
 
-export interface Skill {
-  name: string;
-  description: string;
-  content: string;
-  isCustom?: boolean;
-}
+import type { Skill } from '../../types/skills.js';
+
+export type { Skill };
 
 interface ParsedSkillFrontmatter {
   name: string;

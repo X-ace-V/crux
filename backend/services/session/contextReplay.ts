@@ -1,5 +1,5 @@
 // services/session/contextReplay.ts
-import type { Message, StoredToolCallPart, StoredFileDiffPart } from '../storage/database.js';
+import type { Message, StoredToolCallPart, StoredFileDiffPart } from '../../types/storage.js';
 
 const TOOL_INPUT_KEYS: Record<string, string[]> = {
   bash: ['command'],

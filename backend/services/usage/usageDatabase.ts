@@ -6,51 +6,12 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('USAGE');
 
-// ── Types ──
+import type { TokenBreakdown, UsageRecord, ModelTotalUsage, TotalUsageData } from '../../types/usage.js';
 
-export interface TokenBreakdown {
-  total: number;
-  input: number;
-  output: number;
-  reasoning: number;
-  cache: { read: number; write: number };
-}
-
-export interface UsageRecord {
-  id: string;
-  sessionId: string;
-  messageId: string;
-  model: string;
-  provider: string;
-  cost: number;
-  tokens: TokenBreakdown;
-  timestamp: string;
-}
+export type { TokenBreakdown, UsageRecord, ModelTotalUsage, TotalUsageData };
 
 interface UsageData {
   records: UsageRecord[];
-}
-
-export interface ModelTotalUsage {
-  provider: string;
-  totalCost: number;
-  totalTokens: number;
-  inputTokens: number;
-  outputTokens: number;
-  reasoningTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-  requestCount: number;
-}
-
-export interface TotalUsageData {
-  totalCost: number;
-  totalTokens: number;
-  inputTokens: number;
-  outputTokens: number;
-  reasoningTokens: number;
-  requestCount: number;
-  byModel: Record<string, ModelTotalUsage>;
 }
 
 // ── Helpers ──

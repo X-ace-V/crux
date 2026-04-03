@@ -14,15 +14,9 @@ type StoredConnectorAuthData = {
 
 type UserConnectorRecord = Awaited<ReturnType<typeof prisma.userMcpConnection.findUnique>>;
 
-// ── Types ──
+import type { ConnectorInfo } from '../../types/mcp.js';
 
-export interface ConnectorInfo {
-  id: string;
-  name: string;
-  connected: boolean;
-  connectedAt?: string | null;
-  accountEmail?: string | null;
-}
+export type { ConnectorInfo };
 
 // ── Helpers ──
 

@@ -1,7 +1,7 @@
 // utils/sanitizeResponse.ts
 // Strips internal/sensitive fields from API responses before sending to clients.
 
-import type { ChatSession } from '../services/storage/database.js';
+import type { ChatSession } from '../types/storage.js';
 
 // Strips internal IDs and paths, adds isSandbox boolean
 export const sanitizeSession = (session: ChatSession) => {

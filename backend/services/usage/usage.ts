@@ -12,30 +12,9 @@ import {
   type TotalUsageData,
 } from './usageDatabase.js';
 
-// ── Types ──
+import type { ModelUsageSummary, UsageSummary } from '../../types/usage.js';
 
-export interface ModelUsageSummary {
-  model: string;
-  provider: string;
-  totalCost: number;
-  totalTokens: number;
-  inputTokens: number;
-  outputTokens: number;
-  reasoningTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-  requestCount: number;
-}
-
-export interface UsageSummary {
-  totalCost: number;
-  totalTokens: number;
-  inputTokens: number;
-  outputTokens: number;
-  reasoningTokens: number;
-  requestCount: number;
-  byModel: ModelUsageSummary[];
-}
+export type { ModelUsageSummary, UsageSummary };
 
 // ── Helpers ──
 

@@ -3,102 +3,35 @@ import Database from 'better-sqlite3';
 import { getUserPaths } from '../../config.js';
 import { ensureParentDir } from './storage.js';
 import { createLogger } from '../../utils/logger.js';
+import type {
+  ToolCall,
+  FileDiff,
+  Message,
+  ChatSession,
+  StoredReasoningPart,
+  StoredTextPart,
+  StoredToolCallPart,
+  StoredFileDiffPart,
+  StoredMessagePart,
+  TelegramLink,
+  DiscordLink,
+} from '../../types/storage.js';
+
+export type {
+  ToolCall,
+  FileDiff,
+  Message,
+  ChatSession,
+  StoredReasoningPart,
+  StoredTextPart,
+  StoredToolCallPart,
+  StoredFileDiffPart,
+  StoredMessagePart,
+  TelegramLink,
+  DiscordLink,
+};
 
 const log = createLogger('DATABASE');
-
-export interface ToolCall {
-  id: string;
-  tool: string;
-  status: string;
-  displayType: string;
-  title?: string;
-  input: Record<string, any>;
-  output: Record<string, any>;
-  parsedData?: Record<string, any>;
-  timestamp: number;
-}
-
-export interface FileDiff {
-  id: string;
-  path: string;
-  operation: 'created' | 'modified' | 'deleted';
-  summary: { added: number; removed: number };
-  hunks: any[];
-  raw?: string;
-  timestamp: number;
-}
-
-export interface Message {
-  id: string;
-  role: 'user' | 'assistant';
-  timestamp: string;
-  content?: string;
-  images?: (string | { id: string; name?: string })[];
-  finalText?: string;
-  finalReasoning?: string;
-  parts?: StoredMessagePart[];
-  toolCalls?: ToolCall[];
-  fileDiffs?: FileDiff[];
-}
-
-export interface ChatSession {
-  id: string;
-  userId: string | null;
-  title: string | null;
-  mode: 'sandbox' | 'opencode';
-  folderPath: string | null;
-  sandboxPath: string | null;
-  opencodeSessionId: string | null;
-  opencodeProjectId: string | null;
-  createdAt: string;
-  updatedAt: string;
-  messages: Message[];
-  needsSummary?: boolean;
-}
-
-export interface StoredReasoningPart {
-  id: string;
-  type: 'reasoning';
-  text: string;
-  timestamp: number;
-  order: number;
-}
-
-export interface StoredTextPart {
-  id: string;
-  type: 'text';
-  text: string;
-  timestamp: number;
-  order: number;
-}
-
-export interface StoredToolCallPart {
-  id: string;
-  type: 'tool';
-  tool: string;
-  status: string;
-  displayType: string;
-  title?: string;
-  input: Record<string, any>;
-  output: Record<string, any>;
-  parsedData?: Record<string, any>;
-  timestamp: number;
-  order: number;
-}
-
-export interface StoredFileDiffPart {
-  id: string;
-  type: 'file_diff';
-  path: string;
-  operation: 'created' | 'modified' | 'deleted';
-  summary: { added: number; removed: number };
-  hunks: any[];
-  raw?: string;
-  timestamp: number;
-  order: number;
-}
-
-export type StoredMessagePart = StoredReasoningPart | StoredTextPart | StoredToolCallPart | StoredFileDiffPart;
 
 // ── Per-User SQLite Connection Pool ──
 
@@ -818,15 +751,6 @@ export const getSessionsNeedingSummary = async (): Promise<ChatSession[]> => {
 
 import { prisma } from '../../lib/prisma.js';
 
-export interface TelegramLink {
-  linkToken: string;
-  userId: string | null;
-  telegramUserId: string | null;
-  telegramDisplayName: string | null;
-  status: 'pending' | 'pending_auth' | 'linked';
-  createdAt: string;
-  linkedAt: string | null;
-}
 
 const generateLinkToken = (): string =>
   Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
@@ -1015,14 +939,6 @@ export const completeTelegramAuthToken = async (
 // Discord Link Functions (uses ChannelLink model)
 // ============================================
 
-export interface DiscordLink {
-  id: string;
-  discordUserId: string;
-  displayName: string | null;
-  cruxUserId: string | null;
-  status: string;
-  createdAt: string;
-}
 
 const discordLinkCache = new Map<string, { result: DiscordLink | null; expiresAt: number }>();
 

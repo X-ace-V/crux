@@ -14,39 +14,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const log = createLogger('MCP_AUTH');
 
-export type MCPAuthType = 'opencode_oauth' | 'custom_oauth' | 'api_key' | 'mcp_url' | 'none';
+import type { MCPAuthType, MCPAuthConfig, CustomMCPConfig } from '../../types/mcp.js';
 
-export interface MCPAuthConfig {
-  id: string;
-  name: string;
-  url?: string;
-  authType: MCPAuthType;
-  type?: 'local' | 'remote';
-  command?: string[];
-  env?: Record<string, string>;
-  clientId?: string;
-  clientSecret?: string;
-  authorizationUrl?: string;
-  tokenUrl?: string;
-  scopes?: string[];
-  extraAuthParams?: Record<string, string>;
-  tokenContentType?: 'json' | 'form';
-}
-
-// Custom MCP config stored per-user
-export interface CustomMCPConfig {
-  id: string;
-  name: string;
-  url?: string;
-  type: 'remote' | 'local';
-  authType: MCPAuthType;
-  clientId?: string;
-  clientSecret?: string;
-  command?: string[];
-  env?: Record<string, string>;
-  isCustom: true;
-  addedAt: string;
-}
+export type { MCPAuthType, MCPAuthConfig, CustomMCPConfig };
 
 type TokenExchangeResponse = {
   access_token?: string;

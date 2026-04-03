@@ -7,11 +7,9 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('PROJECTS');
 
-export interface RegisteredProject {
-  path: string;
-  name: string;
-  lastConnectedAt: string;
-}
+import type { RegisteredProject } from '../../types/skills.js';
+
+export type { RegisteredProject };
 
 interface RegisteredProjectsData {
   projects: RegisteredProject[];
