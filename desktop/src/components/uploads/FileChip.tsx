@@ -1,3 +1,8 @@
+/**
+ * Square file thumbnail chip — renders a type-specific preview
+ * (text, PDF first-page, video frame, audio icon, or generic doc icon).
+ */
+
 import { useMemo, useState, useEffect, useRef } from 'react';
 import type { Attachment } from '../../types/chat';
 import AudioIcon from '../../assets/audio.svg';
@@ -25,9 +30,7 @@ const readFilePreview = (file: File, maxChars = 400): Promise<string> =>
     reader.readAsText(file.slice(0, maxChars));
   });
 
-// ─── Sub-components ──────────────────────────────────────────
-
-/** Document page thumbnail with real text preview */
+/** Renders the first ~20 lines of a text file as a tiny monospace preview. */
 const DocPreview = ({ attachment }: { attachment: Attachment }) => {
   const [preview, setPreview] = useState<string>('');
 
@@ -57,7 +60,7 @@ const DocPreview = ({ attachment }: { attachment: Attachment }) => {
   );
 };
 
-/** PDF thumbnail — renders first page via canvas */
+/** Renders the first page of a PDF onto a small canvas via pdfjs-dist. */
 const PdfPreview = ({ attachment }: { attachment: Attachment }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [rendered, setRendered] = useState(false);
@@ -111,7 +114,7 @@ const PdfPreview = ({ attachment }: { attachment: Attachment }) => {
   );
 };
 
-/** Video thumbnail — browser renders first frame */
+/** Video thumbnail — seeks to 0.5s for a better frame than the often-black first frame. */
 const VideoPreview = ({ attachment }: { attachment: Attachment }) => {
   const src = useMemo(() => {
     if (attachment.file) return URL.createObjectURL(attachment.file);
@@ -126,7 +129,6 @@ const VideoPreview = ({ attachment }: { attachment: Attachment }) => {
         preload="metadata"
         className="w-full h-full object-cover"
         onLoadedData={(e) => {
-          // Seek to 0.5s for a better thumbnail than a black first frame
           (e.target as HTMLVideoElement).currentTime = 0.5;
         }}
       />
@@ -134,14 +136,12 @@ const VideoPreview = ({ attachment }: { attachment: Attachment }) => {
   );
 };
 
-/** Audio thumbnail — uses audio.svg from assets */
+/** Static audio icon on a yellow background. */
 const AudioPreview = () => (
   <div className="w-full h-full rounded-lg flex items-center justify-center" style={{ backgroundColor: '#ffad1f' }}>
     <img src={AudioIcon} alt="Audio" className="w-8 h-8" />
   </div>
 );
-
-// ─── Main Component ──────────────────────────────────────────
 
 const FileChip = ({ attachment, onRemove }: FileChipProps) => {
   const displayName = attachment.file?.name || attachment.name || attachment.id;
@@ -162,7 +162,6 @@ const FileChip = ({ attachment, onRemove }: FileChipProps) => {
   } else if (isText) {
     content = <DocPreview attachment={attachment} />;
   } else {
-    // Generic file — show a page icon with extension
     content = (
       <div className="w-full h-full rounded-lg bg-gray-100 dark:bg-[#2a2a30] shadow-sm flex items-center justify-center">
         <img src={DocsIcon} alt={ext} className="w-8 h-8" />

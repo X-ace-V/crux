@@ -1,3 +1,5 @@
+/** Full-screen overlay shown while dragging files over the chat area. */
+
 import DragAndDropIcon from '../../assets/Drag-And-Drop.svg';
 
 interface DropOverlayProps {

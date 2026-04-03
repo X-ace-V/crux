@@ -1,3 +1,5 @@
+/** Full-screen image preview overlay — portalled to document.body to escape any parent clipping. */
+
 import { createPortal } from 'react-dom';
 import LogoWhite from '../../assets/logo-white.svg';
 

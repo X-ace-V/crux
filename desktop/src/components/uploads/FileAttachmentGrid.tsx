@@ -1,3 +1,5 @@
+/** Grid layout for message attachments — right-aligns the last row when it doesn't fill all columns. */
+
 import { memo, useState, useMemo } from 'react';
 import FileChip from './FileChip';
 import ImageLightbox from './ImageLightbox';
@@ -25,8 +27,7 @@ const FileAttachmentGrid = memo(({ attachments, onRemove }: FileAttachmentGridPr
   const items = useMemo(() => attachments.map((att) => {
     const name = getAttName(att);
     const ext = name.split('.').pop()?.toLowerCase() || '';
-    // If we have a real filename (from file or name), use extension to detect.
-    // Only fall back to "treat as image" for old data where name is a bare UUID (no extension).
+    // Old attachments may only have a bare UUID as a name — treat those as images if they have a URL
     const hasRealName = (att.file?.name || att.name || '').includes('.');
     const isImage = hasRealName ? IMAGE_EXTS.has(ext) : !!att.url;
     return { att, isImage };
@@ -38,7 +39,6 @@ const FileAttachmentGrid = memo(({ attachments, onRemove }: FileAttachmentGridPr
   const cols = count === 1 ? 1 : count === 2 ? 2 : 3;
   const px = 64;
   const remainder = cols > 1 ? count % cols : 0;
-  // Number of empty spacers to push last-row items to the right
   const spacers = remainder > 0 ? cols - remainder : 0;
 
   return (
@@ -48,11 +48,10 @@ const FileAttachmentGrid = memo(({ attachments, onRemove }: FileAttachmentGridPr
         style={{ gridTemplateColumns: `repeat(${cols}, ${px}px)` }}
       >
         {items.map(({ att, isImage }, idx) => {
-          // Insert empty spacers before the first item of the last row
           const isLastRowStart = remainder > 0 && idx === count - remainder;
 
           return (
-            <>{/* Right-align last row: insert empty cells so items sit on the right */}
+            <>{/* Empty grid cells push an incomplete last row to the right */}
               {isLastRowStart && Array.from({ length: spacers }, (_, i) => (
                 <div key={`spacer-${i}`} />
               ))}

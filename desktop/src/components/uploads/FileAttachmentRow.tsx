@@ -1,3 +1,5 @@
+/** Horizontal scrollable row of attachment thumbnails — used in the input area for pending uploads. */
+
 import { useState, useMemo } from 'react';
 import FileChip from './FileChip';
 import ImageLightbox from './ImageLightbox';

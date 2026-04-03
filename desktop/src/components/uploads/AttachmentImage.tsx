@@ -1,3 +1,9 @@
+/**
+ * Renders an attachment image with graceful error handling.
+ * Shows a broken-image placeholder when the source is unavailable (e.g. expired sandbox files).
+ * Failed IDs are tracked at module level so a bad image never retries, even across re-renders.
+ */
+
 import { useState, useMemo } from 'react';
 import type { Attachment } from '../../types/chat';
 
@@ -7,14 +13,7 @@ interface AttachmentImageProps {
   className?: string;
 }
 
-/** Module-level set of image IDs that failed to load — prevents retries across renders */
 const failedIds = new Set<string>();
-
-/**
- * Renders an attachment image with error handling.
- * Shows a placeholder when the image fails to load (e.g. old sandbox files cleaned up).
- * Caches blob URLs via useMemo to avoid re-creating them on every render.
- */
 const AttachmentImage = ({ attachment, onClick, className = '' }: AttachmentImageProps) => {
   const [failed, setFailed] = useState(() => failedIds.has(attachment.id));
 
