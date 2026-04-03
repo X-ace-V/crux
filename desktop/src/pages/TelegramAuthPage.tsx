@@ -1,4 +1,7 @@
-// pages/TelegramAuthPage.tsx
+/**
+ * Telegram account linking page — opened via a unique token URL.
+ * Verifies the user is logged in, links the Telegram account, then shows next steps.
+ */
 
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -24,7 +27,6 @@ const TelegramAuthPage = () => {
       return;
     }
 
-    // Guard against React strict mode double-mount
     if (calledRef.current) return;
     calledRef.current = true;
 

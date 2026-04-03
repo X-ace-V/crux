@@ -1,3 +1,8 @@
+/**
+ * Login / Signup page — left panel shows an animated GIF timeline carousel,
+ * right panel renders the auth form. Mobile hides the left panel.
+ */
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import LoginForm from '../components/auth/LoginForm';
@@ -57,7 +62,6 @@ const AuthPage = ({ mode }: AuthPageProps) => {
   const [gifIndex, setGifIndex] = useState(0);
   const [gifPhase, setGifPhase] = useState<'visible' | 'out' | 'in'>('visible');
 
-  // Preload all GIFs
   useEffect(() => {
     timeline.forEach(({ gif }) => {
       const img = new Image();
@@ -65,7 +69,7 @@ const AuthPage = ({ mode }: AuthPageProps) => {
     });
   }, []);
 
-  // Single-image fade cycle: visible 4s → fade out 600ms → swap → fade in 600ms
+  // GIF carousel: visible 4s → fade out 600ms → swap image → fade in 600ms
   useEffect(() => {
     if (gifPhase === 'visible') {
       const t = setTimeout(() => setGifPhase('out'), 4000);
@@ -107,14 +111,11 @@ const AuthPage = ({ mode }: AuthPageProps) => {
     <div className="flex flex-col h-screen w-screen font-family-satoshi bg-[#FAF9F5]">
       <TitleBar showTabs={false} />
       <div className="flex flex-1 overflow-hidden">
-        {/* Left Panel — Black Card with GIF Carousel (hidden on mobile) */}
         {!isMobile && (
           <div className="p-4 shrink-0 w-[42%]">
             <div className="relative h-full bg-[#141414] rounded-3xl flex flex-col items-center justify-center overflow-hidden">
-              {/* Logo */}
               <img src={logoWhite} alt="Crux" className="absolute top-6 left-6 h-7" />
 
-              {/* Era : Year — typewriter style */}
               <div
                 className="text-white/70 text-sm tracking-widest font-family-satoshi mb-6 h-5 transition-opacity duration-600 ease-in-out"
                 style={{ opacity: gifPhase === 'out' ? 0 : 1 }}
@@ -122,7 +123,6 @@ const AuthPage = ({ mode }: AuthPageProps) => {
                 <Typewriter key={gifIndex} text={current.era} speed={50} />
               </div>
 
-              {/* GIF */}
               <div className="relative w-52 h-52">
                 <img
                   src={current.gif}
@@ -132,7 +132,6 @@ const AuthPage = ({ mode }: AuthPageProps) => {
                 />
               </div>
 
-              {/* Sumerian Text */}
               <p className="text-white text-sm mt-8 tracking-wider font-family-satoshi">
                 ~ 𒊕 𒂔 𒄑𒉋
               </p>
@@ -140,9 +139,7 @@ const AuthPage = ({ mode }: AuthPageProps) => {
           </div>
         )}
 
-        {/* Right Panel — Form */}
         <div className={`flex-1 relative flex items-center justify-center overflow-y-auto ${isMobile ? 'px-5 py-8' : 'px-8'}`}>
-          {/* Switch Link — Top Right */}
           <div className={`absolute ${isMobile ? 'top-4 right-5' : 'top-5 right-8'}`}>
             <span className="text-sm text-[#525252] font-family-satoshi">
               {mode === 'login' ? "Don't have an account? " : 'Already have an account? '}
@@ -155,7 +152,6 @@ const AuthPage = ({ mode }: AuthPageProps) => {
             </span>
           </div>
 
-          {/* Form Container */}
           <div className="w-full max-w-md">
             <h1 className={`font-bold text-black mb-6 font-family-satoshi ${isMobile ? 'text-3xl' : 'text-5xl'}`}>
               {mode === 'login' ? 'Sign In' : 'Sign Up'}

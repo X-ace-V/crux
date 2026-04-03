@@ -1,3 +1,10 @@
+/**
+ * Main chat page — renders the message stream, welcome input, error banner,
+ * and an optional side panel (Cowork logs or file explorer). Manages per-session
+ * scroll position, sidebar state, drag-and-drop uploads, and auto-opens the
+ * file panel when the first diff appears.
+ */
+
 import { useRef, useState, useCallback, useEffect } from 'react';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
@@ -29,11 +36,8 @@ const ChatPage = () => {
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const prevSessionIdRef = useRef<string | null>(null);
   const scrollPositions = useRef<Map<string, number>>(new Map());
-  // Sidebar open/closed state saved per session (key = sessionId)
   const sidebarStates = useRef<Map<string, boolean>>(new Map());
-  // Tracks whether files have ever appeared in each session (key = sessionId)
   const prevDiffsEmptyBySession = useRef<Map<string, boolean>>(new Map());
-  // Ref so session-switch effect can read current isOpen without it as a dep
   const isOpenRef = useRef(isOpen);
   useEffect(() => { isOpenRef.current = isOpen; }, [isOpen]);
 
@@ -44,7 +48,7 @@ const ChatPage = () => {
   const clearError = coworkContext.clearError;
   const fileDiffs = coworkContext.fileDiffs;
 
-  // Auto-dismiss transient error banners after 5 seconds
+  // Auto-dismiss error banners after 5 seconds
   const errorDismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (!chatError) return;
@@ -55,22 +59,19 @@ const ChatPage = () => {
     };
   }, [chatError, clearError]);
 
-  // Save scroll + sidebar state when switching away, restore when switching to
+  // Persist and restore scroll position + sidebar state across session switches
   useEffect(() => {
     const currentId = coworkContext.sessionId;
     const prevId = prevSessionIdRef.current;
 
     if (prevId && prevId !== currentId) {
-      // Save scroll position for the session we're leaving
       if (chatScrollRef.current) {
         scrollPositions.current.set(prevId, chatScrollRef.current.scrollTop);
       }
-      // Save sidebar open/closed state for the session we're leaving
       sidebarStates.current.set(prevId, isOpenRef.current);
     }
 
     if (currentId && currentId !== prevId) {
-      // Restore scroll position for the session we're switching to
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           const el = chatScrollRef.current;
@@ -79,11 +80,9 @@ const ChatPage = () => {
           if (saved !== undefined) {
             el.scrollTop = saved;
           }
-          // If no saved position (fresh session), ChatStream's auto-scroll handles it
         });
       });
 
-      // Restore sidebar state for the session we're switching to (if previously visited)
       const savedSidebarState = sidebarStates.current.get(currentId);
       if (savedSidebarState !== undefined) {
         if (savedSidebarState) {
@@ -100,7 +99,7 @@ const ChatPage = () => {
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen;
 
-  // Close environment panel when switching to a new/empty session
+  // Auto-close the side panel when navigating to an empty session
   const sessionId = coworkContext.sessionId;
   useEffect(() => {
     if (!isChatMode && isOpen) {
@@ -108,15 +107,13 @@ const ChatPage = () => {
     }
   }, [sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Desktop panel width classes (only used when >= 1024px)
   const panelWidthClass = isCompact
     ? ''
     : isSplitScreen
       ? 'w-[50%] opacity-100'
       : 'w-0 opacity-0';
 
-  // Auto-open computer panel the first time files appear in a session.
-  // On return visits, sidebar state is restored by the session-switch effect instead.
+  // Auto-open the file panel the first time diffs appear (only for sessions without a saved preference)
   useEffect(() => {
     const currentSessionId = coworkContext.sessionId;
     if (!currentSessionId) return;
@@ -125,7 +122,6 @@ const ChatPage = () => {
     const isNonEmpty = fileDiffs.length > 0;
     prevDiffsEmptyBySession.current.set(currentSessionId, !isNonEmpty);
 
-    // Skip auto-open if the user already has a saved preference for this session
     const hasSavedPreference = sidebarStates.current.has(currentSessionId);
     if (wasEmpty && isNonEmpty && !isOpen && !hasSavedPreference) {
       setComputerTab('files');
@@ -133,7 +129,6 @@ const ChatPage = () => {
     }
   }, [fileDiffs, isOpen, openEnvironment, coworkContext.sessionId]);
 
-  // Drag-and-drop state
   const [isDragging, setIsDragging] = useState(false);
   const [droppedFiles, setDroppedFiles] = useState<File[] | null>(null);
   const dragCounter = useRef(0);
@@ -187,13 +182,13 @@ const ChatPage = () => {
     >
       <DropOverlay visible={isDragging} />
 
-      {/* Top banner — yellow for warnings, red for errors */}
+      {/* Error / connection-loss banner */}
       {(() => {
         const sseDown = isConnected === false;
         const hasError = !!chatError;
         if (!sseDown && !hasError) return null;
 
-        // Classify: SSE disconnect is always a network warning
+        // SSE disconnect is always a warning; other errors are classified dynamically
         const classified = hasError
           ? classifyError(chatError)
           : { severity: 'warning' as const, title: 'Connection Issue', message: 'Unable to reach the server. Check your internet connection.' };
@@ -230,7 +225,7 @@ const ChatPage = () => {
         );
       })()}
 
-      {/* 1. CHAT AREA — always full width when compact */}
+      {/* Chat area — takes full width on compact, shares with panel on desktop */}
       <div className={`
         relative h-full transition-all duration-300 ease-in-out flex flex-col
         flex-1 min-w-0
@@ -265,12 +260,10 @@ const ChatPage = () => {
         </div>
       </div>
 
-      {/* 2. COMPUTER PANEL */}
+      {/* Side panel — full-screen overlay on compact, inline split on desktop */}
       {isCompact ? (
-        /* Tablet + Mobile: full-screen overlay */
         isSplitScreen && (
           <div className="fixed top-9 left-0 right-0 bottom-0 z-60 flex flex-col bg-light-bg dark:bg-dark-bg">
-            {/* Header with panel name and close icon */}
             <div className="h-9 shrink-0 flex items-center border-b border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20 bg-light-bg dark:bg-dark-bg">
               <span className="px-4 h-full flex items-center text-xs font-medium text-black dark:text-white">
                 {computerTab === 'files' ? 'Files' : 'Logs'}
@@ -278,7 +271,6 @@ const ChatPage = () => {
 
               <div className="flex-1" />
 
-              {/* Close panel icon */}
               <button
                 onClick={closeSidePanel}
                 className="px-3 h-full flex items-center justify-center cursor-pointer opacity-60 hover:opacity-100 transition-opacity"
@@ -287,19 +279,16 @@ const ChatPage = () => {
               </button>
             </div>
 
-            {/* Panel Content */}
             <div className="flex-1 overflow-hidden">
               {computerTab === 'files' ? <CruxEnvironment /> : <CoworkEnvironment />}
             </div>
           </div>
         )
       ) : (
-        /* Desktop: side-by-side panel */
         <div className={`
           h-full transition-all duration-300 ease-in-out overflow-hidden shrink-0 flex flex-col
           ${panelWidthClass}
         `}>
-          {/* Panel Content */}
           <div className="flex-1 overflow-hidden">
             {computerTab === 'files' ? <CruxEnvironment /> : <CoworkEnvironment />}
           </div>

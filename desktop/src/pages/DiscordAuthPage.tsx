@@ -1,4 +1,7 @@
-// pages/DiscordAuthPage.tsx
+/**
+ * Discord account linking page — opened via a unique token URL.
+ * Verifies the user is logged in, links the Discord account, then shows next steps.
+ */
 
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';

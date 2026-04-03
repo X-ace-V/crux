@@ -1,6 +1,7 @@
-// pages/AuthCallbackPage.tsx
-// Branded callback page for OAuth/authorization flows (MCP, Discord, etc.)
-// Backend redirects here with ?status=success|error&message=...
+/**
+ * OAuth callback landing page — the backend redirects here after authorization.
+ * Shows success/error based on query params and auto-closes the window.
+ */
 
 import { useSearchParams } from 'react-router-dom';
 import logoBlack from '../assets/logo-black.svg';

@@ -1,3 +1,8 @@
+/**
+ * Full-screen search modal — debounced query search over chat sessions
+ * with infinite scroll, client-side cache, and live new-chat / title-update sync.
+ */
+
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
@@ -46,7 +51,7 @@ const SearchPage = () => {
     navigate(-1);
   }, [navigate]);
 
-  // Auto-focus input and load initial data on mount
+  // Focus the search input and load the first page on mount
   useEffect(() => {
     const t = setTimeout(() => inputRef.current?.focus(), 50);
     if (!hasFetchedRef.current) {
@@ -56,7 +61,6 @@ const SearchPage = () => {
     return () => clearTimeout(t);
   }, []);
 
-  // Close on Escape
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeModal();
@@ -65,7 +69,7 @@ const SearchPage = () => {
     return () => window.removeEventListener('keydown', handleKey);
   }, [closeModal]);
 
-  // Listen for new chats and title updates to keep cache in sync
+  // Keep the local cache in sync with real-time new-chat and title-update events
   useEffect(() => {
     const handleNewChat = (e: Event) => {
       const detail = (e as CustomEvent).detail;
@@ -146,7 +150,7 @@ const SearchPage = () => {
     }
   }, []);
 
-  // Debounced search
+  // Debounce the query — clears to cached data when empty, fetches fresh when non-empty
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
@@ -176,7 +180,7 @@ const SearchPage = () => {
     };
   }, [query, cachedSessions, cachedCursor, cachedHasMore]);
 
-  // IntersectionObserver for infinite scroll
+  // Infinite scroll — triggers loadMore when the sentinel enters the viewport
   useEffect(() => {
     const sentinel = sentinelRef.current;
     if (!sentinel) return;
@@ -230,7 +234,6 @@ const SearchPage = () => {
           font-family-satoshi overflow-hidden
         "
       >
-        {/* Search header */}
         <div className="flex items-center gap-3 px-5 py-4 border-b border-gray-200 dark:border-white/10">
           <img src={searchIcon} alt="Search" className="w-5 h-5 opacity-50 shrink-0" />
           <input
@@ -257,7 +260,6 @@ const SearchPage = () => {
           </button>
         </div>
 
-        {/* Results list */}
         <div className="flex-1 overflow-y-auto custom-scrollbar px-4 py-3">
           {isLoading ? (
             <div className="flex flex-col gap-2">

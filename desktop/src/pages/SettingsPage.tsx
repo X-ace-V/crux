@@ -1,3 +1,8 @@
+/**
+ * Settings page — desktop shows a fixed sidebar + scrollable content,
+ * compact (mobile/tablet) shows horizontal scrollable tab pills.
+ */
+
 import GeneralSettings from "../components/settings/GeneralSettings";
 import AppearanceSettings from "../components/settings/AppearanceSettings";
 import BillingSettings from "../components/settings/BillingSettings";
@@ -11,7 +16,6 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useEffect, useState, useRef } from "react";
 import { useTabs } from "../context/TabContext";
 
-// Tab icons — light (black) and dark (white) variants
 import ProfileBlack from "../assets/profile-black.svg";
 import ProfileWhite from "../assets/profile-white.svg";
 import AppearanceBlack from "../assets/appearance-black.svg";
@@ -63,7 +67,6 @@ const SettingsPage = () => {
 
   const setActiveTab = (key: TabKey) => {
     if (key === activeTab) return;
-    // Fade out, switch, fade in
     setContentVisible(false);
     setTimeout(() => {
       navigate(`/settings/${key}`, { replace: true });
@@ -71,7 +74,7 @@ const SettingsPage = () => {
     }, 120);
   };
 
-  // Sync the browser tab title whenever the settings sub-tab changes
+  // Keep the browser tab title in sync with the active settings sub-tab
   useEffect(() => {
     if (prevTabRef.current === activeTab) return;
     prevTabRef.current = activeTab;
@@ -85,18 +88,16 @@ const SettingsPage = () => {
 
   const ActiveComponent = tabs.find((tab) => tab.key === activeTab)?.component || GeneralSettings;
 
-  // === COMPACT: Mobile + Tablet (< 1024px) — horizontal scrollable tabs with icons ===
+  // ── Compact layout (< 1024px): horizontal pill tabs ──
   if (isCompact) {
     return (
       <div className="h-full w-full bg-light-bg dark:bg-dark-bg overflow-hidden flex flex-col">
-        {/* Header — centered title; Crux logo (left) & theme toggle (right) come from MainLayout */}
         <div className="shrink-0 pt-2 pb-2">
           <h1 className="text-lg font-bold text-light-text-primary dark:text-white font-family-satoshi text-center">
             Settings
           </h1>
         </div>
 
-        {/* Horizontal scrollable tab bar */}
         <div className="shrink-0 px-4 pb-4 overflow-x-auto no-scrollbar">
           <div className="flex gap-1.5 min-w-max">
             {tabs.map((tab) => (
@@ -123,7 +124,6 @@ const SettingsPage = () => {
           </div>
         </div>
 
-        {/* Content */}
         <div className="flex-1 overflow-y-auto px-4 pb-8 settings-scrollbar">
           <div
             className="transition-opacity duration-150 ease-in-out"
@@ -136,10 +136,9 @@ const SettingsPage = () => {
     );
   }
 
-  // === DESKTOP (>= 1024px) — sidebar + content ===
+  // ── Desktop layout (>= 1024px): sidebar + scrollable content ──
   return (
     <div className="h-full w-full bg-light-bg dark:bg-dark-bg overflow-hidden flex flex-col">
-      {/* Fixed title */}
       <div className="shrink-0 flex justify-center">
         <div className="w-full max-w-4xl pt-20">
           <h1 className="text-2xl font-bold text-light-text-primary dark:text-white mb-8 font-family-satoshi pl-4">
@@ -148,12 +147,10 @@ const SettingsPage = () => {
         </div>
       </div>
 
-      {/* Body row — fills remaining height */}
       <div className="flex-1 min-h-0 flex">
-        {/* Left spacer — pushes sidebar to match centered max-w-4xl position */}
+        {/* Spacer aligns the sidebar with the centered max-w-4xl title above */}
         <div className="shrink-0" style={{ width: 'calc(50% - 28rem)' }} />
 
-        {/* Sidebar — fixed, never scrolls */}
         <nav className="flex flex-col w-48 shrink-0 gap-1">
           {tabs.map((tab) => (
             <button
@@ -178,10 +175,8 @@ const SettingsPage = () => {
           ))}
         </nav>
 
-        {/* Gap between sidebar and content */}
         <div className="w-16 shrink-0" />
 
-        {/* Scroll container — extends to right edge, scrollbar at far right */}
         <div className="flex-1 overflow-y-auto">
           <div
             className="max-w-160 pb-8 transition-opacity duration-150 ease-in-out"
