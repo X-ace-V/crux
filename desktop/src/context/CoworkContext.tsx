@@ -27,6 +27,7 @@ import type { Message, Attachment } from '../types/chat';
 import ApiKeyToast from '../components/ApiKeyToast';
 import { API_BASE_URL } from '../api/axiosClient';
 import { getAvailableImageGenOptions } from '../components/chat/ModelSelectMenu';
+import * as userStorage from '../utils/userStorage';
 
 const CoworkContext = createContext<CoworkContextType | null>(null);
 
@@ -153,7 +154,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   const selectedModelRef = useRef<SelectedModel | null>(
     (() => {
       try {
-        const stored = localStorage.getItem('cowork_selected_model');
+        const stored = userStorage.getItem('cowork_selected_model');
         return stored ? JSON.parse(stored) : null;
       } catch {
         return null;
@@ -223,10 +224,10 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   const [isCancelling, setIsCancelling] = useState(false);
   const cancelFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Model Selection - persist to localStorage
+  // Model Selection - persist to user-scoped storage
   const [selectedModel, setSelectedModelState] = useState<SelectedModel | null>(() => {
     try {
-      const stored = localStorage.getItem('cowork_selected_model');
+      const stored = userStorage.getItem('cowork_selected_model');
       return stored ? JSON.parse(stored) : null;
     } catch {
       return null;
@@ -237,27 +238,38 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setSelectedModelState(model);
     selectedModelRef.current = model;
     if (model) {
-      localStorage.setItem('cowork_selected_model', JSON.stringify(model));
+      userStorage.setItem('cowork_selected_model', JSON.stringify(model));
     } else {
-      localStorage.removeItem('cowork_selected_model');
+      userStorage.removeItem('cowork_selected_model');
     }
   }, []);
 
-  // Image Generation Model Selection - persist to localStorage
+  // Image Generation Model Selection - persist to user-scoped storage
   const [selectedImageModel, setSelectedImageModelState] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem('cowork_selected_image_model');
-    } catch {
-      return null;
-    }
+    return userStorage.getItem('cowork_selected_image_model');
   });
 
   const setSelectedImageModel = useCallback((imageModelId: string) => {
     setSelectedImageModelState(imageModelId);
-    localStorage.setItem('cowork_selected_image_model', imageModelId);
+    userStorage.setItem('cowork_selected_image_model', imageModelId);
   }, []);
 
   // Available Providers — null means not yet fetched (avoids showing "no API key" before load)
+  // Re-read model preferences when user identity becomes available
+  useEffect(() => {
+    const handleUserReady = () => {
+      try {
+        const stored = userStorage.getItem('cowork_selected_model');
+        const model = stored ? JSON.parse(stored) : null;
+        setSelectedModelState(model);
+        selectedModelRef.current = model;
+      } catch { /* ignore */ }
+      setSelectedImageModelState(userStorage.getItem('cowork_selected_image_model'));
+    };
+    window.addEventListener('user-storage-ready', handleUserReady);
+    return () => window.removeEventListener('user-storage-ready', handleUserReady);
+  }, []);
+
   const [availableProviders, setAvailableProviders] = useState<ProviderStatus[] | null>(null);
 
   const refreshProviders = useCallback(async () => {

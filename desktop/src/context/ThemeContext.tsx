@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
+import * as userStorage from '../utils/userStorage';
 
 type Theme = 'dark' | 'light';
 type ThemeMode = 'dark' | 'light' | 'system';
@@ -120,38 +121,34 @@ const applyDarkPalette = (palette: DarkPalette) => {
 
 export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
-    try {
-      return (localStorage.getItem('crux-theme-mode') as ThemeMode) || 'dark';
-    } catch {
-      return 'dark';
-    }
+    return (userStorage.getItem('crux-theme-mode') as ThemeMode) || 'dark';
   });
 
   const [theme, setTheme] = useState<Theme>(() => {
-    try {
-      const mode = (localStorage.getItem('crux-theme-mode') as ThemeMode) || 'dark';
-      if (mode === 'system') return getSystemTheme();
-      return mode;
-    } catch {
-      return 'dark';
-    }
+    const mode = (userStorage.getItem('crux-theme-mode') as ThemeMode) || 'dark';
+    if (mode === 'system') return getSystemTheme();
+    return mode;
   });
 
   const [paletteId, setPaletteIdState] = useState<string>(() => {
-    try {
-      return localStorage.getItem('crux-palette') || 'default';
-    } catch {
-      return 'default';
-    }
+    return userStorage.getItem('crux-palette') || 'default';
   });
 
   const [darkPaletteId, setDarkPaletteIdState] = useState<string>(() => {
-    try {
-      return localStorage.getItem('crux-dark-palette') || 'dark-default';
-    } catch {
-      return 'dark-default';
-    }
+    return userStorage.getItem('crux-dark-palette') || 'dark-default';
   });
+
+  // Re-read preferences when user identity becomes available (user-scoped keys)
+  useEffect(() => {
+    const handleUserReady = () => {
+      const savedMode = (userStorage.getItem('crux-theme-mode') as ThemeMode) || 'dark';
+      setThemeModeState(savedMode);
+      setPaletteIdState(userStorage.getItem('crux-palette') || 'default');
+      setDarkPaletteIdState(userStorage.getItem('crux-dark-palette') || 'dark-default');
+    };
+    window.addEventListener('user-storage-ready', handleUserReady);
+    return () => window.removeEventListener('user-storage-ready', handleUserReady);
+  }, []);
 
   // Resolve theme from mode + listen for system changes
   useEffect(() => {
@@ -171,34 +168,26 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     const root = document.documentElement;
     root.classList.remove('dark', 'light');
     root.classList.add(theme);
-    try {
-      localStorage.setItem('crux-theme', theme);
-    } catch { /* ignore */ }
+    userStorage.setItem('crux-theme', theme);
   }, [theme]);
 
   // Apply light palette whenever it changes
   useEffect(() => {
     const palette = PALETTES.find((p) => p.id === paletteId) || PALETTES[0];
     applyLightPalette(palette);
-    try {
-      localStorage.setItem('crux-palette', paletteId);
-    } catch { /* ignore */ }
+    userStorage.setItem('crux-palette', paletteId);
   }, [paletteId]);
 
   // Apply dark palette whenever it changes
   useEffect(() => {
     const palette = DARK_PALETTES.find((p) => p.id === darkPaletteId) || DARK_PALETTES[0];
     applyDarkPalette(palette);
-    try {
-      localStorage.setItem('crux-dark-palette', darkPaletteId);
-    } catch { /* ignore */ }
+    userStorage.setItem('crux-dark-palette', darkPaletteId);
   }, [darkPaletteId]);
 
   const setThemeMode = useCallback((mode: ThemeMode) => {
     setThemeModeState(mode);
-    try {
-      localStorage.setItem('crux-theme-mode', mode);
-    } catch { /* ignore */ }
+    userStorage.setItem('crux-theme-mode', mode);
   }, []);
 
   const setPaletteId = useCallback((id: string) => {

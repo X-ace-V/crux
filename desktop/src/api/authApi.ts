@@ -121,6 +121,9 @@ export const signOut = async (): Promise<void> => {
     // Fallback: direct sign-out if logout endpoint fails
     await authClient.post('/sign-out');
   }
+  // Clear active user so storage falls back to global keys (login page defaults)
+  const { setActiveUserId } = await import('../utils/userStorage');
+  setActiveUserId(null);
 };
 
 /**

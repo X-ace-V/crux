@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
 import { getSession, type AuthUser } from '../api/authApi';
+import { setActiveUserId } from '../utils/userStorage';
 
 interface UserContextValue {
   user: AuthUser | null;
@@ -12,7 +13,12 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     getSession().then((session) => {
-      if (session?.user) setUser(session.user);
+      if (session?.user) {
+        setUser(session.user);
+        setActiveUserId(session.user.id);
+        // Notify contexts that user-scoped storage is now available
+        window.dispatchEvent(new Event('user-storage-ready'));
+      }
     });
   }, []);
 

@@ -1,3 +1,5 @@
+import * as userStorage from './userStorage';
+
 const avatarModules = import.meta.glob(
   '/src/assets/avatars/**/*.gif',
   { eager: true, import: 'default' }
@@ -18,18 +20,14 @@ export function getAvatarGif(name: string, state: AvatarState | 'display'): stri
 }
 
 export function getStoredAvatar(): AvatarName | null {
-  try {
-    const stored = localStorage.getItem(AVATAR_STORAGE_KEY);
-    if (stored && (AVATAR_OPTIONS as readonly string[]).includes(stored)) {
-      return stored as AvatarName;
-    }
-  } catch { /* SSR / private browsing */ }
+  const stored = userStorage.getItem(AVATAR_STORAGE_KEY);
+  if (stored && (AVATAR_OPTIONS as readonly string[]).includes(stored)) {
+    return stored as AvatarName;
+  }
   return null;
 }
 
 export function setStoredAvatar(name: AvatarName | null): void {
-  try {
-    if (name) localStorage.setItem(AVATAR_STORAGE_KEY, name);
-    else localStorage.removeItem(AVATAR_STORAGE_KEY);
-  } catch { /* SSR / private browsing */ }
+  if (name) userStorage.setItem(AVATAR_STORAGE_KEY, name);
+  else userStorage.removeItem(AVATAR_STORAGE_KEY);
 }
