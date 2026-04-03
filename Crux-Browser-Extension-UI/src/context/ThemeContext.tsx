@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
+import * as userStorage from '../lib/userStorage';
 
 type Theme = 'dark' | 'light';
 
@@ -16,14 +17,24 @@ const THEME_KEY = 'crux-theme-mode';
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(() => {
-    const stored = localStorage.getItem(THEME_KEY);
+    const stored = userStorage.getItem(THEME_KEY);
     return stored === 'light' ? 'light' : 'dark';
   });
+
+  // Re-read theme when user identity becomes available
+  useEffect(() => {
+    const handleUserReady = () => {
+      const stored = userStorage.getItem(THEME_KEY);
+      setTheme(stored === 'light' ? 'light' : 'dark');
+    };
+    window.addEventListener('user-storage-ready', handleUserReady);
+    return () => window.removeEventListener('user-storage-ready', handleUserReady);
+  }, []);
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {
       const next = prev === 'dark' ? 'light' : 'dark';
-      localStorage.setItem(THEME_KEY, next);
+      userStorage.setItem(THEME_KEY, next);
       return next;
     });
   }, []);

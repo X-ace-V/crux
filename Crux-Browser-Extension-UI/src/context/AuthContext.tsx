@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { BASE_URL } from '../lib/constants';
+import { setActiveUserId } from '../lib/userStorage';
 
 interface User {
   id: string;
@@ -37,6 +38,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const data = await res.json();
           if (data.user) {
             setUser(data.user);
+            setActiveUserId(data.user.id);
+            window.dispatchEvent(new Event('user-storage-ready'));
           }
         }
       } catch {
@@ -61,6 +64,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error(data.message || data.error || 'Sign in failed');
       }
       setUser(data.user);
+      setActiveUserId(data.user.id);
+      window.dispatchEvent(new Event('user-storage-ready'));
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sign in failed';
       setError(msg);
@@ -78,6 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // ignore
     }
     setUser(null);
+    setActiveUserId(null);
   }, []);
 
   const googleSignIn = useCallback(() => {

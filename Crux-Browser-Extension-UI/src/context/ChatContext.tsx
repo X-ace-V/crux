@@ -12,6 +12,7 @@ import { useAgentSSE } from '../hooks/useAgentSSE';
 import { DEFAULT_PROJECT_ID } from '../lib/constants';
 import type { Engine } from '../types/api';
 import type { Message, InlineBlock, ChatImage, ToolItem, ThinkingStep, SSEMessageData, SSEStatusData, SSEReasoningData } from '../types/chat';
+import * as userStorage from '../lib/userStorage';
 import { buildThinkingSteps } from '../lib/reasoning';
 import { buildInlineBlocksFromParts } from '../lib/partsToBlocks';
 
@@ -451,7 +452,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         // Try to restore last selected engine/model from localStorage
         let restored = false;
         try {
-          const saved = localStorage.getItem('crux-ext-engine');
+          const saved = userStorage.getItem('crux-ext-engine');
           if (saved) {
             const { engineId, modelId } = JSON.parse(saved);
             const engine = engines.find(e => e.id === engineId);
@@ -480,6 +481,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     loadEngines();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Re-fetch engines when a different user logs in
+  useEffect(() => {
+    const handleUserReady = () => {
+      loadEngines();
+    };
+    window.addEventListener('user-storage-ready', handleUserReady);
+    return () => window.removeEventListener('user-storage-ready', handleUserReady);
+  }, [loadEngines]);
 
   // Send message
   const sendMessage = useCallback(async (text: string, imageFiles?: File[]) => {
@@ -611,7 +621,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const setEngine = useCallback((engineId: string, modelId: string) => {
     dispatch({ type: 'SET_ENGINE', engineId, modelId });
-    try { localStorage.setItem('crux-ext-engine', JSON.stringify({ engineId, modelId })); } catch {}
+    userStorage.setItem('crux-ext-engine', JSON.stringify({ engineId, modelId }));
   }, []);
 
   const clearError = useCallback(() => {
