@@ -1,3 +1,4 @@
+/** Shape of the Electron preload bridge exposed on `window.electronAPI`. */
 interface ElectronAPI {
   platform: string;
   selectFolder: () => Promise<{ path: string; name: string } | null>;

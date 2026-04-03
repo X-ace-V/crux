@@ -1,3 +1,8 @@
+/**
+ * Chat-layer types — message structure, inline blocks, MCP app data,
+ * file attachments, and supporting shapes used across chat components.
+ */
+
 export interface Source {
   title: string;
   url: string;

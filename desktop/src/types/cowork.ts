@@ -1,6 +1,8 @@
-// types/cowork.ts
+/**
+ * Shared types for the Cowork feature — covers SSE events, tool activity,
+ * diff structures, session state, MCP connectors, and API request/response shapes.
+ */
 
-// --- Channel Error Types ---
 export type ChannelErrorCode =
   | 'CONNECTION_LOST'
   | 'LOGGED_OUT'
@@ -21,11 +23,10 @@ export interface ChannelErrorPayload {
   recoverable: boolean;
 }
 
-// --- Tool Status & Display Types ---
 export type ToolStatus = 'pending' | 'running' | 'completed' | 'error';
 export type DisplayType = 'terminal' | 'file' | 'diff' | 'list' | 'search' | 'web' | 'todo' | 'mcp_app' | 'raw' | 'default';
 
-// --- Tool Event (from SSE) ---
+/** A single tool invocation surfaced by the agent via SSE. */
 export interface ToolEvent {
   id: string;
   messageId: string;
@@ -38,7 +39,8 @@ export interface ToolEvent {
   timestamp: number;
 }
 
-// --- Diff Types ---
+// ── Diff structures ──
+
 export type DiffLineType = 'added' | 'removed' | 'context';
 export type Operation = 'created' | 'modified' | 'deleted';
 
@@ -68,7 +70,8 @@ export interface FileDiff {
   timestamp: number;
 }
 
-// --- SSE Event Types ---
+// ── SSE event payloads ──
+
 export interface SSEAgentStreamEvent {
   id: string;
   messageId?: string;
@@ -141,7 +144,8 @@ export interface SSEErrorEvent {
   model?: string;
 }
 
-// --- Cowork Session State ---
+// ── Cowork runtime state ──
+
 export interface CoworkSession {
   sessionId: string | null;
   folderPath: string | null;
@@ -151,14 +155,14 @@ export interface CoworkSession {
   error: string | null;
 }
 
-// --- Cowork Agent State ---
 export interface CoworkAgentState {
   isWorking: boolean;
   currentMessageId: string | null;
   streamingText: string;
 }
 
-// --- API Types ---
+// ── API request / response shapes ──
+
 export interface InitRequest {
   folderPath: string;
   sessionId: string;
@@ -254,14 +258,10 @@ export interface ChatSessionFull {
   messages: StoredMessage[];
 }
 
-// --- SSE Session Updated Event ---
-
 export interface SSESessionUpdatedEvent {
   sessionId: string;
   title: string;
 }
-
-// --- Image Upload Types ---
 
 export interface UploadResponse {
   success: boolean;
@@ -296,7 +296,9 @@ export interface ConnectorStatus {
   accountEmail?: string;
 }
 
-// MCP info for plus menu (from /api/mcp/available)
+// ── MCP connector types ──
+
+/** Lightweight MCP info for the plus menu (GET /api/mcp/available). */
 export interface MCPInfo {
   id: string;
   name: string;
@@ -307,7 +309,7 @@ export interface MCPInfo {
   available?: boolean;
 }
 
-// MCP full info (from /api/mcp/all)
+/** Full MCP details for the connectors settings page (GET /api/mcp/all). */
 export type MCPAuthType = 'custom_oauth' | 'oauth' | 'api_key' | 'mcp_url' | 'none';
 
 export interface MCPFullInfo {
@@ -321,7 +323,6 @@ export interface MCPFullInfo {
   isCustom?: boolean;
 }
 
-// Custom MCP config (from /api/mcp/custom)
 export interface CustomMCPConfig {
   id: string;
   name: string;
@@ -337,7 +338,6 @@ export interface CustomMCPConfig {
   addedAt: string;
 }
 
-// Custom MCP add request
 export interface AddCustomMCPRequest {
   name: string;
   url?: string;
@@ -348,7 +348,6 @@ export interface AddCustomMCPRequest {
   clientSecret?: string;
 }
 
-// Custom MCP update request
 export interface UpdateCustomMCPRequest {
   name?: string;
   url?: string;
@@ -359,7 +358,6 @@ export interface UpdateCustomMCPRequest {
   clientSecret?: string;
 }
 
-// MCP auth URL response (from /api/mcp/:id/auth-url)
 export interface MCPAuthUrlResponse {
   success: boolean;
   url?: string;
@@ -367,7 +365,6 @@ export interface MCPAuthUrlResponse {
   error?: string;
 }
 
-// MCP status (from /api/mcp/status)
 export interface MCPStatusItem {
   connected: boolean;
   tools: number;
@@ -377,7 +374,7 @@ export interface MCPStatusResponse {
   status: Record<string, MCPStatusItem>;
 }
 
-// --- Model Selection Types ---
+// ── Model selection ──
 
 export interface SelectedModel {
   providerId: string;
