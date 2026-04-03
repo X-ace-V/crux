@@ -60,7 +60,6 @@ const TitleBar = ({ showTabs = true }: { showTabs?: boolean }) => {
       {/* Draggable spacer fills remaining width */}
       <div className="flex-1" />
 
-      {/* Right side */}
       {isMac ? (
         <div className="pr-4 flex items-center text-white/80 text-sm shrink-0">
           Crux
