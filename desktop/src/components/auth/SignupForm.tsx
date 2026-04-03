@@ -18,6 +18,7 @@ interface PasswordRule {
   test: (p: string) => boolean;
 }
 
+// Used for pre-submit feedback; backend validation remains the source of truth.
 const passwordRules: PasswordRule[] = [
   { label: 'At least 8 characters', test: (p) => p.length >= 8 },
   { label: 'One uppercase letter', test: (p) => /[A-Z]/.test(p) },
@@ -47,6 +48,7 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
     e.preventDefault();
     clearError();
 
+    // Keep weak passwords on the client side so the user can correct them before an API round trip.
     if (!allRulesPass) {
       setErrorField('password');
       setShowRules(true);
@@ -85,7 +87,6 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col w-full">
-      {/* Name */}
       <div className="relative mb-4">
         <img
           src={profileIcon}
@@ -105,7 +106,6 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
         />
       </div>
 
-      {/* Email */}
       <div className="mb-4">
         <div className="relative">
           <img
@@ -130,13 +130,12 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
         )}
       </div>
 
-      {/* Password */}
       <div className="mb-4">
         <div className="relative">
           <img
             src={passwordIcon}
             alt=""
-            className="absolute left-4 top-1/2 -translate-y-1/2 w-[22px] h-[22px] opacity-40"
+            className="absolute left-4 top-1/2 -translate-y-1/2 w-5.5 h-5.5 opacity-40"
           />
           <input
             type={showPassword ? 'text' : 'password'}
@@ -165,7 +164,6 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
           )}
         </div>
 
-        {/* Password Rules */}
         {showRules && password.length > 0 && (
           <div className="flex flex-col gap-1 mt-2">
             {passwordRules.map((rule) => {
@@ -206,7 +204,6 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
         )}
       </div>
 
-      {/* Sign Up Button */}
       <button
         type="submit"
         disabled={loading}

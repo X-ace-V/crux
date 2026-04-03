@@ -48,25 +48,21 @@ const LoginForm = ({ onSuccess, onFail }: LoginFormProps) => {
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col w-full">
-      {/* Google Button */}
       <button
         type="button"
         onClick={googleSignIn}
-        className="w-full py-3.5 rounded-xl border border-[#C0B6B6] bg-white text-sm font-medium text-black font-family-satoshi cursor-pointer hover:bg-black/[0.03] transition-colors flex items-center justify-center gap-3 shadow-[0px_2px_6px_0px_rgba(0,0,0,0.06)]"
+        className="w-full py-3.5 rounded-xl border border-light-sidebar-stroke bg-white text-sm font-medium text-black font-family-satoshi cursor-pointer hover:bg-black/3 transition-colors flex items-center justify-center gap-3 shadow-[0px_2px_6px_0px_rgba(0,0,0,0.06)]"
       >
         <img src={googleIcon} alt="Google" className="w-5 h-5" />
         Google
       </button>
 
-      {/* Separator */}
-      <div className="h-px bg-[#C0B6B6]/40 my-6" />
+      <div className="h-px bg-light-sidebar-stroke/40 my-6" />
 
-      {/* Divider Text */}
       <p className="text-sm text-black font-family-satoshi mb-5">
         Or continue with email address
       </p>
 
-      {/* Email */}
       <div className="relative mb-4">
         <img
           src={emailIcon}
@@ -86,12 +82,11 @@ const LoginForm = ({ onSuccess, onFail }: LoginFormProps) => {
         />
       </div>
 
-      {/* Password */}
       <div className="relative mb-4">
         <img
           src={passwordIcon}
           alt=""
-          className="absolute left-4 top-1/2 -translate-y-1/2 w-[22px] h-[22px] opacity-40"
+          className="absolute left-4 top-1/2 -translate-y-1/2 w-5.5 h-5.5 opacity-40"
         />
         <input
           type={showPassword ? 'text' : 'password'}
@@ -119,12 +114,10 @@ const LoginForm = ({ onSuccess, onFail }: LoginFormProps) => {
         )}
       </div>
 
-      {/* Error */}
       {hasError && (
         <p className="text-red-500 text-xs font-family-satoshi mb-3 -mt-2">{error}</p>
       )}
 
-      {/* Sign In Button */}
       <button
         type="submit"
         disabled={loading}
