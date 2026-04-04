@@ -34,10 +34,6 @@ body {
   width: 100%;
   padding: 12px;
 }
-body.scrollable { overflow-y: auto !important; }
-body::-webkit-scrollbar { width: 4px; }
-body::-webkit-scrollbar-thumb { background: rgba(128,128,128,0.3); border-radius: 4px; }
-body::-webkit-scrollbar-track { background: transparent; }
 </style>
 </head>
 <body>
@@ -51,19 +47,9 @@ ${html}
   }
   var ro = new ResizeObserver(report);
   ro.observe(document.body);
-  // Re-measure a few times so late-rendering libraries can settle before the parent locks height.
   setTimeout(report, 150);
   setTimeout(report, 500);
   setTimeout(report, 1000);
-  // Allow internal scrolling only when the final content still exceeds the iframe viewport.
-  function enableScrollIfNeeded() {
-    if (document.body.scrollHeight > window.innerHeight + 10) {
-      document.body.classList.add('scrollable');
-    }
-  }
-  setTimeout(enableScrollIfNeeded, 300);
-  setTimeout(enableScrollIfNeeded, 700);
-  setTimeout(enableScrollIfNeeded, 1200);
 })();
 </script>
 </body>
@@ -73,7 +59,7 @@ ${html}
   useEffect(() => {
     const handler = (e: MessageEvent) => {
       if (e.data?.type === 'gen-ui-resize' && typeof e.data.height === 'number') {
-        setIframeHeight(Math.min(e.data.height, MAX_HEIGHT));
+        setIframeHeight(e.data.height);
       }
     };
     window.addEventListener('message', handler);
@@ -83,7 +69,10 @@ ${html}
   if (!html) return null;
 
   return (
-    <div className="overflow-hidden">
+    <div
+      className="gen-ui-scroll-container"
+      style={{ maxHeight: MAX_HEIGHT, overflowY: iframeHeight > MAX_HEIGHT ? 'auto' : 'hidden' }}
+    >
       <div className="relative" style={{ height: iframeHeight }}>
         {!isLoaded && (
           <div className="absolute inset-0 flex items-center justify-center z-10">

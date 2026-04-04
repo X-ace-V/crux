@@ -261,6 +261,20 @@ html, body {
   background-color: var(--color-scrollbar-dark);
 }
 
+.gen-ui-scroll-container::-webkit-scrollbar {
+  width: 4px;
+}
+.gen-ui-scroll-container::-webkit-scrollbar-track {
+  background: transparent;
+}
+.gen-ui-scroll-container::-webkit-scrollbar-thumb {
+  background: rgba(128,128,128,0.3);
+  border-radius: 4px;
+}
+.gen-ui-scroll-container::-webkit-scrollbar-thumb:hover {
+  background: rgba(128,128,128,0.5);
+}
+
 /* Skeleton shimmer animation */
 .shimmer {
   background: linear-gradient(
