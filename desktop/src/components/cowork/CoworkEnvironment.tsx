@@ -8,7 +8,7 @@ import ToolCard from './tools/ToolCard';
 import DiffTool from './tools/DiffTool';
 import FullDiffView from './FullDiffView';
 import { useCowork } from '../../context/CoworkContext';
-import { getToolSummary, getToolInput, getToolOutput } from './tools/getToolSummary';
+import { getToolSummary, getToolInput } from './tools/getToolSummary';
 import useIsMobile from '../../hooks/useIsMobile';
 
 
@@ -76,9 +76,6 @@ const CoworkEnvironment = () => {
               </div>
             ) : (
               toolEvents.map((event) => {
-                // Skip mcp_app events (rendered inline in chat) — except web_search which also shows as a log
-                if (event.displayType === 'mcp_app' && event.data?.appType !== 'web_search') return null;
-
                 // Diff events use a dedicated component with truncated preview + "See full diff"
                 if (event.displayType === 'diff') {
                   return (
@@ -99,7 +96,6 @@ const CoworkEnvironment = () => {
                     summary={getToolSummary(event)}
                     status={event.status}
                     input={getToolInput(event)}
-                    output={getToolOutput(event)}
                   />
                 );
               })
