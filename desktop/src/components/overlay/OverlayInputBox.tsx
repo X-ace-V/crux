@@ -131,6 +131,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const isWaiting = isBusy && !hasThinkingSteps && !hasRunningToolEvents;
   const isActive = isBusy && (hasThinkingSteps || hasRunningToolEvents);
 
+  const effortConfig = selectedModel ? getReasoningEfforts(selectedModel.modelName) : null;
+
   // Voice auto-send: when user stops speaking for ~1.5s, fire this
   const handleVoiceSend = useCallback(async (voiceText: string) => {
     // Ref check: if mic was stopped before this callback fires, discard
@@ -197,8 +199,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     ? MODEL_PROVIDERS.find(p => p.id === selectedModel.providerId)
     : null;
   const providerIcon = providerData ? providerData.darkIcon : null;
-
-  const effortConfig = selectedModel ? getReasoningEfforts(selectedModel.modelName) : null;
 
   // Sync reasoning effort: reset to model default on model change, validate on init.
   useEffect(() => {
