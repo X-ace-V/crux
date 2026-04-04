@@ -51,12 +51,12 @@ const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
     }
   }
 
-  const hasInlineMarkers = markerMap.size > 0 && UI_CARD_MARKER_RE.test(content);
+  const hasInlineMarkers = UI_CARD_MARKER_RE.test(content);
 
   if (hasInlineMarkers) {
     UI_CARD_MARKER_RE.lastIndex = 0;
 
-    const segments: Array<{ type: 'text'; content: string } | { type: 'card'; app: McpAppData }> = [];
+    const segments: Array<{ type: 'text'; content: string } | { type: 'card'; app: McpAppData } | { type: 'shimmer' }> = [];
     let lastIndex = 0;
     let match: RegExpExecArray | null;
     // Guard against duplicated markers in streamed or repeated content.
@@ -71,8 +71,12 @@ const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
         if (text) segments.push({ type: 'text', content: text });
       }
 
-      if (app && !renderedMarkers.has(markerId)) {
-        segments.push({ type: 'card', app });
+      if (!renderedMarkers.has(markerId)) {
+        if (app) {
+          segments.push({ type: 'card', app });
+        } else {
+          segments.push({ type: 'shimmer' });
+        }
         renderedMarkers.add(markerId);
       }
 
@@ -91,6 +95,18 @@ const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
             return (
               <div key={`card-${i}`} className="my-3">
                 <McpAppCard app={seg.app} />
+              </div>
+            );
+          }
+          if (seg.type === 'shimmer') {
+            return (
+              <div key={`shimmer-${i}`} className="my-3">
+                <div
+                  className={`image-gen-shimmer rounded-xl overflow-hidden border ${
+                    isDark ? 'border-white/6' : 'border-black/6'
+                  }`}
+                  style={{ height: 500 }}
+                />
               </div>
             );
           }
