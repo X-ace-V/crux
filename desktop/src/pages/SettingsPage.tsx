@@ -59,7 +59,7 @@ const SettingsPage = () => {
   const isCompact = useIsCompact();
   const { theme } = useTheme();
   const isDark = theme === "dark";
-  const { tabs: browserTabs, updateTabTitle, getActiveTab: getActiveBrowserTab } = useTabs();
+  const { tabs: browserTabs, updateTabTitle, updateTabSession, getActiveTab: getActiveBrowserTab } = useTabs();
   const [contentVisible, setContentVisible] = useState(true);
   const prevTabRef = useRef<string | null>(null);
 
@@ -83,8 +83,9 @@ const SettingsPage = () => {
     if (activeBrowserTab?.type === 'settings') {
       const label = activeTab.charAt(0).toUpperCase() + activeTab.slice(1);
       updateTabTitle(activeBrowserTab.id, `Settings - ${label}`);
+      updateTabSession(activeBrowserTab.id, activeTab);
     }
-  }, [activeTab, getActiveBrowserTab, updateTabTitle, browserTabs]);
+  }, [activeTab, getActiveBrowserTab, updateTabTitle, updateTabSession, browserTabs]);
 
   const ActiveComponent = tabs.find((tab) => tab.key === activeTab)?.component || GeneralSettings;
 

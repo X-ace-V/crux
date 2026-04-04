@@ -20,7 +20,7 @@ const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
         className="
           flex items-center w-full h-10 rounded-lg
           transition-colors duration-200 cursor-pointer
-          hover:bg-accent-hover dark:hover:bg-accent-dark-tint
+          hover:opacity-70
         "
       >
         <div className="w-8 flex items-center justify-center shrink-0">
