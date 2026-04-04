@@ -128,6 +128,7 @@ interface ChatBody {
   sessionId: string;
   mcpId?: string;
   imageModel?: string;  // 'gemini' | 'openai' — user's preferred image gen model
+  variant?: string;     // Reasoning effort level — passed to OpenCode session.prompt()
 }
 
 async function buildPromptParts(
@@ -263,6 +264,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     provider,
     mcpId,
     imageModel,
+    variant,
   } = req.body;
 
   if (!sessionId) {
@@ -552,6 +554,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
             modelID: model,
           },
           agent: agent,
+          ...(variant && { variant }),
         },
       })
       .then((response: any) => {
