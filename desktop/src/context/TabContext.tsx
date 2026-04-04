@@ -192,6 +192,8 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
     if (tabs.length === 0) return;
 
     const path = location.pathname;
+    const active = tabs.find((t) => t.id === activeTabId);
+
     const chatMatch = path.match(/^\/c\/(.+)$/);
     if (chatMatch) {
       const urlSessionId = chatMatch[1];
@@ -199,14 +201,36 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
       if (matching && matching.id !== activeTabId) {
         setActiveTabId(matching.id);
       }
+      // Forward/back navigated a settings or empty tab into a chat
+      if (active && (active.type === 'settings' || !active.sessionId)) {
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === active.id
+              ? { ...t, type: undefined, sessionId: urlSessionId, title: active.title === 'New Chat' ? 'New Chat' : active.title }
+              : t
+          )
+        );
+      }
       return;
     }
 
     const settingsMatch = path.match(/^\/settings(?:\/(.+))?$/);
     if (settingsMatch) {
+      const subTab = settingsMatch[1] || 'general';
       const matching = tabs.find((t) => t.type === 'settings');
       if (matching && matching.id !== activeTabId) {
         setActiveTabId(matching.id);
+      }
+      // Forward/back navigated a non-settings tab into settings
+      if (active && active.type !== 'settings') {
+        const label = subTab.charAt(0).toUpperCase() + subTab.slice(1);
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === active.id
+              ? { ...t, type: 'settings', sessionId: subTab, title: `Settings - ${label}` }
+              : t
+          )
+        );
       }
       return;
     }
@@ -215,6 +239,16 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
       const matching = tabs.find((t) => t.type !== 'settings' && !t.sessionId);
       if (matching && matching.id !== activeTabId) {
         setActiveTabId(matching.id);
+      }
+      // Back button navigated a settings/chat tab to home
+      if (active && (active.type === 'settings' || active.sessionId)) {
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === active.id
+              ? { ...t, type: undefined, sessionId: null, title: 'New Chat' }
+              : t
+          )
+        );
       }
     }
   }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
