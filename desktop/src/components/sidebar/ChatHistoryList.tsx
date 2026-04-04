@@ -209,7 +209,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
                     }
                   `}
                 >
-                  <span className="truncate flex-1">{session.title || 'New conversation'}</span>
+                  <span className="truncate flex-1 font-family-satoshi">{session.title || 'New conversation'}</span>
                   <button
                     onClick={(e) => handleDeleteClick(e, session)}
                     className="ml-1 shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"

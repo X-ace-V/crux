@@ -1,6 +1,6 @@
 /** Appearance settings — light/dark/auto mode selection and accent colour palette pickers. */
 
-import { useTheme, PALETTES, DARK_PALETTES } from '../../context/ThemeContext';
+import { useTheme, PALETTES, DARK_PALETTES, FONT_OPTIONS } from '../../context/ThemeContext';
 const LightPreviewCard = ({ bubble, circle }: { bubble: string; circle: string }) => (
   <div className="w-full aspect-4/3 rounded-xl overflow-hidden px-2.5 pt-2.5 pb-2 flex flex-col justify-between" style={{ backgroundColor: '#FAF9F5' }}>
     <div className="flex flex-col gap-1">
@@ -88,8 +88,22 @@ const CardWrapper = ({ isActive, ringColor, onClick, children, label }: {
   </button>
 );
 
+const FontPreviewCard = ({ fontFamily, isDark }: { fontFamily: string; isDark: boolean }) => (
+  <div
+    className="w-full aspect-4/3 rounded-xl overflow-hidden flex items-center justify-center"
+    style={{ backgroundColor: isDark ? '#1e1e1e' : '#f0f0f0' }}
+  >
+    <span
+      className="text-3xl font-medium"
+      style={{ fontFamily, color: isDark ? '#e0e0e0' : '#1a1a1a' }}
+    >
+      Aa
+    </span>
+  </div>
+);
+
 const AppearanceSettings = () => {
-  const { themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId, theme } = useTheme();
+  const { themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId, fontId, setFontId, theme } = useTheme();
   const isDark = theme === 'dark';
 
   const themeModes = [
@@ -141,7 +155,7 @@ const AppearanceSettings = () => {
       <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-4">
         Dark mode accent color
       </p>
-      <div className="grid grid-cols-3 sm:grid-cols-5 gap-3 p-1">
+      <div className="grid grid-cols-3 sm:grid-cols-5 gap-3 p-1 mb-10">
         {DARK_PALETTES.map((palette) => (
           <CardWrapper
             key={palette.id}
@@ -151,6 +165,23 @@ const AppearanceSettings = () => {
             label={palette.name}
           >
             <DarkPreviewCard bubble={palette.dark[30]} circle={palette.dark[40]} />
+          </CardWrapper>
+        ))}
+      </div>
+
+      <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-4">
+        Chat font
+      </p>
+      <div className="grid grid-cols-3 sm:grid-cols-5 gap-3 p-1">
+        {FONT_OPTIONS.map((font) => (
+          <CardWrapper
+            key={font.id}
+            isActive={fontId === font.id}
+            ringColor={isDark ? '#5A9CF8' : '#5A9CF8'}
+            onClick={() => setFontId(font.id)}
+            label={font.name}
+          >
+            <FontPreviewCard fontFamily={font.family} isDark={isDark} />
           </CardWrapper>
         ))}
       </div>

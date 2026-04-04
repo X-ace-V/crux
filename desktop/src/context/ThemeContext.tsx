@@ -87,6 +87,20 @@ export const DARK_PALETTES: DarkPalette[] = [
   },
 ];
 
+export interface FontOption {
+  id: string;
+  name: string;
+  family: string;
+}
+
+export const FONT_OPTIONS: FontOption[] = [
+  { id: 'satoshi', name: 'Satoshi', family: 'Satoshi' },
+  { id: 'geist-mono', name: 'Geist Mono', family: 'GeistMono' },
+  { id: 'geist-pixel', name: 'Geist Pixel', family: 'GeistPixel' },
+  { id: 'montserrat', name: 'Montserrat', family: 'Montserrat' },
+  { id: 'courier', name: 'Courier', family: "'Courier New', Courier" },
+];
+
 interface ThemeContextType {
   theme: Theme;
   themeMode: ThemeMode;
@@ -95,6 +109,8 @@ interface ThemeContextType {
   setPaletteId: (id: string) => void;
   darkPaletteId: string;
   setDarkPaletteId: (id: string) => void;
+  fontId: string;
+  setFontId: (id: string) => void;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
@@ -140,6 +156,10 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     return userStorage.getItem('crux-dark-palette') || 'dark-default';
   });
 
+  const [fontId, setFontIdState] = useState<string>(() => {
+    return userStorage.getItem('crux-font') || 'satoshi';
+  });
+
   // Re-read preferences once the user identity resolves (keys are user-scoped)
   useEffect(() => {
     const handleUserReady = () => {
@@ -147,6 +167,7 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
       setThemeModeState(savedMode);
       setPaletteIdState(userStorage.getItem('crux-palette') || 'default');
       setDarkPaletteIdState(userStorage.getItem('crux-dark-palette') || 'dark-default');
+      setFontIdState(userStorage.getItem('crux-font') || 'satoshi');
     };
     window.addEventListener('user-storage-ready', handleUserReady);
     return () => window.removeEventListener('user-storage-ready', handleUserReady);
@@ -186,6 +207,13 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     userStorage.setItem('crux-dark-palette', darkPaletteId);
   }, [darkPaletteId]);
 
+  // Apply selected font to :root CSS variable
+  useEffect(() => {
+    const font = FONT_OPTIONS.find((f) => f.id === fontId) || FONT_OPTIONS[0];
+    document.documentElement.style.setProperty('--font-app', font.family);
+    userStorage.setItem('crux-font', fontId);
+  }, [fontId]);
+
   const setThemeMode = useCallback((mode: ThemeMode) => {
     setThemeModeState(mode);
     userStorage.setItem('crux-theme-mode', mode);
@@ -199,8 +227,12 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     setDarkPaletteIdState(id);
   }, []);
 
+  const setFontId = useCallback((id: string) => {
+    setFontIdState(id);
+  }, []);
+
   return (
-    <ThemeContext.Provider value={{ theme, themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId }}>
+    <ThemeContext.Provider value={{ theme, themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId, fontId, setFontId }}>
       {children}
     </ThemeContext.Provider>
   );
