@@ -941,8 +941,8 @@ export const useSessionStore = () => {
 
     s.isAgentWorking = true;
 
-    // --- Inline blocks: tools (non-mcp_app, plus image_gen for progress tracking) ---
-    if (data.displayType !== 'mcp_app' || data.data?.appType === 'image_gen') {
+    // --- Inline blocks: all tool calls get an indicator ---
+    {
       // Freeze text if transitioning from text
       if (s.lastBlockType === 'text' && s.streamingText) {
         const frozenTotal = s.frozenTextContents.join('');
