@@ -30,7 +30,7 @@ export interface CoworkContextType {
 
   connectFolder: (path: string, name: string) => Promise<void>;
   disconnectFolder: () => void;
-  sendMessage: (text: string, images?: ChatImage[], attachments?: Attachment[], mcpId?: string) => Promise<void>;
+  sendMessage: (text: string, images?: ChatImage[], attachments?: Attachment[], mcpId?: string, variant?: string) => Promise<void>;
   cancelGeneration: () => Promise<void>;
   clearToolEvents: () => void;
   clearFileDiffs: () => void;

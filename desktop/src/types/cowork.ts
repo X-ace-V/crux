@@ -184,6 +184,7 @@ export interface ChatRequest {
   images?: ChatImage[];
   mcpId?: string;
   imageModel?: string;
+  variant?: string;
 }
 
 export interface ChatResponse {

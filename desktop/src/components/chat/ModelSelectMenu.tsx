@@ -261,6 +261,107 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
 export const getModelCapabilities = (model: string): { reasoning?: true; vision?: true } =>
   MODEL_CAPABILITIES[model] ?? {};
 
+// ── Reasoning effort levels ──
+
+export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export const REASONING_EFFORT_LABELS: Record<ReasoningEffort, string> = {
+  none: 'Off',
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra High',
+  max: 'Max',
+};
+
+interface ReasoningEffortConfig {
+  levels: ReasoningEffort[];
+  default: ReasoningEffort;
+}
+
+/** Per-model reasoning effort / variant support across all providers. */
+export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
+  // ── OpenAI (direct) ──
+  'gpt-5.3-codex':       { levels: ['low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'gpt-5.2':             { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'none' },
+  'gpt-5.2-pro':         { levels: ['medium', 'high', 'xhigh'], default: 'high' },
+  'gpt-5.2-codex':       { levels: ['low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'gpt-5.1':             { levels: ['none', 'low', 'medium', 'high'], default: 'none' },
+  'gpt-5.1-codex':       { levels: ['none', 'low', 'medium', 'high'], default: 'medium' },
+  'gpt-5.1-codex-max':   { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'high' },
+  'gpt-5.1-codex-mini':  { levels: ['none', 'low', 'medium', 'high'], default: 'medium' },
+  'gpt-5':               { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
+  'gpt-5-codex':         { levels: ['low', 'medium', 'high'], default: 'medium' },
+  'gpt-5-pro':           { levels: ['high'], default: 'high' },
+
+  // ── Anthropic (direct) ──
+  // Claude 4.6 — adaptive thinking with effort levels
+  'claude-opus-4-6':     { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
+  'claude-sonnet-4-6':   { levels: ['low', 'medium', 'high'], default: 'high' },
+  // Older Claude — manual budget_tokens, only high/max variants in OpenCode
+  'claude-opus-4.5':     { levels: ['high', 'max'], default: 'high' },
+  'claude-sonnet-4-5':   { levels: ['high', 'max'], default: 'high' },
+  'claude-haiku-4-5':    { levels: ['high', 'max'], default: 'high' },
+  'claude-opus-4-1':     { levels: ['high', 'max'], default: 'high' },
+  'claude-opus-4':       { levels: ['high', 'max'], default: 'high' },
+  'claude-sonnet-4':     { levels: ['high', 'max'], default: 'high' },
+
+  // ── Google (direct) ──
+  'gemini-3.1-pro-preview':        { levels: ['low', 'medium', 'high'], default: 'high' },
+  'gemini-3-pro-preview':          { levels: ['low', 'high'], default: 'high' },
+  'gemini-3-flash-preview':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'high' },
+  'gemini-3.1-flash-lite-preview': { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
+
+  // ── OpenRouter — OpenAI ──
+  'openai/gpt-5.4-pro':       { levels: ['medium', 'high', 'xhigh'], default: 'high' },
+  'openai/gpt-5.4':           { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'none' },
+  'openai/gpt-5.3-chat':      { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'none' },
+  'openai/gpt-5.3-codex':     { levels: ['low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'openai/gpt-5.2-codex':     { levels: ['low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'openai/gpt-5.2-chat':      { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'none' },
+  'openai/gpt-5.2-pro':       { levels: ['medium', 'high', 'xhigh'], default: 'high' },
+  'openai/gpt-5.2':           { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'none' },
+  'openai/gpt-5.1-codex-max': { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'high' },
+  'openai/gpt-5.1-chat':      { levels: ['none', 'low', 'medium', 'high'], default: 'none' },
+  'openai/gpt-5.1':           { levels: ['none', 'low', 'medium', 'high'], default: 'none' },
+  'openai/gpt-5-chat':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
+  'openai/gpt-5':             { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
+  // OpenRouter — GPT-OSS (reasoning always-on, 3 levels)
+  'openai/gpt-oss-120b':      { levels: ['low', 'medium', 'high'], default: 'medium' },
+  'openai/gpt-oss-20b':       { levels: ['low', 'medium', 'high'], default: 'medium' },
+
+  // ── OpenRouter — Anthropic ──
+  'anthropic/claude-sonnet-4.6': { levels: ['low', 'medium', 'high'], default: 'high' },
+  'anthropic/claude-opus-4.6':   { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
+  'anthropic/claude-opus-4.5':   { levels: ['high', 'max'], default: 'high' },
+  'anthropic/claude-haiku-4.5':  { levels: ['high', 'max'], default: 'high' },
+  'anthropic/claude-sonnet-4.5': { levels: ['high', 'max'], default: 'high' },
+
+  // ── OpenRouter — Google ──
+  'google/gemini-3.1-pro-preview':        { levels: ['low', 'medium', 'high'], default: 'high' },
+  'google/gemini-3-pro-preview':          { levels: ['low', 'high'], default: 'high' },
+  'google/gemini-3-flash-preview':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'high' },
+  'google/gemini-3.1-flash-lite-preview': { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
+};
+
+/** Returns reasoning effort config for a model, or null if not supported. */
+export const getReasoningEfforts = (model: string): ReasoningEffortConfig | null =>
+  MODEL_REASONING_EFFORTS[model] ?? null;
+
+/** Returns the opacity class for the brain icon based on effort level. */
+export const getEffortOpacity = (effort: ReasoningEffort): number => {
+  switch (effort) {
+    case 'none': return 0.2;
+    case 'minimal': return 0.3;
+    case 'low': return 0.4;
+    case 'medium': return 0.6;
+    case 'high': return 0.8;
+    case 'xhigh': return 1.0;
+    case 'max': return 1.0;
+  }
+};
+
 export const BrainIcon = () => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 508.675 508.675" className="w-3 h-3 shrink-0" fill="#ec4899">
     <path d="m476.33 166.83c-15.447-21.298-45.169-49.85-60.004-62.549-82.334-66.862-174.068-69.959-269.878-25.452-51.92 8.307-88.371 34.517-108.41 77.952-44.501 51.517-53.483 104.823-7.967 157.266 22.655 40.711 60.4 47.48 103.857 28.254 17.786 32.721 50.421 50.922 106.622 38.699 14.118 17.883 39.704 20.286 55.381 20.498l47.589 52.79c3.034 3.366 7.353 5.287 11.884 5.287h33.519c10.321 0 17.968-9.654 15.562-19.721l-4.344-18.167c80.224-16.865 123.049-88.791 87.503-130.539 32.828-39.658 25.838-87.707-11.314-124.318zm-22.622 113.467c-8.05 7.153-6.885 20.129 2.419 25.692 34.233 20.465-8.188 79.883-77.139 86.609-9.666.943-16.261 10.216-14.008 19.646l3.665 15.33h-6.124l-47.605-52.808c-3.036-3.368-7.355-5.287-11.884-5.287-12.829 0-35.21.116-39.304-12.041-2.707-8.044-11.224-12.568-19.408-10.322-33.556 9.232-65.278 10.857-82.042-19.625 25.313-16.866 36.12-42.278 27.032-65.934-3.169-8.249-12.423-12.37-20.674-9.198-8.249 3.169-12.367 12.425-9.198 20.673 5.315 13.837-11.465 26.171-21.898 31.889-2.307 1.264-37.199 21.412-56.815 14.354-9.099-3.274-20.953-19.389-25.49-25.066-21.025-23.7-29.532-48.311-18.004-77.55 11.059 27.946 36.149 44.674 65.11 44.674 8.836 0 16-7.163 16-16s-7.164-16-16-16c-31.114 0-45.076-32.794-35.846-57.815 15.486-34.623 43.573-54.653 85.817-61.209 15.109.379 19.057 7.957 24.898 16.334 5.023 7.215 14.987 9.062 22.273 3.989 7.252-5.049 9.038-15.021 3.989-22.272-2.65-3.805-5.635-8.637-10.697-13.765 38.551-13.147 74.861-16.7 109.156-10.596-21.549 21.817-30.656 51.397-26.483 87.187.95 8.148 7.864 14.148 15.873 14.148 9.61 0 17.019-8.365 15.912-17.855-3.922-33.628 6.371-56.872 32.304-72.602 17.54 7.123 34.528 17.017 51.001 29.677-1.914 10.064-7.123 16.848-16.313 21.508-7.881 3.996-11.03 13.625-7.034 21.506 4.016 7.921 13.662 11.013 21.506 7.035 12.635-6.407 21.965-15.696 27.75-27.443 12.01 11.774 23.737 25.123 35.196 40.059 3.132 4.084 25.591 22.364 24.998 49.8-.331 15.273-8.262 30.237-22.933 43.278z"/>

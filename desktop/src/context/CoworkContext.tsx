@@ -367,7 +367,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   }, [sse.resetState]);
 
   const sendMessage = useCallback(
-    async (text: string, images?: ChatImage[], attachments?: Attachment[], mcpId?: string) => {
+    async (text: string, images?: ChatImage[], attachments?: Attachment[], mcpId?: string, variant?: string) => {
       if (!text.trim() && (!images || images.length === 0)) return;
 
       // If SSE is disconnected (network down), show network error immediately
@@ -431,7 +431,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           selectedModel?.providerId || 'google',
           images,
           mcpId,
-          selectedImageModel || undefined
+          selectedImageModel || undefined,
+          variant
         );
       } catch (err) {
         const rawError = (err as any)?.response?.data?.error;

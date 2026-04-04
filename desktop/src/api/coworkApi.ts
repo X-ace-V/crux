@@ -121,7 +121,8 @@ export const sendAgentMessage = async (
   provider: string = 'google',
   images?: ChatImage[],
   mcpId?: string,
-  imageModel?: string
+  imageModel?: string,
+  variant?: string
 ): Promise<ChatResponse> => {
   const { data } = await api.post('/chat', {
     message,
@@ -132,6 +133,7 @@ export const sendAgentMessage = async (
     images,
     mcpId,
     imageModel,
+    variant,
   } as ChatRequest);
   return data;
 };
