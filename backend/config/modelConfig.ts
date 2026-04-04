@@ -21,26 +21,9 @@ export interface ModelConfig {
   limit?: { context: number; output: number };
 }
 
-// Only models that need custom options to override SDK defaults.
-// Models not listed here use the SDK's built-in definitions unchanged.
-const MODEL_CONFIGS: Record<string, ModelConfig> = {
-  // --- Google Gemini ---
-  'gemini-2.5-flash': { options: { thinkingBudget: 0 } },
-  'gemini-2.5-pro': { options: { thinkingBudget: 16384 } },
-  'gemini-3-flash-preview': { options: { thinkingLevel: 'medium' } },
-  'gemini-3-pro-preview': { options: { thinkingLevel: 'medium' } },
-  'gemini-3.1-pro-preview': { options: { thinkingLevel: 'medium' } },
-
-  // --- Anthropic Claude ---
-  'claude-opus-4-6': { options: { thinking: { type: 'enabled', budgetTokens: 32000 } } },
-  'claude-sonnet-4-6': { options: { thinking: { type: 'enabled', budgetTokens: 16000 } } },
-  'claude-opus-4.5': { options: { thinking: { type: 'enabled', budgetTokens: 32000 } } },
-  'claude-sonnet-4-5': { options: { thinking: { type: 'enabled', budgetTokens: 16000 } } },
-  'claude-haiku-4-5': { options: { thinking: { type: 'enabled', budgetTokens: 8000 } } },
-  'claude-opus-4-1': { options: { thinking: { type: 'enabled', budgetTokens: 32000 } } },
-  'claude-opus-4': { options: { thinking: { type: 'enabled', budgetTokens: 32000 } } },
-  'claude-sonnet-4': { options: { thinking: { type: 'enabled', budgetTokens: 16000 } } },
-};
+// Thinking/reasoning options removed — now controlled per-request via the
+// `variant` field in session.prompt() (set by the frontend reasoning effort selector).
+const MODEL_CONFIGS: Record<string, ModelConfig> = {};
 
 export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
   google: [
