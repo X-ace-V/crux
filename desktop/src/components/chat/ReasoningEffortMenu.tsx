@@ -101,7 +101,7 @@ const ReasoningEffortMenu = ({
         <div className="fixed inset-0 z-10002 pointer-events-auto" data-overlay-interactive onClick={onClose} />
         <div style={menuStyle} data-overlay-interactive>
           {renderRows(
-            `rounded-xl py-1.5 px-1.5 shadow-2xl pointer-events-auto backdrop-blur-2xl bg-black/60 border border-white/20 overlay-animate-in`,
+            `rounded-xl py-1.5 px-1.5 shadow-2xl pointer-events-auto backdrop-blur-2xl bg-black/60 border border-white/20 overlay-animate-in max-h-72 overflow-y-auto custom-scrollbar`,
             'bg-white/10',
             'text-white',
             'hover:bg-white/10',
@@ -131,7 +131,7 @@ const ReasoningEffortMenu = ({
 
     // Apply overlay-aware styles to the ref container
     const menu = renderRows(
-      `rounded-xl py-1.5 px-1.5 shadow-lg border-[0.5px] ${containerBg} ${borderColor}`,
+      `rounded-xl py-1.5 px-1.5 shadow-lg border-[0.5px] max-h-72 overflow-y-auto custom-scrollbar ${containerBg} ${borderColor}`,
       selectedBg,
       textColor,
       hoverColor,
@@ -147,7 +147,7 @@ const ReasoningEffortMenu = ({
 
   // Fallback: inline absolute positioning
   return renderRows(
-    `absolute bottom-12 right-0 w-40 rounded-xl py-1.5 px-1.5 shadow-lg border-[0.5px] z-50 ${containerBg} ${borderColor}`,
+    `absolute bottom-12 right-0 w-40 rounded-xl py-1.5 px-1.5 shadow-lg border-[0.5px] z-50 max-h-72 overflow-y-auto custom-scrollbar ${containerBg} ${borderColor}`,
     selectedBg,
     textColor,
     hoverColor,

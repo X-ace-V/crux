@@ -66,17 +66,16 @@ const OverlayModelMenu = ({
       style.left = Math.max(edgePad, menuRect.left - 192 - gap);
     }
 
-    // Vertical: bottom-align with hovered row, but clamp to viewport
+    // Vertical: bottom-align with hovered row, but never overlap the title bar
+    const titleBarHeight = 40;
     const bottomVal = window.innerHeight - rowRect.bottom;
-    const availableHeight = window.innerHeight - bottomVal - edgePad;
+    const availableHeight = window.innerHeight - bottomVal - titleBarHeight;
     if (availableHeight >= 80) {
-      // Enough room — bottom-align as normal
       style.bottom = bottomVal;
-      style.maxHeight = Math.min(320, availableHeight);
+      style.maxHeight = Math.min(288, availableHeight);
     } else {
-      // Near top of screen — top-align to row top instead
-      style.top = Math.max(edgePad, rowRect.top);
-      style.maxHeight = Math.min(320, window.innerHeight - rowRect.top - edgePad);
+      style.top = Math.max(titleBarHeight, rowRect.top);
+      style.maxHeight = Math.min(288, window.innerHeight - rowRect.top - edgePad);
     }
 
     setSubMenuStyle(style);
@@ -147,7 +146,7 @@ const OverlayModelMenu = ({
         w-48 rounded-xl overlay-animate-in pointer-events-auto
         backdrop-blur-2xl bg-black/60
         border border-white/20 shadow-2xl
-        flex flex-col py-1.5 px-1.5 max-h-80 overflow-y-auto custom-scrollbar
+        flex flex-col py-1.5 px-1.5 max-h-72 overflow-y-auto custom-scrollbar
       ">
         {(() => {
           let lastGroup: string | null = null;
@@ -272,7 +271,7 @@ const OverlayModelMenu = ({
     <>
     <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
     <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
-      w-44 rounded-xl overflow-visible overlay-animate-in pointer-events-auto
+      w-44 rounded-xl overflow-y-auto max-h-72 custom-scrollbar overlay-animate-in pointer-events-auto
       backdrop-blur-2xl bg-black/60
       border border-white/20 shadow-2xl
       flex flex-col py-1.5 px-1.5
@@ -312,7 +311,7 @@ const OverlayModelMenu = ({
         );
       })}
 
-      {/* Image Generation entry */}
+      {/* Image Gen entry */}
       {showImageGenSelector && (
         <div
           className="relative"
@@ -325,8 +324,8 @@ const OverlayModelMenu = ({
               text-white hover:bg-white/10 cursor-pointer
             `}
           >
-            <img src={ImageGenWhite} alt="Image Generation" className="w-4 h-4" />
-            <span className="flex-1 text-left">Image Generation</span>
+            <img src={ImageGenWhite} alt="Image Gen" className="w-4 h-4" />
+            <span className="flex-1 text-left">Image Gen</span>
             <svg className="w-3 h-3 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
             </svg>

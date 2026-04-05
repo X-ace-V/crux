@@ -430,14 +430,15 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
       style.left = Math.max(edgePad, menuRect.left - 208 - gap);
     }
 
+    const titleBarHeight = 40;
     const bottomVal = window.innerHeight - rowRect.bottom;
-    const availableHeight = window.innerHeight - bottomVal - edgePad;
+    const availableHeight = window.innerHeight - bottomVal - titleBarHeight;
     if (availableHeight >= 80) {
       style.bottom = bottomVal;
-      style.maxHeight = Math.min(320, availableHeight);
+      style.maxHeight = Math.min(288, availableHeight);
     } else {
-      style.top = Math.max(edgePad, rowRect.top);
-      style.maxHeight = Math.min(320, window.innerHeight - rowRect.top - edgePad);
+      style.top = Math.max(titleBarHeight, rowRect.top);
+      style.maxHeight = Math.min(288, window.innerHeight - rowRect.top - edgePad);
     }
 
     setSubMenuStyle(style);
@@ -567,7 +568,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                 />
               )}
               <span className={`text-sm font-medium font-family-satoshi ${textColor}`}>
-                {isImageGenView ? 'Image Generation' : showModels ? currentProvider!.name : 'Select Provider'}
+                {isImageGenView ? 'Image Gen' : showModels ? currentProvider!.name : 'Select Provider'}
               </span>
             </div>
             <button onClick={onClose} className="p-1 cursor-pointer opacity-60 hover:opacity-100 transition-opacity">
@@ -644,8 +645,8 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                         ${textColor} ${hoverColor} cursor-pointer
                       `}
                     >
-                      <img src={isDark ? ImageGenWhite : ImageGenBlack} alt="Image Generation" className="w-5 h-5" />
-                      <span className="flex-1 text-left">Image Generation</span>
+                      <img src={isDark ? ImageGenWhite : ImageGenBlack} alt="Image Gen" className="w-5 h-5" />
+                      <span className="flex-1 text-left">Image Gen</span>
                       <svg className="w-4 h-4 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                       </svg>
@@ -703,7 +704,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
     let lastGroupSingle: string | null | undefined = undefined;
     return (
       <div ref={menuRef} className={`
-        absolute bottom-15 right-0 w-52 z-50 rounded-xl overflow-hidden overflow-y-auto max-h-80 custom-scrollbar
+        absolute bottom-15 right-0 w-52 z-50 rounded-xl overflow-hidden overflow-y-auto max-h-72 custom-scrollbar
         flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px]
         ${containerBg} ${borderColor}
       `}>
@@ -826,7 +827,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
   return (
     <>
       <div ref={menuRef} className={`
-        absolute bottom-15 right-0 w-44 z-50 rounded-xl overflow-visible
+        absolute bottom-15 right-0 w-44 z-50 rounded-xl overflow-y-auto max-h-72 custom-scrollbar
         flex flex-col py-1.5 px-1.5 shadow-lg border-[0.5px]
         ${containerBg} ${borderColor}
       `}>
@@ -877,8 +878,8 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                   ${textColor} ${hoverColor} cursor-pointer
                 `}
               >
-                <img src={isDark ? ImageGenWhite : ImageGenBlack} alt="Image Generation" className="w-4 h-4" />
-                <span className="flex-1 text-left">Image Generation</span>
+                <img src={isDark ? ImageGenWhite : ImageGenBlack} alt="Image Gen" className="w-4 h-4" />
+                <span className="flex-1 text-left">Image Gen</span>
                 <svg className="w-3 h-3 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                 </svg>
