@@ -11,13 +11,17 @@ import GithubIcon from '../../assets/github.svg';
 import GithubDarkIcon from '../../assets/github-dark.svg';
 import NotionIcon from '../../assets/notion-white.svg';
 import NotionDarkIcon from '../../assets/notion-black.svg';
+import Context7 from '../../assets/context7.svg';
 import CalendarIcon from '../../assets/calendar.svg';
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
 import CanvaIcon from '../../assets/canva.svg';
 import GoogleIcon from '../../assets/google.svg';
-import BrowserWhite from '../../assets/browser-white.svg';
-import BrowserBlack from '../../assets/browser-black.svg';
+import ExcalidrawIcon from '../../assets/Excalidraw.svg';
+import StitchIcon from '../../assets/stitch.svg';
+import FramerIcon from '../../assets/framer.svg';
+import FramerDarkIcon from '../../assets/framer-dark.svg';
+import RemotionIcon from '../../assets/remotion.png';
 interface CoworkCapsuleProps {
   isDark: boolean;
   mode: 'build' | 'plan';
@@ -33,10 +37,13 @@ export const MCP_ICONS: Record<string, { light: string; dark: string }> = {
   github: { light: GithubIcon, dark: GithubDarkIcon },
   notion: { light: NotionDarkIcon, dark: NotionIcon },
   calendar: { light: CalendarIcon, dark: CalendarIcon },
-  context7: { light: WebBlack, dark: WebWhite },
+  context7: { light: Context7, dark: Context7 },
   canva: { light: CanvaIcon, dark: CanvaIcon },
-  browsermcp: { light: BrowserBlack, dark: BrowserWhite },
   gmail: { light: GoogleIcon, dark: GoogleIcon },
+  excalidraw: { light: ExcalidrawIcon, dark: ExcalidrawIcon },
+  stitch: { light: StitchIcon, dark: StitchIcon },
+  framer: { light: FramerDarkIcon, dark: FramerIcon },
+  remotion: { light: RemotionIcon, dark: RemotionIcon },
 };
 
 const CoworkCapsule = ({

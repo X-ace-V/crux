@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTheme } from '../../../context/ThemeContext';
 import api from '../../../api/axiosClient';
-import RemotionIcon from '../../../assets/remotion.svg';
+import RemotionIcon from '../../../assets/remotion.png';
 import ExpandWhite from '../../../assets/expand-white.svg';
 import ExpandBlack from '../../../assets/expand-black.svg';
 import { ExpandedOverlay } from './shared';
@@ -112,49 +112,6 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
       }`}
       style={{ width: '100%' }}
     >
-      <div
-        className="flex items-center justify-between px-3 py-2"
-        style={{ backgroundColor: isDark ? '#212121' : '#ffffff' }}
-      >
-        <div className="flex items-center gap-2">
-          <img src={RemotionIcon} alt="Remotion" className="w-5 h-5 rounded" />
-          <span
-            className={`text-sm font-medium font-family-satoshi ${
-              isDark ? 'text-white' : 'text-light-text-primary'
-            }`}
-          >
-            Remotion
-          </span>
-          <span className={`text-xs font-family-satoshi ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
-            {compositionId}
-          </span>
-          <div className={`w-2 h-2 rounded-full ${statusColor}`} title={`Status: ${renderStatus}`} />
-        </div>
-
-        <div className="flex items-center gap-1">
-          {hasSource && (
-            <button
-              onClick={() => setShowCode(!showCode)}
-              className={`px-2 py-1 text-xs font-medium font-family-satoshi rounded-md transition-all cursor-pointer ${
-                showCode
-                  ? (isDark ? 'bg-[#0B84F3]/20 text-[#0B84F3]' : 'bg-[#0B84F3]/20 text-[#0B84F3]')
-                  : (isDark ? 'text-gray-400 hover:text-gray-200 hover:bg-white/5' : 'text-gray-500 hover:text-gray-700 hover:bg-black/5')
-              }`}
-            >
-              {showCode ? 'Player' : 'Code'}
-            </button>
-          )}
-
-          <button
-            onClick={() => setExpanded(!expanded)}
-            className="p-1 rounded hover:bg-white/10 transition-colors cursor-pointer"
-            title={expanded ? 'Collapse' : 'Expand'}
-          >
-            <img src={expandIcon} alt="Expand" className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
       <div
         className={`${isDark ? 'bg-[#1a1a1a]' : 'bg-[#f5f5f5]'}`}
         style={{ height: expanded ? '75vh' : '350px' }}

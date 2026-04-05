@@ -17,6 +17,7 @@ import ExcalidrawIcon from "../../assets/Excalidraw.svg";
 import StitchIcon from "../../assets/stitch.svg";
 import FramerIcon from "../../assets/framer.svg";
 import FramerDarkIcon from "../../assets/framer-dark.svg";
+import RemotionIcon from "../../assets/remotion.png";
 import WebWhite from "../../assets/web-white.svg";
 import WebBlack from "../../assets/web-black.svg";
 import WhatsAppIcon from "../../assets/whatsapp.svg";
@@ -43,6 +44,7 @@ const MCP_ICONS: Record<string, { icon: string; iconDark?: string; bg?: string; 
   excalidraw: { icon: ExcalidrawIcon },
   stitch: { icon: StitchIcon, innerBg: '#FFABF2' },
   framer: { icon: FramerDarkIcon, iconDark: FramerIcon },
+  remotion: { icon: RemotionIcon },
 };
 
 const ConnectorsSettings = () => {
@@ -51,6 +53,7 @@ const ConnectorsSettings = () => {
 
   const [mcps, setMcps] = useState<MCPFullInfo[]>([]);
   const [mcpStatus, setMcpStatus] = useState<Record<string, MCPStatusItem>>({});
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [connectingId, setConnectingId] = useState<string | null>(null);
@@ -92,6 +95,8 @@ const ConnectorsSettings = () => {
     } catch (err) {
       setError("Failed to load connectors");
       console.error("[Connectors] Load error:", err);
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -441,51 +446,62 @@ const ConnectorsSettings = () => {
 
       {/* Built-in MCP connectors */}
       <div className="flex flex-col">
-        {builtInMcps.map((mcp) => {
-          const icon = getIcon(mcp.id);
-          const iconConfig = MCP_ICONS[mcp.id];
-          const isBusy = connectingId === mcp.id;
-
-          return (
-            <div key={mcp.id} className="flex items-center justify-between py-3">
-              <div className="flex items-center gap-4">
-                <div
-                  className="w-10 h-10 rounded-lg flex items-center justify-center"
-                  style={{
-                    backgroundColor: iconConfig?.bg || (isDark ? '#1e1e1e' : '#ffffff'),
-                    boxShadow: !isDark ? '0 1px 4px rgba(0,0,0,0.10)' : undefined,
-                  }}
-                >
-                  {iconConfig?.innerBg ? (
-                    <div
-                      className="w-7 h-7 rounded-md flex items-center justify-center"
-                      style={{ backgroundColor: iconConfig.innerBg }}
-                    >
-                      <img src={icon} alt={mcp.name} className="w-4 h-4" />
-                    </div>
-                  ) : (
-                    <img src={icon} alt={mcp.name} className="w-6 h-6" />
-                  )}
+        {loading
+          ? Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center justify-between py-3 animate-pulse">
+                <div className="flex items-center gap-4">
+                  <div className={`w-10 h-10 rounded-lg ${isDark ? 'bg-[#2a2a2a]' : 'bg-[#e8e8e8]'}`} />
+                  <div className={`h-4 w-24 rounded ${isDark ? 'bg-[#2a2a2a]' : 'bg-[#e8e8e8]'}`} />
                 </div>
-                <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
-                  {mcp.name}
-                </span>
+                <div className={`w-24 h-8 rounded-lg ${isDark ? 'bg-[#2a2a2a]' : 'bg-[#e8e8e8]'}`} />
               </div>
+            ))
+          : builtInMcps.map((mcp) => {
+              const icon = getIcon(mcp.id);
+              const iconConfig = MCP_ICONS[mcp.id];
+              const isBusy = connectingId === mcp.id;
 
-              <button
-                onClick={() => handleToggleConnect(mcp)}
-                disabled={isBusy}
-                className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
-                  mcp.connected
-                    ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
-                    : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
-                }`}
-              >
-                {isBusy ? "..." : mcp.connected ? "Disconnect" : "Connect"}
-              </button>
-            </div>
-          );
-        })}
+              return (
+                <div key={mcp.id} className="flex items-center justify-between py-3">
+                  <div className="flex items-center gap-4">
+                    <div
+                      className="w-10 h-10 rounded-lg flex items-center justify-center"
+                      style={{
+                        backgroundColor: iconConfig?.bg || (isDark ? '#1e1e1e' : '#ffffff'),
+                        boxShadow: !isDark ? '0 1px 4px rgba(0,0,0,0.10)' : undefined,
+                      }}
+                    >
+                      {iconConfig?.innerBg ? (
+                        <div
+                          className="w-7 h-7 rounded-md flex items-center justify-center"
+                          style={{ backgroundColor: iconConfig.innerBg }}
+                        >
+                          <img src={icon} alt={mcp.name} className="w-4 h-4" />
+                        </div>
+                      ) : (
+                        <img src={icon} alt={mcp.name} className="w-6 h-6" />
+                      )}
+                    </div>
+                    <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
+                      {mcp.name}
+                    </span>
+                  </div>
+
+                  <button
+                    onClick={() => handleToggleConnect(mcp)}
+                    disabled={isBusy}
+                    className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
+                      mcp.connected
+                        ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
+                        : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
+                    }`}
+                  >
+                    {isBusy ? "..." : mcp.connected ? "Disconnect" : "Connect"}
+                  </button>
+                </div>
+              );
+            })
+        }
       </div>
 
       <div className="mt-6">

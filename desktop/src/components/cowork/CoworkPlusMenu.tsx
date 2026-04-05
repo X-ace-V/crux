@@ -14,11 +14,14 @@ import NotionDarkIcon from '../../assets/notion-black.svg';
 import Context7 from '../../assets/context7.svg';
 import CanvaIcon from '../../assets/canva.svg';
 import GoogleIcon from '../../assets/google.svg';
+import ExcalidrawIcon from '../../assets/Excalidraw.svg';
+import StitchIcon from '../../assets/stitch.svg';
+import FramerIcon from '../../assets/framer.svg';
+import FramerDarkIcon from '../../assets/framer-dark.svg';
+import RemotionIcon from '../../assets/remotion.png';
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
 import type { MCPInfo } from '../../types/cowork';
-import BrowserWhite from '../../assets/browser-white.svg';
-import BrowserBlack from '../../assets/browser-black.svg';
 import useIsMobile from '../../hooks/useIsMobile';
 
 interface CoworkPlusMenuProps {
@@ -35,8 +38,11 @@ const MCP_ICONS: Record<string, { light: string; dark: string }> = {
   notion: { light: NotionDarkIcon, dark: NotionIcon },
   context7: { light: Context7, dark: Context7 },
   canva: { light: CanvaIcon, dark: CanvaIcon },
-  browsermcp: { light: BrowserBlack, dark: BrowserWhite },
   gmail: { light: GoogleIcon, dark: GoogleIcon },
+  excalidraw: { light: ExcalidrawIcon, dark: ExcalidrawIcon },
+  stitch: { light: StitchIcon, dark: StitchIcon },
+  framer: { light: FramerDarkIcon, dark: FramerIcon },
+  remotion: { light: RemotionIcon, dark: RemotionIcon },
 };
 
 const CoworkPlusMenu = ({

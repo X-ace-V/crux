@@ -241,40 +241,6 @@ const StitchCard = ({ app }: McpAppCardProps) => {
       style={{ width: '100%' }}
     >
       <div
-        className="flex items-center justify-between px-3 py-2"
-        style={{ backgroundColor: isDark ? '#212121' : '#ffffff' }}
-      >
-        <div className="flex items-center gap-2">
-          <div className="w-5 h-5 rounded flex items-center justify-center" style={{ backgroundColor: '#ffb4f6' }}>
-            <img src={StitchIcon} alt="Stitch" className="w-3.5 h-3.5" />
-          </div>
-          <span
-            className={`text-sm font-medium font-family-satoshi ${
-              isDark ? 'text-white' : 'text-light-text-primary'
-            }`}
-          >
-            Stitch
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1">
-          <div className={`flex items-center gap-0.5 rounded-lg px-1 py-0.5 ${isDark ? 'bg-white/5' : 'bg-black/5'}`}>
-            <TabButton tab="preview" label="Preview" />
-            {hasCode && <TabButton tab="code" label="Code" />}
-            <TabButton tab="image" label="Image" />
-          </div>
-
-          <button
-            onClick={() => setExpanded(!expanded)}
-            className="p-1 rounded hover:bg-white/10 transition-colors cursor-pointer ml-1"
-            title={expanded ? 'Collapse' : 'Expand'}
-          >
-            <img src={expandIcon} alt="Expand" className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      <div
         className={`flex ${isDark ? 'bg-[#1a1a1a]' : 'bg-[#f5f5f5]'}`}
         style={{ height: expanded ? '75vh' : '350px' }}
       >

@@ -149,30 +149,6 @@ const ExcalidrawCard = ({ app }: McpAppCardProps) => {
       }`}
       style={{ width: '100%' }}
     >
-      <div
-        className="flex items-center justify-between px-3 py-2"
-        style={{ backgroundColor: isDark ? '#212121' : '#ffffff' }}
-      >
-        <div className="flex items-center gap-2">
-          <img src={ExcalidrawIcon} alt="Excalidraw" className="w-5 h-5" />
-          <span
-            className={`text-sm font-medium font-family-satoshi ${
-              isDark ? 'text-white' : 'text-light-text-primary'
-            }`}
-          >
-            Excalidraw
-          </span>
-        </div>
-
-        <button
-          onClick={() => setExpanded(!expanded)}
-          className="p-1 rounded hover:bg-white/10 transition-colors cursor-pointer"
-          title={expanded ? 'Collapse' : 'Expand'}
-        >
-          <img src={expandIcon} alt="Expand" className="w-4 h-4" />
-        </button>
-      </div>
-
       <div className="bg-white" style={{ height: expanded ? '80vh' : '350px' }}>
         {excalidrawContent}
       </div>

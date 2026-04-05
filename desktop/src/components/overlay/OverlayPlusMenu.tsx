@@ -5,8 +5,11 @@ import NotionIcon from '../../assets/notion-white.svg';
 import Context7 from '../../assets/context7.svg';
 import CanvaIcon from '../../assets/canva.svg';
 import GoogleIcon from '../../assets/google.svg';
+import ExcalidrawIcon from '../../assets/Excalidraw.svg';
+import StitchIcon from '../../assets/stitch.svg';
+import FramerIcon from '../../assets/framer.svg';
+import RemotionIcon from '../../assets/remotion.png';
 import WebWhite from '../../assets/web-white.svg';
-import BrowserWhite from '../../assets/browser-white.svg';
 import type { MCPInfo } from '../../types/cowork';
 import { fetchAvailableMCPs, connectMCP } from '../../api/coworkApi';
 
@@ -15,8 +18,11 @@ const MCP_ICONS: Record<string, string> = {
   notion: NotionIcon,
   context7: Context7,
   canva: CanvaIcon,
-  browsermcp: BrowserWhite,
   gmail: GoogleIcon,
+  excalidraw: ExcalidrawIcon,
+  stitch: StitchIcon,
+  framer: FramerIcon,
+  remotion: RemotionIcon,
 };
 
 interface OverlayPlusMenuProps {
