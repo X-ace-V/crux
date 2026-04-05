@@ -37,6 +37,7 @@ interface SSEDeps {
   setFileDiffsState: (diffs: FileDiff[]) => void;
   setThinkingStepsState: (steps: ThinkingStep[]) => void;
   getSelectedModel?: () => { providerId: string; modelName: string } | null;
+  setSelectedModel?: (model: { providerId: string; modelName: string } | null) => void;
   // Session store for per-session live state
   store: SessionStore;
   // Injected route params (decoupled from react-router)
@@ -455,12 +456,18 @@ export const useCoworkSession = (sse: SSEDeps) => {
     setMessages(storeState.messages);
     setIsLoading(false);
 
+    // Restore per-session model selection so the UI shows the correct model
+    const sessionModel = sse.store.getSessionModel(id);
+    if (sessionModel && sse.setSelectedModel) {
+      sse.setSelectedModel(sessionModel);
+    }
+
     // Push all store state to React atomically (includes streaming state if session is working)
     sse.store.pushToReact(id);
 
     lastLoadedSessionRef.current = id;
     return true;
-  }, [sse.resetState, sse.store]);
+  }, [sse.resetState, sse.store, sse.setSelectedModel]);
 
   // Force-reload from DB when returning from overlay (may have added messages)
   useEffect(() => {

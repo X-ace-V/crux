@@ -253,6 +253,7 @@ const ChatPage = () => {
               : 'top-1/2 -translate-y-1/2 -mt-10'}
         `}>
           <WelcomeInput
+            key={coworkContext.sessionId ?? 'new'}
             isChatMode={isChatMode}
             externalFiles={droppedFiles}
             onExternalFilesProcessed={clearDroppedFiles}

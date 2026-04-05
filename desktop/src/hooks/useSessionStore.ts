@@ -8,6 +8,7 @@ import type {
   SSEAgentStreamEvent,
   SSEAgentToolEvent,
   SSEFileChangeEvent,
+  SelectedModel,
 } from '../types/cowork';
 import type { Message, ThinkingStep, InlineBlock } from '../types/chat';
 
@@ -43,6 +44,9 @@ export interface SessionLiveState {
 
   // Active agent tracking
   activeAgent: string | null;
+
+  // Per-session model selection (restored on tab switch)
+  selectedModel: SelectedModel | null;
 
   // UI state preservation
   scrollPosition: number;
@@ -85,6 +89,7 @@ function createEmptyState(): SessionLiveState {
     lastBlockType: null,
     frozenTextContents: [],
     activeAgent: null,
+    selectedModel: null,
     scrollPosition: -1, // -1 means "scroll to bottom" (fresh session)
   };
 }
@@ -1140,6 +1145,17 @@ export const useSessionStore = () => {
     }
   }, []);
 
+  /** Store the model selection for a session */
+  const setSessionModel = useCallback((sessionId: string, model: SelectedModel | null) => {
+    const s = mapRef.current.get(sessionId);
+    if (s) s.selectedModel = model;
+  }, []);
+
+  /** Read the stored model selection for a session */
+  const getSessionModel = useCallback((sessionId: string): SelectedModel | null => {
+    return mapRef.current.get(sessionId)?.selectedModel ?? null;
+  }, []);
+
   /** Reset SSE accumulation state for a session (used on resetState) */
   const resetSessionSSE = useCallback((sessionId: string) => {
     const s = mapRef.current.get(sessionId);
@@ -1176,6 +1192,8 @@ export const useSessionStore = () => {
     setSessionState,
     pushToReact,
     resetSessionSSE,
+    setSessionModel,
+    getSessionModel,
     // Event processors
     processStreamEvent,
     processReasoningEvent,

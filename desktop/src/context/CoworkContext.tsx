@@ -155,6 +155,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     })()
   );
 
+  // Ref-based setter so useCoworkSession (called before the useState below) can update model
+  const setSelectedModelRef = useRef<(model: SelectedModel | null) => void>(() => {});
+
   const session = useCoworkSession({
     sessionUpdates: sse.sessionUpdates,
     clearToolEvents: sse.clearToolEvents,
@@ -166,6 +169,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setFileDiffsState: sse.setFileDiffsState,
     setThinkingStepsState: sse.setThinkingStepsState,
     getSelectedModel: () => selectedModelRef.current as SelectedModel | null,
+    setSelectedModel: (model: SelectedModel | null) => setSelectedModelRef.current(model),
     store,
     urlSessionId: routeInfo.urlSessionId,
     navigate: routeInfo.navigate,
@@ -228,6 +232,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       userStorage.removeItem('cowork_selected_model');
     }
   }, []);
+  setSelectedModelRef.current = setSelectedModel;
 
   // Image generation model — also user-scoped
   const [selectedImageModel, setSelectedImageModelState] = useState<string | null>(() => {
@@ -336,6 +341,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           // Init store entry and immediately set active session ID
           store.initSession(response.sessionId);
           store.setActiveSessionId(response.sessionId);
+          store.setSessionModel(response.sessionId, selectedModel);
 
           // Navigate to new session (skip in overlay mode)
           session.lastLoadedSessionRef.current = response.sessionId;
@@ -391,6 +397,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         // for this session route to React (don't wait for useEffect cycle)
         store.initSession(currentSessionId);
         store.setActiveSessionId(currentSessionId);
+        store.setSessionModel(currentSessionId, selectedModel);
 
         if (!isOverlayMode) {
           session.navigate(`/c/${currentSessionId}`, { replace: true });
@@ -415,12 +422,13 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       session.setIsLoading(true);
       session.setError(null);
 
-      // Also update the store with the new user message
+      // Also update the store with the new user message and current model
       const storeState = store.getState(currentSessionId);
       if (storeState) {
         storeState.messages = [...storeState.messages, userMessage];
         storeState.isLoading = true;
       }
+      store.setSessionModel(currentSessionId, selectedModel);
 
       try {
         // Always use sendAgentMessage - OpenCode is always running (sandbox or folder mode)
