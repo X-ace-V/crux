@@ -7,7 +7,7 @@ import axios from 'axios';
 import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } from './connectors.js';
 import { getUserPaths, CRUX_DATA_DIR } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
-import { getActiveSession, getAnySessionWithClient } from '../session/sessionManager.js';
+import { getAnySessionWithClient } from '../session/sessionManager.js';
 import { createLogger } from '../../utils/logger.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -305,7 +305,7 @@ export const exchangeCodeForToken = async (
 };
 
 export const authenticateViaOpenCode = async (mcpId: string): Promise<boolean> => {
-  const sessionState = getActiveSession() || getAnySessionWithClient();
+  const sessionState = getAnySessionWithClient();
   const client = sessionState?.client;
 
   if (!client) {

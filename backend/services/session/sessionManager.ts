@@ -60,10 +60,17 @@ const allocatePort = async (): Promise<number> => {
   for (let offset = 0; offset < MAX_CONCURRENT_SESSIONS; offset++) {
     const candidatePort = OPENCODE_BASE_PORT + offset;
     if (globalState.usedPorts.has(candidatePort)) continue;
+
+    // Reserve eagerly BEFORE the async TCP check — prevents concurrent
+    // allocatePort() calls from selecting the same port across await boundaries.
+    globalState.usedPorts.add(candidatePort);
+
     if (await isPortAvailable(candidatePort)) {
-      globalState.usedPorts.add(candidatePort);
       return candidatePort;
     }
+
+    // Port occupied by an external process — release and try next
+    globalState.usedPorts.delete(candidatePort);
   }
   throw new Error('No available ports for new OpenCode session');
 };
@@ -195,19 +202,25 @@ export const getSession = (sessionId: string): SessionState | undefined => {
   return globalState.sessions.get(sessionId);
 };
 
-export const getActiveSession = (): SessionState | undefined => {
-  if (!globalState.activeSessionId) return undefined;
-  return globalState.sessions.get(globalState.activeSessionId);
+/** Find the unadopted boot server (created at startup, not yet claimed by a real chat). */
+export const getBootSession = (): SessionState | undefined => {
+  if (!globalState.bootSessionId) return undefined;
+  return globalState.sessions.get(globalState.bootSessionId);
+};
+
+/** Atomically grab and clear the boot session pointer.
+ *  Prevents concurrent requests from racing to adopt the same boot server. */
+export const claimBootSession = (): SessionState | undefined => {
+  if (!globalState.bootSessionId) return undefined;
+  const session = globalState.sessions.get(globalState.bootSessionId);
+  globalState.bootSessionId = null;
+  return session;
 };
 
 export const getAnySessionWithClient = (): SessionState | undefined => {
-  const activeSession = getActiveSession();
-  if (activeSession?.client) return activeSession;
-
   for (const [, sessionState] of globalState.sessions) {
     if (sessionState.client) return sessionState;
   }
-
   return undefined;
 };
 
@@ -220,8 +233,9 @@ export const reassignSessionId = (oldId: string, newId: string): boolean => {
   globalState.sessions.delete(oldId);
   globalState.sessions.set(newId, sessionState);
 
-  if (globalState.activeSessionId === oldId) {
-    globalState.activeSessionId = newId;
+  // Boot server was adopted — clear the boot pointer
+  if (globalState.bootSessionId === oldId) {
+    globalState.bootSessionId = null;
   }
 
   log.debug(`Reassigned session ID: ${oldId} -> ${newId}`);
@@ -251,8 +265,8 @@ export const stopSession = async (sessionId: string): Promise<void> => {
   releasePort(sessionState.port);
   globalState.sessions.delete(sessionId);
 
-  if (globalState.activeSessionId === sessionId) {
-    globalState.activeSessionId = null;
+  if (globalState.bootSessionId === sessionId) {
+    globalState.bootSessionId = null;
   }
 
   log.info(`Stopped session: ${sessionId}`);

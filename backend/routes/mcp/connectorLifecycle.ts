@@ -6,7 +6,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import axios from 'axios';
-import { getSession as smGetSession, getActiveSession, getAnySessionWithClient } from '../../services/session/sessionManager.js';
+import { getSession as smGetSession, getAnySessionWithClient } from '../../services/session/sessionManager.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../../services/mcp/connectors.js';
 import { getMCPAuthConfig, isCustomMCP, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, generateCustomOAuthUrl } from '../../services/mcp/mcpAuth.js';
 import { log, MCP_URL_PROBE_TIMEOUT_MS, LOCAL_MCP_TIMEOUT_MS, notifyAgentOfToolChange } from './shared.js';
@@ -161,7 +161,6 @@ export const connectMCPRoute = async (
   // ── Session resolution (needed for MCP transport connection) ──
 
   const resolvedSession = (sessionId ? smGetSession(sessionId) : null)
-    || getActiveSession()
     || getAnySessionWithClient();
   const client = resolvedSession?.client;
 
@@ -359,7 +358,6 @@ export const disconnectMCPRoute = async (
 
   // Fallback chain: caller's session → global active → any session with a client
   const resolvedSession = (sessionId ? smGetSession(sessionId) : null)
-    || getActiveSession()
     || getAnySessionWithClient();
   const client = resolvedSession?.client;
 

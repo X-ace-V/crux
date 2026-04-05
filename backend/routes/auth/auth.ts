@@ -130,8 +130,8 @@ fetch('/api/auth/sign-in/social', {
         log.info(`Closed database for user: ${userSlug}`);
       }
 
-      // SSE clients disconnect on navigation — clear the active session reference immediately
-      globalState.activeSessionId = null;
+      // SSE clients disconnect on navigation — clear the boot session reference
+      globalState.bootSessionId = null;
 
       // Forward to Better Auth sign-out to clear the session cookie
       const url = new URL(

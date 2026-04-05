@@ -113,7 +113,9 @@ export interface GlobalState {
   sseClients: Set<ServerResponse>;
   sessions: Map<string, SessionState>;
   usedPorts: Set<number>;
-  activeSessionId: string | null;
+  // Tracks the unadopted boot sandbox created at startup — cleared once adopted by a real chat session.
+  // NOT a "current session" pointer — each request resolves its own session via sessionId.
+  bootSessionId: string | null;
   channelSessions: Map<string, ChannelSessionBinding>;
 }
 
@@ -157,7 +159,7 @@ export const globalState: GlobalState = {
   sseClients: new Set(),
   sessions: new Map(),
   usedPorts: new Set(),
-  activeSessionId: null,
+  bootSessionId: null,
   channelSessions: new Map(),
 };
 
@@ -181,93 +183,96 @@ export interface State {
   currentImageModel: string;
 }
 
-const getActiveSession = (): SessionState | undefined => {
-  if (!globalState.activeSessionId) return undefined;
-  return globalState.sessions.get(globalState.activeSessionId);
+/** @deprecated Use explicit sessionState from request params instead of this global proxy. */
+const findAnySession = (): SessionState | undefined => {
+  for (const [, sessionState] of globalState.sessions) {
+    if (sessionState.client) return sessionState;
+  }
+  return undefined;
 };
 
-const readLegacyStateProperty = (property: string, activeSession?: SessionState): unknown => {
+const readLegacyStateProperty = (property: string, fallbackSession?: SessionState): unknown => {
   switch (property) {
     case 'client':
-      return activeSession?.client ?? null;
+      return fallbackSession?.client ?? null;
     case 'session':
-      return activeSession?.opencodeSession ?? null;
+      return fallbackSession?.opencodeSession ?? null;
     case 'serverProcess':
-      return activeSession?.serverProcess ?? null;
+      return fallbackSession?.serverProcess ?? null;
     case 'sseClients':
     case 'sseResponse':
       return globalState.sseClients;
     case 'currentSessionId':
-      return globalState.activeSessionId;
+      return fallbackSession?.sessionId ?? null;
     case 'messageStates':
-      return activeSession?.messageStates ?? new Map();
+      return fallbackSession?.messageStates ?? new Map();
     case 'pendingMessageIds':
-      return activeSession?.pendingMessageIds ?? new Set();
+      return fallbackSession?.pendingMessageIds ?? new Set();
     case 'sdkToDbMessageId':
-      return activeSession?.sdkToDbMessageId ?? new Map();
+      return fallbackSession?.sdkToDbMessageId ?? new Map();
     case 'isSandboxMode':
-      return activeSession?.isSandboxMode ?? true;
+      return fallbackSession?.isSandboxMode ?? true;
     case 'currentFolderPath':
-      return activeSession?.folderPath ?? null;
+      return fallbackSession?.folderPath ?? null;
     case 'activeMcpId':
-      return activeSession?.activeMcpId ?? null;
+      return fallbackSession?.activeMcpId ?? null;
     case 'currentModel':
-      return activeSession?.currentModel ?? '';
+      return fallbackSession?.currentModel ?? '';
     case 'currentProvider':
-      return activeSession?.currentProvider ?? '';
+      return fallbackSession?.currentProvider ?? '';
     case 'currentImageModel':
-      return activeSession?.currentImageModel ?? '';
+      return fallbackSession?.currentImageModel ?? '';
     default:
       return undefined;
   }
 };
 
-const writeLegacyStateProperty = (property: string, value: unknown, activeSession?: SessionState): void => {
+const writeLegacyStateProperty = (property: string, value: unknown, fallbackSession?: SessionState): void => {
   switch (property) {
     case 'client':
-      if (activeSession) activeSession.client = value as OpencodeClient | null;
+      if (fallbackSession) fallbackSession.client = value as OpencodeClient | null;
       return;
     case 'session':
-      if (activeSession) activeSession.opencodeSession = value as Session | null;
+      if (fallbackSession) fallbackSession.opencodeSession = value as Session | null;
       return;
     case 'serverProcess':
-      if (activeSession) activeSession.serverProcess = value as ChildProcess | null;
+      if (fallbackSession) fallbackSession.serverProcess = value as ChildProcess | null;
       return;
     case 'sseClients':
     case 'sseResponse':
       return;
     case 'currentSessionId':
-      globalState.activeSessionId = value as string | null;
       return;
     case 'isSandboxMode':
-      if (activeSession) activeSession.isSandboxMode = value as boolean;
+      if (fallbackSession) fallbackSession.isSandboxMode = value as boolean;
       return;
     case 'currentFolderPath':
-      if (activeSession) activeSession.folderPath = value as string | null;
+      if (fallbackSession) fallbackSession.folderPath = value as string | null;
       return;
     case 'activeMcpId':
-      if (activeSession) activeSession.activeMcpId = value as string | null;
+      if (fallbackSession) fallbackSession.activeMcpId = value as string | null;
       return;
     case 'currentModel':
-      if (activeSession) activeSession.currentModel = value as string;
+      if (fallbackSession) fallbackSession.currentModel = value as string;
       return;
     case 'currentProvider':
-      if (activeSession) activeSession.currentProvider = value as string;
+      if (fallbackSession) fallbackSession.currentProvider = value as string;
       return;
     case 'currentImageModel':
-      if (activeSession) activeSession.currentImageModel = value as string;
+      if (fallbackSession) fallbackSession.currentImageModel = value as string;
       return;
     default:
       return;
   }
 };
 
+/** @deprecated Use explicit sessionState lookups. This proxy picks an arbitrary session. */
 export const state: State = new Proxy({} as State, {
   get(_target, property: string) {
-    return readLegacyStateProperty(property, getActiveSession());
+    return readLegacyStateProperty(property, findAnySession());
   },
   set(_target, property: string, value) {
-    writeLegacyStateProperty(property, value, getActiveSession());
+    writeLegacyStateProperty(property, value, findAnySession());
     return true;
   },
 });

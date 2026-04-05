@@ -37,12 +37,13 @@ export const startSessionRoute = async (
     return reply.code(401).send({ error: 'Authentication required' });
   }
 
-  const existingSessionId = globalState.activeSessionId;
-  if (existingSessionId) {
-    const existing = smGetSession(existingSessionId);
+  // If a boot server already exists for this user, reuse it
+  const existingBootId = globalState.bootSessionId;
+  if (existingBootId) {
+    const existing = smGetSession(existingBootId);
     if (existing && existing.userId === userId) {
       return {
-        sessionId: existingSessionId,
+        sessionId: existingBootId,
         username,
         alreadyActive: true,
       };
@@ -51,11 +52,11 @@ export const startSessionRoute = async (
 
   if (startingUsers.has(userId)) {
     await new Promise(resolve => setTimeout(resolve, CONCURRENT_START_WAIT_MS));
-    const nowActive = globalState.activeSessionId;
-    if (nowActive) {
-      const existingSession = smGetSession(nowActive);
+    const nowBoot = globalState.bootSessionId;
+    if (nowBoot) {
+      const existingSession = smGetSession(nowBoot);
       if (existingSession && existingSession.userId === userId) {
-        return { sessionId: nowActive, username, alreadyActive: true };
+        return { sessionId: nowBoot, username, alreadyActive: true };
       }
     }
     return reply.code(409).send({ error: 'Session already starting' });
@@ -98,7 +99,7 @@ export const startSessionRoute = async (
       log.debug(`Sandbox system prompt injected for ${username}`);
     }
 
-    globalState.activeSessionId = bootSessionId;
+    globalState.bootSessionId = bootSessionId;
     startEventListener(sessionState);
 
     startingUsers.delete(userId);

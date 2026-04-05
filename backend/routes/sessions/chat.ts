@@ -18,6 +18,7 @@ import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../../servic
 import { authenticate } from '../../services/session/opencode.js';
 import {
   getSession as smGetSession,
+  claimBootSession,
   reassignSessionId,
   createSession as smCreateSession,
   canCreateNewSession,
@@ -302,16 +303,16 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     // 1) Unadopted boot server (no DB record) → adopt it
     // 2) All servers are already adopted → spawn a new one
 
-    const fallback = globalState.activeSessionId
-      ? smGetSession(globalState.activeSessionId)
-      : undefined;
+    // claimBootSession atomically grabs and clears the boot pointer so concurrent
+    // requests can't race to adopt the same server across await boundaries.
+    const bootSession = claimBootSession();
 
-    if (fallback) {
-      const fallbackHasDb = await getSession(fallback.sessionId);
+    if (bootSession) {
+      const bootHasDb = await getSession(bootSession.sessionId);
 
-      if (!fallbackHasDb) {
-        // Case 1: Virgin boot server — adopt it with this session's UUID
-        reassignSessionId(fallback.sessionId, sessionId);
+      if (!bootHasDb) {
+        // Unadopted boot server — adopt it with this session's UUID
+        reassignSessionId(bootSession.sessionId, sessionId);
         activeState = smGetSession(sessionId)!;
         log.info(`Adopted boot server as session: ${sessionId} (folder: ${activeState.sandboxPath})`);
 

@@ -1,7 +1,7 @@
 // routes/mcp/shared.ts
 // Shared constants, types, state, and helpers used across all MCP route modules.
 
-import { getActiveSession } from '../../services/session/sessionManager.js';
+import { getAnySessionWithClient } from '../../services/session/sessionManager.js';
 import { sendSSE } from '../../services/sse.js';
 import { createLogger } from '../../utils/logger.js';
 import type { SessionState } from '../../state.js';
@@ -34,7 +34,7 @@ export const IMAGE_CACHE_MAX_AGE_SECONDS = 86_400;
 // ── Shared Helpers ──
 
 export const getActiveClient = () => {
-  const active = getActiveSession();
+  const active = getAnySessionWithClient();
   return active?.client ?? null;
 };
 

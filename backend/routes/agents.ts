@@ -3,7 +3,7 @@
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { getAgentDefinitions } from '../config/agentRegistry.js';
-import { globalState } from '../state.js';
+import { getAnySessionWithClient } from '../services/session/sessionManager.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('AGENTS');
@@ -24,9 +24,7 @@ export const listAgentsRoute = async (_req: FastifyRequest, _reply: FastifyReply
 
 // GET /api/agents/live — queries running OpenCode server, falls back to static registry
 export const liveAgentsRoute = async (_req: FastifyRequest, reply: FastifyReply) => {
-  const activeState = globalState.activeSessionId
-    ? globalState.sessions.get(globalState.activeSessionId)
-    : undefined;
+  const activeState = getAnySessionWithClient();
 
   if (activeState?.client) {
     try {

@@ -1,7 +1,6 @@
 // routes/sessions/init.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { startEventListener } from '../../listeners/index.js';
-import { globalState } from '../../state.js';
 import { createSession as createDbSession } from '../../services/storage/database.js';
 import { generateSystemPrompt } from '../../services/session/systemPrompt.js';
 import { ulid } from 'ulid';
@@ -83,8 +82,6 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
       opencodeProjectId,
     });
     log.debug(`Stored OpenCode session ID: ${sessionState.opencodeSession!.id}, projectID: ${opencodeProjectId}`);
-
-    globalState.activeSessionId = newSessionId;
 
     // System prompt includes file operation permissions scoped to folderPath
     const systemPrompt = generateSystemPrompt(folderPath, model, provider);

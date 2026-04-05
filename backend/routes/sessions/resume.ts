@@ -5,7 +5,6 @@ import {
   createSession as createOpencodeSession,
 } from '../../services/session/opencode.js';
 import { startEventListener } from '../../listeners/index.js';
-import { globalState } from '../../state.js';
 import { getSession, updateSession } from '../../services/storage/database.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
 import { buildConversationReplay } from '../../services/session/contextReplay.js';
@@ -15,7 +14,6 @@ import {
   getSession as smGetSession,
   canCreateNewSession,
 } from '../../services/session/sessionManager.js';
-import { generateSessionSummary } from '../../services/ai/dailySummary.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('RESUME');
@@ -49,21 +47,6 @@ export const resumeSessionRoute = async (
   }
 
   try {
-    // fire-and-forget — summary can run after we've switched away
-    const outgoingSessionId = globalState.activeSessionId;
-    if (outgoingSessionId && outgoingSessionId !== sessionId) {
-      const outgoingState = smGetSession(outgoingSessionId);
-      const outgoingDb = await getSession(outgoingSessionId).catch(() => null);
-      if (outgoingDb?.needsSummary && outgoingState && outgoingState.username) {
-        generateSessionSummary(
-          outgoingSessionId,
-          outgoingState.currentProvider,
-          outgoingState.currentModel,
-          outgoingState.username,
-        ).catch(err => log.error('Summary failed for outgoing session:', err));
-      }
-    }
-
     const dbSession = await getSession(sessionId);
     if (!dbSession) {
       return reply.code(404).send({ error: 'Session not found' });
@@ -83,7 +66,6 @@ export const resumeSessionRoute = async (
     let sessionState = smGetSession(sessionId);
 
     if (sessionState && sessionState.client && sessionState.opencodeSession) {
-      globalState.activeSessionId = sessionId;
       sessionState.userId = userId;
       sessionState.currentModel = model;
       sessionState.currentProvider = provider;
@@ -119,7 +101,6 @@ export const resumeSessionRoute = async (
       model,
     });
 
-    globalState.activeSessionId = sessionId;
     const storedOpencodeSessionId = dbSession.opencodeSessionId;
     const storedProjectId = dbSession.opencodeProjectId;
     let opencodeSessionId: string;
