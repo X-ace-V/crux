@@ -1,18 +1,20 @@
 ---
 name: generative-ui
-description: Create interactive inline visualizations (charts, diagrams, animations) using render_visualization tool with HTML/CSS/JS rendered in a sandboxed iframe
+description: "Create small, self-contained inline visualizations using the render_visualization tool — rendered as sandboxed iframe cards INSIDE the chat. Use ONLY for: a single chart (bar, line, pie, radar), a single diagram or flowchart, a KPI card with 2-5 metrics, an animated counter, a small data comparison, or a quick infographic. These are INLINE CARDS — not full pages. Do NOT use for: full-page layouts, multi-section dashboards, complete applications, landing pages, admin panels, or anything the user calls a 'page' or 'app' — use the frontend-design skill instead. Rule of thumb: if it needs navigation, sidebar, multiple sections, or would be its own HTML page → frontend-design. If it's a single visual that fits inside a chat message → generative-ui."
 ---
 
-# Generative UI — Inline Visualizations
+# Generative UI — Distinctive Inline Visualizations
 
-Use the `render_visualization` tool to render interactive HTML/CSS/JS visualizations directly in the chat.
+Create visually striking, production-quality visualizations rendered directly in chat via sandboxed iframes. Every card should feel intentionally designed — not like generic AI output.
 
-## When to Use This Skill
-- Charts and graphs (bar, line, pie, area, scatter)
-- Diagrams and flowcharts (process flows, architecture, org charts)
-- Data comparisons, dashboards, and KPI displays
+## When to Use
+
+- Charts and graphs (bar, line, pie, area, scatter, radar)
+- Dashboards and KPI displays
+- Flowcharts, process diagrams, architecture overviews
 - Interactive animations and visual explanations
 - SVG illustrations and infographics
+- Data comparisons and trend breakdowns
 
 ## Tool Usage
 
@@ -25,11 +27,31 @@ render_visualization({
 })
 ```
 
-Then in your text response, place `{ui_card:unique-id}` where the card should appear.
+Then place `{ui_card:unique-id}` in your text response where the card should appear inline.
 
-## HTML Boilerplate Template
+## Design Thinking (Before Writing Any Code)
 
-Always start with this structure:
+Before building a visualization, commit to an aesthetic direction:
+
+- **Purpose**: What data or concept is being communicated? What should the viewer understand at a glance?
+- **Tone**: Choose a visual direction — editorial/clean, dark/dramatic, warm/organic, neon/cyberpunk, soft/pastel, bold/geometric, minimal/precise. The tone should match the content.
+- **Differentiation**: What makes this card memorable? A striking color accent, an unexpected layout, a satisfying animation, a distinctive typographic choice?
+
+**CRITICAL**: Every visualization should feel designed for its specific context. A financial dashboard should feel different from a playful animation counter. A process flowchart should feel different from a data comparison.
+
+## Theme Bridge
+
+The iframe receives CSS variables from the parent theme. Always use these as your foundation:
+
+- `var(--bg)` — background color
+- `var(--text)` — text color
+- `var(--font)` — font family
+
+Build your aesthetic ON TOP of these — use them for base text and background, then layer your distinctive choices over them.
+
+## HTML Structure
+
+Always start with this foundation:
 
 ```html
 <!DOCTYPE html>
@@ -42,201 +64,217 @@ Always start with this structure:
     color: var(--text);
     background: var(--bg);
   }
-  /* Your styles here */
 </style>
 </head>
 <body>
-  <!-- Your content here -->
-
-  <!-- If using Chart.js -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <!-- Content -->
   <script>
-    // Your JS here
+    // JS if needed
   </script>
 </body>
 </html>
 ```
 
-## Theme Bridge
+## Aesthetics Guidelines
 
-The iframe receives CSS variables from the parent theme:
-- `var(--bg)` — background color
-- `var(--text)` — text color
-- `var(--font)` — font family
+### Typography
+- Use `var(--font)` as your base, but layer distinctive sizing, weight, and spacing choices.
+- Large bold numbers for KPIs (36px–56px, font-weight 800). Small muted labels (11px–13px, opacity 0.5–0.7).
+- Use `letter-spacing`, `text-transform: uppercase` for labels to add refinement.
+- Vary line-heights: tight for headings (1.1), relaxed for body text (1.5).
 
-Always use these for base styling so cards adapt to light/dark mode.
+### Color & Theme
+- Don't default to the same blue/purple/green palette every time. Choose colors that match the content's tone.
+- Use CSS variables for your accent colors so the palette is cohesive:
+  ```css
+  :root {
+    --accent: #e85d04;
+    --accent-soft: rgba(232, 93, 4, 0.12);
+    --surface: rgba(128, 128, 128, 0.06);
+  }
+  ```
+- Dominant accent with muted supporting tones outperforms evenly-distributed rainbow palettes.
+- Use `opacity`, `rgba`, and subtle gradients for depth instead of flat solid colors.
+
+### Motion & Animation
+- Prioritize high-impact moments: a staggered fade-in on load creates more delight than scattered micro-interactions.
+- Use CSS `@keyframes` and `animation-delay` for staggered reveals:
+  ```css
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .card { animation: fadeUp 0.4s ease both; }
+  .card:nth-child(2) { animation-delay: 0.08s; }
+  .card:nth-child(3) { animation-delay: 0.16s; }
+  ```
+- Animated counters should use easing (cubic ease-out) — never linear.
+- Keep total animation under 1.5s. Cards should feel snappy, not sluggish.
+
+### Spatial Composition
+- Use CSS Grid and Flexbox for clean, intentional layouts.
+- Generous padding (20px–32px) and spacing create breathing room.
+- Don't cram everything together — negative space is a design choice.
+- Consider asymmetric layouts: a large chart with a sidebar of KPIs, or a wide header stat with smaller detail cards below.
+
+### Backgrounds & Depth
+- Subtle background textures: `rgba` overlays, soft gradients, or faint borders create depth.
+- Card surfaces: use `rgba(128,128,128,0.06)` or similar transparent fills that work in both light and dark mode.
+- Borders: `1px solid rgba(128,128,128,0.12)` with `border-radius: 12px` for polished card edges.
+- Subtle `box-shadow` for elevation when appropriate.
 
 ## CDN Libraries (Allowed)
 
-| Library | CDN URL |
-|---------|---------|
-| Chart.js 4 | `https://cdn.jsdelivr.net/npm/chart.js@4` |
-| D3.js 7 | `https://cdn.jsdelivr.net/npm/d3@7` |
-| Three.js | `https://cdn.jsdelivr.net/npm/three@latest` |
-| Mermaid | `https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js` |
-| Anime.js | `https://cdn.jsdelivr.net/npm/animejs@3` |
+| Library | CDN URL | Best For |
+|---------|---------|----------|
+| Chart.js 4 | `https://cdn.jsdelivr.net/npm/chart.js@4` | Standard charts (bar, line, pie, radar) |
+| D3.js 7 | `https://cdn.jsdelivr.net/npm/d3@7` | Custom data visualizations, force graphs |
+| Three.js | `https://cdn.jsdelivr.net/npm/three@latest` | 3D visualizations |
+| Mermaid | `https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js` | Sequence/flow diagrams from text |
+| Anime.js | `https://cdn.jsdelivr.net/npm/animejs@3` | Complex animation sequences |
 
-## Chart.js Patterns
+## Chart.js — Styling for Quality
 
-### Bar Chart
+When using Chart.js, override defaults for a polished look:
 
-```html
-<canvas id="chart" style="width:100%;max-height:350px"></canvas>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
-<script>
+```js
+var textColor = getComputedStyle(document.body).color;
+var gridColor = 'rgba(128,128,128,0.1)';
+
 new Chart(document.getElementById('chart'), {
   type: 'bar',
   data: {
-    labels: ['Q1', 'Q2', 'Q3', 'Q4'],
+    labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
     datasets: [{
-      label: 'Revenue ($K)',
-      data: [120, 190, 300, 250],
-      backgroundColor: ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b'],
-      borderRadius: 6,
+      label: 'Sessions',
+      data: [420, 680, 590, 810, 720],
+      backgroundColor: 'var(--accent, #e85d04)',
+      borderRadius: 8,
+      borderSkipped: false,
     }]
   },
   options: {
     responsive: true,
+    animation: { duration: 800, easing: 'easeOutQuart' },
     plugins: {
-      legend: { labels: { color: getComputedStyle(document.body).color } }
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: 'rgba(0,0,0,0.8)',
+        cornerRadius: 8,
+        padding: 10,
+        titleFont: { weight: '600' },
+      }
     },
     scales: {
-      x: { ticks: { color: getComputedStyle(document.body).color } },
-      y: { ticks: { color: getComputedStyle(document.body).color }, grid: { color: 'rgba(128,128,128,0.15)' } }
-    }
-  }
-});
-</script>
-```
-
-### Line Chart
-
-```html
-<canvas id="chart" style="width:100%;max-height:350px"></canvas>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
-<script>
-new Chart(document.getElementById('chart'), {
-  type: 'line',
-  data: {
-    labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'],
-    datasets: [{
-      label: 'Users',
-      data: [1200, 1900, 2400, 2100, 2800, 3200],
-      borderColor: '#3b82f6',
-      backgroundColor: 'rgba(59,130,246,0.1)',
-      fill: true,
-      tension: 0.3,
-      pointRadius: 4,
-    }]
-  },
-  options: {
-    responsive: true,
-    plugins: {
-      legend: { labels: { color: getComputedStyle(document.body).color } }
-    },
-    scales: {
-      x: { ticks: { color: getComputedStyle(document.body).color } },
-      y: { ticks: { color: getComputedStyle(document.body).color }, grid: { color: 'rgba(128,128,128,0.15)' } }
-    }
-  }
-});
-</script>
-```
-
-### Pie / Doughnut Chart
-
-```html
-<canvas id="chart" style="width:100%;max-height:300px"></canvas>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
-<script>
-new Chart(document.getElementById('chart'), {
-  type: 'doughnut',
-  data: {
-    labels: ['Desktop', 'Mobile', 'Tablet'],
-    datasets: [{
-      data: [55, 35, 10],
-      backgroundColor: ['#3b82f6', '#10b981', '#f59e0b'],
-      borderWidth: 0,
-    }]
-  },
-  options: {
-    responsive: true,
-    plugins: {
-      legend: {
-        position: 'bottom',
-        labels: { color: getComputedStyle(document.body).color, padding: 16 }
+      x: {
+        ticks: { color: textColor, font: { size: 12 } },
+        grid: { display: false },
+      },
+      y: {
+        ticks: { color: textColor, font: { size: 11 } },
+        grid: { color: gridColor },
+        border: { display: false },
       }
     }
   }
 });
-</script>
 ```
 
-## SVG Diagram Pattern
+Key Chart.js overrides for quality:
+- `borderRadius: 8` + `borderSkipped: false` for rounded bars
+- Hide legend when there's only one dataset
+- Custom tooltip styling with `cornerRadius` and padding
+- Remove x-axis grid lines, soften y-axis grid
+- Use `easeOutQuart` animation easing
 
-For flowcharts and diagrams, use inline SVG:
+## SVG Diagrams — Clean, Not Clipart
 
-```html
-<svg viewBox="0 0 600 200" style="width:100%;max-height:250px" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"/>
-    </marker>
-  </defs>
+For flowcharts and diagrams, use inline SVG with intentional styling:
 
-  <!-- Boxes -->
-  <rect x="10" y="70" width="120" height="60" rx="8" fill="#3b82f6" opacity="0.15" stroke="#3b82f6"/>
-  <text x="70" y="105" text-anchor="middle" fill="currentColor" font-size="14">Input</text>
+- Rounded rectangles with subtle fills: `rx="10"`, `fill="rgba(accent, 0.1)"`, `stroke="accent"`
+- Use `stroke-dasharray` for conditional/optional paths
+- Consistent spacing and alignment — SVG coordinates should be on a grid
+- Animate paths with `stroke-dashoffset` for a draw-in effect
+- Use `currentColor` for text so it adapts to theme
 
-  <line x1="130" y1="100" x2="200" y2="100" stroke="currentColor" marker-end="url(#arrow)"/>
+## Sandbox Constraints (NEVER Violate)
 
-  <rect x="200" y="70" width="120" height="60" rx="8" fill="#10b981" opacity="0.15" stroke="#10b981"/>
-  <text x="260" y="105" text-anchor="middle" fill="currentColor" font-size="14">Process</text>
+- **No fetch/XHR** — the iframe is sandboxed, external requests fail
+- **No localStorage/sessionStorage** — not available
+- **No window.parent access** — `allow-same-origin` is disabled
+- **No external CSS files** — inline all CSS, only CDN JS libraries allowed
+- **No window.open or navigation** — links won't work
+- **No document.cookie** — not available
+- **Keep under 50KB** — large HTML is slow to render
 
-  <line x1="320" y1="100" x2="390" y2="100" stroke="currentColor" marker-end="url(#arrow)"/>
-
-  <rect x="390" y="70" width="120" height="60" rx="8" fill="#f59e0b" opacity="0.15" stroke="#f59e0b"/>
-  <text x="450" y="105" text-anchor="middle" fill="currentColor" font-size="14">Output</text>
-</svg>
-```
-
-## Color Palette
-
-Use these consistent colors for charts:
-- Blue: `#3b82f6`
-- Purple: `#8b5cf6`
-- Green: `#10b981`
-- Amber: `#f59e0b`
-- Red: `#ef4444`
-- Cyan: `#06b6d4`
-- Pink: `#ec4899`
-
-## Anti-Patterns (NEVER DO)
-
-- **No fetch/XHR**: The iframe is sandboxed — external requests will fail
-- **No localStorage/sessionStorage**: Not available in sandbox
-- **No window.parent access**: `allow-same-origin` is disabled for security
-- **No external CSS files**: Only CDN JS libraries are allowed; inline all CSS
-- **No window.open or navigation**: Links won't work in sandbox
-- **Keep under 50KB**: Large HTML will be slow to render
-- **No document.cookie**: Not available
-
-## Complete Example 1: Sales Dashboard
+## Example: Dashboard with Staggered Animation
 
 ```html
 <!DOCTYPE html>
 <html>
 <head>
 <style>
+  :root {
+    --accent: #0ea5e9;
+    --accent-soft: rgba(14, 165, 233, 0.1);
+    --surface: rgba(128, 128, 128, 0.06);
+    --border: rgba(128, 128, 128, 0.12);
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: var(--font); color: var(--text); background: var(--bg); }
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
-  .kpi { padding: 16px; border-radius: 12px; background: rgba(128,128,128,0.08); }
-  .kpi-value { font-size: 28px; font-weight: 700; }
-  .kpi-label { font-size: 12px; opacity: 0.6; margin-top: 4px; }
-  .kpi-trend { font-size: 13px; margin-top: 6px; }
+  body { font-family: var(--font); color: var(--text); background: var(--bg); padding: 20px; }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 20px; }
+  .kpi {
+    padding: 20px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    animation: fadeUp 0.5s ease both;
+  }
+  .kpi:nth-child(2) { animation-delay: 0.08s; }
+  .kpi:nth-child(3) { animation-delay: 0.16s; }
+  .kpi-value {
+    font-size: 32px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+  }
+  .kpi-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    opacity: 0.5;
+    margin-top: 6px;
+  }
+  .kpi-trend {
+    font-size: 13px;
+    font-weight: 600;
+    margin-top: 8px;
+  }
   .up { color: #10b981; }
   .down { color: #ef4444; }
+
+  .chart-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px;
+    animation: fadeUp 0.5s ease both;
+    animation-delay: 0.24s;
+  }
+  .chart-title {
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 0.7;
+    margin-bottom: 14px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
 </style>
 </head>
 <body>
@@ -244,20 +282,25 @@ Use these consistent colors for charts:
     <div class="kpi">
       <div class="kpi-value">$48.2K</div>
       <div class="kpi-label">Revenue</div>
-      <div class="kpi-trend up">↑ 12.5%</div>
+      <div class="kpi-trend up">+12.5%</div>
     </div>
     <div class="kpi">
       <div class="kpi-value">1,284</div>
       <div class="kpi-label">Orders</div>
-      <div class="kpi-trend up">↑ 8.3%</div>
+      <div class="kpi-trend up">+8.3%</div>
     </div>
     <div class="kpi">
       <div class="kpi-value">$37.55</div>
       <div class="kpi-label">Avg Order</div>
-      <div class="kpi-trend down">↓ 2.1%</div>
+      <div class="kpi-trend down">-2.1%</div>
     </div>
   </div>
-  <canvas id="chart" style="width:100%;max-height:250px"></canvas>
+
+  <div class="chart-wrap">
+    <div class="chart-title">Weekly Revenue</div>
+    <canvas id="chart" style="width:100%;max-height:220px"></canvas>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
   <script>
     var tc = getComputedStyle(document.body).color;
@@ -266,18 +309,20 @@ Use these consistent colors for charts:
       data: {
         labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
         datasets: [{
-          label: 'Revenue ($)',
           data: [5200, 6800, 7100, 5900, 8200, 9100, 5900],
-          backgroundColor: '#3b82f6',
-          borderRadius: 6,
+          backgroundColor: 'rgba(14, 165, 233, 0.7)',
+          hoverBackgroundColor: '#0ea5e9',
+          borderRadius: 8,
+          borderSkipped: false,
         }]
       },
       options: {
         responsive: true,
-        plugins: { legend: { labels: { color: tc } } },
+        animation: { duration: 800, easing: 'easeOutQuart', delay: 300 },
+        plugins: { legend: { display: false } },
         scales: {
-          x: { ticks: { color: tc } },
-          y: { ticks: { color: tc }, grid: { color: 'rgba(128,128,128,0.15)' } }
+          x: { ticks: { color: tc, font: { size: 11 } }, grid: { display: false } },
+          y: { ticks: { color: tc, font: { size: 11 }, callback: function(v) { return '$' + (v/1000).toFixed(1) + 'k'; } }, grid: { color: 'rgba(128,128,128,0.08)' }, border: { display: false } }
         }
       }
     });
@@ -286,7 +331,73 @@ Use these consistent colors for charts:
 </html>
 ```
 
-## Complete Example 2: Process Flowchart
+## Example: Animated SVG Flowchart
+
+```html
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: var(--font); color: var(--text); background: var(--bg); padding: 12px 0; }
+
+  @keyframes nodeIn {
+    from { opacity: 0; transform: scale(0.9); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes lineIn {
+    from { stroke-dashoffset: 60; }
+    to { stroke-dashoffset: 0; }
+  }
+  .node { animation: nodeIn 0.4s ease both; }
+  .node:nth-child(3) { animation-delay: 0.15s; }
+  .node:nth-child(5) { animation-delay: 0.3s; }
+  .node:nth-child(7) { animation-delay: 0.45s; }
+  .conn { stroke-dasharray: 60; animation: lineIn 0.4s ease both; }
+  .conn:nth-child(2) { animation-delay: 0.1s; }
+  .conn:nth-child(4) { animation-delay: 0.25s; }
+  .conn:nth-child(6) { animation-delay: 0.4s; }
+</style>
+</head>
+<body>
+<svg viewBox="0 0 680 120" style="width:100%" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="currentColor" opacity="0.4"/>
+    </marker>
+  </defs>
+
+  <g class="node">
+    <rect x="10" y="30" width="140" height="56" rx="28" fill="rgba(14,165,233,0.1)" stroke="#0ea5e9" stroke-width="1.5"/>
+    <text x="80" y="63" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Request</text>
+  </g>
+
+  <line class="conn" x1="150" y1="58" x2="200" y2="58" stroke="currentColor" opacity="0.3" marker-end="url(#a)"/>
+
+  <g class="node">
+    <rect x="200" y="30" width="140" height="56" rx="10" fill="rgba(139,92,246,0.1)" stroke="#8b5cf6" stroke-width="1.5"/>
+    <text x="270" y="63" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Process</text>
+  </g>
+
+  <line class="conn" x1="340" y1="58" x2="390" y2="58" stroke="currentColor" opacity="0.3" marker-end="url(#a)"/>
+
+  <g class="node">
+    <rect x="390" y="30" width="140" height="56" rx="10" fill="rgba(245,158,11,0.1)" stroke="#f59e0b" stroke-width="1.5"/>
+    <text x="460" y="63" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Validate</text>
+  </g>
+
+  <line class="conn" x1="530" y1="58" x2="570" y2="58" stroke="currentColor" opacity="0.3" marker-end="url(#a)"/>
+
+  <g class="node">
+    <rect x="570" y="30" width="100" height="56" rx="10" fill="rgba(16,185,129,0.1)" stroke="#10b981" stroke-width="1.5"/>
+    <text x="620" y="63" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Done</text>
+  </g>
+</svg>
+</body>
+</html>
+```
+
+## Example: Branching Flowchart with Decision Node
 
 ```html
 <!DOCTYPE html>
@@ -295,91 +406,100 @@ Use these consistent colors for charts:
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: var(--font); color: var(--text); background: var(--bg); padding: 8px 0; }
+
+  @keyframes nodeIn {
+    from { opacity: 0; transform: scale(0.92); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes pathDraw {
+    from { stroke-dashoffset: 80; }
+    to { stroke-dashoffset: 0; }
+  }
+  .node { animation: nodeIn 0.4s ease both; }
+  .node:nth-of-type(2) { animation-delay: 0.12s; }
+  .node:nth-of-type(3) { animation-delay: 0.24s; }
+  .node:nth-of-type(4) { animation-delay: 0.36s; }
+  .node:nth-of-type(5) { animation-delay: 0.48s; }
+  .path { stroke-dasharray: 80; animation: pathDraw 0.5s ease both; animation-delay: 0.1s; }
 </style>
 </head>
 <body>
-<svg viewBox="0 0 700 300" style="width:100%" xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 700 280" style="width:100%" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <marker id="a" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 0L10 5L0 10z" fill="currentColor"/>
+    <marker id="a" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="currentColor" opacity="0.4"/>
     </marker>
   </defs>
 
-  <rect x="20" y="40" width="140" height="50" rx="25" fill="#3b82f6" opacity="0.2" stroke="#3b82f6"/>
-  <text x="90" y="70" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">User Request</text>
+  <!-- Start (pill shape) -->
+  <g class="node">
+    <rect x="20" y="35" width="140" height="50" rx="25" fill="rgba(14,165,233,0.1)" stroke="#0ea5e9" stroke-width="1.5"/>
+    <text x="90" y="65" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">User Request</text>
+  </g>
 
-  <line x1="160" y1="65" x2="210" y2="65" stroke="currentColor" opacity="0.5" marker-end="url(#a)"/>
+  <line class="path" x1="160" y1="60" x2="210" y2="60" stroke="currentColor" opacity="0.3" marker-end="url(#a)"/>
 
-  <rect x="210" y="40" width="140" height="50" rx="8" fill="#8b5cf6" opacity="0.2" stroke="#8b5cf6"/>
-  <text x="280" y="70" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">AI Processing</text>
+  <!-- Process -->
+  <g class="node">
+    <rect x="210" y="35" width="140" height="50" rx="10" fill="rgba(139,92,246,0.1)" stroke="#8b5cf6" stroke-width="1.5"/>
+    <text x="280" y="65" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">AI Processing</text>
+  </g>
 
-  <line x1="350" y1="65" x2="400" y2="65" stroke="currentColor" opacity="0.5" marker-end="url(#a)"/>
+  <line class="path" x1="350" y1="60" x2="400" y2="60" stroke="currentColor" opacity="0.3" marker-end="url(#a)"/>
 
-  <polygon points="470,20 540,65 470,110 400,65" fill="#f59e0b" opacity="0.2" stroke="#f59e0b"/>
-  <text x="470" y="70" text-anchor="middle" fill="currentColor" font-size="12" font-weight="600">Valid?</text>
+  <!-- Decision diamond -->
+  <g class="node">
+    <polygon points="470,15 540,60 470,105 400,60" fill="rgba(245,158,11,0.1)" stroke="#f59e0b" stroke-width="1.5"/>
+    <text x="470" y="65" text-anchor="middle" fill="currentColor" font-size="12" font-weight="600">Valid?</text>
+  </g>
 
-  <line x1="540" y1="65" x2="580" y2="65" stroke="currentColor" opacity="0.5" marker-end="url(#a)"/>
-  <text x="560" y="58" fill="#10b981" font-size="11">Yes</text>
+  <!-- Yes path → Output -->
+  <line class="path" x1="540" y1="60" x2="580" y2="60" stroke="currentColor" opacity="0.3" marker-end="url(#a)"/>
+  <text x="558" y="52" fill="#10b981" font-size="11" font-weight="600">Yes</text>
 
-  <rect x="580" y="40" width="100" height="50" rx="8" fill="#10b981" opacity="0.2" stroke="#10b981"/>
-  <text x="630" y="70" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Output</text>
+  <g class="node">
+    <rect x="580" y="35" width="100" height="50" rx="10" fill="rgba(16,185,129,0.1)" stroke="#10b981" stroke-width="1.5"/>
+    <text x="630" y="65" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Output</text>
+  </g>
 
-  <line x1="470" y1="110" x2="470" y2="160" stroke="currentColor" opacity="0.5" marker-end="url(#a)"/>
-  <text x="485" y="140" fill="#ef4444" font-size="11">No</text>
+  <!-- No path → Error Handler -->
+  <line class="path" x1="470" y1="105" x2="470" y2="155" stroke="currentColor" opacity="0.3" marker-end="url(#a)"/>
+  <text x="484" y="135" fill="#ef4444" font-size="11" font-weight="600">No</text>
 
-  <rect x="400" y="160" width="140" height="50" rx="8" fill="#ef4444" opacity="0.2" stroke="#ef4444"/>
-  <text x="470" y="190" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Error Handler</text>
+  <g class="node">
+    <rect x="400" y="155" width="140" height="50" rx="10" fill="rgba(239,68,68,0.1)" stroke="#ef4444" stroke-width="1.5"/>
+    <text x="470" y="185" text-anchor="middle" fill="currentColor" font-size="13" font-weight="600">Error Handler</text>
+  </g>
 
-  <path d="M400 185 L90 185 L90 90" fill="none" stroke="currentColor" opacity="0.5" marker-end="url(#a)"/>
-  <text x="240" y="178" fill="currentColor" font-size="11" opacity="0.5">Retry</text>
+  <!-- Retry loop back to start -->
+  <path class="path" d="M400 180 L90 180 L90 85" fill="none" stroke="currentColor" opacity="0.3" marker-end="url(#a)"/>
+  <text x="240" y="172" fill="currentColor" font-size="11" opacity="0.5" font-weight="500">Retry</text>
 </svg>
 </body>
 </html>
 ```
 
-## Complete Example 3: Animated Counter
+## NEVER Do This
 
-```html
-<!DOCTYPE html>
-<html>
-<head>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: var(--font); color: var(--text); background: var(--bg); display: flex; justify-content: center; }
-  .counter { text-align: center; padding: 24px; }
-  .number { font-size: 48px; font-weight: 800; background: linear-gradient(135deg, #3b82f6, #8b5cf6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-  .label { font-size: 14px; opacity: 0.6; margin-top: 8px; }
-</style>
-</head>
-<body>
-  <div class="counter">
-    <div class="number" id="num">0</div>
-    <div class="label">Active Users</div>
-  </div>
-  <script>
-    var target = 12847;
-    var duration = 1500;
-    var start = performance.now();
-    var el = document.getElementById('num');
-    function tick(now) {
-      var progress = Math.min((now - start) / duration, 1);
-      var eased = 1 - Math.pow(1 - progress, 3);
-      el.textContent = Math.floor(eased * target).toLocaleString();
-      if (progress < 1) requestAnimationFrame(tick);
-    }
-    requestAnimationFrame(tick);
-  </script>
-</body>
-</html>
-```
+- Use the same blue `#3b82f6` + green `#10b981` palette on every card
+- Use flat solid backgrounds with no depth or texture
+- Skip animation entirely — even subtle fade-ins make a difference
+- Cram content with no padding or spacing
+- Use rainbow colors with equal weight — pick a dominant accent
+- Ignore the theme bridge variables — cards must adapt to light/dark mode
+- Generate identical-looking cards regardless of content context
 
 ## Verification Checklist
 
 Before submitting the visualization:
+
 - [ ] HTML is self-contained (no external CSS imports)
-- [ ] Uses `var(--bg)`, `var(--text)`, `var(--font)` for theme colors
+- [ ] Uses `var(--bg)`, `var(--text)`, `var(--font)` for base theming
 - [ ] `marker_id` in tool call matches `{ui_card:ID}` in text
 - [ ] Under 50KB total
 - [ ] No fetch, localStorage, or window.parent usage
 - [ ] Chart labels use `getComputedStyle(document.body).color` for readability
-- [ ] Content is responsive (uses percentage widths, max-height)
+- [ ] Content is responsive (percentage widths, max-height)
+- [ ] Has intentional animation (staggered fade-in, chart easing, or similar)
+- [ ] Color palette is cohesive and context-appropriate, not default rainbow
+- [ ] Spatial composition has breathing room — generous padding, clear hierarchy

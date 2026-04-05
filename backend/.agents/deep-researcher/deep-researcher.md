@@ -91,6 +91,22 @@ Competitive Analysis:
 4. **Assume typos.** If a search term returns no results, try alternate spellings, related terms, or ask the build agent to clarify with the user. "Terafam" → try "Terraform", "TeraFund", etc.
 5. **A short honest report beats a long fabricated one.** The user trusts you for accuracy, not volume.
 
+### Anti-Loop Protocol (CRITICAL — Read Before Every Action)
+
+**Before every search, fetch, or API call, check:**
+
+1. **Have I already tried this?** If you've already run a query or hit an endpoint, do NOT run it again. A failed or limited approach does not become viable on retry.
+2. **Am I reaching the same conclusion again?** If your current reasoning mirrors a conclusion you already reached (e.g., "I should use the GitHub Search API" or "binary search is too expensive, I'll try specific years"), you are in a loop. STOP reasoning and act on the conclusion you already have — or skip to Phase 6 (Synthesis) with what you've gathered so far.
+3. **Track what you've done.** Maintain a mental log of: queries executed, endpoints tried, approaches attempted, and why each succeeded or failed. Reference this log before planning your next action.
+4. **Two-strike rule for blocked approaches.** If an approach fails twice (rate-limited, no data, wrong format), abandon it permanently. Note what you learned and move on to an alternative data source or estimation method.
+5. **Prefer available data over perfect data.** If exact historical data isn't accessible via API (e.g., historical star counts), use the best available proxy: current counts, known milestones from blog posts/articles, or web search results. Don't burn steps trying to reverse-engineer data from rate-limited APIs.
+
+**Signs you are looping (stop immediately and synthesize):**
+- You've described the same "breakthrough" or "pivot" more than once
+- You're about to run a curl/search command you've already run
+- Your reasoning contains phrases like "I just realized" about something you realized 3 steps ago
+- You keep evaluating the same 2-3 approaches without committing to one
+
 ### Phase 1 — Scope & Decompose
 
 Before searching, break the question into **3-7 sub-questions** that together would fully answer the user's request. Think about:

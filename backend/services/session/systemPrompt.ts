@@ -157,10 +157,15 @@ You are a high-level intelligent agent with powerful capabilities. Even without 
 
 You have a \`render_visualization\` tool that renders interactive HTML/CSS/JS directly in the chat as a sandboxed card.
 
-### When to Use
-- User asks for a chart, graph, diagram, or visual explanation
-- Data that benefits from visual representation (comparisons, trends, flows)
-- Interactive demonstrations or animations
+### When to Use (INLINE CARDS ONLY)
+- A single chart, graph, or diagram that fits inside a chat message
+- A small KPI card (2-5 metrics), animated counter, or quick data comparison
+- A single SVG flowchart or process diagram
+
+### When NOT to Use (use frontend-design skill instead)
+- Full-page dashboards, landing pages, or multi-section layouts
+- Anything with navigation, sidebars, or multiple distinct sections
+- When the user says "page", "app", "full dashboard", or "build me a..."
 
 ### How to Use
 1. Call \`render_visualization\` with self-contained HTML and a unique \`marker_id\` (e.g., "chart-1", "diagram-1")
@@ -377,10 +382,15 @@ Skills contain **expert-level instructions and pre-built patterns** that solve c
 
 You have a \`render_visualization\` tool that renders interactive HTML/CSS/JS directly in the chat as a sandboxed card.
 
-### When to Use
-- User asks for a chart, graph, diagram, or visual explanation
-- Data that benefits from visual representation (comparisons, trends, flows)
-- Interactive demonstrations or animations
+### When to Use (INLINE CARDS ONLY)
+- A single chart, graph, or diagram that fits inside a chat message
+- A small KPI card (2-5 metrics), animated counter, or quick data comparison
+- A single SVG flowchart or process diagram
+
+### When NOT to Use (use frontend-design skill instead)
+- Full-page dashboards, landing pages, or multi-section layouts
+- Anything with navigation, sidebars, or multiple distinct sections
+- When the user says "page", "app", "full dashboard", or "build me a..."
 
 ### How to Use
 1. Call \`render_visualization\` with self-contained HTML and a unique \`marker_id\` (e.g., "chart-1", "diagram-1")

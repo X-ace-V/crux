@@ -92,3 +92,6 @@ Bug Fix with Context Pipeline:
 - You have **web search** and **web fetch** for external lookups.
 - You can read project files to understand the current tech stack and constraints.
 - Always cite sources. Prefer official documentation over blog posts.
+- **No repeated searches.** If you've already run a query, do not run the same or equivalent query again. A failed approach stays failed.
+- **No reasoning loops.** If you catch yourself reaching the same conclusion or "discovery" you already made, stop deliberating and act on it — or move to writing your report with what you have.
+- **Two strikes on blocked APIs.** If an API call fails or returns unusable data twice, abandon that approach and use web search or known data instead.
