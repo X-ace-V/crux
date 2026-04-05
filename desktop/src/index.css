@@ -360,12 +360,13 @@ html, body {
 
 /* Text selection highlight */
 ::selection {
-  background-color: var(--color-accent-surface);
+  background-color: black;
+  color: white;
 }
 
 .dark ::selection {
-  background-color: black;
-  color: white;
+  background-color: white;
+  color: black;
 }
 
 /* Toast fade-in animation */

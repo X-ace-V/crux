@@ -21,7 +21,6 @@ function setupApplicationMenu() {
         submenu: [
           { role: 'reload' },
           { role: 'forceReload' },
-          { role: 'toggleDevTools' },
         ],
       });
     }
@@ -62,12 +61,6 @@ function createWindow() {
     mainWindow.show();
     // Pre-create overlay in background after main window is visible
     createOverlayWindow();
-  });
-
-  mainWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.control && input.shift && input.key.toLowerCase() === 'i') {
-        mainWindow.webContents.toggleDevTools();
-    }
   });
 
   // When main window closes, destroy overlay and quit
@@ -140,12 +133,6 @@ function createOverlayWindow() {
     }
   });
 
-  // DevTools for overlay
-  overlayWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.control && input.shift && input.key.toLowerCase() === 'i') {
-      overlayWindow.webContents.toggleDevTools();
-    }
-  });
 }
 
 function activateOverlay(sessionId) {
