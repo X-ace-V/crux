@@ -67,6 +67,7 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
 };
 
 // Output lands under the `provider` key in OPENCODE_CONFIG_CONTENT — the SDK merges it with built-in definitions.
+// Returns undefined when no model overrides exist so the SDK uses all built-in providers.
 export const buildProviderModelConfig = () => {
   const config: Record<string, { models: Record<string, any> }> = {};
 
@@ -83,7 +84,7 @@ export const buildProviderModelConfig = () => {
     }
   }
 
-  return config;
+  return Object.keys(config).length > 0 ? config : undefined;
 };
 
 export const getDefaultModelForProvider = (providerId: string): string | null => {
