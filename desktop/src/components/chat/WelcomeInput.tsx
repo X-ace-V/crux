@@ -797,26 +797,37 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         document.body
       )}
       {toast && createPortal(
-        <div className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-lg border shadow-lg animate-fade-in ${
-          toast.type === 'success'
-            ? 'border-green-500 bg-green-500/10 text-green-500'
-            : 'border-red-500 bg-red-500/10 text-red-500'
-        }`}>
-          <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            {toast.type === 'success'
-              ? <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-              : <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            }
-          </svg>
-          <span className="text-xs font-medium font-family-satoshi">{toast.message}</span>
-          <button
-            onClick={() => { setToast(null); if (toastTimer.current) clearTimeout(toastTimer.current); }}
-            className="ml-2 opacity-70 hover:opacity-100 cursor-pointer transition-opacity"
+        <div className="fixed top-0 left-0 right-0 z-50 pointer-events-none flex flex-col items-center pt-14 px-4 animate-fade-in">
+          <div
+            className="pointer-events-auto flex items-center gap-2.5 py-3 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
+            style={toast.type === 'success' ? {
+              backgroundColor: isDark ? 'rgba(22, 101, 52, 0.50)' : 'rgba(187, 247, 208, 0.45)',
+              border: `1.5px solid ${isDark ? 'rgba(34, 197, 94, 0.50)' : 'rgba(74, 222, 128, 0.60)'}`,
+              borderRadius: 10,
+              color: isDark ? '#86efac' : '#15803d',
+            } : {
+              backgroundColor: isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)',
+              border: `1.5px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
+              borderRadius: 10,
+              color: isDark ? '#fca5a5' : '#e07070',
+            }}
           >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              {toast.type === 'success'
+                ? <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                : <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
+              }
             </svg>
-          </button>
+            <span>{toast.message}</span>
+            <button
+              onClick={() => { setToast(null); if (toastTimer.current) clearTimeout(toastTimer.current); }}
+              className="ml-2 opacity-70 hover:opacity-100 cursor-pointer transition-opacity"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
         </div>,
         document.body
       )}

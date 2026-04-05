@@ -1,5 +1,3 @@
-import plusWhiteIcon from '../assets/plus-white.svg';
-import plusBlackIcon from '../assets/plus-black.svg';
 import { useTheme } from '../context/ThemeContext';
 
 interface ApiKeyToastProps {
@@ -11,19 +9,29 @@ const ApiKeyToast = ({ onClose }: ApiKeyToastProps) => {
   const isDark = theme === 'dark';
 
   return (
-    <div className="fixed top-14 left-1/2 -translate-x-1/2 z-9999 flex items-center gap-3 px-4 py-2.5 rounded-lg border border-red-500 text-red-500 text-xs font-medium font-family-satoshi bg-white dark:bg-[#1e1e1e] animate-fade-in">
-      <span>API key is not set</span>
-      <button
-        onClick={onClose}
-        className="ml-1 cursor-pointer hover:opacity-100 opacity-70 transition-opacity"
+    <div className="fixed top-0 left-0 right-0 z-9999 pointer-events-none flex flex-col items-center pt-14 px-4 animate-fade-in">
+      <div
+        className="pointer-events-auto flex items-center gap-2.5 py-3 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
+        style={{
+          backgroundColor: isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)',
+          border: `1.5px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
+          borderRadius: 10,
+          color: isDark ? '#fca5a5' : '#e07070',
+        }}
       >
-        <img
-          src={isDark ? plusWhiteIcon : plusBlackIcon}
-          alt="Close"
-          className="w-3 h-3"
-          style={{ transform: 'rotate(45deg)' }}
-        />
-      </button>
+        <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
+        </svg>
+        <span>API key is not set</span>
+        <button
+          onClick={onClose}
+          className="ml-auto opacity-70 hover:opacity-100 cursor-pointer transition-opacity"
+        >
+          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
     </div>
   );
 };

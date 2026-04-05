@@ -25,6 +25,7 @@ import {
 } from '../api/coworkApi';
 import { useCoworkSession } from './coworkcontextutils/useCoworkSession';
 import { useEnvironment } from './EnvironmentContext';
+import { useTheme } from './ThemeContext';
 import type { CoworkContextType } from './coworkcontextutils/coworkTypes';
 import type { ChatImage, SelectedModel, ProviderStatus } from '../types/cowork';
 import type { Message, Attachment } from '../types/chat';
@@ -600,6 +601,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     clearError,
   };
 
+  const { theme } = useTheme();
+  const isDark = theme === 'dark';
   const channelLabel = sse.channelError?.channel === 'whatsapp' ? 'WhatsApp' : 'Telegram';
 
   return (
@@ -610,24 +613,32 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       </RouteInfoContext.Provider>
       {sse.channelError && createPortal(
         <div
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 animate-fade-in flex items-center gap-3 px-4 py-3 rounded-lg border border-red-500/40 bg-neutral-900/95 shadow-lg backdrop-blur-sm max-w-md"
+          className="fixed top-0 left-0 right-0 z-50 pointer-events-none flex flex-col items-center pt-14 px-4 animate-fade-in"
           role="alert"
         >
-          <svg className="w-5 h-5 text-red-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          <span className="text-sm text-neutral-200">
-            {channelLabel}: {sse.channelError.message}
-          </span>
-          <button
-            onClick={sse.clearChannelError}
-            className="ml-auto text-neutral-400 hover:text-neutral-200 transition-colors"
-            aria-label="Dismiss"
+          <div
+            className="pointer-events-auto flex items-center gap-2.5 py-3 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
+            style={{
+              backgroundColor: isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)',
+              border: `1.5px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
+              borderRadius: 10,
+              color: isDark ? '#fca5a5' : '#e07070',
+            }}
           >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
             </svg>
-          </button>
+            <span>{channelLabel}: {sse.channelError.message}</span>
+            <button
+              onClick={sse.clearChannelError}
+              className="ml-auto opacity-70 hover:opacity-100 transition-opacity cursor-pointer"
+              aria-label="Dismiss"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
         </div>,
         document.body,
       )}
