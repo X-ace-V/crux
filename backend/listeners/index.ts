@@ -1,6 +1,6 @@
 // listeners/index.ts
 import { SessionState, globalState } from '../state.js';
-import { sendSSE, sendError } from '../services/sse.js';
+import { sendSSE } from '../services/sse.js';
 import { handleMessagePartUpdated, handleMessageUpdated, resetMessageTracking } from './messageHandlers.js';
 import { handleSessionStatus, handleSessionIdle, handleSessionDiff } from './sessionHandlers.js';
 import { createLogger } from '../utils/logger.js';
@@ -71,7 +71,6 @@ export const startEventListener = async (sessionState: SessionState): Promise<vo
         case 'session.idle':
           handleSessionIdle(sessionState).catch((err) => {
             log.error('Session idle error:', err);
-            sendError(err.message);
           });
           break;
 
@@ -110,7 +109,6 @@ export const startEventListener = async (sessionState: SessionState): Promise<vo
       return;
     }
     log.error(`Crash for session ${sessionState.sessionId}:`, err);
-    sendError((err as Error).message);
   }
 };
 

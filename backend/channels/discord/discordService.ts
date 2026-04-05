@@ -52,6 +52,7 @@ export class DiscordService implements ChannelAdapter {
   private botId = '';
 
   private ownerUsername: string;
+  private suppressInitErrors: boolean;
   private dmChannels = new Map<string, string>();
 
   private sendQueues = new Map<string, SendQueueEntry[]>();
@@ -60,12 +61,13 @@ export class DiscordService implements ChannelAdapter {
   // Queued during disconnect — drained on ShardResume
   private pendingRetry: Array<{ userId: string; text: string }> = [];
 
-  constructor(botToken: string, username: string = '') {
+  constructor(botToken: string, username: string = '', options?: { suppressInitErrors?: boolean }) {
     if (!botToken) {
       throw new Error('DISCORD_BOT_TOKEN is required. Get it from the Discord Developer Portal.');
     }
     this.botToken = botToken;
     this.ownerUsername = username;
+    this.suppressInitErrors = options?.suppressInitErrors ?? false;
     this.client = new Client({
       intents: [
         GatewayIntentBits.Guilds,
@@ -106,7 +108,7 @@ export class DiscordService implements ChannelAdapter {
     } catch (err) {
       clearTimeout(readyTimeout!);
       log.error('Login failed:', err);
-      sendChannelError('discord', 'INIT_FAILED');
+      if (!this.suppressInitErrors) sendChannelError('discord', 'INIT_FAILED');
       throw err;
     }
 

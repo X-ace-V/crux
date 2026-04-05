@@ -43,16 +43,18 @@ export class TelegramService implements ChannelAdapter {
   private connected = false;
   private botUsername = '';
   private ownerUsername: string;
+  private suppressInitErrors: boolean;
 
   private sendQueues = new Map<string, SendQueueEntry[]>();
   private sendQueueActive = new Map<string, boolean>();
 
-  constructor(botToken: string, username: string = '') {
+  constructor(botToken: string, username: string = '', options?: { suppressInitErrors?: boolean }) {
     if (!botToken) {
       throw new Error('TELEGRAM_BOT_TOKEN is required. Get it from @BotFather on Telegram.');
     }
     this.bot = new Telegraf(botToken);
     this.ownerUsername = username;
+    this.suppressInitErrors = options?.suppressInitErrors ?? false;
   }
 
   isConnected(): boolean {
@@ -86,7 +88,7 @@ export class TelegramService implements ChannelAdapter {
     this.bot.launch().catch((err: any) => {
       log.error('Polling stopped:', err?.message || err);
       this.connected = false;
-      sendChannelError('telegram', 'INIT_FAILED');
+      if (!this.suppressInitErrors) sendChannelError('telegram', 'INIT_FAILED');
     });
 
     let botInfo;
@@ -94,7 +96,7 @@ export class TelegramService implements ChannelAdapter {
       botInfo = await this.bot.telegram.getMe();
     } catch (err) {
       log.error('getMe() failed:', err);
-      sendChannelError('telegram', 'INIT_FAILED');
+      if (!this.suppressInitErrors) sendChannelError('telegram', 'INIT_FAILED');
       throw err;
     }
     this.botUsername = botInfo.username;

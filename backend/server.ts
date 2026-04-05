@@ -28,6 +28,7 @@ import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
 import { TelegramService } from './channels/telegram/telegramService.js';
 import { DiscordService } from './channels/discord/discordService.js';
 import { registerAdapter, getAdapter } from './channels/channelRouter.js';
+import { safeReadJSON } from './services/storage/storage.js';
 
 const log = createLogger('SERVER');
 const httpLog = createLogger('HTTP');
@@ -79,32 +80,55 @@ const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: 
     httpLog.info(logLine);
   }
 };
+// ── Channel Auto-Reconnect ──
+// Only reconnects adapters that a user previously connected successfully.
+// Saved configs (written after successful init) serve as the signal.
+// Errors are suppressed — no SSE toasts on startup failures.
 
-const startTelegramAdapterIfConfigured = async (): Promise<void> => {
-  const telegramBotToken = process.env.TELEGRAM_BOT_TOKEN;
-  if (!telegramBotToken) return;
+interface SavedChannelConfig { botToken: string }
 
+const hasUserWithSavedConfig = (configFilename: string): boolean => {
   try {
-    const telegramService = new TelegramService(telegramBotToken);
-    await telegramService.initialize();
-    registerAdapter(telegramService);
-    log.info('Telegram bot adapter started');
-  } catch (err) {
-    log.warn('Telegram auto-start failed:', (err as Error)?.message);
-  }
+    const userDirs = fs.readdirSync(CRUX_DATA_DIR, { withFileTypes: true });
+    for (const dir of userDirs) {
+      if (!dir.isDirectory()) continue;
+      const config = safeReadJSON<SavedChannelConfig>(
+        path.join(CRUX_DATA_DIR, dir.name, 'channels', configFilename),
+        { botToken: '' },
+      );
+      if (config.botToken) return true;
+    }
+  } catch {}
+  return false;
 };
 
-const startDiscordAdapterIfConfigured = async (): Promise<void> => {
-  const discordBotToken = process.env.DISCORD_BOT_TOKEN;
-  if (!discordBotToken) return;
+const reconnectPreviouslyConnectedAdapters = async (): Promise<void> => {
+  if (hasUserWithSavedConfig('telegram-config.json')) {
+    const token = process.env.TELEGRAM_BOT_TOKEN;
+    if (token) {
+      try {
+        const service = new TelegramService(token, '', { suppressInitErrors: true });
+        await service.initialize();
+        registerAdapter(service);
+        log.info('Telegram bot auto-reconnected');
+      } catch (err) {
+        log.warn('Telegram auto-reconnect failed:', (err as Error)?.message);
+      }
+    }
+  }
 
-  try {
-    const discordService = new DiscordService(discordBotToken);
-    await discordService.initialize();
-    registerAdapter(discordService);
-    log.info('Discord bot adapter started');
-  } catch (err) {
-    log.warn('Discord auto-start failed:', (err as Error)?.message);
+  if (hasUserWithSavedConfig('discord-config.json')) {
+    const token = process.env.DISCORD_BOT_TOKEN;
+    if (token) {
+      try {
+        const service = new DiscordService(token, '', { suppressInitErrors: true });
+        await service.initialize();
+        registerAdapter(service);
+        log.info('Discord bot auto-reconnected');
+      } catch (err) {
+        log.warn('Discord auto-reconnect failed:', (err as Error)?.message);
+      }
+    }
   }
 };
 
@@ -243,10 +267,8 @@ try {
   log.info(`Running on http://localhost:${PORT}`);
   scheduleBackgroundUserCatchUp();
 
-  // Channel adapters initialize in the background — server is already accepting
-  // requests, so slow/failing bot connections don't block startup
-  startTelegramAdapterIfConfigured();
-  startDiscordAdapterIfConfigured();
+  // Reconnect channel adapters only if a user previously connected them
+  reconnectPreviouslyConnectedAdapters();
 } catch (err) {
   log.error('Failed to start server:', err);
   process.exit(1);
