@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, memo} from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo, memo} from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
 import api from '../../api/axiosClient';
@@ -152,9 +152,10 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     localStorage.setItem('cowork_reasoning_effort', effort);
   }, []);
 
-  const availableProviderIds = coworkContext?.availableProviders
-    ?.filter((p) => p.hasKey)
-    .map((p) => p.id);
+  const availableProviderIds = useMemo(
+    () => coworkContext?.availableProviders?.filter((p) => p.hasKey).map((p) => p.id),
+    [coworkContext?.availableProviders]
+  );
 
   const selectedFolder = coworkContext?.folderPath
     ? { path: coworkContext.folderPath, name: coworkContext.folderName || 'Workspace' }
@@ -503,7 +504,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         <ModelSelectMenu
           isOpen={isModelMenuOpen}
           onClose={handleCloseModelMenu}
-          onSelectModel={(selection) => setSelectedModel(selection)}
+          onSelectModel={setSelectedModel}
           selectedModel={selectedModel}
           availableProviderIds={availableProviderIds}
           selectedImageModel={selectedImageModel}

@@ -83,4 +83,4 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
   );
 };
 
-export default SidebarNavigation;
+export default memo(SidebarNavigation);

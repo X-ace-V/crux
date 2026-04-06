@@ -86,13 +86,15 @@ const OverlayRoot = () => {
   // Ctrl+Shift+Space (Cmd+Shift+Space on macOS) to close overlay
   useOverlayShortcut(handleSwitchToDesktop);
 
+  const handleToggleResponseBox = useCallback(() => setShowResponseBox(prev => !prev), []);
+
   return (
     <div id="overlay-root" className="fixed inset-0 z-9999 pointer-events-none" style={{ background: 'transparent' }}>
       {/* Input box + settings bar (attached together) */}
       <div className="pointer-events-auto" data-overlay-interactive>
         <OverlayInputBox
           showResponseBox={showResponseBox}
-          onToggleResponseBox={() => setShowResponseBox(prev => !prev)}
+          onToggleResponseBox={handleToggleResponseBox}
           onSwitchToDesktop={handleSwitchToDesktop}
         />
       </div>

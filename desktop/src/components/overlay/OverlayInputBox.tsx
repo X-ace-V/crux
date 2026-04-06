@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect, memo} from 'react';
+import { useState, useRef, useCallback, useEffect, useMemo, memo} from 'react';
 import { useCowork } from '../../context/CoworkContext';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useScreenStream } from '../../hooks/useScreenStream';
@@ -219,7 +219,16 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     localStorage.setItem('cowork_reasoning_effort', effort);
   }, []);
 
-  const availableProviderIds = availableProviders?.filter(p => p.hasKey).map(p => p.id);
+  const availableProviderIds = useMemo(
+    () => availableProviders?.filter(p => p.hasKey).map(p => p.id),
+    [availableProviders]
+  );
+
+  const handleClosePlusMenu = useCallback(() => setIsPlusMenuOpen(false), []);
+  const handleUploadClick = useCallback(() => fileInputRef.current?.click(), []);
+  const handleCloseModelMenu = useCallback(() => setIsModelMenuOpen(false), []);
+  const handleCloseEffortMenu = useCallback(() => setIsEffortMenuOpen(false), []);
+  const handleCloseFileMenu = useCallback(() => setIsFileMenuOpen(false), []);
 
   const hasVoiceContent = isMicActive && transcript.trim().length > 0;
   const canSend = (inputText.trim().length > 0 || hasVoiceContent) && !isBusy;
@@ -694,16 +703,16 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       {/* Menus — rendered inline (no portal) so Electron mouse capture works */}
       <OverlayPlusMenu
         isOpen={isPlusMenuOpen}
-        onClose={() => setIsPlusMenuOpen(false)}
-        onUpload={() => fileInputRef.current?.click()}
+        onClose={handleClosePlusMenu}
+        onUpload={handleUploadClick}
         anchorRect={plusBtnRef.current?.getBoundingClientRect() ?? null}
         direction={menuDirection}
       />
 
       <OverlayModelMenu
         isOpen={isModelMenuOpen}
-        onClose={() => setIsModelMenuOpen(false)}
-        onSelectModel={(selection) => setSelectedModel(selection)}
+        onClose={handleCloseModelMenu}
+        onSelectModel={setSelectedModel}
         selectedModel={selectedModel}
         availableProviderIds={availableProviderIds}
         anchorRect={modelBtnRef.current?.getBoundingClientRect() ?? null}
@@ -715,7 +724,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       {effortConfig && (
         <ReasoningEffortMenu
           isOpen={isEffortMenuOpen}
-          onClose={() => setIsEffortMenuOpen(false)}
+          onClose={handleCloseEffortMenu}
           levels={effortConfig.levels}
           current={reasoningEffort}
           onSelect={handleEffortChange}
@@ -727,7 +736,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
       <OverlayFileMenu
         isOpen={isFileMenuOpen}
-        onClose={() => setIsFileMenuOpen(false)}
+        onClose={handleCloseFileMenu}
         attachments={selectedFiles}
         onRemove={removeFile}
         anchorRect={fileIndicatorRef.current?.getBoundingClientRect() ?? null}
