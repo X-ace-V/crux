@@ -23,7 +23,46 @@ export interface ModelConfig {
 
 // Thinking/reasoning options removed — now controlled per-request via the
 // `variant` field in session.prompt() (set by the frontend reasoning effort selector).
-const MODEL_CONFIGS: Record<string, ModelConfig> = {};
+//
+// Models NOT in the OpenCode SDK's built-in list MUST have an entry here,
+// otherwise the SDK throws ProviderModelNotFoundError.
+const MODEL_CONFIGS: Record<string, ModelConfig> = {
+  'qwen/qwen3.5-9b': {
+    options: {},
+    tool_call: true,
+    reasoning: true,
+    temperature: true,
+    limit: { context: 262144, output: 32768 },
+  },
+  'qwen/qwen3.5-27b': {
+    options: {},
+    tool_call: true,
+    reasoning: true,
+    temperature: true,
+    limit: { context: 262144, output: 32768 },
+  },
+  'qwen/qwen3.5-35b-a3b': {
+    options: {},
+    tool_call: true,
+    reasoning: true,
+    temperature: true,
+    limit: { context: 262144, output: 32768 },
+  },
+  'qwen/qwen3.5-122b-a10b': {
+    options: {},
+    tool_call: true,
+    reasoning: true,
+    temperature: true,
+    limit: { context: 262144, output: 32768 },
+  },
+  'z-ai/glm-5v-turbo': {
+    options: {},
+    tool_call: true,
+    reasoning: true,
+    temperature: true,
+    limit: { context: 202752, output: 131072 },
+  },
+};
 
 export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
   google: [
@@ -58,7 +97,7 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5',
     'x-ai/grok-4.1-fast', 'x-ai/grok-4-fast', 'x-ai/grok-code-fast-1', 'x-ai/grok-4',
     'deepseek/deepseek-v3.2',
-    'z-ai/glm-5-turbo', 'z-ai/glm-5', 'z-ai/glm-4.7',
+    'z-ai/glm-5v-turbo', 'z-ai/glm-5-turbo', 'z-ai/glm-5', 'z-ai/glm-4.7',
     'moonshotai/kimi-k2.5',
     'qwen/qwen3.5-9b', 'qwen/qwen3.5-35b-a3b', 'qwen/qwen3.5-27b',
     'qwen/qwen3.5-122b-a10b', 'qwen/qwen3.5-plus-02-15', 'qwen/qwen3.5-397b-a17b',
