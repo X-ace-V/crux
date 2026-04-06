@@ -1,3 +1,4 @@
+import { memo } from 'react';
 /**
  * Renders a file read/write or web-fetch preview with syntax-highlighted,
  * height-capped content that fades out when truncated.
@@ -42,4 +43,4 @@ const FileTool = ({ type, target, content }: FileToolProps) => {
   );
 };
 
-export default FileTool;
+export default memo(FileTool);

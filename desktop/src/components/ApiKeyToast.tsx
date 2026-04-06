@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { useTheme } from '../context/ThemeContext';
 
 interface ApiKeyToastProps {
@@ -36,4 +37,4 @@ const ApiKeyToast = ({ onClose }: ApiKeyToastProps) => {
   );
 };
 
-export default ApiKeyToast;
+export default memo(ApiKeyToast);

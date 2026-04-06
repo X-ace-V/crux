@@ -1,3 +1,4 @@
+import { memo } from 'react';
 /** Placeholder for the billing settings tab — feature not yet implemented. */
 
 const BillingSettings = () => {
@@ -10,4 +11,4 @@ const BillingSettings = () => {
   );
 };
 
-export default BillingSettings;
+export default memo(BillingSettings);

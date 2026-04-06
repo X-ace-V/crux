@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, memo} from 'react';
 import PlusWhite from '../../assets/plus-white.svg';
 import type { Attachment } from '../../types/chat';
 
@@ -81,4 +81,4 @@ const OverlayFileMenu = ({ isOpen, onClose, attachments, onRemove, anchorRect, d
   );
 };
 
-export default OverlayFileMenu;
+export default memo(OverlayFileMenu);

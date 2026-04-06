@@ -10,6 +10,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useMemo,
   type ReactNode,
 } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -264,7 +265,7 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
 
   return (
     <TabContext.Provider
-      value={{
+      value={useMemo(() => ({
         tabs,
         activeTabId,
         addTab,
@@ -274,7 +275,7 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
         updateTabTitle,
         getActiveTab,
         openSettingsTab,
-      }}
+      }), [tabs, activeTabId, addTab, closeTab, switchTab, updateTabSession, updateTabTitle, getActiveTab, openSettingsTab])}
     >
       {children}
     </TabContext.Provider>

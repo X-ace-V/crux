@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, memo} from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useRouteInfo } from '../context/CoworkContext';
 
@@ -19,4 +19,4 @@ const RouteSync = () => {
   return null;
 };
 
-export default RouteSync;
+export default memo(RouteSync);

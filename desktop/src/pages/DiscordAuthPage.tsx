@@ -3,7 +3,7 @@
  * Verifies the user is logged in, links the Discord account, then shows next steps.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, memo} from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getSession } from '../api/authApi';
 import api from '../api/axiosClient';
@@ -125,4 +125,4 @@ const DiscordAuthPage = () => {
   );
 };
 
-export default DiscordAuthPage;
+export default memo(DiscordAuthPage);

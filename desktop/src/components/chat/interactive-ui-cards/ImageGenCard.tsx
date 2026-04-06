@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, memo} from 'react';
 import { useTheme } from '../../../context/ThemeContext';
 import { getUploadedImageUrl } from '../../../api/coworkApi';
 import ImageLightbox from '../../uploads/ImageLightbox';
@@ -193,4 +193,4 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
   return null;
 };
 
-export default ImageGenCard;
+export default memo(ImageGenCard);

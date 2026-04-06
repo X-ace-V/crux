@@ -1,3 +1,4 @@
+import { memo } from 'react';
 /** Prism-based syntax highlighter with a transparent background, designed for embedding inside tool cards. */
 
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
@@ -33,4 +34,4 @@ const CoworkCodeViewer = ({ content, language = 'text' }: CoworkCodeViewerProps)
   );
 };
 
-export default CoworkCodeViewer;
+export default memo(CoworkCodeViewer);

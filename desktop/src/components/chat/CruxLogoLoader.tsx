@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, memo} from 'react';
 import { useTheme } from '../../context/ThemeContext';
 
 const STATIONS = [
@@ -104,4 +104,4 @@ const CruxLogoLoader = () => {
   );
 };
 
-export default CruxLogoLoader;
+export default memo(CruxLogoLoader);

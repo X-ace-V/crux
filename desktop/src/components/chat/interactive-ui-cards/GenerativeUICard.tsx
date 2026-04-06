@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, memo} from 'react';
 import { useTheme } from '../../../context/ThemeContext';
 import type { McpAppCardProps } from './shared';
 
@@ -93,4 +93,4 @@ ${html}
   );
 };
 
-export default GenerativeUICard;
+export default memo(GenerativeUICard);

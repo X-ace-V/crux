@@ -1,3 +1,4 @@
+import { memo } from 'react';
 interface PdfViewerProps {
   content: string;
 }
@@ -14,4 +15,4 @@ const PdfViewer = ({ content }: PdfViewerProps) => {
   );
 };
 
-export default PdfViewer;
+export default memo(PdfViewer);

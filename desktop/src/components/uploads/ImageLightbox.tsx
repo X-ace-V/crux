@@ -1,3 +1,4 @@
+import { memo } from 'react';
 /** Full-screen image preview overlay — portalled to document.body to escape any parent clipping. */
 
 import { createPortal } from 'react-dom';
@@ -47,4 +48,4 @@ const ImageLightbox = ({ src, onClose, showWatermark }: Props) => {
   );
 };
 
-export default ImageLightbox;
+export default memo(ImageLightbox);

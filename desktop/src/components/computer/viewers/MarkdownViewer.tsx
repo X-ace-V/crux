@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import MarkdownRenderer from '../../chat/MarkdownRenderer';
 import CodeViewer from './CodeViewer';
 
@@ -21,4 +22,4 @@ const MarkdownViewer = ({ content, isPreviewMode }: MarkdownViewerProps) => {
   return <CodeViewer content={content} language="markdown" />;
 };
 
-export default MarkdownViewer;
+export default memo(MarkdownViewer);

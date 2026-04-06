@@ -1,6 +1,6 @@
 /** Single row for a user-added custom MCP — shows connection status, tool count, edit, and delete. */
 
-import { useState } from "react";
+import { useState, memo} from "react";
 import { useTheme } from "../../context/ThemeContext";
 import { deleteCustomMCPApi } from "../../api/coworkApi";
 import type { MCPFullInfo, MCPStatusItem } from "../../types/cowork";
@@ -92,4 +92,4 @@ const CustomMCPRow = ({ mcp, status, onEdit, onRefresh, onError }: CustomMCPRowP
   );
 };
 
-export default CustomMCPRow;
+export default memo(CustomMCPRow);

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 /** Pie chart for total token distribution across input, output, and reasoning types. */
 
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
@@ -147,4 +148,4 @@ const UsagePieChart = ({ input, output, reasoning }: UsagePieChartProps) => {
   );
 };
 
-export default UsagePieChart;
+export default memo(UsagePieChart);

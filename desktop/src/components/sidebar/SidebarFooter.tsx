@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import CatAvatar from '../../assets/cat-avatar.svg';
 import { useTabs } from '../../context/TabContext';
 
@@ -42,4 +43,4 @@ const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
   );
 };
 
-export default SidebarFooter;
+export default memo(SidebarFooter);

@@ -3,7 +3,7 @@
  * clicking a model drills into level 2 (input/output/reasoning) with a token/cost toggle.
  */
 
-import { useState } from "react";
+import { useState, memo} from "react";
 import {
   PieChart,
   Pie,
@@ -327,4 +327,4 @@ const UsageProviderDetail = ({
   );
 };
 
-export default UsageProviderDetail;
+export default memo(UsageProviderDetail);

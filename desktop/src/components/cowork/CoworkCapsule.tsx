@@ -4,7 +4,7 @@
  * Expands smoothly on mount and grows wider when an MCP is selected.
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, memo} from 'react';
 import PlusWhite from '../../assets/plus-white.svg';
 import PlusBlack from '../../assets/plus-black.svg';
 import GithubIcon from '../../assets/github.svg';
@@ -180,4 +180,4 @@ const CoworkCapsule = ({
   );
 };
 
-export default CoworkCapsule;
+export default memo(CoworkCapsule);

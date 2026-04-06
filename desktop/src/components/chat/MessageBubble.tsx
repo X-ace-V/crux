@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { Message } from '../../types/chat';
 import MarkdownRenderer from './MarkdownRenderer';
 import CopyButton from '../common/CopyButton';
@@ -120,4 +121,4 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
   );
 };
 
-export default MessageBubble;
+export default memo(MessageBubble);

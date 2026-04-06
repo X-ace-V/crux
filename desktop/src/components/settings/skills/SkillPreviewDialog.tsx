@@ -1,6 +1,6 @@
 /** Read-only modal for previewing a skill's rendered markdown content. */
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, memo} from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import MarkdownRenderer from "../../chat/MarkdownRenderer";
 import { fetchSkillContent } from "../../../api/coworkApi";
@@ -135,4 +135,4 @@ const SkillPreviewDialog = ({ skillName, onClose }: SkillPreviewDialogProps) => 
   );
 };
 
-export default SkillPreviewDialog;
+export default memo(SkillPreviewDialog);

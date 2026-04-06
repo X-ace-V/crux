@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, memo} from 'react';
 import { useParams } from 'react-router-dom';
 import { useTabs } from '../../context/TabContext';
 import { deleteSessionApi } from '../../api/coworkApi';
@@ -275,4 +275,4 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   );
 };
 
-export default ChatHistoryList;
+export default memo(ChatHistoryList);

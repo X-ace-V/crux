@@ -1,3 +1,4 @@
+import { memo } from 'react';
 /** Appearance settings — light/dark/auto mode selection and accent colour palette pickers. */
 
 import { useTheme, PALETTES, DARK_PALETTES, FONT_OPTIONS } from '../../context/ThemeContext';
@@ -189,4 +190,4 @@ const AppearanceSettings = () => {
   );
 };
 
-export default AppearanceSettings;
+export default memo(AppearanceSettings);

@@ -3,7 +3,7 @@
  * Shows tool name + summary in collapsed state, full input when expanded.
  */
 
-import { useState } from 'react';
+import { useState, memo} from 'react';
 
 interface ToolCardProps {
   toolName: string;
@@ -97,4 +97,4 @@ const ToolCard = ({ toolName, summary, input }: ToolCardProps) => {
   );
 };
 
-export default ToolCard;
+export default memo(ToolCard);

@@ -1,6 +1,6 @@
 /** Modal for uploading a new custom skill (.md or .zip) with global or per-project scope. */
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, memo} from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { addCustomSkillApi, fetchSkillProjects } from "../../../api/coworkApi";
 import type { RegisteredProject } from "../../../api/coworkApi";
@@ -336,4 +336,4 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
   );
 };
 
-export default AddCustomSkillModal;
+export default memo(AddCustomSkillModal);

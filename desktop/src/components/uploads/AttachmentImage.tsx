@@ -4,7 +4,7 @@
  * Failed IDs are tracked at module level so a bad image never retries, even across re-renders.
  */
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, memo} from 'react';
 import type { Attachment } from '../../types/chat';
 
 interface AttachmentImageProps {
@@ -55,4 +55,4 @@ const AttachmentImage = ({ attachment, onClick, className = '' }: AttachmentImag
   );
 };
 
-export default AttachmentImage;
+export default memo(AttachmentImage);

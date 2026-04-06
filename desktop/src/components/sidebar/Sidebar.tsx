@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { useEnvironment } from '../../context/EnvironmentContext';
 import SidebarHeader from './SidebarHeader';
 import SidebarNavigation from './SidebarNavigation';
@@ -85,4 +86,4 @@ const Sidebar = () => {
   );
 };
 
-export default Sidebar;
+export default memo(Sidebar);

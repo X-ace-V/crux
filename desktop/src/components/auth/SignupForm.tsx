@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo} from 'react';
 import { signUp } from '../../api/authApi';
 import profileIcon from '../../assets/profile-black.svg';
 import emailIcon from '../../assets/email.svg';
@@ -215,4 +215,4 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
   );
 };
 
-export default SignupForm;
+export default memo(SignupForm);

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 interface ImageViewerProps {
   content: string;
 }
@@ -14,4 +15,4 @@ const ImageViewer = ({ content }: ImageViewerProps) => {
   );
 };
 
-export default ImageViewer;
+export default memo(ImageViewer);

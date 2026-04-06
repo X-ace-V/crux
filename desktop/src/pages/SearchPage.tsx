@@ -3,7 +3,7 @@
  * with infinite scroll, client-side cache, and live new-chat / title-update sync.
  */
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, memo} from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
 import { useTabs } from '../context/TabContext';
@@ -331,4 +331,4 @@ const SearchPage = () => {
   );
 };
 
-export default SearchPage;
+export default memo(SearchPage);

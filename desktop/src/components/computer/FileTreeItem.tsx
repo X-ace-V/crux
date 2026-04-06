@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo} from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import type { FileSystemNode } from '../../types/chat';
 
@@ -103,4 +103,4 @@ const FileTreeItem = ({
   );
 };
 
-export default FileTreeItem;
+export default memo(FileTreeItem);

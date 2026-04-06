@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, memo} from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
 import {
@@ -154,4 +154,4 @@ const ReasoningEffortMenu = ({
   );
 };
 
-export default ReasoningEffortMenu;
+export default memo(ReasoningEffortMenu);

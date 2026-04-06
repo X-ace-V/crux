@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo} from 'react';
 import { useCowork } from '../../context/CoworkContext';
 import NewChatWhite from '../../assets/new-chat-white.svg';
 import OpenEyeWhite from '../../assets/open-eye-white.svg';
@@ -188,4 +188,4 @@ const OverlaySettingsBar = ({
   );
 };
 
-export default OverlaySettingsBar;
+export default memo(OverlaySettingsBar);

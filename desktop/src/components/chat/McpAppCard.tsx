@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { McpAppData } from '../../types/chat';
 import { ExcalidrawCard, CanvaCard, StitchCard, RemotionCard, GenerativeUICard, WebSearchCard, ImageGenCard } from './interactive-ui-cards';
 
@@ -44,4 +45,4 @@ const McpAppCard = ({ app }: McpAppCardProps) => {
   return <ExcalidrawCard app={app} />;
 };
 
-export default McpAppCard;
+export default memo(McpAppCard);

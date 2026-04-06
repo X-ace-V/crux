@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, memo} from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
 import api from '../../api/axiosClient';
@@ -339,9 +339,37 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     }
   }, [processFiles]);
 
-  const triggerFileUpload = () => {
+  const handleClosePlusMenu = useCallback(() => setIsCoworkPlusMenuOpen(false), []);
+  const handleCloseModelMenu = useCallback(() => setIsModelMenuOpen(false), []);
+  const handlePlusMenuUpload = useCallback(() => {
     fileInputRef.current?.click();
-  };
+    setIsCoworkPlusMenuOpen(false);
+  }, []);
+  const handleSelectMcp = useCallback((mcpId: string) => {
+    setIsCoworkPlusMenuOpen(false);
+    setSelectedMcp(mcpId);
+    connectMCP(mcpId, undefined, undefined, sessionId || undefined).catch((err) => {
+      console.error('[WelcomeInput] Failed to connect MCP:', err);
+      setSelectedMcp(null);
+    });
+  }, [sessionId]);
+
+  const handleToggleMode = useCallback(() => {
+    setCoworkMode(coworkMode === 'build' ? 'plan' : 'build');
+  }, [coworkMode, setCoworkMode]);
+
+  const handleTogglePlusMenu = useCallback(() => {
+    setIsCoworkPlusMenuOpen((prev) => !prev);
+  }, []);
+
+  const handleRemoveMcp = useCallback(() => {
+    if (selectedMcp) {
+      disconnectMCP(selectedMcp, sessionId || undefined, true).catch((err) => {
+        console.error('[WelcomeInput] Failed to disconnect MCP:', err);
+      });
+    }
+    setSelectedMcp(null);
+  }, [selectedMcp, sessionId]);
 
   useEffect(() => {
     const textarea = textareaRef.current;
@@ -466,25 +494,15 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       <div className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'}`}>
         <CoworkPlusMenu
           isOpen={isCoworkPlusMenuOpen}
-          onClose={() => setIsCoworkPlusMenuOpen(false)}
-          onUpload={() => {
-            triggerFileUpload();
-            setIsCoworkPlusMenuOpen(false);
-          }}
-          onSelectMcp={(mcpId) => {
-            setIsCoworkPlusMenuOpen(false);
-            setSelectedMcp(mcpId);
-            connectMCP(mcpId, undefined, undefined, sessionId || undefined).catch((err) => {
-              console.error('[WelcomeInput] Failed to connect MCP:', err);
-              setSelectedMcp(null);
-            });
-          }}
+          onClose={handleClosePlusMenu}
+          onUpload={handlePlusMenuUpload}
+          onSelectMcp={handleSelectMcp}
           availableMcps={availableMcps}
         />
 
         <ModelSelectMenu
           isOpen={isModelMenuOpen}
-          onClose={() => setIsModelMenuOpen(false)}
+          onClose={handleCloseModelMenu}
           onSelectModel={(selection) => setSelectedModel(selection)}
           selectedModel={selectedModel}
           availableProviderIds={availableProviderIds}
@@ -568,18 +586,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   <CoworkCapsule
                     isDark={isDark}
                     mode={coworkMode}
-                    onToggleMode={() => setCoworkMode(coworkMode === 'build' ? 'plan' : 'build')}
-                    onTogglePlusMenu={() => setIsCoworkPlusMenuOpen(!isCoworkPlusMenuOpen)}
+                    onToggleMode={handleToggleMode}
+                    onTogglePlusMenu={handleTogglePlusMenu}
                     isPlusMenuOpen={isCoworkPlusMenuOpen}
                     selectedMcp={selectedMcp}
-                    onRemoveMcp={() => {
-                      if (selectedMcp) {
-                        disconnectMCP(selectedMcp, sessionId || undefined, true).catch((err) => {
-                          console.error('[WelcomeInput] Failed to disconnect MCP:', err);
-                        });
-                      }
-                      setSelectedMcp(null);
-                    }}
+                    onRemoveMcp={handleRemoveMcp}
                   />
 
                   <button
@@ -836,4 +847,4 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   );
 };
 
-export default WelcomeInput;
+export default memo(WelcomeInput);

@@ -1,5 +1,5 @@
 import '@excalidraw/excalidraw/index.css';
-import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
+import { useState, useEffect, useMemo, lazy, Suspense, memo} from 'react';
 import { useTheme } from '../../../context/ThemeContext';
 import ExcalidrawIcon from '../../../assets/Excalidraw.svg';
 import ExpandWhite from '../../../assets/expand-white.svg';
@@ -166,4 +166,4 @@ const ExcalidrawCard = ({ app }: McpAppCardProps) => {
   return cardContent;
 };
 
-export default ExcalidrawCard;
+export default memo(ExcalidrawCard);

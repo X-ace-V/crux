@@ -1,6 +1,6 @@
 /** Model provider settings — add, view, and delete API keys for each AI provider. */
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, memo} from "react";
 import { useTheme } from "../../context/ThemeContext";
 import { useCowork } from "../../context/CoworkContext";
 import { fetchProviders, saveProviderKeyApi, deleteProviderKeyApi } from "../../api/coworkApi";
@@ -304,4 +304,4 @@ const ModelsSettings = () => {
   );
 };
 
-export default ModelsSettings;
+export default memo(ModelsSettings);

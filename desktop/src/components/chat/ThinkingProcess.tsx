@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { ThinkingStep, ActiveToolCall } from '../../types/chat';
 
 interface ThinkingProcessProps {
@@ -54,4 +55,4 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming, activeToolCalls }: Thinki
   );
 };
 
-export default ThinkingProcess;
+export default memo(ThinkingProcess);

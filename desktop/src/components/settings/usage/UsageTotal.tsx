@@ -1,6 +1,6 @@
 /** Aggregated usage dashboard — pie chart, cost/request summary, and per-token-type bars. */
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, memo} from "react";
 import UsagePieChart from "./UsagePieChart";
 import UsageTokenBar from "./UsageTokenBar";
 import { fetchTotalUsage, type TotalUsageData } from "../../../api/coworkApi";
@@ -111,4 +111,4 @@ const UsageTotal = () => {
   );
 };
 
-export default UsageTotal;
+export default memo(UsageTotal);

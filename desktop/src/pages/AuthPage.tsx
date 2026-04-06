@@ -3,7 +3,7 @@
  * right panel renders the auth form. Mobile hides the left panel.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, memo} from 'react';
 import { useNavigate } from 'react-router-dom';
 import LoginForm from '../components/auth/LoginForm';
 import SignupForm from '../components/auth/SignupForm';
@@ -172,4 +172,4 @@ const AuthPage = ({ mode }: AuthPageProps) => {
   );
 };
 
-export default AuthPage;
+export default memo(AuthPage);

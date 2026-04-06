@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo} from 'react';
 import { signIn, googleSignIn } from '../../api/authApi';
 import googleIcon from '../../assets/google.svg';
 import emailIcon from '../../assets/email.svg';
@@ -129,4 +129,4 @@ const LoginForm = ({ onSuccess, onFail }: LoginFormProps) => {
   );
 };
 
-export default LoginForm;
+export default memo(LoginForm);

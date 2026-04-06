@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef, memo} from 'react';
 import { useEnvironment } from '../../context/EnvironmentContext';
 import { useCowork } from '../../context/CoworkContext';
 import { useOverlayShortcut } from '../../hooks/useOverlayShortcut';
@@ -105,4 +105,4 @@ const OverlayRoot = () => {
   );
 };
 
-export default OverlayRoot;
+export default memo(OverlayRoot);

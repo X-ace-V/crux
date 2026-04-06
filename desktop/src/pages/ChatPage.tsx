@@ -5,7 +5,7 @@
  * file panel when the first diff appears.
  */
 
-import { useRef, useState, useCallback, useEffect } from 'react';
+import { useRef, useState, useCallback, useEffect, memo} from 'react';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
 import CoworkEnvironment from '../components/cowork/CoworkEnvironment';
@@ -300,4 +300,4 @@ const ChatPage = () => {
   );
 };
 
-export default ChatPage;
+export default memo(ChatPage);

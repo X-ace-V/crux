@@ -1,3 +1,4 @@
+import { memo } from 'react';
 /** Horizontal progress bar with optional stacked coloured segments, token count, and cost label. */
 
 export interface Segment {
@@ -186,4 +187,4 @@ const UsageTokenBar = ({ label, value, total, color, cost, icon, segments, minPe
   );
 };
 
-export default UsageTokenBar;
+export default memo(UsageTokenBar);

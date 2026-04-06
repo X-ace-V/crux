@@ -3,7 +3,7 @@
  * and messaging channel integrations (WhatsApp, Telegram, Discord).
  */
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, memo} from "react";
 import { useTheme } from "../../context/ThemeContext";
 import { classifyError } from "../../utils/errors";
 import NotionIcon from "../../assets/notion-white.svg";
@@ -625,4 +625,4 @@ const ConnectorsSettings = () => {
   );
 };
 
-export default ConnectorsSettings;
+export default memo(ConnectorsSettings);

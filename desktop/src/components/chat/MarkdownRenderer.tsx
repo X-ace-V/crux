@@ -1,3 +1,4 @@
+import { useMemo, memo} from 'react';
 import ReactMarkdown from 'react-markdown';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
@@ -34,22 +35,24 @@ const createNoBackgroundTheme = (theme: any) => {
   return newTheme;
 };
 
+// Computed once at module load — input themes are static imports.
+const themeOneDark = createNoBackgroundTheme(oneDark);
+const themeOneLight = createNoBackgroundTheme(oneLight);
+
 const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  const themeOneDark = createNoBackgroundTheme(oneDark);
-  const themeOneLight = createNoBackgroundTheme(oneLight);
-
   // Resolve marker ids up front so inline markdown markers can render cards in place.
-  const markerMap = new Map<string, McpAppData>();
-  if (mcpApps) {
-    for (const app of mcpApps) {
-      if (app.markerId) {
-        markerMap.set(app.markerId, app);
+  const markerMap = useMemo(() => {
+    const map = new Map<string, McpAppData>();
+    if (mcpApps) {
+      for (const app of mcpApps) {
+        if (app.markerId) map.set(app.markerId, app);
       }
     }
-  }
+    return map;
+  }, [mcpApps]);
 
   const hasInlineMarkers = UI_CARD_MARKER_RE.test(content);
 
@@ -242,4 +245,4 @@ const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
     </div>
 );
 
-export default MarkdownRenderer;
+export default memo(MarkdownRenderer);

@@ -1,6 +1,6 @@
 /** Telegram linking modal — shows the bot QR code and polls until the account is linked. */
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, memo} from "react";
 import { QRCodeSVG } from "qrcode.react";
 import TelegramIcon from "../../assets/telegram.svg";
 import api from "../../api/axiosClient";
@@ -218,4 +218,4 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
   );
 };
 
-export default TelegramQRModal;
+export default memo(TelegramQRModal);

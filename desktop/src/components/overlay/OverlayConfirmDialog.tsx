@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { createPortal } from 'react-dom';
 
 interface OverlayConfirmDialogProps {
@@ -58,4 +59,4 @@ const OverlayConfirmDialog = ({ isOpen, onConfirm, onCancel }: OverlayConfirmDia
   );
 };
 
-export default OverlayConfirmDialog;
+export default memo(OverlayConfirmDialog);

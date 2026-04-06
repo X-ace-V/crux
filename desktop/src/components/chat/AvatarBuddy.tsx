@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, memo} from 'react';
 import { getAvatarGif } from '../../utils/avatarRegistry';
 import type { AvatarName, AvatarState } from '../../utils/avatarRegistry';
 
@@ -94,4 +94,4 @@ const AvatarBuddy = ({ avatarName, state }: AvatarBuddyProps) => {
   );
 };
 
-export default AvatarBuddy;
+export default memo(AvatarBuddy);

@@ -11,6 +11,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useMemo,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -572,8 +573,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   const sessionScopedIsAgentWorking = sse.isAgentWorking &&
     (!sse.streamingForSessionId || sse.streamingForSessionId === session.sessionId);
 
-  // --- Context Value ---
-  const value: CoworkContextType = {
+  // --- Context Value (memoized to prevent unnecessary consumer re-renders) ---
+  const value: CoworkContextType = useMemo(() => ({
     sessionId: session.sessionId,
     sessionTitle: session.sessionTitle,
     folderPath: session.folderPath,
@@ -607,7 +608,17 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     clearFileDiffs: sse.clearFileDiffs,
     error: combinedError,
     clearError,
-  };
+  }), [
+    session.sessionId, session.sessionTitle, session.folderPath, session.folderName,
+    session.isInitializing, session.isFolderConnected, session.messages,
+    session.isLoading, session.isResuming,
+    sse.isConnected, sse.streamingText, sse.currentMessageId, sse.toolEvents,
+    sse.fileDiffs, sse.thinkingSteps, sse.clearToolEvents, sse.clearFileDiffs,
+    sessionScopedIsAgentWorking, isCancelling, coworkMode, setCoworkMode,
+    selectedModel, setSelectedModel, availableProviders, refreshProviders,
+    selectedImageModel, setSelectedImageModel, connectFolder, disconnectFolder,
+    sendMessage, cancelGeneration, combinedError, clearError,
+  ]);
 
   const { theme } = useTheme();
   const isDark = theme === 'dark';

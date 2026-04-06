@@ -1,6 +1,6 @@
 /** Controls the side panel (files / logs), sidebar expansion, overlay mode, and artifact display. */
 
-import { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import type { ArtifactFile } from '../types/chat';
 
@@ -89,7 +89,7 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
   }, []);
 
   return (
-    <EnvironmentContext.Provider value={{
+    <EnvironmentContext.Provider value={useMemo(() => ({
       isOpen,
       toggleEnvironment,
       toggleFiles,
@@ -105,7 +105,9 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
       setOverlayMode,
       computerTab,
       setComputerTab,
-    }}>
+    }), [isOpen, toggleEnvironment, toggleFiles, toggleLogs, openEnvironment, openFilesPanel,
+         closeSidePanel, artifacts, openComputerWithArtifacts, isSidebarExpanded, setSidebarExpanded,
+         isOverlayMode, setOverlayMode, computerTab, setComputerTab])}>
       {children}
     </EnvironmentContext.Provider>
   );

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 /** Renders a task checklist with visual completion indicators (filled/outlined circles). */
 
 export interface TodoItem {
@@ -34,4 +35,4 @@ const TodoTool = ({ tasks }: TodoToolProps) => {
   );
 };
 
-export default TodoTool;
+export default memo(TodoTool);

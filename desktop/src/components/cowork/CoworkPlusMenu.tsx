@@ -3,7 +3,7 @@
  * Renders as a bottom sheet on mobile and an absolute-positioned dropdown on desktop.
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, memo} from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import PinWhite from '../../assets/pin-white.svg';
 import PinBlack from '../../assets/pin-black.svg';
@@ -183,4 +183,4 @@ const CoworkPlusMenu = ({
   );
 };
 
-export default CoworkPlusMenu;
+export default memo(CoworkPlusMenu);

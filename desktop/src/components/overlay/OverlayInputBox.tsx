@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, memo} from 'react';
 import { useCowork } from '../../context/CoworkContext';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useScreenStream } from '../../hooks/useScreenStream';
@@ -737,4 +737,4 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   );
 };
 
-export default OverlayInputBox;
+export default memo(OverlayInputBox);

@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, memo} from 'react';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useCowork } from '../../context/CoworkContext';
 import OverlayMessageBubble from './OverlayMessageBubble';
@@ -60,4 +60,4 @@ const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
   );
 };
 
-export default OverlayResponseBox;
+export default memo(OverlayResponseBox);

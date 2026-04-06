@@ -1,6 +1,6 @@
 /** Modal for editing an existing custom MCP connector's name, URL, or JSON config. */
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, memo} from "react";
 import { updateCustomMCPApi } from "../../api/coworkApi";
 import type { MCPFullInfo } from "../../types/cowork";
 
@@ -361,4 +361,4 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
   );
 };
 
-export default EditCustomMCPModal;
+export default memo(EditCustomMCPModal);

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, memo } from 'react';
 import { useTheme } from '../../../context/ThemeContext';
 import api, { API_BASE_URL } from '../../../api/axiosClient';
 import StitchIcon from '../../../assets/stitch.svg';
@@ -25,6 +25,22 @@ const proxyImageUrl = (url: string): string => {
 };
 
 type StitchTab = 'preview' | 'code' | 'image';
+
+const TabButton = memo(({ tab, label, activeTab, isDark, onSelect }: {
+  tab: StitchTab; label: string; activeTab: StitchTab; isDark: boolean;
+  onSelect: (tab: StitchTab) => void;
+}) => (
+  <button
+    onClick={() => onSelect(tab)}
+    className={`px-2.5 py-1 text-xs font-medium font-family-satoshi rounded-md transition-all cursor-pointer ${
+      activeTab === tab
+        ? (isDark ? 'bg-[#ffb4f6]/20 text-[#ffb4f6]' : 'bg-[#ffb4f6]/20 text-[#c040a0]')
+        : (isDark ? 'text-gray-400 hover:text-gray-200 hover:bg-white/5' : 'text-gray-500 hover:text-gray-700 hover:bg-black/5')
+    }`}
+  >
+    {label}
+  </button>
+));
 
 const StitchCard = ({ app }: McpAppCardProps) => {
   const { theme } = useTheme();
@@ -104,19 +120,6 @@ const StitchCard = ({ app }: McpAppCardProps) => {
     const url = app.projectUrl || 'https://stitch.withgoogle.com';
     openExternalUrl(url);
   };
-
-  const TabButton = ({ tab, label }: { tab: StitchTab; label: string }) => (
-    <button
-      onClick={() => setActiveTab(tab)}
-      className={`px-2.5 py-1 text-xs font-medium font-family-satoshi rounded-md transition-all cursor-pointer ${
-        activeTab === tab
-          ? (isDark ? 'bg-[#ffb4f6]/20 text-[#ffb4f6]' : 'bg-[#ffb4f6]/20 text-[#c040a0]')
-          : (isDark ? 'text-gray-400 hover:text-gray-200 hover:bg-white/5' : 'text-gray-500 hover:text-gray-700 hover:bg-black/5')
-      }`}
-    >
-      {label}
-    </button>
-  );
 
   const LoadingSpinner = () => (
     <div className="flex flex-col items-center justify-center gap-3 h-full">

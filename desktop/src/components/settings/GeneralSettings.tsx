@@ -1,6 +1,6 @@
 /** General profile settings — name, display name, work function, preferences, avatar buddy, and logout. */
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, memo} from "react";
 import { useNavigate } from "react-router-dom";
 import { signOut } from "../../api/authApi";
 import CatAvatar from "../../assets/cat-avatar.svg";
@@ -237,4 +237,4 @@ const GeneralSettings = () => {
   );
 };
 
-export default GeneralSettings;
+export default memo(GeneralSettings);

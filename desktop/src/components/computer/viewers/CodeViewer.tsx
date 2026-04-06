@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { useTheme } from '../../../context/ThemeContext';
@@ -34,4 +35,4 @@ const CodeViewer = ({ content, language = 'text' }: CodeViewerProps) => {
   );
 };
 
-export default CodeViewer;
+export default memo(CodeViewer);

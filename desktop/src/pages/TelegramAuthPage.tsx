@@ -3,7 +3,7 @@
  * Verifies the user is logged in, links the Telegram account, then shows next steps.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, memo} from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getSession } from '../api/authApi';
 import api from '../api/axiosClient';
@@ -120,4 +120,4 @@ const TelegramAuthPage = () => {
   );
 };
 
-export default TelegramAuthPage;
+export default memo(TelegramAuthPage);

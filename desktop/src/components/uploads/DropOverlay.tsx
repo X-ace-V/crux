@@ -1,3 +1,4 @@
+import { memo } from 'react';
 /** Full-screen overlay shown while dragging files over the chat area. */
 
 import DragAndDropIcon from '../../assets/Drag-And-Drop.svg';
@@ -19,4 +20,4 @@ const DropOverlay = ({ visible }: DropOverlayProps) => {
   );
 };
 
-export default DropOverlay;
+export default memo(DropOverlay);

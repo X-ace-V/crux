@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, memo} from 'react';
 import { useCowork } from '../context/CoworkContext';
 import { useTabs } from '../context/TabContext';
 
@@ -56,4 +56,4 @@ const TabSessionBridge = () => {
   return null;
 };
 
-export default TabSessionBridge;
+export default memo(TabSessionBridge);

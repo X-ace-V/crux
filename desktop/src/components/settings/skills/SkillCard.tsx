@@ -1,3 +1,4 @@
+import { memo } from 'react';
 /** Clickable card for a single skill — custom skills reveal edit/delete on hover. */
 
 import { useTheme } from "../../../context/ThemeContext";
@@ -71,4 +72,4 @@ const SkillCard = ({ name, description, onClick, isCustom, onEdit, onDelete, isD
   );
 };
 
-export default SkillCard;
+export default memo(SkillCard);

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import backwardIcon from '../assets/backward.svg';
 import forwardIcon from '../assets/forward.svg';
@@ -103,4 +104,4 @@ const TitleBar = ({ showTabs = true }: { showTabs?: boolean }) => {
   );
 };
 
-export default TitleBar;
+export default memo(TitleBar);

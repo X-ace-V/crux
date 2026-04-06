@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo} from 'react';
 import type { InlineBlock, ThinkingStep, McpAppData } from '../../types/chat';
 import { useEnvironment } from '../../context/EnvironmentContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -244,4 +244,4 @@ const InlineSteps = ({ blocks, isStreaming = false, mcpApps, webSearchApps }: In
   );
 };
 
-export default InlineSteps;
+export default memo(InlineSteps);

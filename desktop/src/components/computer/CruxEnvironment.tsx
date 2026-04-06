@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, memo} from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import { useCowork } from '../../context/CoworkContext';
 import { useProjectFiles } from '../../hooks/useProjectFiles';
@@ -436,4 +436,4 @@ const CruxEnvironment = () => {
   );
 };
 
-export default CruxEnvironment;
+export default memo(CruxEnvironment);

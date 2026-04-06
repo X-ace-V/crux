@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, memo} from 'react';
 import { createPortal } from 'react-dom';
 import { API_BASE_URL } from '../../../api/axiosClient';
 import type { McpAppCardProps } from './shared';
@@ -198,4 +198,4 @@ const WebSearchCard = ({ app }: McpAppCardProps) => {
   );
 };
 
-export default WebSearchCard;
+export default memo(WebSearchCard);

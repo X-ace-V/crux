@@ -3,7 +3,7 @@
  * tool activity, "Diff" shows an aggregated view of all file changes.
  */
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, memo} from 'react';
 import ToolCard from './tools/ToolCard';
 import DiffTool from './tools/DiffTool';
 import FullDiffView from './FullDiffView';
@@ -121,4 +121,4 @@ const CoworkEnvironment = () => {
   );
 };
 
-export default CoworkEnvironment;
+export default memo(CoworkEnvironment);

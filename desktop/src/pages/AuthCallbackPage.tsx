@@ -5,7 +5,7 @@
 
 import { useSearchParams } from 'react-router-dom';
 import logoBlack from '../assets/logo-black.svg';
-import { useEffect } from 'react';
+import { useEffect, memo} from 'react';
 
 const AuthCallbackPage = () => {
   const [params] = useSearchParams();
@@ -37,4 +37,4 @@ const AuthCallbackPage = () => {
   );
 };
 
-export default AuthCallbackPage;
+export default memo(AuthCallbackPage);

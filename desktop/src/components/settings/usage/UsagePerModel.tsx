@@ -1,6 +1,6 @@
 /** Per-provider usage view — histogram with drilldown detail panel and per-provider token bars. */
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, memo} from "react";
 import { fetchTotalUsage, type TotalUsageData, type ModelTotalUsage } from "../../../api/coworkApi";
 import { MODEL_PROVIDERS } from "../../chat/ModelSelectMenu";
 import { useTheme } from "../../../context/ThemeContext";
@@ -235,4 +235,4 @@ const UsagePerModel = () => {
   );
 };
 
-export default UsagePerModel;
+export default memo(UsagePerModel);

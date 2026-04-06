@@ -1,3 +1,4 @@
+import { memo } from 'react';
 /**
  * Compact diff preview card — shows a truncated snippet (max 10 lines)
  * with a fade-out and a "See full diff" link to switch to the full diff tab.
@@ -51,4 +52,4 @@ const DiffTool = ({ filename, diffContent, onSeeFullDiff }: DiffToolProps) => {
   );
 };
 
-export default DiffTool;
+export default memo(DiffTool);

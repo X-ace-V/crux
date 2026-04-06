@@ -1,6 +1,6 @@
 /** Horizontal scrollable row of attachment thumbnails — used in the input area for pending uploads. */
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, memo} from 'react';
 import FileChip from './FileChip';
 import ImageLightbox from './ImageLightbox';
 import AttachmentImage from './AttachmentImage';
@@ -69,4 +69,4 @@ const FileAttachmentRow = ({ attachments, onRemove }: FileAttachmentRowProps) =>
   );
 };
 
-export default FileAttachmentRow;
+export default memo(FileAttachmentRow);

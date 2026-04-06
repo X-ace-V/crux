@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { Message } from '../../types/chat';
 import MarkdownRenderer from '../chat/MarkdownRenderer';
 import InlineSteps from '../chat/InlineSteps';
@@ -109,4 +110,4 @@ const OverlayMessageBubble = ({ message }: OverlayMessageBubbleProps) => {
   );
 };
 
-export default OverlayMessageBubble;
+export default memo(OverlayMessageBubble);

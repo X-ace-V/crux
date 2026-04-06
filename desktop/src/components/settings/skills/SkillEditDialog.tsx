@@ -1,6 +1,6 @@
 /** Full-screen modal for editing a custom skill's raw markdown content. */
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, memo} from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { fetchCustomSkillContent, updateSkillContentApi } from "../../../api/coworkApi";
 import DocsWhite from "../../../assets/docs-white.svg";
@@ -181,4 +181,4 @@ const SkillEditDialog = ({ skillId, onClose, onSaved }: SkillEditDialogProps) =>
   );
 };
 
-export default SkillEditDialog;
+export default memo(SkillEditDialog);

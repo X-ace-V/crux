@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from '../components/sidebar/Sidebar';
 import { useEnvironment } from '../context/EnvironmentContext';
@@ -100,4 +101,4 @@ const MainLayout = () => {
   );
 };
 
-export default MainLayout;
+export default memo(MainLayout);

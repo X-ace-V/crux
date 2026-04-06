@@ -1,6 +1,6 @@
 /** Discord linking modal — initiates OAuth and polls until the account is linked. */
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, memo} from "react";
 import DiscordIcon from "../../assets/discord.svg";
 import api, { API_ORIGIN } from "../../api/axiosClient";
 import { openExternalUrl } from "../../utils/openExternal";
@@ -222,4 +222,4 @@ const DiscordLinkModal = ({ isOpen, onClose, onConnected }: DiscordLinkModalProp
   );
 };
 
-export default DiscordLinkModal;
+export default memo(DiscordLinkModal);

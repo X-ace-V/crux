@@ -1,6 +1,6 @@
 /** Horizontally scrollable tab bar — renders Chrome-style tabs with a "new tab" button. */
 
-import { useRef, useCallback } from 'react';
+import { useRef, useCallback, memo} from 'react';
 import ChromeTab from './ChromeTab';
 import { useTabs } from '../../context/TabContext';
 import plusWhite from '../../assets/plus-white.svg';
@@ -77,4 +77,4 @@ const TabStrip = () => {
   );
 };
 
-export default TabStrip;
+export default memo(TabStrip);

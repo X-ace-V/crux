@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, memo} from 'react';
 import type { Message } from '../../types/chat';
 import MessageBubble from './MessageBubble';
 import CruxLogoLoader from './CruxLogoLoader';
@@ -87,7 +87,7 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
         ) : (
           <>
             {messages.map((msg, index) => (
-              <MessageBubble key={index} message={msg} />
+              <MessageBubble key={msg.messageId || index} message={msg} />
             ))}
             {isLoading && messages.length > 0 && messages[messages.length - 1].role === 'user' && (
               <CruxLogoLoader />
@@ -101,4 +101,4 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
   );
 };
 
-export default ChatStream;
+export default memo(ChatStream);

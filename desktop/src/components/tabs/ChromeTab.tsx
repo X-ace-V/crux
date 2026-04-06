@@ -3,7 +3,7 @@
  * and reveals a close button (rotated plus icon) on interaction.
  */
 
-import { useState } from 'react';
+import { useState, memo} from 'react';
 import plusWhite from '../../assets/plus-white.svg';
 
 interface ChromeTabProps {
@@ -81,4 +81,4 @@ const ChromeTab = ({ title, isActive, showLeftSeparator, onClick, onClose }: Chr
   );
 };
 
-export default ChromeTab;
+export default memo(ChromeTab);

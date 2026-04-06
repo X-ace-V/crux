@@ -3,7 +3,7 @@
  * and an advanced JSON config mode for command-based servers.
  */
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, memo} from "react";
 import { addCustomMCPApi } from "../../api/coworkApi";
 
 interface AddCustomMCPModalProps {
@@ -365,4 +365,4 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
   );
 };
 
-export default AddCustomMCPModal;
+export default memo(AddCustomMCPModal);

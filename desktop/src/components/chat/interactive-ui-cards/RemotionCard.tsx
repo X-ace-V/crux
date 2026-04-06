@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, memo} from 'react';
 import { useTheme } from '../../../context/ThemeContext';
 import api from '../../../api/axiosClient';
 import RemotionIcon from '../../../assets/remotion.png';
@@ -208,4 +208,4 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
   return cardContent;
 };
 
-export default RemotionCard;
+export default memo(RemotionCard);

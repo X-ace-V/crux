@@ -1,3 +1,4 @@
+import { memo } from 'react';
 /**
  * Aggregated diff view for the "Diff" tab — lists every changed file with
  * operation badges (created/deleted), +/- stats, and full diff content.
@@ -115,4 +116,4 @@ const FullDiffView = ({ diffs }: FullDiffViewProps) => {
   );
 };
 
-export default FullDiffView;
+export default memo(FullDiffView);

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import LogoWhite from '../../assets/logo-white.svg';
 import LogoBlack from '../../assets/logo-black.svg';
@@ -38,4 +39,4 @@ const SidebarHeader = ({ isExpanded, onCollapse }: SidebarHeaderProps) => {
   );
 };
 
-export default SidebarHeader;
+export default memo(SidebarHeader);

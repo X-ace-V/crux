@@ -1,6 +1,6 @@
 /** Usage settings tab with sub-navigation between total and per-provider token views. */
 
-import { useState } from "react";
+import { useState, memo} from "react";
 import UsageTotal from "./usage/UsageTotal";
 import UsagePerModel from "./usage/UsagePerModel";
 
@@ -50,4 +50,4 @@ const UsageSettings = () => {
   );
 };
 
-export default UsageSettings;
+export default memo(UsageSettings);

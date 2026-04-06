@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import CodeViewer from './CodeViewer';
 
 interface HtmlViewerProps {
@@ -24,4 +25,4 @@ const HtmlViewer = ({ content, isPreviewMode }: HtmlViewerProps) => {
   return <CodeViewer content={content} language="html" />;
 };
 
-export default HtmlViewer;
+export default memo(HtmlViewer);

@@ -3,7 +3,7 @@
  * (text, PDF first-page, video frame, audio icon, or generic doc icon).
  */
 
-import { useMemo, useState, useEffect, useRef } from 'react';
+import { useMemo, useState, useEffect, useRef, memo} from 'react';
 import type { Attachment } from '../../types/chat';
 import AudioIcon from '../../assets/audio.svg';
 import PdfIcon from '../../assets/pdf-in.svg';
@@ -191,4 +191,4 @@ const FileChip = ({ attachment, onRemove }: FileChipProps) => {
   );
 };
 
-export default FileChip;
+export default memo(FileChip);

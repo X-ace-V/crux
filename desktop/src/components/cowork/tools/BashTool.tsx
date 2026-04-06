@@ -1,3 +1,4 @@
+import { memo } from 'react';
 /** Renders bash command execution results in a terminal-style monospace card. */
 
 interface BashToolProps {
@@ -22,4 +23,4 @@ const BashTool = ({ command, output }: BashToolProps) => {
   );
 };
 
-export default BashTool;
+export default memo(BashTool);

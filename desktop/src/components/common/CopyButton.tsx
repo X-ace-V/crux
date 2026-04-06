@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo} from 'react';
 import { useTheme } from '../../context/ThemeContext';
 
 import CopyBlack from '../../assets/copy.svg';
@@ -49,4 +49,4 @@ const CopyButton = ({ text, className = '' }: CopyButtonProps) => {
   );
 };
 
-export default CopyButton;
+export default memo(CopyButton);

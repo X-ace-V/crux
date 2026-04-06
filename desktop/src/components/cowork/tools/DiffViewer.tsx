@@ -3,7 +3,7 @@
  * Used by DiffTool for truncated previews and FullDiffView for the complete diff tab.
  */
 
-import { useMemo } from 'react';
+import { useMemo, memo} from 'react';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { useTheme } from '../../../context/ThemeContext';
@@ -213,4 +213,4 @@ const DiffLine = ({
   );
 };
 
-export default DiffViewer;
+export default memo(DiffViewer);

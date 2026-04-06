@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, memo} from 'react';
 import { useTheme } from '../../../context/ThemeContext';
 import CanvaIcon from '../../../assets/canva.svg';
 import ExpandWhite from '../../../assets/expand-white.svg';
@@ -143,4 +143,4 @@ const CanvaCard = ({ app }: McpAppCardProps) => {
   return cardContent;
 };
 
-export default CanvaCard;
+export default memo(CanvaCard);

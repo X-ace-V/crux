@@ -1,3 +1,4 @@
+import { memo } from 'react';
 /** Renders glob/grep search results — displays the pattern used and matching output. */
 
 export type SearchType = 'glob' | 'grep';
@@ -24,4 +25,4 @@ const SearchTool = ({ type, pattern, result }: SearchToolProps) => {
   );
 };
 
-export default SearchTool;
+export default memo(SearchTool);

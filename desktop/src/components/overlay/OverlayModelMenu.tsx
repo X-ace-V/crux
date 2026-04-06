@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, memo} from 'react';
 import { createPortal } from 'react-dom';
 import { MODEL_PROVIDERS, displayModelName, GROUP_LABELS, getModelGroup, getAvailableImageGenOptions, getModelCapabilities, BrainIcon, EyeIcon } from '../chat/ModelSelectMenu';
 import type { SelectedModel } from '../../types/cowork';
@@ -338,4 +338,4 @@ const OverlayModelMenu = ({
   );
 };
 
-export default OverlayModelMenu;
+export default memo(OverlayModelMenu);

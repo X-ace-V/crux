@@ -1,4 +1,4 @@
-import { useRef, useEffect, useCallback, useState } from 'react';
+import { useRef, useEffect, useCallback, useState, memo} from 'react';
 import PinWhite from '../../assets/pin-white.svg';
 import GithubDarkIcon from '../../assets/github-dark.svg';
 import NotionIcon from '../../assets/notion-white.svg';
@@ -126,4 +126,4 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect, direction }: O
   );
 };
 
-export default OverlayPlusMenu;
+export default memo(OverlayPlusMenu);

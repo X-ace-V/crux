@@ -13,7 +13,7 @@ import SkillsSettings from "../components/settings/skills/SkillsSettings";
 import { useIsCompact } from "../hooks/useIsMobile";
 import { useTheme } from "../context/ThemeContext";
 import { useParams, useNavigate } from "react-router-dom";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, memo} from "react";
 import { useTabs } from "../context/TabContext";
 
 import ProfileBlack from "../assets/profile-black.svg";
@@ -191,4 +191,4 @@ const SettingsPage = () => {
   );
 };
 
-export default SettingsPage;
+export default memo(SettingsPage);

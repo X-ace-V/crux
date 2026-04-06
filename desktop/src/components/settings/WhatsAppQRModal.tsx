@@ -1,6 +1,6 @@
 /** WhatsApp pairing modal — generates a session QR code and polls until the device is linked. */
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, memo} from "react";
 import { QRCodeSVG } from "qrcode.react";
 import WhatsAppIcon from "../../assets/whatsapp.svg";
 import api from "../../api/axiosClient";
@@ -221,4 +221,4 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
   );
 };
 
-export default WhatsAppQRModal;
+export default memo(WhatsAppQRModal);

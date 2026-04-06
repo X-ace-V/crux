@@ -1,3 +1,4 @@
+import { memo } from 'react';
 /** Stacked bar chart showing per-provider token usage with balanced minimum-visibility segments. */
 
 import {
@@ -192,4 +193,4 @@ const UsageHistogram = ({
   );
 };
 
-export default UsageHistogram;
+export default memo(UsageHistogram);
