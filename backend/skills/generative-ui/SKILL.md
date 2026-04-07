@@ -27,7 +27,7 @@ render_visualization({
 })
 ```
 
-Then place `{ui_card:unique-id}` in your text response where the card should appear inline.
+Then place `{ui_card:unique-id}` in your text response **exactly once**, at the position where the card should appear inline. **Never repeat the same marker** — duplicates render duplicate cards. If you continue talking about the card afterwards, refer to it in prose ("the chart above", "as shown") rather than re-inserting the marker.
 
 ## Design Thinking (Before Writing Any Code)
 
@@ -496,6 +496,7 @@ Before submitting the visualization:
 - [ ] HTML is self-contained (no external CSS imports)
 - [ ] Uses `var(--bg)`, `var(--text)`, `var(--font)` for base theming
 - [ ] `marker_id` in tool call matches `{ui_card:ID}` in text
+- [ ] The marker `{ui_card:ID}` appears EXACTLY ONCE in the response (never repeated)
 - [ ] Under 50KB total
 - [ ] No fetch, localStorage, or window.parent usage
 - [ ] Chart labels use `getComputedStyle(document.body).color` for readability

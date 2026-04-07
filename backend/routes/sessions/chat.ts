@@ -575,6 +575,19 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
             }
           }
 
+          // Strip duplicate `{ui_card:X}` markers (keep first occurrence of
+          // each id, drop the rest). Same dedup applied in messageHandlers.ts
+          // for streamed text — this is the fallback persistence path that
+          // also needs to be clean so resumed sessions don't replay duplicates.
+          if (finalText.includes('{ui_card:')) {
+            const seen = new Set<string>();
+            finalText = finalText.replace(/\{ui_card:([^}]+)\}/g, (full, id) => {
+              if (seen.has(id)) return '';
+              seen.add(id);
+              return full;
+            });
+          }
+
           // Store final assistant message (fallback only)
           updateAssistantMessage(sessionId, assistantMessageId, finalText);
         }

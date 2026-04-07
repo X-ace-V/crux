@@ -46,6 +46,21 @@ function isEmptyAssistantMessage(message: Message): boolean {
   return message.role === 'assistant' && !hasFinalText && !hasParts;
 }
 
+// Strip duplicate `{ui_card:X}` markers from a previous assistant message
+// before replaying it to the model. Keeps the first occurrence of each id
+// and drops the rest. Stops the model from "learning" the duplicate-marker
+// pattern by seeing it in its own conversation history.
+function stripDuplicateUiCardMarkers(text: string | undefined): string {
+  if (!text) return '';
+  if (!text.includes('{ui_card:')) return text;
+  const seen = new Set<string>();
+  return text.replace(/\{ui_card:([^}]+)\}/g, (full, id) => {
+    if (seen.has(id)) return '';
+    seen.add(id);
+    return full;
+  });
+}
+
 // ── Public API ──
 
 export function buildConversationReplay(messages: Message[]): string {
@@ -63,7 +78,7 @@ export function buildConversationReplay(messages: Message[]): string {
     if (message.role === 'user') {
       replayLines.push(`[USER]: ${message.content || ''}`);
     } else {
-      replayLines.push(`[ASSISTANT]: ${message.finalText || ''}`);
+      replayLines.push(`[ASSISTANT]: ${stripDuplicateUiCardMarkers(message.finalText)}`);
 
       if (message.parts) {
         for (const messagePart of message.parts) {

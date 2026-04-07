@@ -37,6 +37,42 @@ import {
 
 const log = createLogger('MESSAGE');
 
+// Strip duplicate `{ui_card:X}` markers from a text part. Keeps the FIRST
+// occurrence of each marker id and removes any later occurrences. The model
+// is instructed (in systemPrompt.ts and the tool description) to emit the
+// marker exactly once, but it sometimes still emits the same marker twice
+// across pre-tool and post-tool sections of one assistant message. Each
+// occurrence renders a separate card via MarkdownRenderer's marker matching
+// in the frontend, so we collapse duplicates here before they reach SSE or
+// the database. The frontend has its own dedup pass as a final safety net.
+//
+// Idempotent: each text event delivers the full accumulated `part.text`, so
+// scanning the whole string on every event always yields the same cleaned
+// result regardless of how chunks split.
+const UI_CARD_MARKER_RE = /\{ui_card:([^}]+)\}/g;
+const stripDuplicateUiCardMarkers = (text: string): string => {
+  if (!text || !text.includes('{ui_card:')) return text;
+  const seen = new Set<string>();
+  let result = '';
+  let lastIndex = 0;
+  UI_CARD_MARKER_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = UI_CARD_MARKER_RE.exec(text)) !== null) {
+    const id = match[1];
+    if (seen.has(id)) {
+      // Drop this duplicate occurrence — copy text up to the marker but skip the marker itself
+      result += text.slice(lastIndex, match.index);
+      lastIndex = match.index + match[0].length;
+    } else {
+      seen.add(id);
+      // Keep this first occurrence — don't advance lastIndex; the slice on the
+      // next duplicate or at the end will include it
+    }
+  }
+  result += text.slice(lastIndex);
+  return result;
+};
+
 export interface MessagePartProperties {
   part?: any;
   delta?: string;
@@ -238,10 +274,18 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
 
   // TEXT
   else if (part.type === 'text' && part.text) {
-    const textPart = addTextPart(messageId, partId, part.text, sessionState);
+    // Dedup duplicate `{ui_card:X}` markers within this text part. The model
+    // sometimes emits the same marker twice across pre-tool / post-tool
+    // sections of one assistant message; we keep the first and drop the rest.
+    // Idempotent on every event because part.text is the full accumulated
+    // string. The frontend has its own cross-block dedup as a final safety
+    // net for the case where the duplicates land in two SEPARATE text parts.
+    const cleanText = stripDuplicateUiCardMarkers(part.text);
+    const cleanDelta = properties.delta ? stripDuplicateUiCardMarkers(properties.delta) : properties.delta;
+    const textPart = addTextPart(messageId, partId, cleanText, sessionState);
     const textJustStarted = msgState.textParts.size === 1 && isNewPart;
 
-    log.debug(`Text: ${part.text.substring(0, 50)}...`);
+    log.debug(`Text: ${cleanText.substring(0, 50)}...`);
 
     if (sessionId) {
       savePartToDatabase(sessionId, messageId, {
@@ -257,15 +301,15 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
       id: partId,
       messageId: messageId,
       sessionId: sessionId,
-      text: part.text,
-      delta: properties.delta,
+      text: cleanText,
+      delta: cleanDelta,
       isNew: isNewPart,
       contentType: 'text',
       streamStatus: isNewPart ? 'start' : 'streaming',
       thinkingComplete: textJustStarted,
     });
 
-    onChannelTextStream(sessionState, part.text);
+    onChannelTextStream(sessionState, cleanText);
 
     if (textJustStarted) {
       onChannelTextStarted(sessionState);

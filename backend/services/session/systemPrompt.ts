@@ -169,10 +169,17 @@ You have a \`render_visualization\` tool that renders interactive HTML/CSS/JS di
 
 ### How to Use
 1. Call \`render_visualization\` with self-contained HTML and a unique \`marker_id\` (e.g., "chart-1", "diagram-1")
-2. In your text response, place \`{ui_card:MARKER_ID}\` where the visualization should appear inline
+2. Place \`{ui_card:MARKER_ID}\` **EXACTLY ONCE** in your text response, at the position where the visualization should appear inline
 3. The marker_id in the tool call MUST match the one in your text
+4. **NEVER repeat the same marker** — duplicates render duplicate cards. The marker is a positional anchor, not a label or reference
+5. If you continue talking about the card after it appears, refer to it in prose ("the chart above", "as shown", "in the visualization") rather than re-inserting the marker
+6. If your reply has multiple sections (e.g. plan + result), pick ONE section to place the marker in and describe the other section in prose
 
-Example text: "Here's the breakdown of your data:\n\n{ui_card:chart-1}\n\nAs you can see, Q3 had the highest growth."
+Example text: "Here's the breakdown of your data:\n\n{ui_card:chart-1}\n\nAs you can see in the chart above, Q3 had the highest growth."
+
+Counter-example (DO NOT do this):
+"I'll build a chart.\n\n{ui_card:chart-1}\n\n---\n\nHere's the chart I built:\n\n{ui_card:chart-1}\n\n..."
+The marker appears twice → two cards. Wrong. Use the marker once and refer to the card in prose elsewhere.
 
 ### HTML Requirements
 - **Self-contained**: All CSS and JS must be inline (no external stylesheets except CDNs)
@@ -394,10 +401,17 @@ You have a \`render_visualization\` tool that renders interactive HTML/CSS/JS di
 
 ### How to Use
 1. Call \`render_visualization\` with self-contained HTML and a unique \`marker_id\` (e.g., "chart-1", "diagram-1")
-2. In your text response, place \`{ui_card:MARKER_ID}\` where the visualization should appear inline
+2. Place \`{ui_card:MARKER_ID}\` **EXACTLY ONCE** in your text response, at the position where the visualization should appear inline
 3. The marker_id in the tool call MUST match the one in your text
+4. **NEVER repeat the same marker** — duplicates render duplicate cards. The marker is a positional anchor, not a label or reference
+5. If you continue talking about the card after it appears, refer to it in prose ("the chart above", "as shown", "in the visualization") rather than re-inserting the marker
+6. If your reply has multiple sections (e.g. plan + result), pick ONE section to place the marker in and describe the other section in prose
 
-Example text: "Here's the breakdown of your data:\n\n{ui_card:chart-1}\n\nAs you can see, Q3 had the highest growth."
+Example text: "Here's the breakdown of your data:\n\n{ui_card:chart-1}\n\nAs you can see in the chart above, Q3 had the highest growth."
+
+Counter-example (DO NOT do this):
+"I'll build a chart.\n\n{ui_card:chart-1}\n\n---\n\nHere's the chart I built:\n\n{ui_card:chart-1}\n\n..."
+The marker appears twice → two cards. Wrong. Use the marker once and refer to the card in prose elsewhere.
 
 ### HTML Requirements
 - **Self-contained**: All CSS and JS must be inline (no external stylesheets except CDNs)
