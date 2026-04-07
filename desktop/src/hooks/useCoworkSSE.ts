@@ -18,6 +18,10 @@ import { API_BASE_URL } from '../api/axiosClient';
 
 const SSE_URL = `${API_BASE_URL}/events`;
 
+// Wider than the 3000ms reconnect interval — a successful reconnect always
+// preempts the banner, killing flicker on boot/HMR while preserving real outages.
+const DISCONNECT_BANNER_DEBOUNCE_MS = 5000;
+
 interface UseCoworkSSEOptions {
   enabled?: boolean;
   store: SessionStore;
@@ -75,6 +79,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
 
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const disconnectBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Stable ref for the store so event listeners don't go stale
   const storeRef = useRef(store);
@@ -94,16 +99,24 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     eventSource.onopen = () => {
       console.log('[SSE] Connected');
       hasConnectedOnce.current = true;
+      // Cancel any pending disconnect banner — reconnect succeeded in time
+      if (disconnectBannerTimerRef.current) {
+        clearTimeout(disconnectBannerTimerRef.current);
+        disconnectBannerTimerRef.current = null;
+      }
       setIsConnected(true);
       setError(null);
     };
 
     eventSource.onerror = (err) => {
       console.error('[SSE] Connection error:', err);
-      // Only show disconnected state after we've connected at least once
-      // to avoid flashing the network banner during initial startup
-      if (hasConnectedOnce.current) {
-        setIsConnected(false);
+      // Defer the disconnect banner — only show if we don't recover within
+      // DISCONNECT_BANNER_DEBOUNCE_MS. Suppresses StrictMode/HMR flicker on boot.
+      if (hasConnectedOnce.current && !disconnectBannerTimerRef.current) {
+        disconnectBannerTimerRef.current = setTimeout(() => {
+          disconnectBannerTimerRef.current = null;
+          setIsConnected(false);
+        }, DISCONNECT_BANNER_DEBOUNCE_MS);
       }
 
       // Reset agent state on disconnect — the server may have rebooted,
@@ -258,6 +271,10 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       }
       if (channelErrorTimerRef.current) {
         clearTimeout(channelErrorTimerRef.current);
+      }
+      if (disconnectBannerTimerRef.current) {
+        clearTimeout(disconnectBannerTimerRef.current);
+        disconnectBannerTimerRef.current = null;
       }
     };
   }, [enabled, connect]);

@@ -580,7 +580,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     folderPath: session.folderPath,
     folderName: session.folderName,
     isInitializing: session.isInitializing,
-    isConnected: sse.isConnected ?? false,
+    // Default unknown (null = not yet probed) to true so consumers don't flash
+    // the "Unable to reach server" banner during the boot window before onopen.
+    isConnected: sse.isConnected ?? true,
     isFolderConnected: session.isFolderConnected,
     isAgentWorking: sessionScopedIsAgentWorking,
     isCancelling,
