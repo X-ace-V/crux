@@ -278,9 +278,9 @@ export const connectMCPRoute = async (
           const accessToken = authData?.credentials?.accessToken as string | undefined;
           if (accessToken) {
             enableConfig.headers = { Authorization: `Bearer ${accessToken}` };
-            console.log(`[MCP] ${id}: injecting stored Bearer token for custom_oauth`);
+            log.debug(`${id}: injecting stored Bearer token for custom_oauth`);
           } else {
-            console.warn(`[MCP] ${id}: no stored access token found — connection may fail`);
+            log.warn(`${id}: no stored access token found — connection may fail`);
           }
         } else if (config.authType === 'opencode_oauth') {
           // Same as custom_oauth — our DB tokens, injected as Bearer header
@@ -289,9 +289,9 @@ export const connectMCPRoute = async (
           const accessToken = authData?.credentials?.accessToken as string | undefined;
           if (accessToken) {
             enableConfig.headers = { Authorization: `Bearer ${accessToken}` };
-            console.log(`[MCP] ${id}: injecting stored Bearer token for opencode_oauth`);
+            log.debug(`${id}: injecting stored Bearer token for opencode_oauth`);
           } else {
-            console.warn(`[MCP] ${id}: no stored access token found — connection may fail`);
+            log.warn(`${id}: no stored access token found — connection may fail`);
           }
         } else {
           enableConfig.oauth = false;

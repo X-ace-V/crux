@@ -329,7 +329,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
     const metadata = part.state?.metadata;
     const title = part.state?.title;
 
-    log.info(`Tool: ${toolName} - ${status}`);
+    log.debug(`Tool: ${toolName} - ${status}`);
 
     // Debug logging for MCP App responses (Excalidraw, etc.)
     const isMcpAppTool = toolName.includes('excalidraw') || toolName === 'create_view' || toolName === 'read_me' || toolName.includes('canva') || toolName.includes('design') || toolName.includes('stitch');
@@ -443,7 +443,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
   else if (part.type === 'subtask') {
     const agentName = part.agent || 'unknown';
     const description = part.description || '';
-    log.info(`Subtask dispatched to ${agentName}: ${description.substring(0, 80)}`);
+    log.debug(`Subtask dispatched to ${agentName}: ${description.substring(0, 80)}`);
 
     onChannelAgentSwitch(sessionState, agentName, description);
 

@@ -3,7 +3,8 @@
 
 import { Tiktoken } from 'js-tiktoken/lite';
 import cl100k_base from 'js-tiktoken/ranks/cl100k_base';
-import { createLogger } from './logger.js';
+import { createLogger, isLevelEnabled } from './logger.js';
+import { isDev } from '../config/env.js';
 
 const log = createLogger('TOKENS');
 
@@ -137,6 +138,11 @@ const buildBar = (value: number, total: number, width: number = 20): string => {
 };
 
 export const logTokenDistribution = (breakdown: TokenBreakdown): void => {
+  // Dev-only diagnostic: always shows in dev mode (it's the canonical "where did my
+  // tokens go" view), stays out of prod logs to keep them clean. In prod you can still
+  // opt in temporarily with LOG_LEVEL=debug for incident debugging.
+  if (!isDev && !isLevelEnabled('debug')) return;
+
   const total = breakdown.actualInput || breakdown.estimatedInput;
   if (total === 0) return;
 

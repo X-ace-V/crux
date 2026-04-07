@@ -141,10 +141,10 @@ export const mcpOAuthStartRoute = async (
     });
     const authUrl = `${metadata.authorization_endpoint}?${params.toString()}`;
 
-    console.log(`[MCP] ${id} opencode_oauth: redirecting to authorization endpoint`);
+    log.debug(`${id} opencode_oauth: redirecting to authorization endpoint`);
     return reply.redirect(authUrl);
   } catch (err: any) {
-    console.error(`[MCP] ${id} OAuth start failed:`, err?.message);
+    log.error(`${id} OAuth start failed:`, err?.message);
     return reply.code(500).send({
       error: `Failed to initiate OAuth for ${config.name}: ${err?.message || 'Unknown error'}`,
     });
@@ -234,7 +234,7 @@ export const opencodeOAuthCallbackRoute = async (
   const { code, state: stateParam, error } = req.query;
 
   if (error) {
-    console.error('[MCP OpenCode OAuth] Auth error:', error);
+    log.error('OpenCode OAuth auth error:', error);
     return reply.redirect(authErrorRedirect(error));
   }
 
@@ -296,11 +296,11 @@ export const opencodeOAuthCallbackRoute = async (
     });
 
     await markConnectorConnected(userId, mcpId);
-    console.log(`[MCP OpenCode OAuth] ${mcpId} authorized successfully for user ${userId}`);
+    log.info(`OpenCode OAuth: ${mcpId} authorized successfully for user ${userId}`);
 
     return reply.redirect(authSuccessRedirect());
   } catch (err) {
-    console.error(`[MCP OpenCode OAuth] Token exchange failed for ${mcpId}:`, (err as Error)?.message);
+    log.error(`OpenCode OAuth token exchange failed for ${mcpId}:`, (err as Error)?.message);
     return reply.redirect(authErrorRedirect('Could not exchange authorization code for tokens.'));
   }
 };

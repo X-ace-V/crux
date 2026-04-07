@@ -1,19 +1,30 @@
 // utils/logger.ts
-// Centralized logging utility with level-gating, colored output, and tagged child loggers.
+// Centralized logging utility with level-gating, colored output, tagged child loggers,
+// automatic redaction of sensitive object keys, and lazy-eval support.
 //
 // Usage:
 //   import { createLogger } from '../utils/logger.js';
 //   const log = createLogger('SSE');
-//   log.info('Client connected');        → gray [SSE] + white message
-//   log.success('Done!');                → gray [SSE] + green message
-//   log.warn('Slow query');              → gray [SSE] + yellow message
-//   log.error('Crash');                  → gray [SSE] + red message
-//   log.debug('Payload:', data);         → hidden at LOG_LEVEL=info
+//   log.info('Client connected');                  → [SSE] Client connected
+//   log.success('Done!');                          → green
+//   log.warn('Slow query');                        → yellow
+//   log.error('Crash');                            → red
+//   log.debug('Payload:', data);                   → hidden at LOG_LEVEL=info (default)
+//   log.debug(() => ['Heavy:', JSON.stringify(x)]) → lazy form: builder only runs if debug enabled
+//
+//   // Gate expensive blocks (e.g. visualizations) explicitly:
+//   if (isLevelEnabled('debug')) { /* ... */ }
+//
+// Object args are auto-scrubbed: any key matching the SENSITIVE_KEYS list is replaced
+// with '[REDACTED]' before printing. Defense in depth — never relies on this alone.
 //
 // Environment:
 //   LOG_LEVEL=debug|info|warn|error|silent  (default: info)
+//
+// No timestamps: hosting platforms (Railway/Render/Fly) prefix their own timestamps to
+// captured stdout, and dev users tail-watch live. Adding our own would just duplicate.
 
-type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'silent';
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'silent';
 
 const LEVELS: Record<LogLevel, number> = {
   debug: 0,
@@ -27,6 +38,9 @@ const getLevel = (): number => {
   const env = (process.env.LOG_LEVEL || 'info').toLowerCase() as LogLevel;
   return LEVELS[env] ?? LEVELS.info;
 };
+
+/** Returns true if the given level would currently print. Use to gate expensive log blocks. */
+export const isLevelEnabled = (level: LogLevel): boolean => getLevel() <= LEVELS[level];
 
 // ── ANSI Color Codes ──
 const ansi = {
@@ -44,6 +58,61 @@ const ansi = {
 
 const colorTag = (tag: string): string => `${ansi.gray}[${tag}]${ansi.reset}`;
 
+// ── Redaction (defense in depth) ──
+// Any object key matching this list (case-insensitive, normalized) is replaced with [REDACTED]
+// before being printed. Prevents accidental secret leaks when devs log raw objects.
+const SENSITIVE_KEYS = new Set([
+  'password', 'passwd', 'pwd',
+  'token', 'authtoken', 'sessiontoken', 'csrftoken', 'idtoken',
+  'accesstoken', 'refreshtoken', 'bearertoken',
+  'secret', 'clientsecret', 'apisecret', 'webhooksecret',
+  'apikey', 'api_key', 'xapikey', 'authkey',
+  'privatekey', 'encryptionkey', 'signingkey',
+  'authorization', 'cookie', 'setcookie', 'xauthtoken',
+  'credentials', 'credential',
+]);
+
+const REDACTED = '[REDACTED]';
+const MAX_REDACT_DEPTH = 6;
+
+const normalizeKey = (key: string): string => key.toLowerCase().replace(/[_-]/g, '');
+
+const redact = (value: any, depth = 0): any => {
+  if (depth > MAX_REDACT_DEPTH) return '[MaxDepth]';
+  if (value === null || value === undefined) return value;
+  if (typeof value !== 'object') return value;
+  if (value instanceof Error) return value;        // preserve stack
+  if (value instanceof Date) return value;
+  if (Buffer.isBuffer?.(value)) return '[Buffer]';
+
+  if (Array.isArray(value)) {
+    return value.map((item) => redact(item, depth + 1));
+  }
+
+  const result: Record<string, any> = {};
+  for (const [key, val] of Object.entries(value)) {
+    if (SENSITIVE_KEYS.has(normalizeKey(key))) {
+      result[key] = REDACTED;
+    } else {
+      result[key] = redact(val, depth + 1);
+    }
+  }
+  return result;
+};
+
+const redactArgs = (args: any[]): any[] => args.map((a) => redact(a));
+
+// ── Lazy-eval support ──
+// If a single function arg is passed, only call it when the level is enabled.
+// This avoids paying for JSON.stringify(huge) in production where the line won't print.
+const resolveArgs = (args: any[]): any[] => {
+  if (args.length === 1 && typeof args[0] === 'function') {
+    const result = args[0]();
+    return Array.isArray(result) ? result : [result];
+  }
+  return args;
+};
+
 export interface Logger {
   debug:   (...args: any[]) => void;
   info:    (...args: any[]) => void;
@@ -57,19 +126,29 @@ export const createLogger = (tag: string): Logger => {
 
   return {
     debug(...args: any[]) {
-      if (getLevel() <= LEVELS.debug) console.debug(`${ansi.gray}[${tag}]`, ...args, ansi.reset);
+      if (getLevel() > LEVELS.debug) return;
+      const resolved = redactArgs(resolveArgs(args));
+      console.debug(`${ansi.gray}[${tag}]`, ...resolved, ansi.reset);
     },
     info(...args: any[]) {
-      if (getLevel() <= LEVELS.info) console.log(prefix, ...args);
+      if (getLevel() > LEVELS.info) return;
+      const resolved = redactArgs(resolveArgs(args));
+      console.log(prefix, ...resolved);
     },
     success(...args: any[]) {
-      if (getLevel() <= LEVELS.info) console.log(prefix, `${ansi.green}${args.map(String).join(' ')}${ansi.reset}`);
+      if (getLevel() > LEVELS.info) return;
+      const resolved = redactArgs(resolveArgs(args));
+      console.log(prefix, `${ansi.green}${resolved.map(String).join(' ')}${ansi.reset}`);
     },
     warn(...args: any[]) {
-      if (getLevel() <= LEVELS.warn) console.warn(prefix, `${ansi.yellow}${args.map(String).join(' ')}${ansi.reset}`);
+      if (getLevel() > LEVELS.warn) return;
+      const resolved = redactArgs(resolveArgs(args));
+      console.warn(prefix, `${ansi.yellow}${resolved.map(String).join(' ')}${ansi.reset}`);
     },
     error(...args: any[]) {
-      if (getLevel() <= LEVELS.error) console.error(prefix, `${ansi.red}${args.map(String).join(' ')}${ansi.reset}`);
+      if (getLevel() > LEVELS.error) return;
+      const resolved = redactArgs(resolveArgs(args));
+      console.error(prefix, `${ansi.red}${resolved.map(String).join(' ')}${ansi.reset}`);
     },
   };
 };

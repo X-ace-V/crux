@@ -76,9 +76,9 @@ export async function notifyAgentOfToolChange(
       path: { id: opcSessionId },
       body: { noReply: true, parts: [{ type: 'text', text: notificationText }] },
     });
-    console.log(`[MCP] Agent notified: ${mcpName} ${action}`);
+    log.debug(`Agent notified: ${mcpName} ${action}`);
   } catch (err) {
-    console.warn(`[MCP] Failed to notify agent of tool change:`, (err as Error)?.message);
+    log.warn(`Failed to notify agent of tool change:`, (err as Error)?.message);
   }
 
   sendSSE('mcp_tools_changed', { mcpId, action, sessionId: activeSession.sessionId });

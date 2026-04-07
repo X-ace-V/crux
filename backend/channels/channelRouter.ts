@@ -231,7 +231,8 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
     const wa = adapters.get('whatsapp');
     const pendingCruxUserId = (wa as any)?.pendingCruxUserId as string | undefined;
     if (pendingCruxUserId) {
-      log.info(`Auto-linking WhatsApp ${msg.channelUserId} to Crux user ${pendingCruxUserId}`);
+      // channelUserId is a phone number (PII) — drop it from the message; the Crux user ID is enough context
+      log.info(`Auto-linking WhatsApp user → Crux user ${pendingCruxUserId}`);
         ensureApprovedUser('whatsapp', msg.channelUserId, msg.displayName, pendingCruxUserId).catch(() => {});
       delete (wa as any).pendingCruxUserId;
       // Seed the in-memory cache immediately — resolveSession will need it before the DB write completes
@@ -571,7 +572,8 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
       model,
     });
 
-    log.info(`Created session ${sessionId} for ${msg.channelType}:${msg.channelUserId}`);
+    // debug-level: fires per inbound channel message + channelUserId may be PII (phone number)
+    log.debug(`Created session ${sessionId} for ${msg.channelType}:${msg.channelUserId}`);
     sessionsNeedingTitle.add(sessionId);
 
     await initDatabase(resolvedUsername);

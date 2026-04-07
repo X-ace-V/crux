@@ -18,20 +18,21 @@ let encryptionKey: Buffer | null = null;
 
 /**
  * Call at server startup — throws if ENCRYPTION_KEY is missing or not a valid 32-byte hex string.
+ *
+ * Security: never logs the key value. The previous "auto-generate and log for dev convenience"
+ * behavior leaked the key into stdout (and any platform log capture). Now we require it to be
+ * set in both dev and prod, with a clear error message pointing to the generation command.
  */
 export const ensureEncryptionKey = (): void => {
   const keyHex = process.env.ENCRYPTION_KEY;
 
   if (!keyHex) {
-    // Auto-generate and warn if missing (development convenience)
-    const generated = crypto.randomBytes(KEY_SIZE_BYTES).toString('hex');
-    log.warn(
-      `ENCRYPTION_KEY not set. Auto-generated for this session: ENCRYPTION_KEY=${generated} — ` +
-      'Add this to your .env file to persist encrypted data across restarts.'
+    throw new Error(
+      `ENCRYPTION_KEY is not set. This is required to encrypt stored credentials.\n` +
+      `Generate one with:\n` +
+      `  node -e "console.log(require('crypto').randomBytes(${KEY_SIZE_BYTES}).toString('hex'))"\n` +
+      `Then add it to your .env file as ENCRYPTION_KEY=<value>`
     );
-    process.env.ENCRYPTION_KEY = generated;
-    encryptionKey = Buffer.from(generated, 'hex');
-    return;
   }
 
   const isValidHexKey = keyHex.length === HEX_KEY_LENGTH && /^[0-9a-fA-F]+$/.test(keyHex);

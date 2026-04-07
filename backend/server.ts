@@ -1,5 +1,7 @@
 // server.ts
-import 'dotenv/config';
+// IMPORTANT: ./config/env.js must be the FIRST import — it loads the right .env file
+// based on NODE_ENV and resolves LOG_LEVEL before anything else reads process.env.
+import { NODE_ENV, LOG_LEVEL, APP_VERSION } from './config/env.js';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
@@ -261,9 +263,21 @@ process.on('SIGUSR2', () => {
 
 // ── Start Server ──
 
+const printStartupBanner = (): void => {
+  // Always at info — banner must show in every mode (info or above is always enabled).
+  log.info('────────────────────────────────────');
+  log.info(' Crux Backend');
+  log.info(` Mode:      ${NODE_ENV}`);
+  log.info(` Log level: ${LOG_LEVEL}`);
+  log.info(` Version:   ${APP_VERSION}`);
+  log.info(` Port:      ${PORT}`);
+  log.info('────────────────────────────────────');
+};
+
 try {
   await fastify.listen({ port: PORT });
   startSSEHeartbeat();
+  printStartupBanner();
   log.info(`Running on http://localhost:${PORT}`);
   scheduleBackgroundUserCatchUp();
 

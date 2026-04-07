@@ -323,7 +323,7 @@ export const authenticateViaOpenCode = async (mcpId: string): Promise<boolean> =
     const authStartResult = await client.mcp.auth.start({ path: { name: mcpId } });
     const authUrl = (authStartResult.data as any)?.authorizationUrl;
     if (authUrl) {
-      console.log(`[MCPAuth] ${mcpId} needs OAuth authorization: ${authUrl}`);
+      log.debug(`${mcpId} needs OAuth authorization: ${authUrl}`);
       return false;
     }
     return true;
