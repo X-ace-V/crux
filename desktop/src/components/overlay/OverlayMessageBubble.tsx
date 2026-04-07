@@ -1,8 +1,9 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import type { Message } from '../../types/chat';
 import MarkdownRenderer from '../chat/MarkdownRenderer';
 import InlineSteps from '../chat/InlineSteps';
 import McpAppCard from '../chat/McpAppCard';
+import { stripDuplicateUiCardMarkers } from '../chat/stripDuplicateMarkers';
 import CopyButton from '../common/CopyButton';
 import EnterIcon from '../../assets/enter.svg';
 
@@ -14,6 +15,14 @@ const OverlayMessageBubble = ({ message }: OverlayMessageBubbleProps) => {
   const isUser = message.role === 'user';
   const content = message.content || (message.isStreaming ? '...' : '');
   const attachmentCount = message.attachments?.length || 0;
+
+  // Strip duplicate `{ui_card:X}` markers across all text blocks of this
+  // message before rendering. Same safety net as desktop MessageBubble.
+  // Computed unconditionally so it sits before the isUser early return.
+  const cleanedInlineBlocks = useMemo(
+    () => (message.inlineBlocks ? stripDuplicateUiCardMarkers(message.inlineBlocks) : message.inlineBlocks),
+    [message.inlineBlocks],
+  );
 
   if (isUser) {
     return (
@@ -44,7 +53,7 @@ const OverlayMessageBubble = ({ message }: OverlayMessageBubbleProps) => {
 
   // Determine inline-rendered vs fallback mcpApps (same logic as desktop MessageBubble)
   const allText = hasInlineBlocks
-    ? message.inlineBlocks!.filter(b => b.type === 'text').map(b => (b as { type: 'text'; content: string }).content).join('')
+    ? cleanedInlineBlocks!.filter(b => b.type === 'text').map(b => (b as { type: 'text'; content: string }).content).join('')
     : (content || '');
   const inlineRenderedIds = new Set<string>();
   if (message.mcpApps) {
@@ -66,7 +75,7 @@ const OverlayMessageBubble = ({ message }: OverlayMessageBubbleProps) => {
         {hasInlineBlocks ? (
           <>
             <InlineSteps
-              blocks={message.inlineBlocks!}
+              blocks={cleanedInlineBlocks!}
               isStreaming={message.isStreaming}
               mcpApps={message.mcpApps}
               webSearchApps={webSearchApps}

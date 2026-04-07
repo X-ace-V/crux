@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import type { Message } from '../../types/chat';
 import MarkdownRenderer from './MarkdownRenderer';
 import CopyButton from '../common/CopyButton';
@@ -6,6 +6,7 @@ import ThinkingProcess from './ThinkingProcess';
 import InlineSteps from './InlineSteps';
 import McpAppCard from './McpAppCard';
 import FileAttachmentGrid from '../uploads/FileAttachmentGrid';
+import { stripDuplicateUiCardMarkers } from './stripDuplicateMarkers';
 
 interface MessageBubbleProps {
   message: Message;
@@ -13,6 +14,17 @@ interface MessageBubbleProps {
 
 const MessageBubble = ({ message }: MessageBubbleProps) => {
   const isUser = message.role === 'user';
+
+  // Strip duplicate `{ui_card:X}` markers across all text blocks of this
+  // message before rendering. This is the frontend safety net for cases
+  // where the backend dedup didn't catch a duplicate (e.g. duplicates split
+  // across two SDK text parts that the backend processes independently).
+  // Computed unconditionally so it sits before the isUser early return,
+  // satisfying the rules of hooks. For user messages it's a no-op.
+  const cleanedInlineBlocks = useMemo(
+    () => (message.inlineBlocks ? stripDuplicateUiCardMarkers(message.inlineBlocks) : message.inlineBlocks),
+    [message.inlineBlocks],
+  );
 
   if (isUser) {
     const hasAttachments = message.attachments && message.attachments.length > 0;
@@ -44,7 +56,7 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
 
   // Cards that render inline should not be repeated in the fallback card section below.
   const allText = hasInlineBlocks
-    ? message.inlineBlocks!.filter(b => b.type === 'text').map(b => (b as { type: 'text'; content: string }).content).join('')
+    ? cleanedInlineBlocks!.filter(b => b.type === 'text').map(b => (b as { type: 'text'; content: string }).content).join('')
     : (message.content || '');
   const inlineRenderedIds = new Set<string>();
   if (message.mcpApps) {
@@ -67,7 +79,7 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
       <div className="w-full font-family-satoshi">
         {hasInlineBlocks ? (
           <>
-            <InlineSteps blocks={message.inlineBlocks!} isStreaming={message.isStreaming} mcpApps={message.mcpApps} webSearchApps={webSearchApps} />
+            <InlineSteps blocks={cleanedInlineBlocks!} isStreaming={message.isStreaming} mcpApps={message.mcpApps} webSearchApps={webSearchApps} />
 
             {otherFallbackApps.length > 0 && (
               <div className="my-3 flex flex-col gap-3">

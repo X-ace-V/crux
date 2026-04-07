@@ -771,17 +771,28 @@ export const useSessionStore = () => {
     if (s.streamingText) {
       if (s.lastBlockType !== 'text') {
         // Freeze previous text content when transitioning to a new text block
-        // (only if there was a prior text block)
+        // (only if there was a prior text block).
+        // CRITICAL: `s.lastBlockType = 'text'` must move INSIDE the branches
+        // that actually push a new text block. If we set it unconditionally,
+        // an event that fails both inner conditions (e.g., no new content past
+        // the freeze point — `frozenTotal === streamingText.length`) leaves
+        // `inlineBlocks` unchanged but lies about the last block type. The
+        // next stream event then falls into the "update last text block" path,
+        // finds the previous non-text block instead, and silently no-ops —
+        // which loses every text event after that point from the rendering.
         const frozenTotal = s.frozenTextContents.join('');
         const currentTextContent = s.streamingText.slice(frozenTotal.length);
         if (frozenTotal.length > 0 && frozenTotal.length < s.streamingText.length) {
           // There's new text after frozen content — start new block
           s.inlineBlocks = [...s.inlineBlocks, { type: 'text', content: currentTextContent }];
+          s.lastBlockType = 'text';
         } else if (frozenTotal.length === 0) {
           // First text block
           s.inlineBlocks = [...s.inlineBlocks, { type: 'text', content: s.streamingText }];
+          s.lastBlockType = 'text';
         }
-        s.lastBlockType = 'text';
+        // Else: no new content yet; leave lastBlockType as the prior non-text type
+        // so the next event re-enters this branch and tries again.
       } else {
         // Update existing last text block
         const frozenTotal = s.frozenTextContents.join('');
@@ -948,14 +959,6 @@ export const useSessionStore = () => {
 
     // --- Inline blocks: all tool calls get an indicator ---
     {
-      // Freeze text if transitioning from text
-      if (s.lastBlockType === 'text' && s.streamingText) {
-        const frozenTotal = s.frozenTextContents.join('');
-        const currentTextContent = s.streamingText.slice(frozenTotal.length);
-        if (currentTextContent) {
-          s.frozenTextContents = [...s.frozenTextContents, currentTextContent];
-        }
-      }
       const toolDetail = extractToolDetail(data);
       const toolItem = { name: data.tool, status: data.status, id: data.id, detail: toolDetail };
 
@@ -978,7 +981,21 @@ export const useSessionStore = () => {
       }
 
       if (!updatedExisting) {
-        // Truly new tool call — add to current tools block or start a new one
+        // Truly new tool call — freeze text and add to current tools block or
+        // start a new one. The freeze MUST live inside this branch: status
+        // updates for an already-tracked tool (running → completed) must NOT
+        // re-freeze, otherwise the "current text content since last freeze"
+        // gets captured a second time and any subsequent text events update
+        // the post-tool text block with a sliced-down delta-only fragment
+        // (or empty string), wiping the post-tool text from the rendering
+        // while message.content still has it. That's the response cutoff bug.
+        if (s.lastBlockType === 'text' && s.streamingText) {
+          const frozenTotal = s.frozenTextContents.join('');
+          const currentTextContent = s.streamingText.slice(frozenTotal.length);
+          if (currentTextContent) {
+            s.frozenTextContents = [...s.frozenTextContents, currentTextContent];
+          }
+        }
         if (s.lastBlockType === 'tools') {
           const lastBlock = blocks[blocks.length - 1];
           if (lastBlock && lastBlock.type === 'tools') {
