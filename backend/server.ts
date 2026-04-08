@@ -227,6 +227,22 @@ fastify.addHook('onResponse', async (req, reply) => {
   }
 });
 
+// Wire Fastify's error handler to the analytics errorTracker so that any
+// thrown exception inside a route handler gets fingerprinted, deduped,
+// written to the errors table, and (on first occurrence of a fingerprint)
+// fires the Discord webhook. Without this hook, Fastify catches the error
+// internally and we never see it in the dashboard or in alerts.
+fastify.setErrorHandler((err, req, reply) => {
+  errorTracker.capture(err, {
+    route: req.url.split('?')[0],
+    user_id: (req as any).authUser?.id ?? null,
+    request_id: req.id,
+  });
+  // Preserve Fastify's default error response shape so existing clients
+  // (frontend, tests, etc.) keep getting the same JSON they expect.
+  reply.send(err);
+});
+
 registerRoutes(fastify);
 registerAdminRoutes(fastify);
 

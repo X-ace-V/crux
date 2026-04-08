@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, Check, AlertOctagon } from 'lucide-react'
+import { ArrowLeft, Check, AlertOctagon, Loader2 } from 'lucide-react'
 import { useApi } from '../hooks/useApi'
 import { apiPost } from '../lib/api'
 import { PageHeader } from '../components/PageHeader'
@@ -13,9 +14,23 @@ export const ErrorDetail = () => {
   const { fingerprint } = useParams()
   const { data, loading, error, refetch } = useApi<ErrorDetailResponse>(`/admin/errors/${fingerprint}`)
 
+  // Tracks the in-flight resolve request so we can disable the button and
+  // show a spinner. `failed` flips back to false on retry so the user can
+  // re-attempt without refreshing the page.
+  const [resolving, setResolving] = useState(false)
+  const [resolveError, setResolveError] = useState<string | null>(null)
+
   const handleResolve = async () => {
-    await apiPost(`/admin/errors/${fingerprint}/resolve`)
-    refetch()
+    setResolving(true)
+    setResolveError(null)
+    try {
+      await apiPost(`/admin/errors/${fingerprint}/resolve`)
+      refetch()
+    } catch (err) {
+      setResolveError(err instanceof Error ? err.message : 'Failed to resolve')
+    } finally {
+      setResolving(false)
+    }
   }
 
   return (
@@ -39,13 +54,41 @@ export const ErrorDetail = () => {
             subtitle="Full diagnostic information for this error group."
             action={
               !data.error.resolved ? (
-                <button
-                  onClick={handleResolve}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-[12px] rounded-md bg-[var(--color-success)] text-[var(--color-bg)] font-medium hover:opacity-90 transition-opacity"
-                >
-                  <Check size={14} strokeWidth={2.5} />
-                  Mark resolved
-                </button>
+                <div className="flex flex-col items-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleResolve}
+                    disabled={resolving}
+                    className="
+                      inline-flex items-center gap-2 px-4 py-2 text-[12px] font-medium rounded-md
+                      bg-[var(--color-success)] text-[var(--color-bg)]
+                      shadow-[0_1px_0_rgba(255,255,255,0.15)_inset,0_4px_12px_rgba(110,231,183,0.18)]
+                      cursor-pointer select-none
+                      transition-all duration-150
+                      hover:bg-[#7ef0c2] hover:-translate-y-px hover:shadow-[0_1px_0_rgba(255,255,255,0.18)_inset,0_6px_18px_rgba(110,231,183,0.30)]
+                      active:translate-y-0 active:bg-[#5fd1a3] active:shadow-[0_1px_0_rgba(0,0,0,0.10)_inset]
+                      disabled:cursor-wait disabled:opacity-80 disabled:translate-y-0 disabled:hover:bg-[var(--color-success)] disabled:hover:translate-y-0
+                      focus:outline-none focus:ring-2 focus:ring-[var(--color-success)]/40 focus:ring-offset-2 focus:ring-offset-[var(--color-bg)]
+                    "
+                  >
+                    {resolving ? (
+                      <>
+                        <Loader2 size={14} strokeWidth={2.5} className="animate-spin" />
+                        Marking…
+                      </>
+                    ) : (
+                      <>
+                        <Check size={14} strokeWidth={2.5} />
+                        Mark resolved
+                      </>
+                    )}
+                  </button>
+                  {resolveError && (
+                    <span className="text-[10px] text-[var(--color-error)] font-mono">
+                      {resolveError}
+                    </span>
+                  )}
+                </div>
               ) : (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-md bg-[var(--color-success-soft)] text-[var(--color-success)] border border-[var(--color-success)]/20">
                   <Check size={11} strokeWidth={2.5} />

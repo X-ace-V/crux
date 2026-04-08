@@ -27,14 +27,23 @@ export const api = async <T = unknown>(path: string): Promise<T> => {
 }
 
 export const apiPost = async <T = unknown>(path: string, body?: unknown): Promise<T> => {
+  // Only set Content-Type when there's actually a body. Fastify rejects requests
+  // that declare application/json but send zero bytes — that was the cause of the
+  // resolve button bug. This shape is forward-compatible with any future
+  // no-body POST endpoint.
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${ADMIN_KEY}`,
+  }
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+  }
+
   const res = await fetch(path, {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${ADMIN_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: body ? JSON.stringify(body) : undefined,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   })
+
   if (!res.ok) {
     const text = await res.text().catch(() => '')
     throw new ApiError(res.status, text || res.statusText)
