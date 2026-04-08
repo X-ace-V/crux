@@ -8,6 +8,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { parse as parseYaml } from 'yaml';
 import { createLogger } from '../utils/logger.js';
+import { PROJECT_ROOT } from './env.js';
 
 const log = createLogger('AGENTS');
 
@@ -120,7 +121,7 @@ function findAgentFile(dirPath: string, dirName: string): string | null {
 export function loadAgents(): CruxAgentDefinition[] {
   if (cachedDefinitions) return cachedDefinitions;
 
-  const agentsDir = path.resolve(__dirname, '../.agents');
+  const agentsDir = path.resolve(PROJECT_ROOT, '.agents');
   if (!fs.existsSync(agentsDir)) {
     log.warn(`.agents/ directory not found at ${agentsDir}`);
     cachedDefinitions = [];

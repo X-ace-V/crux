@@ -13,6 +13,8 @@ import {
   CRUX_DATA_DIR,
 } from './config.js';
 import { registerRoutes } from './routes/index.js';
+import { registerAdminRoutes } from './routes/admin/index.js';
+import { initAnalytics, event, errorTracker, recordHttp, flushAnalyticsNow, startAnalyticsMaintenance, stopAnalyticsMaintenance } from './services/analytics/index.js';
 import { globalState } from './state.js';
 import { warmUpWhisper } from './services/localWhisper.js';
 import { ensureCruxRootDir } from './services/storage/storage.js';
@@ -48,6 +50,7 @@ const USER_DATABASE_FILENAME = 'crux.db';
 const isApiRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/');
 const isAuthRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/auth/');
 const isChromeMcpProxyRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/chrome-mcp');
+const isAdminRoute = (requestUrl: string): boolean => requestUrl.startsWith('/admin/');
 
 const isMcpOauthCallbackRoute = (requestUrl: string): boolean => {
   return requestUrl.startsWith('/api/mcp/oauth/callback')
@@ -55,6 +58,7 @@ const isMcpOauthCallbackRoute = (requestUrl: string): boolean => {
 };
 
 const shouldRequireApiAuth = (requestUrl: string): boolean => {
+  if (isAdminRoute(requestUrl)) return false;        // admin routes use Bearer token, not better-auth
   if (!isApiRoute(requestUrl)) return false;
   if (isAuthRoute(requestUrl)) return false;
   if (isChromeMcpProxyRoute(requestUrl)) return false;
@@ -155,8 +159,9 @@ const runBackgroundUserCatchUp = async (): Promise<void> => {
     await catchUpPendingSummaries();
     // Close the connection after catch-up to avoid holding resources for inactive users
     closeDatabase(userDirectory.name);
-    log.info(`Background catch-up complete for user: ${userDirectory.name}`);
+    log.debug('Background catch-up complete for user');
   }
+  log.info('Background catch-up complete');
 };
 
 const scheduleBackgroundUserCatchUp = (): void => {
@@ -207,25 +212,44 @@ fastify.addHook('onRequest', async (req, reply) => {
   await requireAuth(req, reply);
 });
 
-// ── Response Logging ──
+// ── Response Logging + Analytics HTTP Sampling ──
 fastify.addHook('onResponse', async (req, reply) => {
-  logHttpResponse(req.method, req.url, reply.statusCode, Math.round(reply.elapsedTime));
+  const duration = Math.round(reply.elapsedTime);
+  logHttpResponse(req.method, req.url, reply.statusCode, duration);
+
+  // Skip admin routes from analytics — they're called by us, not real users
+  if (!req.url.startsWith('/admin/')) {
+    const userId = (req as any).authUser?.id ?? null;
+    recordHttp({
+      method: req.method,
+      path: req.url.split('?')[0],     // strip query string for cleaner aggregation
+      status: reply.statusCode,
+      duration_ms: duration,
+      user_id: userId,
+      request_id: req.id,
+    });
+  }
 });
 
 registerRoutes(fastify);
+registerAdminRoutes(fastify);
 
 warmUpWhisper();
 
 // ── Startup ──
 ensureEncryptionKey();
 ensureCruxRootDir();
-log.info(`Crux data directory: ${CRUX_DATA_DIR}`);
 loadMCPAuthConfigs();
+await initAnalytics();
+startAnalyticsMaintenance();
 
 // ── Shutdown ──
 
 const gracefulShutdown = async (signal: string) => {
   log.info(`Received ${signal}, shutting down...`);
+  event.record('server.stopped', { signal });
+  stopAnalyticsMaintenance();
+  await flushAnalyticsNow();
   const activeSessionIds = Array.from(globalState.sessions.keys());
   await markAllSessionsDirty(activeSessionIds);
   await stopAllSessions();
@@ -241,10 +265,12 @@ process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
 process.on('uncaughtException', (err) => {
   log.error('Uncaught Exception:', err);
+  errorTracker.capture(err, { route: 'uncaughtException' });
   gracefulShutdown('uncaughtException').catch(() => process.exit(1));
 });
 process.on('unhandledRejection', (reason) => {
   log.error('Unhandled Rejection:', reason);
+  errorTracker.capture(reason instanceof Error ? reason : new Error(String(reason)), { route: 'unhandledRejection' });
 });
 
 // SIGKILL cannot be intercepted — these handlers cover the remaining exit paths.
@@ -279,6 +305,7 @@ try {
   startSSEHeartbeat();
   printStartupBanner();
   log.info(`Running on http://localhost:${PORT}`);
+  event.record('server.started', { mode: NODE_ENV, version: APP_VERSION, port: PORT });
   scheduleBackgroundUserCatchUp();
 
   // Reconnect channel adapters only if a user previously connected them

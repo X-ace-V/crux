@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { loadCustomSkillsRegistry } from './customSkills.js';
 import { getUserPaths } from '../../config.js';
 import { createLogger } from '../../utils/logger.js';
+import { PROJECT_ROOT } from '../../config/env.js';
 
 const log = createLogger('SKILLS');
 
@@ -13,7 +14,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const SKILL_MARKDOWN_FILE = 'SKILL.md';
 const SESSION_SKILLS_DIRECTORY = '.crux-skills';
-const BUNDLED_SKILLS_DIRECTORY = path.join(__dirname, '..', '..', 'skills');
+const BUNDLED_SKILLS_DIRECTORY = path.join(PROJECT_ROOT, 'skills');
 
 import type { Skill } from '../../types/skills.js';
 

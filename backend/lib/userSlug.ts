@@ -37,6 +37,6 @@ export const resolveUserSlug = async (userId: string): Promise<string> => {
     data: { slug },
   });
 
-  log.info(`Assigned slug "${slug}" to user ${userId}`);
+  log.debug(`Assigned slug to user`);  // both slug and userId are PII
   return slug;
 };

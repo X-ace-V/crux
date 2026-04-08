@@ -80,7 +80,9 @@ export const startSessionRoute = async (
       sandboxMode: true,
     });
 
-    log.info(`Boot sandbox created for ${username}: ${bootSessionId} → ${sessionState.sandboxPath}`);
+    // username + sandboxPath both contain PII — info gets the opaque session ID, debug gets the path
+    log.info(`Boot sandbox created: ${bootSessionId}`);
+    log.debug(`Boot sandbox path: ${sessionState.sandboxPath}`);
 
     const storedKeys = getAllProviderKeys(username);
     const { provider: firstProvider, model: defaultModel } = getDynamicDefaults(() => storedKeys);

@@ -13,6 +13,7 @@ import { buildProviderModelConfig } from '../../config/modelConfig.js';
 import { getAllProviderKeys } from '../storage/apiKeys.js';
 import { buildAgentConfig } from '../../config/agentRegistry.js';
 import { createLogger } from '../../utils/logger.js';
+import { PROJECT_ROOT } from '../../config/env.js';
 import { Agent as UndiciAgent } from 'undici';
 
 const log = createLogger('OPENCODE');
@@ -39,9 +40,9 @@ const WINDOWS_KILL_TIMEOUT_MS = 2000;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const CUSTOM_PLUGIN_URL = `file://${path.resolve(__dirname, '../../custom-plugin/custom-tools.ts')}`;
-const SRT_BINARY_PATH = path.resolve(__dirname, '../../node_modules/.bin/srt');
-const BACKEND_SOURCE_DIRECTORY = path.resolve(__dirname, '../..');
+const CUSTOM_PLUGIN_URL = `file://${path.resolve(PROJECT_ROOT, 'custom-plugin/custom-tools.ts')}`;
+const SRT_BINARY_PATH = path.resolve(PROJECT_ROOT, 'node_modules/.bin/srt');
+const BACKEND_SOURCE_DIRECTORY = PROJECT_ROOT;
 const BACKEND_SOURCE_DIRECTORY_PATTERN = new RegExp(
   BACKEND_SOURCE_DIRECTORY.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
   'g',

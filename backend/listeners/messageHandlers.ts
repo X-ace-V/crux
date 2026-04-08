@@ -21,6 +21,7 @@ import {
 import { processQueuedDiffs } from './sessionHandlers.js';
 import { recordUsage } from '../services/usage/usage.js';
 import { createLogger } from '../utils/logger.js';
+import { event, errorTracker } from '../services/analytics/index.js';
 import { classifyProviderError } from '../utils/errors/providerErrors.js';
 import { logTokenDistribution } from '../utils/tokenEstimator.js';
 import { registerGeneratedImage } from '../routes/upload.js';
@@ -518,6 +519,22 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
       const totalK = (total / 1000).toFixed(1);
       const cost = (info.cost || 0).toFixed(4);
       log.success(`Complete | ${model} | ${totalK}k tokens (in:${input} out:${output}${reasoning ? ` reason:${reasoning}` : ''}) | $${cost}`);
+
+      // Analytics: record completion with cost + tokens for the dashboard
+      event.record('chat.completed', {
+        model,
+        provider: sessionState.currentProvider,
+        agent: sessionState.activeAgent,
+        tokens_in: input,
+        tokens_out: output,
+        tokens_reasoning: reasoning,
+        cache_read: cacheRead,
+        cache_write: cacheWrite,
+        cost_usd: info.cost || 0,
+      }, {
+        user_id: sessionState.userId || null,
+        session_id: sessionState.sessionId,
+      });
 
       if (breakdown) {
         breakdown.actualInput = input;

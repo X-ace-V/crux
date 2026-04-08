@@ -48,6 +48,7 @@ import type {
   MenuItem,
 } from '../types/channel.js';
 import { createLogger } from '../utils/logger.js';
+import { PROJECT_ROOT } from '../config/env.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -784,7 +785,7 @@ const registerMCPWithSession = async (
           name: 'gmail',
           config: {
             type: 'local',
-            command: ['npx', 'tsx', path.resolve(__dirname, '..', 'google-workspace', 'index.ts')],
+            command: ['npx', 'tsx', path.resolve(PROJECT_ROOT, 'google-workspace', 'index.ts')],
             enabled: true,
             environment: {
               GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,

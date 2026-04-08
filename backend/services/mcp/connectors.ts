@@ -167,7 +167,7 @@ export const disconnectConnector = async (userId: string, id: string): Promise<b
         authDataEnc: null,
       },
     });
-    log.info(`${id} disconnected for user ${userId}`);
+    log.debug(`${id} disconnected`);
     return true;
   } catch {
     return false;

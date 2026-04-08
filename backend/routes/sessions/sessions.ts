@@ -274,7 +274,7 @@ export const cleanupUserSessionsRoute = async (
 
   try {
     const stopped = await smStopUserSessions(userId);
-    log.info(`Cleanup: stopped ${stopped} session(s) for user ${userId}`);
+    log.debug(`Cleanup: stopped ${stopped} session(s)`);
     return { success: true, stopped };
   } catch (error) {
     log.error('Cleanup sessions error:', error);

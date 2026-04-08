@@ -9,6 +9,7 @@ import { getUserPaths, CRUX_DATA_DIR } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 import { getAnySessionWithClient } from '../session/sessionManager.js';
 import { createLogger } from '../../utils/logger.js';
+import { PROJECT_ROOT } from '../../config/env.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -107,7 +108,7 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     ],
     extraAuthParams: { access_type: 'offline', prompt: 'consent', response_type: 'code' },
     tokenContentType: 'form',
-    command: ['npx', 'tsx', path.resolve(__dirname, '..', '..', 'google-workspace', 'index.ts')],
+    command: ['npx', 'tsx', path.resolve(PROJECT_ROOT, 'google-workspace', 'index.ts')],
   },
 ];
 
@@ -425,7 +426,7 @@ export const addCustomMCP = (username: string, options: {
 
   runtimeMcpAuthConfigs[customMcpId] = toRuntimeMcpAuthConfig(customMcpConfig);
 
-  log.info(`Added custom MCP: ${customMcpId} (${type}) for user ${username}`);
+  log.info(`Added custom MCP: ${customMcpId} (${type})`);
   return customMcpConfig;
 };
 
@@ -456,7 +457,7 @@ export const updateCustomMCP = (username: string, id: string, updates: {
 
   runtimeMcpAuthConfigs[id] = toRuntimeMcpAuthConfig(existingConfig);
 
-  log.info(`Updated custom MCP: ${id} for user ${username}`);
+  log.info(`Updated custom MCP: ${id}`);
   return existingConfig;
 };
 
@@ -468,7 +469,7 @@ export const removeCustomMCP = (username: string, id: string): boolean => {
   saveStoredCustomMCPs(username, storedCustomMcpConfigs);
   delete runtimeMcpAuthConfigs[id];
 
-  log.info(`Removed custom MCP: ${id} for user ${username}`);
+  log.info(`Removed custom MCP: ${id}`);
   return true;
 };
 

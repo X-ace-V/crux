@@ -12,6 +12,8 @@ import { getMCPAuthConfig, isCustomMCP, hasGoogleWorkspaceCredentials, getGoogle
 import { log, MCP_URL_PROBE_TIMEOUT_MS, LOCAL_MCP_TIMEOUT_MS, notifyAgentOfToolChange } from './shared.js';
 import type { MCPParams } from '../../types/routes.js';
 import { fetchOAuthMetadata, performDCR, generatePKCE, getOAuthCallbackUrl, pendingOAuthFlows } from './oauthFlows.js';
+import { PROJECT_ROOT } from '../../config/env.js';
+import { event } from '../../services/analytics/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -110,7 +112,7 @@ export const connectMCPRoute = async (
   if (config.authType === 'opencode_oauth') {
     const authData = await getConnectorAuthData(userId, id);
     const hasTokens = !!(authData?.credentials?.accessToken);
-    log.info(`${id} opencode_oauth check: hasTokens=${hasTokens} for user ${userId}`);
+    log.debug(`${id} opencode_oauth check: hasTokens=${hasTokens}`);
 
     if (!hasTokens) {
       // Same as custom_oauth above — initiate here to get the Electron userId
@@ -142,7 +144,7 @@ export const connectMCPRoute = async (
           state: statePayload,
         });
         const providerAuthUrl = `${metadata.authorization_endpoint}?${params.toString()}`;
-        log.info(`${id} opencode_oauth: redirecting to authorization endpoint for user ${userId}`);
+        log.debug(`${id} opencode_oauth: redirecting to authorization endpoint`);
 
         return reply.code(400).send({
           error: 'auth_required',
@@ -236,7 +238,7 @@ export const connectMCPRoute = async (
         const paths = await getGoogleWorkspaceCredentialPaths(userId);
         enableConfig = {
           type: 'local',
-          command: ['npx', 'tsx', path.resolve(__dirname, '..', '..', 'google-workspace', 'index.ts')],
+          command: ['npx', 'tsx', path.resolve(PROJECT_ROOT, 'google-workspace', 'index.ts')],
           enabled: true,
           environment: {
             GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,
@@ -313,13 +315,23 @@ export const connectMCPRoute = async (
     activeSession.connectedMcpIds.add(id);
     await markConnectorConnected(userId, id);
 
-    log.info(`Connected: ${id} (active MCP), result:`, JSON.stringify(result.data));
+    log.info(`Connected: ${id} (active MCP)`);
+    log.debug(`Connect result:`, JSON.stringify(result.data));
+
+    event.record('mcp.connected', { mcp_id: id, mcp_name: config.name }, {
+      user_id: userId,
+      session_id: activeSession.sessionId,
+    });
 
     await notifyAgentOfToolChange(activeSession, id, config.name, 'connected');
 
     return { success: true, mcpId: id, connected: result.data };
   } catch (err: any) {
     log.error(`Connect error for ${id}:`, err?.message || err);
+    event.record('mcp.connect_failed', { mcp_id: id, error: err?.message || String(err) }, {
+      level: 'warn',
+      user_id: userId,
+    });
 
     if (isCustomMCP(username, id)) {
       const authConfig = getMCPAuthConfig(id);
@@ -380,6 +392,10 @@ export const disconnectMCPRoute = async (
     }
 
     log.info(`Disconnected: ${id}`);
+    event.record('mcp.disconnected', { mcp_id: id }, {
+      user_id: userId,
+      session_id: resolvedSession?.sessionId || null,
+    });
     return { success: true, mcpId: id, disconnected: {} };
   } catch (err) {
     log.error(`Disconnect error for ${id}:`, err);

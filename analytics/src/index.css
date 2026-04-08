@@ -1,0 +1,177 @@
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap');
+@import "tailwindcss";
+
+/* ─────────────────────────────────────────────────────────────
+   Editorial Dashboard — design tokens
+   Dark ink background, warm cream accent, distinctive serif numerals.
+   ───────────────────────────────────────────────────────────── */
+@theme {
+  /* Surfaces — slightly cool ink tones */
+  --color-bg:            #0a0a0c;
+  --color-bg-elev:       #0e0e11;
+  --color-surface:       #131317;
+  --color-surface-2:     #1a1a20;
+  --color-surface-hi:    #22222a;
+  --color-border:        #25252d;
+  --color-border-hi:     #34343f;
+  --color-divider:       #1c1c22;
+
+  /* Text */
+  --color-text:          #f5f5f7;
+  --color-text-2:        #c8c8d0;
+  --color-text-dim:      #8a8a96;
+  --color-text-faint:    #5a5a66;
+
+  /* Accent — warm sand/cream (not corporate purple) */
+  --color-accent:        #d4a574;
+  --color-accent-soft:   #d4a57420;
+  --color-accent-hi:     #e8b888;
+
+  /* Status */
+  --color-success:       #6ee7b7;
+  --color-success-soft:  #6ee7b720;
+  --color-warn:          #fbbf24;
+  --color-warn-soft:     #fbbf2418;
+  --color-error:         #f87171;
+  --color-error-soft:    #f8717118;
+
+  /* Chart palette — sharp, used sparingly */
+  --color-chart-1:       #d4a574;  /* sand */
+  --color-chart-2:       #6ee7b7;  /* mint */
+  --color-chart-3:       #93c5fd;  /* sky */
+  --color-chart-4:       #f87171;  /* coral */
+
+  /* Fonts */
+  --font-display:        'Instrument Serif', Georgia, 'Times New Roman', serif;
+  --font-sans:           'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-mono:           'Geist Mono', ui-monospace, 'SF Mono', Consolas, monospace;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Base
+   ───────────────────────────────────────────────────────────── */
+html, body, #root {
+  height: 100%;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-feature-settings: 'cv11', 'ss01', 'ss03';  /* Geist stylistic sets */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  margin: 0;
+}
+
+* { box-sizing: border-box; }
+
+/* Subtle grain overlay on the body for editorial texture */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 999;
+  opacity: 0.025;
+  background-image:
+    repeating-radial-gradient(circle at 50% 50%, #fff 0, #fff 1px, transparent 1px, transparent 3px);
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Scrollbars
+   ───────────────────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--color-bg); }
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 5px;
+  border: 2px solid var(--color-bg);
+}
+::-webkit-scrollbar-thumb:hover { background: var(--color-border-hi); }
+
+/* ─────────────────────────────────────────────────────────────
+   Utility classes
+   ───────────────────────────────────────────────────────────── */
+.font-display { font-family: var(--font-display); }
+.font-sans    { font-family: var(--font-sans); }
+.font-mono    { font-family: var(--font-mono); }
+
+/* The big serif numbers — used in StatCards */
+.stat-numeral {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  font-feature-settings: 'lnum', 'tnum';
+}
+
+/* Tiny labels — uppercase, tracked, faint */
+.label-eyebrow {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-text-faint);
+  font-weight: 500;
+}
+
+/* Page entrance — staggered fade-in for child elements */
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.rise-in {
+  animation: rise-in 600ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rise-in-1 { animation-delay: 60ms;  }
+.rise-in-2 { animation-delay: 120ms; }
+.rise-in-3 { animation-delay: 180ms; }
+.rise-in-4 { animation-delay: 240ms; }
+.rise-in-5 { animation-delay: 300ms; }
+
+/* Pulse used by "live" indicator */
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%      { opacity: 0.4; transform: scale(0.85); }
+}
+.pulse-dot { animation: pulse-dot 2s ease-in-out infinite; }
+
+/* Sparkline path animation */
+@keyframes draw-path {
+  from { stroke-dashoffset: 1000; }
+  to   { stroke-dashoffset: 0; }
+}
+.spark-line {
+  stroke-dasharray: 1000;
+  animation: draw-path 1.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Tooltip */
+.tooltip {
+  position: relative;
+}
+.tooltip:hover .tooltip-content {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+.tooltip-content {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translate(-50%, 4px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms, transform 150ms;
+  background: var(--color-surface-hi);
+  border: 1px solid var(--color-border-hi);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: var(--color-text-2);
+  white-space: nowrap;
+  max-width: 240px;
+  white-space: normal;
+  text-align: center;
+  width: max-content;
+  z-index: 50;
+  box-shadow: 0 8px 24px #0008;
+}

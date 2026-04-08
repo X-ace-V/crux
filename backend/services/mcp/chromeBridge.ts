@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import axios from 'axios';
 import { IS_WINDOWS, CHROME_BRIDGE_PORT } from '../../config.js';
 import { createLogger } from '../../utils/logger.js';
+import { PROJECT_ROOT } from '../../config/env.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -74,7 +75,7 @@ export const registerNativeHost = (): Promise<void> => {
   if (hasRegisteredNativeHost) return Promise.resolve();
 
   return new Promise((resolve) => {
-    const chromeBridgeCliPath = path.resolve(__dirname, '..', '..', 'node_modules', 'mcp-chrome-bridge', 'dist', 'cli.js');
+    const chromeBridgeCliPath = path.resolve(PROJECT_ROOT, 'node_modules', 'mcp-chrome-bridge', 'dist', 'cli.js');
 
     log.info('Registering native messaging host...');
 

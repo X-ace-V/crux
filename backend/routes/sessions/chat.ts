@@ -31,6 +31,7 @@ import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 import { getAgentIds, getAgentDefinition } from '../../config/agentRegistry.js';
 import { getMCPAuthConfig } from '../../services/mcp/mcpAuth.js';
 import { createLogger } from '../../utils/logger.js';
+import { event } from '../../services/analytics/index.js';
 import { createBreakdown, countToolTokens } from '../../utils/tokenEstimator.js';
 import { buildError } from '../../utils/errors/buildError.js';
 import { VALIDATION, AUTH, SESSION, NETWORK } from '../../utils/errors/codes.js';
@@ -497,6 +498,19 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     }
 
     log.info(`Sending prompt to ${activeState.opencodeSession.id} with model: ${provider}/${model}, agent: ${agent}, images: ${images?.length || 0}`);
+
+    // Analytics: track every chat send (no message content, only metadata)
+    event.record('chat.sent', {
+      provider,
+      model,
+      agent,
+      images: images?.length || 0,
+      mcp_id: mcpId || null,
+      is_first_message: isFirstMessage,
+    }, {
+      user_id: activeState.userId || null,
+      session_id: sessionId,
+    });
 
     if (isFirstMessage) {
       const titleInput = message?.trim()

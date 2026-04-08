@@ -7,6 +7,7 @@ import { sanitizeUser, sanitizeAuthSession } from '../../utils/sanitizeResponse.
 import { stopUserSessions } from '../../services/session/sessionManager.js';
 import { globalState } from '../../state.js';
 import { createLogger } from '../../utils/logger.js';
+import { event } from '../../services/analytics/index.js';
 
 const log = createLogger('AUTH');
 
@@ -71,6 +72,18 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
           if (json.session) json.session = sanitizeAuthSession(json.session);
           // Sign-up response has token at top level
           if (json.token) delete json.token;
+
+          // Analytics: track auth lifecycle (only on success — opaque user_id only)
+          if (response.status < 400 && json.user?.id) {
+            if (request.url.includes('/sign-up/')) {
+              event.record('user.signed_up', { method: request.url.split('/sign-up/')[1]?.split('?')[0] }, { user_id: json.user.id });
+            } else if (request.url.includes('/sign-in/')) {
+              event.record('user.signed_in', { method: request.url.split('/sign-in/')[1]?.split('?')[0] }, { user_id: json.user.id });
+            }
+          } else if (response.status >= 400 && request.url.includes('/sign-in/')) {
+            event.record('user.sign_in_failed', { status: response.status }, { level: 'warn' });
+          }
+
           reply.send(JSON.stringify(json));
         } catch {
           // Not JSON (e.g. HTML redirect) — send as-is
@@ -120,14 +133,15 @@ fetch('/api/auth/sign-in/social', {
 
       if (userId) {
         const stopped = await stopUserSessions(userId);
-        log.info(`Logout cleanup: stopped ${stopped} session(s) for user ${userId}`);
+        log.debug(`Logout cleanup: stopped ${stopped} session(s)`);
+        event.record('user.signed_out', { sessions_stopped: stopped }, { user_id: userId });
       }
 
       // Close the user's SQLite connection so the next login gets a fresh one
       if (userSlug) {
         const { closeDatabase } = await import('../../services/storage/database.js');
         closeDatabase(userSlug);
-        log.info(`Closed database for user: ${userSlug}`);
+        log.debug('Closed user database');
       }
 
       // SSE clients disconnect on navigation — clear the boot session reference

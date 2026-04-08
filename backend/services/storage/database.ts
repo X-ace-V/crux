@@ -278,7 +278,9 @@ export const initDatabase = async (username?: string): Promise<void> => {
   connections.set(username, { db: newDb, stmts: newStmts });
   activeUsername = username;
 
-  log.info('SQLite initialized at', sqlitePath);
+  // Path contains username — keep at debug to avoid leaking PII to prod logs
+  log.debug('SQLite initialized at', sqlitePath);
+  log.info('SQLite initialized for user');
 };
 
 /**
@@ -291,7 +293,8 @@ export const closeDatabase = (username: string): void => {
   try { connection.db.close(); } catch {}
   connections.delete(username);
   if (activeUsername === username) activeUsername = null;
-  log.info(`Closed database for user: ${username}`);
+  // username is PII — drop from message
+  log.debug('Closed user database');
 };
 
 export const createSession = async (

@@ -84,7 +84,7 @@ function getUserDatabase(username: string): Database.Database {
   }
 
   databaseByUsername.set(username, database);
-  log.info(`Extension DB initialized for user: ${username}`);
+  log.debug(`Extension DB initialized`);  // username dropped
   return database;
 }
 

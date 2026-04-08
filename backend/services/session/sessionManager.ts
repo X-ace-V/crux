@@ -290,7 +290,7 @@ export const stopUserSessions = async (userId: string): Promise<number> => {
   }
 
   if (stoppedSessionCount > 0) {
-    log.info(`Stopped ${stoppedSessionCount} session(s) for user ${userId}`);
+    log.debug(`Stopped ${stoppedSessionCount} session(s)`);  // userId dropped — PII
   }
 
   return stoppedSessionCount;

@@ -296,7 +296,7 @@ export const opencodeOAuthCallbackRoute = async (
     });
 
     await markConnectorConnected(userId, mcpId);
-    log.info(`OpenCode OAuth: ${mcpId} authorized successfully for user ${userId}`);
+    log.info(`OpenCode OAuth: ${mcpId} authorized successfully`);  // userId dropped — opaque UUID still PII at info
 
     return reply.redirect(authSuccessRedirect());
   } catch (err) {

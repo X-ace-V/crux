@@ -81,7 +81,7 @@ export const actRoute = async (
     });
   }
 
-  log.info(`Extension chat: session=${sessionId}, provider=${provider}, model=${model}, user=${username}`);
+  log.debug(`Extension chat: session=${sessionId}, provider=${provider}, model=${model}`);
 
   try {
     const extensionSession = await getOrCreateExtensionSession(

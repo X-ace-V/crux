@@ -123,7 +123,8 @@ export const generateTitle = async (
     }
 
     const title = normalizeGeneratedTitle(generatedTitle);
-    log.info(`Generated: "${title}" from: "${userMessage.slice(0, 30)}..."`);
+    // PII safety: never log the user message text. The title is model output, also not logged.
+    log.debug('Generated title');
     return title;
   } catch (error: unknown) {
     log.error('Generation failed:', error);
