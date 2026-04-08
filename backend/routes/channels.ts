@@ -4,10 +4,10 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { getAdapter, registerAdapter, removeAdapter } from '../channels/channelRouter.js';
 import {
-  getAllUsers,
+  getUsersForCruxUser,
+  invalidateUserCacheByCruxUser,
 } from '../channels/pairingStore.js';
 import { TelegramService } from '../channels/telegram/telegramService.js';
-import { clearTelegramConfig } from '../channels/telegram/telegramConfig.js';
 import { sendSSE } from '../services/sse.js';
 import { requireAuth } from '../auth/authMiddleware.js';
 import {
@@ -16,11 +16,13 @@ import {
   completeTelegramAuthToken,
   getLinkedTelegramByCruxUser,
   unlinkTelegramByCruxUser,
+  unlinkWhatsAppByCruxUser,
   getLinkedDiscordByCruxUser,
   unlinkDiscordByCruxUser,
 } from '../services/storage/database.js';
 import { ensureApprovedUser } from '../channels/pairingStore.js';
 import { WhatsAppService } from '../channels/whatsapp/whatsappService.js';
+import { setPendingClaim, clearPendingClaimFor } from '../channels/whatsapp/pendingClaim.js';
 import { DiscordService } from '../channels/discord/discordService.js';
 import { clearDiscordConfig } from '../channels/discord/discordConfig.js';
 import { createLogger } from '../utils/logger.js';
@@ -68,18 +70,32 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   });
 
   // ── WhatsApp Connect ──
-  // Requires auth so we can link the WhatsApp device to the Crux user
+  // Requires auth so we can register a pending-claim for the Crux user. When
+  // an inbound WhatsApp message arrives, the auto-link path consumes that claim
+  // (atomic, TTL'd) to associate the sender with the right Crux account.
   fastify.post(
     '/api/channels/whatsapp/connect',
     { preHandler: requireAuth, config: { rateLimit: rl('write') } },
     async (req: FastifyRequest, reply: FastifyReply) => {
       const userId = (req as any).authUser?.id;
+      if (!userId) {
+        return reply.code(401).send({ error: 'Authentication required' });
+      }
+
+      const claimResult = setPendingClaim(userId);
+      if (!claimResult.ok) {
+        return reply.code(409).send({
+          error: 'Another WhatsApp pairing is in progress. Try again in a few minutes.',
+          retryAfterMs: Math.max(0, claimResult.activeUntilMs - Date.now()),
+        });
+      }
 
       const existing = getAdapter('whatsapp');
       if (existing?.isConnected()) {
         return { status: 'already_connected' };
       }
 
+      // Stale registry entry from a crashed init — drop it before re-creating
       if (existing) {
         try { await existing.shutdown(); } catch {}
         removeAdapter('whatsapp');
@@ -87,13 +103,12 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
 
       try {
         const whatsapp = new WhatsAppService();
-        // Store the Crux user ID so incoming messages can be auto-linked
-        if (userId) (whatsapp as any).pendingCruxUserId = userId;
         registerAdapter(whatsapp);
         await whatsapp.initialize();
         return { status: 'waiting_for_scan' };
       } catch (err) {
         removeAdapter('whatsapp');
+        clearPendingClaimFor(userId);
         const message = (err as Error)?.message || 'Failed to start WhatsApp';
         log.error('WhatsApp connect failed:', message);
         return reply.code(500).send({ error: message });
@@ -102,31 +117,30 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   );
 
   // ── WhatsApp Disconnect ──
+  // Per-user unlink only — does NOT touch the shared adapter or wipe device auth.
+  // The bot stays alive for everyone else linked to it.
   fastify.post(
     '/api/channels/whatsapp/disconnect',
-    { config: { rateLimit: rl('unauthenticated') } },
-    async (_req: FastifyRequest, _reply: FastifyReply) => {
-      const whatsapp = getAdapter('whatsapp') as WhatsAppService | undefined;
-      if (!whatsapp) {
-        return { success: true, message: 'WhatsApp was not connected' };
-      }
-
-      try {
-        await whatsapp.logout();
-      } catch {}
-      removeAdapter('whatsapp');
-
-      sendSSE('whatsapp_status', { status: 'disconnected' });
-      log.info('WhatsApp disconnected and logged out via API');
-
+    { preHandler: requireAuth, config: { rateLimit: rl('write') } },
+    async (req: FastifyRequest, _reply: FastifyReply) => {
+      const user = (req as any).authUser;
+      const removed = await unlinkWhatsAppByCruxUser(user.id);
+      invalidateUserCacheByCruxUser(user.id);
+      // Drop any in-flight pending claim this user holds — they're disconnecting,
+      // they shouldn't auto-link the next inbound sender to themselves.
+      clearPendingClaimFor(user.id);
+      log.info(`WhatsApp unlink for crux user ${user.id}: ${removed ? 'ok' : 'no rows'}`);
       return { success: true };
     },
   );
 
   // ── Telegram Connect ──
+  // Shared bot — many Crux users link against the same bot. First caller spins
+  // the bot up; later callers see it's already alive and return without touching it.
+  // Per-user link state lives in channelLink, not in adapter ownership.
   fastify.post(
     '/api/channels/telegram/connect',
-    { config: { rateLimit: rl('unauthenticated') } },
+    { preHandler: requireAuth, config: { rateLimit: rl('write') } },
     async (req: FastifyRequest, reply: FastifyReply) => {
       const botToken = process.env.TELEGRAM_BOT_TOKEN;
       if (!botToken) {
@@ -135,12 +149,15 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
         });
       }
 
-      const existing = getAdapter('telegram');
+      const existing = getAdapter('telegram') as TelegramService | undefined;
+      if (existing?.isConnected()) {
+        return { status: 'already_connected', botUsername: existing.getBotUsername() };
+      }
+
+      // Stale registry entry from a crashed init — drop it before re-creating
       if (existing) {
-        try {
-          await existing.shutdown();
-          removeAdapter('telegram');
-        } catch {}
+        try { await existing.shutdown(); } catch {}
+        removeAdapter('telegram');
       }
 
       try {
@@ -241,6 +258,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     async (req, _reply) => {
       const user = (req as any).authUser;
       await unlinkTelegramByCruxUser(user.id);
+      invalidateUserCacheByCruxUser(user.id);
       return { success: true };
     },
   );
@@ -294,33 +312,17 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     },
   );
 
-  // ── Telegram Disconnect ──
-  fastify.post(
-    '/api/channels/telegram/disconnect',
-    { config: { rateLimit: rl('unauthenticated') } },
-    async (_req: FastifyRequest, _reply: FastifyReply) => {
-      const telegram = getAdapter('telegram');
-      if (!telegram) {
-        return { success: true, message: 'Telegram was not connected' };
-      }
-
-      try {
-        await telegram.shutdown();
-      } catch {}
-      removeAdapter('telegram');
-      // clearTelegramConfig requires a username — route is unauthenticated, so skip per-user clear
-
-      sendSSE('telegram_status', { status: 'disconnected' });
-      log.info('Telegram disconnected via API');
-
-      return { success: true };
+  // ── Users ──
+  // Scoped to the requesting Crux user — never expose other users' channel links
+  // (phone numbers, telegram IDs are PII).
+  fastify.get(
+    '/api/channels/users',
+    { preHandler: requireAuth, config: { rateLimit: rl('read') } },
+    async (req: FastifyRequest, _reply: FastifyReply) => {
+      const user = (req as any).authUser;
+      return { users: await getUsersForCruxUser(user.id) };
     },
   );
-
-  // ── Users ──
-  fastify.get('/api/channels/users', { config: { rateLimit: rl('unauthenticated') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
-    return { users: await getAllUsers() };
-  });
 
   // ── Discord ──
   fastify.post('/api/channels/discord/connect', {
@@ -484,7 +486,10 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     if (!userId) return { success: false };
 
     const result = await unlinkDiscordByCruxUser(userId);
-    if (result) sendSSE('discord_unlinked', { userId });
+    if (result) {
+      invalidateUserCacheByCruxUser(userId);
+      sendSSE('discord_unlinked', { userId });
+    }
     return { success: result };
   });
 

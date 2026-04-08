@@ -32,7 +32,7 @@ import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
 import { TelegramService } from './channels/telegram/telegramService.js';
 import { DiscordService } from './channels/discord/discordService.js';
 import { registerAdapter, getAdapter } from './channels/channelRouter.js';
-import { safeReadJSON } from './services/storage/storage.js';
+import { prisma } from './lib/prisma.js';
 
 const log = createLogger('SERVER');
 const httpLog = createLogger('HTTP');
@@ -87,29 +87,25 @@ const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: 
   }
 };
 // ── Channel Auto-Reconnect ──
-// Only reconnects adapters that a user previously connected successfully.
-// Saved configs (written after successful init) serve as the signal.
+// Shared bots (one Telegram bot, one Discord bot) restored at boot iff
+// at least one Crux user has an active link in channelLink. The DB is the
+// source of truth for "someone wants this bot alive" — not filesystem state.
 // Errors are suppressed — no SSE toasts on startup failures.
 
-interface SavedChannelConfig { botToken: string }
-
-const hasUserWithSavedConfig = (configFilename: string): boolean => {
+const hasActiveChannelLinks = async (channelType: 'telegram' | 'discord' | 'whatsapp'): Promise<boolean> => {
   try {
-    const userDirs = fs.readdirSync(CRUX_DATA_DIR, { withFileTypes: true });
-    for (const dir of userDirs) {
-      if (!dir.isDirectory()) continue;
-      const config = safeReadJSON<SavedChannelConfig>(
-        path.join(CRUX_DATA_DIR, dir.name, 'channels', configFilename),
-        { botToken: '' },
-      );
-      if (config.botToken) return true;
-    }
-  } catch {}
-  return false;
+    const count = await prisma.channelLink.count({
+      where: { channelType, status: 'approved' },
+    });
+    return count > 0;
+  } catch (err) {
+    log.warn(`Failed to query channelLink count for ${channelType}:`, (err as Error)?.message);
+    return false;
+  }
 };
 
 const reconnectPreviouslyConnectedAdapters = async (): Promise<void> => {
-  if (hasUserWithSavedConfig('telegram-config.json')) {
+  if (await hasActiveChannelLinks('telegram')) {
     const token = process.env.TELEGRAM_BOT_TOKEN;
     if (token) {
       try {
@@ -123,7 +119,7 @@ const reconnectPreviouslyConnectedAdapters = async (): Promise<void> => {
     }
   }
 
-  if (hasUserWithSavedConfig('discord-config.json')) {
+  if (await hasActiveChannelLinks('discord')) {
     const token = process.env.DISCORD_BOT_TOKEN;
     if (token) {
       try {
@@ -138,7 +134,7 @@ const reconnectPreviouslyConnectedAdapters = async (): Promise<void> => {
   }
 };
 
-const shutdownRegisteredAdapter = async (adapterName: 'telegram' | 'discord'): Promise<void> => {
+const shutdownRegisteredAdapter = async (adapterName: 'telegram' | 'discord' | 'whatsapp'): Promise<void> => {
   const adapter = getAdapter(adapterName);
   if (!adapter) return;
   await adapter.shutdown();
@@ -256,6 +252,7 @@ const gracefulShutdown = async (signal: string) => {
   stopSSEHeartbeat();
   try { await shutdownRegisteredAdapter('telegram'); } catch {}
   try { await shutdownRegisteredAdapter('discord'); } catch {}
+  try { await shutdownRegisteredAdapter('whatsapp'); } catch {}
   await fastify.close();
   process.exit(0);
 };

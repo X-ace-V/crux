@@ -32,6 +32,7 @@ import {
 import { formatAIResponse, splitMessage } from './responseFormatter.js';
 import { isCommand, parseCommand } from './commandParser.js';
 import { getUser, bindSession, ensureApprovedUser, invalidateUserCache, seedUserCache } from './pairingStore.js';
+import { consumePendingClaim } from './whatsapp/pendingClaim.js';
 import { getLinkedTelegramUser, getLinkedDiscordUser } from '../services/storage/database.js';
 import { executeCommand, handleButtonPress } from './commandHandlers.js';
 import { sendCreatedFiles } from './responseHelpers.js';
@@ -226,16 +227,22 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
       return true;
     }
 
-    // Auto-link: if no channelLink exists but the WhatsApp adapter has a pending Crux user
-    // (set during /api/channels/whatsapp/connect by the authenticated web user)
-    const wa = adapters.get('whatsapp');
-    const pendingCruxUserId = (wa as any)?.pendingCruxUserId as string | undefined;
+    // Auto-link: if no channelLink exists but a Crux user is pending in the
+    // claim store (set during /api/channels/whatsapp/connect), atomically
+    // consume that claim and link this inbound sender to that Crux user.
+    // The TTL inside the module bounds the hijack window to 5 min.
+    const pendingCruxUserId = consumePendingClaim();
     if (pendingCruxUserId) {
       // channelUserId is a phone number (PII) — drop it from the message; the Crux user ID is enough context
       log.info(`Auto-linking WhatsApp user → Crux user ${pendingCruxUserId}`);
-        ensureApprovedUser('whatsapp', msg.channelUserId, msg.displayName, pendingCruxUserId).catch(() => {});
-      delete (wa as any).pendingCruxUserId;
-      // Seed the in-memory cache immediately — resolveSession will need it before the DB write completes
+      // Must await — the next pipeline step (resolveSession → bindSession) needs the
+      // channelLink row to exist in Postgres, not just in the in-memory cache.
+      try {
+        await ensureApprovedUser('whatsapp', msg.channelUserId, msg.displayName, pendingCruxUserId);
+      } catch (err) {
+        log.error(`Auto-link upsert failed for WhatsApp user — dropping message:`, err);
+        return false;
+      }
       const now = Date.now();
       seedUserCache({
         channelType: 'whatsapp',
@@ -265,8 +272,11 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
 };
 
 const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
-  if (processedMessages.has(msg.rawMessageId)) return;
-  processedMessages.set(msg.rawMessageId, Date.now());
+  // Telegram message_ids are per-chat integers, not globally unique — keying
+  // on rawMessageId alone collides across users at scale and silently drops messages.
+  const dedupKey = `${msg.channelType}:${msg.channelUserId}:${msg.rawMessageId}`;
+  if (processedMessages.has(dedupKey)) return;
+  processedMessages.set(dedupKey, Date.now());
 
   const adapter = adapters.get(msg.channelType);
   if (!adapter) return;

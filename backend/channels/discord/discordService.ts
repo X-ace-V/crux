@@ -48,6 +48,10 @@ export class DiscordService implements ChannelAdapter {
   private client: Client;
   private botToken: string;
   private connected = false;
+  // True after the bot has reached a healthy state at least once. Gates
+  // transient client-error toasts so startup hiccups don't surface to users
+  // before the bot has even finished its first successful login.
+  private hasConnectedSuccessfully = false;
   private botUsername = '';
   private botId = '';
 
@@ -118,6 +122,7 @@ export class DiscordService implements ChannelAdapter {
     this.botUsername = user.username;
     this.botId = user.id;
     this.connected = true;
+    this.hasConnectedSuccessfully = true;
 
     const config: DiscordConfig = {
       botToken: this.botToken,
@@ -241,7 +246,11 @@ export class DiscordService implements ChannelAdapter {
 
     this.client.on(Events.Error, (err) => {
       log.error('Client error:', err.message);
-      sendChannelError('discord', 'BOT_POLLING_ERROR');
+      // Suppress transient errors before the bot has been healthy at least
+      // once — startup hiccups would otherwise toast users immediately.
+      if (this.hasConnectedSuccessfully) {
+        sendChannelError('discord', 'BOT_POLLING_ERROR');
+      }
     });
   }
 

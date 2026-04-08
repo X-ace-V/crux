@@ -883,6 +883,13 @@ export const unlinkTelegramByTelegramUser = async (telegramUserId: string): Prom
   return result.count > 0;
 };
 
+export const unlinkWhatsAppByCruxUser = async (cruxUserId: string): Promise<boolean> => {
+  const result = await prisma.channelLink.deleteMany({
+    where: { channelType: 'whatsapp', cruxUserId, status: 'approved' },
+  });
+  return result.count > 0;
+};
+
 export const createTelegramAuthToken = async (telegramUserId: string, displayName: string): Promise<TelegramLink> => {
   const token = generateLinkToken();
   const row = await prisma.channelLink.create({

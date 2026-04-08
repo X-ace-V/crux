@@ -2,10 +2,16 @@
 // Channel user store backed by Prisma (Neon Postgres)
 
 import { prisma } from '../lib/prisma.js';
+import { createLogger } from '../utils/logger.js';
 import type {
   ChannelType,
   ChannelUser,
 } from '../types/channel.js';
+
+const log = createLogger('PAIRING');
+
+// Prisma error code for "Record to update not found"
+const PRISMA_RECORD_NOT_FOUND = 'P2025';
 
 // ── Helpers ──
 
@@ -46,13 +52,22 @@ export const invalidateUserCache = (channelType: ChannelType, channelUserId: str
   userCache.delete(`${channelType}:${channelUserId}`);
 };
 
+/** Drop all cache entries belonging to a Crux user. Call after link/unlink operations. */
+export const invalidateUserCacheByCruxUser = (cruxUserId: string): void => {
+  for (const [key, entry] of userCache) {
+    if (entry.user?.cruxUserId === cruxUserId) {
+      userCache.delete(key);
+    }
+  }
+};
+
 export const seedUserCache = (user: ChannelUser): void => {
   const key = `${user.channelType}:${user.channelUserId}`;
   userCache.set(key, { user, expiresAt: Date.now() + USER_CACHE_TTL });
 };
 
-export const getAllUsers = async (): Promise<ChannelUser[]> => {
-  const rows = await prisma.channelLink.findMany();
+export const getUsersForCruxUser = async (cruxUserId: string): Promise<ChannelUser[]> => {
+  const rows = await prisma.channelLink.findMany({ where: { cruxUserId } });
   return rows.map(toChannelUser);
 };
 
@@ -97,9 +112,23 @@ export const bindSession = async (
   channelUserId: string,
   cruxSessionId: string,
 ): Promise<void> => {
-  await prisma.channelLink.updateMany({
-    where: { channelType, channelUserId },
-    data: { sessionId: cruxSessionId || null },
-  });
+  // Use strict update (not updateMany) so a missing row throws instead of
+  // silently no-op'ing — surfaces the auto-link race that previously caused
+  // duplicate session creation on every subsequent message.
+  try {
+    await prisma.channelLink.update({
+      where: { channelType_channelUserId: { channelType, channelUserId } },
+      data: { sessionId: cruxSessionId || null },
+    });
+  } catch (err) {
+    if ((err as { code?: string })?.code === PRISMA_RECORD_NOT_FOUND) {
+      log.warn(
+        `bindSession: no channelLink row for ${channelType}:${channelUserId} — ` +
+        `session ${cruxSessionId} created but not bound. Likely an auto-link race.`,
+      );
+      return;
+    }
+    throw err;
+  }
 };
 

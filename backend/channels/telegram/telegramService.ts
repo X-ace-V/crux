@@ -41,6 +41,10 @@ export class TelegramService implements ChannelAdapter {
 
   private bot: Telegraf;
   private connected = false;
+  // True after the bot has reached a healthy state at least once. Gates
+  // transient polling-error toasts so startup hiccups don't surface to users
+  // before the bot has even finished its first successful poll.
+  private hasConnectedSuccessfully = false;
   private botUsername = '';
   private ownerUsername: string;
   private suppressInitErrors: boolean;
@@ -78,7 +82,9 @@ export class TelegramService implements ChannelAdapter {
         this.connected = false;
         sendChannelError('telegram', 'AUTH_FAILED');
         sendSSE('telegram_status', { status: 'disconnected', reason: msg });
-      } else {
+      } else if (this.hasConnectedSuccessfully) {
+        // Suppress transient errors before the bot has been healthy at least
+        // once — startup polling hiccups would otherwise toast users immediately.
         sendChannelError('telegram', 'BOT_POLLING_ERROR');
       }
     });
@@ -101,6 +107,7 @@ export class TelegramService implements ChannelAdapter {
     }
     this.botUsername = botInfo.username;
     this.connected = true;
+    this.hasConnectedSuccessfully = true;
 
     const config: TelegramConfig = {
       botToken: (this.bot as any).token,
