@@ -624,7 +624,12 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
   const { theme } = useTheme();
   const isDark = theme === 'dark';
-  const channelLabel = sse.channelError?.channel === 'whatsapp' ? 'WhatsApp' : 'Telegram';
+  const CHANNEL_LABELS: Record<string, string> = {
+    whatsapp: 'WhatsApp',
+    telegram: 'Telegram',
+    discord: 'Discord',
+  };
+  const channelLabel = sse.channelError ? (CHANNEL_LABELS[sse.channelError.channel] ?? 'Channel') : '';
 
   return (
     <CoworkContext.Provider value={value}>

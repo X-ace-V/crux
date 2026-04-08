@@ -24,6 +24,15 @@ const DiscordLinkModal = ({ isOpen, onClose, onConnected }: DiscordLinkModalProp
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const mountedRef = useRef(true);
 
+  // Stash callbacks in refs so callers can pass inline arrow functions without
+  // thrashing our effects (parent re-renders → new ref → effect re-runs →
+  // init() fires → /link/me + /status + /connect storm). Same fix as
+  // TelegramQRModal — refs keep the latest callbacks without becoming deps.
+  const onConnectedRef = useRef(onConnected);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onConnectedRef.current = onConnected; }, [onConnected]);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+
   const stopPolling = () => {
     if (pollRef.current) {
       clearInterval(pollRef.current);
@@ -44,7 +53,7 @@ const DiscordLinkModal = ({ isOpen, onClose, onConnected }: DiscordLinkModalProp
         if (meData.linked) {
           setDisplayName(meData.displayName || null);
           setStatus("linked");
-          onConnected();
+          onConnectedRef.current();
           return;
         }
       } catch { /* not linked */ }
@@ -66,7 +75,10 @@ const DiscordLinkModal = ({ isOpen, onClose, onConnected }: DiscordLinkModalProp
       setStatus("error");
       setError("Failed to connect to backend. Is the server running?");
     }
-  }, [onConnected]);
+    // No deps — onConnected is read via ref to avoid render thrash from parents
+    // passing inline callbacks. Stable identity keeps the effects below stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -77,7 +89,7 @@ const DiscordLinkModal = ({ isOpen, onClose, onConnected }: DiscordLinkModalProp
       mountedRef.current = false;
       stopPolling();
     };
-  }, [isOpen, init, onConnected]);
+  }, [isOpen, init]);
 
   // Poll for link completion (in case OAuth callback redirects to a different tab)
   useEffect(() => {
@@ -93,21 +105,21 @@ const DiscordLinkModal = ({ isOpen, onClose, onConnected }: DiscordLinkModalProp
         if (data.linked) {
           setStatus("linked");
           setDisplayName(data.displayName || null);
-          onConnected();
+          onConnectedRef.current();
         }
       } catch { /* ignore */ }
     }, POLL_INTERVAL);
 
     return stopPolling;
-  }, [status, onConnected]);
+  }, [status]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen) onClose();
+      if (e.key === "Escape" && isOpen) onCloseRef.current();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const startOAuth = () => {
     openExternalUrl(`${API_ORIGIN}/api/channels/discord/oauth/start`);

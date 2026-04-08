@@ -25,6 +25,15 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const mountedRef = useRef(true);
 
+  // Stash callbacks in refs so callers can pass inline arrow functions without
+  // thrashing our effects (parent re-renders → new ref → effect re-runs →
+  // fetchBotLink fires → /link/me + /qr storm). Refs keep the latest callbacks
+  // without becoming effect deps.
+  const onConnectedRef = useRef(onConnected);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onConnectedRef.current = onConnected; }, [onConnected]);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+
   const stopPolling = () => {
     if (pollRef.current) {
       clearInterval(pollRef.current);
@@ -46,7 +55,7 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
         if (meData.linked) {
           setDisplayName(meData.telegramDisplayName || null);
           setStatus("linked");
-          onConnected();
+          onConnectedRef.current();
           return;
         }
       } catch {
@@ -54,7 +63,31 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
       }
 
       // Get bot username for QR code (plain link, no deep-link token)
-      const { data } = await api.get("/channels/telegram/qr");
+      let { data } = await api.get("/channels/telegram/qr");
+
+      // Bot not yet running — lazily start it. /connect is idempotent on the
+      // backend (shared bot model): if it's already alive, returns the existing
+      // botUsername without disrupting other linked users.
+      if (!data.botLink || data.status !== "connected") {
+        try {
+          const { data: connectData } = await api.post("/channels/telegram/connect");
+          if (connectData?.botUsername) {
+            data = {
+              botUsername: connectData.botUsername,
+              botLink: `https://t.me/${connectData.botUsername}`,
+              status: "connected",
+            };
+          }
+        } catch (err: any) {
+          setStatus("error");
+          setError(
+            err?.response?.data?.error ||
+            "Failed to start Telegram bot. Check TELEGRAM_BOT_TOKEN in the backend .env.",
+          );
+          return;
+        }
+      }
+
       if (!data.botLink || data.status !== "connected") {
         setStatus("error");
         setError("Telegram bot is not connected. Start the bot first.");
@@ -67,7 +100,10 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
       setStatus("error");
       setError("Failed to connect to backend. Is the server running?");
     }
-  }, [onConnected]);
+    // No deps — onConnected is read via ref to avoid re-render thrash from parents
+    // passing inline callbacks. Stable identity keeps the open/poll effects stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -93,7 +129,7 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
         if (data.linked) {
           setStatus("linked");
           setDisplayName(data.telegramDisplayName || null);
-          onConnected();
+          onConnectedRef.current();
         }
       } catch {
         // ignore poll errors
@@ -101,15 +137,15 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
     }, POLL_INTERVAL);
 
     return stopPolling;
-  }, [status, onConnected]);
+  }, [status]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen) onClose();
+      if (e.key === "Escape" && isOpen) onCloseRef.current();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
