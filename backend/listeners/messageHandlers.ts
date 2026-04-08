@@ -203,7 +203,7 @@ function persistGeneratedImage(parsed: any, sessionState: SessionState): void {
 
     const selected = parsed.data.selectedModel || sessionState.currentImageModel || 'gemini (default)';
     const usedBy = parsed.data.usedProvider || 'unknown';
-    log.info(`Saved generated image: ${imageId} (${buffer.length} bytes) from temp: ${tempPath} [selected: ${selected}, usedBy: ${usedBy}]`);
+    log.debug(`Saved generated image: ${imageId} (${buffer.length} bytes) [selected: ${selected}, usedBy: ${usedBy}]`);
 
     try { fs.unlinkSync(tempPath); } catch {}
   } catch (err) {
@@ -381,6 +381,18 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
         log.debug(`Tool complete - ${toolName}: output size = ${
           typeof output === 'string' ? output.length : JSON.stringify(output).length
         } bytes`);
+
+        // Analytics: one event per terminal tool state — never per intermediate update.
+        // No tool input/output recorded (PII risk + size). Just name + outcome.
+        const isFailure = status === 'error';
+        event.record(isFailure ? 'tool.failed' : 'tool.called', {
+          tool_name: toolName,
+          status,
+        }, {
+          level: isFailure ? 'warn' : 'info',
+          user_id: sessionState.userId,
+          session_id: sessionId,
+        });
       }
     }
 

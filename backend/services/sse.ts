@@ -19,7 +19,7 @@ const broadcastPayload = (payload: string): void => {
     try {
       client.write(payload);
     } catch {
-      log.warn('Removing dead client');
+      log.debug('Removing dead client');
       globalState.sseClients.delete(client);
     }
   }

@@ -7,6 +7,7 @@ import { getUserPaths } from '../../config.js';
 import { callLLM, parseMdFile, SUMMARY_MODELS } from './dailySummary.js';
 import { getProviderKey } from '../storage/apiKeys.js';
 import { createLogger } from '../../utils/logger.js';
+import { event } from '../analytics/index.js';
 
 const log = createLogger('PERSONALIZATION');
 
@@ -348,8 +349,9 @@ const generateSingleProfile = async (
   const profilePaths = resolveProfilePaths(username);
   const profileFilePath = getProfileFilePath(profile.name, profilePaths);
 
+  const startedAt = Date.now();
   try {
-    log.info(`Starting ${profile.name} profile generation...`);
+    log.debug(`Starting ${profile.name} profile generation...`);
 
     if (!fs.existsSync(profilePaths.dailySummariesDir)) {
       log.debug(`No daily summaries directory, skipping ${profile.name}`);
@@ -415,9 +417,20 @@ const generateSingleProfile = async (
     }
 
     fs.writeFileSync(profileFilePath, nextProfileContent, 'utf-8');
-    log.info(`${profile.name} profile written (${nextProfileContent.length} chars)`);
+    log.debug(`${profile.name} profile written (${nextProfileContent.length} chars)`);
+    event.record('background.completed', {
+      job: 'personalization',
+      profile: profile.name,
+      duration_ms: Date.now() - startedAt,
+      bytes_written: nextProfileContent.length,
+    });
   } catch (error: unknown) {
     log.error(`Error generating ${profile.name} profile:`, error);
+    event.record('background.failed', {
+      job: 'personalization',
+      profile: profile.name,
+      error: (error as Error)?.message || String(error),
+    }, { level: 'error' });
   } finally {
     inFlightProfiles.delete(profileGuardKey);
   }

@@ -90,7 +90,7 @@ async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Pr
   await sessionState.client.mcp.connect({ path: { name: mcpId } });
   sessionState.connectedMcpIds.add(mcpId);
   sessionState.activeMcpId = mcpId;
-  log.info(`Connected MCP on-demand: ${mcpId}`);
+  log.debug(`Connected MCP on-demand: ${mcpId}`);
 
   const opcSessionId = sessionState.opencodeSession?.id;
   if (opcSessionId) {
@@ -238,8 +238,9 @@ export const cancelRoute = async (req: FastifyRequest<{ Body: CancelBody }>, rep
 
   const sessionState = smGetSession(sessionId);
   if (!sessionState || !sessionState.client || !sessionState.opencodeSession?.id) {
-    log.warn(`404 — sessionId=${sessionId}, found=${!!sessionState}, client=${!!sessionState?.client}, opcSession=${!!sessionState?.opencodeSession}, opcId=${sessionState?.opencodeSession?.id || 'null'}`);
-    log.warn(`Active sessions: [${Array.from(globalState.sessions.keys()).join(', ')}]`);
+    // 404s on cancel are usually a client race (cancel arrives after session ended) — debug-level diagnostic
+    log.debug(`Cancel 404 — sessionId=${sessionId}, found=${!!sessionState}, client=${!!sessionState?.client}, opcSession=${!!sessionState?.opencodeSession}, opcId=${sessionState?.opencodeSession?.id || 'null'}`);
+    log.debug(`Active sessions: [${Array.from(globalState.sessions.keys()).join(', ')}]`);
     return reply.code(404).send({ error: 'No active session found' });
   }
 
@@ -248,7 +249,7 @@ export const cancelRoute = async (req: FastifyRequest<{ Body: CancelBody }>, rep
     await sessionState.client.session.abort({
       path: { id: sessionState.opencodeSession.id },
     });
-    log.info(`Cancelled generation for session: ${sessionId}`);
+    log.debug(`Cancelled generation for session: ${sessionId}`);
     return { success: true };
   } catch (error) {
     log.error('Cancel error:', error);
@@ -406,7 +407,15 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     if (!session) {
       const mode = activeState.isSandboxMode ? 'sandbox' : 'opencode';
       session = await createSession(sessionId, mode, activeState.folderPath, activeState.sandboxPath, activeState.username);
-      log.info(`Created new ${mode} DB session: ${sessionId}`);
+      log.debug(`Created new ${mode} DB session: ${sessionId}`);
+
+      event.record('session.created', {
+        mode,
+        source: 'main',
+      }, {
+        user_id: activeState.userId,
+        session_id: sessionId,
+      });
 
       // Store OpenCode session ID and projectID for resumption (fire-and-forget, non-critical)
       if (activeState.opencodeSession) {
@@ -497,7 +506,9 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       }
     }
 
-    log.info(`Sending prompt to ${activeState.opencodeSession.id} with model: ${provider}/${model}, agent: ${agent}, images: ${images?.length || 0}`);
+    // Per-message firehose — fires on every user prompt. Same data is captured by the
+    // chat.sent event below for analytics. Keep at debug so prod stdout stays clean.
+    log.debug(`Sending prompt to ${activeState.opencodeSession.id} with model: ${provider}/${model}, agent: ${agent}, images: ${images?.length || 0}`);
 
     // Analytics: track every chat send (no message content, only metadata)
     event.record('chat.sent', {

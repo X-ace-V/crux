@@ -25,7 +25,7 @@ import {
 import { markAllSessionsDirty } from './services/ai/dailySummary.js';
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
-import { createLogger } from './utils/logger.js';
+import { createLogger, setLoggerErrorHandler } from './utils/logger.js';
 import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
 
 import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
@@ -78,12 +78,16 @@ const getRateLimitRetryAfterSeconds = (ttlMs?: number): number => {
 
 const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: number, elapsedMs: number): void => {
   const logLine = `${requestMethod} ${requestUrl} ${statusCode} ${elapsedMs}ms`;
+  // Production stdout stays clean: only failures (4xx/5xx) print at info+ levels.
+  // 2xx/3xx happen on every successful request — they're firehose noise. The full
+  // sample (10% of successes, 100% of failures) is captured in the analytics
+  // http_requests table by recordHttp() in the onResponse hook.
   if (statusCode >= 500) {
     httpLog.error(logLine);
   } else if (statusCode >= 400) {
     httpLog.warn(logLine);
   } else {
-    httpLog.info(logLine);
+    httpLog.debug(logLine);
   }
 };
 // ── Channel Auto-Reconnect ──
@@ -254,6 +258,16 @@ ensureCruxRootDir();
 loadMCPAuthConfigs();
 await initAnalytics();
 startAnalyticsMaintenance();
+
+// Wire the logger to forward Errors to the analytics errorTracker. Every
+// log.error('msg', err) call now automatically: (1) prints a one-liner to
+// stdout, (2) writes the full stack to the analytics `errors` table with
+// fingerprint dedup, (3) fires the Discord webhook on first occurrence.
+// No call site changes needed — this turns every existing log.error in the
+// codebase into a fully-tracked error.
+setLoggerErrorHandler((err, ctx) => {
+  errorTracker.capture(err, { route: ctx.tag });
+});
 
 // ── Shutdown ──
 

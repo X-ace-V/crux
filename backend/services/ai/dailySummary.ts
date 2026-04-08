@@ -8,6 +8,7 @@ import { getUserPaths } from '../../config.js';
 import { getSession, getSessionsNeedingSummary, updateSession } from '../storage/database.js';
 import { getProviderKey } from '../storage/apiKeys.js';
 import { createLogger } from '../../utils/logger.js';
+import { event } from '../analytics/index.js';
 
 const log = createLogger('DAILY_SUMMARY');
 
@@ -150,16 +151,49 @@ export const callLLM = async (
     log.debug(`Using summary model "${model}" instead of session model "${sessionModel}"`);
   }
 
-  if (provider === 'anthropic') {
-    return callAnthropic(apiKey, model, systemPrompt, userContent, maxTokens);
-  }
+  // Analytics: track every backend-initiated model API call. Captures provider, model,
+  // duration, success/failure. No prompt/response content (PII risk + size).
+  const startedAt = Date.now();
+  let result: string | null = null;
+  try {
+    if (provider === 'anthropic') {
+      result = await callAnthropic(apiKey, model, systemPrompt, userContent, maxTokens);
+    } else {
+      const endpoint = PROVIDER_ENDPOINTS[provider];
+      if (!endpoint) {
+        log.warn(`Unknown provider "${provider}"`);
+        return null;
+      }
+      result = await callOpenAICompatibleProvider(endpoint, apiKey, model, systemPrompt, userContent, maxTokens);
+    }
 
-  const endpoint = PROVIDER_ENDPOINTS[provider];
-  if (!endpoint) {
-    log.warn(`Unknown provider "${provider}"`);
-    return null;
+    const duration_ms = Date.now() - startedAt;
+    if (result === null) {
+      // The provider call returned null — already logged inside the helper. Record as failure.
+      event.record('model.api_failed', {
+        provider,
+        model,
+        duration_ms,
+        reason: 'null_response',
+      }, { level: 'warn' });
+    } else {
+      event.record('model.api_called', {
+        provider,
+        model,
+        duration_ms,
+        response_chars: result.length,
+      });
+    }
+    return result;
+  } catch (error: unknown) {
+    event.record('model.api_failed', {
+      provider,
+      model,
+      duration_ms: Date.now() - startedAt,
+      error: (error as Error)?.message || String(error),
+    }, { level: 'error' });
+    throw error;
   }
-  return callOpenAICompatibleProvider(endpoint, apiKey, model, systemPrompt, userContent, maxTokens);
 };
 
 // ── Session Summary Prompt ──
@@ -535,8 +569,9 @@ export const generateSessionSummary = async (
       return;
     }
 
-    log.info(`Generating summary for session ${sessionId} (${userMessages.length} user msgs, ${transcript.length} chars)`);
+    log.debug(`Generating summary for session ${sessionId} (${userMessages.length} user msgs, ${transcript.length} chars)`);
 
+    const startedAt = Date.now();
     const rawSummary = await callLLM(provider, model, SESSION_SUMMARY_PROMPT, transcript, DEFAULT_MAX_TOKENS, username);
     const summaryData = rawSummary
       ? parseLLMResponse(rawSummary)
@@ -553,9 +588,18 @@ export const generateSessionSummary = async (
     triggerProfileGeneration(provider, model, username);
     await clearNeedsSummaryFlag(sessionId);
 
-    log.info(`Summary complete for session ${sessionId} (date: ${summaryDate})`);
+    log.debug(`Summary complete for session ${sessionId} (date: ${summaryDate})`);
+    event.record('background.completed', {
+      job: 'session_summary',
+      duration_ms: Date.now() - startedAt,
+      used_fallback: !rawSummary,
+    }, { session_id: sessionId });
   } catch (error: unknown) {
     log.error(`Error generating summary for ${sessionId}:`, error);
+    event.record('background.failed', {
+      job: 'session_summary',
+      error: (error as Error)?.message || String(error),
+    }, { level: 'error', session_id: sessionId });
   } finally {
     inFlightSummaries.delete(sessionId);
   }

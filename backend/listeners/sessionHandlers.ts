@@ -22,6 +22,7 @@ import {
 import { getCurrentAssistantMessageId, resetMessageTracking } from './messageHandlers.js';
 import { onSessionIdle as channelOnSessionIdle } from '../channels/channelRouter.js';
 import { createLogger } from '../utils/logger.js';
+import { event } from '../services/analytics/index.js';
 const log = createLogger('SESSION');
 
 export interface SessionStatusProperties {
@@ -63,8 +64,13 @@ export const handleSessionStatus = (properties: SessionStatusProperties, session
  */
 export const handleSessionIdle = async (sessionState: SessionState): Promise<void> => {
   const sessionId = sessionState.sessionId;
-  log.info(`Session idle (${sessionId})`);
+  log.debug(`Session idle (${sessionId})`);
   sessionState.wasCancelled = false;
+
+  event.record('session.idle', {}, {
+    user_id: sessionState.userId,
+    session_id: sessionId,
+  });
 
   // Cancel any pending fetch-failed watchdog — OpenCode recovered naturally
   if (sessionState.fetchFailedWatchdog) {
