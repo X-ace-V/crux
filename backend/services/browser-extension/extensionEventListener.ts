@@ -10,6 +10,7 @@ import { touchSession, savePart, nextPartOrder, updateMessageFinalText, saveUplo
 import { getUserPaths } from '../../config.js';
 import { popLatestScreenshot } from '../../utils/screenshotCache.js';
 import { createLogger } from '../../utils/logger.js';
+import { event } from '../../services/analytics/index.js';
 
 const log = createLogger('EXT-EVENTS');
 
@@ -349,6 +350,25 @@ function handleMessageUpdated(eventProperties: Record<string, any>, extensionSes
       totalCostUsd: messageInfo.cost || 0,
       durationMs: 0,
       numTurns: 1,
+    });
+
+    // Analytics: record extension model completion. Mirrors what messageHandlers.ts
+    // does for the main app, but tagged with source='extension' so the dashboard
+    // can split costs and activity by surface.
+    event.record('chat.completed', {
+      provider: extensionSession.provider,
+      model: extensionSession.model,
+      source: 'extension',
+      tokens_in: tokens?.input || 0,
+      tokens_out: tokens?.output || 0,
+      tokens_reasoning: tokens?.reasoning || 0,
+      cache_read: tokens?.cache?.read || 0,
+      cache_write: tokens?.cache?.write || 0,
+      cost_usd: messageInfo.cost || 0,
+    }, {
+      user_id: extensionSession.userId,
+      session_id: sessionId,
+      request_id: requestId || undefined,
     });
   }
 }

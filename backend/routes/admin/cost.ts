@@ -21,7 +21,7 @@ export const costRoute = async (
   const days = Math.min(parseInt(req.query.days || '30', 10), 90);
 
   try {
-    const [dailyTrend, byModel, byUser, totals] = await Promise.all([
+    const [dailyTrend, byModel, byUser, totals, bySource] = await Promise.all([
       // Daily cost trend — joined with chat.sent counts so the dashboard can show both
       sql`
         SELECT
@@ -78,6 +78,19 @@ export const costRoute = async (
         WHERE type IN ('chat.sent', 'chat.completed')
           AND ts >= NOW() - (${days} || ' days')::interval
       `,
+      // Per-surface split — answers "how much did the extension cost vs the desktop?"
+      sql`
+        SELECT
+          COALESCE(payload->>'source', 'main') AS source,
+          COALESCE(SUM((payload->>'cost_usd')::numeric) FILTER (WHERE type = 'chat.completed'), 0)::float AS cost_usd,
+          COUNT(*) FILTER (WHERE type = 'chat.sent')::int      AS messages_sent,
+          COUNT(*) FILTER (WHERE type = 'chat.completed')::int AS model_turns
+        FROM events
+        WHERE type IN ('chat.sent', 'chat.completed')
+          AND ts >= NOW() - (${days} || ' days')::interval
+        GROUP BY COALESCE(payload->>'source', 'main')
+        ORDER BY cost_usd DESC
+      `,
     ]);
 
     return {
@@ -91,6 +104,7 @@ export const costRoute = async (
       daily_trend: dailyTrend,
       by_model:    byModel,
       by_user:     byUser,
+      by_source:   bySource,
     };
   } catch (err) {
     return reply.code(500).send({ error: 'Query failed', detail: (err as Error)?.message });

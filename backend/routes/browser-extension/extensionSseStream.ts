@@ -36,6 +36,7 @@ export const streamRoute = (
   let extensionSession = getSessionForUser(sessionId, username);
   if (!extensionSession) {
     // Create a placeholder owned by this user — will be populated when act is called
+    const userId = (req as any).authUser?.id ?? null;
     const placeholderSession: ExtensionSession = {
       id: sessionId,
       projectId: '',
@@ -45,6 +46,7 @@ export const streamRoute = (
       provider: '',
       model: '',
       username,
+      userId,
       opencodeState: null,
       messages: [],
       sseClients: new Set(),

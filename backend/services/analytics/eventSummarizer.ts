@@ -22,6 +22,9 @@ export interface Summary {
   icon: string;
   /** Visual category — drives color */
   category: 'auth' | 'chat' | 'mcp' | 'system' | 'error' | 'unknown';
+  /** Surface the event came from. 'extension' = browser extension chat,
+   *  'main' = the desktop app, undefined = system events with no surface. */
+  source?: 'main' | 'extension';
 }
 
 const fmtCost = (n: number): string => {
@@ -48,8 +51,17 @@ const friendlyModel = (m: string | undefined): string => {
 
 export const summarizeEvent = (event: RawEvent): Summary => {
   const p = event.payload || {};
+  // chat events tag themselves with payload.source. For everything else
+  // we leave source undefined so the UI doesn't render a meaningless badge.
+  const source: 'main' | 'extension' | undefined =
+    p.source === 'extension' ? 'extension' :
+    p.source === 'main'      ? 'main' :
+    undefined;
 
-  switch (event.type) {
+  // Wrap the whole switch so any future event type automatically picks up
+  // the source field if its payload has one — no per-case bookkeeping.
+  const compute = (): Summary => {
+    switch (event.type) {
     // ── Auth ──
     case 'user.signed_up': {
       const method = (p.method as string) || 'email';
@@ -166,19 +178,23 @@ export const summarizeEvent = (event: RawEvent): Summary => {
     }
 
     // ── Errors (generic) ──
-    default: {
-      if (event.level === 'error') {
+      default: {
+        if (event.level === 'error') {
+          return {
+            title: event.type.replace(/[._]/g, ' '),
+            icon: 'AlertCircle',
+            category: 'error',
+          };
+        }
         return {
           title: event.type.replace(/[._]/g, ' '),
-          icon: 'AlertCircle',
-          category: 'error',
+          icon: 'Activity',
+          category: 'unknown',
         };
       }
-      return {
-        title: event.type.replace(/[._]/g, ' '),
-        icon: 'Activity',
-        category: 'unknown',
-      };
     }
-  }
+  };
+
+  const result = compute();
+  return source ? { ...result, source } : result;
 };

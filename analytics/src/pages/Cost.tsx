@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ChevronRight, Info } from 'lucide-react'
+import { ChevronRight, Info, Puzzle, Monitor } from 'lucide-react'
 import { useApi } from '../hooks/useApi'
 import { PageHeader } from '../components/PageHeader'
 import { Card } from '../components/Card'
@@ -50,8 +50,61 @@ export const Cost = () => {
             />
           </div>
 
+          {/* By surface — extension vs desktop */}
+          {data.by_source.length > 0 && (
+            <div className="mb-6 lg:mb-8 rise-in rise-in-2">
+              <Card
+                title="Spend by surface"
+                subtitle="Where users are chatting from — desktop app vs browser extension"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--color-divider)]">
+                  {(['main', 'extension'] as const).map((source) => {
+                    const row = data.by_source.find((s) => s.source === source)
+                    const cost = row?.cost_usd ?? 0
+                    const messages = row?.messages_sent ?? 0
+                    const turns = row?.model_turns ?? 0
+                    const pct = data.totals.total_cost_usd > 0
+                      ? (cost / data.totals.total_cost_usd) * 100
+                      : 0
+                    const Icon = source === 'extension' ? Puzzle : Monitor
+                    const label = source === 'extension' ? 'Browser extension' : 'Desktop app'
+                    const tint = source === 'extension'
+                      ? 'var(--color-chart-3)'
+                      : 'var(--color-accent)'
+                    return (
+                      <div key={source} className="px-5 lg:px-6 py-5">
+                        <div className="flex items-center gap-2 mb-3">
+                          <div
+                            className="w-7 h-7 rounded-md flex items-center justify-center"
+                            style={{ background: `${tint}20`, color: tint }}
+                          >
+                            <Icon size={14} strokeWidth={2} />
+                          </div>
+                          <div className="label-eyebrow">{label}</div>
+                        </div>
+                        <div className="font-display text-[34px] text-[var(--color-text)] tracking-tight leading-none mb-2">
+                          {fmtCurrency(cost)}
+                        </div>
+                        <div className="h-1 w-full bg-[var(--color-surface-2)] rounded overflow-hidden mb-2">
+                          <div
+                            className="h-full rounded transition-all duration-700"
+                            style={{ width: `${pct}%`, background: tint }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-[var(--color-text-faint)] tabular-nums">
+                          <span>{messages} messages · {turns} turns</span>
+                          <span>{pct.toFixed(0)}% of total</span>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </Card>
+            </div>
+          )}
+
           {/* Daily spend chart */}
-          <div className="mb-6 lg:mb-8 rise-in rise-in-2">
+          <div className="mb-6 lg:mb-8 rise-in rise-in-3">
             <Card
               title="Daily spend"
               subtitle="Total API cost per day · last 30 days"

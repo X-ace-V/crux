@@ -7,6 +7,7 @@ export interface EventSummary {
   detail?: string
   icon: string                          // lucide icon name
   category: 'auth' | 'chat' | 'mcp' | 'system' | 'error' | 'unknown'
+  source?: 'main' | 'extension'         // chat surface — undefined for system events
 }
 
 // ─── Overview ───
@@ -154,6 +155,12 @@ export interface CostResponse {
   }>
   by_user: Array<{
     user_id: string
+    cost_usd: number
+    messages_sent: number
+    model_turns: number
+  }>
+  by_source: Array<{
+    source: 'main' | 'extension'
     cost_usd: number
     messages_sent: number
     model_turns: number

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Search, RefreshCw } from 'lucide-react'
+import { Search, RefreshCw, Puzzle, Monitor, Layers } from 'lucide-react'
 import { useApi } from '../hooks/useApi'
 import { PageHeader } from '../components/PageHeader'
 import { Card } from '../components/Card'
@@ -7,13 +7,17 @@ import { Empty, Loading, ErrorMessage } from '../components/Empty'
 import { EventRow } from '../components/EventRow'
 import type { ActivityResponse } from '../types'
 
+type SourceFilter = '' | 'main' | 'extension'
+
 export const Activity = () => {
   const [type, setType] = useState('')
   const [level, setLevel] = useState<'' | 'info' | 'warn' | 'error'>('')
+  const [source, setSource] = useState<SourceFilter>('')
 
   const params = new URLSearchParams()
-  if (type)  params.set('type', type)
-  if (level) params.set('level', level)
+  if (type)   params.set('type', type)
+  if (level)  params.set('level', level)
+  if (source) params.set('source', source)
   params.set('limit', '200')
 
   const { data, loading, error, refetch } = useApi<ActivityResponse>(`/admin/activity?${params.toString()}`, 15_000)
@@ -34,6 +38,13 @@ export const Activity = () => {
           </button>
         }
       />
+
+      {/* Source pills */}
+      <div className="rise-in mb-3 flex flex-wrap gap-1.5">
+        <SourcePill icon={Layers}  label="All surfaces" active={source === ''}          onClick={() => setSource('')} />
+        <SourcePill icon={Monitor} label="Desktop app"  active={source === 'main'}      onClick={() => setSource('main')} />
+        <SourcePill icon={Puzzle}  label="Browser ext"  active={source === 'extension'} onClick={() => setSource('extension')} />
+      </div>
 
       {/* Filters */}
       <div className="rise-in flex flex-col sm:flex-row gap-2 mb-4">
@@ -79,3 +90,24 @@ export const Activity = () => {
     </div>
   )
 }
+
+interface SourcePillProps {
+  icon: typeof Puzzle
+  label: string
+  active: boolean
+  onClick: () => void
+}
+
+const SourcePill = ({ icon: Icon, label, active, onClick }: SourcePillProps) => (
+  <button
+    onClick={onClick}
+    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-medium border transition-colors ${
+      active
+        ? 'bg-[var(--color-surface-hi)] border-[var(--color-accent)]/40 text-[var(--color-accent)]'
+        : 'bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-text-dim)] hover:text-[var(--color-text)] hover:border-[var(--color-border-hi)]'
+    }`}
+  >
+    <Icon size={12} strokeWidth={2} />
+    {label}
+  </button>
+)

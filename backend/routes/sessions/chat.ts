@@ -504,6 +504,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       provider,
       model,
       agent,
+      source: 'main',
       images: images?.length || 0,
       mcp_id: mcpId || null,
       is_first_message: isFirstMessage,

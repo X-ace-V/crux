@@ -40,6 +40,7 @@ export interface ExtensionSession {
   provider: string;
   model: string;
   username: string;
+  userId: string | null;  // UUID — needed by analytics so events correlate with main app users
   opencodeState: SessionState | null;
   messages: ExtensionMessage[];
   sseClients: Set<ServerResponse>;

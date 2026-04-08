@@ -136,6 +136,7 @@ export const createProjectSessionRoute = async (
 
   const sessionId = `agent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
+  const userId = (req as any).authUser?.id ?? null;
   const session: ExtensionSession = {
     id: sessionId,
     projectId,
@@ -145,6 +146,7 @@ export const createProjectSessionRoute = async (
     provider: '',
     model: '',
     username,
+    userId,
     opencodeState: null,
     messages: [],
     sseClients: new Set(),

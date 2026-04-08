@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import * as Icons from 'lucide-react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight, Puzzle, Monitor } from 'lucide-react'
 import type { ActivityEvent } from '../types'
 import { fmtRelative, fmtDateTime } from '../lib/format'
 
@@ -50,6 +50,7 @@ export const EventRow = ({ event, hideUser = false }: EventRowProps) => {
             <span className="text-[13px] font-medium text-[var(--color-text)]">
               {event.summary.title}
             </span>
+            {event.summary.source && <SourceBadge source={event.summary.source} />}
             {event.summary.detail && (
               <span className="text-[11px] text-[var(--color-text-dim)] font-mono">
                 {event.summary.detail}
@@ -98,5 +99,32 @@ export const EventRow = ({ event, hideUser = false }: EventRowProps) => {
         </div>
       )}
     </li>
+  )
+}
+
+/**
+ * Small pill that distinguishes browser-extension chats from main-app chats.
+ * Renders inline next to the event title.
+ */
+const SourceBadge = ({ source }: { source: 'main' | 'extension' }) => {
+  if (source === 'extension') {
+    return (
+      <span
+        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] uppercase tracking-wider font-medium border border-[var(--color-chart-3)]/30 bg-[var(--color-chart-3)]/10 text-[var(--color-chart-3)]"
+        title="Sent from the Crux browser extension"
+      >
+        <Puzzle size={9} strokeWidth={2.25} />
+        Extension
+      </span>
+    )
+  }
+  return (
+    <span
+      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] uppercase tracking-wider font-medium border border-[var(--color-border)] bg-[var(--color-surface-2)] text-[var(--color-text-dim)]"
+      title="Sent from the Crux desktop app"
+    >
+      <Monitor size={9} strokeWidth={2.25} />
+      Desktop
+    </span>
   )
 }

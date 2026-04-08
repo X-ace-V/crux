@@ -525,6 +525,7 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
         model,
         provider: sessionState.currentProvider,
         agent: sessionState.activeAgent,
+        source: 'main',
         tokens_in: input,
         tokens_out: output,
         tokens_reasoning: reasoning,
