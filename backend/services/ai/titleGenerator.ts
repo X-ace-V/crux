@@ -10,53 +10,56 @@ const log = createLogger('TITLE');
 // ── Limits ──
 
 const DEFAULT_TITLE = 'New conversation';
-const MAX_TITLE_LENGTH = 50;
-const TITLE_MAX_TOKENS = 60;
+const MAX_TITLE_LENGTH = 60;
+const MIN_TITLE_WORDS = 3;
+const MAX_TITLE_WORDS = 6;
+const TITLE_MAX_TOKENS = 40;
 
 // ── Prompt ──
 
 const TITLE_PROMPT = `You are a title generator. You output ONLY a thread title. Nothing else.
 
 <task>
-Generate a brief title that would help the user find this conversation later.
+Generate a brief, descriptive title that would help the user find this conversation later.
 
-Follow all rules in <rules>
+Follow all rules in <rules>.
 Use the <examples> so you know what a good title looks like.
 Your output must be:
 - A single line
-- ≤50 characters
-- No explanations
+- Between ${MIN_TITLE_WORDS} and ${MAX_TITLE_WORDS} words (inclusive) — never fewer, never more
+- No explanations, no quotes, no trailing punctuation
 </task>
 
 <rules>
-- Title must be grammatically correct and read naturally - no word salad
-- Never include tool names in the title (e.g. "read tool", "bash tool", "edit tool")
-- Focus on the main topic or question the user needs to retrieve
-- Vary your phrasing - avoid repetitive patterns like always starting with "Analyzing"
-- When a file is mentioned, focus on WHAT the user wants to do WITH the file, not just that they shared it
-- Keep exact: technical terms, numbers, filenames, HTTP codes
-- Remove: the, this, my, a, an
-- Never assume tech stack
-- Never use tools
-- NEVER respond to questions, just generate a title for the conversation
-- The title should NEVER include "summarizing" or "generating" when generating a title
-- DO NOT SAY YOU CANNOT GENERATE A TITLE OR COMPLAIN ABOUT THE INPUT
-- Always output something meaningful, even if the input is minimal.
-- If the user message is short or conversational (e.g. "hello", "lol", "what's up", "hey"):
-  → create a title that reflects the user's tone or intent (such as Greeting, Quick check-in, Light chat, Intro message, etc.)
+- Length: title MUST be ${MIN_TITLE_WORDS}–${MAX_TITLE_WORDS} words. One- or two-word titles are forbidden.
+- Title must be grammatically correct and read naturally — no word salad, no gibberish.
+- Be specific and concrete. Capture the actual subject, task, or question — not vague labels like "Greeting", "Hello", "Question", "Help", or "Chat".
+- Focus on the main topic, intent, or task the user wants to retrieve later.
+- Never include tool names (e.g. "read tool", "bash tool", "edit tool").
+- When a file is mentioned, focus on WHAT the user wants to do WITH the file, not just that they shared it.
+- Keep exact: technical terms, numbers, filenames, HTTP codes.
+- Drop filler words: the, this, my, a, an.
+- Vary phrasing — avoid always starting with "Analyzing" or "Debugging".
+- Never assume a tech stack that wasn't mentioned.
+- Never use tools. Never respond to the user's question — only output the title.
+- Never include "summarizing" or "generating" in the title.
+- Do NOT refuse or complain about the input. Always output a meaningful ${MIN_TITLE_WORDS}–${MAX_TITLE_WORDS}-word title.
+- If the input is short or conversational (e.g. "hello", "hey", "lol", "what's up"), infer a plausible intent and produce a concrete ${MIN_TITLE_WORDS}–${MAX_TITLE_WORDS}-word title such as "Casual greeting and intro" or "Initial chat opening message". Never output a single word like "Greeting".
 </rules>
 
 <examples>
 "debug 500 errors in production" → Debugging production 500 errors
-"refactor user service" → Refactoring user service
-"why is app.js failing" → app.js failure investigation
-"implement rate limiting" → Rate limiting implementation
-"how do I connect postgres to my API" → Postgres API connection
-"best practices for React hooks" → React hooks best practices
-"@src/auth.ts can you add refresh token support" → Auth refresh token support
-"@utils/parser.ts this is broken" → Parser bug fix
-"look at @config.json" → Config review
+"refactor user service" → Refactoring the user service
+"why is app.js failing" → Investigating app.js failure cause
+"implement rate limiting" → Implementing API rate limiting
+"how do I connect postgres to my API" → Connecting Postgres to API
+"best practices for React hooks" → React hooks best practices guide
+"@src/auth.ts can you add refresh token support" → Adding auth refresh token support
+"@utils/parser.ts this is broken" → Fixing parser.ts bug
+"look at @config.json" → Reviewing config.json contents
 "@App.tsx add dark mode toggle" → Dark mode toggle in App
+"hello" → Casual greeting and introduction
+"hey what's up" → Friendly check-in message
 </examples>`;
 
 // ── Provider Configuration ──
@@ -67,7 +70,7 @@ const TITLE_MODELS: Record<string, string> = {
   anthropic: 'claude-3-haiku',
   grok: 'grok-4.1-fast',
   groq: 'gemma2-9b-it',
-  openrouter: 'openai/gpt-oss-20b',
+  openrouter: 'google/gemini-2.5-flash-lite',
 };
 
 const TITLE_PROVIDERS = Object.keys(TITLE_MODELS);
@@ -80,22 +83,35 @@ const buildProviderPriority = (activeProvider?: string): string[] => {
   return [activeProvider, ...TITLE_PROVIDERS.filter((provider) => provider !== activeProvider)];
 };
 
+// Words inside the [MIN, MAX] window are returned as-is; longer outputs are
+// truncated to MAX_TITLE_WORDS, shorter ones fall back to DEFAULT_TITLE so we
+// never persist a one-word "Greeting"-style title.
+const enforceWordWindow = (cleanedTitle: string): string | null => {
+  const words = cleanedTitle.split(/\s+/).filter(Boolean);
+  if (words.length < MIN_TITLE_WORDS) return null;
+  if (words.length > MAX_TITLE_WORDS) return words.slice(0, MAX_TITLE_WORDS).join(' ');
+  return words.join(' ');
+};
+
 const normalizeGeneratedTitle = (generatedTitle: string | null): string => {
   if (!generatedTitle) {
     return DEFAULT_TITLE;
   }
 
-  const normalizedTitle = generatedTitle
+  const cleanedTitle = generatedTitle
     .trim()
     .replace(/^["']|["']$/g, '')
     .replace(/\n.*/g, '')
+    .replace(/[.!?,;:]+$/g, '')
+    .trim()
     .slice(0, MAX_TITLE_LENGTH);
 
-  if (!normalizedTitle || normalizedTitle.length < 2) {
+  const windowedTitle = enforceWordWindow(cleanedTitle);
+  if (!windowedTitle) {
     return DEFAULT_TITLE;
   }
 
-  return normalizedTitle;
+  return windowedTitle;
 };
 
 export const generateTitle = async (
