@@ -3,7 +3,6 @@ import { useState, useEffect, useMemo, lazy, Suspense, memo} from 'react';
 import { useTheme } from '../../../context/ThemeContext';
 import ExcalidrawIcon from '../../../assets/Excalidraw.svg';
 import ExpandWhite from '../../../assets/expand-white.svg';
-import ExpandBlack from '../../../assets/expand-black.svg';
 import { ExpandedOverlay } from './shared';
 import type { McpAppCardProps } from './shared';
 
@@ -106,7 +105,6 @@ const ExcalidrawCard = ({ app }: McpAppCardProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const [expanded, setExpanded] = useState(false);
-  const expandIcon = isDark ? ExpandWhite : ExpandBlack;
 
   const elements = useMemo(() => processElements(app.elements), [app.elements]);
 
@@ -144,7 +142,7 @@ const ExcalidrawCard = ({ app }: McpAppCardProps) => {
 
   const cardContent = (
     <div
-      className={`rounded-xl overflow-hidden border ${
+      className={`relative group rounded-xl overflow-hidden border ${
         isDark ? 'border-[#333]' : 'border-[#e0e0e0]'
       }`}
       style={{ width: '100%' }}
@@ -152,6 +150,13 @@ const ExcalidrawCard = ({ app }: McpAppCardProps) => {
       <div className="bg-white" style={{ height: expanded ? '80vh' : '350px' }}>
         {excalidrawContent}
       </div>
+      <button
+        onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}
+        className="absolute top-2.5 right-2.5 w-8 h-8 flex items-center justify-center rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:bg-black/70 z-10"
+        title={expanded ? 'Collapse' : 'Expand'}
+      >
+        <img src={ExpandWhite} alt="" className="w-3.5 h-3.5 select-none" draggable={false} />
+      </button>
     </div>
   );
 

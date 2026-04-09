@@ -2,7 +2,6 @@ import { useState, useEffect, memo} from 'react';
 import { useTheme } from '../../../context/ThemeContext';
 import CanvaIcon from '../../../assets/canva.svg';
 import ExpandWhite from '../../../assets/expand-white.svg';
-import ExpandBlack from '../../../assets/expand-black.svg';
 import { openExternalUrl } from '../../../utils/openExternal';
 import { ExpandedOverlay, useZoom, ZoomControls } from './shared';
 import type { McpAppCardProps } from './shared';
@@ -10,7 +9,6 @@ import type { McpAppCardProps } from './shared';
 const CanvaCard = ({ app }: McpAppCardProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
-  const expandIcon = isDark ? ExpandWhite : ExpandBlack;
 
   const candidates = app.candidates;
   const hasCandidates = candidates && candidates.length > 0;
@@ -48,11 +46,18 @@ const CanvaCard = ({ app }: McpAppCardProps) => {
 
   const cardContent = (
     <div
-      className={`rounded-xl overflow-hidden border ${
+      className={`relative group rounded-xl overflow-hidden border ${
         isDark ? 'border-[#333]' : 'border-[#e0e0e0]'
       }`}
       style={{ width: '100%' }}
     >
+      <button
+        onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}
+        className="absolute top-2.5 left-2.5 w-8 h-8 flex items-center justify-center rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:bg-black/70 z-20"
+        title={expanded ? 'Collapse' : 'Expand'}
+      >
+        <img src={ExpandWhite} alt="" className="w-3.5 h-3.5 select-none" draggable={false} />
+      </button>
       <div
         className={`flex ${isDark ? 'bg-[#1a1a1a]' : 'bg-[#f5f5f5]'}`}
         style={{ height: expanded ? '75vh' : '320px' }}

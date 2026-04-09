@@ -4,13 +4,15 @@ import api from '../../../api/axiosClient';
 import RemotionIcon from '../../../assets/remotion.png';
 import ExpandWhite from '../../../assets/expand-white.svg';
 import ExpandBlack from '../../../assets/expand-black.svg';
+import CodeWhite from '../../../assets/code-white.svg';
+import OpenEyeWhite from '../../../assets/open-eye-white.svg';
+import OpenEye from '../../../assets/open-eye.svg';
 import { ExpandedOverlay } from './shared';
 import type { McpAppCardProps } from './shared';
 
 const RemotionCard = ({ app }: McpAppCardProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
-  const expandIcon = isDark ? ExpandWhite : ExpandBlack;
   const [expanded, setExpanded] = useState(false);
   const [showCode, setShowCode] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
@@ -107,7 +109,7 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
 
   const cardContent = (
     <div
-      className={`rounded-xl overflow-hidden border ${
+      className={`relative group rounded-xl overflow-hidden border ${
         isDark ? 'border-[#333]' : 'border-[#e0e0e0]'
       }`}
       style={{ width: '100%' }}
@@ -119,19 +121,39 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
         {showCode ? (
           <div className="relative h-full flex flex-col">
             <div className="flex items-center justify-between px-3 py-1.5 shrink-0" style={{ borderBottom: isDark ? '1px solid #333' : '1px solid #e0e0e0' }}>
-              <span className={`text-xs font-family-satoshi ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
+              <span className={`text-xs font-family-satoshi truncate ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
                 {app.filePath || 'Remotion Component'} {sourceCode.length > 0 && `\u2022 ${(sourceCode.length / 1024).toFixed(1)} KB`}
               </span>
-              <button
-                onClick={handleCopyCode}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs font-family-satoshi cursor-pointer transition-all ${
-                  codeCopied
-                    ? 'bg-green-500/20 text-green-400'
-                    : isDark ? 'bg-white/10 text-gray-300 hover:bg-white/15' : 'bg-black/5 text-gray-600 hover:bg-black/10'
-                }`}
-              >
-                {codeCopied ? 'Copied!' : 'Copy'}
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => setShowCode(false)}
+                  title="Show preview"
+                  className={`w-6 h-6 flex items-center justify-center rounded cursor-pointer transition-all ${
+                    isDark ? 'bg-white/10 hover:bg-white/15' : 'bg-black/5 hover:bg-black/10'
+                  }`}
+                >
+                  <img src={isDark ? OpenEyeWhite : OpenEye} alt="" className="w-3 h-3 select-none" draggable={false} />
+                </button>
+                <button
+                  onClick={() => setExpanded((v) => !v)}
+                  title={expanded ? 'Collapse' : 'Expand'}
+                  className={`w-6 h-6 flex items-center justify-center rounded cursor-pointer transition-all ${
+                    isDark ? 'bg-white/10 hover:bg-white/15' : 'bg-black/5 hover:bg-black/10'
+                  }`}
+                >
+                  <img src={isDark ? ExpandWhite : ExpandBlack} alt="" className="w-3 h-3 select-none" draggable={false} />
+                </button>
+                <button
+                  onClick={handleCopyCode}
+                  className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs font-family-satoshi cursor-pointer transition-all ${
+                    codeCopied
+                      ? 'bg-green-500/20 text-green-400'
+                      : isDark ? 'bg-white/10 text-gray-300 hover:bg-white/15' : 'bg-black/5 text-gray-600 hover:bg-black/10'
+                  }`}
+                >
+                  {codeCopied ? 'Copied!' : 'Copy'}
+                </button>
+              </div>
             </div>
             <pre
               className={`flex-1 overflow-auto p-3 text-xs font-mono leading-relaxed ${
@@ -190,6 +212,25 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
                 title={`Remotion: ${compositionId}`}
                 style={{ backgroundColor: '#0a0a0a' }}
               />
+            )}
+
+            {hasSource && (
+              <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                <button
+                  onClick={(e) => { e.stopPropagation(); setShowCode(true); }}
+                  className="w-8 h-8 flex items-center justify-center rounded-full bg-black/50 cursor-pointer hover:bg-black/70"
+                  title="View code"
+                >
+                  <img src={CodeWhite} alt="" className="w-3.5 h-3.5 select-none" draggable={false} />
+                </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}
+                  className="w-8 h-8 flex items-center justify-center rounded-full bg-black/50 cursor-pointer hover:bg-black/70"
+                  title={expanded ? 'Collapse' : 'Expand'}
+                >
+                  <img src={ExpandWhite} alt="" className="w-3.5 h-3.5 select-none" draggable={false} />
+                </button>
+              </div>
             )}
           </div>
         )}

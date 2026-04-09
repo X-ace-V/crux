@@ -3,7 +3,6 @@ import { useTheme } from '../../../context/ThemeContext';
 import api, { API_BASE_URL } from '../../../api/axiosClient';
 import StitchIcon from '../../../assets/stitch.svg';
 import ExpandWhite from '../../../assets/expand-white.svg';
-import ExpandBlack from '../../../assets/expand-black.svg';
 import { openExternalUrl } from '../../../utils/openExternal';
 import { ExpandedOverlay, useZoom, ZoomControls } from './shared';
 import type { McpAppCardProps } from './shared';
@@ -45,7 +44,6 @@ const TabButton = memo(({ tab, label, activeTab, isDark, onSelect }: {
 const StitchCard = ({ app }: McpAppCardProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
-  const expandIcon = isDark ? ExpandWhite : ExpandBlack;
   const [expanded, setExpanded] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [imgErrors, setImgErrors] = useState<Set<number>>(new Set());
@@ -238,11 +236,18 @@ const StitchCard = ({ app }: McpAppCardProps) => {
 
   const cardContent = (
     <div
-      className={`rounded-xl overflow-hidden border ${
+      className={`relative group rounded-xl overflow-hidden border ${
         isDark ? 'border-[#333]' : 'border-[#e0e0e0]'
       }`}
       style={{ width: '100%' }}
     >
+      <button
+        onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}
+        className={`absolute top-2.5 ${activeTab === 'image' ? 'right-[125px]' : 'right-2.5'} w-8 h-8 flex items-center justify-center rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:bg-black/70 z-30`}
+        title={expanded ? 'Collapse' : 'Expand'}
+      >
+        <img src={ExpandWhite} alt="" className="w-3.5 h-3.5 select-none" draggable={false} />
+      </button>
       <div
         className={`flex ${isDark ? 'bg-[#1a1a1a]' : 'bg-[#f5f5f5]'}`}
         style={{ height: expanded ? '75vh' : '350px' }}
@@ -284,6 +289,16 @@ const StitchCard = ({ app }: McpAppCardProps) => {
         )}
 
         <div className="flex-1 relative min-w-0 flex flex-col">
+          <div
+            className={`absolute top-2.5 left-2.5 z-20 flex items-center gap-0.5 rounded-lg px-1 py-0.5 backdrop-blur-md shadow-md ${
+              isDark ? 'bg-[#1a1a1a]/85 border border-[#333]' : 'bg-white/85 border border-[#e0e0e0]'
+            }`}
+          >
+            <TabButton tab="preview" label="Preview" activeTab={activeTab} isDark={isDark} onSelect={setActiveTab} />
+            {hasCode && <TabButton tab="code" label="Code" activeTab={activeTab} isDark={isDark} onSelect={setActiveTab} />}
+            <TabButton tab="image" label="Image" activeTab={activeTab} isDark={isDark} onSelect={setActiveTab} />
+          </div>
+
           <div className="flex-1 overflow-hidden">
             {activeTab === 'preview' && <PreviewContent />}
             {activeTab === 'code' && <CodeContent />}
