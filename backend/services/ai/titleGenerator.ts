@@ -13,7 +13,7 @@ const DEFAULT_TITLE = 'New conversation';
 const MAX_TITLE_LENGTH = 60;
 const MIN_TITLE_WORDS = 3;
 const MAX_TITLE_WORDS = 6;
-const TITLE_MAX_TOKENS = 40;
+const TITLE_MAX_TOKENS = 80;
 
 // ── Prompt ──
 
@@ -129,7 +129,7 @@ export const generateTitle = async (
       const model = TITLE_MODELS[provider];
       if (!model) continue;
 
-      generatedTitle = await callLLM(provider, model, TITLE_PROMPT, userMessage, TITLE_MAX_TOKENS, username);
+      generatedTitle = await callLLM(provider, model, TITLE_PROMPT, userMessage, TITLE_MAX_TOKENS, username, true);
       if (generatedTitle) break;
     }
 
@@ -139,8 +139,11 @@ export const generateTitle = async (
     }
 
     const title = normalizeGeneratedTitle(generatedTitle);
-    // PII safety: never log the user message text. The title is model output, also not logged.
-    log.debug('Generated title');
+    if (title === DEFAULT_TITLE) {
+      log.warn(`Title rejected → DEFAULT. Raw LLM output: "${generatedTitle}"`);
+    } else {
+      log.info(`Title: "${title}" (raw: "${generatedTitle}")`);
+    }
     return title;
   } catch (error: unknown) {
     log.error('Generation failed:', error);
