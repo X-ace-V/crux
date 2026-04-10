@@ -19,6 +19,7 @@ import { globalState } from './state.js';
 import { warmUpWhisper } from './services/localWhisper.js';
 import { ensureCruxRootDir } from './services/storage/storage.js';
 import { requireAuth } from './auth/authMiddleware.js';
+import { initDatabase, runDbContextSync } from './services/storage/database.js';
 import {
   stopAllSessions,
 } from './services/session/sessionManager.js';
@@ -146,7 +147,7 @@ const shutdownRegisteredAdapter = async (adapterName: 'telegram' | 'discord' | '
 
 const runBackgroundUserCatchUp = async (): Promise<void> => {
   const userDirectories = fs.readdirSync(CRUX_DATA_DIR, { withFileTypes: true });
-  const { initDatabase, closeDatabase } = await import('./services/storage/database.js');
+  const { runWithUserDb, closeDatabase } = await import('./services/storage/database.js');
   const { catchUpPendingSummaries } = await import('./services/ai/dailySummary.js');
 
   for (const userDirectory of userDirectories) {
@@ -155,8 +156,7 @@ const runBackgroundUserCatchUp = async (): Promise<void> => {
     const userDatabasePath = path.join(CRUX_DATA_DIR, userDirectory.name, USER_DATABASE_FILENAME);
     if (!fs.existsSync(userDatabasePath)) continue;
 
-    await initDatabase(userDirectory.name);
-    await catchUpPendingSummaries();
+    await runWithUserDb(userDirectory.name, () => catchUpPendingSummaries());
     // Close the connection after catch-up to avoid holding resources for inactive users
     closeDatabase(userDirectory.name);
     log.debug('Background catch-up complete for user');
@@ -206,10 +206,41 @@ await fastify.register(rateLimit, {
   }),
 });
 
-// ── Auth ──
-fastify.addHook('onRequest', async (req, reply) => {
-  if (!shouldRequireApiAuth(req.url)) return;
-  await requireAuth(req, reply);
+// ── Auth + per-request DB context ──
+// After auth resolves the user, bind a per-request AsyncLocalStorage scope to
+// the user's slug so every `active()` call inside the route handler resolves
+// to that user's SQLite connection. Two concurrent users can no longer clobber
+// each other because there is no global "active user" — each request gets its
+// own isolated context that flows through awaits automatically.
+//
+// CAREFUL: this hook is callback-style on purpose. AsyncLocalStorage's
+// `enterWith` only mutates the current async resource; if we call it from an
+// `async` hook, the store does NOT propagate to the route handler that runs
+// after the hook resolves. The fix is to call `done()` from inside
+// `dbContext.run(slug, ...)`, which makes Fastify's continuation chain
+// (subsequent hooks + handler) inherit the ALS scope.
+fastify.addHook('onRequest', (req, reply, done) => {
+  if (!shouldRequireApiAuth(req.url)) {
+    done();
+    return;
+  }
+
+  (async () => {
+    await requireAuth(req, reply);
+    if (reply.sent) return null;
+    const slug = (req as any).authUser?.slug;
+    if (!slug) return null;
+    await initDatabase(slug);
+    return slug;
+  })()
+    .then((slug) => {
+      if (slug && !reply.sent) {
+        runDbContextSync(slug, () => done());
+      } else {
+        done();
+      }
+    })
+    .catch((err) => done(err));
 });
 
 // ── Response Logging + Analytics HTTP Sampling ──

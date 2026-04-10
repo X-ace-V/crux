@@ -16,7 +16,7 @@ import { authenticate } from '../services/session/opencode.js';
 import {
   createSession as dbCreateSession,
   addMessages,
-  initDatabase,
+  runWithUserDb,
   getSession as getDbSession,
   updateSession,
 } from '../services/storage/database.js';
@@ -142,6 +142,22 @@ export const onSessionIdle = async (sessionState: SessionState): Promise<void> =
     return;
   }
 
+  // onSessionIdle is invoked by the OpenCode event listener — that's a fresh
+  // async context with no DB scope. Re-bind to the session's user so that
+  // drainPromptBuffer → firePrompt → addMessages/updateSession all hit the
+  // right SQLite file.
+  if (sessionState.username) {
+    return runWithUserDb(sessionState.username, () => onSessionIdleInner(sessionState, sessionId, binding, adapter));
+  }
+  return onSessionIdleInner(sessionState, sessionId, binding, adapter);
+};
+
+const onSessionIdleInner = async (
+  sessionState: SessionState,
+  sessionId: string,
+  binding: ChannelSessionBinding,
+  adapter: ChannelAdapter,
+): Promise<void> => {
   try {
     const pendingIds = getPendingMessageIds(sessionState);
     let combinedText = '';
@@ -285,7 +301,18 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   const approved = await authStrategy(msg);
   if (!approved) return;
 
-  await routeApprovedMessage(msg, adapter);
+  // Resolve the Crux user's slug so we can bind a per-message DB context.
+  // Without this wrapper, any DB call inside the channel pipeline (commands,
+  // AI prompts, session lookups) would either throw "No active database" or
+  // operate on whoever's DB happened to be the last "active" one.
+  const channelUser = await getUser(msg.channelType, msg.channelUserId);
+  const slug = await resolveSlug(channelUser?.cruxUserId ?? null);
+  if (!slug) {
+    log.debug(`No Crux slug for ${msg.channelType}:${msg.channelUserId} — dropping message`);
+    return;
+  }
+
+  await runWithUserDb(slug, () => routeApprovedMessage(msg, adapter));
 };
 
 const routeApprovedMessage = async (
@@ -586,7 +613,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
     log.debug(`Created session ${sessionId} for ${msg.channelType}:${msg.channelUserId}`);
     sessionsNeedingTitle.add(sessionId);
 
-    await initDatabase(resolvedUsername);
+    // DB context is already bound by handleIncomingMessage's runWithUserDb wrapper.
     await dbCreateSession(sessionId, 'sandbox', null, sessionState.sandboxPath, resolvedUsername);
 
     if (sessionState.client && sessionState.opencodeSession && provider && model) {

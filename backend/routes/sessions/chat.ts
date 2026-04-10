@@ -8,7 +8,6 @@ import {
   addMessages,
   updateAssistantMessage,
   updateSession,
-  initDatabase,
 } from '../../services/storage/database.js';
 import { ensureUserDataDir } from '../../services/storage/storage.js';
 import { generateTitle } from '../../services/ai/titleGenerator.js';
@@ -294,7 +293,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
   if (chatSlug) {
     ensureUserDataDir(chatSlug);
-    await initDatabase(chatSlug);
+    // DB context is already bound by the global onRequest hook (server.ts).
   }
 
   // ── Session Resolution ──

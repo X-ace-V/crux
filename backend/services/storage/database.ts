@@ -1,4 +1,5 @@
 // services/database.ts — SQLite backend (better-sqlite3)
+import { AsyncLocalStorage } from 'node:async_hooks';
 import Database from 'better-sqlite3';
 import { getUserPaths } from '../../config.js';
 import { ensureParentDir } from './storage.js';
@@ -52,13 +53,61 @@ interface UserDbConnection {
 }
 
 const connections = new Map<string, UserDbConnection>();
-let activeUsername: string | null = null;
+
+// Per-request DB context. Each Fastify request (or channel handler) runs inside
+// its own AsyncLocalStorage scope, so two concurrent users can never see each
+// other's connection — there is no global "active user" to clobber.
+const dbContext = new AsyncLocalStorage<string>();
 
 const active = (): UserDbConnection => {
-  if (!activeUsername) throw new Error('No active database — call initDatabase first');
-  const connection = connections.get(activeUsername);
-  if (!connection) throw new Error(`Database not initialized for: ${activeUsername}`);
+  const username = dbContext.getStore();
+  if (!username) throw new Error('No active database — wrap your call in runWithUserDb() or use the Fastify hook');
+  const connection = connections.get(username);
+  if (!connection) throw new Error(`Database not initialized for: ${username}`);
   return connection;
+};
+
+/**
+ * Run `fn` inside a DB context bound to `username`. Ensures the connection
+ * exists, then enters an AsyncLocalStorage scope so all subsequent `active()`
+ * calls inside `fn` (including across awaits) resolve to this user's database.
+ *
+ * Use this for any code that touches the DB OUTSIDE a Fastify request —
+ * channel adapters (Telegram/Discord), background jobs, startup catch-up, etc.
+ */
+export const runWithUserDb = async <T>(
+  username: string,
+  fn: () => Promise<T> | T,
+): Promise<T> => {
+  await initDatabase(username);
+  return dbContext.run(username, fn);
+};
+
+/**
+ * Enter a DB context for the rest of the current async chain WITHOUT a callback.
+ *
+ * WARNING: `enterWith` only affects the CURRENT async resource. If you call
+ * this from inside an `async` function, the store will NOT propagate back to
+ * the caller after the function returns. For Fastify hooks, use
+ * `runDbContextSync(username, done)` from a callback-style hook instead.
+ *
+ * Caller MUST have already awaited `initDatabase(username)`.
+ */
+export const enterUserDbContext = (username: string): void => {
+  dbContext.enterWith(username);
+};
+
+/**
+ * Synchronously enter a DB context and invoke `next`. Designed for Fastify
+ * callback-style hooks: passing the hook's `done` callback as `next` causes
+ * the rest of the request lifecycle (subsequent hooks + the route handler) to
+ * run inside the AsyncLocalStorage scope, because Fastify's continuation chain
+ * inherits the async context active when `done` is called.
+ *
+ * Caller MUST have already awaited `initDatabase(username)`.
+ */
+export const runDbContextSync = (username: string, next: () => void): void => {
+  dbContext.run(username, next);
 };
 
 const createTablesOn = (database: Database.Database) => {
@@ -248,8 +297,10 @@ const rowToSession = (row: any, messages: Message[]): ChatSession => ({
 });
 
 /**
- * Initialize per-user SQLite database.
- * Opens a new connection if this user has not been seen, otherwise switches active user.
+ * Ensure a per-user SQLite connection exists. Idempotent — safe to call on
+ * every request. Does NOT change which DB is "active" for the current code
+ * path; that's the job of `runWithUserDb()` / `enterUserDbContext()`.
+ *
  * @param username — the user's slug (folder name under Crux/)
  */
 export const initDatabase = async (username?: string): Promise<void> => {
@@ -257,11 +308,8 @@ export const initDatabase = async (username?: string): Promise<void> => {
     throw new Error('[DATABASE] initDatabase requires a username (per-user SQLite)');
   }
 
-  // Already initialized for this user — just switch active
-  if (connections.has(username)) {
-    activeUsername = username;
-    return;
-  }
+  // Already initialized for this user — nothing to do
+  if (connections.has(username)) return;
 
   const sqlitePath = getUserPaths(username).sqlitePath;
   ensureParentDir(sqlitePath);
@@ -276,7 +324,6 @@ export const initDatabase = async (username?: string): Promise<void> => {
   const newStmts = prepareStatementsOn(newDb);
 
   connections.set(username, { db: newDb, stmts: newStmts });
-  activeUsername = username;
 
   // Path contains username — keep at debug to avoid leaking PII to prod logs
   log.debug('SQLite initialized at', sqlitePath);
@@ -292,7 +339,6 @@ export const closeDatabase = (username: string): void => {
   if (!connection) return;
   try { connection.db.close(); } catch {}
   connections.delete(username);
-  if (activeUsername === username) activeUsername = null;
   // username is PII — drop from message
   log.debug('Closed user database');
 };

@@ -5,7 +5,6 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
 import { ensureUserDataDir } from '../../services/storage/storage.js';
-import { initDatabase } from '../../services/storage/database.js';
 import {
   createSession as smCreateSession,
   canCreateNewSession,
@@ -21,11 +20,68 @@ import { event } from '../../services/analytics/index.js';
 
 const log = createLogger('START_SESSION');
 
-// ── Timing ──
-const CONCURRENT_START_WAIT_MS = 2_000;
+interface StartResult {
+  sessionId: string;
+  username: string;
+  alreadyActive: boolean;
+}
 
-// Prevent concurrent start-session calls from creating duplicate sandboxes
-const startingUsers = new Set<string>();
+// Promise-based per-user lock. Concurrent start-session calls for the same
+// user await the SAME in-flight promise instead of one of them being told
+// "session already starting" with a 409 (which used to leave the frontend in
+// a broken state where follow-up /api/sessions/* requests would land before
+// the boot server was ready).
+const inFlightStarts = new Map<string, Promise<StartResult>>();
+
+const performStart = async (userId: string, username: string): Promise<StartResult> => {
+  ensureUserDataDir(username);
+
+  if (!canCreateNewSession()) {
+    throw Object.assign(new Error('Maximum concurrent sessions reached'), { httpCode: 503 });
+  }
+
+  const bootSessionId = `boot-${crypto.randomUUID()}`;
+  const sessionState = await smCreateSession({
+    sessionId: bootSessionId,
+    userId,
+    username,
+    sandboxMode: true,
+  });
+
+  // username + sandboxPath both contain PII — info gets the opaque session ID, debug gets the path
+  log.info(`Boot sandbox created: ${bootSessionId}`);
+  log.debug(`Boot sandbox path: ${sessionState.sandboxPath}`);
+
+  event.record('session.created', {
+    mode: 'sandbox',
+    source: 'main',
+  }, {
+    user_id: userId,
+    session_id: bootSessionId,
+  });
+
+  const storedKeys = getAllProviderKeys(username);
+  const { provider: firstProvider, model: defaultModel } = getDynamicDefaults(() => storedKeys);
+
+  if (sessionState.client && sessionState.opencodeSession && firstProvider && defaultModel) {
+    sessionState.currentProvider = firstProvider;
+    sessionState.currentModel = defaultModel;
+    const sandboxPrompt = generateSandboxSystemPrompt(defaultModel, firstProvider);
+    await sessionState.client.session.prompt({
+      path: { id: sessionState.opencodeSession.id },
+      body: {
+        noReply: true,
+        parts: [{ type: 'text', text: sandboxPrompt }],
+      },
+    });
+    log.debug(`Sandbox system prompt injected for ${username}`);
+  }
+
+  globalState.bootSessionId = bootSessionId;
+  startEventListener(sessionState);
+
+  return { sessionId: bootSessionId, username, alreadyActive: false };
+};
 
 export const startSessionRoute = async (
   req: FastifyRequest,
@@ -43,85 +99,27 @@ export const startSessionRoute = async (
   if (existingBootId) {
     const existing = smGetSession(existingBootId);
     if (existing && existing.userId === userId) {
-      return {
-        sessionId: existingBootId,
-        username,
-        alreadyActive: true,
-      };
+      return { sessionId: existingBootId, username, alreadyActive: true };
     }
   }
 
-  if (startingUsers.has(userId)) {
-    await new Promise(resolve => setTimeout(resolve, CONCURRENT_START_WAIT_MS));
-    const nowBoot = globalState.bootSessionId;
-    if (nowBoot) {
-      const existingSession = smGetSession(nowBoot);
-      if (existingSession && existingSession.userId === userId) {
-        return { sessionId: nowBoot, username, alreadyActive: true };
-      }
-    }
-    return reply.code(409).send({ error: 'Session already starting' });
+  // Concurrent caller for the same user — await the in-flight start instead
+  // of returning 409. Both callers receive the same boot session ID.
+  let pending = inFlightStarts.get(userId);
+  if (!pending) {
+    pending = performStart(userId, username).finally(() => {
+      inFlightStarts.delete(userId);
+    });
+    inFlightStarts.set(userId, pending);
   }
-  startingUsers.add(userId);
-
-  ensureUserDataDir(username);
-  await initDatabase(username);
-
-  if (!canCreateNewSession()) {
-    return reply.code(503).send({ error: 'Maximum concurrent sessions reached' });
-  }
-
-  const bootSessionId = `boot-${crypto.randomUUID()}`;
 
   try {
-    const sessionState = await smCreateSession({
-      sessionId: bootSessionId,
-      userId,
-      username,
-      sandboxMode: true,
-    });
-
-    // username + sandboxPath both contain PII — info gets the opaque session ID, debug gets the path
-    log.info(`Boot sandbox created: ${bootSessionId}`);
-    log.debug(`Boot sandbox path: ${sessionState.sandboxPath}`);
-
-    event.record('session.created', {
-      mode: 'sandbox',
-      source: 'main',
-    }, {
-      user_id: userId,
-      session_id: bootSessionId,
-    });
-
-    const storedKeys = getAllProviderKeys(username);
-    const { provider: firstProvider, model: defaultModel } = getDynamicDefaults(() => storedKeys);
-
-    if (sessionState.client && sessionState.opencodeSession && firstProvider && defaultModel) {
-      sessionState.currentProvider = firstProvider;
-      sessionState.currentModel = defaultModel;
-      const sandboxPrompt = generateSandboxSystemPrompt(defaultModel, firstProvider);
-      await sessionState.client.session.prompt({
-        path: { id: sessionState.opencodeSession.id },
-        body: {
-          noReply: true,
-          parts: [{ type: 'text', text: sandboxPrompt }],
-        },
-      });
-      log.debug(`Sandbox system prompt injected for ${username}`);
-    }
-
-    globalState.bootSessionId = bootSessionId;
-    startEventListener(sessionState);
-
-    startingUsers.delete(userId);
-    return {
-      sessionId: bootSessionId,
-      username,
-      alreadyActive: false,
-    };
-  } catch (err) {
-    startingUsers.delete(userId);
+    return await pending;
+  } catch (err: any) {
     log.error(`Failed for ${username}:`, err);
-    return reply.code(500).send({ error: 'Failed to start session' });
+    const code = typeof err?.httpCode === 'number' ? err.httpCode : 500;
+    return reply.code(code).send({
+      error: code === 503 ? 'Maximum concurrent sessions reached' : 'Failed to start session',
+    });
   }
 };

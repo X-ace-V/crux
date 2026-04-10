@@ -9,7 +9,6 @@ import {
   updateSession,
   deleteSession,
   getMessages,
-  initDatabase,
 } from '../../services/storage/database.js';
 import { stopSession as smStopSession, getSession as smGetSession, stopUserSessions as smStopUserSessions } from '../../services/session/sessionManager.js';
 import { getUserPaths } from '../../config.js';
@@ -51,11 +50,9 @@ export const listSessionsRoute = async (
   reply: FastifyReply
 ) => {
   try {
-    // Ensure DB is initialized (frontend requests sessions before any chat happens)
+    // DB context is set by the global onRequest hook (server.ts) once auth resolves.
     const username = (req as any).authUser?.slug;
-    if (username) {
-      await initDatabase(username);
-    } else {
+    if (!username) {
       return { sessions: [], nextCursor: null, hasMore: false };
     }
 

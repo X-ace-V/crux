@@ -21,7 +21,7 @@ import {
   createSession as dbCreateSession,
   getAllSessions,
   updateSession,
-  initDatabase,
+  runWithUserDb,
 } from '../services/storage/database.js';
 import { getAllProviderKeys } from '../services/storage/apiKeys.js';
 import { getDynamicDefaults, getDefaultModelForProvider, PROVIDER_MODEL_MAP } from '../config/modelConfig.js';
@@ -204,26 +204,33 @@ export const handleButtonPress = async (
     const channelType = adapter.channelType;
     const ctx = await resolveChannelContext(channelType, userId);
 
-    if (ctx.slug) {
-      await initDatabase(ctx.slug);
-    }
-
     const fakeMsg: ChannelMessage = {
       channelType, channelUserId: userId, displayName: '', text: '',
       isCommand: false, rawMessageId: `btn-${Date.now()}`, timestamp: Date.now(),
     };
 
-    if (action === 'provider') {
-      if (!ctx.slug) return;
-      const storedKeys = getAllProviderKeys(ctx.slug);
-      await switchProvider(value, fakeMsg, adapter, ctx.sessionState, storedKeys);
-    } else if (action === 'model') {
-      await switchModel(value, fakeMsg, adapter, ctx.sessionState);
-    } else if (action === 'cmd') {
-      fakeMsg.text = `/${value}`;
-      fakeMsg.isCommand = true;
-      const parsed = parseCommand(fakeMsg.text);
-      await executeCommand(parsed, fakeMsg, adapter);
+    const dispatch = async () => {
+      if (action === 'provider') {
+        if (!ctx.slug) return;
+        const storedKeys = getAllProviderKeys(ctx.slug);
+        await switchProvider(value, fakeMsg, adapter, ctx.sessionState, storedKeys);
+      } else if (action === 'model') {
+        await switchModel(value, fakeMsg, adapter, ctx.sessionState);
+      } else if (action === 'cmd') {
+        fakeMsg.text = `/${value}`;
+        fakeMsg.isCommand = true;
+        const parsed = parseCommand(fakeMsg.text);
+        await executeCommand(parsed, fakeMsg, adapter);
+      }
+    };
+
+    // Button presses are a separate entry point from message handling — bind
+    // a per-press DB context so any DB calls inside the dispatched action see
+    // the right user.
+    if (ctx.slug) {
+      await runWithUserDb(ctx.slug, dispatch);
+    } else {
+      await dispatch();
     }
   } catch (err) {
     log.error(`Button press failed for ${userId}/${buttonId}:`, err);
@@ -421,7 +428,7 @@ const handleDynamicProjectCommand = async (
       sandboxMode: false,
     });
 
-    await initDatabase(cruxUsername);
+    // DB context is already bound by handleIncomingMessage's runWithUserDb wrapper.
     await dbCreateSession(sessionId, 'opencode', project.path, null, cruxUsername);
     markSessionNeedsTitle(sessionId);
 
@@ -475,8 +482,7 @@ const handleSessionsCommand = async (
       await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
       return;
     }
-    await initDatabase(slug);
-
+    // DB context is already bound by the routeApprovedMessage wrapper.
     const sessions = await getAllSessions();
 
     if (sessions.length === 0) {
@@ -523,8 +529,7 @@ const handleContinueCommand = async (
       await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
       return;
     }
-    await initDatabase(continueSlug);
-
+    // DB context is already bound by the routeApprovedMessage wrapper.
     const sessions = await getAllSessions();
     const match = sessions.find((s) => s.title?.toLowerCase().includes(searchTerm.toLowerCase()));
 
