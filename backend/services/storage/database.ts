@@ -154,6 +154,62 @@ const createTablesOn = (database: Database.Database) => {
     CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);
     CREATE INDEX IF NOT EXISTS idx_message_parts_message ON message_parts(session_id, message_id);
     CREATE INDEX IF NOT EXISTS idx_sessions_needs_summary ON sessions(needs_summary) WHERE needs_summary = 1;
+
+    -- ── Memory layer: per-session gists + tags + FTS5 over gists ──
+    -- IMPORTANT: Memory tables are INDEPENDENT of session lifecycle. Deleting a
+    -- conversation (sessions row) must NOT cascade-delete the memory derived from
+    -- it. Memory is only deleted through /api/memory endpoints or the 30-day TTL.
+    -- This matches ChatGPT/Anthropic's model where memories persist even after
+    -- the source conversation is deleted.
+    CREATE TABLE IF NOT EXISTS session_gists (
+      session_id TEXT PRIMARY KEY,
+      title TEXT,
+      gist_md TEXT NOT NULL,
+      folder_path TEXT,
+      channel TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS session_tags (
+      session_id TEXT NOT NULL,
+      tag TEXT NOT NULL,
+      PRIMARY KEY (session_id, tag)
+    );
+    CREATE INDEX IF NOT EXISTS idx_session_tags_tag ON session_tags(tag);
+
+    -- External-content FTS5 so gists_fts stays in sync without duplicating storage.
+    -- Triggers below propagate inserts/updates/deletes; rebuild via 'INSERT INTO
+    -- session_gists_fts(session_gists_fts) VALUES("rebuild")' if the index drifts.
+    CREATE VIRTUAL TABLE IF NOT EXISTS session_gists_fts USING fts5(
+      title, gist_md,
+      content='session_gists',
+      content_rowid='rowid',
+      tokenize='porter unicode61'
+    );
+
+    CREATE TRIGGER IF NOT EXISTS session_gists_ai AFTER INSERT ON session_gists BEGIN
+      INSERT INTO session_gists_fts(rowid, title, gist_md) VALUES (new.rowid, new.title, new.gist_md);
+    END;
+    CREATE TRIGGER IF NOT EXISTS session_gists_ad AFTER DELETE ON session_gists BEGIN
+      INSERT INTO session_gists_fts(session_gists_fts, rowid, title, gist_md) VALUES('delete', old.rowid, old.title, old.gist_md);
+    END;
+    CREATE TRIGGER IF NOT EXISTS session_gists_au AFTER UPDATE ON session_gists BEGIN
+      INSERT INTO session_gists_fts(session_gists_fts, rowid, title, gist_md) VALUES('delete', old.rowid, old.title, old.gist_md);
+      INSERT INTO session_gists_fts(rowid, title, gist_md) VALUES (new.rowid, new.title, new.gist_md);
+    END;
+
+    -- ── Embeddings: per-gist vector stored as raw f32 BLOB ──
+    -- Model name is pinned per row so a provider switch doesn't silently mix
+    -- incompatible vector spaces; hybrid search skips rows with a model mismatch.
+    -- No FK CASCADE — memory lifecycle is independent of session lifecycle.
+    CREATE TABLE IF NOT EXISTS gist_embeddings (
+      session_id TEXT PRIMARY KEY,
+      vector BLOB NOT NULL,
+      model TEXT NOT NULL,
+      dimensions INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
   `);
 
   // Migration: add user_id column if missing (for existing databases)
@@ -166,6 +222,99 @@ const createTablesOn = (database: Database.Database) => {
 
   // Index on user_id (must come after ALTER in case column was just added)
   database.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);`);
+
+  // Migration: remove ON DELETE CASCADE from memory tables.
+  // Memory is independent of session lifecycle — deleting a conversation must
+  // NOT cascade-delete the memories derived from it. SQLite can't ALTER FK
+  // constraints, so we recreate the tables if they have the old schema.
+  // Safe because CREATE TABLE IF NOT EXISTS above is a no-op for existing tables.
+  migrateMemoryTablesDropCascade(database);
+};
+
+const migrateMemoryTablesDropCascade = (database: Database.Database): void => {
+  // Check if session_gists has an FK with CASCADE by inspecting the table SQL.
+  // If the table was created with our new DDL (no FK), this is a no-op.
+  const tableInfo = database.prepare(
+    `SELECT sql FROM sqlite_master WHERE type='table' AND name='session_gists'`,
+  ).get() as { sql: string } | undefined;
+
+  if (!tableInfo || !tableInfo.sql.includes('ON DELETE CASCADE')) return;
+
+  log.info('Migrating memory tables: removing ON DELETE CASCADE (memory is now independent of sessions)');
+
+  database.exec(`
+    -- Temporarily disable FK enforcement during migration
+    PRAGMA foreign_keys = OFF;
+
+    -- session_gists: recreate without FK CASCADE
+    CREATE TABLE session_gists_new (
+      session_id TEXT PRIMARY KEY,
+      title TEXT,
+      gist_md TEXT NOT NULL,
+      folder_path TEXT,
+      channel TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    INSERT INTO session_gists_new SELECT * FROM session_gists;
+    DROP TABLE session_gists;
+    ALTER TABLE session_gists_new RENAME TO session_gists;
+
+    -- session_tags: recreate without FK CASCADE
+    CREATE TABLE session_tags_new (
+      session_id TEXT NOT NULL,
+      tag TEXT NOT NULL,
+      PRIMARY KEY (session_id, tag)
+    );
+    INSERT INTO session_tags_new SELECT * FROM session_tags;
+    DROP TABLE session_tags;
+    ALTER TABLE session_tags_new RENAME TO session_tags;
+    CREATE INDEX IF NOT EXISTS idx_session_tags_tag ON session_tags(tag);
+
+    -- gist_embeddings: recreate without FK CASCADE
+    CREATE TABLE gist_embeddings_new (
+      session_id TEXT PRIMARY KEY,
+      vector BLOB NOT NULL,
+      model TEXT NOT NULL,
+      dimensions INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    INSERT INTO gist_embeddings_new SELECT * FROM gist_embeddings;
+    DROP TABLE gist_embeddings;
+    ALTER TABLE gist_embeddings_new RENAME TO gist_embeddings;
+
+    -- Rebuild FTS5 index since the backing table was recreated
+    -- (external-content FTS5 tracks rowids which change on table recreation)
+    DROP TRIGGER IF EXISTS session_gists_ai;
+    DROP TRIGGER IF EXISTS session_gists_ad;
+    DROP TRIGGER IF EXISTS session_gists_au;
+    DROP TABLE IF EXISTS session_gists_fts;
+
+    CREATE VIRTUAL TABLE session_gists_fts USING fts5(
+      title, gist_md,
+      content='session_gists',
+      content_rowid='rowid',
+      tokenize='porter unicode61'
+    );
+
+    CREATE TRIGGER session_gists_ai AFTER INSERT ON session_gists BEGIN
+      INSERT INTO session_gists_fts(rowid, title, gist_md) VALUES (new.rowid, new.title, new.gist_md);
+    END;
+    CREATE TRIGGER session_gists_ad AFTER DELETE ON session_gists BEGIN
+      INSERT INTO session_gists_fts(session_gists_fts, rowid, title, gist_md) VALUES('delete', old.rowid, old.title, old.gist_md);
+    END;
+    CREATE TRIGGER session_gists_au AFTER UPDATE ON session_gists BEGIN
+      INSERT INTO session_gists_fts(session_gists_fts, rowid, title, gist_md) VALUES('delete', old.rowid, old.title, old.gist_md);
+      INSERT INTO session_gists_fts(rowid, title, gist_md) VALUES (new.rowid, new.title, new.gist_md);
+    END;
+
+    -- Rebuild the FTS index from current data
+    INSERT INTO session_gists_fts(session_gists_fts) VALUES('rebuild');
+
+    PRAGMA foreign_keys = ON;
+  `);
+
+  log.info('Memory tables migration complete — FK CASCADE removed');
 };
 
 const prepareStatementsOn = (database: Database.Database): PreparedStatements => ({
@@ -794,6 +943,373 @@ export const getSessionsNeedingSummary = async (): Promise<ChatSession[]> => {
   const rows = stmts.getSessionsNeedingSummary.all() as any[];
   // Only load session metadata — messages are loaded lazily by generateSessionSummary
   return rows.map(row => rowToSession(row, []));
+};
+
+/**
+ * Variant of getSessionsNeedingSummary that only returns sessions whose
+ * `updated_at` is older than `idleSeconds` ago. Used by the periodic sweeper
+ * so we never summarize a session the user is mid-typing in.
+ */
+export const getIdleSessionsNeedingSummary = async (idleSeconds: number): Promise<ChatSession[]> => {
+  const { db } = active();
+  const cutoffIso = new Date(Date.now() - idleSeconds * 1000).toISOString();
+  const rows = db.prepare(
+    `SELECT * FROM sessions WHERE needs_summary = 1 AND updated_at < ?`,
+  ).all(cutoffIso) as any[];
+  return rows.map((row) => rowToSession(row, []));
+};
+
+// ── Session Gists / Tags / Memory Search ──
+
+export interface SessionGistRow {
+  sessionId: string;
+  title: string | null;
+  gistMd: string;
+  folderPath: string | null;
+  channel: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SessionGistSearchHit extends SessionGistRow {
+  tags: string[];
+  /** BM25 score — lower = more relevant per FTS5 convention */
+  rank: number;
+}
+
+export const upsertSessionGist = async (gist: {
+  sessionId: string;
+  title: string | null;
+  gistMd: string;
+  folderPath?: string | null;
+  channel?: string | null;
+}): Promise<void> => {
+  const { db } = active();
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO session_gists (session_id, title, gist_md, folder_path, channel, created_at, updated_at)
+    VALUES (@sessionId, @title, @gistMd, @folderPath, @channel, @now, @now)
+    ON CONFLICT(session_id) DO UPDATE SET
+      title = excluded.title,
+      gist_md = excluded.gist_md,
+      folder_path = excluded.folder_path,
+      channel = excluded.channel,
+      updated_at = excluded.updated_at
+  `).run({
+    sessionId: gist.sessionId,
+    title: gist.title,
+    gistMd: gist.gistMd,
+    folderPath: gist.folderPath ?? null,
+    channel: gist.channel ?? null,
+    now,
+  });
+};
+
+export const upsertSessionTags = async (sessionId: string, tags: string[]): Promise<void> => {
+  const { db } = active();
+  const normalizedTags = Array.from(new Set(
+    tags
+      .map((tag) => tag.trim().toLowerCase())
+      .filter((tag) => tag.length > 0 && tag.length <= 64),
+  ));
+
+  const replaceAll = db.transaction((rows: string[]) => {
+    db.prepare(`DELETE FROM session_tags WHERE session_id = ?`).run(sessionId);
+    if (rows.length === 0) return;
+    const insert = db.prepare(`INSERT OR IGNORE INTO session_tags (session_id, tag) VALUES (?, ?)`);
+    for (const tag of rows) insert.run(sessionId, tag);
+  });
+
+  replaceAll(normalizedTags);
+};
+
+export const getSessionGist = async (sessionId: string): Promise<SessionGistRow | null> => {
+  const { db } = active();
+  const row = db.prepare(`SELECT * FROM session_gists WHERE session_id = ?`).get(sessionId) as any;
+  if (!row) return null;
+  return {
+    sessionId: row.session_id,
+    title: row.title,
+    gistMd: row.gist_md,
+    folderPath: row.folder_path,
+    channel: row.channel,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+};
+
+const SEARCH_TAG_BOOST = 0.5;
+
+// FTS5 match syntax is strict: punctuation and operators (AND/OR/NOT/NEAR) break
+// the parser. Split on whitespace, drop anything non-alphanumeric, and OR-join.
+const buildFtsMatchExpression = (rawQuery: string): string | null => {
+  const tokens = rawQuery
+    .toLowerCase()
+    .split(/\s+/)
+    .map((word) => word.replace(/[^a-z0-9_]/g, ''))
+    .filter((word) => word.length >= 2);
+  if (tokens.length === 0) return null;
+  return tokens.map((word) => `${word}*`).join(' OR ');
+};
+
+export const searchSessionGists = async (params: {
+  query: string;
+  limit?: number;
+  tagFilter?: string;
+}): Promise<SessionGistSearchHit[]> => {
+  const { db } = active();
+  const limit = Math.max(1, Math.min(params.limit ?? 5, 20));
+  const matchExpr = buildFtsMatchExpression(params.query);
+
+  // No keyword tokens survive the sanitizer — fall back to tag-only lookup if a
+  // tag was supplied, otherwise return nothing rather than dumping every gist.
+  if (!matchExpr) {
+    if (!params.tagFilter) return [];
+    const rows = db.prepare(`
+      SELECT g.*, 0 AS rank
+      FROM session_gists g
+      JOIN session_tags t ON t.session_id = g.session_id
+      WHERE t.tag = ?
+      ORDER BY g.updated_at DESC
+      LIMIT ?
+    `).all(params.tagFilter.toLowerCase(), limit) as any[];
+    return rows.map((row) => ({
+      sessionId: row.session_id,
+      title: row.title,
+      gistMd: row.gist_md,
+      folderPath: row.folder_path,
+      channel: row.channel,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      tags: [params.tagFilter!.toLowerCase()],
+      rank: 0,
+    }));
+  }
+
+  const tagJoin = params.tagFilter
+    ? 'JOIN session_tags t ON t.session_id = g.session_id AND t.tag = ?'
+    : '';
+  const tagParams = params.tagFilter ? [params.tagFilter.toLowerCase()] : [];
+
+  // FTS5 `bm25()` returns lower = better; subtract SEARCH_TAG_BOOST when a gist
+  // also matches the optional tag filter so tagged hits win ties.
+  const rows = db.prepare(`
+    SELECT g.*, bm25(session_gists_fts) AS rank
+    FROM session_gists_fts
+    JOIN session_gists g ON g.rowid = session_gists_fts.rowid
+    ${tagJoin}
+    WHERE session_gists_fts MATCH ?
+    ORDER BY rank
+    LIMIT ?
+  `).all(...tagParams, matchExpr, limit) as any[];
+
+  if (rows.length === 0) return [];
+
+  const sessionIds = rows.map((row) => row.session_id);
+  const placeholders = sessionIds.map(() => '?').join(',');
+  const tagRows = db.prepare(
+    `SELECT session_id, tag FROM session_tags WHERE session_id IN (${placeholders})`,
+  ).all(...sessionIds) as { session_id: string; tag: string }[];
+
+  const tagsBySession = new Map<string, string[]>();
+  for (const { session_id, tag } of tagRows) {
+    const existing = tagsBySession.get(session_id) ?? [];
+    existing.push(tag);
+    tagsBySession.set(session_id, existing);
+  }
+
+  return rows.map((row) => ({
+    sessionId: row.session_id,
+    title: row.title,
+    gistMd: row.gist_md,
+    folderPath: row.folder_path,
+    channel: row.channel,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    tags: tagsBySession.get(row.session_id) ?? [],
+    rank: (row.rank as number) - (params.tagFilter ? SEARCH_TAG_BOOST : 0),
+  }));
+};
+
+// ── Gist Embeddings ──
+
+export interface GistEmbeddingRow {
+  sessionId: string;
+  vector: Buffer;
+  model: string;
+  dimensions: number;
+  createdAt: string;
+}
+
+export const upsertGistEmbedding = async (params: {
+  sessionId: string;
+  vector: Float32Array;
+  model: string;
+  dimensions: number;
+}): Promise<void> => {
+  const { db } = active();
+  const now = new Date().toISOString();
+  const vectorBlob = Buffer.from(params.vector.buffer);
+  db.prepare(`
+    INSERT INTO gist_embeddings (session_id, vector, model, dimensions, created_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(session_id) DO UPDATE SET
+      vector = excluded.vector,
+      model = excluded.model,
+      dimensions = excluded.dimensions,
+      created_at = excluded.created_at
+  `).run(params.sessionId, vectorBlob, params.model, params.dimensions, now);
+};
+
+/**
+ * Load all embeddings that match the given model. Used for brute-force cosine
+ * search — fine for <100K rows per user. Skips rows with a different model
+ * so we never compare vectors from different embedding spaces.
+ */
+export const getAllGistEmbeddings = async (model: string): Promise<{
+  sessionId: string;
+  vector: Float32Array;
+}[]> => {
+  const { db } = active();
+  const rows = db.prepare(
+    `SELECT session_id, vector, dimensions FROM gist_embeddings WHERE model = ?`,
+  ).all(model) as { session_id: string; vector: Buffer; dimensions: number }[];
+
+  return rows.map((row) => ({
+    sessionId: row.session_id,
+    vector: new Float32Array(row.vector.buffer, row.vector.byteOffset, row.dimensions),
+  }));
+};
+
+// ── Memory Forget Operations ──
+
+export const deleteSessionGist = async (sessionId: string): Promise<boolean> => {
+  const { db } = active();
+  const result = db.prepare(`DELETE FROM session_gists WHERE session_id = ?`).run(sessionId);
+  return result.changes > 0;
+};
+
+export const deleteSessionTags = async (sessionId: string): Promise<void> => {
+  const { db } = active();
+  db.prepare(`DELETE FROM session_tags WHERE session_id = ?`).run(sessionId);
+};
+
+export const deleteGistEmbedding = async (sessionId: string): Promise<void> => {
+  const { db } = active();
+  db.prepare(`DELETE FROM gist_embeddings WHERE session_id = ?`).run(sessionId);
+};
+
+export const getSessionIdsByTag = async (tag: string): Promise<string[]> => {
+  const { db } = active();
+  const rows = db.prepare(
+    `SELECT DISTINCT session_id FROM session_tags WHERE tag = ?`,
+  ).all(tag) as { session_id: string }[];
+  return rows.map((row) => row.session_id);
+};
+
+export const getAllUserTags = async (): Promise<{ tag: string; count: number }[]> => {
+  const { db } = active();
+  const rows = db.prepare(
+    `SELECT tag, COUNT(*) AS count FROM session_tags GROUP BY tag ORDER BY count DESC`,
+  ).all() as { tag: string; count: number }[];
+  return rows;
+};
+
+export const deleteAllGists = async (): Promise<number> => {
+  const { db } = active();
+  const result = db.prepare(`DELETE FROM session_gists`).run();
+  return result.changes;
+};
+
+export const deleteAllTags = async (): Promise<void> => {
+  const { db } = active();
+  db.prepare(`DELETE FROM session_tags`).run();
+};
+
+export const deleteAllEmbeddings = async (): Promise<void> => {
+  const { db } = active();
+  db.prepare(`DELETE FROM gist_embeddings`).run();
+};
+
+/**
+ * Return session IDs whose gists were created within the last `bufferHours`.
+ * These are exempt from bulk-forget to prevent accidental loss of very recent work.
+ */
+export const getRecentGistSessionIds = async (bufferHours: number): Promise<Set<string>> => {
+  const { db } = active();
+  const cutoff = new Date(Date.now() - bufferHours * 3600 * 1000).toISOString();
+  const rows = db.prepare(
+    `SELECT session_id FROM session_gists WHERE created_at > ?`,
+  ).all(cutoff) as { session_id: string }[];
+  return new Set(rows.map((row) => row.session_id));
+};
+
+export const deleteGistsExcept = async (exemptIds: Set<string>): Promise<number> => {
+  const { db } = active();
+  if (exemptIds.size === 0) {
+    const result = db.prepare(`DELETE FROM session_gists`).run();
+    return result.changes;
+  }
+  const placeholders = Array.from(exemptIds).map(() => '?').join(',');
+  const result = db.prepare(
+    `DELETE FROM session_gists WHERE session_id NOT IN (${placeholders})`,
+  ).run(...exemptIds);
+  return result.changes;
+};
+
+export const deleteTagsExcept = async (exemptIds: Set<string>): Promise<void> => {
+  const { db } = active();
+  if (exemptIds.size === 0) {
+    db.prepare(`DELETE FROM session_tags`).run();
+    return;
+  }
+  const placeholders = Array.from(exemptIds).map(() => '?').join(',');
+  db.prepare(
+    `DELETE FROM session_tags WHERE session_id NOT IN (${placeholders})`,
+  ).run(...exemptIds);
+};
+
+export const deleteEmbeddingsExcept = async (exemptIds: Set<string>): Promise<void> => {
+  const { db } = active();
+  if (exemptIds.size === 0) {
+    db.prepare(`DELETE FROM gist_embeddings`).run();
+    return;
+  }
+  const placeholders = Array.from(exemptIds).map(() => '?').join(',');
+  db.prepare(
+    `DELETE FROM gist_embeddings WHERE session_id NOT IN (${placeholders})`,
+  ).run(...exemptIds);
+};
+
+// ── Memory TTL ──
+
+/**
+ * Purge gists, tags, and embeddings older than `ttlDays`. Returns the number
+ * of gists deleted. Called by the periodic sweeper to keep the memory store
+ * from growing unbounded with stale context.
+ */
+export const purgeExpiredMemory = async (ttlDays: number): Promise<number> => {
+  const { db } = active();
+  const cutoff = new Date(Date.now() - ttlDays * 24 * 3600 * 1000).toISOString();
+
+  // Grab expired session IDs first for tag + embedding cleanup
+  const expiredRows = db.prepare(
+    `SELECT session_id FROM session_gists WHERE created_at < ?`,
+  ).all(cutoff) as { session_id: string }[];
+
+  if (expiredRows.length === 0) return 0;
+
+  const expiredIds = expiredRows.map((row) => row.session_id);
+  const placeholders = expiredIds.map(() => '?').join(',');
+
+  const deleteOps = db.transaction(() => {
+    db.prepare(`DELETE FROM gist_embeddings WHERE session_id IN (${placeholders})`).run(...expiredIds);
+    db.prepare(`DELETE FROM session_tags WHERE session_id IN (${placeholders})`).run(...expiredIds);
+    const result = db.prepare(`DELETE FROM session_gists WHERE session_id IN (${placeholders})`).run(...expiredIds);
+    return result.changes;
+  });
+
+  return deleteOps();
 };
 
 // --- Telegram & Discord Link Functions (Neon PostgreSQL via Prisma, uses ChannelLink model) ---

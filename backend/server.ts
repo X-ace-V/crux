@@ -24,6 +24,7 @@ import {
   stopAllSessions,
 } from './services/session/sessionManager.js';
 import { markAllSessionsDirty } from './services/ai/dailySummary.js';
+import { startSummarySweeper, stopSummarySweeper } from './services/ai/summarySweeper.js';
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
 import { createLogger, setLoggerErrorHandler } from './utils/logger.js';
@@ -58,12 +59,15 @@ const isMcpOauthCallbackRoute = (requestUrl: string): boolean => {
     || requestUrl.startsWith('/api/mcp/opencode-oauth/callback');
 };
 
+const isInternalRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/internal/');
+
 const shouldRequireApiAuth = (requestUrl: string): boolean => {
   if (isAdminRoute(requestUrl)) return false;        // admin routes use Bearer token, not better-auth
   if (!isApiRoute(requestUrl)) return false;
   if (isAuthRoute(requestUrl)) return false;
   if (isChromeMcpProxyRoute(requestUrl)) return false;
   if (isMcpOauthCallbackRoute(requestUrl)) return false;
+  if (isInternalRoute(requestUrl)) return false;     // localhost-only, called by opencode plugin subprocess
   return true;
 };
 
@@ -305,6 +309,7 @@ setLoggerErrorHandler((err, ctx) => {
 const gracefulShutdown = async (signal: string) => {
   log.info(`Received ${signal}, shutting down...`);
   event.record('server.stopped', { signal });
+  stopSummarySweeper();
   stopAnalyticsMaintenance();
   await flushAnalyticsNow();
   const activeSessionIds = Array.from(globalState.sessions.keys());
@@ -365,6 +370,10 @@ try {
   log.info(`Running on http://localhost:${PORT}`);
   event.record('server.started', { mode: NODE_ENV, version: APP_VERSION, port: PORT });
   scheduleBackgroundUserCatchUp();
+  // The startup catch-up only runs once; this keeps the dirty queue draining
+  // continuously as users go idle, so memory becomes searchable without
+  // requiring a hard stopSession event.
+  startSummarySweeper();
 
   // Reconnect channel adapters only if a user previously connected them
   reconnectPreviouslyConnectedAdapters();

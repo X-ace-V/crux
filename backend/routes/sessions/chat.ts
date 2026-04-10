@@ -11,6 +11,7 @@ import {
 } from '../../services/storage/database.js';
 import { ensureUserDataDir } from '../../services/storage/storage.js';
 import { generateTitle } from '../../services/ai/titleGenerator.js';
+import { getMemoryContextForMessage } from '../../services/ai/memoryInjector.js';
 import { getImageAsBase64, getUploadedImage } from '../upload.js';
 import type { ChatImage } from '../../types/routes.js';
 import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../../services/storage/apiKeys.js';
@@ -535,9 +536,20 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
     const parts = await buildPromptParts(message, images, chatSlug);
 
-    const currentSystemPrompt = activeState.isSandboxMode
+    let currentSystemPrompt = activeState.isSandboxMode
       ? generateSandboxSystemPrompt(model, provider)
       : generateSystemPrompt(activeState.folderPath!, model, provider);
+
+    // Auto-inject relevant past session context into the system prompt on first
+    // message. Runs the local embedding model + FTS5 search. Non-blocking on
+    // failure — if anything goes wrong, the prompt proceeds without memory.
+    if (isFirstMessage && message?.trim()) {
+      const memoryBlock = await getMemoryContextForMessage(message, activeState.folderPath).catch(() => null);
+      if (memoryBlock) {
+        currentSystemPrompt = `${currentSystemPrompt}\n\n${memoryBlock}`;
+      }
+    }
+
     const existingSession = await getSession(sessionId);
     const conversationReplay = existingSession && existingSession.messages.length > 2
       ? buildConversationReplay(existingSession.messages.slice(0, -2))

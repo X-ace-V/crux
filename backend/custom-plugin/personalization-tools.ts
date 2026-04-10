@@ -1,5 +1,6 @@
 // custom-plugin/personalization-tools.ts
-// Agent tools for retrieving split user personalization profiles.
+// Single tool that returns both workstyle and personal-contents profiles in one
+// call, saving a tool slot (~80 tokens) and a round-trip on every session.
 
 import fs from 'fs';
 import path from 'path';
@@ -15,49 +16,41 @@ const WORKSTYLE_PATH = path.join(PROFILES_DIR, 'workstyle.md');
 const PERSONAL_CONTENTS_PATH = path.join(PROFILES_DIR, 'personal-contents.md');
 const LEGACY_PROFILE_PATH = path.join(CRUX_DIR, 'personalized.md');
 
+const readProfileFile = (filePath: string, guardDir: string): string | null => {
+  if (!fs.existsSync(filePath)) return null;
+  assertReadAllowed(filePath, guardDir);
+  const content = fs.readFileSync(filePath, 'utf-8').trim();
+  return content || null;
+};
+
 export const personalizationTools = {
-  get_workstyle_profile: {
-    description: `Retrieve the user's workstyle profile — a consolidated guide built from observed interaction patterns across all past sessions. Use this tool to adapt your response style, tone, detail level, and communication approach. The profile includes communication style, response preferences, interaction patterns, and key guidelines. Falls back to legacy profile if the new one isn't available yet.`,
+  get_user_profile: {
+    description: `Retrieve the user's full personalization profile — workstyle (communication style, response preferences, interaction patterns) and personal interests (domain expertise, hobbies, routine). Use this at the start of a conversation to adapt your tone and approach to the user.`,
     args: {},
     async execute() {
       try {
-        if (fs.existsSync(WORKSTYLE_PATH)) {
-          assertReadAllowed(WORKSTYLE_PATH, PROFILES_DIR);
-          const content = fs.readFileSync(WORKSTYLE_PATH, 'utf-8').trim();
-          if (content) return content;
+        const sections: string[] = [];
+
+        const workstyle = readProfileFile(WORKSTYLE_PATH, PROFILES_DIR)
+          ?? readProfileFile(LEGACY_PROFILE_PATH, CRUX_DIR);
+        if (workstyle) {
+          sections.push(workstyle);
         }
 
-        if (fs.existsSync(LEGACY_PROFILE_PATH)) {
-          assertReadAllowed(LEGACY_PROFILE_PATH, CRUX_DIR);
-          const content = fs.readFileSync(LEGACY_PROFILE_PATH, 'utf-8').trim();
-          if (content) return content;
+        const personal = readProfileFile(PERSONAL_CONTENTS_PATH, PROFILES_DIR);
+        if (personal) {
+          sections.push(personal);
         }
 
-        return 'No workstyle profile available yet. It will be generated after enough session data is collected.';
+        if (sections.length === 0) {
+          return 'No user profile available yet. It will be generated after enough session data is collected.';
+        }
+
+        return sections.join('\n\n---\n\n');
       } catch (error) {
         const message = extractErrorMessage(error);
         log.error('Error:', message);
-        return `Failed to retrieve workstyle profile: ${message}`;
-      }
-    },
-  },
-
-  get_personal_profile: {
-    description: `Retrieve the user's personal-contents profile — stable personal attributes like domain interests, hobbies, and routine preferences observed across sessions. Use this tool when you need context about the user's interests or domain expertise to personalize responses.`,
-    args: {},
-    async execute() {
-      try {
-        if (fs.existsSync(PERSONAL_CONTENTS_PATH)) {
-          assertReadAllowed(PERSONAL_CONTENTS_PATH, PROFILES_DIR);
-          const content = fs.readFileSync(PERSONAL_CONTENTS_PATH, 'utf-8').trim();
-          if (content) return content;
-        }
-
-        return 'No personal-contents profile available yet. It will be generated after enough session data is collected.';
-      } catch (error) {
-        const message = extractErrorMessage(error);
-        log.error('Error:', message);
-        return `Failed to retrieve personal-contents profile: ${message}`;
+        return `Failed to retrieve user profile: ${message}`;
       }
     },
   },

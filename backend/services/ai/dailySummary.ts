@@ -139,6 +139,10 @@ export const callLLM = async (
   userContent: string,
   maxTokens: number = DEFAULT_MAX_TOKENS,
   username?: string | null,
+  // When true, `sessionModel` is used as-is instead of being overridden to the
+  // summary model. Title generation needs this because TITLE_MODELS picks cheap
+  // non-thinking models that fit inside a tight token budget.
+  useExactModel: boolean = false,
 ): Promise<string | null> => {
   const apiKey = getProviderKey(provider, username || undefined);
   if (!apiKey) {
@@ -146,7 +150,7 @@ export const callLLM = async (
     return null;
   }
 
-  const model = getSummaryModel(provider, sessionModel);
+  const model = useExactModel ? sessionModel : getSummaryModel(provider, sessionModel);
   if (model !== sessionModel) {
     log.debug(`Using summary model "${model}" instead of session model "${sessionModel}"`);
   }
@@ -204,7 +208,8 @@ const SESSION_SUMMARY_PROMPT = `You are a session summarizer. Analyze the full u
   "chatSummary": ["<one-line summary of each distinct task/topic discussed>"],
   "workstylePatterns": ["<how user interacts: tone, brevity, tool preferences, phrasing style>"],
   "personalPatterns": ["<stable personal attributes: hobbies, domain interests, routine preferences>"],
-  "keyInteractions": ["<notable interactions: breakthroughs, errors resolved, decisions made>"]
+  "keyInteractions": ["<notable interactions: breakthroughs, errors resolved, decisions made>"],
+  "tags": ["<lowercase topic slug, e.g. 'postgres', 'auth-refactor', 'rate-limiting'>"]
 }
 
 Rules:
@@ -213,6 +218,7 @@ Rules:
 - workstylePatterns: 0-3 items — focus on HOW the user communicates and works with the assistant
 - personalPatterns: 0-2 items — stable personal attributes only (hobbies, domain interests, routine). Exclude life events, family details, travel plans
 - keyInteractions: 0-3 items (only notable ones)
+- tags: 2-8 items — normalized topic slugs used to retrieve this session later. Lowercase, hyphens only, no spaces, no punctuation, max 32 chars each. Prefer concrete technical terms (frameworks, services, subsystems, file names without extensions) over vague labels — 'bug', 'question', 'help', 'chat' are forbidden. Example good tags: "postgres", "auth-refactor", "docker-compose", "react-hooks", "stripe-webhooks".
 - Return ONLY valid JSON, no markdown fences, no preamble`;
 
 // ── Markdown File I/O ──
@@ -225,7 +231,7 @@ const withMarkdownWriteLock = <T>(operation: () => Promise<T>): Promise<T> => {
   return nextOperation;
 };
 
-const resolveSummariesDir = (username?: string | null): string => {
+export const resolveSummariesDir = (username?: string | null): string => {
   if (!username) throw new Error('username is required for per-user storage');
   return getUserPaths(username).dailySummariesDir;
 };
@@ -369,10 +375,11 @@ const buildFallbackSummaryData = (userMessageCount: number, firstUserMessage: st
     workstylePatterns: [],
     personalPatterns: [],
     keyInteractions: [],
+    tags: [],
   };
 };
 
-const selectCatchUpProvider = (username: string | null): { provider: string; model: string } => {
+export const selectCatchUpProvider = (username: string | null): { provider: string; model: string } => {
   for (const provider of SUMMARY_PROVIDER_PRIORITY) {
     if (getProviderKey(provider, username || undefined)) {
       return {
@@ -416,7 +423,7 @@ const getTranscriptMessageText = (message: TranscriptMessage): string => {
   return (message.finalText || message.content || '').trim();
 };
 
-const buildTranscript = (messages: TranscriptMessage[]): string => {
+export const buildTranscript = (messages: TranscriptMessage[]): string => {
   const lines: string[] = [];
   let transcriptLength = 0;
 
@@ -441,11 +448,13 @@ const buildTranscript = (messages: TranscriptMessage[]): string => {
 
 // ── LLM Response Parsing ──
 
-interface SummaryData {
+export interface SummaryData {
   chatSummary: string[];
   workstylePatterns: string[];
   personalPatterns: string[];
   keyInteractions: string[];
+  // Retrieval slugs stored in session_tags — never rendered in the daily markdown.
+  tags: string[];
 }
 
 const stripMarkdownFence = (rawResponse: string): string => {
@@ -473,6 +482,7 @@ const parseBulletListFallback = (rawResponse: string): SummaryData => {
     workstylePatterns: [],
     personalPatterns: [],
     keyInteractions: [],
+    tags: [],
   };
 };
 
@@ -491,6 +501,7 @@ const parseLLMResponse = (raw: string): SummaryData => {
       workstylePatterns,
       personalPatterns: Array.isArray(parsedResponse.personalPatterns) ? parsedResponse.personalPatterns : [],
       keyInteractions: Array.isArray(parsedResponse.keyInteractions) ? parsedResponse.keyInteractions : [],
+      tags: Array.isArray(parsedResponse.tags) ? parsedResponse.tags : [],
     };
   } catch {
     return parseBulletListFallback(raw);
@@ -585,6 +596,12 @@ export const generateSessionSummary = async (
 
     const summaryDate = formatSummaryDate(session.createdAt);
     await mergeSummaryIntoDay(summaryDate, sessionId, session.title, summaryData, username);
+    // Gist is a durable per-session retrieval artifact; failure here must not
+    // block the daily-summary or personalization pipeline.
+    const { writeSessionGist } = await import('./sessionGist.js');
+    await writeSessionGist({ session, summaryData, transcript, provider, model, username }).catch((error: unknown) => {
+      log.error(`Gist write failed for ${sessionId}:`, error);
+    });
     triggerProfileGeneration(provider, model, username);
     await clearNeedsSummaryFlag(sessionId);
 

@@ -197,6 +197,11 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
         CRUX_SELECTED_PROVIDER: sessionState.currentProvider || '',
         CRUX_IMAGE_MODEL: sessionState.currentImageModel || '',
         CRUX_SESSION_ID: sessionState.sessionId,
+        // Custom-plugin tools (memory search, etc.) need this to open the
+        // correct per-user sqlite database — without it they'd silently fall
+        // back to a global path and leak data across users.
+        CRUX_USERNAME: sessionState.username || '',
+        CRUX_BACKEND_PORT: String(process.env.PORT || 3000),
       },
     });
 

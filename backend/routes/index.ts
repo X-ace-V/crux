@@ -69,6 +69,14 @@ import { registerChannelRoutes } from './channels.js';
 import { listAgentsRoute, liveAgentsRoute } from './agents.js';
 import { rl } from '../middleware/rateLimit.js';
 import { registerBrowserExtensionRoutes } from './browser-extension/index.js';
+import { flushSummariesRoute, backfillMemoryRoute } from './dev.js';
+import { embedQueryRoute } from './internal.js';
+import {
+  listTagsRoute,
+  forgetSessionRoute,
+  forgetByTagRoute,
+  forgetAllRoute,
+} from './memory.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   // Auth routes (must be registered before other routes so /api/auth/* is matched)
@@ -175,4 +183,17 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
 
   // ── Browser Extension ──
   registerBrowserExtensionRoutes(fastify);
+
+  // ── Memory management ──
+  fastify.get('/api/memory/tags', { config: { rateLimit: rl('read') } }, listTagsRoute);
+  fastify.delete('/api/memory/sessions/:id', { config: { rateLimit: rl('write') } }, forgetSessionRoute);
+  fastify.delete('/api/memory/tags/:tag', { config: { rateLimit: rl('write') } }, forgetByTagRoute);
+  fastify.delete('/api/memory', { config: { rateLimit: rl('write') } }, forgetAllRoute);
+
+  // ── Internal (consumed by the opencode plugin subprocess, not frontend) ──
+  fastify.post('/api/internal/embed-query', { config: { rateLimit: rl('heavy') } }, embedQueryRoute);
+
+  // ── Dev escape hatches (no-op in production via NODE_ENV check inside handler) ──
+  fastify.post('/api/dev/flush-summaries', { config: { rateLimit: rl('write') } }, flushSummariesRoute);
+  fastify.post('/api/dev/backfill-memory', { config: { rateLimit: rl('heavy') } }, backfillMemoryRoute);
 };
