@@ -302,40 +302,74 @@ export const useCoworkSession = (sse: SSEDeps) => {
               (p: StoredMessagePart) => p.type === 'tool' && p.displayType === 'mcp_app'
             );
             if (mcpAppParts.length > 0) {
-              mcpApps = mcpAppParts.map((p: StoredMessagePart) => ({
-                id: p.id,
-                appType: (p as any).parsedData?.appType || 'excalidraw',
-                elements: (p as any).parsedData?.elements || '',
-                toolName: p.tool || '',
-                textContent: (p as any).parsedData?.textContent || '',
-                designId: (p as any).parsedData?.designId || '',
-                title: (p as any).parsedData?.title || '',
-                editUrl: (p as any).parsedData?.editUrl || '',
-                viewUrl: (p as any).parsedData?.viewUrl || '',
-                thumbnailUrl: (p as any).parsedData?.thumbnailUrl || '',
-                candidates: (p as any).parsedData?.candidates || undefined,
-                imageUrl: (p as any).parsedData?.imageUrl || '',
-                screens: (p as any).parsedData?.screens || undefined,
-                code: (p as any).parsedData?.code || '',
-                html: (p as any).parsedData?.html || '',
-                description: (p as any).parsedData?.description || '',
-                markerId: (p as any).parsedData?.markerId || '',
-                // Web search fields
-                query: (p as any).parsedData?.query || '',
-                topic: (p as any).parsedData?.topic || '',
-                results: (p as any).parsedData?.results || undefined,
-                images: (p as any).parsedData?.images || undefined,
-                // Image generation fields
-                imageId: (p as any).parsedData?.imageId || '',
-                imagePrompt: (p as any).parsedData?.prompt || '',
-                imageMimeType: (p as any).parsedData?.mimeType || '',
-                imageAspectRatio: (p as any).parsedData?.aspectRatio || '1:1',
-                imageResponseText: (p as any).parsedData?.responseText || '',
-                imageError: (p as any).parsedData?.error || '',
-                imageWarning: (p as any).parsedData?.warning || '',
-                imageSuccess: (p as any).parsedData?.success ?? undefined,
-                toolStatus: p.status || 'completed',
-              }));
+              const rawApps = mcpAppParts.map((p: StoredMessagePart) => {
+                const pd = (p as any).parsedData || {};
+                return {
+                  // Spread all parsedData fields so new app types (Remotion, etc.)
+                  // persist automatically without needing manual field additions.
+                  ...pd,
+                  // Override fields that need special handling / defaults
+                  id: p.id,
+                  appType: pd.appType || 'excalidraw',
+                  elements: pd.elements || '',
+                  toolName: p.tool || '',
+                  // Image generation fields use different key names in parsedData vs McpAppData
+                  imagePrompt: pd.prompt || pd.imagePrompt || '',
+                  imageMimeType: pd.mimeType || pd.imageMimeType || '',
+                  imageAspectRatio: pd.aspectRatio || pd.imageAspectRatio || '1:1',
+                  imageResponseText: pd.responseText || pd.imageResponseText || '',
+                  imageError: pd.error || pd.imageError || '',
+                  imageWarning: pd.warning || pd.imageWarning || '',
+                  imageSuccess: pd.success ?? pd.imageSuccess ?? undefined,
+                  toolStatus: p.status || 'completed',
+                } as McpAppData;
+              });
+
+              // Remotion: merge files across all parts (mirrors live syncMcpAppEventsToMessages)
+              const remotionApps = rawApps.filter(a => a.appType === 'remotion');
+              const otherApps = rawApps.filter(a => a.appType !== 'remotion');
+
+              if (remotionApps.length > 0) {
+                const mergedFiles: Record<string, string> = {};
+                for (const app of remotionApps) {
+                  if (app.files && typeof app.files === 'object') {
+                    Object.assign(mergedFiles, app.files);
+                  }
+                }
+                const successApps = remotionApps.filter(a => a.renderStatus !== 'error');
+                const latest = successApps.length > 0
+                  ? successApps[successApps.length - 1]
+                  : remotionApps[remotionApps.length - 1];
+                let bestDuration = 0, bestFps = 0, bestWidth = 0, bestHeight = 0;
+                for (const app of remotionApps) {
+                  if ((app.durationInFrames || 0) > bestDuration) bestDuration = app.durationInFrames || 0;
+                  if ((app.fps || 0) > bestFps) bestFps = app.fps || 0;
+                  if ((app.width || 0) > bestWidth) bestWidth = app.width || 0;
+                  if ((app.height || 0) > bestHeight) bestHeight = app.height || 0;
+                }
+                otherApps.push({
+                  ...latest,
+                  files: Object.keys(mergedFiles).length > 0 ? mergedFiles : undefined,
+                  sourceCode: Object.keys(mergedFiles).length > 0
+                    ? Object.values(mergedFiles).join('\n\n')
+                    : latest.sourceCode,
+                  durationInFrames: bestDuration || latest.durationInFrames,
+                  fps: bestFps || latest.fps,
+                  width: bestWidth || latest.width,
+                  height: bestHeight || latest.height,
+                });
+              }
+
+              // Deduplicate remaining: keep the latest (last) entry per dedup key
+              const seen = new Map<string, McpAppData>();
+              for (const app of otherApps) {
+                const key = app.appType === 'generative_ui' ? `gen-ui-${app.markerId || app.id}`
+                  : app.appType === 'web_search' ? `web-search-${app.query || app.id}`
+                  : app.appType === 'image_gen' ? `img-${app.imageId || app.id}`
+                  : (app.imageUrl || app.thumbnailUrl || app.elements || app.id);
+                seen.set(key, app);
+              }
+              mcpApps = Array.from(seen.values());
             }
           }
 
