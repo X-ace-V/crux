@@ -1,6 +1,5 @@
 import { useState, memo} from 'react';
 import type { InlineBlock, ThinkingStep, McpAppData } from '../../types/chat';
-import { useEnvironment } from '../../context/EnvironmentContext';
 import { useTheme } from '../../context/ThemeContext';
 import MarkdownRenderer from './MarkdownRenderer';
 import McpAppCard from './McpAppCard';
@@ -79,16 +78,107 @@ const ReasoningSection = ({
   );
 };
 
+/** Binary / blob keys to always hide from display */
+const BLOB_KEYS = new Set(['base64Data', 'base64', 'screenshot', 'image', 'imageData']);
+
+/** Clean a value for display — truncate huge strings, skip blobs */
+const cleanDisplayValue = (key: string, val: unknown): string | null => {
+  if (BLOB_KEYS.has(key) && typeof val === 'string' && val.length > 200) return `[${val.length} chars]`;
+  if (typeof val === 'string') return val.length > 500 ? val.slice(0, 500) + '...' : val;
+  if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+  if (val === null || val === undefined) return null;
+  try { const s = JSON.stringify(val); return s.length > 500 ? s.slice(0, 500) + '...' : s; } catch { return String(val); }
+};
+
+/**
+ * Compute extra input fields that aren't already shown in the one-line detail.
+ * Returns key-value pairs to display, or empty array if nothing extra.
+ */
+const getExtraFields = (
+  input: Record<string, any>,
+  detail: string,
+): { key: string; value: string }[] => {
+  const extras: { key: string; value: string }[] = [];
+  for (const [key, val] of Object.entries(input)) {
+    // Skip the key whose value is already represented by the detail text
+    const strVal = typeof val === 'string' ? val : '';
+    if (detail && strVal && (
+      detail === strVal ||
+      detail.endsWith(strVal) ||
+      strVal.endsWith(detail) ||
+      detail.includes(strVal.split(/[/\\]/).pop() || '___') // cleaned path match
+    )) continue;
+
+    const display = cleanDisplayValue(key, val);
+    if (display !== null) extras.push({ key, value: display });
+  }
+  return extras;
+};
+
+const ToolItemRow = ({
+  item,
+  isActivelyStreaming,
+}: {
+  item: { name: string; status: string; id: string; detail?: string; input?: Record<string, any> };
+  isActivelyStreaming: boolean;
+}) => {
+  const [isExpanded, setIsExpanded] = useState(false);
+  const { theme } = useTheme();
+  const chevronIcon = theme === 'dark' ? ChevronDownWhite : ChevronDown;
+
+  const detailText = item.detail || '';
+  const extraFields = item.input ? getExtraFields(item.input, detailText) : [];
+  const needsExpand = extraFields.length > 0;
+
+  return (
+    <div>
+      <div
+        className={`
+          flex items-center gap-1.5 text-sm font-medium font-family-satoshi
+          text-[#808080] dark:text-[#808080]
+          ${isActivelyStreaming ? 'animate-text-shimmer' : ''}
+          ${needsExpand ? 'cursor-pointer hover:opacity-70 transition-opacity' : ''}
+        `}
+        onClick={needsExpand ? () => setIsExpanded((p) => !p) : undefined}
+      >
+        <span className="shrink-0">Tool {item.name}</span>
+        {detailText && (
+          <span className="font-normal opacity-70 truncate min-w-0">
+            : {detailText.length > 80 ? detailText.slice(0, 80) + '...' : detailText}
+          </span>
+        )}
+        {needsExpand && (
+          <img
+            src={chevronIcon}
+            alt=""
+            className={`w-3 h-3 opacity-60 shrink-0 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`}
+          />
+        )}
+      </div>
+
+      {isExpanded && (
+        <div className="mt-1 ml-4 flex flex-col gap-0.5">
+          {extraFields.map(({ key, value }) => (
+            <div key={key} className="text-[11px] text-[#808080] font-family-satoshi leading-relaxed">
+              <span className="font-medium opacity-60">{key}:</span>{' '}
+              <span className="font-mono whitespace-pre-wrap break-all">{value}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
 const ToolsSection = ({
   items,
   isStreaming,
   isLastBlock,
 }: {
-  items: { name: string; status: string; id: string; detail?: string }[];
+  items: { name: string; status: string; id: string; detail?: string; input?: Record<string, any> }[];
   isStreaming: boolean;
   isLastBlock: boolean;
 }) => {
-  const { toggleLogs } = useEnvironment();
   if (items.length === 0) return null;
 
   const lastItem = items[items.length - 1];
@@ -97,23 +187,11 @@ const ToolsSection = ({
   return (
     <div className="flex flex-col gap-0.5">
       {items.map((item) => (
-        <button
+        <ToolItemRow
           key={item.id}
-          onClick={() => toggleLogs()}
-          className={`
-            text-sm font-medium font-family-satoshi text-left cursor-pointer
-            hover:opacity-70 transition-opacity
-            text-[#808080] dark:text-[#808080]
-            ${isActivelyStreaming && item.id === lastItem.id ? 'animate-text-shimmer' : ''}
-          `}
-        >
-          Tool {item.name}
-          {item.detail && (
-            <span className="ml-1 font-normal opacity-70">
-              : {item.detail.length > 60 ? item.detail.slice(0, 60) + '...' : item.detail}
-            </span>
-          )}
-        </button>
+          item={item}
+          isActivelyStreaming={isActivelyStreaming && item.id === lastItem.id}
+        />
       ))}
     </div>
   );

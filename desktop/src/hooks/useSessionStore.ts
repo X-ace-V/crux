@@ -199,6 +199,25 @@ function extractToolDetail(data: SSEAgentToolEvent): string | undefined {
   return undefined;
 }
 
+/** Extract tool input from SSE event data for inline expand view */
+function extractToolInput(data: SSEAgentToolEvent): Record<string, any> | undefined {
+  const d = data.data || {};
+
+  // Prefer explicit input object
+  if (d.input && typeof d.input === 'object' && Object.keys(d.input).length > 0) {
+    return d.input as Record<string, any>;
+  }
+
+  // Build from known input-like keys on the raw data object
+  const result: Record<string, any> = {};
+  for (const key of ['command', 'filePath', 'path', 'url', 'pattern', 'query', 'ref', 'tabId', 'selector', 'value', 'skillName', 'description', 'name', 'script', 'code', 'action', 'keyword', 'text', 'key', 'keys']) {
+    if (d[key] !== undefined) {
+      result[key] = d[key];
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 /** Build accumulated text from a session's textParts + previousStreamsText */
 function buildAccumulatedText(s: SessionLiveState): string {
   const allPartIds = Array.from(s.textParts.keys()).sort();
@@ -960,7 +979,8 @@ export const useSessionStore = () => {
     // --- Inline blocks: all tool calls get an indicator ---
     {
       const toolDetail = extractToolDetail(data);
-      const toolItem = { name: data.tool, status: data.status, id: data.id, detail: toolDetail };
+      const toolInput = extractToolInput(data);
+      const toolItem = { name: data.tool, status: data.status, id: data.id, detail: toolDetail, input: toolInput };
 
       // First: scan ALL existing tools blocks for a matching ID (status update for same call)
       let updatedExisting = false;

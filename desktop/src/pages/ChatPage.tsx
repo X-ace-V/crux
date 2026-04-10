@@ -267,7 +267,7 @@ const ChatPage = () => {
           <div className="fixed top-9 left-0 right-0 bottom-0 z-60 flex flex-col bg-light-bg dark:bg-dark-bg">
             <div className="h-9 shrink-0 flex items-center border-b border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20 bg-light-bg dark:bg-dark-bg">
               <span className="px-4 h-full flex items-center text-xs font-medium text-black dark:text-white">
-                {computerTab === 'files' ? 'Files' : 'Logs'}
+                {computerTab === 'files' ? 'Files' : 'Diffs'}
               </span>
 
               <div className="flex-1" />

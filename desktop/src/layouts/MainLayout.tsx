@@ -16,7 +16,7 @@ import TitleBar from '../components/TitleBar';
 import useIsMobile from '../hooks/useIsMobile';
 
 const MainLayout = () => {
-  const { toggleFiles, toggleLogs, isOpen, computerTab, setOverlayMode, isSidebarExpanded, setSidebarExpanded } = useEnvironment();
+  const { toggleFiles, toggleDiffs, isOpen, computerTab, setOverlayMode, isSidebarExpanded, setSidebarExpanded } = useEnvironment();
   const { sessionId, fileDiffs, toolEvents } = useCowork();
   const { theme } = useTheme();
   const isMobile = useIsMobile();
@@ -27,7 +27,7 @@ const MainLayout = () => {
   const overlayIcon = theme === 'dark' ? OverlayWhite : OverlayBlack;
   const logoIcon = theme === 'dark' ? LogoWhite : LogoBlack;
   const hasFiles = fileDiffs.length > 0 || toolEvents.some(e => e.displayType === 'file' || e.displayType === 'diff');
-  const hasLogs = toolEvents.length > 0;
+  const hasDiffs = fileDiffs.length > 0;
   const isSettingsPage = location.pathname.startsWith('/settings');
 
   return (
@@ -66,8 +66,8 @@ const MainLayout = () => {
               </button>
             )}
 
-            {/* File Toggle Button — opens files panel, only when files exist */}
-            {!isSettingsPage && hasFiles && !(isOpen && computerTab === 'logs') && (
+            {/* File Toggle Button — opens file tree panel, only when files exist */}
+            {!isSettingsPage && hasFiles && !(isOpen && computerTab === 'diffs') && (
               <button
                 onClick={toggleFiles}
                 className={`
@@ -79,16 +79,16 @@ const MainLayout = () => {
               </button>
             )}
 
-            {/* Desktop Toggle Button — opens logs panel, only when logs exist */}
-            {!isSettingsPage && hasLogs && !(isOpen && computerTab === 'files') && (
+            {/* Diff Toggle Button — opens diff panel (computer icon), only when diffs exist */}
+            {!isSettingsPage && hasDiffs && !(isOpen && computerTab === 'files') && (
               <button
-                onClick={toggleLogs}
+                onClick={toggleDiffs}
                 className={`
                     w-5 h-5 flex items-center justify-center cursor-pointer transition-all duration-200
-                    ${isOpen && computerTab === 'logs' ? 'opacity-100 hover:opacity-60' : 'opacity-40 hover:opacity-100'}
+                    ${isOpen && computerTab === 'diffs' ? 'opacity-100 hover:opacity-60' : 'opacity-40 hover:opacity-100'}
                 `}
               >
-                <img src={desktopIcon} alt="Toggle Logs" className="w-full h-full" />
+                <img src={desktopIcon} alt="Toggle Diffs" className="w-full h-full" />
               </button>
             )}
           </div>

@@ -4,13 +4,13 @@ import { createContext, useContext, useState, useCallback, useEffect, useMemo } 
 import type { ReactNode } from 'react';
 import type { ArtifactFile } from '../types/chat';
 
-export type ComputerTab = 'files' | 'logs';
+export type ComputerTab = 'files' | 'diffs';
 
 interface EnvironmentContextType {
   isOpen: boolean;
   toggleEnvironment: () => void;
   toggleFiles: () => void;
-  toggleLogs: () => void;
+  toggleDiffs: () => void;
   openEnvironment: () => void;
   openFilesPanel: () => void;
   closeSidePanel: () => void;
@@ -60,11 +60,11 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
     }
   }, [isOpen, computerTab]);
 
-  const toggleLogs = useCallback(() => {
-    if (isOpen && computerTab === 'logs') {
+  const toggleDiffs = useCallback(() => {
+    if (isOpen && computerTab === 'diffs') {
       setIsOpen(false);
     } else {
-      setComputerTab('logs');
+      setComputerTab('diffs');
       setIsOpen(true);
     }
   }, [isOpen, computerTab]);
@@ -93,7 +93,7 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
       isOpen,
       toggleEnvironment,
       toggleFiles,
-      toggleLogs,
+      toggleDiffs,
       openEnvironment,
       openFilesPanel,
       closeSidePanel,
@@ -105,7 +105,7 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
       setOverlayMode,
       computerTab,
       setComputerTab,
-    }), [isOpen, toggleEnvironment, toggleFiles, toggleLogs, openEnvironment, openFilesPanel,
+    }), [isOpen, toggleEnvironment, toggleFiles, toggleDiffs, openEnvironment, openFilesPanel,
          closeSidePanel, artifacts, openComputerWithArtifacts, isSidebarExpanded, setSidebarExpanded,
          isOverlayMode, setOverlayMode, computerTab, setComputerTab])}>
       {children}

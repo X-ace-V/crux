@@ -175,11 +175,21 @@ export const buildInlineBlocksFromParts = (
         const m = part.title.match(/[/\\]sandboxes[/\\][a-f0-9-]+[/\\](.+)$/i);
         detail = m ? m[1].replace(/\\/g, '/') : part.title;
       }
+      // Extract input for inline expand view
+      let toolInput: Record<string, any> | undefined;
+      const inputSource = (part as any).parsedData?.input || (part as any).input;
+      if (inputSource && typeof inputSource === 'object' && Object.keys(inputSource).length > 0) {
+        toolInput = inputSource;
+      } else if (Object.keys(pd).length > 0) {
+        toolInput = pd;
+      }
+
       const toolItem = {
         name: part.tool || 'unknown',
         status: part.status || 'completed',
         id: part.id,
         detail,
+        input: toolInput,
       };
       if (lastType === 'tool') {
         // Add to existing tools block
