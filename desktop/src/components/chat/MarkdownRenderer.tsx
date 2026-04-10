@@ -161,7 +161,7 @@ const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
       prose-th:text-light-text-primary dark:prose-th:text-white
 
       prose-a:text-[#339cff] dark:prose-a:text-[#339cff]
-      prose-a:no-underline hover:prose-a:underline
+      prose-a:no-underline hover:prose-a:no-underline
       
       prose-code:before:content-none prose-code:after:content-none
       prose-code:bg-transparent
@@ -191,7 +191,7 @@ const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
                   openExternalUrl(href);
                 }
               }}
-              className="text-[#339cff] hover:underline cursor-pointer wrap-break-word"
+              className="text-[#339cff] no-underline hover:no-underline cursor-pointer wrap-break-word"
             >{children}</a>
           ),
           code({ node, inline, className, children, ...props }: any) {
