@@ -33,14 +33,14 @@ interface CoworkPlusMenuProps {
 }
 
 /** Light/dark icon pairs for each supported MCP. */
-const MCP_ICONS: Record<string, { light: string; dark: string }> = {
+const MCP_ICONS: Record<string, { light: string; dark: string; bg?: string }> = {
   github: { light: GithubIcon, dark: GithubDarkIcon },
   notion: { light: NotionDarkIcon, dark: NotionIcon },
   context7: { light: Context7, dark: Context7 },
   canva: { light: CanvaIcon, dark: CanvaIcon },
   gmail: { light: GoogleIcon, dark: GoogleIcon },
   excalidraw: { light: ExcalidrawIcon, dark: ExcalidrawIcon },
-  stitch: { light: StitchIcon, dark: StitchIcon },
+  stitch: { light: StitchIcon, dark: StitchIcon, bg: '#FFABF2' },
   framer: { light: FramerDarkIcon, dark: FramerIcon },
   remotion: { light: RemotionIcon, dark: RemotionIcon },
 };
@@ -112,7 +112,8 @@ const CoworkPlusMenu = ({
       </button>
 
       {availableMcps.map((mcp) => {
-        const icon = getMcpIcon(mcp.id);
+        const mcpConfig = MCP_ICONS[mcp.id];
+        const icon = mcpConfig ? (isDark ? mcpConfig.dark : mcpConfig.light) : null;
         const isDisabled = mcp.available === false;
 
         return (
@@ -125,7 +126,13 @@ const CoworkPlusMenu = ({
               ${isDisabled ? 'opacity-40 cursor-not-allowed' : `${textColor} ${hoverColor} cursor-pointer`}
             `}
           >
-            <img src={icon || (isDark ? WebWhite : WebBlack)} alt={mcp.name} className="w-4 h-4" />
+            {mcpConfig?.bg ? (
+              <div className="w-4.5 h-4.5 rounded flex items-center justify-center shrink-0" style={{ backgroundColor: mcpConfig.bg }}>
+                <img src={icon || (isDark ? WebWhite : WebBlack)} alt={mcp.name} className="w-3 h-3" />
+              </div>
+            ) : (
+              <img src={icon || (isDark ? WebWhite : WebBlack)} alt={mcp.name} className="w-4 h-4" />
+            )}
             <span>{mcp.name}</span>
           </button>
         );

@@ -33,7 +33,7 @@ interface CoworkCapsuleProps {
 }
 
 /** Light/dark icon pairs for each supported MCP — exported so other components can reuse. */
-export const MCP_ICONS: Record<string, { light: string; dark: string }> = {
+export const MCP_ICONS: Record<string, { light: string; dark: string; bg?: string }> = {
   github: { light: GithubIcon, dark: GithubDarkIcon },
   notion: { light: NotionDarkIcon, dark: NotionIcon },
   calendar: { light: CalendarIcon, dark: CalendarIcon },
@@ -41,7 +41,7 @@ export const MCP_ICONS: Record<string, { light: string; dark: string }> = {
   canva: { light: CanvaIcon, dark: CanvaIcon },
   gmail: { light: GoogleIcon, dark: GoogleIcon },
   excalidraw: { light: ExcalidrawIcon, dark: ExcalidrawIcon },
-  stitch: { light: StitchIcon, dark: StitchIcon },
+  stitch: { light: StitchIcon, dark: StitchIcon, bg: '#FFABF2' },
   framer: { light: FramerDarkIcon, dark: FramerIcon },
   remotion: { light: RemotionIcon, dark: RemotionIcon },
 };
@@ -140,6 +140,13 @@ const CoworkCapsule = ({
                   {isHoveringMcp ? (
                     <div className={`w-6.25 h-6.25 rounded-full flex items-center justify-center ${hoverCircleBg}`}>
                       <img src={plusIcon} alt="Close" className="w-5 h-5 transform rotate-45" />
+                    </div>
+                  ) : MCP_ICONS[selectedMcp]?.bg ? (
+                    <div
+                      className="w-5.5 h-5.5 rounded-md flex items-center justify-center"
+                      style={{ backgroundColor: MCP_ICONS[selectedMcp].bg }}
+                    >
+                      <img src={getMcpIcon(selectedMcp)} alt={selectedMcp} className="w-3.5 h-3.5" />
                     </div>
                   ) : (
                     <img

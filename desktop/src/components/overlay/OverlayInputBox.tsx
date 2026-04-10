@@ -9,6 +9,8 @@ import { uploadImage } from '../../api/coworkApi';
 import type { ChatImage } from '../../types/cowork';
 import type { Attachment } from '../../types/chat';
 
+import { MCP_ICONS } from '../cowork/CoworkCapsule';
+import { disconnectMCP } from '../../api/coworkApi';
 import PlusWhite from '../../assets/plus-white.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
@@ -76,6 +78,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     selectedImageModel,
     setSelectedImageModel,
     availableProviders,
+    selectedMcp,
+    setSelectedMcp,
     sessionId,
     messages,
   } = useCowork();
@@ -171,7 +175,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       voiceText.trim(),
       images.length > 0 ? images : undefined,
       undefined,
-      undefined,
+      selectedMcp || undefined,
       effortConfig ? reasoningEffort : undefined
     );
     setInputText('');
@@ -316,7 +320,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       finalText,
       images.length > 0 ? images : undefined,
       attachments.length > 0 ? attachments : undefined,
-      undefined,
+      selectedMcp || undefined,
       effortConfig ? reasoningEffort : undefined
     );
     setInputText('');
@@ -527,17 +531,67 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         >
           {/* Input row */}
           <div className="flex items-stretch gap-2 px-2 py-2 flex-1 min-h-0">
-            {/* Plus button (idle only) */}
-            {isIdle && (
-              <button
-                ref={plusBtnRef}
-                onClick={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
-                className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0 mt-0.5 self-start
-                  hover:bg-white/15 transition-colors"
-              >
-                <img src={plusIcon} alt="Plus" className="w-4 h-4" />
-              </button>
-            )}
+            {/* Unified capsule: [+ | MCP icon (hover→X)] */}
+            {isIdle && (() => {
+              const mcpConfig = selectedMcp ? MCP_ICONS[selectedMcp] : null;
+              const mcpIcon = mcpConfig ? mcpConfig.dark : null;
+              const hasBg = !!mcpConfig?.bg;
+
+              return (
+                <div className={`
+                  flex items-center h-7 rounded-full bg-white/10 shrink-0 mt-0.5 self-start overflow-hidden
+                  transition-all duration-300 ease-[cubic-bezier(0.25,1,0.5,1)]
+                  ${selectedMcp ? 'w-[60px]' : 'w-7'}
+                `}>
+                  {/* Plus button */}
+                  <button
+                    ref={plusBtnRef}
+                    onClick={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
+                    className="w-7 h-7 flex items-center justify-center cursor-pointer hover:bg-white/10 transition-colors shrink-0"
+                  >
+                    <img
+                      src={plusIcon}
+                      alt="Plus"
+                      className={`w-4 h-4 transition-transform duration-200 ${isPlusMenuOpen ? 'rotate-45' : ''}`}
+                    />
+                  </button>
+
+                  {/* Divider + MCP icon section — only when MCP selected */}
+                  {selectedMcp && mcpIcon && (
+                    <>
+                      <div className="w-[0.5px] h-4 bg-white/30 shrink-0" />
+
+                      <button
+                        onClick={() => {
+                          disconnectMCP(selectedMcp, sessionId || undefined, true).catch(() => {});
+                          setSelectedMcp(null);
+                        }}
+                        className="w-8 h-7 flex items-center justify-center cursor-pointer transition-colors shrink-0 group"
+                        title={`${selectedMcp} — click to disconnect`}
+                      >
+                        {/* Default: MCP icon */}
+                        <span className="group-hover:hidden flex items-center justify-center">
+                          {hasBg ? (
+                            <span
+                              className="w-4.5 h-4.5 rounded flex items-center justify-center"
+                              style={{ backgroundColor: mcpConfig!.bg }}
+                            >
+                              <img src={mcpIcon} alt={selectedMcp} className="w-3 h-3" />
+                            </span>
+                          ) : (
+                            <img src={mcpIcon} alt={selectedMcp} className="w-4 h-4" />
+                          )}
+                        </span>
+                        {/* Hover: X in a circle */}
+                        <span className="hidden group-hover:flex w-5.5 h-5.5 rounded-full bg-white/15 items-center justify-center">
+                          <img src={PlusWhite} alt="Disconnect" className="w-3.5 h-3.5 rotate-45" />
+                        </span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Textarea / Status text */}
             {folderStatus ? (
@@ -705,6 +759,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         isOpen={isPlusMenuOpen}
         onClose={handleClosePlusMenu}
         onUpload={handleUploadClick}
+        onSelectMcp={(mcpId) => setSelectedMcp(mcpId)}
         anchorRect={plusBtnRef.current?.getBoundingClientRect() ?? null}
         direction={menuDirection}
       />

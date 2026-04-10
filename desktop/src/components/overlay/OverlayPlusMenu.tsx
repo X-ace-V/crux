@@ -13,27 +13,28 @@ import WebWhite from '../../assets/web-white.svg';
 import type { MCPInfo } from '../../types/cowork';
 import { fetchAvailableMCPs, connectMCP } from '../../api/coworkApi';
 
-const MCP_ICONS: Record<string, string> = {
-  github: GithubDarkIcon,
-  notion: NotionIcon,
-  context7: Context7,
-  canva: CanvaIcon,
-  gmail: GoogleIcon,
-  excalidraw: ExcalidrawIcon,
-  stitch: StitchIcon,
-  framer: FramerIcon,
-  remotion: RemotionIcon,
+const MCP_ICONS: Record<string, { icon: string; bg?: string }> = {
+  github: { icon: GithubDarkIcon },
+  notion: { icon: NotionIcon },
+  context7: { icon: Context7 },
+  canva: { icon: CanvaIcon },
+  gmail: { icon: GoogleIcon },
+  excalidraw: { icon: ExcalidrawIcon },
+  stitch: { icon: StitchIcon, bg: '#FFABF2' },
+  framer: { icon: FramerIcon },
+  remotion: { icon: RemotionIcon },
 };
 
 interface OverlayPlusMenuProps {
   isOpen: boolean;
   onClose: () => void;
   onUpload: () => void;
+  onSelectMcp?: (mcpId: string) => void;
   anchorRect: DOMRect | null;
   direction: 'above' | 'below';
 }
 
-const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect, direction }: OverlayPlusMenuProps) => {
+const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, anchorRect, direction }: OverlayPlusMenuProps) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [availableMcps, setAvailableMcps] = useState<MCPInfo[]>([]);
 
@@ -65,8 +66,10 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect, direction }: O
 
   const handleMcpClick = (mcpId: string) => {
     onClose();
+    onSelectMcp?.(mcpId);
     connectMCP(mcpId).catch((err) => {
       console.error('[OverlayPlusMenu] Failed to connect MCP:', err);
+      onSelectMcp?.(null as any); // Clear on failure
     });
   };
 
@@ -104,7 +107,8 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect, direction }: O
       </button>
 
       {availableMcps.map((mcp) => {
-        const icon = MCP_ICONS[mcp.id] || WebWhite;
+        const mcpConfig = MCP_ICONS[mcp.id];
+        const icon = mcpConfig?.icon || WebWhite;
         const isDisabled = mcp.available === false;
         return (
           <button
@@ -116,7 +120,13 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, anchorRect, direction }: O
               ${isDisabled ? 'opacity-40 cursor-not-allowed' : 'text-white hover:bg-white/10 cursor-pointer'}
             `}
           >
-            <img src={icon} alt={mcp.name} className="w-4 h-4" />
+            {mcpConfig?.bg ? (
+              <div className="w-4.5 h-4.5 rounded flex items-center justify-center shrink-0" style={{ backgroundColor: mcpConfig.bg }}>
+                <img src={icon} alt={mcp.name} className="w-3 h-3" />
+              </div>
+            ) : (
+              <img src={icon} alt={mcp.name} className="w-4 h-4" />
+            )}
             <span>{mcp.name}</span>
           </button>
         );

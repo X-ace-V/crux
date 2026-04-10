@@ -28,6 +28,9 @@ export interface CoworkContextType {
   coworkMode: 'build' | 'plan';
   setCoworkMode: (mode: 'build' | 'plan') => void;
 
+  selectedMcp: string | null;
+  setSelectedMcp: (mcpId: string | null) => void;
+
   connectFolder: (path: string, name: string) => Promise<void>;
   disconnectFolder: () => void;
   sendMessage: (text: string, images?: ChatImage[], attachments?: Attachment[], mcpId?: string, variant?: string) => Promise<void>;

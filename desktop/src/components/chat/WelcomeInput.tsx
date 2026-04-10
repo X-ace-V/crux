@@ -32,8 +32,6 @@ import DiscordLinkModal from '../settings/DiscordLinkModal';
 
 const MAX_FILES = 10;
 
-// Persist the selected MCP per session so leaving chat and returning does not clear it.
-const sessionMcpMap = new Map<string, string>();
 
 interface WelcomeInputProps {
   isChatMode?: boolean;
@@ -80,15 +78,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [localSelectedFolder, setLocalSelectedFolder] = useState<{ path: string; name: string } | null>(null);
 
   const [availableMcps, setAvailableMcps] = useState<MCPInfo[]>([]);
-  const [selectedMcp, setSelectedMcpRaw] = useState<string | null>(null);
-  const setSelectedMcp = useCallback((mcpId: string | null) => {
-    setSelectedMcpRaw(mcpId);
-    const sid = coworkContext?.sessionId;
-    if (sid) {
-      if (mcpId) sessionMcpMap.set(sid, mcpId);
-      else sessionMcpMap.delete(sid);
-    }
-  }, [coworkContext?.sessionId]);
+  const selectedMcp = coworkContext?.selectedMcp ?? null;
+  const setSelectedMcp = coworkContext?.setSelectedMcp ?? (() => {});
   const [isCoworkPlusMenuOpen, setIsCoworkPlusMenuOpen] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isEffortMenuOpen, setIsEffortMenuOpen] = useState(false);
@@ -201,9 +192,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   }, [loadAvailableMcps, loadChannelStatus]);
 
   const sessionId = coworkContext?.sessionId;
-  useEffect(() => {
-    setSelectedMcpRaw(sessionId ? sessionMcpMap.get(sessionId) ?? null : null);
-  }, [sessionId]);
 
   useEffect(() => {
     if (isCoworkPlusMenuOpen) loadAvailableMcps();

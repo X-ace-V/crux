@@ -214,6 +214,61 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   const [isCancelling, setIsCancelling] = useState(false);
   const cancelFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // MCP selection — persisted per session via localStorage so overlay↔desktop windows share state.
+  // A 'pending' key holds the selection before the first sessionId is assigned.
+  const STORAGE_KEY = 'cowork_session_mcp';
+
+  const readMcpMap = useCallback((): Record<string, string> => {
+    try {
+      const raw = userStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch { return {}; }
+  }, []);
+
+  const writeMcpMap = useCallback((map: Record<string, string>) => {
+    try { userStorage.setItem(STORAGE_KEY, JSON.stringify(map)); } catch {}
+  }, []);
+
+  const [selectedMcpState, setSelectedMcpState] = useState<string | null>(() => {
+    const sid = session.sessionId;
+    if (!sid) return null;
+    return readMcpMap()[sid] ?? null;
+  });
+
+  const setSelectedMcp = useCallback((mcpId: string | null) => {
+    setSelectedMcpState(mcpId);
+    const sid = session.sessionId || 'pending';
+    const map = readMcpMap();
+    if (mcpId) map[sid] = mcpId;
+    else delete map[sid];
+    writeMcpMap(map);
+  }, [session.sessionId, readMcpMap, writeMcpMap]);
+
+  // When sessionId changes: migrate 'pending' entry or restore from storage for the new session
+  const prevSessionIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const sid = session.sessionId;
+    const prev = prevSessionIdRef.current;
+    prevSessionIdRef.current = sid;
+
+    const map = readMcpMap();
+
+    if (sid && !prev && map['pending']) {
+      // First message just created a sessionId — migrate pending entry
+      const pendingMcp = map['pending'];
+      delete map['pending'];
+      map[sid] = pendingMcp;
+      writeMcpMap(map);
+      setSelectedMcpState(pendingMcp);
+    } else if (sid) {
+      // Session switch — restore from storage
+      setSelectedMcpState(map[sid] ?? null);
+    } else {
+      // No session (e.g. new chat) — clear
+      setSelectedMcpState(null);
+    }
+  }, [session.sessionId, readMcpMap, writeMcpMap]);
+
   // Model selection — persisted to user-scoped localStorage
   const [selectedModel, setSelectedModelState] = useState<SelectedModel | null>(() => {
     try {
@@ -596,6 +651,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     isResuming: session.isResuming,
     coworkMode,
     setCoworkMode,
+    selectedMcp: selectedMcpState,
+    setSelectedMcp,
     selectedModel,
     setSelectedModel,
     availableProviders,
@@ -617,6 +674,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     sse.isConnected, sse.streamingText, sse.currentMessageId, sse.toolEvents,
     sse.fileDiffs, sse.thinkingSteps, sse.clearToolEvents, sse.clearFileDiffs,
     sessionScopedIsAgentWorking, isCancelling, coworkMode, setCoworkMode,
+    selectedMcpState, setSelectedMcp,
     selectedModel, setSelectedModel, availableProviders, refreshProviders,
     selectedImageModel, setSelectedImageModel, connectFolder, disconnectFolder,
     sendMessage, cancelGeneration, combinedError, clearError,
