@@ -312,6 +312,13 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
     return;
   }
 
+  // Mirror the Fastify auth hook: register this slug as active in the
+  // process so background jobs (sweeper, catch-up) operate on it. Without
+  // this, a user who only ever talks via Telegram/Discord would never get
+  // their sessions summarized because the sweeper only walks active users.
+  const { markUserActive } = await import('../services/storage/activeUsers.js');
+  markUserActive(slug);
+
   await runWithUserDb(slug, () => routeApprovedMessage(msg, adapter));
 };
 

@@ -12,6 +12,7 @@ import {
   getIdleSessionsNeedingSummary,
   purgeExpiredMemory,
 } from '../storage/database.js';
+import { getActiveUsers } from '../storage/activeUsers.js';
 import { generateSessionSummary, selectCatchUpProvider } from './dailySummary.js';
 import { backfillFactsForUser } from './factsBackfill.js';
 import { createLogger } from '../../utils/logger.js';
@@ -81,19 +82,21 @@ const runOneSweep = async (): Promise<void> => {
   try {
     if (!fs.existsSync(CRUX_DATA_DIR)) return;
 
-    const userDirectories = fs.readdirSync(CRUX_DATA_DIR, { withFileTypes: true });
+    // Only sweep users who have authenticated this process. Filesystem dirs
+    // for users who never logged in are skipped — no LLM calls, no DB writes,
+    // no "Database not initialized for X" warnings from fire-and-forget chains.
+    const activeUsernames = getActiveUsers();
+    if (activeUsernames.length === 0) return;
+
     let totalProcessed = 0;
-
-    for (const userDirectory of userDirectories) {
-      if (!userDirectory.isDirectory()) continue;
-
-      const userDatabasePath = path.join(CRUX_DATA_DIR, userDirectory.name, USER_DATABASE_FILENAME);
+    for (const username of activeUsernames) {
+      const userDatabasePath = path.join(CRUX_DATA_DIR, username, USER_DATABASE_FILENAME);
       if (!fs.existsSync(userDatabasePath)) continue;
 
       try {
-        totalProcessed += await sweepUserSessions(userDirectory.name);
+        totalProcessed += await sweepUserSessions(username);
       } catch (error: unknown) {
-        log.error(`Sweep error for user ${userDirectory.name}:`, error);
+        log.error(`Sweep error for user ${username}:`, error);
       }
     }
 
@@ -118,22 +121,22 @@ const runTtlPurge = async (): Promise<void> => {
 
   if (!fs.existsSync(CRUX_DATA_DIR)) return;
 
-  const userDirectories = fs.readdirSync(CRUX_DATA_DIR, { withFileTypes: true });
+  const activeUsernames = getActiveUsers();
+  if (activeUsernames.length === 0) return;
 
-  for (const userDirectory of userDirectories) {
-    if (!userDirectory.isDirectory()) continue;
-    const userDatabasePath = path.join(CRUX_DATA_DIR, userDirectory.name, USER_DATABASE_FILENAME);
+  for (const username of activeUsernames) {
+    const userDatabasePath = path.join(CRUX_DATA_DIR, username, USER_DATABASE_FILENAME);
     if (!fs.existsSync(userDatabasePath)) continue;
 
     try {
-      await runWithUserDb(userDirectory.name, async () => {
+      await runWithUserDb(username, async () => {
         const purged = await purgeExpiredMemory(MEMORY_TTL_DAYS);
         if (purged > 0) {
-          log.info(`TTL purge for ${userDirectory.name}: deleted ${purged} gist(s) older than ${MEMORY_TTL_DAYS} days`);
+          log.info(`TTL purge for ${username}: deleted ${purged} gist(s) older than ${MEMORY_TTL_DAYS} days`);
         }
       });
     } catch (error: unknown) {
-      log.error(`TTL purge error for ${userDirectory.name}:`, error);
+      log.error(`TTL purge error for ${username}:`, error);
     }
   }
 };

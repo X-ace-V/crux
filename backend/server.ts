@@ -20,6 +20,7 @@ import { warmUpWhisper } from './services/localWhisper.js';
 import { ensureCruxRootDir } from './services/storage/storage.js';
 import { requireAuth } from './auth/authMiddleware.js';
 import { initDatabase, runDbContextSync } from './services/storage/database.js';
+import { markUserActive, getActiveUsers, onUserActivated } from './services/storage/activeUsers.js';
 import {
   stopAllSessions,
 } from './services/session/sessionManager.js';
@@ -150,22 +151,47 @@ const shutdownRegisteredAdapter = async (adapterName: 'telegram' | 'discord' | '
 };
 
 const runBackgroundUserCatchUp = async (): Promise<void> => {
-  const userDirectories = fs.readdirSync(CRUX_DATA_DIR, { withFileTypes: true });
+  // Only operate on users who have authenticated this process. The previous
+  // implementation scanned CRUX_DATA_DIR and ran catch-up for every directory
+  // it found, which fired LLM calls for users who weren't using the app.
+  // First-time logins are handled by the onUserActivated listener below, so
+  // a user who logs in AFTER this initial catch-up still gets caught up.
+  const activeUsernames = getActiveUsers();
+  if (activeUsernames.length === 0) {
+    log.debug('Background catch-up: no active users yet, skipping');
+    return;
+  }
+
   const { runWithUserDb, closeDatabase } = await import('./services/storage/database.js');
   const { catchUpPendingSummaries } = await import('./services/ai/dailySummary.js');
 
-  for (const userDirectory of userDirectories) {
-    if (!userDirectory.isDirectory()) continue;
-
-    const userDatabasePath = path.join(CRUX_DATA_DIR, userDirectory.name, USER_DATABASE_FILENAME);
+  for (const username of activeUsernames) {
+    const userDatabasePath = path.join(CRUX_DATA_DIR, username, USER_DATABASE_FILENAME);
     if (!fs.existsSync(userDatabasePath)) continue;
 
-    await runWithUserDb(userDirectory.name, () => catchUpPendingSummaries());
-    // Close the connection after catch-up to avoid holding resources for inactive users
-    closeDatabase(userDirectory.name);
+    await runWithUserDb(username, () => catchUpPendingSummaries());
+    closeDatabase(username);
     log.debug('Background catch-up complete for user');
   }
   log.info('Background catch-up complete');
+};
+
+/**
+ * Per-user catch-up triggered the first time a user authenticates this process.
+ * Replaces the role of the boot-time filesystem scan for cold logins.
+ */
+const runCatchUpForUser = async (username: string): Promise<void> => {
+  try {
+    const userDatabasePath = path.join(CRUX_DATA_DIR, username, USER_DATABASE_FILENAME);
+    if (!fs.existsSync(userDatabasePath)) return;
+
+    const { runWithUserDb } = await import('./services/storage/database.js');
+    const { catchUpPendingSummaries } = await import('./services/ai/dailySummary.js');
+    await runWithUserDb(username, () => catchUpPendingSummaries());
+    log.debug('First-login catch-up complete for user');
+  } catch (err) {
+    log.error('First-login catch-up failed:', err);
+  }
 };
 
 const scheduleBackgroundUserCatchUp = (): void => {
@@ -235,6 +261,11 @@ fastify.addHook('onRequest', (req, reply, done) => {
     const slug = (req as any).authUser?.slug;
     if (!slug) return null;
     await initDatabase(slug);
+    // Register this slug as "active in this process" so background jobs
+    // (sweeper, catch-up, TTL purge) know they're allowed to operate on it.
+    // First-time activations also trigger a one-shot per-user catch-up via
+    // the onUserActivated listener wired up below.
+    markUserActive(slug);
     return slug;
   })()
     .then((slug) => {
@@ -369,6 +400,13 @@ try {
   printStartupBanner();
   log.info(`Running on http://localhost:${PORT}`);
   event.record('server.started', { mode: NODE_ENV, version: APP_VERSION, port: PORT });
+  // Catch-up + sweeper are now gated on the active-users registry. The boot
+  // scheduleBackgroundUserCatchUp() runs 10s after boot and is a no-op until
+  // somebody logs in. First-login catch-up is wired through onUserActivated
+  // so cold logins still get drained without scanning the filesystem.
+  onUserActivated((username) => {
+    runCatchUpForUser(username).catch((err) => log.error('Per-user catch-up failed:', err));
+  });
   scheduleBackgroundUserCatchUp();
   // The startup catch-up only runs once; this keeps the dirty queue draining
   // continuously as users go idle, so memory becomes searchable without

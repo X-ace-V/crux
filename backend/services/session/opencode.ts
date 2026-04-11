@@ -13,7 +13,7 @@ import { buildProviderModelConfig } from '../../config/modelConfig.js';
 import { getAllProviderKeys } from '../storage/apiKeys.js';
 import { buildAgentConfig } from '../../config/agentRegistry.js';
 import { createLogger } from '../../utils/logger.js';
-import { PROJECT_ROOT } from '../../config/env.js';
+import { PROJECT_ROOT, isDev } from '../../config/env.js';
 import { Agent as UndiciAgent } from 'undici';
 
 const log = createLogger('OPENCODE');
@@ -219,6 +219,13 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
     serverProcess.stdout?.on('data', (data: Buffer) => {
       const logMessage = sanitizeLogMessage(data.toString());
       sendSSE('log', { type: 'CLI_OUTPUT', message: logMessage, sessionId: sessionState.sessionId });
+      // In dev, mirror the OpenCode child's stdout into the backend terminal so
+      // tagged plugin logs (e.g. [IMAGE_GEN] showing which image model was used)
+      // are actually visible while developing. Prod stays silent — the SSE
+      // forward above is enough for the frontend / log dashboards.
+      if (isDev) {
+        process.stdout.write(logMessage.endsWith('\n') ? logMessage : `${logMessage}\n`);
+      }
       if (logMessage.includes('http://') && !hasResolvedServerUrl) {
         hasResolvedServerUrl = true;
         resolve(`http://127.0.0.1:${port}`);

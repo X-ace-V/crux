@@ -5,7 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import axios from 'axios';
 import { getUserPaths } from '../../config.js';
-import { getSession, getSessionsNeedingSummary, updateSession } from '../storage/database.js';
+import { getSession, getSessionsNeedingSummary, updateSession, runWithUserDb } from '../storage/database.js';
 import { getProviderKey } from '../storage/apiKeys.js';
 import { createLogger } from '../../utils/logger.js';
 import { event } from '../analytics/index.js';
@@ -378,6 +378,14 @@ export const selectCatchUpProvider = (username: string | null): { provider: stri
 
 // Deep fact extraction runs after each session summary. Fire-and-forget so
 // the summary pipeline isn't blocked on another LLM round-trip.
+//
+// CRITICAL: persistFacts() touches the per-user SQLite via active(), which
+// reads username from an AsyncLocalStorage scope. The dynamic import + .then()
+// resolves on a microtask AFTER our caller's runWithUserDb() block has already
+// returned, so the ALS store is empty and active() throws "Database not
+// initialized for: <user>". Re-establish the scope here so the chain runs
+// inside its own runWithUserDb() and the connection stays bound for the
+// lifetime of the extraction (and any awaits inside it).
 const triggerDeepFactExtraction = (
   transcript: string,
   sessionId: string,
@@ -386,10 +394,11 @@ const triggerDeepFactExtraction = (
   model: string,
 ): void => {
   import('./factExtractor.js').then((factModule) => {
-    factModule.extractFactsFromTranscript(transcript, sessionId, username, provider, model)
-      .catch((error: unknown) => {
-        log.error('Deep fact extraction failed:', error);
-      });
+    return runWithUserDb(username, () =>
+      factModule.extractFactsFromTranscript(transcript, sessionId, username, provider, model),
+    );
+  }).catch((error: unknown) => {
+    log.error('Deep fact extraction failed:', error);
   });
 };
 
