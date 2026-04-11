@@ -549,6 +549,16 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
         session_id: sessionState.sessionId,
       });
 
+      let inputBreakdown: {
+        systemPrompt: number;
+        conversationHistory: number;
+        userMessage: number;
+        images: number;
+        agentInstructions: number;
+        tools: number;
+        sdkOverhead: number;
+      } | undefined;
+
       if (breakdown) {
         breakdown.actualInput = input;
         breakdown.actualOutput = output;
@@ -556,6 +566,33 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
         breakdown.cacheRead = cacheRead;
         breakdown.cacheWrite = cacheWrite;
         logTokenDistribution(breakdown);
+
+        // Build persisted input sub-distribution. Sub-counts are estimates —
+        // scale them so measured parts sum to the provider's real input
+        // count, pushing any unaccounted remainder into sdkOverhead.
+        const rawMeasured =
+          breakdown.systemPrompt +
+          breakdown.conversationHistory +
+          breakdown.userMessage +
+          breakdown.images +
+          breakdown.agentInstructions +
+          (breakdown.totalToolTokens || 0);
+
+        const overhead = Math.max(0, input - rawMeasured);
+        const scale = rawMeasured > 0 && rawMeasured > input
+          ? input / rawMeasured
+          : 1;
+
+        inputBreakdown = {
+          systemPrompt: Math.round(breakdown.systemPrompt * scale),
+          conversationHistory: Math.round(breakdown.conversationHistory * scale),
+          userMessage: Math.round(breakdown.userMessage * scale),
+          images: Math.round(breakdown.images * scale),
+          agentInstructions: Math.round(breakdown.agentInstructions * scale),
+          tools: Math.round((breakdown.totalToolTokens || 0) * scale),
+          sdkOverhead: overhead,
+        };
+
         sessionState.lastTokenBreakdown = null;
       }
 
@@ -565,7 +602,14 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
         sessionState.currentModel,
         sessionState.currentProvider,
         info.cost || 0,
-        { total, input, output, reasoning, cache: { read: cacheRead, write: cacheWrite } },
+        {
+          total,
+          input,
+          output,
+          reasoning,
+          cache: { read: cacheRead, write: cacheWrite },
+          inputBreakdown,
+        },
         sessionState.username || undefined,
       );
     }

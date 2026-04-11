@@ -3,20 +3,28 @@
 import { ulid } from 'ulid';
 import {
   addUsageRecord,
-  getAllUsageRecords,
-  getUsageRecordsBySession,
-  getUsageRecordsByModel,
   loadTotalUsage,
   type UsageRecord,
   type TokenBreakdown,
   type TotalUsageData,
+  type ModelTotalUsage,
 } from './usageDatabase.js';
 
-import type { ModelUsageSummary, UsageSummary } from '../../types/usage.js';
-
-export type { ModelUsageSummary, UsageSummary };
+import {
+  type InputBreakdown,
+} from '../../types/usage.js';
 
 // ── Helpers ──
+
+const normalizeInputBreakdown = (b?: InputBreakdown): InputBreakdown => ({
+  systemPrompt: b?.systemPrompt || 0,
+  conversationHistory: b?.conversationHistory || 0,
+  userMessage: b?.userMessage || 0,
+  images: b?.images || 0,
+  agentInstructions: b?.agentInstructions || 0,
+  tools: b?.tools || 0,
+  sdkOverhead: b?.sdkOverhead || 0,
+});
 
 const createUsageRecord = (
   sessionId: string,
@@ -42,6 +50,7 @@ const createUsageRecord = (
         read: tokens?.cache?.read || 0,
         write: tokens?.cache?.write || 0,
       },
+      inputBreakdown: normalizeInputBreakdown(tokens?.inputBreakdown),
     },
     timestamp: new Date().toISOString(),
   };
@@ -62,78 +71,15 @@ export const recordUsage = (
   );
 };
 
-const aggregateRecords = (records: UsageRecord[]): UsageSummary => {
-  const summariesByModel = new Map<string, ModelUsageSummary>();
-
-  let totalCost = 0;
-  let totalTokens = 0;
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let reasoningTokens = 0;
-
-  for (const usageRecord of records) {
-    totalCost += usageRecord.cost;
-    totalTokens += usageRecord.tokens.total;
-    inputTokens += usageRecord.tokens.input;
-    outputTokens += usageRecord.tokens.output;
-    reasoningTokens += usageRecord.tokens.reasoning;
-
-    const existingModelSummary = summariesByModel.get(usageRecord.model);
-
-    if (existingModelSummary) {
-      existingModelSummary.totalCost += usageRecord.cost;
-      existingModelSummary.totalTokens += usageRecord.tokens.total;
-      existingModelSummary.inputTokens += usageRecord.tokens.input;
-      existingModelSummary.outputTokens += usageRecord.tokens.output;
-      existingModelSummary.reasoningTokens += usageRecord.tokens.reasoning;
-      existingModelSummary.cacheReadTokens += usageRecord.tokens.cache.read;
-      existingModelSummary.cacheWriteTokens += usageRecord.tokens.cache.write;
-      existingModelSummary.requestCount += 1;
-    } else {
-      summariesByModel.set(usageRecord.model, {
-        model: usageRecord.model,
-        provider: usageRecord.provider,
-        totalCost: usageRecord.cost,
-        totalTokens: usageRecord.tokens.total,
-        inputTokens: usageRecord.tokens.input,
-        outputTokens: usageRecord.tokens.output,
-        reasoningTokens: usageRecord.tokens.reasoning,
-        cacheReadTokens: usageRecord.tokens.cache.read,
-        cacheWriteTokens: usageRecord.tokens.cache.write,
-        requestCount: 1,
-      });
-    }
-  }
-
-  return {
-    totalCost,
-    totalTokens,
-    inputTokens,
-    outputTokens,
-    reasoningTokens,
-    requestCount: records.length,
-    byModel: Array.from(summariesByModel.values()),
-  };
-};
-
 // ── Query API ──
-
-export const getTotalUsage = (userId?: string): UsageSummary => {
-  return aggregateRecords(getAllUsageRecords(userId));
-};
+// All reads now come from the pre-aggregated totals file. Per-session records
+// are no longer written (old files are left orphaned on disk).
 
 export const getStoredTotalUsage = (userId?: string): TotalUsageData => {
   return loadTotalUsage(userId);
 };
 
-export const getSessionUsage = (sessionId: string, userId?: string): UsageSummary => {
-  return aggregateRecords(getUsageRecordsBySession(sessionId, userId));
-};
-
-export const getModelUsage = (model: string, userId?: string): UsageSummary => {
-  return aggregateRecords(getUsageRecordsByModel(model, userId));
-};
-
-export const getSessionUsageRecords = (sessionId: string, userId?: string): UsageRecord[] => {
-  return getUsageRecordsBySession(sessionId, userId);
+export const getModelUsage = (model: string, userId?: string): ModelTotalUsage | null => {
+  const totals = loadTotalUsage(userId);
+  return totals.byModel[model] || null;
 };

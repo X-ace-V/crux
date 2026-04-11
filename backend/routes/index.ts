@@ -52,7 +52,6 @@ import {
 } from './skills/skills.js';
 import {
   getUsageSummaryRoute,
-  getSessionUsageRoute,
   getModelUsageRoute,
   getTotalUsageRoute,
   clearUsageRoute,
@@ -166,7 +165,6 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   // ── Usage ──
   fastify.get('/api/usage', { config: { rateLimit: rl('read') } }, getUsageSummaryRoute);
   fastify.get('/api/usage/total', { config: { rateLimit: rl('read') } }, getTotalUsageRoute);
-  fastify.get('/api/usage/sessions/:sessionId', { config: { rateLimit: rl('read') } }, getSessionUsageRoute);
   fastify.get('/api/usage/models/:model', { config: { rateLimit: rl('read') } }, getModelUsageRoute);
   fastify.delete('/api/usage', { config: { rateLimit: rl('write') } }, clearUsageRoute);
 
