@@ -4,8 +4,15 @@
  *  - "categories": Cache / Input (subdivided into sub-categories) / Output / Reasoning
  */
 
-import { memo, useMemo } from "react";
-import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
+import { memo, useMemo, useState } from "react";
+import {
+  PieChart,
+  Pie,
+  Cell,
+  Sector,
+  Tooltip,
+  ResponsiveContainer,
+} from "recharts";
 import useIsMobile from "../../../hooks/useIsMobile";
 import type { InputBreakdown } from "../../../api/coworkApi";
 import {
@@ -93,9 +100,9 @@ const CustomTooltip = ({ active, payload }: any) => {
   if (!active || !payload?.[0]) return null;
   const d = payload[0].payload as FlatSlice & { display: number };
   return (
-    <div className="bg-white dark:bg-[#1a1a1a] border border-[#e0e0e0] dark:border-[#333] rounded-lg px-3 py-2 shadow-lg">
-      <p className="text-black dark:text-white text-sm font-medium">
-        {d.label}: {formatTokens(d.value)}
+    <div className="bg-white/95 dark:bg-[#1a1a1a]/95 border border-light-sidebar-stroke/60 dark:border-[#3E3939]/80 rounded px-2 py-1 backdrop-blur-sm shadow-sm pointer-events-none">
+      <p className="text-[10px] leading-tight text-light-text-primary dark:text-white font-family-satoshi whitespace-nowrap">
+        {d.label} · {formatTokens(d.value)}
       </p>
     </div>
   );
@@ -129,7 +136,7 @@ const buildCategorySlices = (totals: CategoryTotals): FlatSlice[] => {
         const scaled = (v / subSum) * input;
         slices.push({
           id: `input-${key}`,
-          label: `${CATEGORY_LABELS.input} · ${INPUT_SUB_LABELS[key as InputSubKey]}`,
+          label: INPUT_SUB_LABELS[key as InputSubKey],
           value: scaled,
           color: INPUT_SUB_COLORS[key as InputSubKey],
           parent: "input",
@@ -204,6 +211,22 @@ const ModelLegend = ({ models }: { models: ModelSlice[] }) => (
   </div>
 );
 
+/** Hover-expanded slice: same sector pushed outward a few pixels. */
+const ActiveSliceShape = (props: any) => {
+  const { cx, cy, innerRadius, outerRadius, startAngle, endAngle, fill } = props;
+  return (
+    <Sector
+      cx={cx}
+      cy={cy}
+      innerRadius={innerRadius}
+      outerRadius={outerRadius + 6}
+      startAngle={startAngle}
+      endAngle={endAngle}
+      fill={fill}
+    />
+  );
+};
+
 const EmptyPie = ({ isMobile }: { isMobile: boolean }) => (
   <div className="w-full h-full flex items-center justify-center">
     <div
@@ -218,6 +241,7 @@ const EmptyPie = ({ isMobile }: { isMobile: boolean }) => (
 
 const UsagePieChart = (props: UsagePieChartProps) => {
   const isMobile = useIsMobile();
+  const [activeIndex, setActiveIndex] = useState<number | undefined>(undefined);
 
   const slices = useMemo<FlatSlice[]>(() => {
     if (props.mode === "categories") return buildCategorySlices(props.totals);
@@ -262,8 +286,11 @@ const UsagePieChart = (props: UsagePieChartProps) => {
                 paddingAngle={1}
                 dataKey="display"
                 stroke="none"
+                activeIndex={activeIndex}
+                activeShape={ActiveSliceShape}
+                onMouseEnter={(_, idx) => setActiveIndex(idx)}
+                onMouseLeave={() => setActiveIndex(undefined)}
                 onClick={clickable ? (d: any) => handleSliceClick(d.payload) : undefined}
-                style={clickable ? { cursor: "pointer" } : undefined}
               >
                 {data.map((entry) => (
                   <Cell key={entry.id} fill={entry.color} />

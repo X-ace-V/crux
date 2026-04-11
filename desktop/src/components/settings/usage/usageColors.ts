@@ -4,16 +4,16 @@
  */
 
 /**
- * Category palette — all 4 colors sit in the same muted earth family at
- * similar lightness (~L 68%) and similar saturation (~20-25%), so they
- * read as siblings rather than a rainbow. Input is the anchor (sage-teal,
- * echoing the app's #b9e0a6 accent); the others are hue-rotated neighbors.
+ * Category palette — tight sage/teal family with Cache as the single warm
+ * accent. Input is the anchor (the app's #b9e0a6 accent, desaturated);
+ * Output and Reasoning are analogous hue-rotated siblings in the same
+ * lightness/saturation band so the whole donut reads as one family.
  */
 export const CATEGORY_COLORS = {
-  input: "#94B4A6",      // dusty sage-teal (anchor)
-  output: "#B5A4B8",     // dusty mauve
-  reasoning: "#8EB0B8",  // dusty slate-blue
-  cache: "#C9B694",      // warm sand
+  input: "#94B4A6",      // sage-teal (anchor)
+  output: "#A6B898",     // sage-olive (warmer neighbor)
+  reasoning: "#8AB2B0",  // soft teal (cooler neighbor)
+  cache: "#C9B694",      // warm sand (accent)
 } as const;
 
 export type CategoryKey = keyof typeof CATEGORY_COLORS;
