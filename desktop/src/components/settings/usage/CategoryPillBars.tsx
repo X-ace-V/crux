@@ -2,18 +2,20 @@
  * Category pill-bar breakdown for the Usage page.
  *
  * Layout per section:
- *   <label>                                        Cost
- *   ┌──────────────────────────────────────────────┐
- *   │ ████                                         │
- *   └──────────────────────────────────────────────┘
+ *   <Section heading>                                 Cost
+ *   (Input only) <sub-label>  [ ████░░░░░ ]  tokens (%)
+ *   (others)                  [ ████░░░░░ ]  tokens (%)
  *
- * Bar fills use sqrt scaling against the largest bar in the set so small
- * values stay visible without breaking the ordering (sqrt is monotonic:
- * bigger raw value → bigger fill). Tooltip shows the real %-of-total.
+ * Fill semantics (linear — bar width directly matches displayed percent):
+ *  - Input sub-bars: width = share of inputTokens.
+ *  - Output / Reasoning / Cache: width = share of totalTokens.
+ *
+ * Values below MIN_VISIBLE_PCT clamp up so they remain visible as a sliver;
+ * everything above the floor is to-scale.
  */
 
 import { memo } from "react";
-import type { InputBreakdown } from "../../../api/coworkApi";
+import type { CostBreakdown, InputBreakdown } from "../../../api/coworkApi";
 import {
   CATEGORY_COLORS,
   CATEGORY_LABELS,
@@ -27,48 +29,80 @@ import {
 
 interface CategoryPillBarsProps {
   totalTokens: number;
-  totalCost: number;
   inputTokens: number;
   outputTokens: number;
   reasoningTokens: number;
   cacheTokens: number;
   inputBreakdown: InputBreakdown;
+  /** Real dollar amounts per category, computed backend-side from SDK pricing. */
+  costBreakdown: CostBreakdown;
 }
 
-interface PillBarProps {
-  value: number;
-  totalTokens: number;
-  maxValue: number;
-  color: string;
-  label: string;
-}
+const MIN_VISIBLE_PCT = 2;
+const LOW_RANGE_THRESHOLD = 8;
 
-const MIN_VISIBLE_PCT = 6;
-
-const PillBar = ({ value, totalTokens, maxValue, color, label }: PillBarProps) => {
-  const realPct =
-    totalTokens > 0 ? Math.max(0, Math.min(100, (value / totalTokens) * 100)) : 0;
-  // Non-linear display: sqrt of ratio-to-max keeps strict ordering, shrinks
-  // the dominant-value lead, and makes long-tail bars clearly readable.
-  const ratio = maxValue > 0 ? Math.min(1, value / maxValue) : 0;
-  const scaled = Math.sqrt(ratio) * 100;
-  const displayPct = value > 0 ? Math.max(scaled, MIN_VISIBLE_PCT) : 0;
-
+/**
+ * Piecewise fill:
+ *  - Above LOW_RANGE_THRESHOLD: linear (display width exactly equals real %).
+ *  - Below: sqrt-boosted so tiny values stay distinguishable instead of all
+ *    clamping to the same minimum. Continuous at the threshold.
+ */
+const computeDisplayPct = (value: number, reference: number): number => {
+  if (value <= 0 || reference <= 0) return 0;
+  const pct = Math.min(100, (value / reference) * 100);
+  if (pct >= LOW_RANGE_THRESHOLD) return pct;
+  const r = pct / LOW_RANGE_THRESHOLD;
   return (
-    <div
-      className="relative w-full h-6 rounded-full border border-light-sidebar-stroke dark:border-[#3E3939] overflow-hidden bg-transparent"
-      title={`${label}: ${formatTokens(value)} (${realPct.toFixed(1)}%)`}
-    >
-      <div
-        className="absolute inset-y-0 left-0 transition-all duration-300"
-        style={{
-          width: `${displayPct}%`,
-          backgroundColor: color,
-        }}
-      />
-    </div>
+    Math.sqrt(r) * (LOW_RANGE_THRESHOLD - MIN_VISIBLE_PCT) + MIN_VISIBLE_PCT
   );
 };
+
+interface PillBarProps {
+  color: string;
+  displayPct: number;
+}
+
+const PillBar = ({ color, displayPct }: PillBarProps) => (
+  <div className="relative w-full h-6 rounded-full border border-light-sidebar-stroke dark:border-[#3E3939] overflow-hidden bg-transparent">
+    <div
+      className="absolute inset-y-0 left-0 transition-all duration-300"
+      style={{
+        width: `${displayPct}%`,
+        backgroundColor: color,
+      }}
+    />
+  </div>
+);
+
+interface BarRowProps {
+  label?: string;
+  tokens: number;
+  realPct: number;
+  displayPct: number;
+  color: string;
+}
+
+const BarRow = ({ label, tokens, realPct, displayPct, color }: BarRowProps) => (
+  <div className="flex items-center gap-3">
+    {label !== undefined && (
+      <span
+        className="w-28 md:w-36 shrink-0 text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi truncate"
+        title={label}
+      >
+        {label}
+      </span>
+    )}
+    <div className="flex-1 min-w-0">
+      <PillBar color={color} displayPct={displayPct} />
+    </div>
+    <span className="w-28 shrink-0 text-right text-xs font-medium text-light-text-primary dark:text-white font-family-satoshi tabular-nums whitespace-nowrap">
+      {formatTokens(tokens)}{" "}
+      <span className="text-light-text-secondary dark:text-dark-text-secondary">
+        ({realPct.toFixed(1)}%)
+      </span>
+    </span>
+  </div>
+);
 
 interface SectionProps {
   title: string;
@@ -92,19 +126,17 @@ const Section = ({ title, cost, children }: SectionProps) => (
 
 const CategoryPillBars = ({
   totalTokens,
-  totalCost,
   inputTokens,
   outputTokens,
   reasoningTokens,
   cacheTokens,
   inputBreakdown,
+  costBreakdown,
 }: CategoryPillBarsProps) => {
-  // Proportional cost split (backend only stores total cost).
-  const costRatio = totalTokens > 0 ? totalCost / totalTokens : 0;
-  const inputCost = inputTokens * costRatio;
-  const outputCost = outputTokens * costRatio;
-  const reasoningCost = reasoningTokens * costRatio;
-  const cacheCost = cacheTokens * costRatio;
+  const inputCost = costBreakdown.input;
+  const outputCost = costBreakdown.output;
+  const reasoningCost = costBreakdown.reasoning;
+  const cacheCost = costBreakdown.cacheRead + costBreakdown.cacheWrite;
 
   const subSum = INPUT_SUB_ORDER.reduce(
     (s, k) => s + (inputBreakdown[k] || 0),
@@ -114,79 +146,71 @@ const CategoryPillBars = ({
     (k) => (inputBreakdown[k] || 0) > 0,
   );
 
-  // Scaled sub-values used both for display and for computing maxValue,
-  // so the largest bar (whether a sub-bar or a top-level category) sets 100%.
+  // Scale sub-values so they sum to the actual inputTokens, absorbing any
+  // rounding drift between the estimated breakdown and the reported input.
   const subsScaled = subsWithData.map((key) => {
     const raw = inputBreakdown[key] || 0;
     const scaled = subSum > 0 ? (raw / subSum) * inputTokens : raw;
     return { key, value: scaled };
   });
 
-  const allBarValues: number[] = [
-    ...(subsWithData.length > 0 ? subsScaled.map((s) => s.value) : [inputTokens]),
-    outputTokens,
-    reasoningTokens,
-    cacheTokens,
-  ];
-  const maxValue = Math.max(0, ...allBarValues);
-
   return (
     <div className="flex flex-col gap-6">
       <Section title={CATEGORY_LABELS.input} cost={inputCost}>
         {subsWithData.length > 0 ? (
-          subsScaled.map(({ key, value }) => (
-            <PillBar
-              key={key}
-              value={value}
-              totalTokens={totalTokens}
-              maxValue={maxValue}
-              color={INPUT_SUB_COLORS[key as InputSubKey]}
-              label={`${CATEGORY_LABELS.input} · ${INPUT_SUB_LABELS[key as InputSubKey]}`}
-            />
-          ))
+          subsScaled.map(({ key, value }) => {
+            const realPct = inputTokens > 0 ? (value / inputTokens) * 100 : 0;
+            return (
+              <BarRow
+                key={key}
+                label={INPUT_SUB_LABELS[key as InputSubKey]}
+                tokens={value}
+                realPct={realPct}
+                displayPct={computeDisplayPct(value, inputTokens)}
+                color={INPUT_SUB_COLORS[key as InputSubKey]}
+              />
+            );
+          })
         ) : (
-          <PillBar
-            value={inputTokens}
-            totalTokens={totalTokens}
-            maxValue={maxValue}
+          <BarRow
+            tokens={inputTokens}
+            realPct={totalTokens > 0 ? (inputTokens / totalTokens) * 100 : 0}
+            displayPct={computeDisplayPct(inputTokens, totalTokens)}
             color={CATEGORY_COLORS.input}
-            label={CATEGORY_LABELS.input}
           />
         )}
         {subsWithData.length > 0 && (
           <p className="text-[11px] italic text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mt-1">
-            Input sub-distribution is estimated.
+            Sub-distribution is estimated. Percentages are each component's
+            share of total input tokens.
           </p>
         )}
       </Section>
 
       <Section title={CATEGORY_LABELS.output} cost={outputCost}>
-        <PillBar
-          value={outputTokens}
-          totalTokens={totalTokens}
-          maxValue={maxValue}
+        <BarRow
+          tokens={outputTokens}
+          realPct={totalTokens > 0 ? (outputTokens / totalTokens) * 100 : 0}
+          displayPct={computeDisplayPct(outputTokens, totalTokens)}
           color={CATEGORY_COLORS.output}
-          label={CATEGORY_LABELS.output}
         />
       </Section>
 
       <Section title={CATEGORY_LABELS.reasoning} cost={reasoningCost}>
-        <PillBar
-          value={reasoningTokens}
-          totalTokens={totalTokens}
-          maxValue={maxValue}
+        <BarRow
+          tokens={reasoningTokens}
+          realPct={totalTokens > 0 ? (reasoningTokens / totalTokens) * 100 : 0}
+          displayPct={computeDisplayPct(reasoningTokens, totalTokens)}
           color={CATEGORY_COLORS.reasoning}
-          label={CATEGORY_LABELS.reasoning}
         />
       </Section>
 
       <Section title={CATEGORY_LABELS.cache} cost={cacheCost}>
-        <PillBar
-          value={cacheTokens}
-          totalTokens={totalTokens}
-          maxValue={maxValue}
+        <BarRow
+          tokens={cacheTokens}
+          realPct={totalTokens > 0 ? (cacheTokens / totalTokens) * 100 : 0}
+          displayPct={computeDisplayPct(cacheTokens, totalTokens)}
           color={CATEGORY_COLORS.cache}
-          label={CATEGORY_LABELS.cache}
         />
       </Section>
     </div>

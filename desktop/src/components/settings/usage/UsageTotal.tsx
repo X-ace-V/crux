@@ -6,7 +6,13 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import UsagePieChart, { type ModelSlice } from "./UsagePieChart";
 import CategoryPillBars from "./CategoryPillBars";
-import { fetchTotalUsage, type TotalUsageData, EMPTY_INPUT_BREAKDOWN } from "../../../api/coworkApi";
+import { UsageTotalSkeleton } from "./UsageSkeleton";
+import {
+  fetchTotalUsage,
+  type TotalUsageData,
+  EMPTY_INPUT_BREAKDOWN,
+  EMPTY_COST_BREAKDOWN,
+} from "../../../api/coworkApi";
 import { formatCost } from "./usageColors";
 
 const MODEL_PALETTE = [
@@ -55,11 +61,7 @@ const UsageTotal = () => {
   }, [usage]);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <div className="w-6 h-6 border-2 border-[#4ADE80] border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
+    return <UsageTotalSkeleton />;
   }
 
   if (error) {
@@ -90,6 +92,7 @@ const UsageTotal = () => {
     totalCost,
     requestCount,
     inputBreakdown,
+    costBreakdown,
   } = usage;
 
   const cacheTokens = (cacheReadTokens || 0) + (cacheWriteTokens || 0);
@@ -133,12 +136,12 @@ const UsageTotal = () => {
 
       <CategoryPillBars
         totalTokens={totalTokens}
-        totalCost={totalCost}
         inputTokens={inputTokens}
         outputTokens={outputTokens}
         reasoningTokens={reasoningTokens}
         cacheTokens={cacheTokens}
         inputBreakdown={inputBreakdown || EMPTY_INPUT_BREAKDOWN}
+        costBreakdown={costBreakdown || EMPTY_COST_BREAKDOWN}
       />
     </div>
   );

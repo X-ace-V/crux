@@ -39,7 +39,7 @@ export const INPUT_SUB_LABELS: Record<InputSubKey, string> = {
   conversationHistory: "History",
   images: "Images",
   agentInstructions: "Agent Instructions",
-  sdkOverhead: "SDK Overhead",
+  sdkOverhead: "Protocol",
 };
 
 export const INPUT_SUB_ORDER: InputSubKey[] = [
@@ -55,7 +55,7 @@ export const INPUT_SUB_ORDER: InputSubKey[] = [
 export const formatTokens = (value: number): string => {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
   if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
-  return value.toString();
+  return Math.round(value).toString();
 };
 
 export const formatCost = (cost: number): string => {
