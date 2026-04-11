@@ -130,7 +130,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
   const hasRunningToolEvents = toolEvents.some(e => e.status === 'running');
   const hasThinkingSteps = thinkingSteps.length > 0;
-  const isBusy = isAgentWorking || isLoading || isSending;
+  // `isLoading` is intentionally excluded: it fires during the brief DB fetch
+  // when the overlay mounts / switches session, which is not the same thing
+  // as "agent is producing a response". Including it caused the arc to flash
+  // every time the user switched into overlay mode.
+  const isBusy = isAgentWorking || isSending;
   const isIdle = !isBusy;
   const isWaiting = isBusy && !hasThinkingSteps && !hasRunningToolEvents;
   const isActive = isBusy && (hasThinkingSteps || hasRunningToolEvents);
@@ -531,8 +535,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         >
           {/* Input row */}
           <div className="flex items-stretch gap-2 px-2 py-2 flex-1 min-h-0">
-            {/* Unified capsule: [+ | MCP icon (hover→X)] */}
-            {isIdle && (() => {
+            {/* Unified capsule: [+ | MCP icon (hover→X)].
+                Stays visible in idle AND waiting-for-first-token states.
+                Only hidden once a real tool-call or reasoning step arrives —
+                at which point the status chip takes over its space. */}
+            {!isActive && (() => {
               const mcpConfig = selectedMcp ? MCP_ICONS[selectedMcp] : null;
               const mcpIcon = mcpConfig ? mcpConfig.dark : null;
               const hasBg = !!mcpConfig?.bg;
