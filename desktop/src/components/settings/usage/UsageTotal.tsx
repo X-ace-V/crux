@@ -1,10 +1,11 @@
 /**
- * Total Usage tab. Sunburst pie of Cache / Input (with sub-distribution) /
- * Output / Reasoning, with the full category pill-bar breakdown underneath.
+ * Total Usage tab. Always shows the category pie (Cache / Input with
+ * sub-distribution / Output / Reasoning) and the category pill-bar
+ * breakdown underneath. The per-model pie lives on the Per-Model tab.
  */
 
-import { memo, useEffect, useMemo, useState } from "react";
-import UsagePieChart, { type ModelSlice } from "./UsagePieChart";
+import { memo, useEffect, useState } from "react";
+import UsagePieChart from "./UsagePieChart";
 import CategoryPillBars from "./CategoryPillBars";
 import { UsageTotalSkeleton } from "./UsageSkeleton";
 import {
@@ -14,17 +15,6 @@ import {
   EMPTY_COST_BREAKDOWN,
 } from "../../../api/coworkApi";
 import { formatCost } from "./usageColors";
-
-const MODEL_PALETTE = [
-  "#F87171",
-  "#A78BFA",
-  "#22D3EE",
-  "#FBBF24",
-  "#34D399",
-  "#60A5FA",
-  "#F472B6",
-  "#FB923C",
-];
 
 const UsageTotal = () => {
   const [usage, setUsage] = useState<TotalUsageData | null>(null);
@@ -45,20 +35,6 @@ const UsageTotal = () => {
     };
     load();
   }, []);
-
-  const modelCount = usage ? Object.keys(usage.byModel).length : 0;
-
-  const modelSlices = useMemo<ModelSlice[]>(() => {
-    if (!usage) return [];
-    return Object.entries(usage.byModel)
-      .map(([model, u], idx) => ({
-        model,
-        provider: u.provider,
-        tokens: u.totalTokens,
-        color: MODEL_PALETTE[idx % MODEL_PALETTE.length],
-      }))
-      .sort((a, b) => b.tokens - a.tokens);
-  }, [usage]);
 
   if (loading) {
     return <UsageTotalSkeleton />;
@@ -99,21 +75,16 @@ const UsageTotal = () => {
 
   return (
     <div className="flex flex-col gap-8">
-      {/* Pie: category-mode if single model, otherwise per-model slices */}
-      {modelCount <= 1 ? (
-        <UsagePieChart
-          mode="categories"
-          totals={{
-            input: inputTokens,
-            output: outputTokens,
-            reasoning: reasoningTokens,
-            cache: cacheTokens,
-            inputBreakdown: inputBreakdown || EMPTY_INPUT_BREAKDOWN,
-          }}
-        />
-      ) : (
-        <UsagePieChart mode="models" models={modelSlices} />
-      )}
+      <UsagePieChart
+        mode="categories"
+        totals={{
+          input: inputTokens,
+          output: outputTokens,
+          reasoning: reasoningTokens,
+          cache: cacheTokens,
+          inputBreakdown: inputBreakdown || EMPTY_INPUT_BREAKDOWN,
+        }}
+      />
 
       <div className="flex flex-wrap items-center gap-x-12 gap-y-2">
         <p className="text-sm font-family-satoshi">

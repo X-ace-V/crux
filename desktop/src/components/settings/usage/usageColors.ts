@@ -4,10 +4,10 @@
  */
 
 export const CATEGORY_COLORS = {
-  input: "#F87171",      // rose-400
-  output: "#A78BFA",     // violet-400
-  reasoning: "#22D3EE",  // cyan-400
-  cache: "#FBBF24",      // amber-400
+  input: "#818CF8",      // indigo-400 — soft
+  output: "#7DD3FC",     // sky-300 — soft
+  reasoning: "#5EEAD4",  // teal-300 — mint
+  cache: "#FDBA74",      // orange-300 — muted peach
 } as const;
 
 export type CategoryKey = keyof typeof CATEGORY_COLORS;
@@ -19,15 +19,15 @@ export const CATEGORY_LABELS: Record<CategoryKey, string> = {
   cache: "Cache",
 };
 
-/** Input sub-category colors (rose-family shades, grouped around input's base color). */
+/** Input sub-category colors — indigo family shades, grouped around the input base color. */
 export const INPUT_SUB_COLORS = {
-  systemPrompt: "#B91C1C",        // rose-700
-  tools: "#EF4444",               // rose-500
-  userMessage: "#F87171",         // rose-400
-  conversationHistory: "#FCA5A5", // rose-300
-  images: "#FECACA",              // rose-200
-  agentInstructions: "#7F1D1D",   // rose-900
-  sdkOverhead: "#FEE2E2",         // rose-100
+  systemPrompt: "#3730A3",        // indigo-800
+  tools: "#4338CA",               // indigo-700
+  userMessage: "#4F46E5",         // indigo-600
+  conversationHistory: "#6366F1", // indigo-500
+  images: "#818CF8",              // indigo-400
+  agentInstructions: "#A5B4FC",   // indigo-300
+  sdkOverhead: "#C7D2FE",         // indigo-200
 } as const;
 
 export type InputSubKey = keyof typeof INPUT_SUB_COLORS;
@@ -50,6 +50,21 @@ export const INPUT_SUB_ORDER: InputSubKey[] = [
   "images",
   "agentInstructions",
   "sdkOverhead",
+];
+
+/**
+ * Palette used to color slices in the per-model pie chart. Desaturated to
+ * match the category palette; cycled via index when more models than colors.
+ */
+export const MODEL_PALETTE: readonly string[] = [
+  "#818CF8", // indigo
+  "#7DD3FC", // sky
+  "#5EEAD4", // mint
+  "#FDBA74", // peach
+  "#C4B5FD", // lavender
+  "#6EE7B7", // emerald soft
+  "#FDA4AF", // rose soft
+  "#FCD34D", // butter
 ];
 
 export const formatTokens = (value: number): string => {

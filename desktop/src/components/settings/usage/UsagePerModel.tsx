@@ -17,18 +17,7 @@ import {
 } from "../../../api/coworkApi";
 import { MODEL_PROVIDERS } from "../../chat/ModelSelectMenu";
 import { useTheme } from "../../../context/ThemeContext";
-import { formatCost } from "./usageColors";
-
-const MODEL_PALETTE = [
-  "#F87171",
-  "#A78BFA",
-  "#22D3EE",
-  "#FBBF24",
-  "#34D399",
-  "#60A5FA",
-  "#F472B6",
-  "#FB923C",
-];
+import { formatCost, MODEL_PALETTE } from "./usageColors";
 
 const UsagePerModel = () => {
   const { theme } = useTheme();
