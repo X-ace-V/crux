@@ -1,110 +1,243 @@
-import { memo } from 'react';
-/** Pie chart for total token distribution across input, output, and reasoning types. */
+/**
+ * Usage pie chart with two modes:
+ *  - "models": one slice per model (click to drill in)
+ *  - "categories": Cache / Input (subdivided into sub-categories) / Output / Reasoning
+ */
 
+import { memo, useMemo } from "react";
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
 import useIsMobile from "../../../hooks/useIsMobile";
+import type { InputBreakdown } from "../../../api/coworkApi";
+import {
+  CATEGORY_COLORS,
+  CATEGORY_LABELS,
+  INPUT_SUB_COLORS,
+  INPUT_SUB_LABELS,
+  INPUT_SUB_ORDER,
+  formatTokens,
+  type CategoryKey,
+  type InputSubKey,
+} from "./usageColors";
 
-interface UsagePieChartProps {
+interface CategoryTotals {
   input: number;
   output: number;
   reasoning: number;
+  cache: number;
+  inputBreakdown: InputBreakdown;
 }
 
-const COLORS = {
-  input: "#4285f4",
-  output: "#71a3f7",
-  reasoning: "#a0c2fa",
+export interface ModelSlice {
+  model: string;
+  provider: string;
+  tokens: number;
+  color: string;
+}
+
+type UsagePieChartProps =
+  | {
+      mode: "models";
+      models: ModelSlice[];
+      onSliceClick?: (model: string) => void;
+    }
+  | {
+      mode: "categories";
+      totals: CategoryTotals;
+    };
+
+interface FlatSlice {
+  id: string;
+  label: string;
+  value: number;
+  color: string;
+  model?: string;
+  parent?: CategoryKey;
+}
+
+const MIN_SLICE_RATIO = 0.03;
+
+/** Boosts tiny slices so they stay visible, but keeps the real value for tooltips. */
+const balance = (slices: FlatSlice[]): Array<FlatSlice & { display: number }> => {
+  const active = slices.filter((s) => s.value > 0);
+  if (active.length === 0) return [];
+
+  const total = active.reduce((s, d) => s + d.value, 0);
+  const belowMin = active.filter((d) => d.value / total < MIN_SLICE_RATIO);
+  const aboveMin = active.filter((d) => d.value / total >= MIN_SLICE_RATIO);
+
+  if (belowMin.length === 0) {
+    return active.map((d) => ({ ...d, display: d.value }));
+  }
+
+  const reserved = belowMin.length * total * MIN_SLICE_RATIO;
+  const aboveSum = aboveMin.reduce((s, d) => s + d.value, 0);
+  const remaining = Math.max(total - reserved, 0);
+
+  return active.map((d) => {
+    if (d.value / total < MIN_SLICE_RATIO) {
+      return { ...d, display: total * MIN_SLICE_RATIO };
+    }
+    return {
+      ...d,
+      display: aboveSum > 0 ? (d.value / aboveSum) * remaining : d.value,
+    };
+  });
 };
 
-const LABELS: Record<string, string> = {
-  input: "Input",
-  output: "Output",
-  reasoning: "Reasoning",
-};
-
-const MIN_SLICE_RATIOS: Record<string, number> = {
-  input: 0.05,
-  output: 0.10,
-  reasoning: 0.05,
-};
-
-const DEFAULT_MIN_SLICE = 0.05;
-
-const formatTokens = (value: number): string => {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
-  return value.toString();
-};
-
-/** Tooltip always shows real values */
 const CustomTooltip = ({ active, payload }: any) => {
   if (!active || !payload?.[0]) return null;
-  const { payload: d } = payload[0];
+  const d = payload[0].payload as FlatSlice & { display: number };
   return (
     <div className="bg-white dark:bg-[#1a1a1a] border border-[#e0e0e0] dark:border-[#333] rounded-lg px-3 py-2 shadow-lg">
       <p className="text-black dark:text-white text-sm font-medium">
-        {LABELS[d.name] || d.name}: {formatTokens(d.real)}
+        {d.label}: {formatTokens(d.value)}
       </p>
     </div>
   );
 };
 
-/** Ensure every non-zero slice gets at least its minimum ratio of the pie */
-const balancePieData = (
-  data: { name: string; value: number }[]
-): { name: string; value: number; real: number }[] => {
-  const active = data.filter((d) => d.value > 0);
-  if (active.length === 0) return [];
+const buildCategorySlices = (totals: CategoryTotals): FlatSlice[] => {
+  const slices: FlatSlice[] = [];
+  const { input, output, reasoning, cache, inputBreakdown } = totals;
 
-  const total = active.reduce((s, d) => s + d.value, 0);
-
-  const getMinRatio = (name: string) => MIN_SLICE_RATIOS[name] ?? DEFAULT_MIN_SLICE;
-
-  const belowMin = active.filter((d) => d.value / total < getMinRatio(d.name));
-  const aboveMin = active.filter((d) => d.value / total >= getMinRatio(d.name));
-
-  if (belowMin.length === 0) {
-    return active.map((d) => ({ ...d, real: d.value }));
+  if (cache > 0) {
+    slices.push({
+      id: "cache",
+      label: CATEGORY_LABELS.cache,
+      value: cache,
+      color: CATEGORY_COLORS.cache,
+      parent: "cache",
+    });
   }
 
-  const reserved = belowMin.reduce((s, d) => s + total * getMinRatio(d.name), 0);
-  const aboveTotal = aboveMin.reduce((s, d) => s + d.value, 0);
-  const remainingSpace = total - reserved;
-
-  return active.map((d) => {
-    const minRatio = getMinRatio(d.name);
-    if (d.value / total < minRatio) {
-      return { name: d.name, value: total * minRatio, real: d.value };
+  if (input > 0) {
+    const subSum = INPUT_SUB_ORDER.reduce(
+      (s, k) => s + (inputBreakdown?.[k] || 0),
+      0,
+    );
+    if (subSum > 0) {
+      for (const key of INPUT_SUB_ORDER) {
+        const v = inputBreakdown?.[key] || 0;
+        if (v <= 0) continue;
+        // Scale sub-values so they sum to the actual input total (handles
+        // rounding drift between breakdown and reported input count).
+        const scaled = (v / subSum) * input;
+        slices.push({
+          id: `input-${key}`,
+          label: `${CATEGORY_LABELS.input} · ${INPUT_SUB_LABELS[key as InputSubKey]}`,
+          value: scaled,
+          color: INPUT_SUB_COLORS[key as InputSubKey],
+          parent: "input",
+        });
+      }
+    } else {
+      slices.push({
+        id: "input",
+        label: CATEGORY_LABELS.input,
+        value: input,
+        color: CATEGORY_COLORS.input,
+        parent: "input",
+      });
     }
-    return {
-      name: d.name,
-      value: aboveTotal > 0 ? (d.value / aboveTotal) * remainingSpace : d.value,
-      real: d.value,
-    };
-  });
+  }
+
+  if (output > 0) {
+    slices.push({
+      id: "output",
+      label: CATEGORY_LABELS.output,
+      value: output,
+      color: CATEGORY_COLORS.output,
+      parent: "output",
+    });
+  }
+
+  if (reasoning > 0) {
+    slices.push({
+      id: "reasoning",
+      label: CATEGORY_LABELS.reasoning,
+      value: reasoning,
+      color: CATEGORY_COLORS.reasoning,
+      parent: "reasoning",
+    });
+  }
+
+  return slices;
 };
 
-const UsagePieChart = ({ input, output, reasoning }: UsagePieChartProps) => {
-  const isMobile = useIsMobile();
-  const raw = [
-    { name: "input", value: input },
-    { name: "output", value: output },
-    { name: "reasoning", value: reasoning },
-  ];
+const CategoryLegend = () => (
+  <div className="flex flex-col gap-2">
+    {(Object.keys(CATEGORY_COLORS) as CategoryKey[]).map((key) => (
+      <div key={key} className="flex items-center gap-2">
+        <span
+          className="w-2.5 h-2.5 rounded-sm"
+          style={{ backgroundColor: CATEGORY_COLORS[key] }}
+        />
+        <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi">
+          {CATEGORY_LABELS[key]}
+        </span>
+      </div>
+    ))}
+  </div>
+);
 
-  const data = balancePieData(raw);
+const ModelLegend = ({ models }: { models: ModelSlice[] }) => (
+  <div className="flex flex-col gap-2 max-h-48 overflow-y-auto pr-2">
+    {models.map((m) => (
+      <div key={m.model} className="flex items-center gap-2">
+        <span
+          className="w-2.5 h-2.5 rounded-sm shrink-0"
+          style={{ backgroundColor: m.color }}
+        />
+        <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi truncate">
+          {m.model}
+        </span>
+      </div>
+    ))}
+  </div>
+);
+
+const EmptyPie = ({ isMobile }: { isMobile: boolean }) => (
+  <div className="w-full h-full flex items-center justify-center">
+    <div
+      className={`${isMobile ? "w-32 h-32" : "w-40 h-40"} rounded-full border-2 border-dashed border-light-sidebar-stroke dark:border-[#333] flex items-center justify-center`}
+    >
+      <span className="text-sm text-light-text-secondary dark:text-dark-text-secondary">
+        No data
+      </span>
+    </div>
+  </div>
+);
+
+const UsagePieChart = (props: UsagePieChartProps) => {
+  const isMobile = useIsMobile();
+
+  const slices = useMemo<FlatSlice[]>(() => {
+    if (props.mode === "categories") return buildCategorySlices(props.totals);
+    return props.models.map((m) => ({
+      id: `model-${m.model}`,
+      label: m.model,
+      value: m.tokens,
+      color: m.color,
+      model: m.model,
+    }));
+  }, [props]);
+
+  const data = balance(slices);
   const isEmpty = data.length === 0;
+  const clickable = props.mode === "models" && props.models.length > 1;
+
+  const handleSliceClick = (entry: FlatSlice) => {
+    if (props.mode !== "models" || !props.onSliceClick || !entry.model) return;
+    props.onSliceClick(entry.model);
+  };
 
   return (
-    <div className={`flex ${isMobile ? 'flex-col items-center gap-4' : 'items-center justify-center gap-8'}`}>
-      {/* Pie chart */}
-      <div className={`${isMobile ? 'w-40 h-40' : 'w-48 h-48'} shrink-0`}>
+    <div
+      className={`flex ${isMobile ? "flex-col items-center gap-4" : "items-center justify-center gap-8"}`}
+    >
+      <div className={`${isMobile ? "w-40 h-40" : "w-48 h-48"} shrink-0`}>
         {isEmpty ? (
-          <div className="w-full h-full flex items-center justify-center">
-            <div className={`${isMobile ? 'w-32 h-32' : 'w-40 h-40'} rounded-full border-2 border-dashed border-[#333] flex items-center justify-center`}>
-              <span className="text-sm text-dark-text-secondary">No data</span>
-            </div>
-          </div>
+          <EmptyPie isMobile={isMobile} />
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
@@ -114,14 +247,13 @@ const UsagePieChart = ({ input, output, reasoning }: UsagePieChartProps) => {
                 cy="50%"
                 innerRadius={0}
                 outerRadius={isMobile ? 65 : 80}
-                dataKey="value"
+                dataKey="display"
                 stroke="none"
+                onClick={clickable ? (d: any) => handleSliceClick(d.payload) : undefined}
+                style={clickable ? { cursor: "pointer" } : undefined}
               >
                 {data.map((entry) => (
-                  <Cell
-                    key={entry.name}
-                    fill={COLORS[entry.name as keyof typeof COLORS]}
-                  />
+                  <Cell key={entry.id} fill={entry.color} />
                 ))}
               </Pie>
               <Tooltip content={<CustomTooltip />} />
@@ -130,20 +262,11 @@ const UsagePieChart = ({ input, output, reasoning }: UsagePieChartProps) => {
         )}
       </div>
 
-      {/* Legend */}
-      <div className={`flex ${isMobile ? 'flex-row gap-4' : 'flex-col gap-3'}`}>
-        {Object.entries(COLORS).map(([key, color]) => (
-          <div key={key} className="flex items-center gap-3">
-            <div
-              className="w-2.5 h-2.5 rounded-sm"
-              style={{ backgroundColor: color }}
-            />
-            <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi">
-              {LABELS[key]}
-            </span>
-          </div>
-        ))}
-      </div>
+      {props.mode === "categories" ? (
+        <CategoryLegend />
+      ) : (
+        <ModelLegend models={props.models} />
+      )}
     </div>
   );
 };

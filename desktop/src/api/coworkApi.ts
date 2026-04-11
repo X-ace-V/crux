@@ -436,6 +436,16 @@ export const fetchFileContent = async (
 
 // Usage
 
+export interface InputBreakdown {
+  systemPrompt: number;
+  conversationHistory: number;
+  userMessage: number;
+  images: number;
+  agentInstructions: number;
+  tools: number;
+  sdkOverhead: number;
+}
+
 export interface ModelTotalUsage {
   provider: string;
   totalCost: number;
@@ -446,6 +456,7 @@ export interface ModelTotalUsage {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   requestCount: number;
+  inputBreakdown: InputBreakdown;
 }
 
 export interface TotalUsageData {
@@ -454,9 +465,22 @@ export interface TotalUsageData {
   inputTokens: number;
   outputTokens: number;
   reasoningTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
   requestCount: number;
+  inputBreakdown: InputBreakdown;
   byModel: Record<string, ModelTotalUsage>;
 }
+
+export const EMPTY_INPUT_BREAKDOWN: InputBreakdown = {
+  systemPrompt: 0,
+  conversationHistory: 0,
+  userMessage: 0,
+  images: 0,
+  agentInstructions: 0,
+  tools: 0,
+  sdkOverhead: 0,
+};
 
 /**
  * Reads from backend-maintained aggregates rather than replaying raw usage logs.

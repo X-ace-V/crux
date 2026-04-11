@@ -1,21 +1,24 @@
-/** Aggregated usage dashboard — pie chart, cost/request summary, and per-token-type bars. */
+/**
+ * Total Usage tab. Sunburst pie of Cache / Input (with sub-distribution) /
+ * Output / Reasoning, with the full category pill-bar breakdown underneath.
+ */
 
-import { useEffect, useState, memo} from "react";
-import UsagePieChart from "./UsagePieChart";
-import UsageTokenBar from "./UsageTokenBar";
-import { fetchTotalUsage, type TotalUsageData } from "../../../api/coworkApi";
+import { memo, useEffect, useMemo, useState } from "react";
+import UsagePieChart, { type ModelSlice } from "./UsagePieChart";
+import CategoryPillBars from "./CategoryPillBars";
+import { fetchTotalUsage, type TotalUsageData, EMPTY_INPUT_BREAKDOWN } from "../../../api/coworkApi";
+import { formatCost } from "./usageColors";
 
-const COLORS = {
-  input: "#4285f4",
-  output: "#71a3f7",
-  reasoning: "#a0c2fa",
-};
-
-const formatCost = (cost: number): string => {
-  if (cost >= 1) return `$${cost.toFixed(2)}`;
-  if (cost >= 0.01) return `$${cost.toFixed(4)}`;
-  return `$${cost.toFixed(6)}`;
-};
+const MODEL_PALETTE = [
+  "#F87171",
+  "#A78BFA",
+  "#22D3EE",
+  "#FBBF24",
+  "#34D399",
+  "#60A5FA",
+  "#F472B6",
+  "#FB923C",
+];
 
 const UsageTotal = () => {
   const [usage, setUsage] = useState<TotalUsageData | null>(null);
@@ -37,6 +40,20 @@ const UsageTotal = () => {
     load();
   }, []);
 
+  const modelCount = usage ? Object.keys(usage.byModel).length : 0;
+
+  const modelSlices = useMemo<ModelSlice[]>(() => {
+    if (!usage) return [];
+    return Object.entries(usage.byModel)
+      .map(([model, u], idx) => ({
+        model,
+        provider: u.provider,
+        tokens: u.totalTokens,
+        color: MODEL_PALETTE[idx % MODEL_PALETTE.length],
+      }))
+      .sort((a, b) => b.tokens - a.tokens);
+  }, [usage]);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -53,60 +70,76 @@ const UsageTotal = () => {
     );
   }
 
-  if (!usage) return null;
+  if (!usage || usage.totalTokens === 0) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
+          No usage data yet
+        </p>
+      </div>
+    );
+  }
 
-  const { inputTokens, outputTokens, reasoningTokens, totalTokens, totalCost, requestCount } = usage;
+  const {
+    inputTokens,
+    outputTokens,
+    reasoningTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+    totalTokens,
+    totalCost,
+    requestCount,
+    inputBreakdown,
+  } = usage;
 
-  // Estimate per-type cost proportionally (backend doesn't break cost down by type)
-  const costRatio = totalTokens > 0 ? totalCost / totalTokens : 0;
-  const inputCost = inputTokens * costRatio;
-  const outputCost = outputTokens * costRatio;
-  const reasoningCost = reasoningTokens * costRatio;
+  const cacheTokens = (cacheReadTokens || 0) + (cacheWriteTokens || 0);
 
   return (
     <div className="flex flex-col gap-8">
-      <UsagePieChart
-        input={inputTokens}
-        output={outputTokens}
-        reasoning={reasoningTokens}
-      />
+      {/* Pie: category-mode if single model, otherwise per-model slices */}
+      {modelCount <= 1 ? (
+        <UsagePieChart
+          mode="categories"
+          totals={{
+            input: inputTokens,
+            output: outputTokens,
+            reasoning: reasoningTokens,
+            cache: cacheTokens,
+            inputBreakdown: inputBreakdown || EMPTY_INPUT_BREAKDOWN,
+          }}
+        />
+      ) : (
+        <UsagePieChart mode="models" models={modelSlices} />
+      )}
 
       <div className="flex flex-wrap items-center gap-x-12 gap-y-2">
         <p className="text-sm font-family-satoshi">
-          <span className="text-light-text-secondary dark:text-dark-text-secondary">Total Cost : </span>
-          <span className="font-bold text-light-text-primary dark:text-white">{formatCost(totalCost)}</span>
+          <span className="text-light-text-secondary dark:text-dark-text-secondary">
+            Total Cost :{" "}
+          </span>
+          <span className="font-bold text-light-text-primary dark:text-white">
+            {formatCost(totalCost)}
+          </span>
         </p>
         <p className="text-sm font-family-satoshi">
-          <span className="text-light-text-secondary dark:text-dark-text-secondary">Total Requests : </span>
-          <span className="font-bold text-light-text-primary dark:text-white">{requestCount}</span>
+          <span className="text-light-text-secondary dark:text-dark-text-secondary">
+            Total Requests :{" "}
+          </span>
+          <span className="font-bold text-light-text-primary dark:text-white">
+            {requestCount}
+          </span>
         </p>
       </div>
 
-      <div className="flex flex-col gap-4">
-        <UsageTokenBar
-          label="Input"
-          value={inputTokens}
-          total={totalTokens}
-          color={COLORS.input}
-          cost={inputCost}
-        />
-        <UsageTokenBar
-          label="Output"
-          value={outputTokens}
-          total={totalTokens}
-          color={COLORS.output}
-          cost={outputCost}
-          minPercent={20}
-        />
-        <UsageTokenBar
-          label="Reasoning"
-          value={reasoningTokens}
-          total={totalTokens}
-          color={COLORS.reasoning}
-          cost={reasoningCost}
-          minPercent={10}
-        />
-      </div>
+      <CategoryPillBars
+        totalTokens={totalTokens}
+        totalCost={totalCost}
+        inputTokens={inputTokens}
+        outputTokens={outputTokens}
+        reasoningTokens={reasoningTokens}
+        cacheTokens={cacheTokens}
+        inputBreakdown={inputBreakdown || EMPTY_INPUT_BREAKDOWN}
+      />
     </div>
   );
 };

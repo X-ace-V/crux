@@ -1,109 +1,37 @@
-/** Per-provider usage view — histogram with drilldown detail panel and per-provider token bars. */
+/**
+ * Per-Model Usage tab. Pie on top (slices per model) with a segmented pill
+ * list beneath. Clicking either drills into a per-model detail view showing
+ * that model's category pill breakdown, with a Back button.
+ */
 
-import { useEffect, useState, memo} from "react";
-import { fetchTotalUsage, type TotalUsageData, type ModelTotalUsage } from "../../../api/coworkApi";
+import { memo, useEffect, useMemo, useState } from "react";
+import UsagePieChart, { type ModelSlice } from "./UsagePieChart";
+import ModelSegmentedPillList from "./ModelSegmentedPillList";
+import CategoryPillBars from "./CategoryPillBars";
+import { fetchTotalUsage, type TotalUsageData, EMPTY_INPUT_BREAKDOWN } from "../../../api/coworkApi";
 import { MODEL_PROVIDERS } from "../../chat/ModelSelectMenu";
 import { useTheme } from "../../../context/ThemeContext";
-import UsageHistogram, { type HistogramEntry } from "./UsageHistogram";
-import UsageProviderDetail, { type ModelEntry } from "./UsageProviderDetail";
-import UsageTokenBar from "./UsageTokenBar";
-import useIsMobile from "../../../hooks/useIsMobile";
+import { formatCost } from "./usageColors";
 
-const PROVIDER_COLORS: Record<string, string> = {
-  openai: "#10a37f",
-  anthropic: "#d97706",
-  google: "#4285f4",
-  deepseek: "#4d6bfe",
-  moonshot: "#6366f1",
-  zai: "#06b6d4",
-  minimax: "#f43f5e",
-  grok: "#ef4444",
-  qwen: "#8b5cf6",
-};
-
-const FALLBACK_COLOR = "#6b7280";
-
-const LEGEND = [
-  { label: "Input", color: "#4285f4" },
-  { label: "Output", color: "#71a3f7" },
-  { label: "Reasoning", color: "#a0c2fa" },
+const MODEL_PALETTE = [
+  "#F87171",
+  "#A78BFA",
+  "#22D3EE",
+  "#FBBF24",
+  "#34D399",
+  "#60A5FA",
+  "#F472B6",
+  "#FB923C",
 ];
-
-interface ProviderAggregation {
-  id: string;
-  name: string;
-  darkIcon: string;
-  lightIcon: string;
-  totalCost: number;
-  totalTokens: number;
-  inputTokens: number;
-  outputTokens: number;
-  reasoningTokens: number;
-  requestCount: number;
-}
-
-const aggregateByProvider = (
-  byModel: Record<string, ModelTotalUsage>
-): ProviderAggregation[] => {
-  const map = new Map<string, ProviderAggregation>();
-
-  for (const [, usage] of Object.entries(byModel)) {
-    const providerId = usage.provider || "unknown";
-    const provider = MODEL_PROVIDERS.find((p) => p.id === providerId);
-
-    const existing = map.get(providerId);
-    if (existing) {
-      existing.totalCost += usage.totalCost;
-      existing.totalTokens += usage.totalTokens;
-      existing.inputTokens += usage.inputTokens;
-      existing.outputTokens += usage.outputTokens;
-      existing.reasoningTokens += usage.reasoningTokens;
-      existing.requestCount += usage.requestCount;
-    } else {
-      map.set(providerId, {
-        id: providerId,
-        name: provider?.name || providerId,
-        darkIcon: provider?.darkIcon || "",
-        lightIcon: provider?.lightIcon || "",
-        totalCost: usage.totalCost,
-        totalTokens: usage.totalTokens,
-        inputTokens: usage.inputTokens,
-        outputTokens: usage.outputTokens,
-        reasoningTokens: usage.reasoningTokens,
-        requestCount: usage.requestCount,
-      });
-    }
-  }
-
-  return Array.from(map.values());
-};
-
-/** Get individual model entries for a specific provider from byModel */
-const getModelsForProvider = (
-  byModel: Record<string, ModelTotalUsage>,
-  providerId: string
-): ModelEntry[] => {
-  return Object.entries(byModel)
-    .filter(([, usage]) => usage.provider === providerId)
-    .map(([modelName, usage]) => ({
-      name: modelName,
-      totalCost: usage.totalCost,
-      totalTokens: usage.totalTokens,
-      inputTokens: usage.inputTokens,
-      outputTokens: usage.outputTokens,
-      reasoningTokens: usage.reasoningTokens,
-    }));
-};
 
 const UsagePerModel = () => {
   const { theme } = useTheme();
   const isDark = theme === "dark";
-  const isMobile = useIsMobile();
 
   const [usage, setUsage] = useState<TotalUsageData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedProvider, setSelectedProvider] = useState<string | null>(null);
+  const [selectedModel, setSelectedModel] = useState<string | null>(null);
 
   useEffect(() => {
     const load = async () => {
@@ -119,6 +47,18 @@ const UsagePerModel = () => {
     };
     load();
   }, []);
+
+  const modelSlices = useMemo<ModelSlice[]>(() => {
+    if (!usage) return [];
+    return Object.entries(usage.byModel)
+      .map(([model, u], idx) => ({
+        model,
+        provider: u.provider,
+        tokens: u.totalTokens,
+        color: MODEL_PALETTE[idx % MODEL_PALETTE.length],
+      }))
+      .sort((a, b) => b.tokens - a.tokens);
+  }, [usage]);
 
   if (loading) {
     return (
@@ -146,91 +86,76 @@ const UsagePerModel = () => {
     );
   }
 
-  const providers = aggregateByProvider(usage.byModel);
-  const grandTotal = providers.reduce((sum, p) => sum + p.totalTokens, 0);
+  const grandTotalTokens = Object.values(usage.byModel).reduce(
+    (s, m) => s + m.totalTokens,
+    0,
+  );
 
-  const histogramData: HistogramEntry[] = providers.map((p) => ({
-    id: p.id,
-    name: p.name,
-    icon: isDark ? p.darkIcon : p.lightIcon,
-    input: p.inputTokens,
-    output: p.outputTokens,
-    reasoning: p.reasoningTokens,
-    total: p.totalTokens,
-  }));
+  // ── Drill-down view: scoped to a single model ─────────────────────────
+  if (selectedModel && usage.byModel[selectedModel]) {
+    const m = usage.byModel[selectedModel];
+    const provider = MODEL_PROVIDERS.find((p) => p.id === m.provider);
+    const icon = provider ? (isDark ? provider.darkIcon : provider.lightIcon) : null;
+    const cacheTokens = (m.cacheReadTokens || 0) + (m.cacheWriteTokens || 0);
 
-  const selectedProviderData = selectedProvider
-    ? providers.find((p) => p.id === selectedProvider) || null
-    : null;
+    return (
+      <div className="flex flex-col gap-6">
+        <button
+          type="button"
+          onClick={() => setSelectedModel(null)}
+          className="self-start flex items-center gap-1 text-sm font-medium text-light-text-secondary dark:text-dark-text-secondary hover:text-light-text-primary dark:hover:text-white font-family-satoshi cursor-pointer transition-colors"
+        >
+          ← Back to all models
+        </button>
 
-  const providerModels =
-    selectedProvider && usage
-      ? getModelsForProvider(usage.byModel, selectedProvider)
-      : [];
-
-  const handleBarClick = (providerId: string) => {
-    setSelectedProvider((prev) => (prev === providerId ? null : providerId));
-  };
-
-  return (
-    <div className="flex flex-col gap-8">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        {LEGEND.map((item) => (
-          <div key={item.label} className="flex items-center gap-2">
-            <div
-              className="w-2.5 h-2.5 rounded-sm"
-              style={{ backgroundColor: item.color }}
-            />
-            <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi">
-              {item.label}
-            </span>
-          </div>
-        ))}
-      </div>
-
-      <div className={`flex ${isMobile ? 'flex-col gap-6' : 'items-start gap-6'}`}>
-        <div className={selectedProviderData && !isMobile ? "flex-1 min-w-0" : "w-full"}>
-          <UsageHistogram
-            data={histogramData}
-            selectedProvider={selectedProvider}
-            onBarClick={handleBarClick}
-          />
+        <div className="flex items-center gap-3">
+          {icon && <img src={icon} alt="" className="w-5 h-5 object-contain" />}
+          <span className="text-base font-semibold text-light-text-primary dark:text-white font-family-satoshi">
+            {selectedModel}
+          </span>
+          <span className="text-sm font-medium text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
+            · {formatCost(m.totalCost)} · {m.requestCount} requests
+          </span>
         </div>
 
-        {selectedProviderData && (
-          <div className={isMobile ? "w-full" : "w-80 shrink-0"}>
-            <UsageProviderDetail
-              key={selectedProvider}
-              providerName={selectedProviderData.name}
-              providerIcon={
-                isDark
-                  ? selectedProviderData.darkIcon
-                  : selectedProviderData.lightIcon
-              }
-              models={providerModels}
-            />
-          </div>
-        )}
-      </div>
+        <UsagePieChart
+          mode="categories"
+          totals={{
+            input: m.inputTokens,
+            output: m.outputTokens,
+            reasoning: m.reasoningTokens,
+            cache: cacheTokens,
+            inputBreakdown: m.inputBreakdown || EMPTY_INPUT_BREAKDOWN,
+          }}
+        />
 
-      <div className="flex flex-col gap-4">
-        {providers.map((p) => (
-          <UsageTokenBar
-            key={p.id}
-            label={p.name}
-            icon={isDark ? p.darkIcon : p.lightIcon}
-            value={p.totalTokens}
-            total={grandTotal}
-            color={PROVIDER_COLORS[p.id] || FALLBACK_COLOR}
-            cost={p.totalCost}
-            segments={[
-              { value: p.inputTokens, color: "#4285f4" },
-              { value: p.outputTokens, color: "#71a3f7", minPct: 10 },
-              { value: p.reasoningTokens, color: "#a0c2fa", minPct: 5 },
-            ]}
-          />
-        ))}
+        <CategoryPillBars
+          totalTokens={m.totalTokens}
+          totalCost={m.totalCost}
+          inputTokens={m.inputTokens}
+          outputTokens={m.outputTokens}
+          reasoningTokens={m.reasoningTokens}
+          cacheTokens={cacheTokens}
+          inputBreakdown={m.inputBreakdown || EMPTY_INPUT_BREAKDOWN}
+        />
       </div>
+    );
+  }
+
+  // ── List view ─────────────────────────────────────────────────────────
+  return (
+    <div className="flex flex-col gap-8">
+      <UsagePieChart
+        mode="models"
+        models={modelSlices}
+        onSliceClick={(model) => setSelectedModel(model)}
+      />
+
+      <ModelSegmentedPillList
+        byModel={usage.byModel}
+        grandTotalTokens={grandTotalTokens}
+        onModelClick={(model) => setSelectedModel(model)}
+      />
     </div>
   );
 };
