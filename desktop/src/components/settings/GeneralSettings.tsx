@@ -1,12 +1,16 @@
 /** General profile settings — name, display name, work function, preferences, avatar buddy, and logout. */
 
-import { useState, useRef, useEffect, memo} from "react";
+import { useState, useRef, useEffect, memo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { signOut } from "../../api/authApi";
+import { signOut, getSession } from "../../api/authApi";
+import { getSettingsProfile, saveSettingsProfile } from "../../api/settingsProfileApi";
 import CatAvatar from "../../assets/cat-avatar.svg";
 import useIsMobile from "../../hooks/useIsMobile";
 import { AVATAR_OPTIONS, getAvatarGif, getStoredAvatar, setStoredAvatar } from "../../utils/avatarRegistry";
 import type { AvatarName } from "../../utils/avatarRegistry";
+
+const WORK_FUNCTION_PLACEHOLDER = "Select your work function";
+type SaveStatus = "idle" | "saving" | "saved" | "error";
 
 const workFunctions = [
   "Select your work function",
@@ -28,12 +32,62 @@ const GeneralSettings = () => {
   const isMobile = useIsMobile();
   const [fullName, setFullName] = useState("");
   const [displayName, setDisplayName] = useState("");
-  const [workFunction, setWorkFunction] = useState("Select your work function");
+  const [workFunction, setWorkFunction] = useState(WORK_FUNCTION_PLACEHOLDER);
   const [preferences, setPreferences] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [selectedAvatar, setSelectedAvatarState] = useState<AvatarName | null>(() => getStoredAvatar());
+  const [isLoadingProfile, setIsLoadingProfile] = useState(true);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Fetch both the auth session (for the read-only Full name from signup)
+  // and the stored profile (for preferredName / workFunction / preferences)
+  // in parallel on mount. Full name is never editable here — it reflects
+  // whatever the user typed at account creation. The other three fields
+  // are the only ones this page can write back.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [session, profile] = await Promise.all([
+          getSession(),
+          getSettingsProfile().catch(() => null),
+        ]);
+        if (cancelled) return;
+        setFullName(session?.user?.name ?? "");
+        if (profile) {
+          setDisplayName(profile.preferredName);
+          setWorkFunction(profile.workFunction || WORK_FUNCTION_PLACEHOLDER);
+          setPreferences(profile.personalPreferences);
+        }
+      } catch {
+        // Non-fatal: leave inputs empty so the user can still type. A 401
+        // means the session cookie expired — they'll be redirected to login
+        // by other guards.
+      } finally {
+        if (!cancelled) setIsLoadingProfile(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const handleSaveProfile = useCallback(async () => {
+    setSaveStatus("saving");
+    try {
+      await saveSettingsProfile({
+        preferredName: displayName.trim(),
+        workFunction: workFunction === WORK_FUNCTION_PLACEHOLDER ? "" : workFunction,
+        personalPreferences: preferences.trim(),
+      });
+      setSaveStatus("saved");
+      // Fade the "Saved" indicator back to idle after a moment.
+      setTimeout(() => setSaveStatus((s) => (s === "saved" ? "idle" : s)), 2000);
+    } catch {
+      setSaveStatus("error");
+      setTimeout(() => setSaveStatus((s) => (s === "error" ? "idle" : s)), 3000);
+    }
+  }, [displayName, workFunction, preferences]);
 
   const handleAvatarSelect = (name: AvatarName | null) => {
     setSelectedAvatarState(name);
@@ -78,9 +132,10 @@ const GeneralSettings = () => {
               <input
                 type="text"
                 value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Your name"
-                className="flex-1 px-4 py-2.5 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border border-transparent focus:border-accent dark:focus:border-accent-dark outline-none transition-colors"
+                readOnly
+                placeholder={isLoadingProfile ? "Loading..." : "Your account name"}
+                title="This is the name you used when creating your account. It's read-only here."
+                className="flex-1 px-4 py-2.5 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border border-transparent outline-none transition-colors opacity-80 cursor-not-allowed"
               />
             </div>
           </div>
@@ -93,8 +148,9 @@ const GeneralSettings = () => {
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Display name"
-              className="w-full px-4 py-2.5 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border border-transparent focus:border-accent dark:focus:border-accent-dark outline-none transition-colors"
+              placeholder={isLoadingProfile ? "Loading..." : "Display name"}
+              disabled={isLoadingProfile}
+              className="w-full px-4 py-2.5 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border border-transparent focus:border-accent dark:focus:border-accent-dark outline-none transition-colors disabled:opacity-60"
             />
           </div>
         </div>
@@ -164,12 +220,29 @@ const GeneralSettings = () => {
               ref={textareaRef}
               value={preferences}
               onChange={(e) => setPreferences(e.target.value)}
-              placeholder="e.g. I primarily code in Python (not a coding beginner)"
+              placeholder={isLoadingProfile ? "Loading..." : "e.g. I primarily code in Python (not a coding beginner)"}
+              disabled={isLoadingProfile}
               rows={3}
-              className="w-full px-4 py-3 bg-transparent text-light-text-primary dark:text-white text-sm font-family-satoshi outline-none resize-none overflow-y-auto settings-scrollbar"
+              className="w-full px-4 py-3 bg-transparent text-light-text-primary dark:text-white text-sm font-family-satoshi outline-none resize-none overflow-y-auto settings-scrollbar disabled:opacity-60"
               style={{ minHeight: "80px", maxHeight: "500px" }}
             />
           </div>
+        </div>
+
+        <div className="mt-6 flex items-center justify-end gap-3">
+          {saveStatus === "saved" && (
+            <span className="text-xs text-green-500 font-family-satoshi">Saved</span>
+          )}
+          {saveStatus === "error" && (
+            <span className="text-xs text-red-500 font-family-satoshi">Save failed — try again</span>
+          )}
+          <button
+            onClick={handleSaveProfile}
+            disabled={isLoadingProfile || saveStatus === "saving"}
+            className="px-5 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed bg-accent text-white hover:bg-accent-hover dark:bg-accent-dark dark:hover:bg-accent-dark-hover"
+          >
+            {saveStatus === "saving" ? "Saving..." : "Save"}
+          </button>
         </div>
       </div>
 
