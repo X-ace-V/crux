@@ -1602,6 +1602,22 @@ export const upsertUserFact = async (input: UpsertFactInput): Promise<UpsertFact
   return { action: existingRow ? 'superseded' : 'inserted', factId };
 };
 
+/**
+ * Fast single-fact lookup by (category, key). Used by the settings profile
+ * endpoint to read the four well-known keys without scanning the whole
+ * active set. Returns null if no active row exists.
+ */
+export const getActiveFactByKey = async (
+  category: FactCategory,
+  factKey: string,
+): Promise<UserFactRow | null> => {
+  const { db } = active();
+  const row = db.prepare(
+    `SELECT * FROM user_facts WHERE category = ? AND fact_key = ? AND status = 'active' LIMIT 1`,
+  ).get(category, factKey) as UserFactDbRow | undefined;
+  return row ? rowToUserFact(row) : null;
+};
+
 export const listActiveFacts = async (category?: FactCategory): Promise<UserFactRow[]> => {
   const { db } = active();
   const rows = (category

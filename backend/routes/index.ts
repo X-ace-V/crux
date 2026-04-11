@@ -77,6 +77,10 @@ import {
   forgetByTagRoute,
   forgetAllRoute,
 } from './memory.js';
+import {
+  getSettingsProfileRoute,
+  putSettingsProfileRoute,
+} from './settingsProfile.js';
 
 export const registerRoutes = (fastify: FastifyInstance): void => {
   // Auth routes (must be registered before other routes so /api/auth/* is matched)
@@ -189,6 +193,10 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.delete('/api/memory/sessions/:id', { config: { rateLimit: rl('write') } }, forgetSessionRoute);
   fastify.delete('/api/memory/tags/:tag', { config: { rateLimit: rl('write') } }, forgetByTagRoute);
   fastify.delete('/api/memory', { config: { rateLimit: rl('write') } }, forgetAllRoute);
+
+  // ── Settings profile (General settings page — names + user-declared signals) ──
+  fastify.get('/api/settings/profile', { config: { rateLimit: rl('read') } }, getSettingsProfileRoute);
+  fastify.put('/api/settings/profile', { config: { rateLimit: rl('write') } }, putSettingsProfileRoute);
 
 
   // ── Internal (consumed by the opencode plugin subprocess, not frontend) ──
