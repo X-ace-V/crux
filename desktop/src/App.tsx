@@ -12,6 +12,7 @@ import AuthPage from './pages/AuthPage';
 import TelegramAuthPage from './pages/TelegramAuthPage';
 import DiscordAuthPage from './pages/DiscordAuthPage';
 import AuthCallbackPage from './pages/AuthCallbackPage';
+import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import { CoworkProvider } from './context/CoworkContext';
 import { UserProvider } from './context/UserContext';
 import RouteSync from './components/RouteSync';
@@ -79,6 +80,7 @@ function App() {
             <Route path="/auth/signup" element={<AuthPage mode="signup" />} />
             <Route path="/telegram-auth/:token" element={<TelegramAuthPage />} />
             <Route path="/discord-auth/:token" element={<DiscordAuthPage />} />
+            <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/auth/callback" element={<AuthCallbackPage />} />
 
             {/* Authenticated routes — wrapped in AuthGuard + all providers */}

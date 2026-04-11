@@ -1,4 +1,5 @@
-import { useState, memo} from 'react';
+import { useState, memo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { signIn, googleSignIn } from '../../api/authApi';
 import googleIcon from '../../assets/google.svg';
 import emailIcon from '../../assets/email.svg';
@@ -12,6 +13,7 @@ interface LoginFormProps {
 }
 
 const LoginForm = ({ onSuccess, onFail }: LoginFormProps) => {
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -114,8 +116,18 @@ const LoginForm = ({ onSuccess, onFail }: LoginFormProps) => {
         )}
       </div>
 
+      <div className="flex justify-end -mt-2 mb-3">
+        <button
+          type="button"
+          onClick={() => navigate('/auth/forgot-password')}
+          className="text-xs text-[#525252] font-family-satoshi cursor-pointer hover:text-black transition-colors"
+        >
+          Forgot password?
+        </button>
+      </div>
+
       {hasError && (
-        <p className="text-red-500 text-xs font-family-satoshi mb-3 -mt-2">{error}</p>
+        <p className="text-red-500 text-xs font-family-satoshi mb-3">{error}</p>
       )}
 
       <button

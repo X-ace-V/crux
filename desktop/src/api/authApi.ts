@@ -126,3 +126,39 @@ export const signOut = async (): Promise<void> => {
 export const googleSignIn = (): void => {
   window.location.href = `${AUTH_API_URL}/login/google`;
 };
+
+// ── Forgot Password Flow ──
+
+export const requestPasswordReset = async (email: string): Promise<{ message: string }> => {
+  try {
+    const { data } = await authClient.post('/forgot-password', { email });
+    return data;
+  } catch (err: any) {
+    const message = err.response?.data?.message || 'Failed to send reset code';
+    throw new Error(message);
+  }
+};
+
+export const verifyOtp = async (email: string, otp: string): Promise<{ resetToken: string }> => {
+  try {
+    const { data } = await authClient.post('/verify-otp', { email, otp });
+    return data;
+  } catch (err: any) {
+    const message = err.response?.data?.message || 'Invalid or expired code';
+    throw new Error(message);
+  }
+};
+
+export const resetPassword = async (
+  email: string,
+  resetToken: string,
+  newPassword: string
+): Promise<{ message: string }> => {
+  try {
+    const { data } = await authClient.post('/reset-password', { email, resetToken, newPassword });
+    return data;
+  } catch (err: any) {
+    const authError = parseAuthError(err.response?.data, 'Password reset failed');
+    throw new Error(authError.message);
+  }
+};
