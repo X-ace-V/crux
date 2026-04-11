@@ -23,7 +23,7 @@ import {
 } from './coworkUtils';
 import type { ToolEvent, FileDiff, StoredMessage, StoredMessagePart } from '../../types/cowork';
 import type { Message, ThinkingStep, McpAppData, Attachment } from '../../types/chat';
-import type { SessionStore } from '../../hooks/useSessionStore';
+import { sanitizePendingMcpAppsInMessages, type SessionStore } from '../../hooks/useSessionStore';
 
 // SSE hook outputs that this session hook depends on
 interface SSEDeps {
@@ -410,7 +410,10 @@ export const useCoworkSession = (sse: SSEDeps) => {
           };
         });
 
-        setMessages(loadedMessages);
+        // Drop any mcpApp parts the backend persisted in `running`/`pending` —
+        // those came from a prior turn that crashed mid-stream and would
+        // otherwise restore as a permanent loading shimmer on resume.
+        setMessages(sanitizePendingMcpAppsInMessages(loadedMessages));
 
         // Set accumulated tool events and file diffs
         if (allToolEvents.length > 0) {

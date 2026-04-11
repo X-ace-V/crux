@@ -397,6 +397,55 @@ function deduplicateApps(apps: ReturnType<typeof toMcpApp>[]) {
   return Array.from(seen.values());
 }
 
+/** True if a card is still mid-flight (no real content arrived). */
+function isPendingMcpStatus(status: string | undefined): boolean {
+  return status === 'running' || status === 'pending';
+}
+
+/** Strip stuck-running mcpApps from a Message[] (pure, for history-load use). */
+export function sanitizePendingMcpAppsInMessages(messages: Message[]): Message[] {
+  let changed = false;
+  const out = messages.map((msg) => {
+    if (!msg.mcpApps || msg.mcpApps.length === 0) return msg;
+    const filtered = msg.mcpApps.filter((app) => !isPendingMcpStatus(app.toolStatus));
+    if (filtered.length === msg.mcpApps.length) return msg;
+    changed = true;
+    return { ...msg, mcpApps: filtered.length > 0 ? filtered : undefined };
+  });
+  return changed ? out : messages;
+}
+
+/** Drop any mcpApp still in `running`/`pending` from messages AND its tool event. */
+function sanitizePendingMcpApps(s: SessionLiveState): boolean {
+  const stuckIds = new Set<string>();
+  let changed = false;
+  const newMessages = s.messages.map((msg) => {
+    if (!msg.mcpApps || msg.mcpApps.length === 0) return msg;
+    const filtered = msg.mcpApps.filter((app) => {
+      if (isPendingMcpStatus(app.toolStatus)) {
+        stuckIds.add(app.id);
+        return false;
+      }
+      return true;
+    });
+    if (filtered.length === msg.mcpApps.length) return msg;
+    changed = true;
+    return { ...msg, mcpApps: filtered.length > 0 ? filtered : undefined };
+  });
+  if (changed) s.messages = newMessages;
+
+  if (stuckIds.size > 0) {
+    const newToolEvents = s.toolEvents.filter(
+      (t) => !(t.displayType === 'mcp_app' && stuckIds.has(t.id)),
+    );
+    if (newToolEvents.length !== s.toolEvents.length) {
+      s.toolEvents = newToolEvents;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 function syncMcpAppEventsToMessages(s: SessionLiveState): void {
   // Include completed mcp_app events + image_gen at any status (for shimmer loading)
   const mcpAppEvents = s.toolEvents.filter(
@@ -417,28 +466,35 @@ function syncMcpAppEventsToMessages(s: SessionLiveState): void {
     }
   }
 
-  // Update existing image_gen cards when their status changes (running → completed)
+  // Update existing image_gen cards when their status changes (running → completed).
+  // Walk ALL agent messages, not just the last one — the running placeholder may
+  // live on an earlier message if a new agent message was created mid-turn (e.g.
+  // multi-stream within a single turn). Only checking lastIdx silently drops the
+  // update, leaving the shimmer stuck on `running` forever.
   const imageGenUpdates = mcpAppEvents.filter(
     (e) => alreadySynced.has(e.id) && e.data?.appType === 'image_gen'
   );
   if (imageGenUpdates.length > 0) {
-    const lastIdx = s.messages.length - 1;
-    const lastMsg = s.messages[lastIdx];
-    if (lastMsg.role === 'agent' && lastMsg.mcpApps) {
-      let changed = false;
-      const updatedApps = [...lastMsg.mcpApps];
+    let changed = false;
+    const newMessages = [...s.messages];
+    for (let mi = 0; mi < newMessages.length; mi++) {
+      const msg = newMessages[mi];
+      if (msg.role !== 'agent' || !msg.mcpApps) continue;
+      let msgChanged = false;
+      const updatedApps = [...msg.mcpApps];
       for (const event of imageGenUpdates) {
         const idx = updatedApps.findIndex((a) => a.id === event.id);
         if (idx >= 0) {
           updatedApps[idx] = toMcpApp(event) as any;
-          changed = true;
+          msgChanged = true;
         }
       }
-      if (changed) {
-        s.messages = [...s.messages];
-        s.messages[lastIdx] = { ...lastMsg, mcpApps: updatedApps };
+      if (msgChanged) {
+        newMessages[mi] = { ...msg, mcpApps: updatedApps };
+        changed = true;
       }
     }
+    if (changed) s.messages = newMessages;
   }
 
   // Find only NEW events that haven't been synced yet
@@ -772,6 +828,11 @@ export const useSessionStore = () => {
       s.isAgentWorking = true;
       s.isThinkingComplete = true;
       s.isLoading = false; // First stream chunk arrived — dismiss the loader
+      // Belt-and-braces: a new turn is starting. If the previous turn never
+      // emitted `session_idle` (SSE hang, network drop, server crash mid-stream),
+      // its placeholder mcpApps would otherwise sit in `running` forever. Strip
+      // them now so they don't outlive the turn that created them.
+      sanitizePendingMcpApps(s);
     } else if (data.streamStatus === 'streaming') {
       s.isAgentWorking = true;
     } else if (data.streamStatus === 'end' || data.streamStatus === 'complete') {
@@ -1089,6 +1150,12 @@ export const useSessionStore = () => {
     // Final MCP app sync (remotion deferred until idle)
     syncMcpAppEventsToMessages(s);
 
+    // Strip any mcpApp still stuck in `running`/`pending` — the agent turn just
+    // ended, anything that hasn't completed by now never will. This kills the
+    // "loading shimmer forever" bug for image_gen and any future card types
+    // that show a transient placeholder.
+    sanitizePendingMcpApps(s);
+
     markMessageComplete(s);
     syncActiveAfterIdle(sessionId, s);
   }, []);
@@ -1197,6 +1264,10 @@ export const useSessionStore = () => {
   const resetSessionSSE = useCallback((sessionId: string) => {
     const s = mapRef.current.get(sessionId);
     if (!s) return;
+    // Strip stuck running mcpApps from messages BEFORE wiping toolEvents — once
+    // toolEvents is cleared, sanitize can't cross-reference. Mid-stream cancels
+    // would otherwise leave a frozen shimmer on the visible message.
+    sanitizePendingMcpApps(s);
     s.streamingText = '';
     s.currentMessageId = null;
     s.isAgentWorking = false;
