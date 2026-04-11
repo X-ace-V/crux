@@ -23,6 +23,30 @@ export interface Tab {
   type?: 'chat' | 'settings';
 }
 
+// Module-scoped cache of every session title we've ever seen this window.
+//
+// Why this exists: when the user chats in the overlay window, the backend
+// generates a session title and broadcasts a `session_updated` SSE event to
+// every connected client — including this (hidden) desktop window. The desktop
+// window's SSE handler dispatches a `session-title-updated` window event,
+// which TabSessionBridge listens for and forwards to `updateTabTitle(sessionId, ...)`.
+//
+// At that moment, the desktop's blank tab still has `sessionId: null` (the
+// overlay created the session, the desktop hasn't bound it yet), so
+// `updateTabTitle` finds no matching tab and the update is silently dropped.
+// A few moments later — when the user exits the overlay — the IPC
+// `overlay-session-update` triggers `navigate('/c/<sessionId>')`, which causes
+// TabSessionBridge to bind the blank tab to the new sessionId via
+// `updateTabSession`. By then the title event is long gone, so the tab stays
+// stuck on "New Chat" forever even though the sidebar (which had the session
+// row pre-populated from /api/sessions) shows the correct title.
+//
+// The cache decouples the two events: every `session-title-updated` event
+// writes to the cache regardless of whether a matching tab exists. When a tab
+// is later created or bound to that sessionId, it pulls the title from the
+// cache. Lookup is synchronous, no network, no React state churn.
+const sessionTitleCache = new Map<string, string>();
+
 interface TabContextType {
   tabs: Tab[];
   activeTabId: string;
@@ -82,10 +106,15 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
   }, [navigate]);
 
   const addTab = useCallback((sessionId?: string | null, title?: string): string => {
+    // Prefer a cached title for this sessionId over the caller's placeholder
+    // (typically "New Chat" from TabSessionBridge). This is what makes the
+    // overlay→desktop title sync work — by the time we get here the cache has
+    // already been populated by the desktop window's SSE handler.
+    const cachedTitle = sessionId ? sessionTitleCache.get(sessionId) : undefined;
     const newTab: Tab = {
       id: generateTabId(),
       sessionId: sessionId || null,
-      title: title || 'New Chat',
+      title: cachedTitle || title || 'New Chat',
     };
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(newTab.id);
@@ -139,12 +168,22 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
   }, [tabs, activeTabId, navigateToTab]);
 
   const updateTabSession = useCallback((tabId: string, sessionId: string) => {
+    // Backfill the title from the cache when binding a blank tab to a real
+    // sessionId. Without this, a tab bound after the title event already fired
+    // (the overlay-return path) would stay on its placeholder forever.
+    const cachedTitle = sessionTitleCache.get(sessionId);
     setTabs((prev) =>
-      prev.map((t) => (t.id === tabId ? { ...t, sessionId } : t))
+      prev.map((t) =>
+        t.id === tabId
+          ? { ...t, sessionId, title: cachedTitle ?? t.title }
+          : t,
+      ),
     );
   }, []);
 
   const updateTabTitle = useCallback((sessionIdOrTabId: string, title: string) => {
+    // Keep the cache canonical for any future bind that runs after this call.
+    sessionTitleCache.set(sessionIdOrTabId, title);
     setTabs((prev) =>
       prev.map((t) => {
         if (t.id === sessionIdOrTabId || t.sessionId === sessionIdOrTabId) {
@@ -202,12 +241,20 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
       if (matching && matching.id !== activeTabId) {
         setActiveTabId(matching.id);
       }
-      // Forward/back navigated a settings or empty tab into a chat
+      // Forward/back navigated a settings or empty tab into a chat. Pull the
+      // title from the cache so the tab doesn't stay stuck on its placeholder
+      // when it inherits a session that was created/titled in another window.
       if (active && (active.type === 'settings' || !active.sessionId)) {
+        const cachedTitle = sessionTitleCache.get(urlSessionId);
         setTabs((prev) =>
           prev.map((t) =>
             t.id === active.id
-              ? { ...t, type: undefined, sessionId: urlSessionId, title: active.title === 'New Chat' ? 'New Chat' : active.title }
+              ? {
+                  ...t,
+                  type: undefined,
+                  sessionId: urlSessionId,
+                  title: cachedTitle ?? (active.title === 'New Chat' ? 'New Chat' : active.title),
+                }
               : t
           )
         );
@@ -262,6 +309,22 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
     window.addEventListener('cowork-new-tab', handler);
     return () => window.removeEventListener('cowork-new-tab', handler);
   }, [addTab]);
+
+  // Provider-level cache writer: every session-title-updated event populates
+  // sessionTitleCache, REGARDLESS of whether a tab currently exists for that
+  // sessionId. TabSessionBridge has its own listener that updates an existing
+  // tab in place; this listener exists so the title isn't lost when no tab
+  // matches yet (the overlay-creates-session → desktop-binds-tab-later race).
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.sessionId && detail?.title) {
+        sessionTitleCache.set(detail.sessionId, detail.title);
+      }
+    };
+    window.addEventListener('session-title-updated', handler);
+    return () => window.removeEventListener('session-title-updated', handler);
+  }, []);
 
   return (
     <TabContext.Provider
