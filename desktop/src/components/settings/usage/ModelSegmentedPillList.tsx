@@ -7,7 +7,7 @@
  * into the model's detailed breakdown.
  */
 
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import type { ModelTotalUsage } from "../../../api/coworkApi";
 import { MODEL_PROVIDERS } from "../../chat/ModelSelectMenu";
 import { useTheme } from "../../../context/ThemeContext";
@@ -16,6 +16,7 @@ import {
   CATEGORY_LABELS,
   formatCost,
   formatTokens,
+  providerShade,
 } from "./usageColors";
 
 interface ModelSegmentedPillListProps {
@@ -111,6 +112,22 @@ const ModelSegmentedPillList = ({
     0,
   );
 
+  // Per-model shade: each model's color is a shade of its provider's base
+  // hue. Assigned by the model's index within its provider group (sorted
+  // biggest-first), so the most-used model of each provider gets the
+  // deepest shade — identity + ranking at a glance.
+  const modelColorMap = useMemo(() => {
+    const perProviderIndex: Record<string, number> = {};
+    const map: Record<string, string> = {};
+    for (const { model, usage } of entries) {
+      const pid = usage.provider || "unknown";
+      const idx = perProviderIndex[pid] ?? 0;
+      perProviderIndex[pid] = idx + 1;
+      map[model] = providerShade(pid, idx);
+    }
+    return map;
+  }, [entries]);
+
   if (entries.length === 0) {
     return (
       <div className="flex items-center justify-center py-10">
@@ -138,6 +155,11 @@ const ModelSegmentedPillList = ({
             onClick={() => onModelClick(model)}
             className="group flex items-center gap-3 w-full text-left cursor-pointer hover:opacity-90 transition-opacity"
           >
+            <span
+              className="w-1 h-6 rounded-full shrink-0"
+              style={{ backgroundColor: modelColorMap[model] }}
+              aria-hidden="true"
+            />
             <div className="flex items-center gap-2 w-44 md:w-56 shrink-0 min-w-0">
               {icon && (
                 <img src={icon} alt="" className="w-4 h-4 object-contain shrink-0" />

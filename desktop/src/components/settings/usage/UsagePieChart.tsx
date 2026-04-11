@@ -28,17 +28,21 @@ interface CategoryTotals {
 }
 
 export interface ModelSlice {
-  model: string;
-  provider: string;
+  /** Stable id used by the click handler (provider id or model id). */
+  id: string;
+  /** Text label shown in the legend. */
+  label: string;
   tokens: number;
   color: string;
+  /** Optional icon shown next to the legend label. */
+  icon?: string;
 }
 
 type UsagePieChartProps =
   | {
       mode: "models";
       models: ModelSlice[];
-      onSliceClick?: (model: string) => void;
+      onSliceClick?: (id: string) => void;
     }
   | {
       mode: "categories";
@@ -50,7 +54,8 @@ interface FlatSlice {
   label: string;
   value: number;
   color: string;
-  model?: string;
+  sliceId?: string;
+  icon?: string;
   parent?: CategoryKey;
 }
 
@@ -183,13 +188,16 @@ const CategoryLegend = () => (
 const ModelLegend = ({ models }: { models: ModelSlice[] }) => (
   <div className="flex flex-col gap-2 max-h-48 overflow-y-auto pr-2">
     {models.map((m) => (
-      <div key={m.model} className="flex items-center gap-2">
+      <div key={m.id} className="flex items-center gap-2">
         <span
           className="w-2.5 h-2.5 rounded-sm shrink-0"
           style={{ backgroundColor: m.color }}
         />
+        {m.icon && (
+          <img src={m.icon} alt="" className="w-4 h-4 object-contain shrink-0" />
+        )}
         <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi truncate">
-          {m.model}
+          {m.label}
         </span>
       </div>
     ))}
@@ -214,21 +222,25 @@ const UsagePieChart = (props: UsagePieChartProps) => {
   const slices = useMemo<FlatSlice[]>(() => {
     if (props.mode === "categories") return buildCategorySlices(props.totals);
     return props.models.map((m) => ({
-      id: `model-${m.model}`,
-      label: m.model,
+      id: `slice-${m.id}`,
+      label: m.label,
       value: m.tokens,
       color: m.color,
-      model: m.model,
+      sliceId: m.id,
+      icon: m.icon,
     }));
   }, [props]);
 
   const data = balance(slices);
   const isEmpty = data.length === 0;
-  const clickable = props.mode === "models" && props.models.length > 1;
+  const clickable =
+    props.mode === "models" &&
+    props.models.length > 1 &&
+    !!props.onSliceClick;
 
   const handleSliceClick = (entry: FlatSlice) => {
-    if (props.mode !== "models" || !props.onSliceClick || !entry.model) return;
-    props.onSliceClick(entry.model);
+    if (props.mode !== "models" || !props.onSliceClick || !entry.sliceId) return;
+    props.onSliceClick(entry.sliceId);
   };
 
   return (
@@ -245,8 +257,9 @@ const UsagePieChart = (props: UsagePieChartProps) => {
                 data={data}
                 cx="50%"
                 cy="50%"
-                innerRadius={0}
+                innerRadius={isMobile ? 38 : 48}
                 outerRadius={isMobile ? 65 : 80}
+                paddingAngle={1}
                 dataKey="display"
                 stroke="none"
                 onClick={clickable ? (d: any) => handleSliceClick(d.payload) : undefined}

@@ -1,7 +1,7 @@
 /**
- * Per-Model Usage tab. Pie on top (slices per model) with a segmented pill
- * list beneath. Clicking either drills into a per-model detail view showing
- * that model's category pill breakdown, with a Back button.
+ * Per-Provider Usage tab. Top: pie of provider-aggregated token totals
+ * (5–7 slices max). Below: segmented pill list of individual models.
+ * Clicking a model row drills into that model's category breakdown.
  */
 
 import { memo, useEffect, useMemo, useState } from "react";
@@ -17,7 +17,7 @@ import {
 } from "../../../api/coworkApi";
 import { MODEL_PROVIDERS } from "../../chat/ModelSelectMenu";
 import { useTheme } from "../../../context/ThemeContext";
-import { formatCost, MODEL_PALETTE } from "./usageColors";
+import { formatCost, providerColor } from "./usageColors";
 
 const UsagePerModel = () => {
   const { theme } = useTheme();
@@ -43,17 +43,27 @@ const UsagePerModel = () => {
     load();
   }, []);
 
-  const modelSlices = useMemo<ModelSlice[]>(() => {
+  /** Pie slices aggregated by provider (5–7 max). */
+  const providerSlices = useMemo<ModelSlice[]>(() => {
     if (!usage) return [];
-    return Object.entries(usage.byModel)
-      .map(([model, u], idx) => ({
-        model,
-        provider: u.provider,
-        tokens: u.totalTokens,
-        color: MODEL_PALETTE[idx % MODEL_PALETTE.length],
-      }))
+    const byProvider = new Map<string, number>();
+    for (const [, u] of Object.entries(usage.byModel)) {
+      const pid = u.provider || "unknown";
+      byProvider.set(pid, (byProvider.get(pid) || 0) + u.totalTokens);
+    }
+    return Array.from(byProvider.entries())
+      .map(([pid, tokens]) => {
+        const meta = MODEL_PROVIDERS.find((p) => p.id === pid);
+        return {
+          id: pid,
+          label: meta?.name || pid,
+          tokens,
+          color: providerColor(pid),
+          icon: meta ? (isDark ? meta.darkIcon : meta.lightIcon) : undefined,
+        };
+      })
       .sort((a, b) => b.tokens - a.tokens);
-  }, [usage]);
+  }, [usage, isDark]);
 
   if (loading) {
     return <UsagePerModelSkeleton />;
@@ -136,11 +146,7 @@ const UsagePerModel = () => {
   // ── List view ─────────────────────────────────────────────────────────
   return (
     <div className="flex flex-col gap-8">
-      <UsagePieChart
-        mode="models"
-        models={modelSlices}
-        onSliceClick={(model) => setSelectedModel(model)}
-      />
+      <UsagePieChart mode="models" models={providerSlices} />
 
       <ModelSegmentedPillList
         byModel={usage.byModel}
