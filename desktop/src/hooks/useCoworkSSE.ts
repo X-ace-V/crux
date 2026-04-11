@@ -87,9 +87,23 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
 
   // --- SSE Connection ---
 
-  const connect = useCallback(() => {
+  const connect = useCallback(async () => {
     if (eventSourceRef.current) {
       eventSourceRef.current.close();
+    }
+
+    // Pre-check auth before creating EventSource — EventSource can't detect 401,
+    // so without this check it retries forever when unauthenticated
+    try {
+      const probe = await fetch(SSE_URL, { method: 'GET', credentials: 'include' });
+      if (probe.status === 401) {
+        console.log('[SSE] Not authenticated, skipping connection');
+        return;
+      }
+      // Abort the probe — we only needed the status code
+      probe.body?.cancel();
+    } catch {
+      // Network error — proceed with EventSource which has its own retry logic
     }
 
     console.log('[SSE] Connecting to', SSE_URL);
