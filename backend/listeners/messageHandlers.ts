@@ -20,6 +20,7 @@ import {
 } from '../utils/messageStateHelpers.js';
 import { processQueuedDiffs } from './sessionHandlers.js';
 import { recordUsage } from '../services/usage/usage.js';
+import { getModelPricing } from '../services/usage/modelPricing.js';
 import { createLogger } from '../utils/logger.js';
 import { event, errorTracker } from '../services/analytics/index.js';
 import { classifyProviderError } from '../utils/errors/providerErrors.js';
@@ -596,22 +597,91 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
         sessionState.lastTokenBreakdown = null;
       }
 
-      recordUsage(
-        sessionId,
-        dbMessageId,
-        sessionState.currentModel,
-        sessionState.currentProvider,
-        info.cost || 0,
-        {
-          total,
-          input,
-          output,
-          reasoning,
-          cache: { read: cacheRead, write: cacheWrite },
-          inputBreakdown,
-        },
-        sessionState.username || undefined,
-      );
+      // ── Cost breakdown ────────────────────────────────────────────────
+      // Pull per-model unit prices from the SDK's provider list, compute
+      // weight_i = tokens_i * unitPrice_i, then split info.cost by weights.
+      // Reasoning is billed at the output unit price. This keeps the total
+      // equal to info.cost while getting the category ratios right
+      // (especially cache, which is billed very differently from input).
+      // Runs async & fire-and-forget — recording must not block the handler.
+      const totalCostUsd = info.cost || 0;
+      const client = sessionState.client;
+      const providerId = sessionState.currentProvider;
+      const modelId = sessionState.currentModel;
+      const username = sessionState.username || undefined;
+
+      const recordPromise = (async () => {
+        let costBreakdown = {
+          input: 0,
+          output: 0,
+          reasoning: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+        };
+
+        if (totalCostUsd > 0) {
+          const pricing = await getModelPricing(client, providerId, modelId);
+
+          if (pricing) {
+            const w = {
+              input: input * pricing.input,
+              output: output * pricing.output,
+              reasoning: reasoning * pricing.output,
+              cacheRead: cacheRead * pricing.cacheRead,
+              cacheWrite: cacheWrite * pricing.cacheWrite,
+            };
+            const wSum = w.input + w.output + w.reasoning + w.cacheRead + w.cacheWrite;
+            if (wSum > 0) {
+              const k = totalCostUsd / wSum;
+              costBreakdown = {
+                input: w.input * k,
+                output: w.output * k,
+                reasoning: w.reasoning * k,
+                cacheRead: w.cacheRead * k,
+                cacheWrite: w.cacheWrite * k,
+              };
+            } else {
+              costBreakdown.input = totalCostUsd;
+            }
+          } else {
+            // Pricing unavailable — fall back to token-proportional split.
+            const tokenSum = input + output + reasoning;
+            if (tokenSum > 0) {
+              costBreakdown = {
+                input: (input / tokenSum) * totalCostUsd,
+                output: (output / tokenSum) * totalCostUsd,
+                reasoning: (reasoning / tokenSum) * totalCostUsd,
+                cacheRead: 0,
+                cacheWrite: 0,
+              };
+            } else {
+              costBreakdown.input = totalCostUsd;
+            }
+          }
+        }
+
+        recordUsage(
+          sessionId,
+          dbMessageId,
+          modelId,
+          providerId,
+          totalCostUsd,
+          {
+            total,
+            input,
+            output,
+            reasoning,
+            cache: { read: cacheRead, write: cacheWrite },
+            inputBreakdown,
+          },
+          costBreakdown,
+          username,
+        );
+      })();
+
+      recordPromise.catch((err) => {
+        log.error('Failed to record usage:', err);
+      });
     }
 
     // Don't save to DB yet — session.idle handles persistence after all parts arrive

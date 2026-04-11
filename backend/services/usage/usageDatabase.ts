@@ -11,7 +11,9 @@ import { createLogger } from '../../utils/logger.js';
 const log = createLogger('USAGE');
 
 import {
+  createEmptyCostBreakdown,
   createEmptyInputBreakdown,
+  type CostBreakdown,
   type InputBreakdown,
   type TokenBreakdown,
   type UsageRecord,
@@ -36,6 +38,7 @@ const createEmptyTotalUsage = (): TotalUsageData => ({
   cacheWriteTokens: 0,
   requestCount: 0,
   inputBreakdown: createEmptyInputBreakdown(),
+  costBreakdown: createEmptyCostBreakdown(),
   byModel: {},
 });
 
@@ -50,6 +53,7 @@ const createEmptyModelTotals = (provider: string): ModelTotalUsage => ({
   cacheWriteTokens: 0,
   requestCount: 0,
   inputBreakdown: createEmptyInputBreakdown(),
+  costBreakdown: createEmptyCostBreakdown(),
 });
 
 const addInputBreakdown = (target: InputBreakdown, source?: InputBreakdown): void => {
@@ -63,14 +67,25 @@ const addInputBreakdown = (target: InputBreakdown, source?: InputBreakdown): voi
   target.sdkOverhead += source.sdkOverhead || 0;
 };
 
+const addCostBreakdown = (target: CostBreakdown, source?: CostBreakdown): void => {
+  if (!source) return;
+  target.input += source.input || 0;
+  target.output += source.output || 0;
+  target.reasoning += source.reasoning || 0;
+  target.cacheRead += source.cacheRead || 0;
+  target.cacheWrite += source.cacheWrite || 0;
+};
+
 // Ensures totals loaded from an older totals.json file have the new shape.
 const ensureShape = (totals: TotalUsageData): TotalUsageData => {
   if (!totals.inputBreakdown) totals.inputBreakdown = createEmptyInputBreakdown();
+  if (!totals.costBreakdown) totals.costBreakdown = createEmptyCostBreakdown();
   if (totals.cacheReadTokens == null) totals.cacheReadTokens = 0;
   if (totals.cacheWriteTokens == null) totals.cacheWriteTokens = 0;
   if (!totals.byModel) totals.byModel = {};
   for (const model of Object.values(totals.byModel)) {
     if (!model.inputBreakdown) model.inputBreakdown = createEmptyInputBreakdown();
+    if (!model.costBreakdown) model.costBreakdown = createEmptyCostBreakdown();
   }
   return totals;
 };
@@ -99,6 +114,7 @@ const updateModelTotals = (totals: TotalUsageData, usageRecord: UsageRecord): vo
   modelTotals.cacheWriteTokens += usageRecord.tokens.cache.write;
   modelTotals.requestCount += 1;
   addInputBreakdown(modelTotals.inputBreakdown, usageRecord.tokens.inputBreakdown);
+  addCostBreakdown(modelTotals.costBreakdown, usageRecord.costBreakdown);
 };
 
 const updateTotalUsage = (usageRecord: UsageRecord, username?: string): void => {
@@ -113,6 +129,7 @@ const updateTotalUsage = (usageRecord: UsageRecord, username?: string): void => 
   totalUsage.cacheWriteTokens += usageRecord.tokens.cache.write;
   totalUsage.requestCount += 1;
   addInputBreakdown(totalUsage.inputBreakdown, usageRecord.tokens.inputBreakdown);
+  addCostBreakdown(totalUsage.costBreakdown, usageRecord.costBreakdown);
 
   updateModelTotals(totalUsage, usageRecord);
 

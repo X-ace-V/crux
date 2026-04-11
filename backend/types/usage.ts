@@ -25,6 +25,17 @@ export interface TokenBreakdown {
   inputBreakdown?: InputBreakdown;
 }
 
+// Dollar amounts attributed to each token category for a single request.
+// Computed at record time from the SDK's per-model pricing table, then
+// scaled so the parts sum to the provider-reported total `cost`.
+export interface CostBreakdown {
+  input: number;
+  output: number;
+  reasoning: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
 export interface UsageRecord {
   id: string;
   sessionId: string;
@@ -32,6 +43,7 @@ export interface UsageRecord {
   model: string;
   provider: string;
   cost: number;
+  costBreakdown: CostBreakdown;
   tokens: TokenBreakdown;
   timestamp: string;
 }
@@ -49,6 +61,7 @@ export interface ModelTotalUsage {
   cacheWriteTokens: number;
   requestCount: number;
   inputBreakdown: InputBreakdown;
+  costBreakdown: CostBreakdown;
 }
 
 export interface TotalUsageData {
@@ -61,6 +74,7 @@ export interface TotalUsageData {
   cacheWriteTokens: number;
   requestCount: number;
   inputBreakdown: InputBreakdown;
+  costBreakdown: CostBreakdown;
   byModel: Record<string, ModelTotalUsage>;
 }
 
@@ -72,4 +86,12 @@ export const createEmptyInputBreakdown = (): InputBreakdown => ({
   agentInstructions: 0,
   tools: 0,
   sdkOverhead: 0,
+});
+
+export const createEmptyCostBreakdown = (): CostBreakdown => ({
+  input: 0,
+  output: 0,
+  reasoning: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
 });

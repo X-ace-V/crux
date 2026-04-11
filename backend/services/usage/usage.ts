@@ -11,6 +11,8 @@ import {
 } from './usageDatabase.js';
 
 import {
+  createEmptyCostBreakdown,
+  type CostBreakdown,
   type InputBreakdown,
 } from '../../types/usage.js';
 
@@ -26,6 +28,14 @@ const normalizeInputBreakdown = (b?: InputBreakdown): InputBreakdown => ({
   sdkOverhead: b?.sdkOverhead || 0,
 });
 
+const normalizeCostBreakdown = (c?: CostBreakdown): CostBreakdown => ({
+  input: c?.input || 0,
+  output: c?.output || 0,
+  reasoning: c?.reasoning || 0,
+  cacheRead: c?.cacheRead || 0,
+  cacheWrite: c?.cacheWrite || 0,
+});
+
 const createUsageRecord = (
   sessionId: string,
   messageId: string,
@@ -33,6 +43,7 @@ const createUsageRecord = (
   provider: string,
   cost: number,
   tokens: TokenBreakdown,
+  costBreakdown?: CostBreakdown,
 ): UsageRecord => {
   return {
     id: ulid(),
@@ -41,6 +52,7 @@ const createUsageRecord = (
     model,
     provider,
     cost: cost || 0,
+    costBreakdown: normalizeCostBreakdown(costBreakdown),
     tokens: {
       total: tokens?.total || 0,
       input: tokens?.input || 0,
@@ -63,13 +75,16 @@ export const recordUsage = (
   provider: string,
   cost: number,
   tokens: TokenBreakdown,
+  costBreakdown?: CostBreakdown,
   userId?: string,
 ): void => {
   addUsageRecord(
-    createUsageRecord(sessionId, messageId, model, provider, cost, tokens),
+    createUsageRecord(sessionId, messageId, model, provider, cost, tokens, costBreakdown),
     userId,
   );
 };
+
+export { createEmptyCostBreakdown };
 
 // ── Query API ──
 // All reads now come from the pre-aggregated totals file. Per-session records
