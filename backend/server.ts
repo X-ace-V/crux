@@ -83,6 +83,9 @@ const getRateLimitRetryAfterSeconds = (ttlMs?: number): number => {
 };
 
 const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: number, elapsedMs: number): void => {
+  // SSE 401s are expected when the frontend hasn't authenticated yet — suppress to avoid log spam
+  if (statusCode === 401 && requestUrl === '/api/events') return;
+
   const logLine = `${requestMethod} ${requestUrl} ${statusCode} ${elapsedMs}ms`;
   // Production stdout stays clean: only failures (4xx/5xx) print at info+ levels.
   // 2xx/3xx happen on every successful request — they're firehose noise. The full
