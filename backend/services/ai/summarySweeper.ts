@@ -13,6 +13,7 @@ import {
   purgeExpiredMemory,
 } from '../storage/database.js';
 import { generateSessionSummary, selectCatchUpProvider } from './dailySummary.js';
+import { backfillFactsForUser } from './factsBackfill.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('SUMMARY_SWEEPER');
@@ -39,6 +40,13 @@ const sweepUserSessions = async (username: string): Promise<number> => {
   let processedCount = 0;
 
   await runWithUserDb(username, async () => {
+    // One-shot marker-guarded facts backfill for legacy users. The function
+    // exits immediately if the marker file already exists, so this call is
+    // free after the first successful run per user.
+    await backfillFactsForUser(username).catch((error: unknown) => {
+      log.warn(`Facts backfill failed for ${username}:`, error);
+    });
+
     const idleSessions = await getIdleSessionsNeedingSummary(IDLE_THRESHOLD_SECONDS);
     if (idleSessions.length === 0) return;
 

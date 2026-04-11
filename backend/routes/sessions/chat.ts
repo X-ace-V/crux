@@ -11,7 +11,8 @@ import {
 } from '../../services/storage/database.js';
 import { ensureUserDataDir } from '../../services/storage/storage.js';
 import { generateTitle } from '../../services/ai/titleGenerator.js';
-import { getMemoryContextForMessage } from '../../services/ai/memoryInjector.js';
+import { buildPersonalContext } from '../../services/ai/contextGate.js';
+import { extractFactsFromMessage } from '../../services/ai/factExtractor.js';
 import { getImageAsBase64, getUploadedImage } from '../upload.js';
 import type { ChatImage } from '../../types/routes.js';
 import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../../services/storage/apiKeys.js';
@@ -540,14 +541,26 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       ? generateSandboxSystemPrompt(model, provider)
       : generateSystemPrompt(activeState.folderPath!, model, provider);
 
-    // Auto-inject relevant past session context into the system prompt on first
-    // message. Runs the local embedding model + FTS5 search. Non-blocking on
-    // failure — if anything goes wrong, the prompt proceeds without memory.
-    if (isFirstMessage && message?.trim()) {
-      const memoryBlock = await getMemoryContextForMessage(message, activeState.folderPath).catch(() => null);
-      if (memoryBlock) {
-        currentSystemPrompt = `${currentSystemPrompt}\n\n${memoryBlock}`;
+    // Per-message personalization gate. Runs on EVERY user turn, not just the
+    // first. Always pulls the workstyle block (tiny, shapes response style),
+    // and only pulls personal facts + past-session gists when the message is
+    // semantically relevant — code tasks and generic questions produce zero
+    // personal injection so the context stays clean. Non-blocking on failure.
+    if (message?.trim()) {
+      const personalContext = await buildPersonalContext(message, activeState.folderPath).catch(() => null);
+      if (personalContext && personalContext.composed) {
+        currentSystemPrompt = `${currentSystemPrompt}\n\n${personalContext.composed}`;
       }
+    }
+
+    // Inline fact extraction — fire-and-forget so the hot path isn't blocked.
+    // Catches first-person disclosures ("my name is X", "I have a daughter")
+    // the moment they happen, rather than waiting for the post-session sweep.
+    if (message?.trim() && chatSlug) {
+      const capturingUser = chatSlug;
+      extractFactsFromMessage(message, sessionId, capturingUser).catch((err) => {
+        log.debug('Inline fact extract failed (non-fatal):', err);
+      });
     }
 
     const existingSession = await getSession(sessionId);

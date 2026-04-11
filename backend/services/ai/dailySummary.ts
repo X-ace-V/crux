@@ -206,8 +206,6 @@ const SESSION_SUMMARY_PROMPT = `You are a session summarizer. Analyze the full u
 
 {
   "chatSummary": ["<one-line summary of each distinct task/topic discussed>"],
-  "workstylePatterns": ["<how user interacts: tone, brevity, tool preferences, phrasing style>"],
-  "personalPatterns": ["<stable personal attributes: hobbies, domain interests, routine preferences>"],
   "keyInteractions": ["<notable interactions: breakthroughs, errors resolved, decisions made>"],
   "tags": ["<lowercase topic slug, e.g. 'postgres', 'auth-refactor', 'rate-limiting'>"]
 }
@@ -215,11 +213,10 @@ const SESSION_SUMMARY_PROMPT = `You are a session summarizer. Analyze the full u
 Rules:
 - Each array item must be under 150 characters
 - chatSummary: 1-5 items covering the main topics
-- workstylePatterns: 0-3 items — focus on HOW the user communicates and works with the assistant
-- personalPatterns: 0-2 items — stable personal attributes only (hobbies, domain interests, routine). Exclude life events, family details, travel plans
 - keyInteractions: 0-3 items (only notable ones)
 - tags: 2-8 items — normalized topic slugs used to retrieve this session later. Lowercase, hyphens only, no spaces, no punctuation, max 32 chars each. Prefer concrete technical terms (frameworks, services, subsystems, file names without extensions) over vague labels — 'bug', 'question', 'help', 'chat' are forbidden. Example good tags: "postgres", "auth-refactor", "docker-compose", "react-hooks", "stripe-webhooks".
-- Return ONLY valid JSON, no markdown fences, no preamble`;
+- Return ONLY valid JSON, no markdown fences, no preamble
+- Do NOT try to extract personal facts, workstyle, or user attributes — a separate extractor handles those.`;
 
 // ── Markdown File I/O ──
 
@@ -251,28 +248,24 @@ interface ParsedSections {
   header: string;
   sessions: string;
   chats: string;
-  workstylePatterns: string;
-  personalPatterns: string;
   interactions: string;
 }
 
 const SECTION_MARKERS = {
   sessions: '## Sessions',
   chats: '## Chats',
-  workstylePatterns: '## Workstyle Patterns',
-  personalPatterns: '## Personal Patterns',
   interactions: '## Key Interactions',
 };
 
-// Legacy marker for backward compatibility with old daily summary files
-const LEGACY_PATTERNS_MARKER = '## User Patterns';
+// Legacy markers from the old pattern-based personalization era. Recognized
+// during parsing so ancient markdown files still load, but no longer written
+// on new merges — personal facts now live in the user_facts table.
+const LEGACY_MARKERS = ['## Workstyle Patterns', '## Personal Patterns', '## User Patterns'];
 
 const createEmptyParsedSections = (): ParsedSections => ({
   header: '',
   sessions: '',
   chats: '',
-  workstylePatterns: '',
-  personalPatterns: '',
   interactions: '',
 });
 
@@ -280,7 +273,7 @@ export const parseMdFile = (content: string): ParsedSections => {
   const sections = createEmptyParsedSections();
 
   const lines = content.split('\n');
-  let currentSection: keyof ParsedSections = 'header';
+  let currentSection: keyof ParsedSections | 'legacy_ignore' = 'header';
 
   for (const line of lines) {
     if (line.startsWith(SECTION_MARKERS.sessions)) {
@@ -289,21 +282,17 @@ export const parseMdFile = (content: string): ParsedSections => {
     } else if (line.startsWith(SECTION_MARKERS.chats)) {
       currentSection = 'chats';
       continue;
-    } else if (line.startsWith(SECTION_MARKERS.workstylePatterns)) {
-      currentSection = 'workstylePatterns';
-      continue;
-    } else if (line.startsWith(SECTION_MARKERS.personalPatterns)) {
-      currentSection = 'personalPatterns';
-      continue;
-    } else if (line.startsWith(LEGACY_PATTERNS_MARKER)) {
-      // Backward compat: old "## User Patterns" → workstylePatterns
-      currentSection = 'workstylePatterns';
+    } else if (LEGACY_MARKERS.some((marker) => line.startsWith(marker))) {
+      // Legacy sections from the old profile system — read past them but
+      // don't retain the content (user_facts is the new source of truth).
+      currentSection = 'legacy_ignore';
       continue;
     } else if (line.startsWith(SECTION_MARKERS.interactions)) {
       currentSection = 'interactions';
       continue;
     }
 
+    if (currentSection === 'legacy_ignore') continue;
     sections[currentSection] += line + '\n';
   }
 
@@ -324,12 +313,6 @@ const buildMdFile = (date: string, sections: ParsedSections): string => {
     '',
     SECTION_MARKERS.chats,
     sections.chats,
-    '',
-    SECTION_MARKERS.workstylePatterns,
-    sections.workstylePatterns,
-    '',
-    SECTION_MARKERS.personalPatterns,
-    sections.personalPatterns,
     '',
     SECTION_MARKERS.interactions,
     sections.interactions,
@@ -372,8 +355,6 @@ const buildFallbackSummaryData = (userMessageCount: number, firstUserMessage: st
 
   return {
     chatSummary: [`Session with ${userMessageCount} message(s): ${preview}`],
-    workstylePatterns: [],
-    personalPatterns: [],
     keyInteractions: [],
     tags: [],
   };
@@ -395,11 +376,20 @@ export const selectCatchUpProvider = (username: string | null): { provider: stri
   };
 };
 
-const triggerProfileGeneration = (provider: string, model: string, username: string | null): void => {
-  import('./personalization.js').then((personalizationModule) => {
-    personalizationModule.checkAndGeneratePersonalization(provider, model, username).catch((error: unknown) => {
-      log.error('Personalization generation failed:', error);
-    });
+// Deep fact extraction runs after each session summary. Fire-and-forget so
+// the summary pipeline isn't blocked on another LLM round-trip.
+const triggerDeepFactExtraction = (
+  transcript: string,
+  sessionId: string,
+  username: string,
+  provider: string,
+  model: string,
+): void => {
+  import('./factExtractor.js').then((factModule) => {
+    factModule.extractFactsFromTranscript(transcript, sessionId, username, provider, model)
+      .catch((error: unknown) => {
+        log.error('Deep fact extraction failed:', error);
+      });
   });
 };
 
@@ -450,8 +440,6 @@ export const buildTranscript = (messages: TranscriptMessage[]): string => {
 
 export interface SummaryData {
   chatSummary: string[];
-  workstylePatterns: string[];
-  personalPatterns: string[];
   keyInteractions: string[];
   // Retrieval slugs stored in session_tags — never rendered in the daily markdown.
   tags: string[];
@@ -479,8 +467,6 @@ const parseBulletListFallback = (rawResponse: string): SummaryData => {
 
   return {
     chatSummary: bulletItems.length > 0 ? bulletItems : ['Session summary unavailable'],
-    workstylePatterns: [],
-    personalPatterns: [],
     keyInteractions: [],
     tags: [],
   };
@@ -490,16 +476,8 @@ const parseLLMResponse = (raw: string): SummaryData => {
   try {
     const parsedResponse = JSON.parse(stripMarkdownFence(raw));
 
-    const workstylePatterns = Array.isArray(parsedResponse.workstylePatterns)
-      ? parsedResponse.workstylePatterns
-      : Array.isArray(parsedResponse.userPatterns)
-        ? parsedResponse.userPatterns
-        : [];
-
     return {
       chatSummary: Array.isArray(parsedResponse.chatSummary) ? parsedResponse.chatSummary : [],
-      workstylePatterns,
-      personalPatterns: Array.isArray(parsedResponse.personalPatterns) ? parsedResponse.personalPatterns : [],
       keyInteractions: Array.isArray(parsedResponse.keyInteractions) ? parsedResponse.keyInteractions : [],
       tags: Array.isArray(parsedResponse.tags) ? parsedResponse.tags : [],
     };
@@ -532,8 +510,6 @@ const mergeSummaryIntoDay = async (
 
   sections.sessions += formatSessionEntry(sessionTitle, sessionId);
   sections.chats = appendBulletItems(sections.chats, summaryData.chatSummary);
-  sections.workstylePatterns = appendBulletItems(sections.workstylePatterns, summaryData.workstylePatterns);
-  sections.personalPatterns = appendBulletItems(sections.personalPatterns, summaryData.personalPatterns);
   sections.interactions = appendBulletItems(sections.interactions, summaryData.keyInteractions);
 
   fs.writeFileSync(filePath, buildMdFile(date, sections), 'utf-8');
@@ -602,7 +578,7 @@ export const generateSessionSummary = async (
     await writeSessionGist({ session, summaryData, transcript, provider, model, username }).catch((error: unknown) => {
       log.error(`Gist write failed for ${sessionId}:`, error);
     });
-    triggerProfileGeneration(provider, model, username);
+    triggerDeepFactExtraction(transcript, sessionId, username, provider, model);
     await clearNeedsSummaryFlag(sessionId);
 
     log.debug(`Summary complete for session ${sessionId} (date: ${summaryDate})`);

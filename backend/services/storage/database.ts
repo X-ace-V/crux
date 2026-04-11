@@ -50,6 +50,11 @@ interface PreparedStatements {
 interface UserDbConnection {
   db: Database.Database;
   stmts: PreparedStatements;
+  // Reference count: while > 0, closeDatabase() is a no-op. Used to keep
+  // connections alive through long-running background jobs (facts backfill,
+  // summary sweeper) so an unrelated startup cleanup pass can't rip the
+  // connection out mid-loop.
+  pinCount: number;
 }
 
 const connections = new Map<string, UserDbConnection>();
@@ -210,6 +215,32 @@ const createTablesOn = (database: Database.Database) => {
       dimensions INTEGER NOT NULL,
       created_at TEXT NOT NULL
     );
+
+    -- ── Personalization: atomic facts about the user ──
+    -- Replaces the old markdown-profile pipeline. Each row is one discrete
+    -- fact (name, relationship, preference, workstyle rule, life event, etc.)
+    -- with its own embedding for on-demand semantic retrieval at chat time.
+    -- Rows are never hard-deleted for audit: superseded/contradicted/user_deleted
+    -- stay in the table with status != 'active'. Retrieval always filters on
+    -- status = 'active'.
+    CREATE TABLE IF NOT EXISTS user_facts (
+      id TEXT PRIMARY KEY,
+      category TEXT NOT NULL,
+      fact_key TEXT NOT NULL,
+      value TEXT NOT NULL,
+      confidence REAL NOT NULL DEFAULT 0.7,
+      sensitivity TEXT NOT NULL DEFAULT 'normal',
+      status TEXT NOT NULL DEFAULT 'active',
+      source_session TEXT,
+      first_seen TEXT NOT NULL,
+      last_confirmed TEXT NOT NULL,
+      embedding BLOB,
+      embedding_model TEXT,
+      embedding_dimensions INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_facts_active_cat ON user_facts(status, category);
+    CREATE INDEX IF NOT EXISTS idx_user_facts_key ON user_facts(category, fact_key, status);
+    CREATE INDEX IF NOT EXISTS idx_user_facts_source ON user_facts(source_session);
   `);
 
   // Migration: add user_id column if missing (for existing databases)
@@ -472,7 +503,7 @@ export const initDatabase = async (username?: string): Promise<void> => {
   createTablesOn(newDb);
   const newStmts = prepareStatementsOn(newDb);
 
-  connections.set(username, { db: newDb, stmts: newStmts });
+  connections.set(username, { db: newDb, stmts: newStmts, pinCount: 0 });
 
   // Path contains username — keep at debug to avoid leaking PII to prod logs
   log.debug('SQLite initialized at', sqlitePath);
@@ -481,15 +512,59 @@ export const initDatabase = async (username?: string): Promise<void> => {
 
 /**
  * Close and remove a user's database connection.
- * Called on logout to ensure the next user gets a fresh connection.
+ * Called on logout and by the startup catch-up cleanup pass. Becomes a no-op
+ * when the connection is pinned by a long-running background job — the job
+ * unpinning it will trigger the actual close.
  */
 export const closeDatabase = (username: string): void => {
   const connection = connections.get(username);
   if (!connection) return;
+  if (connection.pinCount > 0) {
+    log.debug(`closeDatabase skipped: ${username} pinned (${connection.pinCount})`);
+    return;
+  }
   try { connection.db.close(); } catch {}
   connections.delete(username);
   // username is PII — drop from message
   log.debug('Closed user database');
+};
+
+/**
+ * Pin the connection for `username` so closeDatabase() becomes a no-op while
+ * the pin count is > 0. Call pinDatabase at the start of any long-running
+ * background job and unpinDatabase in a `finally` block. Safe to nest; the
+ * actual close runs when the outermost unpin brings the count back to 0 AND
+ * someone explicitly calls closeDatabase.
+ */
+export const pinDatabase = async (username: string): Promise<void> => {
+  await initDatabase(username);
+  const connection = connections.get(username);
+  if (!connection) throw new Error(`pinDatabase: failed to initialize for ${username}`);
+  connection.pinCount += 1;
+};
+
+export const unpinDatabase = (username: string): void => {
+  const connection = connections.get(username);
+  if (!connection) return;
+  connection.pinCount = Math.max(0, connection.pinCount - 1);
+};
+
+/**
+ * Run `fn` with the connection pinned for its entire lifetime. Guarantees the
+ * DB stays open even if a concurrent cleanup tries to close it. Preferred
+ * wrapper for any background job that does multiple DB ops with awaits
+ * between them (backfills, sweeps, long transcripts).
+ */
+export const runWithPinnedUserDb = async <T>(
+  username: string,
+  fn: () => Promise<T> | T,
+): Promise<T> => {
+  await pinDatabase(username);
+  try {
+    return await dbContext.run(username, fn);
+  } finally {
+    unpinDatabase(username);
+  }
 };
 
 export const createSession = async (
@@ -1310,6 +1385,260 @@ export const purgeExpiredMemory = async (ttlDays: number): Promise<number> => {
   });
 
   return deleteOps();
+};
+
+// ── User Facts (atomic personalization) ──
+
+export type FactCategory =
+  | 'identity'
+  | 'relationship'
+  | 'preference'
+  | 'workstyle'
+  | 'life_context'
+  | 'milestone'
+  | 'value_belief'
+  | 'assistant_relation';
+
+export type FactStatus = 'active' | 'superseded' | 'contradicted' | 'user_deleted';
+export type FactSensitivity = 'normal' | 'sensitive';
+
+export interface UserFactRow {
+  id: string;
+  category: FactCategory;
+  factKey: string;
+  value: string;
+  confidence: number;
+  sensitivity: FactSensitivity;
+  status: FactStatus;
+  sourceSession: string | null;
+  firstSeen: string;
+  lastConfirmed: string;
+  embedding: Float32Array | null;
+  embeddingModel: string | null;
+  embeddingDimensions: number | null;
+}
+
+interface UserFactDbRow {
+  id: string;
+  category: string;
+  fact_key: string;
+  value: string;
+  confidence: number;
+  sensitivity: string;
+  status: string;
+  source_session: string | null;
+  first_seen: string;
+  last_confirmed: string;
+  embedding: Buffer | null;
+  embedding_model: string | null;
+  embedding_dimensions: number | null;
+}
+
+const rowToUserFact = (row: UserFactDbRow): UserFactRow => {
+  let embedding: Float32Array | null = null;
+  if (row.embedding && row.embedding_dimensions) {
+    embedding = new Float32Array(
+      row.embedding.buffer,
+      row.embedding.byteOffset,
+      row.embedding_dimensions,
+    );
+  }
+  return {
+    id: row.id,
+    category: row.category as FactCategory,
+    factKey: row.fact_key,
+    value: row.value,
+    confidence: row.confidence,
+    sensitivity: row.sensitivity as FactSensitivity,
+    status: row.status as FactStatus,
+    sourceSession: row.source_session,
+    firstSeen: row.first_seen,
+    lastConfirmed: row.last_confirmed,
+    embedding,
+    embeddingModel: row.embedding_model,
+    embeddingDimensions: row.embedding_dimensions,
+  };
+};
+
+const generateFactId = (): string => {
+  // Short unique id — crypto.randomUUID() is overkill for per-user sqlite rows.
+  return `fct_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+};
+
+const normalizeFactValue = (value: string): string =>
+  value.trim().toLowerCase().replace(/\s+/g, ' ');
+
+export interface UpsertFactInput {
+  category: FactCategory;
+  factKey: string;
+  value: string;
+  confidence?: number;
+  sensitivity?: FactSensitivity;
+  sourceSession?: string | null;
+  embedding?: Float32Array | null;
+  embeddingModel?: string | null;
+  embeddingDimensions?: number | null;
+}
+
+export interface UpsertFactResult {
+  action: 'inserted' | 'confirmed' | 'superseded';
+  factId: string;
+}
+
+// Cosine similarity threshold above which a fact is considered a semantic
+// restatement of an existing fact (e.g. "prefers concise bullets" vs "likes
+// short bullet-point responses") and treated as a confirmation instead of a
+// new row. Kept high so genuinely different facts don't get merged.
+const SEMANTIC_DEDUP_THRESHOLD = 0.85;
+
+const cosineSim = (a: Float32Array, b: Float32Array): number => {
+  if (a.length !== b.length) return 0;
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  const denom = Math.sqrt(na) * Math.sqrt(nb);
+  return denom === 0 ? 0 : dot / denom;
+};
+
+/**
+ * Insert, confirm, or supersede a fact. Conflict rules (in order):
+ *   1. Same (category, fact_key) + same normalized value → bump confidence
+ *   2. Same (category, fact_key) + different value → old row becomes
+ *      'superseded', insert fresh 'active' row
+ *   3. Different fact_key but semantically equivalent to any active fact in
+ *      the same category (cosine ≥0.85) → bump confidence on the existing
+ *      row, don't insert a near-duplicate
+ *   4. Otherwise → insert new active row
+ */
+export const upsertUserFact = async (input: UpsertFactInput): Promise<UpsertFactResult> => {
+  const { db } = active();
+  const now = new Date().toISOString();
+
+  const existingRow = db.prepare(
+    `SELECT * FROM user_facts WHERE category = ? AND fact_key = ? AND status = 'active' LIMIT 1`,
+  ).get(input.category, input.factKey) as UserFactDbRow | undefined;
+
+  const incomingNormalized = normalizeFactValue(input.value);
+
+  if (existingRow) {
+    const existingNormalized = normalizeFactValue(existingRow.value);
+
+    if (incomingNormalized === existingNormalized) {
+      const nextConfidence = Math.min(
+        1,
+        Math.max(existingRow.confidence, input.confidence ?? existingRow.confidence) + 0.05,
+      );
+      db.prepare(
+        `UPDATE user_facts SET confidence = ?, last_confirmed = ? WHERE id = ?`,
+      ).run(nextConfidence, now, existingRow.id);
+      return { action: 'confirmed', factId: existingRow.id };
+    }
+
+    db.prepare(
+      `UPDATE user_facts SET status = 'superseded', last_confirmed = ? WHERE id = ?`,
+    ).run(now, existingRow.id);
+  } else if (input.embedding && input.embeddingModel) {
+    // Semantic dedup: scan other active facts in the same category and see
+    // if any are a near-match to what we're about to insert. This catches
+    // cases where the LLM paraphrased the same fact under a different
+    // fact_key ("prefs.style" vs "prefs.response_format"). Skipped when
+    // we already matched on exact (category, fact_key) above.
+    const candidates = db.prepare(
+      `SELECT * FROM user_facts
+       WHERE category = ? AND status = 'active'
+       AND embedding IS NOT NULL AND embedding_model = ?`,
+    ).all(input.category, input.embeddingModel) as UserFactDbRow[];
+
+    for (const candidate of candidates) {
+      if (!candidate.embedding || !candidate.embedding_dimensions) continue;
+      const candidateVec = new Float32Array(
+        candidate.embedding.buffer,
+        candidate.embedding.byteOffset,
+        candidate.embedding_dimensions,
+      );
+      const score = cosineSim(input.embedding, candidateVec);
+      if (score >= SEMANTIC_DEDUP_THRESHOLD) {
+        const nextConfidence = Math.min(
+          1,
+          Math.max(candidate.confidence, input.confidence ?? candidate.confidence) + 0.05,
+        );
+        db.prepare(
+          `UPDATE user_facts SET confidence = ?, last_confirmed = ? WHERE id = ?`,
+        ).run(nextConfidence, now, candidate.id);
+        return { action: 'confirmed', factId: candidate.id };
+      }
+    }
+  }
+
+  const factId = generateFactId();
+  const vectorBlob = input.embedding ? Buffer.from(input.embedding.buffer) : null;
+
+  db.prepare(`
+    INSERT INTO user_facts (
+      id, category, fact_key, value, confidence, sensitivity, status,
+      source_session, first_seen, last_confirmed,
+      embedding, embedding_model, embedding_dimensions
+    ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?)
+  `).run(
+    factId,
+    input.category,
+    input.factKey,
+    input.value.trim(),
+    input.confidence ?? 0.7,
+    input.sensitivity ?? 'normal',
+    input.sourceSession ?? null,
+    now,
+    now,
+    vectorBlob,
+    input.embeddingModel ?? null,
+    input.embeddingDimensions ?? null,
+  );
+
+  return { action: existingRow ? 'superseded' : 'inserted', factId };
+};
+
+export const listActiveFacts = async (category?: FactCategory): Promise<UserFactRow[]> => {
+  const { db } = active();
+  const rows = (category
+    ? db.prepare(
+        `SELECT * FROM user_facts WHERE status = 'active' AND category = ? ORDER BY confidence DESC, last_confirmed DESC`,
+      ).all(category)
+    : db.prepare(
+        `SELECT * FROM user_facts WHERE status = 'active' ORDER BY category, confidence DESC, last_confirmed DESC`,
+      ).all()) as UserFactDbRow[];
+  return rows.map(rowToUserFact);
+};
+
+/**
+ * Load all active facts with embeddings for a given model, for cosine search.
+ * Rows without embeddings or with a different model are excluded.
+ */
+export const getActiveFactsForSemanticSearch = async (
+  model: string,
+): Promise<UserFactRow[]> => {
+  const { db } = active();
+  const rows = db.prepare(
+    `SELECT * FROM user_facts
+     WHERE status = 'active' AND embedding IS NOT NULL AND embedding_model = ?`,
+  ).all(model) as UserFactDbRow[];
+  return rows.map(rowToUserFact);
+};
+
+export const deleteFactsBySession = async (sessionId: string): Promise<number> => {
+  const { db } = active();
+  const result = db.prepare(`DELETE FROM user_facts WHERE source_session = ?`).run(sessionId);
+  return result.changes;
+};
+
+export const deleteAllUserFacts = async (): Promise<number> => {
+  const { db } = active();
+  const result = db.prepare(`DELETE FROM user_facts`).run();
+  return result.changes;
 };
 
 // --- Telegram & Discord Link Functions (Neon PostgreSQL via Prisma, uses ChannelLink model) ---

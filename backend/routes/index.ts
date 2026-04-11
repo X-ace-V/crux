@@ -70,7 +70,7 @@ import { listAgentsRoute, liveAgentsRoute } from './agents.js';
 import { rl } from '../middleware/rateLimit.js';
 import { registerBrowserExtensionRoutes } from './browser-extension/index.js';
 import { flushSummariesRoute, backfillMemoryRoute } from './dev.js';
-import { embedQueryRoute } from './internal.js';
+import { embedQueryRoute, recallFactsRoute } from './internal.js';
 import {
   listTagsRoute,
   forgetSessionRoute,
@@ -190,8 +190,10 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.delete('/api/memory/tags/:tag', { config: { rateLimit: rl('write') } }, forgetByTagRoute);
   fastify.delete('/api/memory', { config: { rateLimit: rl('write') } }, forgetAllRoute);
 
+
   // ── Internal (consumed by the opencode plugin subprocess, not frontend) ──
   fastify.post('/api/internal/embed-query', { config: { rateLimit: rl('heavy') } }, embedQueryRoute);
+  fastify.post('/api/internal/recall-facts', { config: { rateLimit: rl('heavy') } }, recallFactsRoute);
 
   // ── Dev escape hatches (no-op in production via NODE_ENV check inside handler) ──
   fastify.post('/api/dev/flush-summaries', { config: { rateLimit: rl('write') } }, flushSummariesRoute);

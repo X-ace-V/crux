@@ -27,8 +27,6 @@ const SESSION_SUMMARY_PROMPT = `You are a session summarizer. Analyze the transc
 
 {
   "chatSummary": ["<one-line summary per topic>"],
-  "workstylePatterns": [],
-  "personalPatterns": [],
   "keyInteractions": [],
   "tags": ["<lowercase topic slugs>"]
 }
@@ -114,8 +112,6 @@ export const backfillUserMemory = async (username: string): Promise<BackfillResu
         session,
         summaryData: {
           chatSummary: summaryData.chatSummary,
-          workstylePatterns: [],
-          personalPatterns: [],
           keyInteractions: [],
           tags: summaryData.tags,
         },
@@ -124,6 +120,17 @@ export const backfillUserMemory = async (username: string): Promise<BackfillResu
         model,
         username,
       });
+
+      // Also seed user_facts from the transcript. This is the one-shot
+      // backfill path for users with pre-existing sessions — it runs the
+      // new deep fact extractor over historical conversations so their
+      // personalization isn't empty on first use of the new system.
+      try {
+        const { extractFactsFromTranscript } = await import('./factExtractor.js');
+        await extractFactsFromTranscript(transcript, session.id, username, provider, model);
+      } catch (error) {
+        log.warn(`Backfill fact extraction failed for ${session.id}:`, error);
+      }
 
       processed += 1;
       log.debug(`Backfilled session ${sessionMeta.id} (${processed}/${allSessions.length})`);

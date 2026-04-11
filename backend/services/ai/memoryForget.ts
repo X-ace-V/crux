@@ -1,22 +1,19 @@
 // services/ai/memoryForget.ts
 // Cascade-delete functions for the MEMORY layer only.
 // Three scopes: single session, by tag, full user wipe (with time buffer).
-// After any deletion, profiles are regenerated from remaining data.
 //
 // SAFETY INVARIANT: These functions ONLY touch derived memory tables:
 //   - session_gists, session_tags, gist_embeddings (sqlite)
-//   - daily-summaries/*.md, profiles/*.md (filesystem)
+//   - user_facts (sqlite — atomic personalization)
+//   - daily-summaries/*.md (filesystem — narrative log)
 //
 // They NEVER touch core data tables:
 //   - sessions, messages, message_parts
 //
 // The user's conversation history is sacred and unaffected by memory operations.
-// This matches ChatGPT/Anthropic's model where memories are independent of
-// conversations — deleting memory does not delete chats, and vice versa.
 
 import fs from 'fs';
 import path from 'path';
-import { getUserPaths } from '../../config.js';
 import {
   deleteSessionGist,
   deleteSessionTags,
@@ -29,8 +26,10 @@ import {
   deleteAllGists,
   deleteAllTags,
   deleteAllEmbeddings,
+  deleteFactsBySession,
+  deleteAllUserFacts,
 } from '../storage/database.js';
-import { resolveSummariesDir, parseMdFile } from './dailySummary.js';
+import { resolveSummariesDir } from './dailySummary.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('MEMORY_FORGET');
@@ -44,8 +43,8 @@ const SESSION_ID_PREVIEW_LENGTH = 8;
 
 // The daily-summary .md files contain session bullets like:
 //   - **Title** (`abcd1234…`)
-// We remove lines that reference the forgotten session ID so the profile
-// regenerator doesn't re-absorb deleted context.
+// We remove lines that reference the forgotten session ID so the narrative
+// log doesn't re-surface deleted context.
 const removeSessionFromDailySummaries = (sessionId: string, username: string): void => {
   const summariesDir = resolveSummariesDir(username);
   if (!fs.existsSync(summariesDir)) return;
@@ -57,7 +56,6 @@ const removeSessionFromDailySummaries = (sessionId: string, username: string): v
     const filePath = path.join(summariesDir, file);
     const original = fs.readFileSync(filePath, 'utf-8');
 
-    // Remove any line referencing this session's short ID
     const filtered = original
       .split('\n')
       .filter((line) => !line.includes(shortId))
@@ -70,34 +68,11 @@ const removeSessionFromDailySummaries = (sessionId: string, username: string): v
   }
 };
 
-// ── Profile regeneration trigger ──
-
-const triggerProfileRegeneration = (username: string): void => {
-  import('./personalization.js').then((mod) => {
-    mod.checkAndGeneratePersonalization(undefined, undefined, username).catch((error: unknown) => {
-      log.error('Profile regeneration after forget failed:', error);
-    });
-  });
-};
-
-// Profiles are derived entirely from daily summaries. After we delete summaries,
-// the existing profiles contain stale data. The safest action is to delete the
-// profile files so the next personalization run rebuilds them from scratch.
-const deleteStaleProfiles = (username: string): void => {
-  const { workstyleProfilePath, personalContentsProfilePath } = getUserPaths(username);
-  for (const profilePath of [workstyleProfilePath, personalContentsProfilePath]) {
-    if (fs.existsSync(profilePath)) {
-      fs.unlinkSync(profilePath);
-      log.debug(`Deleted stale profile: ${profilePath}`);
-    }
-  }
-};
-
 // ── Public API ──
 
 /**
- * Forget a single session's memory. Removes gist, tags, embedding, and cleans
- * daily-summary references. Triggers profile regeneration.
+ * Forget a single session's memory. Removes gist, tags, embedding, any facts
+ * sourced from that session, and cleans daily-summary references.
  */
 export const forgetSession = async (sessionId: string, username: string): Promise<boolean> => {
   const deleted = await deleteSessionGist(sessionId);
@@ -108,11 +83,10 @@ export const forgetSession = async (sessionId: string, username: string): Promis
 
   await deleteSessionTags(sessionId);
   await deleteGistEmbedding(sessionId);
+  const factsDeleted = await deleteFactsBySession(sessionId);
   removeSessionFromDailySummaries(sessionId, username);
 
-  log.info(`Forgot session ${sessionId}`);
-  deleteStaleProfiles(username);
-  triggerProfileRegeneration(username);
+  log.info(`Forgot session ${sessionId} (${factsDeleted} fact(s) removed)`);
   return true;
 };
 
@@ -127,22 +101,23 @@ export const forgetByTag = async (tag: string, username: string): Promise<number
     return 0;
   }
 
+  let totalFactsDeleted = 0;
   for (const sessionId of sessionIds) {
     await deleteSessionGist(sessionId);
     await deleteSessionTags(sessionId);
     await deleteGistEmbedding(sessionId);
+    totalFactsDeleted += await deleteFactsBySession(sessionId);
     removeSessionFromDailySummaries(sessionId, username);
   }
 
-  log.info(`Forgot ${sessionIds.length} session(s) tagged "${normalizedTag}"`);
-  deleteStaleProfiles(username);
-  triggerProfileRegeneration(username);
+  log.info(`Forgot ${sessionIds.length} session(s) tagged "${normalizedTag}" (${totalFactsDeleted} fact(s) removed)`);
   return sessionIds.length;
 };
 
 /**
  * Forget ALL user memory except sessions created within the last FORGET_BUFFER_HOURS.
- * Returns the number of gists deleted.
+ * Returns the number of gists deleted. User facts are ALWAYS wiped fully —
+ * they're not sessioned the way gists are.
  */
 export const forgetAllUserMemory = async (username: string): Promise<{ deleted: number; buffered: number }> => {
   const recentIds = await getRecentGistSessionIds(FORGET_BUFFER_HOURS);
@@ -160,6 +135,9 @@ export const forgetAllUserMemory = async (username: string): Promise<{ deleted: 
     log.info(`Forgot all user memory (${deleted} gists)`);
   }
 
+  const factsDeleted = await deleteAllUserFacts();
+  log.info(`Wiped ${factsDeleted} user fact(s)`);
+
   // Wipe all daily-summary files (the buffered sessions will be re-summarized
   // on their next sweep tick if needed, since needsSummary may still be set).
   const summariesDir = resolveSummariesDir(username);
@@ -169,11 +147,6 @@ export const forgetAllUserMemory = async (username: string): Promise<{ deleted: 
       fs.unlinkSync(path.join(summariesDir, file));
     }
     log.debug(`Deleted ${files.length} daily-summary file(s)`);
-  }
-
-  deleteStaleProfiles(username);
-  if (recentIds.size > 0) {
-    triggerProfileRegeneration(username);
   }
 
   return { deleted, buffered: recentIds.size };
