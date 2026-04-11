@@ -8,24 +8,13 @@ import { stopUserSessions } from '../../services/session/sessionManager.js';
 import { globalState } from '../../state.js';
 import { createLogger } from '../../utils/logger.js';
 import { event } from '../../services/analytics/index.js';
+import { validatePasswordStrength } from './passwordValidation.js';
+import { registerForgotPasswordRoutes } from './forgotPassword.js';
 
 const log = createLogger('AUTH');
 
-// ── Password Validation ──
-const MIN_PASSWORD_LENGTH = 8;
-const MAX_PASSWORD_LENGTH = 128;
-
-const validatePasswordStrength = (password: string): string | null => {
-  if (password.length < MIN_PASSWORD_LENGTH) return `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
-  if (password.length > MAX_PASSWORD_LENGTH) return `Password must be at most ${MAX_PASSWORD_LENGTH} characters`;
-  if (!/[A-Z]/.test(password)) return "Password must contain at least one uppercase letter";
-  if (!/[a-z]/.test(password)) return "Password must contain at least one lowercase letter";
-  if (!/[0-9]/.test(password)) return "Password must contain at least one number";
-  if (!/[!@#$%^&*()_+\-=\[\]{}|;:',.<>?/`~"\\]/.test(password)) return "Password must contain at least one special character";
-  return null;
-};
-
 export const registerAuthRoutes = (fastify: FastifyInstance): void => {
+  registerForgotPasswordRoutes(fastify);
   fastify.route({
     method: ["GET", "POST"],
     url: "/api/auth/*",

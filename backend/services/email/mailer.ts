@@ -1,0 +1,63 @@
+// services/email/mailer.ts
+import nodemailer from 'nodemailer';
+import { createLogger } from '../../utils/logger.js';
+
+const log = createLogger('MAILER');
+
+const SMTP_HOST = process.env.SMTP_HOST || 'smtpout.secureserver.net';
+const SMTP_PORT = Number(process.env.SMTP_PORT) || 465;
+const SMTP_USER = process.env.SMTP_USER || 'team@crux.org.in';
+const SMTP_PASS = process.env.SMTP_PASS || '';
+const EMAIL_FROM = process.env.EMAIL_FROM || 'Crux <team@crux.org.in>';
+
+const transporter = nodemailer.createTransport({
+  host: SMTP_HOST,
+  port: SMTP_PORT,
+  secure: SMTP_PORT === 465,
+  auth: {
+    user: SMTP_USER,
+    pass: SMTP_PASS,
+  },
+});
+
+transporter.verify().then(() => {
+  log.info('SMTP connection verified successfully');
+}).catch((err) => {
+  log.error('SMTP verification failed:', err.message);
+});
+
+export const sendOtpEmail = async (to: string, otp: string): Promise<void> => {
+  const html = `
+    <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 32px; background: #FAF9F5; border-radius: 16px;">
+      <div style="text-align: center; margin-bottom: 24px;">
+        <h2 style="color: #141414; margin: 0; font-size: 22px;">Password Reset</h2>
+      </div>
+      <p style="color: #333; font-size: 15px; line-height: 1.6;">
+        You requested a password reset for your Crux account. Use the code below to verify your identity:
+      </p>
+      <div style="text-align: center; margin: 28px 0;">
+        <span style="display: inline-block; font-size: 32px; font-weight: 700; letter-spacing: 8px; color: #141414; background: #fff; padding: 16px 32px; border-radius: 12px; border: 1px solid #e0dcd6;">
+          ${otp}
+        </span>
+      </div>
+      <p style="color: #666; font-size: 13px; line-height: 1.5;">
+        This code expires in <strong>10 minutes</strong>. If you didn't request this, you can safely ignore this email.
+      </p>
+      <hr style="border: none; border-top: 1px solid #e0dcd6; margin: 24px 0;" />
+      <p style="color: #999; font-size: 12px; text-align: center;">Crux &mdash; crux.org.in</p>
+    </div>
+  `;
+
+  try {
+    await transporter.sendMail({
+      from: EMAIL_FROM,
+      to,
+      subject: 'Crux — Password Reset Code',
+      html,
+    });
+    log.info(`OTP email sent to ${to}`);
+  } catch (err: any) {
+    log.error('Failed to send OTP email:', err.message);
+    throw new Error('Failed to send verification email');
+  }
+};
