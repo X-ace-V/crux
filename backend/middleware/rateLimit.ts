@@ -69,7 +69,7 @@ export const rl = (tier: RateLimitTier): RateLimitOptions => {
 
 // ── SSE Connection Limiter ──
 
-const MAX_SSE_PER_IP = 5;
+const MAX_SSE_PER_IP = 10;
 const sseConnections = new Map<string, number>();
 
 /**

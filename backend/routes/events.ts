@@ -1,7 +1,7 @@
 // routes/events.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { globalState } from '../state.js';
-import { sendSystem, sendSSE } from '../services/sse.js';
+import { sendSystem, sendSSE, replayEventsAfter, getCurrentSeq } from '../services/sse.js';
 import { getAdapter } from '../channels/channelRouter.js';
 import { createLogger } from '../utils/logger.js';
 import { acquireSSESlot, releaseSSESlot } from '../middleware/rateLimit.js';
@@ -10,8 +10,9 @@ import { stopSession } from '../services/session/sessionManager.js';
 const log = createLogger('SSE');
 
 // Grace period before cleaning up sessions after all SSE clients disconnect.
-// This avoids killing sessions during brief disconnects (e.g., page refresh).
-const SSE_DISCONNECT_GRACE_MS = 30_000; // 30 seconds
+// Extended to 2 minutes to match the frontend's retry window — allows seamless
+// recovery from brief network outages without killing the running agent.
+const SSE_DISCONNECT_GRACE_MS = 120_000; // 2 minutes
 let disconnectGraceTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
@@ -48,7 +49,30 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
   // Add to the set of active SSE clients (supports multiple browser windows)
   globalState.sseClients.add(raw);
   log.info(`Client connected (${globalState.sseClients.size} active)`);
-  sendSystem('Backend Connected');
+
+  // ── Reconnect replay ──
+  // Check for Last-Event-ID header (sent automatically by EventSource on reconnect)
+  // or a lastSeq query param (sent by our manual reconnect logic).
+  const lastEventId = req.headers['last-event-id'] as string | undefined;
+  const queryLastSeq = (req.query as Record<string, string>)?.lastSeq;
+  const lastSeq = parseInt(lastEventId || queryLastSeq || '0', 10) || 0;
+
+  if (lastSeq > 0) {
+    log.info(`Reconnecting client with lastSeq=${lastSeq}`);
+    const replayed = replayEventsAfter(lastSeq, raw);
+    if (replayed === -1) {
+      // Buffer too old — tell the client to do a full refresh
+      const seq = getCurrentSeq();
+      try {
+        raw.write(`id: ${seq}\nevent: replay_stale\ndata: ${JSON.stringify({ message: 'Buffer expired, full refresh needed' })}\n\n`);
+      } catch { /* client may have disconnected already */ }
+    } else if (replayed > 0) {
+      log.info(`Replayed ${replayed} events to reconnecting client`);
+    }
+  } else {
+    // Fresh connection — send welcome + status snapshot
+    sendSystem('Backend Connected');
+  }
 
   // Send state snapshot so reconnecting clients are up-to-date
   const telegram = getAdapter('telegram');

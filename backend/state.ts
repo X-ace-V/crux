@@ -107,6 +107,15 @@ export interface SessionState {
   fetchFailedWatchdog: ReturnType<typeof setTimeout> | null;
 }
 
+// ── Event Buffer (network resilience) ──
+
+export interface EventBufferEntry {
+  seq: number;
+  eventType: string;
+  eventData: unknown;
+  timestamp: number;
+}
+
 // ── Global State ──
 
 export interface GlobalState {
@@ -117,6 +126,10 @@ export interface GlobalState {
   // NOT a "current session" pointer — each request resolves its own session via sessionId.
   bootSessionId: string | null;
   channelSessions: Map<string, ChannelSessionBinding>;
+  // Ring buffer of recent SSE events for replay on client reconnect.
+  // Enables seamless recovery when the network drops mid-response.
+  eventBuffer: EventBufferEntry[];
+  eventSeq: number;
 }
 
 export const createSessionState = (
@@ -161,6 +174,8 @@ export const globalState: GlobalState = {
   usedPorts: new Set(),
   bootSessionId: null,
   channelSessions: new Map(),
+  eventBuffer: [],
+  eventSeq: 0,
 };
 
 // ── Legacy State Facade ──
