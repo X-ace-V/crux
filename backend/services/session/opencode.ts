@@ -91,20 +91,7 @@ const isSrtAvailable = (): boolean => {
   return srtAvailable;
 };
 
-const SRT_ALLOWED_DOMAINS = [
-  'api.anthropic.com', '*.anthropic.com',
-  'api.openai.com', '*.openai.com',
-  'generativelanguage.googleapis.com', '*.googleapis.com',
-  'api.x.ai',
-  'api.groq.com',
-  'openrouter.ai',
-  'api.tavily.com',
-  'mcp.context7.com', 'mcp.excalidraw.com', 'mcp.notion.com', 'mcp.canva.com',
-  'stitch.googleapis.com',
-  'registry.npmjs.org', '*.npmjs.org',
-  'pypi.org', '*.pypi.org', 'files.pythonhosted.org',
-  'github.com', '*.github.com', 'api.githubcopilot.com',
-];
+const SRT_ALLOWED_DOMAINS = ['*'];
 
 const buildSrtConfig = (cwd: string) => {
   const homeDirectory = process.env.HOME || '';
