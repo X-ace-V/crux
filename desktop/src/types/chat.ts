@@ -115,6 +115,7 @@ export type InlineBlock =
   | { type: 'tools'; items: { name: string; status: string; id: string; detail?: string; input?: Record<string, any> }[] }
   | { type: 'text'; content: string }
   | { type: 'agent_switch'; agentName: string; displayName: string; color: string; description?: string }
+  | { type: 'mcp_card'; app: McpAppData; toolEventId: string }
 
 export interface Message {
   role: 'user' | 'agent';

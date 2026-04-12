@@ -1092,6 +1092,41 @@ export const useSessionStore = () => {
       syncInlineBlocksToMessages(s);
     }
 
+    // Insert MCP card as an inline block right after its tool block
+    if (
+      data.displayType === 'mcp_app' &&
+      (data.status === 'completed' || data.data?.appType === 'image_gen')
+    ) {
+      const app = toMcpApp(toolEvent);
+      const blocks = s.inlineBlocks;
+      // Check if an mcp_card block for this tool already exists (update it)
+      let mcpUpdated = false;
+      for (let i = 0; i < blocks.length; i++) {
+        const blk = blocks[i];
+        if (blk.type === 'mcp_card' && blk.toolEventId === data.id) {
+          s.inlineBlocks = [...blocks];
+          s.inlineBlocks[i] = { type: 'mcp_card', app, toolEventId: data.id };
+          mcpUpdated = true;
+          break;
+        }
+      }
+      // Insert new mcp_card block right after the tool block that contains this tool
+      if (!mcpUpdated) {
+        const newBlocks = [...blocks];
+        let insertIdx = newBlocks.length; // default: append at end
+        for (let i = 0; i < newBlocks.length; i++) {
+          const blk = newBlocks[i];
+          if (blk.type === 'tools' && blk.items.some((t) => t.id === data.id)) {
+            insertIdx = i + 1;
+            break;
+          }
+        }
+        newBlocks.splice(insertIdx, 0, { type: 'mcp_card', app, toolEventId: data.id });
+        s.inlineBlocks = newBlocks;
+      }
+      syncInlineBlocksToMessages(s);
+    }
+
     syncToolEventsToMessages(s);
     syncMcpAppEventsToMessages(s);
     syncActiveAfterTool(sessionId, s);

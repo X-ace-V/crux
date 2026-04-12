@@ -297,6 +297,14 @@ const InlineSteps = ({ blocks, isStreaming = false, mcpApps, webSearchApps }: In
           );
         }
 
+        if (block.type === 'mcp_card') {
+          return (
+            <div key={`mcp-${block.toolEventId}`} className="my-3">
+              <McpAppCard app={block.app} />
+            </div>
+          );
+        }
+
         if (block.type === 'text') {
           const shouldInjectWebSearch = !webSearchInjected && webSearchApps && webSearchApps.length > 0;
           if (shouldInjectWebSearch) webSearchInjected = true;

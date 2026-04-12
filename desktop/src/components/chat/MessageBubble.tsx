@@ -60,6 +60,15 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
     : (message.content || '');
   const inlineRenderedIds = new Set<string>();
   if (message.mcpApps) {
+    // Mark apps rendered via mcp_card inline blocks
+    if (hasInlineBlocks) {
+      for (const block of cleanedInlineBlocks!) {
+        if (block.type === 'mcp_card') {
+          inlineRenderedIds.add(block.app.id);
+        }
+      }
+    }
+    // Mark apps rendered via {ui_card:markerId} markers in text
     for (const app of message.mcpApps) {
       if (app.markerId) {
         if (app.appType === 'generative_ui' || allText.includes(`{ui_card:${app.markerId}}`)) {

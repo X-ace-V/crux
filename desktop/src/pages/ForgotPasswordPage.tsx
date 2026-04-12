@@ -1,4 +1,4 @@
-import { useState, useCallback, memo } from 'react';
+import { useState, useCallback, useEffect, memo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import TitleBar from '../components/TitleBar';
 import useIsMobile from '../hooks/useIsMobile';
@@ -8,6 +8,45 @@ import passwordIcon from '../assets/password.svg';
 import openEye from '../assets/open-eye.svg';
 import closedEye from '../assets/closed-eye.svg';
 import { requestPasswordReset, verifyOtp, resetPassword } from '../api/authApi';
+
+import gifFire from '../assets/Gifs/motioned-fire.gif';
+import gifWheel from '../assets/Gifs/motioned-wheel.gif';
+import gifScroll from '../assets/Gifs/motioned-scroll.gif';
+import gifLightBulb from '../assets/Gifs/motioned-light-bulb.gif';
+import gifRocket from '../assets/Gifs/motioned-rocket.gif';
+import gifComputer from '../assets/Gifs/motioned-computer.gif';
+import gifChip from '../assets/Gifs/motioned-chip.gif';
+import gifMobile from '../assets/Gifs/motioned-mobile.gif';
+import gifAI from '../assets/Gifs/motioned-ai.gif';
+
+const timeline = [
+  { gif: gifFire, era: 'Dawn of Man' },
+  { gif: gifWheel, era: 'Rise of Civilization' },
+  { gif: gifScroll, era: 'Rise of Script' },
+  { gif: gifLightBulb, era: 'Age of Light' },
+  { gif: gifRocket, era: 'Age of Exploration' },
+  { gif: gifComputer, era: 'Digital Revolution' },
+  { gif: gifChip, era: 'Silicon Age' },
+  { gif: gifMobile, era: 'Connected World' },
+  { gif: gifAI, era: 'Age of Intelligence' },
+];
+
+const Typewriter = ({ text, speed = 60 }: { text: string; speed?: number }) => {
+  const [displayed, setDisplayed] = useState('');
+
+  useEffect(() => {
+    setDisplayed('');
+    let i = 0;
+    const interval = setInterval(() => {
+      i++;
+      setDisplayed(text.slice(0, i));
+      if (i >= text.length) clearInterval(interval);
+    }, speed);
+    return () => clearInterval(interval);
+  }, [text, speed]);
+
+  return <span>{displayed}</span>;
+};
 
 type Step = 'email' | 'otp' | 'reset';
 
@@ -39,6 +78,34 @@ const ForgotPasswordPage = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+
+  const [gifIndex, setGifIndex] = useState(0);
+  const [gifPhase, setGifPhase] = useState<'visible' | 'out' | 'in'>('visible');
+
+  useEffect(() => {
+    timeline.forEach(({ gif }) => {
+      const img = new Image();
+      img.src = gif;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (gifPhase === 'visible') {
+      const t = setTimeout(() => setGifPhase('out'), 4000);
+      return () => clearTimeout(t);
+    }
+    if (gifPhase === 'out') {
+      const t = setTimeout(() => {
+        setGifIndex((prev) => (prev + 1) % timeline.length);
+        setGifPhase('in');
+      }, 600);
+      return () => clearTimeout(t);
+    }
+    if (gifPhase === 'in') {
+      const t = setTimeout(() => setGifPhase('visible'), 600);
+      return () => clearTimeout(t);
+    }
+  }, [gifPhase]);
 
   const clearError = () => setError('');
 
@@ -124,19 +191,25 @@ const ForgotPasswordPage = () => {
             <div className="relative h-full bg-[#141414] rounded-3xl flex flex-col items-center justify-center overflow-hidden">
               <img src={logoWhite} alt="Crux" className="absolute top-6 left-6 h-7" />
 
-              <div className="flex flex-col items-center gap-4">
-                <div className="w-20 h-20 rounded-full bg-white/10 flex items-center justify-center">
-                  <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                  </svg>
-                </div>
-                <p className="text-white/70 text-sm tracking-widest">
-                  {step === 'email' && 'Account Recovery'}
-                  {step === 'otp' && 'Verification'}
-                  {step === 'reset' && 'Almost There'}
-                </p>
+              <div
+                className="text-white/70 text-sm tracking-widest font-family-satoshi mb-6 h-5 transition-opacity duration-600 ease-in-out"
+                style={{ opacity: gifPhase === 'out' ? 0 : 1 }}
+              >
+                <Typewriter key={gifIndex} text={timeline[gifIndex].era} speed={50} />
               </div>
+
+              <div className="relative w-52 h-52">
+                <img
+                  src={timeline[gifIndex].gif}
+                  alt=""
+                  className="w-full h-full object-contain transition-opacity duration-600 ease-in-out"
+                  style={{ opacity: gifPhase === 'out' ? 0 : 1 }}
+                />
+              </div>
+
+              <p className="text-white text-sm mt-8 tracking-wider font-family-satoshi">
+                ~ 𒊕 𒂔 𒄑𒉋
+              </p>
             </div>
           </div>
         )}
