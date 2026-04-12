@@ -17,6 +17,8 @@ import GroqWhite from '../../assets/groq-white.svg';
 import GroqBlack from '../../assets/groq-black.svg';
 import OpenRouterWhite from "../../assets/openrouter-white.svg";
 import OpenRouterBlack from "../../assets/openrouter-black.svg";
+import TavilyWhite from "../../assets/tavily-white.svg";
+import TavilyBlack from "../../assets/tavily-black.svg";
 import ClosedEyeWhite from "../../assets/closed-eye-white.svg";
 import ClosedEye from "../../assets/closed-eye.svg";
 import OpenEyeWhite from "../../assets/open-eye-white.svg";
@@ -38,7 +40,11 @@ const MODEL_PROVIDERS: ModelProvider[] = [
   { id: "openrouter", name: "OpenRouter", darkIcon: OpenRouterWhite, lightIcon: OpenRouterBlack },
 ];
 
-const ALL_PROVIDERS = [...MODEL_PROVIDERS];
+const TOOL_PROVIDERS: ModelProvider[] = [
+  { id: "tavily", name: "Tavily", darkIcon: TavilyWhite, lightIcon: TavilyBlack },
+];
+
+const ALL_PROVIDERS = [...MODEL_PROVIDERS, ...TOOL_PROVIDERS];
 
 type BorderState = 'success' | 'error' | null;
 
@@ -223,7 +229,16 @@ const ModelsSettings = () => {
       </p>
 
       <div className="flex flex-col gap-4">
-        {MODEL_PROVIDERS.map((provider) => {
+        {ALL_PROVIDERS.map((provider, index) => {
+          const isFirstTool = TOOL_PROVIDERS[0]?.id === provider.id;
+          const toolSection = isFirstTool ? (
+            <div key="tools-header" className="mt-4 mb-1">
+              <h3 className="text-sm font-semibold text-black dark:text-white font-family-satoshi">Tools</h3>
+              <p className="text-xs text-[#808080] dark:text-dark-text-secondary font-family-satoshi mt-0.5">
+                Connect external services to enable additional capabilities
+              </p>
+            </div>
+          ) : null;
           const icon = isDark ? provider.darkIcon : provider.lightIcon;
           const isVisible = visibleKeys[provider.id];
           const status = providerStatuses[provider.id];
@@ -234,7 +249,7 @@ const ModelsSettings = () => {
           const showMasked = hasKey && !isEditing && !apiKeys[provider.id];
           const inputValue = showMasked ? '••••••••••••••••••••' : apiKeys[provider.id];
 
-          return (
+          const card = (
             <div key={provider.id}>
               <div className={`${isMobile ? 'flex flex-col gap-2' : 'flex items-center gap-3'}`}>
                 <div className="flex items-center gap-3">
@@ -298,6 +313,8 @@ const ModelsSettings = () => {
               </div>
             </div>
           );
+
+          return toolSection ? <>{toolSection}{card}</> : card;
         })}
       </div>
     </div>
