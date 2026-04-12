@@ -12,6 +12,7 @@ export interface AuthUser {
   id: string;
   name: string | null;
   email: string;
+  emailVerified: boolean;
   image: string | null;
   createdAt: string;
   updatedAt: string;
@@ -51,6 +52,9 @@ const parseAuthError = (responseData: any, fallback: string): AuthError => {
     if (message.toLowerCase().includes('password must contain') || message.toLowerCase().includes('password must be at least')) {
       return { code: 'WEAK_PASSWORD', message };
     }
+    if (code === 'EMAIL_NOT_VERIFIED' || message.toLowerCase().includes('verify your email')) {
+      return { code: 'EMAIL_NOT_VERIFIED', message: message || 'Please verify your email address before signing in.' };
+    }
 
     return { code: code || 'UNKNOWN', message: message || fallback };
   } catch {
@@ -58,11 +62,17 @@ const parseAuthError = (responseData: any, fallback: string): AuthError => {
   }
 };
 
+export interface SignupResponse {
+  user: AuthUser;
+  verificationRequired?: boolean;
+  session?: AuthSession;
+}
+
 export const signUp = async (
   name: string,
   email: string,
   password: string
-): Promise<SessionResponse> => {
+): Promise<SignupResponse> => {
   try {
     const { data } = await authClient.post('/sign-up/email', { name, email, password });
     return data;
@@ -125,6 +135,18 @@ export const signOut = async (): Promise<void> => {
  */
 export const googleSignIn = (): void => {
   window.location.href = `${AUTH_API_URL}/login/google`;
+};
+
+// ── Email Verification ──
+
+export const resendVerification = async (email: string): Promise<{ message: string }> => {
+  try {
+    const { data } = await authClient.post('/resend-verification', { email });
+    return data;
+  } catch (err: any) {
+    const message = err.response?.data?.message || 'Failed to resend verification email';
+    throw new Error(message);
+  }
 };
 
 // ── Forgot Password Flow ──

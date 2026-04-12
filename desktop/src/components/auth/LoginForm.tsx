@@ -35,6 +35,10 @@ const LoginForm = ({ onSuccess, onFail }: LoginFormProps) => {
       await signIn(email, password);
       onSuccess();
     } catch (err: any) {
+      if (err.code === 'EMAIL_NOT_VERIFIED') {
+        navigate('/auth/verify-email', { state: { email } });
+        return;
+      }
       setError(err.message || 'Invalid email or password');
       setHasError(true);
       onFail?.();

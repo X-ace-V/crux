@@ -1,5 +1,5 @@
-import { useState, memo} from 'react';
-import { signUp } from '../../api/authApi';
+import { useState, useEffect, useCallback, memo } from 'react';
+import { signUp, resendVerification } from '../../api/authApi';
 import profileIcon from '../../assets/profile-black.svg';
 import emailIcon from '../../assets/email.svg';
 import passwordIcon from '../../assets/password.svg';
@@ -27,6 +27,8 @@ const passwordRules: PasswordRule[] = [
   { label: 'One special character', test: (p) => /[!@#$%^&*()_+\-=\[\]{}|;:',.<>?/`~"\\]/.test(p) },
 ];
 
+const RESEND_COOLDOWN_SECONDS = 60;
+
 const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -36,6 +38,15 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
   const [error, setError] = useState('');
   const [errorField, setErrorField] = useState<ErrorField>(null);
   const [loading, setLoading] = useState(false);
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resendLoading, setResendLoading] = useState(false);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => setResendCooldown((prev) => prev - 1), 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   const clearError = () => {
     setError('');
@@ -43,6 +54,19 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
   };
 
   const allRulesPass = passwordRules.every((r) => r.test(password));
+
+  const handleResend = useCallback(async () => {
+    if (resendCooldown > 0 || resendLoading) return;
+    setResendLoading(true);
+    try {
+      await resendVerification(email);
+      setResendCooldown(RESEND_COOLDOWN_SECONDS);
+    } catch {
+      // Silently fail — generic backend response prevents enumeration
+    } finally {
+      setResendLoading(false);
+    }
+  }, [email, resendCooldown, resendLoading]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,8 +83,13 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
     setLoading(true);
 
     try {
-      await signUp(name, email, password);
-      onSuccess();
+      const result = await signUp(name, email, password);
+      if (result.verificationRequired) {
+        setVerificationSent(true);
+        setResendCooldown(RESEND_COOLDOWN_SECONDS);
+      } else {
+        onSuccess();
+      }
     } catch (err: any) {
       const code = err.code || '';
       if (code === 'USER_ALREADY_EXISTS') {
@@ -84,6 +113,41 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
     'w-full pl-12 py-3.5 rounded-xl border bg-white text-sm text-black font-family-satoshi placeholder:text-[#525252] outline-none transition-colors shadow-[0px_2px_6px_0px_rgba(0,0,0,0.06)]';
   const borderNormal = 'border-[#C0B6B6] focus:border-[#999]';
   const borderError = 'border-red-400';
+
+  if (verificationSent) {
+    return (
+      <div className="flex flex-col items-center text-center">
+        <div className="w-16 h-16 rounded-full bg-[#F0EDE8] flex items-center justify-center mb-5">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#141414" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <path d="M22 4L12 13L2 4" />
+          </svg>
+        </div>
+        <h3 className="text-xl font-bold text-black font-family-satoshi mb-2">Check your email</h3>
+        <p className="text-sm text-[#525252] font-family-satoshi mb-1">
+          We've sent a verification link to
+        </p>
+        <p className="text-sm font-semibold text-black font-family-satoshi mb-6">
+          {email}
+        </p>
+        <p className="text-xs text-[#8A8A8A] font-family-satoshi mb-6">
+          Click the link in the email to verify your account, then sign in.
+        </p>
+        <button
+          type="button"
+          onClick={handleResend}
+          disabled={resendCooldown > 0 || resendLoading}
+          className="text-sm font-medium text-black font-family-satoshi cursor-pointer hover:underline disabled:opacity-40 disabled:cursor-default disabled:no-underline transition-opacity"
+        >
+          {resendLoading
+            ? 'Sending...'
+            : resendCooldown > 0
+              ? `Resend in ${resendCooldown}s`
+              : 'Resend verification email'}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col w-full">

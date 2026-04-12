@@ -12,6 +12,7 @@ import CoworkPlusMenu from '../cowork/CoworkPlusMenu';
 import ModelSelectMenu, { MODEL_PROVIDERS, displayModelName, getReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort } from './ModelSelectMenu';
 import ReasoningEffortMenu from './ReasoningEffortMenu';
 import type { Attachment } from '../../types/chat';
+import { getItem as getUserStorage, setItem as setUserStorage } from '../../utils/userStorage';
 import FileAttachmentRow from '../uploads/FileAttachmentRow';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
 import WorkspaceBlack from '../../assets/workspace-black.svg';
@@ -127,20 +128,20 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   // Sync reasoning effort: reset to model default on model change, validate on init.
   useEffect(() => {
     if (!effortConfig) return;
-    const stored = localStorage.getItem('cowork_reasoning_effort') as ReasoningEffort | null;
+    const stored = getUserStorage('cowork_reasoning_effort') as ReasoningEffort | null;
     // If stored value is valid for this model, use it; otherwise default to the lowest level.
     if (stored && effortConfig.levels.includes(stored)) {
       setReasoningEffortRaw(stored);
     } else {
       const lowest = effortConfig.levels[0];
       setReasoningEffortRaw(lowest);
-      localStorage.setItem('cowork_reasoning_effort', lowest);
+      setUserStorage('cowork_reasoning_effort', lowest);
     }
   }, [selectedModel?.modelName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleEffortChange = useCallback((effort: ReasoningEffort) => {
     setReasoningEffortRaw(effort);
-    localStorage.setItem('cowork_reasoning_effort', effort);
+    setUserStorage('cowork_reasoning_effort', effort);
   }, []);
 
   const availableProviderIds = useMemo(
