@@ -6,6 +6,7 @@ import { parseDiff } from '../utils/diffParser.js';
 import {
   updateMessageFinals,
   updateLastEmptyAssistantMessage,
+  addMessage,
   appendMessagePart,
 } from '../services/storage/database.js';
 import {
@@ -17,6 +18,7 @@ import {
   getPendingMessageIds,
   getDbMessageId,
   hasMessageIdMapping,
+  registerMessageIdMapping,
   clearAllMessageIdMappings,
 } from '../utils/messageStateHelpers.js';
 import { getCurrentAssistantMessageId, resetMessageTracking } from './messageHandlers.js';
@@ -65,7 +67,13 @@ export const handleSessionStatus = (properties: SessionStatusProperties, session
 export const handleSessionIdle = async (sessionState: SessionState): Promise<void> => {
   const sessionId = sessionState.sessionId;
   log.debug(`Session idle (${sessionId})`);
-  sessionState.wasCancelled = false;
+
+  // Guard against concurrent calls (session.idle can fire twice rapidly)
+  if ((sessionState as any)._idleSaving) {
+    log.debug(`Session idle already in progress, skipping (${sessionId})`);
+    return;
+  }
+  (sessionState as any)._idleSaving = true;
 
   event.record('session.idle', {}, {
     user_id: sessionState.userId,
@@ -87,7 +95,27 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
       try {
         processQueuedDiffs(sdkMessageId, sessionId, sessionState);
 
-        const dbMessageId = getDbMessageId(sdkMessageId, sessionState);
+        let dbMessageId = getDbMessageId(sdkMessageId, sessionState);
+
+        // If no mapping exists, create a proper DB record instead of relying on fallback
+        if (dbMessageId === sdkMessageId && !hasMessageIdMapping(sdkMessageId, sessionState)) {
+          const newId = `auto-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          const created = await addMessage(sessionId, {
+            id: newId,
+            role: 'assistant',
+            content: '',
+            parts: [],
+          });
+          if (created) {
+            registerMessageIdMapping(sdkMessageId, newId, sessionState);
+            dbMessageId = newId;
+            log.debug(`Created DB message ${newId} for unmapped SDK ${sdkMessageId}`);
+          } else {
+            log.warn(`Failed to create DB message for unmapped SDK: ${sdkMessageId}`);
+            continue;
+          }
+        }
+
         const finalText = getFinalText(sdkMessageId, sessionState);
         const finalReasoning = getFinalReasoning(sdkMessageId, sessionState);
 
@@ -108,19 +136,7 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
         if (updated) {
           log.debug(`Saved message ${sdkMessageId} -> DB ID: ${dbMessageId}`);
         } else {
-          const allParts = getAllParts(sdkMessageId, sessionState);
-          const savedMessage = await updateLastEmptyAssistantMessage(
-            sessionId,
-            finalText,
-            finalReasoning || undefined,
-            allParts.length > 0 ? allParts : undefined,
-          );
-
-          if (savedMessage) {
-            log.warn(`Mapping fallback used for ${sdkMessageId} -> DB ID: ${savedMessage.id}`);
-          } else {
-            log.warn(`No message was updated for session: ${sessionId}`);
-          }
+          log.warn(`updateMessageFinals failed for ${sdkMessageId} (DB ID: ${dbMessageId})`);
         }
 
       } catch (err) {
@@ -138,6 +154,10 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
     clearAllMessageIdMappings(sessionState);
     sessionState.pendingDiffs = [];
   }
+
+  // Reset cancel flag AFTER all saving, not before — avoids race with message.updated errors
+  sessionState.wasCancelled = false;
+  (sessionState as any)._idleSaving = false;
 
   sendSSE('session_idle', {
     idle: true,

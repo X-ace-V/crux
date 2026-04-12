@@ -486,11 +486,12 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
   if (info.error) {
     const rawMsg = info.error.data?.message || info.error.name || 'Unknown provider error';
 
-    // Abort errors are expected when the user cancels — suppress the SSE error event
-    const isAbortError = sessionState.wasCancelled &&
-      (rawMsg.toLowerCase().includes('aborted') || info.error.name === 'AbortError');
+    // Abort errors are expected when the user cancels — suppress entirely.
+    // Don't gate on wasCancelled: session.idle can reset it before this event arrives.
+    const isAbortError =
+      rawMsg.toLowerCase().includes('aborted') || info.error.name === 'AbortError';
     if (isAbortError) {
-      log.info(`Provider abort (user cancelled): ${rawMsg}`);
+      log.debug(`Provider abort (cancelled): ${rawMsg}`);
       return;
     }
 
