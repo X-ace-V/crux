@@ -8,6 +8,7 @@ import ReasoningEffortMenu from '../chat/ReasoningEffortMenu';
 import { uploadImage } from '../../api/coworkApi';
 import type { ChatImage } from '../../types/cowork';
 import type { Attachment } from '../../types/chat';
+import { getItem as getUserStorage, setItem as setUserStorage } from '../../utils/userStorage';
 
 import { MCP_ICONS } from '../cowork/CoworkCapsule';
 import { disconnectMCP } from '../../api/coworkApi';
@@ -211,20 +212,20 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   // Sync reasoning effort: reset to model default on model change, validate on init.
   useEffect(() => {
     if (!effortConfig) return;
-    const stored = localStorage.getItem('cowork_reasoning_effort') as ReasoningEffort | null;
+    const stored = getUserStorage('cowork_reasoning_effort') as ReasoningEffort | null;
     // If stored value is valid for this model, use it; otherwise default to the lowest level.
     if (stored && effortConfig.levels.includes(stored)) {
       setReasoningEffortRaw(stored);
     } else {
       const lowest = effortConfig.levels[0];
       setReasoningEffortRaw(lowest);
-      localStorage.setItem('cowork_reasoning_effort', lowest);
+      setUserStorage('cowork_reasoning_effort', lowest);
     }
   }, [selectedModel?.modelName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleEffortChange = useCallback((effort: ReasoningEffort) => {
     setReasoningEffortRaw(effort);
-    localStorage.setItem('cowork_reasoning_effort', effort);
+    setUserStorage('cowork_reasoning_effort', effort);
   }, []);
 
   const availableProviderIds = useMemo(

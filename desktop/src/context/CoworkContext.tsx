@@ -145,16 +145,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     store,
   });
 
-  const selectedModelRef = useRef<SelectedModel | null>(
-    (() => {
-      try {
-        const stored = userStorage.getItem('cowork_selected_model');
-        return stored ? JSON.parse(stored) : null;
-      } catch {
-        return null;
-      }
-    })()
-  );
+  // Initialized as null — populated by 'user-storage-ready' once activeUserId is set.
+  // Reading here would use the global (unscoped) key and leak the previous user's model.
+  const selectedModelRef = useRef<SelectedModel | null>(null);
 
   // Ref-based setter so useCoworkSession (called before the useState below) can update model
   const setSelectedModelRef = useRef<(model: SelectedModel | null) => void>(() => {});
@@ -269,15 +262,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     }
   }, [session.sessionId, readMcpMap, writeMcpMap]);
 
-  // Model selection — persisted to user-scoped localStorage
-  const [selectedModel, setSelectedModelState] = useState<SelectedModel | null>(() => {
-    try {
-      const stored = userStorage.getItem('cowork_selected_model');
-      return stored ? JSON.parse(stored) : null;
-    } catch {
-      return null;
-    }
-  });
+  // Model selection — populated by 'user-storage-ready' once activeUserId is set
+  const [selectedModel, setSelectedModelState] = useState<SelectedModel | null>(null);
 
   const setSelectedModel = useCallback((model: SelectedModel | null) => {
     setSelectedModelState(model);
@@ -290,10 +276,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   }, []);
   setSelectedModelRef.current = setSelectedModel;
 
-  // Image generation model — also user-scoped
-  const [selectedImageModel, setSelectedImageModelState] = useState<string | null>(() => {
-    return userStorage.getItem('cowork_selected_image_model');
-  });
+  // Image generation model — populated by 'user-storage-ready' once activeUserId is set
+  const [selectedImageModel, setSelectedImageModelState] = useState<string | null>(null);
 
   const setSelectedImageModel = useCallback((imageModelId: string) => {
     setSelectedImageModelState(imageModelId);
@@ -310,6 +294,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         selectedModelRef.current = model;
       } catch { /* ignore */ }
       setSelectedImageModelState(userStorage.getItem('cowork_selected_image_model'));
+      // Provider keys are per-user — re-fetch for the newly identified user
+      refreshProvidersRef.current();
     };
     window.addEventListener('user-storage-ready', handleUserReady);
     return () => window.removeEventListener('user-storage-ready', handleUserReady);
@@ -326,7 +312,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     }
   }, []);
 
-  // null = not yet fetched (avoids premature "no API key" UI)
+  // Stable ref so the user-storage-ready handler (registered once) always calls the latest version
+  const refreshProvidersRef = useRef(refreshProviders);
+  refreshProvidersRef.current = refreshProviders;
+
+  // Initial fetch — will re-run via user-storage-ready when user identity resolves
   useEffect(() => {
     refreshProviders();
   }, [refreshProviders]);
