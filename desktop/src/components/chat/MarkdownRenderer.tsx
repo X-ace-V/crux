@@ -1,4 +1,4 @@
-import { useMemo, memo} from 'react';
+import { useMemo, useState, memo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
@@ -137,6 +137,21 @@ const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
   );
 };
 
+/** Hides itself on load failure so broken external URLs don't leave empty grey boxes. */
+const MarkdownImage = ({ src, alt }: { src: string; alt: string }) => {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      onError={() => setFailed(true)}
+      className="rounded-xl max-w-full"
+      loading="lazy"
+    />
+  );
+};
+
 /** Shared markdown presentation used for both plain text and segmented inline-card rendering. */
 const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
   content: string;
@@ -194,6 +209,10 @@ const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
               className="text-[#339cff] no-underline hover:no-underline cursor-pointer wrap-break-word"
             >{children}</a>
           ),
+          img: ({ src, alt }) => {
+            if (!src) return null;
+            return <MarkdownImage src={src} alt={alt || ''} />;
+          },
           code({ node, inline, className, children, ...props }: any) {
             const match = /language-(\w+)/.exec(className || '');
 
