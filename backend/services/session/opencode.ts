@@ -52,13 +52,19 @@ const BACKEND_SOURCE_DIRECTORY_PATTERN = new RegExp(
 // ── Helpers ──
 
 const buildApiKeyEnvVars = (username?: string | null): Record<string, string> => {
+  const storedKeys = getAllProviderKeys(username || undefined);
+
+  // No per-user keys at all — let process.env values pass through as fallback
+  if (storedKeys.length === 0) return {};
+
+  // User has per-user keys — explicitly set ALL provider vars.
+  // Absent keys get empty string to prevent stale process.env values from leaking
+  // (e.g. user deletes Tavily key but backend .env still has TAVILY_API_KEY).
+  const keyMap = new Map(storedKeys.map(provider => [provider.id, provider.apiKey]));
   const apiKeyEnvVars: Record<string, string> = {};
 
-  for (const { id, apiKey } of getAllProviderKeys(username || undefined)) {
-    const providerEnvName = PROVIDER_ENV_MAP[id];
-    if (providerEnvName) {
-      apiKeyEnvVars[providerEnvName] = apiKey;
-    }
+  for (const [providerId, envName] of Object.entries(PROVIDER_ENV_MAP)) {
+    apiKeyEnvVars[envName] = keyMap.get(providerId) || '';
   }
 
   return apiKeyEnvVars;

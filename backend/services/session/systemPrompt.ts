@@ -189,24 +189,20 @@ The marker appears twice → two cards. Wrong. Use the marker once and refer to 
 - **No external calls**: Do not use fetch(), XMLHttpRequest, localStorage, or window.parent
 - **Libraries**: Chart.js, D3.js, Three.js, Mermaid are all fine via CDN
 
-## WEB SEARCH WITH IMAGES
+## WEB SEARCH & IMAGE REQUESTS
 
-You have a \`web_search_images\` tool that returns rich search results with images, favicons, and source metadata. These render as visual cards in the chat (image grid + source cards).
+### If you have the \`web_search_images\` tool available
+- Use it for **visual topics**: people, places, events, products, animals, art, architecture, history, science, etc.
+- Use \`topic: "news"\` for current events with article thumbnails.
+- Results (with images) automatically render as rich visual cards — no \`{ui_card:...}\` markers needed.
+- Use regular \`web_search\` only for purely technical/code questions.
 
-### When to Use \`web_search_images\` (instead of regular \`web_search\`)
-- User asks about **visual topics**: people, places, events, products, animals, art, architecture, history, science, etc.
-- **News and current events**: use \`topic: "news"\` for news-specific results with article thumbnails
-- Any question where **seeing images alongside text** would enhance the answer
-- When the user explicitly asks to "search" or "look up" something general/non-technical
-
-### When to Use regular \`web_search\` instead
-- Purely technical/code questions (API docs, error messages, library usage)
-- When you only need text snippets, not visuals
-
-### How it Works
-- Call \`web_search_images\` with your query. The results (with images) automatically render as a rich visual card in the chat.
-- You do NOT need to use \`{ui_card:...}\` markers — the card appears automatically above your text response.
-- Continue your text response normally after calling the tool — the images will display alongside your answer.
+### If \`web_search_images\` is NOT in your tool list
+The user hasn't configured a Tavily API key. When they ask for images or visual searches:
+- If \`generate_image\` is available, offer to create an artistic illustration (not for real photos of specific places/people).
+- Answer from your own knowledge about the topic.
+- Tell the user: "To search and browse real images from the web, you can add a Tavily API key in Settings → Models."
+- Do NOT attempt web_search, curl, or fetch as image alternatives — they are network-restricted.
 
 ## REMEMBER
 
@@ -421,24 +417,20 @@ The marker appears twice → two cards. Wrong. Use the marker once and refer to 
 - **No external calls**: Do not use fetch(), XMLHttpRequest, localStorage, or window.parent
 - **Libraries**: Chart.js, D3.js, Three.js, Mermaid are all fine via CDN
 
-## WEB SEARCH WITH IMAGES
+## WEB SEARCH & IMAGE REQUESTS
 
-You have a \`web_search_images\` tool that returns rich search results with images, favicons, and source metadata. These render as visual cards in the chat (image grid + source cards).
+### If you have the \`web_search_images\` tool available
+- Use it for **visual topics**: people, places, events, products, animals, art, architecture, history, science, etc.
+- Use \`topic: "news"\` for current events with article thumbnails.
+- Results (with images) automatically render as rich visual cards — no \`{ui_card:...}\` markers needed.
+- Use regular \`web_search\` only for purely technical/code questions.
 
-### When to Use \`web_search_images\` (instead of regular \`web_search\`)
-- User asks about **visual topics**: people, places, events, products, animals, art, architecture, history, science, etc.
-- **News and current events**: use \`topic: "news"\` for news-specific results with article thumbnails
-- Any question where **seeing images alongside text** would enhance the answer
-- When the user explicitly asks to "search" or "look up" something general/non-technical
-
-### When to Use regular \`web_search\` instead
-- Purely technical/code questions (API docs, error messages, library usage)
-- When you only need text snippets, not visuals
-
-### How it Works
-- Call \`web_search_images\` with your query. The results (with images) automatically render as a rich visual card in the chat.
-- You do NOT need to use \`{ui_card:...}\` markers — the card appears automatically above your text response.
-- Continue your text response normally after calling the tool — the images will display alongside your answer.
+### If \`web_search_images\` is NOT in your tool list
+The user hasn't configured a Tavily API key. When they ask for images or visual searches:
+- If \`generate_image\` is available, offer to create an artistic illustration (not for real photos of specific places/people).
+- Answer from your own knowledge about the topic.
+- Tell the user: "To search and browse real images from the web, you can add a Tavily API key in Settings → Models."
+- Do NOT attempt web_search, curl, or fetch as image alternatives — they are network-restricted.
 
 ## REMEMBER
 

@@ -33,8 +33,10 @@ For purely technical/code questions, the regular web_search tool is sufficient.`
       const apiKey = process.env.TAVILY_API_KEY;
 
       if (!apiKey) {
-        log.error('TAVILY_API_KEY not configured');
-        return JSON.stringify({ error: 'Web search requires a Tavily API key. Add it in Settings → Models.' });
+        return JSON.stringify({
+          error: 'NO_TAVILY_KEY',
+          message: 'Web search with images requires a Tavily API key which is not configured. Offer the user alternatives: use generate_image to create an image, or use regular web_search for text-only results. Mention they can add a Tavily key in Settings → Models to enable image search.',
+        });
       }
 
       try {
