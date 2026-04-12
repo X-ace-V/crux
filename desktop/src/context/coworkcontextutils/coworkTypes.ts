@@ -2,6 +2,7 @@
 
 import type { ToolEvent, FileDiff, ChatImage, SelectedModel, ProviderStatus } from '../../types/cowork';
 import type { Message, ThinkingStep, Attachment } from '../../types/chat';
+import type { ReconnectState } from '../../hooks/useCoworkSSE';
 
 export interface CoworkContextType {
   sessionId: string | null;
@@ -11,6 +12,15 @@ export interface CoworkContextType {
   isInitializing: boolean;
   isConnected: boolean;
   isFolderConnected: boolean;
+
+  /** Network resilience state — 'reconnecting' means auto-retry is in progress */
+  reconnectState: ReconnectState;
+  /** Current retry attempt (0 when connected) */
+  reconnectAttempt: number;
+  /** Max retries before giving up */
+  maxReconnectAttempts: number;
+  /** Trigger a manual reconnect after auto-retry is exhausted */
+  manualReconnect: () => void;
 
   isAgentWorking: boolean;
   isCancelling: boolean;

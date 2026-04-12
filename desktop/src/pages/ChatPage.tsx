@@ -44,6 +44,10 @@ const ChatPage = () => {
   const messages = coworkContext.messages;
   const isLoading = coworkContext.isLoading;
   const isConnected = coworkContext.isConnected;
+  const reconnectState = coworkContext.reconnectState;
+  const reconnectAttempt = coworkContext.reconnectAttempt;
+  const maxReconnectAttempts = coworkContext.maxReconnectAttempts;
+  const manualReconnect = coworkContext.manualReconnect;
   const chatError = coworkContext.error;
   const clearError = coworkContext.clearError;
   const fileDiffs = coworkContext.fileDiffs;
@@ -182,18 +186,14 @@ const ChatPage = () => {
     >
       <DropOverlay visible={isDragging} />
 
-      {/* Error / connection-loss banner */}
+      {/* Error / connection-loss / reconnecting banner */}
       {(() => {
-        const sseDown = isConnected === false;
+        const isReconnecting = reconnectState === 'reconnecting';
+        const isDisconnected = reconnectState === 'disconnected';
+        const sseDown = isConnected === false && !isReconnecting && !isDisconnected;
         const hasError = !!chatError;
-        if (!sseDown && !hasError) return null;
 
-        // SSE disconnect is always a warning; other errors are classified dynamically
-        const classified = hasError
-          ? classifyError(chatError)
-          : { severity: 'warning' as const, title: 'Connection Issue', message: 'Unable to reach the server. Check your internet connection.' };
-
-        const isWarn = classified.severity === 'warning' || sseDown;
+        if (!isReconnecting && !isDisconnected && !sseDown && !hasError) return null;
 
         const STYLES = {
           error: {
@@ -209,6 +209,58 @@ const ChatPage = () => {
             color: isDark ? '#fde047' : '#a16207',
           },
         };
+
+        // Reconnecting: show amber banner with attempt counter and spinner
+        if (isReconnecting) {
+          return (
+            <div className="absolute top-0 left-0 right-0 z-30 pointer-events-none flex flex-col items-center pt-8 px-4">
+              <div
+                className="pointer-events-auto flex items-center gap-2.5 py-3.5 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
+                style={STYLES.warning}
+              >
+                <svg className="w-4 h-4 shrink-0 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                  <path strokeLinecap="round" d="M12 2a10 10 0 0 1 10 10" />
+                </svg>
+                <span>Reconnecting... ({reconnectAttempt}/{maxReconnectAttempts})</span>
+              </div>
+            </div>
+          );
+        }
+
+        // Disconnected (retries exhausted): show error banner with retry button
+        if (isDisconnected) {
+          return (
+            <div className="absolute top-0 left-0 right-0 z-30 pointer-events-none flex flex-col items-center pt-8 px-4">
+              <div
+                className="pointer-events-auto flex items-center gap-2.5 py-3.5 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
+                style={STYLES.error}
+              >
+                <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M18.364 5.636a9 9 0 010 12.728M5.636 18.364a9 9 0 010-12.728" />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8.464 15.536a5 5 0 010-7.072M15.536 8.464a5 5 0 010 7.072" />
+                </svg>
+                <span>Connection lost. Your response may have continued on the server.</span>
+                <button
+                  onClick={manualReconnect}
+                  className="ml-2 px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor: isDark ? 'rgba(185, 28, 28, 0.40)' : 'rgba(248, 140, 140, 0.40)',
+                    border: `1px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.60)'}`,
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
+          );
+        }
+
+        // Regular error / SSE-down banner (existing behavior)
+        const classified = hasError
+          ? classifyError(chatError)
+          : { severity: 'warning' as const, title: 'Connection Issue', message: 'Unable to reach the server. Check your internet connection.' };
+
+        const isWarn = classified.severity === 'warning' || sseDown;
 
         return (
           <div className="absolute top-0 left-0 right-0 z-30 pointer-events-none flex flex-col items-center pt-8 px-4">

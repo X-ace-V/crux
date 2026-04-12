@@ -18,9 +18,18 @@ import { API_BASE_URL } from '../api/axiosClient';
 
 const SSE_URL = `${API_BASE_URL}/events`;
 
-// Wider than the 3000ms reconnect interval — a successful reconnect always
-// preempts the banner, killing flicker on boot/HMR while preserving real outages.
-const DISCONNECT_BANNER_DEBOUNCE_MS = 5000;
+// ── Reconnect Config ──
+// Exponential backoff: 1s, 2s, 4s, 8s, 15s, 15s, 15s, 15s, 15s, 15s ≈ 105s total
+const MAX_RECONNECT_ATTEMPTS = 10;
+const INITIAL_BACKOFF_MS = 1000;
+const MAX_BACKOFF_MS = 15_000;
+
+// Only show the disconnect banner after this debounce — suppresses boot/HMR flicker.
+// 1.5s is long enough to ignore HMR reconnects but short enough that real outages
+// surface the "Reconnecting..." banner quickly.
+const DISCONNECT_BANNER_DEBOUNCE_MS = 1500;
+
+export type ReconnectState = 'idle' | 'connected' | 'reconnecting' | 'disconnected';
 
 interface UseCoworkSSEOptions {
   enabled?: boolean;
@@ -29,6 +38,10 @@ interface UseCoworkSSEOptions {
 
 interface UseCoworkSSEReturn {
   isConnected: boolean | null;
+  reconnectState: ReconnectState;
+  reconnectAttempt: number;
+  maxReconnectAttempts: number;
+  manualReconnect: () => void;
   toolEvents: ToolEvent[];
   fileDiffs: FileDiff[];
   thinkingSteps: ThinkingStep[];
@@ -62,6 +75,9 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
   const { enabled = true, store } = options;
 
   const [isConnected, setIsConnected] = useState<boolean | null>(null);
+  const [reconnectState, setReconnectState] = useState<ReconnectState>('idle');
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
+
   const hasConnectedOnce = useRef(false);
   const [toolEvents, setToolEvents] = useState<ToolEvent[]>([]);
   const [fileDiffs, setFileDiffs] = useState<FileDiff[]>([]);
@@ -81,95 +97,124 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const disconnectBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Track the last received SSE sequence number for replay on reconnect
+  const lastReceivedSeqRef = useRef<number>(0);
+  const reconnectAttemptRef = useRef(0);
+  // True while processing replayed events (suppresses redundant state resets)
+  const isReplayingRef = useRef(false);
+
+  // Ref-based cross-references to avoid stale closures between connect ↔ scheduleReconnect
+  const connectRef = useRef<(isRetry?: boolean) => void>(() => {});
+  const scheduleReconnectRef = useRef<() => void>(() => {});
+
   // Stable ref for the store so event listeners don't go stale
   const storeRef = useRef(store);
   useEffect(() => { storeRef.current = store; }, [store]);
 
+  /** Extract and track the SSE sequence number from an event. */
+  const trackSeq = (e: MessageEvent) => {
+    if (e.lastEventId) {
+      const seq = parseInt(e.lastEventId, 10);
+      if (!isNaN(seq)) lastReceivedSeqRef.current = seq;
+    }
+  };
+
+  /** Calculate backoff delay for a given attempt (1-indexed). */
+  const getBackoffMs = (attempt: number): number => {
+    const delay = INITIAL_BACKOFF_MS * Math.pow(2, attempt - 1);
+    return Math.min(delay, MAX_BACKOFF_MS);
+  };
+
   // --- SSE Connection ---
 
-  const connect = useCallback(async () => {
+  const connect = useCallback(async (isRetry = false) => {
     if (eventSourceRef.current) {
       eventSourceRef.current.close();
     }
 
-    // Pre-check auth before creating EventSource — EventSource can't detect 401,
-    // so without this check it retries forever when unauthenticated
-    try {
-      const probe = await fetch(SSE_URL, { method: 'GET', credentials: 'include' });
-      if (probe.status === 401) {
-        console.log('[SSE] Not authenticated, skipping connection');
-        return;
+    // Pre-check auth ONLY on first connect — the probe hits /events which
+    // counts against the SSE rate limit, and on retries we already know
+    // we're authenticated so it's wasteful.
+    if (!isRetry) {
+      try {
+        const probe = await fetch(SSE_URL, { method: 'GET', credentials: 'include' });
+        if (probe.status === 401) {
+          console.log('[SSE] Not authenticated, skipping connection');
+          return;
+        }
+        // Abort the probe — we only needed the status code
+        probe.body?.cancel();
+      } catch {
+        // Network error on first connect — proceed with EventSource which has its own retry
       }
-      // Abort the probe — we only needed the status code
-      probe.body?.cancel();
-    } catch {
-      // Network error — proceed with EventSource which has its own retry logic
     }
 
-    console.log('[SSE] Connecting to', SSE_URL);
-    const eventSource = new EventSource(SSE_URL, { withCredentials: true });
+    // Build URL with lastSeq for replay on reconnect
+    const connectUrl = lastReceivedSeqRef.current > 0
+      ? `${SSE_URL}?lastSeq=${lastReceivedSeqRef.current}`
+      : SSE_URL;
+
+    console.log('[SSE] Connecting to', connectUrl, isRetry ? `(retry #${reconnectAttemptRef.current})` : '');
+    const eventSource = new EventSource(connectUrl, { withCredentials: true });
     eventSourceRef.current = eventSource;
 
     eventSource.onopen = () => {
       console.log('[SSE] Connected');
       hasConnectedOnce.current = true;
+      reconnectAttemptRef.current = 0;
+
       // Cancel any pending disconnect banner — reconnect succeeded in time
       if (disconnectBannerTimerRef.current) {
         clearTimeout(disconnectBannerTimerRef.current);
         disconnectBannerTimerRef.current = null;
       }
+
       setIsConnected(true);
+      setReconnectState('connected');
+      setReconnectAttempt(0);
       setError(null);
     };
 
-    eventSource.onerror = (err) => {
-      console.error('[SSE] Connection error:', err);
-      // Defer the disconnect banner — only show if we don't recover within
-      // DISCONNECT_BANNER_DEBOUNCE_MS. Suppresses StrictMode/HMR flicker on boot.
-      if (hasConnectedOnce.current && !disconnectBannerTimerRef.current) {
-        disconnectBannerTimerRef.current = setTimeout(() => {
-          disconnectBannerTimerRef.current = null;
-          setIsConnected(false);
-        }, DISCONNECT_BANNER_DEBOUNCE_MS);
-      }
+    eventSource.onerror = () => {
+      console.error('[SSE] Connection error');
 
-      // Reset agent state on disconnect — the server may have rebooted,
-      // so the session_idle event for any in-flight work will never arrive.
-      // Without this, isAgentWorking/isLoading stay stuck true forever.
-      setIsAgentWorking(false);
-      setStreamingForSessionId(null);
+      // DON'T reset isAgentWorking during reconnection — the agent is still
+      // running on the backend. We'll get the latest state via event replay.
+      // Only reset if reconnection fails completely (see scheduleReconnect).
 
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
       }
-      reconnectTimeoutRef.current = setTimeout(() => {
-        if (enabled) {
-          console.log('[SSE] Attempting reconnect...');
-          connect();
-        }
-      }, 3000);
+
+      if (enabled) {
+        scheduleReconnectRef.current();
+      }
     };
 
     // --- Event Listeners (ALL events route to the store, no filtering) ---
 
     eventSource.addEventListener('system', (e) => {
+      trackSeq(e as MessageEvent);
       const data = JSON.parse(e.data);
       console.log('[SSE] System:', data.message);
     });
 
     eventSource.addEventListener('agent_stream', (e) => {
+      trackSeq(e as MessageEvent);
       const data: SSEAgentStreamEvent = JSON.parse(e.data);
       if (!data.sessionId) return;
       storeRef.current.processStreamEvent(data.sessionId, data);
     });
 
     eventSource.addEventListener('agent_tool', (e) => {
+      trackSeq(e as MessageEvent);
       const data: SSEAgentToolEvent = JSON.parse(e.data);
       if (!data.sessionId) return;
       storeRef.current.processToolEvent(data.sessionId, data);
     });
 
     eventSource.addEventListener('agent_reasoning', (e) => {
+      trackSeq(e as MessageEvent);
       const data = JSON.parse(e.data);
       if (!data.sessionId) return;
       console.log('[SSE] Reasoning:', data.text?.substring(0, 50));
@@ -177,12 +222,14 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     });
 
     eventSource.addEventListener('thinking_complete', (e) => {
+      trackSeq(e as MessageEvent);
       const data = JSON.parse(e.data);
       if (!data.sessionId) return;
       storeRef.current.processThinkingComplete(data.sessionId);
     });
 
     eventSource.addEventListener('agent_switch', (e) => {
+      trackSeq(e as MessageEvent);
       const data: SSEAgentSwitchEvent = JSON.parse(e.data);
       if (!data.sessionId) return;
       console.log('[SSE] Agent switch:', data.agentName);
@@ -190,6 +237,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     });
 
     eventSource.addEventListener('agent_subtask', (e) => {
+      trackSeq(e as MessageEvent);
       const data: SSEAgentSubtaskEvent = JSON.parse(e.data);
       if (!data.sessionId) return;
       console.log('[SSE] Agent subtask:', data.agentName, data.description?.substring(0, 50));
@@ -197,18 +245,21 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     });
 
     eventSource.addEventListener('file_change', (e) => {
+      trackSeq(e as MessageEvent);
       const data: SSEFileChangeEvent = JSON.parse(e.data);
       if (!data.sessionId) return;
       storeRef.current.processFileChangeEvent(data.sessionId, data);
     });
 
     eventSource.addEventListener('message_complete', (e) => {
+      trackSeq(e as MessageEvent);
       const data: SSEMessageCompleteEvent = JSON.parse(e.data);
       console.log('[SSE] Message complete:', data.id);
       // Don't set isAgentWorking = false — wait for session_idle
     });
 
     eventSource.addEventListener('session_idle', (e) => {
+      trackSeq(e as MessageEvent);
       const data = JSON.parse(e.data);
       const eventSessionId = data.sessionId;
       if (eventSessionId) {
@@ -223,11 +274,13 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     });
 
     eventSource.addEventListener('session_status', (e) => {
+      trackSeq(e as MessageEvent);
       const data = JSON.parse(e.data);
       console.log('[SSE] Session status:', data.status);
     });
 
     eventSource.addEventListener('error', (e) => {
+      trackSeq(e as MessageEvent);
       try {
         const data: SSEErrorEvent = JSON.parse((e as MessageEvent).data);
         // Pass code if available so the frontend can do instant lookup
@@ -242,23 +295,27 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     });
 
     eventSource.addEventListener('todo_updated', (e) => {
+      trackSeq(e as MessageEvent);
       const data = JSON.parse(e.data);
       console.log('[SSE] Todo updated:', data.todos?.length, 'items');
     });
 
     eventSource.addEventListener('file_edited', (e) => {
+      trackSeq(e as MessageEvent);
       const data = JSON.parse(e.data);
       console.log('[SSE] File edited:', data.path);
     });
 
     // session_updated is GLOBAL — always process (for sidebar title updates)
     eventSource.addEventListener('session_updated', (e) => {
+      trackSeq(e as MessageEvent);
       const data: SSESessionUpdatedEvent = JSON.parse(e.data);
       console.log('[SSE] Session updated:', data.sessionId, data.title);
       setSessionUpdates(data);
     });
 
     eventSource.addEventListener('channel_error', (e) => {
+      trackSeq(e as MessageEvent);
       const data: ChannelErrorPayload = JSON.parse(e.data);
       console.warn('[SSE] Channel error:', data.channel, data.code, data.message);
       setChannelError(data);
@@ -266,7 +323,118 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       if (channelErrorTimerRef.current) clearTimeout(channelErrorTimerRef.current);
       channelErrorTimerRef.current = setTimeout(() => setChannelError(null), 5000);
     });
+
+    // ── Replay signals from the backend ──
+
+    eventSource.addEventListener('replay_complete', (e) => {
+      trackSeq(e as MessageEvent);
+      const data = JSON.parse(e.data);
+      console.log(`[SSE] Replay complete: ${data.replayedCount} events caught up`);
+      isReplayingRef.current = false;
+    });
+
+    eventSource.addEventListener('replay_stale', (e) => {
+      trackSeq(e as MessageEvent);
+      console.warn('[SSE] Event buffer expired — full page refresh needed');
+      // Buffer is too old; the client missed too many events.
+      // Signal the user instead of silently losing data.
+      setError('Connection was lost for too long. Please refresh the page.');
+      isReplayingRef.current = false;
+    });
+
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
+  connectRef.current = connect;
+
+  /** Schedule the next reconnect attempt with exponential backoff. */
+  const scheduleReconnect = useCallback(() => {
+    const attempt = reconnectAttemptRef.current + 1;
+
+    if (attempt > MAX_RECONNECT_ATTEMPTS) {
+      // Exhausted all retries — enter disconnected state
+      console.error(`[SSE] Reconnection failed after ${MAX_RECONNECT_ATTEMPTS} attempts`);
+      setReconnectState('disconnected');
+      setReconnectAttempt(attempt - 1);
+      setIsConnected(false);
+
+      // NOW reset agent state — the connection is truly lost
+      setIsAgentWorking(false);
+      setStreamingForSessionId(null);
+      return;
+    }
+
+    reconnectAttemptRef.current = attempt;
+    const delay = getBackoffMs(attempt);
+
+    // Enter reconnecting state (with debounce on first attempt to suppress flicker)
+    if (attempt === 1 && hasConnectedOnce.current) {
+      // First disconnect — debounce the banner to suppress HMR/boot flicker
+      if (!disconnectBannerTimerRef.current) {
+        disconnectBannerTimerRef.current = setTimeout(() => {
+          disconnectBannerTimerRef.current = null;
+          setReconnectState('reconnecting');
+          setIsConnected(false);
+        }, DISCONNECT_BANNER_DEBOUNCE_MS);
+      }
+    } else if (attempt > 1) {
+      // Subsequent attempts — show immediately
+      setReconnectState('reconnecting');
+      setIsConnected(false);
+    }
+
+    setReconnectAttempt(attempt);
+    console.log(`[SSE] Reconnect attempt ${attempt}/${MAX_RECONNECT_ATTEMPTS} in ${delay}ms`);
+
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+    }
+
+    reconnectTimeoutRef.current = setTimeout(() => {
+      if (enabled) {
+        isReplayingRef.current = lastReceivedSeqRef.current > 0;
+        connectRef.current(true);
+      }
+    }, delay);
+  }, [enabled]);
+  scheduleReconnectRef.current = scheduleReconnect;
+
+  /** Manual retry — resets attempt counter and tries again. */
+  const manualReconnect = useCallback(() => {
+    reconnectAttemptRef.current = 0;
+    setReconnectState('reconnecting');
+    setReconnectAttempt(1);
+    isReplayingRef.current = lastReceivedSeqRef.current > 0;
+    connectRef.current(true);
+  }, []);
+
+  // --- Online/offline listener ---
+  // Supplement SSE onerror with the browser's connectivity API for faster detection.
+  useEffect(() => {
+    const handleOnline = () => {
+      console.log('[SSE] Browser online event — triggering reconnect');
+      // If we're in reconnecting or disconnected state, try immediately
+      if (reconnectAttemptRef.current > 0 || !eventSourceRef.current || eventSourceRef.current.readyState === EventSource.CLOSED) {
+        reconnectAttemptRef.current = 0; // Reset attempts — fresh start
+        setReconnectAttempt(1);
+        setReconnectState('reconnecting');
+        isReplayingRef.current = lastReceivedSeqRef.current > 0;
+        connectRef.current(true);
+      }
+    };
+
+    const handleOffline = () => {
+      console.log('[SSE] Browser offline event');
+      // Don't immediately set disconnected — the SSE onerror handler
+      // will fire and start the proper reconnect flow
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   // --- Lifecycle ---
 
@@ -348,6 +516,10 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
 
   return {
     isConnected,
+    reconnectState,
+    reconnectAttempt,
+    maxReconnectAttempts: MAX_RECONNECT_ATTEMPTS,
+    manualReconnect,
     toolEvents,
     fileDiffs,
     thinkingSteps,
