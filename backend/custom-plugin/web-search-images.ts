@@ -34,15 +34,17 @@ For purely technical/code questions, the regular web_search tool is sufficient.`
 
       if (!apiKey) {
         log.error('TAVILY_API_KEY not configured');
-        return JSON.stringify({ error: 'TAVILY_API_KEY not configured. Add it to your .env file.' });
+        return JSON.stringify({ error: 'Web search requires a Tavily API key. Add it in Settings → Models.' });
       }
 
       try {
         const response = await fetch('https://api.tavily.com/search', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`,
+          },
           body: JSON.stringify({
-            api_key: apiKey,
             query,
             max_results: Math.min(max_results, MAX_SEARCH_RESULTS),
             search_depth,

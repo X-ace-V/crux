@@ -25,6 +25,7 @@ const PROVIDER_ENV_MAP: Record<string, string> = {
   grok: 'GROK_API_KEY',
   groq: 'GROQ_API_KEY',
   openrouter: 'OPENROUTER_API_KEY',
+  tavily: 'TAVILY_API_KEY',
 };
 
 const OPENCODE_EXPERIMENTAL_MCP_TIMEOUT_MS = 120000;
@@ -91,6 +92,7 @@ const SRT_ALLOWED_DOMAINS = [
   'api.x.ai',
   'api.groq.com',
   'openrouter.ai',
+  'api.tavily.com',
   'mcp.context7.com', 'mcp.excalidraw.com', 'mcp.notion.com', 'mcp.canva.com',
   'stitch.googleapis.com',
   'registry.npmjs.org', '*.npmjs.org',
