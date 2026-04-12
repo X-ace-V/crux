@@ -21,9 +21,7 @@ export const sanitizeSession = (session: ChatSession) => {
 };
 
 export const sanitizeUser = (user: any) => {
-  if (!user) return user;
-  const { emailVerified, ...safe } = user;
-  return safe;
+  return user;
 };
 
 // Strips token, ipAddress, userAgent — privacy-sensitive fields

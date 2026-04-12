@@ -10,18 +10,24 @@ import { createLogger } from '../../utils/logger.js';
 import { event } from '../../services/analytics/index.js';
 import { validatePasswordStrength } from './passwordValidation.js';
 import { registerForgotPasswordRoutes } from './forgotPassword.js';
+import { registerEmailVerificationRoutes, sendEmailVerification } from './emailVerification.js';
+import { prisma } from '../../lib/prisma.js';
 
 const log = createLogger('AUTH');
 
 export const registerAuthRoutes = (fastify: FastifyInstance): void => {
   registerForgotPasswordRoutes(fastify);
+  registerEmailVerificationRoutes(fastify);
   fastify.route({
     method: ["GET", "POST"],
     url: "/api/auth/*",
     config: { rateLimit: rl('auth') },
     async handler(request, reply) {
-      // Intercept sign-up: validate password strength before Better Auth processes it
-      if (request.url.includes('/sign-up/email') && request.method === 'POST') {
+      const isSignup = request.url.includes('/sign-up/email') && request.method === 'POST';
+      const isSignin = request.url.includes('/sign-in/email') && request.method === 'POST';
+
+      // ── Pre-check: validate password strength on signup ──
+      if (isSignup) {
         const body = request.body as any;
         if (body?.password) {
           const error = validatePasswordStrength(body.password);
@@ -30,6 +36,23 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
           }
         }
       }
+
+      // ── Pre-check: block unverified email users on sign-in ──
+      if (isSignin) {
+        const body = request.body as any;
+        if (body?.email) {
+          const user = await prisma.user.findUnique({
+            where: { email: body.email.toLowerCase().trim() },
+          });
+          if (user && !user.emailVerified) {
+            return reply.status(403).send({
+              code: 'EMAIL_NOT_VERIFIED',
+              message: 'Please verify your email address before signing in. Check your inbox for the verification link.',
+            });
+          }
+        }
+      }
+
       const url = new URL(
         request.url,
         `http://${request.headers.host}`
@@ -47,16 +70,42 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
       });
 
       const response = await auth.handler(req);
+      const responseText = response.body ? await response.text() : null;
 
+      // ── Post-signup: send verification email, suppress session ──
+      if (isSignup && response.status < 400 && responseText) {
+        try {
+          const json = JSON.parse(responseText);
+          if (json.user?.id && json.user?.email) {
+            sendEmailVerification(json.user.email).catch((err) => {
+              log.error('Failed to send verification email:', err.message);
+            });
+
+            // Unverified users must not hold a session — delete what Better-Auth just created
+            await prisma.session.deleteMany({ where: { userId: json.user.id } });
+
+            event.record('user.signed_up', { method: 'email' }, { user_id: json.user.id });
+
+            // Return WITHOUT Better-Auth's Set-Cookie headers
+            return reply.status(200).send({
+              user: sanitizeUser(json.user),
+              verificationRequired: true,
+            });
+          }
+        } catch {
+          // JSON parse failed — fall through to normal handling
+        }
+      }
+
+      // ── Normal response ──
       reply.status(response.status);
       response.headers.forEach((value, key) => {
         reply.header(key, value);
       });
 
-      if (response.body) {
-        const text = await response.text();
+      if (responseText) {
         try {
-          const json = JSON.parse(text);
+          const json = JSON.parse(responseText);
           if (json.user) json.user = sanitizeUser(json.user);
           if (json.session) json.session = sanitizeAuthSession(json.session);
           // Sign-up response has token at top level
@@ -76,7 +125,7 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
           reply.send(JSON.stringify(json));
         } catch {
           // Not JSON (e.g. HTML redirect) — send as-is
-          reply.send(text);
+          reply.send(responseText);
         }
       } else {
         reply.send();

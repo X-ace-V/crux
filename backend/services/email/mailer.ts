@@ -26,6 +26,46 @@ transporter.verify().then(() => {
   log.error('SMTP verification failed:', err.message);
 });
 
+export const sendVerificationLinkEmail = async (to: string, link: string): Promise<void> => {
+  const html = `
+    <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 32px; background: #FAF9F5; border-radius: 16px;">
+      <div style="text-align: center; margin-bottom: 24px;">
+        <h2 style="color: #141414; margin: 0; font-size: 22px;">Verify Your Email</h2>
+      </div>
+      <p style="color: #333; font-size: 15px; line-height: 1.6;">
+        Welcome to Crux! Click the button below to verify your email address and activate your account.
+      </p>
+      <div style="text-align: center; margin: 28px 0;">
+        <a href="${link}" style="display: inline-block; font-size: 15px; font-weight: 600; color: #fff; background: #141414; padding: 14px 36px; border-radius: 12px; text-decoration: none;">
+          Verify Email
+        </a>
+      </div>
+      <p style="color: #666; font-size: 13px; line-height: 1.5;">
+        This link expires in <strong>5 minutes</strong>. If you didn't create an account, you can safely ignore this email.
+      </p>
+      <p style="color: #999; font-size: 12px; line-height: 1.5; margin-top: 16px; word-break: break-all;">
+        If the button doesn't work, copy and paste this link into your browser:<br/>
+        <a href="${link}" style="color: #666;">${link}</a>
+      </p>
+      <hr style="border: none; border-top: 1px solid #e0dcd6; margin: 24px 0;" />
+      <p style="color: #999; font-size: 12px; text-align: center;">Crux &mdash; crux.org.in</p>
+    </div>
+  `;
+
+  try {
+    await transporter.sendMail({
+      from: EMAIL_FROM,
+      to,
+      subject: 'Crux — Verify Your Email',
+      html,
+    });
+    log.info(`Verification email sent to ${to}`);
+  } catch (err: any) {
+    log.error('Failed to send verification email:', err.message);
+    throw new Error('Failed to send verification email');
+  }
+};
+
 export const sendOtpEmail = async (to: string, otp: string): Promise<void> => {
   const html = `
     <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 32px; background: #FAF9F5; border-radius: 16px;">

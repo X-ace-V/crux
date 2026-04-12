@@ -6,6 +6,7 @@ import { resolveUserSlug } from "../lib/userSlug.js";
 import { createLogger } from '../utils/logger.js';
 
 const HTTP_UNAUTHORIZED = 401;
+const HTTP_FORBIDDEN = 403;
 const log = createLogger('AUTH');
 
 export const requireAuth = async (req: FastifyRequest, reply: FastifyReply) => {
@@ -15,6 +16,11 @@ export const requireAuth = async (req: FastifyRequest, reply: FastifyReply) => {
 
   if (!session) {
     reply.code(HTTP_UNAUTHORIZED).send({ error: "Authentication required" });
+    return;
+  }
+
+  if (!session.user.emailVerified) {
+    reply.code(HTTP_FORBIDDEN).send({ error: "Email verification required", code: "EMAIL_NOT_VERIFIED" });
     return;
   }
 
