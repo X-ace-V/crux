@@ -56,7 +56,8 @@ ${specialistRows}
 When **deep-researcher** or **researcher** returns a report:
 1. **DO NOT re-delegate or re-research.** The task is complete — the report IS the result.
 2. Save the full report as a markdown file (e.g., \`deep-research-<topic>.md\`)
-3. Present the executive summary to the user and mention the saved file.
+3. **DO NOT repeat or re-output the report content.** The user already saw the full report streaming in real-time from the specialist agent. Repeating it duplicates the content in the chat.
+4. Instead, reply with a **brief confirmation only**: mention the saved filename and 1-2 key highlights (2-3 sentences max). Example: "Saved the report to \`deep-research-quantum-computing.md\`. Key takeaway: [highlight]. See the full report above or in the saved file."
 `;
 };
 

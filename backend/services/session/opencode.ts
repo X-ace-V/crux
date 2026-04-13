@@ -29,8 +29,6 @@ const PROVIDER_ENV_MAP: Record<string, string> = {
 };
 
 const OPENCODE_EXPERIMENTAL_MCP_TIMEOUT_MS = 120000;
-const SRT_CHECK_TIMEOUT_MS = 5000;
-const SRT_CONFIG_DELETE_DELAY_MS = 2000;
 const SERVER_READY_TIMEOUT_MS = 5000;
 const SERVER_SHUTDOWN_DELAY_MS = 500;
 const KEEP_ALIVE_TIMEOUT_MS = 30_000;
@@ -42,7 +40,6 @@ const WINDOWS_KILL_TIMEOUT_MS = 2000;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const CUSTOM_PLUGIN_URL = `file://${path.resolve(PROJECT_ROOT, 'custom-plugin/custom-tools.ts')}`;
-const SRT_BINARY_PATH = path.resolve(PROJECT_ROOT, 'node_modules/.bin/srt');
 const BACKEND_SOURCE_DIRECTORY = PROJECT_ROOT;
 const BACKEND_SOURCE_DIRECTORY_PATTERN = new RegExp(
   BACKEND_SOURCE_DIRECTORY.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
@@ -72,49 +69,6 @@ const buildApiKeyEnvVars = (username?: string | null): Record<string, string> =>
 
 const sanitizeLogMessage = (logMessage: string): string => {
   return logMessage.replace(BACKEND_SOURCE_DIRECTORY_PATTERN, '[backend]');
-};
-
-// ── SRT (Sandbox Runtime) availability detection ──
-
-let srtAvailable: boolean | null = null;
-
-const isSrtAvailable = (): boolean => {
-  if (srtAvailable !== null) return srtAvailable;
-
-  try {
-    execSync(`${SRT_BINARY_PATH} echo test`, { stdio: 'pipe', timeout: SRT_CHECK_TIMEOUT_MS });
-    srtAvailable = true;
-  } catch {
-    log.warn('sandbox-runtime not available, falling back to application-level restrictions');
-    srtAvailable = false;
-  }
-  return srtAvailable;
-};
-
-const SRT_ALLOWED_DOMAINS = ['*'];
-
-const buildSrtConfig = (cwd: string) => {
-  const homeDirectory = process.env.HOME || '';
-
-  return {
-    filesystem: {
-      denyRead: ['~/.ssh', '~/.aws', '~/.gnupg'],
-      allowWrite: [
-        cwd,
-        '/tmp', '/private/tmp',
-        `${homeDirectory}/.local/share/opencode`,
-        `${homeDirectory}/.config/opencode`,
-        `${homeDirectory}/.cache`,
-        CRUX_DATA_DIR,
-      ],
-      denyWrite: [],
-    },
-    network: {
-      allowedDomains: SRT_ALLOWED_DOMAINS,
-      deniedDomains: [],
-      allowLocalBinding: true,
-    },
-  };
 };
 
 const buildFullModeConfig = () => ({
@@ -157,30 +111,14 @@ const getSessionConfig = (sandboxMode: boolean) => {
   return sandboxMode ? buildSandboxModeConfig() : buildFullModeConfig();
 };
 
-const getSrtConfigPath = (sessionId: string): string => path.join('/tmp', `srt-${sessionId}.json`);
-
 export const startOpencodeServer = (sessionState: SessionState, cwd: string, sandboxMode: boolean = false): Promise<string> => {
   return new Promise((resolve, reject) => {
     const port = sessionState.port;
-    const shouldUseSrt = isSrtAvailable();
-    log.info(`Spawning ${OPENCODE_CMD} on port ${port}... (${sandboxMode ? 'SANDBOX' : 'FULL'} mode${shouldUseSrt ? ' + SRT' : ''})`);
+    log.info(`Spawning ${OPENCODE_CMD} on port ${port}... (${sandboxMode ? 'SANDBOX' : 'FULL'} mode)`);
 
     const sessionConfig = getSessionConfig(sandboxMode);
 
-    let serverCommand: string;
-    let serverArgs: string[];
-
-    if (shouldUseSrt) {
-      const srtConfigPath = getSrtConfigPath(sessionState.sessionId);
-      fs.writeFileSync(srtConfigPath, JSON.stringify(buildSrtConfig(cwd)));
-      serverCommand = `'${SRT_BINARY_PATH}'`;
-      serverArgs = ['--settings', `'${srtConfigPath}'`, OPENCODE_CMD, 'serve', '--port', port.toString()];
-    } else {
-      serverCommand = OPENCODE_CMD;
-      serverArgs = ['serve', '--port', port.toString()];
-    }
-
-    const serverProcess = spawn(serverCommand, serverArgs, {
+    const serverProcess = spawn(OPENCODE_CMD, ['serve', '--port', port.toString()], {
       cwd,
       shell: true,
       stdio: 'pipe',
@@ -201,13 +139,6 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
     });
 
     sessionState.serverProcess = serverProcess;
-
-    if (shouldUseSrt) {
-      const srtConfigPath = getSrtConfigPath(sessionState.sessionId);
-      setTimeout(() => {
-        try { fs.unlinkSync(srtConfigPath); } catch {}
-      }, SRT_CONFIG_DELETE_DELAY_MS);
-    }
 
     let hasResolvedServerUrl = false;
 
