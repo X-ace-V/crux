@@ -5,12 +5,13 @@
  * file panel when the first diff appears.
  */
 
-import { useRef, useState, useCallback, useEffect, memo} from 'react';
+import { useRef, useEffect, memo} from 'react';
+import { useOutletContext } from 'react-router-dom';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
 import CoworkEnvironment from '../components/cowork/CoworkEnvironment';
 import CruxEnvironment from '../components/computer/CruxEnvironment';
-import DropOverlay from '../components/uploads/DropOverlay';
+import type { MainLayoutOutletContext } from '../layouts/MainLayout';
 import { useEnvironment } from '../context/EnvironmentContext';
 import { useCowork } from '../context/CoworkContext';
 import { useTheme } from '../context/ThemeContext';
@@ -133,58 +134,13 @@ const ChatPage = () => {
     }
   }, [fileDiffs, isOpen, openEnvironment, coworkContext.sessionId]);
 
-  const [isDragging, setIsDragging] = useState(false);
-  const [droppedFiles, setDroppedFiles] = useState<File[] | null>(null);
-  const dragCounter = useRef(0);
-
-  const handleDragEnter = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dragCounter.current++;
-    if (e.dataTransfer.types.includes('Files')) {
-      setIsDragging(true);
-    }
-  }, []);
-
-  const handleDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-  }, []);
-
-  const handleDragLeave = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dragCounter.current--;
-    if (dragCounter.current === 0) {
-      setIsDragging(false);
-    }
-  }, []);
-
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dragCounter.current = 0;
-    setIsDragging(false);
-
-    const files = Array.from(e.dataTransfer.files);
-    if (files.length > 0) {
-      setDroppedFiles(files);
-    }
-  }, []);
-
-  const clearDroppedFiles = useCallback(() => {
-    setDroppedFiles(null);
-  }, []);
+  // Drag-and-drop state lives in MainLayout (app-wide blur + drop region). We just
+  // read the most recent dropped files from the router outlet context and hand them
+  // off to WelcomeInput for processing.
+  const { droppedFiles, clearDroppedFiles } = useOutletContext<MainLayoutOutletContext>();
 
   return (
-    <div
-      className="w-full h-full flex overflow-hidden bg-light-bg dark:bg-dark-bg relative"
-      onDragEnter={handleDragEnter}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
-    >
-      <DropOverlay visible={isDragging} />
+    <div className="w-full h-full flex overflow-hidden bg-light-bg dark:bg-dark-bg relative">
 
       {/* Error / connection-loss / reconnecting banner */}
       {(() => {

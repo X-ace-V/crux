@@ -457,24 +457,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       style={containerStyle}
       className="cursor-move flex flex-col items-center"
     >
-      {/* Settings bar — overlaps above the pill (bottom-half case) */}
-      {!isTopHalf && isHovered && (
-        <div className="w-full flex justify-center -mb-3.5 relative z-0">
-          <OverlaySettingsBar
-            isVisible={true}
-            showResponseBox={showResponseBox}
-            onToggleResponseBox={onToggleResponseBox}
-            onSwitchToDesktop={onSwitchToDesktop}
-            onFolderStatus={setFolderStatus}
-            isScreenViewing={isScreenViewing}
-            onToggleScreenViewing={handleToggleScreenViewing}
-            hasMessages={messages.length > 0}
-            position="above"
-            onDialogChange={(open) => { dialogOpenRef.current = open; }}
-          />
-        </div>
-      )}
-
       {/* File attachment indicator (above pill) */}
       {selectedFiles.length > 0 && isIdle && (
         <div ref={fileIndicatorRef} className="flex items-center gap-1.5 px-3 mb-1 self-start group">
@@ -735,8 +717,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         </div>
       </div>
 
-      {/* Settings bar — overlaps below the pill (top-half case) */}
-      {isTopHalf && isHovered && (
+      {/* Settings bar — always rendered below the pill, regardless of overlay position */}
+      {isHovered && (
         <div className="w-full flex justify-center relative z-0">
           <OverlaySettingsBar
             isVisible={true}

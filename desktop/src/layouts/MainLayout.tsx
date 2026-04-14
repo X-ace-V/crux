@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useState, useCallback, useRef } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from '../components/sidebar/Sidebar';
 import { useEnvironment } from '../context/EnvironmentContext';
@@ -13,7 +13,13 @@ import OverlayBlack from '../assets/overlay-black.svg';
 import LogoWhite from '../assets/logo-white.svg';
 import LogoBlack from '../assets/logo-black.svg';
 import TitleBar from '../components/TitleBar';
+import DropOverlay from '../components/uploads/DropOverlay';
 import useIsMobile from '../hooks/useIsMobile';
+
+export interface MainLayoutOutletContext {
+  droppedFiles: File[] | null;
+  clearDroppedFiles: () => void;
+}
 
 const MainLayout = () => {
   const { toggleFiles, toggleDiffs, isOpen, computerTab, setOverlayMode, isSidebarExpanded, setSidebarExpanded } = useEnvironment();
@@ -30,8 +36,62 @@ const MainLayout = () => {
   const hasDiffs = fileDiffs.length > 0;
   const isSettingsPage = location.pathname.startsWith('/settings');
 
+  // App-wide drag-and-drop: blur covers the whole app; drops only register on chat routes.
+  const [isDragging, setIsDragging] = useState(false);
+  const [droppedFiles, setDroppedFiles] = useState<File[] | null>(null);
+  const dragCounter = useRef(0);
+  const dropEnabled = !isSettingsPage;
+
+  const handleDragEnter = useCallback((e: React.DragEvent) => {
+    if (!dropEnabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounter.current++;
+    if (e.dataTransfer.types.includes('Files')) {
+      setIsDragging(true);
+    }
+  }, [dropEnabled]);
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    if (!dropEnabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, [dropEnabled]);
+
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
+    if (!dropEnabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounter.current--;
+    if (dragCounter.current === 0) {
+      setIsDragging(false);
+    }
+  }, [dropEnabled]);
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    if (!dropEnabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounter.current = 0;
+    setIsDragging(false);
+    const files = Array.from(e.dataTransfer.files);
+    if (files.length > 0) {
+      setDroppedFiles(files);
+    }
+  }, [dropEnabled]);
+
+  const clearDroppedFiles = useCallback(() => setDroppedFiles(null), []);
+
+  const outletContext: MainLayoutOutletContext = { droppedFiles, clearDroppedFiles };
+
   return (
-    <div className="flex flex-col h-screen overflow-hidden bg-light-bg dark:bg-dark-bg">
+    <div
+      className="flex flex-col h-screen overflow-hidden bg-light-bg dark:bg-dark-bg"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
 
       <TitleBar />
 
@@ -98,10 +158,12 @@ const MainLayout = () => {
             )}
           </div>
 
-          <Outlet />
+          <Outlet context={outletContext} />
 
         </main>
       </div>
+
+      <DropOverlay visible={isDragging} />
     </div>
   );
 };
