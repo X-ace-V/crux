@@ -8,6 +8,7 @@ const GenerativeUICard = ({ app }: McpAppCardProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const cardId = useRef(app.id || crypto.randomUUID());
   const [iframeHeight, setIframeHeight] = useState(350);
   const [isLoaded, setIsLoaded] = useState(false);
 
@@ -40,13 +41,17 @@ body {
 ${html}
 <script>
 (function() {
-  var last = 0;
+  var lastHeight = 0;
+  var cardId = '${cardId.current}';
   function report() {
-    var h = Math.ceil(document.body.scrollHeight);
-    if (h !== last && h > 0) { last = h; window.parent.postMessage({ type: 'gen-ui-resize', height: h }, '*'); }
+    var height = Math.ceil(document.body.scrollHeight);
+    if (height !== lastHeight && height > 0) {
+      lastHeight = height;
+      window.parent.postMessage({ type: 'gen-ui-resize', id: cardId, height: height }, '*');
+    }
   }
-  var ro = new ResizeObserver(report);
-  ro.observe(document.body);
+  var observer = new ResizeObserver(report);
+  observer.observe(document.body);
   setTimeout(report, 150);
   setTimeout(report, 500);
   setTimeout(report, 1000);
@@ -57,8 +62,13 @@ ${html}
   }, [html, isDark]);
 
   useEffect(() => {
+    const currentCardId = cardId.current;
     const handler = (e: MessageEvent) => {
-      if (e.data?.type === 'gen-ui-resize' && typeof e.data.height === 'number') {
+      if (
+        e.data?.type === 'gen-ui-resize' &&
+        e.data.id === currentCardId &&
+        typeof e.data.height === 'number'
+      ) {
         setIframeHeight(e.data.height);
       }
     };

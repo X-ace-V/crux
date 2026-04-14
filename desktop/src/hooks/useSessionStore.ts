@@ -978,10 +978,10 @@ export const useSessionStore = () => {
   }, []);
 
   const processToolEvent = useCallback((sessionId: string, data: SSEAgentToolEvent) => {
-    let s = mapRef.current.get(sessionId);
-    if (!s) {
+    let sessionState = mapRef.current.get(sessionId);
+    if (!sessionState) {
       mapRef.current.set(sessionId, createEmptyState());
-      s = mapRef.current.get(sessionId)!;
+      sessionState = mapRef.current.get(sessionId)!;
     }
 
     const toolEvent: ToolEvent = {
@@ -996,12 +996,12 @@ export const useSessionStore = () => {
       timestamp: Date.now(),
     };
 
-    const existingIndex = s.toolEvents.findIndex((t) => t.id === toolEvent.id);
+    const existingIndex = sessionState.toolEvents.findIndex((t) => t.id === toolEvent.id);
     if (existingIndex >= 0) {
-      s.toolEvents = [...s.toolEvents];
-      s.toolEvents[existingIndex] = toolEvent;
+      sessionState.toolEvents = [...sessionState.toolEvents];
+      sessionState.toolEvents[existingIndex] = toolEvent;
     } else {
-      s.toolEvents = [...s.toolEvents, toolEvent];
+      sessionState.toolEvents = [...sessionState.toolEvents, toolEvent];
     }
 
     // Handle diff/edit tools
@@ -1025,17 +1025,17 @@ export const useSessionStore = () => {
           timestamp: Date.now(),
         };
 
-        const existingDiffIndex = s.fileDiffs.findIndex((d) => d.path === fileDiff.path);
+        const existingDiffIndex = sessionState.fileDiffs.findIndex((d) => d.path === fileDiff.path);
         if (existingDiffIndex >= 0) {
-          s.fileDiffs = [...s.fileDiffs];
-          s.fileDiffs[existingDiffIndex] = fileDiff;
+          sessionState.fileDiffs = [...sessionState.fileDiffs];
+          sessionState.fileDiffs[existingDiffIndex] = fileDiff;
         } else {
-          s.fileDiffs = [...s.fileDiffs, fileDiff];
+          sessionState.fileDiffs = [...sessionState.fileDiffs, fileDiff];
         }
       }
     }
 
-    s.isAgentWorking = true;
+    sessionState.isAgentWorking = true;
 
     // --- Inline blocks: all tool calls get an indicator ---
     {
@@ -1045,7 +1045,7 @@ export const useSessionStore = () => {
 
       // First: scan ALL existing tools blocks for a matching ID (status update for same call)
       let updatedExisting = false;
-      const blocks = [...s.inlineBlocks];
+      const blocks = [...sessionState.inlineBlocks];
       for (let i = 0; i < blocks.length; i++) {
         const blk = blocks[i];
         if (blk.type === 'tools') {
@@ -1054,7 +1054,7 @@ export const useSessionStore = () => {
             const updatedItems = [...blk.items];
             updatedItems[existingIdx] = toolItem;
             blocks[i] = { ...blk, items: updatedItems };
-            s.inlineBlocks = blocks;
+            sessionState.inlineBlocks = blocks;
             updatedExisting = true;
             break;
           }
@@ -1070,42 +1070,51 @@ export const useSessionStore = () => {
         // the post-tool text block with a sliced-down delta-only fragment
         // (or empty string), wiping the post-tool text from the rendering
         // while message.content still has it. That's the response cutoff bug.
-        if (s.lastBlockType === 'text' && s.streamingText) {
-          const frozenTotal = s.frozenTextContents.join('');
-          const currentTextContent = s.streamingText.slice(frozenTotal.length);
+        if (sessionState.lastBlockType === 'text' && sessionState.streamingText) {
+          const frozenTotal = sessionState.frozenTextContents.join('');
+          const currentTextContent = sessionState.streamingText.slice(frozenTotal.length);
           if (currentTextContent) {
-            s.frozenTextContents = [...s.frozenTextContents, currentTextContent];
+            sessionState.frozenTextContents = [...sessionState.frozenTextContents, currentTextContent];
           }
         }
-        if (s.lastBlockType === 'tools') {
+        if (sessionState.lastBlockType === 'tools') {
           const lastBlock = blocks[blocks.length - 1];
           if (lastBlock && lastBlock.type === 'tools') {
             const updatedItems = [...lastBlock.items, toolItem];
             blocks[blocks.length - 1] = { ...lastBlock, items: updatedItems };
-            s.inlineBlocks = blocks;
+            sessionState.inlineBlocks = blocks;
           }
         } else {
-          s.inlineBlocks = [...s.inlineBlocks, { type: 'tools', items: [toolItem] }];
+          sessionState.inlineBlocks = [...sessionState.inlineBlocks, { type: 'tools', items: [toolItem] }];
         }
-        s.lastBlockType = 'tools';
+        sessionState.lastBlockType = 'tools';
       }
-      syncInlineBlocksToMessages(s);
+      syncInlineBlocksToMessages(sessionState);
     }
 
-    // Insert MCP card as an inline block right after its tool block
+    // Insert MCP card as an inline block right after its tool block.
+    // Skip generative_ui apps that have a markerId — those render inline
+    // via the {ui_card:ID} marker in the text block instead.
     if (
       data.displayType === 'mcp_app' &&
       (data.status === 'completed' || data.data?.appType === 'image_gen')
     ) {
       const app = toMcpApp(toolEvent);
-      const blocks = s.inlineBlocks;
+      if (app.appType === 'generative_ui' && app.markerId) {
+        syncInlineBlocksToMessages(sessionState);
+        syncToolEventsToMessages(sessionState);
+        syncMcpAppEventsToMessages(sessionState);
+        syncActiveAfterTool(sessionId, sessionState);
+        return;
+      }
+      const blocks = sessionState.inlineBlocks;
       // Check if an mcp_card block for this tool already exists (update it)
       let mcpUpdated = false;
       for (let i = 0; i < blocks.length; i++) {
         const blk = blocks[i];
         if (blk.type === 'mcp_card' && blk.toolEventId === data.id) {
-          s.inlineBlocks = [...blocks];
-          s.inlineBlocks[i] = { type: 'mcp_card', app, toolEventId: data.id };
+          sessionState.inlineBlocks = [...blocks];
+          sessionState.inlineBlocks[i] = { type: 'mcp_card', app, toolEventId: data.id };
           mcpUpdated = true;
           break;
         }
@@ -1122,14 +1131,14 @@ export const useSessionStore = () => {
           }
         }
         newBlocks.splice(insertIdx, 0, { type: 'mcp_card', app, toolEventId: data.id });
-        s.inlineBlocks = newBlocks;
+        sessionState.inlineBlocks = newBlocks;
       }
-      syncInlineBlocksToMessages(s);
+      syncInlineBlocksToMessages(sessionState);
     }
 
-    syncToolEventsToMessages(s);
-    syncMcpAppEventsToMessages(s);
-    syncActiveAfterTool(sessionId, s);
+    syncToolEventsToMessages(sessionState);
+    syncMcpAppEventsToMessages(sessionState);
+    syncActiveAfterTool(sessionId, sessionState);
   }, []);
 
   const processFileChangeEvent = useCallback((sessionId: string, data: SSEFileChangeEvent) => {
