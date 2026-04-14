@@ -127,26 +127,10 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
 
   // --- SSE Connection ---
 
-  const connect = useCallback(async (isRetry = false) => {
+  const connect = useCallback((isRetry = false) => {
+    // Close any previous EventSource (covers StrictMode double-mount + reconnects)
     if (eventSourceRef.current) {
       eventSourceRef.current.close();
-    }
-
-    // Pre-check auth ONLY on first connect — the probe hits /events which
-    // counts against the SSE rate limit, and on retries we already know
-    // we're authenticated so it's wasteful.
-    if (!isRetry) {
-      try {
-        const probe = await fetch(SSE_URL, { method: 'GET', credentials: 'include' });
-        if (probe.status === 401) {
-          console.log('[SSE] Not authenticated, skipping connection');
-          return;
-        }
-        // Abort the probe — we only needed the status code
-        probe.body?.cancel();
-      } catch {
-        // Network error on first connect — proceed with EventSource which has its own retry
-      }
     }
 
     // Build URL with lastSeq for replay on reconnect
