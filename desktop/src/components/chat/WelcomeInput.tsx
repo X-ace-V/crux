@@ -14,8 +14,6 @@ import ReasoningEffortMenu from './ReasoningEffortMenu';
 import type { Attachment } from '../../types/chat';
 import { getItem as getUserStorage, setItem as setUserStorage } from '../../utils/userStorage';
 import FileAttachmentRow from '../uploads/FileAttachmentRow';
-import WorkspaceWhite from '../../assets/workspace-white.svg';
-import WorkspaceBlack from '../../assets/workspace-black.svg';
 import WhatsAppIcon from '../../assets/whatsapp.svg';
 import TelegramIcon from '../../assets/telegram.svg';
 import DiscordIcon from '../../assets/discord.svg';
@@ -451,11 +449,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     }
   };
 
-  const truncateFolderName = (name: string, maxLength: number = 15) => {
-    if (name.length <= maxLength) return name;
-    return name.slice(0, maxLength) + '...';
-  };
-
   const clearFolder = () => {
     if (coworkContext) {
       coworkContext.disconnectFolder();
@@ -572,47 +565,19 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   <span className="text-xl leading-none text-light-text-primary dark:text-white">+</span>
                 </button>
               ) : (
-                <>
-                  <CoworkCapsule
-                    isDark={isDark}
-                    mode={coworkMode}
-                    onToggleMode={handleToggleMode}
-                    onTogglePlusMenu={handleTogglePlusMenu}
-                    isPlusMenuOpen={isCoworkPlusMenuOpen}
-                    selectedMcp={selectedMcp}
-                    onRemoveMcp={handleRemoveMcp}
-                  />
-
-                  <button
-                    onClick={handleFolderSelect}
-                    className={`
-                      flex items-center gap-2 px-3 py-2.5 rounded-full cursor-pointer transition-colors duration-200
-                      bg-transparent
-                      hover:bg-accent-tint dark:hover:bg-accent-dark-tint
-                    `}
-                  >
-                    <img
-                      src={isDark ? WorkspaceWhite : WorkspaceBlack}
-                      alt="Workspace"
-                      className="w-4 h-4"
-                    />
-                    <span className="text-[#016fd6] font-medium text-sm">
-                      {coworkContext?.isInitializing ? 'Connecting...' : selectedFolder ? truncateFolderName(selectedFolder.name) : 'Workspace'}
-                    </span>
-
-                    {selectedFolder && (
-                      <span
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          clearFolder();
-                        }}
-                        className="ml-1 text-[#016fd6] hover:text-red-500 font-bold"
-                      >
-                        ×
-                      </span>
-                    )}
-                  </button>
-                </>
+                <CoworkCapsule
+                  isDark={isDark}
+                  mode={coworkMode}
+                  onToggleMode={handleToggleMode}
+                  onTogglePlusMenu={handleTogglePlusMenu}
+                  isPlusMenuOpen={isCoworkPlusMenuOpen}
+                  selectedMcp={selectedMcp}
+                  onRemoveMcp={handleRemoveMcp}
+                  folderName={selectedFolder?.name ?? null}
+                  isFolderConnecting={!!coworkContext?.isInitializing}
+                  onConnectFolder={handleFolderSelect}
+                  onDisconnectFolder={clearFolder}
+                />
               )}
             </div>
 

@@ -1,7 +1,8 @@
 /**
  * Animated pill-shaped control bar for the Cowork feature.
- * Houses the plus-menu trigger, optional MCP icon, and build/plan mode toggle.
- * Expands smoothly on mount and grows wider when an MCP is selected.
+ * Houses the plus-menu trigger, workspace folder slot, optional MCP icon,
+ * and build/plan mode toggle. Expands smoothly on mount and grows wider
+ * when an MCP is selected.
  */
 
 import { useState, useEffect, memo} from 'react';
@@ -24,6 +25,7 @@ import FramerDarkIcon from '../../assets/framer-dark.svg';
 import RemotionIcon from '../../assets/remotion.png';
 import BuildIcon from '../../assets/build.svg';
 import PlanIcon from '../../assets/plan.svg';
+import WorkspaceWhite from '../../assets/workspace-white.svg';
 
 interface CoworkCapsuleProps {
   isDark: boolean;
@@ -33,7 +35,15 @@ interface CoworkCapsuleProps {
   isPlusMenuOpen: boolean;
   selectedMcp: string | null;
   onRemoveMcp: () => void;
+  folderName: string | null;
+  isFolderConnecting: boolean;
+  onConnectFolder: () => void;
+  onDisconnectFolder: () => void;
 }
+
+// Approx CSS filter chain that tints a white SVG to #016fd6.
+const FOLDER_BLUE_FILTER =
+  'brightness(0) saturate(100%) invert(31%) sepia(90%) saturate(2174%) hue-rotate(196deg) brightness(94%) contrast(101%)';
 
 /** Light/dark icon pairs for each supported MCP — exported so other components can reuse. */
 export const MCP_ICONS: Record<string, { light: string; dark: string; bg?: string }> = {
@@ -56,10 +66,17 @@ const CoworkCapsule = ({
   onTogglePlusMenu,
   isPlusMenuOpen,
   selectedMcp,
-  onRemoveMcp
+  onRemoveMcp,
+  folderName,
+  isFolderConnecting,
+  onConnectFolder,
+  onDisconnectFolder,
 }: CoworkCapsuleProps) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isHoveringMcp, setIsHoveringMcp] = useState(false);
+  const [isHoveringFolder, setIsHoveringFolder] = useState(false);
+
+  const isFolderConnected = !!folderName;
 
   // Delay expansion by one frame so the CSS transition actually animates
   useEffect(() => {
@@ -73,11 +90,11 @@ const CoworkCapsule = ({
 
   const plusIcon = isDark ? PlusWhite : PlusBlack;
 
-  // Capsule width grows in steps: collapsed → base → with MCP section
+  // Capsule width grows: base (Plus + Mode + Folder, all w-10) → wider when MCP is selected
   const getWidthClass = () => {
     if (!isExpanded) return 'w-10';
-    if (selectedMcp) return 'w-35'; // Plus + MCP + Mode icon
-    return 'w-[100px]'; // Plus + Mode icon
+    if (selectedMcp) return 'w-[170px]'; // Plus + MCP + Mode + Folder
+    return 'w-[125px]'; // Plus + Mode + Folder
   };
 
   const contentOpacity = isExpanded ? 'opacity-100 delay-100' : 'opacity-0 duration-200';
@@ -97,6 +114,23 @@ const CoworkCapsule = ({
     e.stopPropagation();
     onTogglePlusMenu();
   };
+
+  const handleFolderClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (isFolderConnecting) return;
+    if (isFolderConnected) {
+      // Connected + hovered = X visible → click disconnects. Otherwise no-op (hover-only X).
+      if (isHoveringFolder) onDisconnectFolder();
+    } else {
+      onConnectFolder();
+    }
+  };
+
+  const folderTitle = isFolderConnecting
+    ? 'Connecting...'
+    : isFolderConnected
+      ? folderName!
+      : 'Connect workspace';
 
   return (
     <div className={`
@@ -163,7 +197,7 @@ const CoworkCapsule = ({
           )}
 
           {/* Build / Plan mode toggle — single icon button, click flips mode */}
-          <div className="flex-1 h-full flex items-center justify-center min-w-0">
+          <div className="w-10 h-full flex items-center justify-center shrink-0">
             <button
               onClick={onToggleMode}
               title={mode === 'build' ? 'Build mode (click to switch to Plan)' : 'Plan mode (click to switch to Build)'}
@@ -175,6 +209,38 @@ const CoworkCapsule = ({
                 className={mode === 'build' ? 'w-4.5 h-4.5' : 'w-4 h-4'}
                 style={isDark ? undefined : { filter: 'invert(1)' }}
               />
+            </button>
+          </div>
+
+          <div className={`w-[0.5px] h-5 ${dividerColor} shrink-0`} />
+
+          {/* Workspace / folder slot — click to connect, hover X to disconnect when connected */}
+          <div className="w-10 h-full flex items-center justify-center shrink-0">
+            <button
+              onClick={handleFolderClick}
+              onMouseEnter={() => setIsHoveringFolder(true)}
+              onMouseLeave={() => setIsHoveringFolder(false)}
+              title={folderTitle}
+              className={`w-full h-full flex items-center justify-center hover:opacity-70 transition-opacity duration-200 ${isFolderConnecting ? 'cursor-default' : 'cursor-pointer'}`}
+            >
+              {isFolderConnected && isHoveringFolder ? (
+                <div className={`w-6.25 h-6.25 rounded-full flex items-center justify-center ${hoverCircleBg}`}>
+                  <img src={plusIcon} alt="Disconnect" className="w-5 h-5 transform rotate-45" />
+                </div>
+              ) : (
+                <img
+                  src={WorkspaceWhite}
+                  alt="Workspace"
+                  className="w-4.5 h-4.5"
+                  style={
+                    isFolderConnected
+                      ? { filter: FOLDER_BLUE_FILTER }
+                      : isFolderConnecting
+                        ? (isDark ? { opacity: 0.5 } : { filter: 'invert(1)', opacity: 0.5 })
+                        : (isDark ? undefined : { filter: 'invert(1)' })
+                  }
+                />
+              )}
             </button>
           </div>
 
