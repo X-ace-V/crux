@@ -179,12 +179,6 @@ const CategoryPillBars = ({
             color={CATEGORY_COLORS.input}
           />
         )}
-        {subsWithData.length > 0 && (
-          <p className="text-[11px] italic text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mt-1">
-            Sub-distribution is estimated. Percentages are each component's
-            share of total input tokens.
-          </p>
-        )}
       </Section>
 
       <Section title={CATEGORY_LABELS.output} cost={outputCost}>

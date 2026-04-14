@@ -7,7 +7,7 @@
  * into the model's detailed breakdown.
  */
 
-import { memo, useMemo } from "react";
+import { memo } from "react";
 import type { ModelTotalUsage } from "../../../api/coworkApi";
 import { MODEL_PROVIDERS } from "../../chat/ModelSelectMenu";
 import { useTheme } from "../../../context/ThemeContext";
@@ -16,7 +16,6 @@ import {
   CATEGORY_LABELS,
   formatCost,
   formatTokens,
-  providerShade,
 } from "./usageColors";
 
 interface ModelSegmentedPillListProps {
@@ -31,6 +30,11 @@ interface SegmentDef {
 }
 
 const MIN_VISIBLE_PCT = 8;
+// Floor width (in % of the filled area) given to every non-zero segment so
+// categories with tiny shares — e.g. 0.3% reasoning — still render a visible
+// band. Segments with larger actual shares get their floor plus a proportional
+// cut of the remaining space, so relative ordering stays obvious.
+const SEGMENT_FLOOR_PCT = 6;
 
 const buildSegments = (usage: ModelTotalUsage): SegmentDef[] => [
   { key: "input", value: usage.inputTokens },
@@ -41,6 +45,24 @@ const buildSegments = (usage: ModelTotalUsage): SegmentDef[] => [
     value: (usage.cacheReadTokens || 0) + (usage.cacheWriteTokens || 0),
   },
 ];
+
+// Allocate segment widths (% of the filled area) so every non-zero segment
+// gets at least SEGMENT_FLOOR_PCT while the remaining space is distributed
+// proportionally to token counts. Preserves ordering — a 5× bigger category
+// still looks ~5× bigger visually.
+const allocateSegmentWidths = (segments: SegmentDef[]): Map<string, number> => {
+  const widths = new Map<string, number>();
+  const visible = segments.filter((s) => s.value > 0);
+  if (visible.length === 0) return widths;
+  const sum = visible.reduce((s, d) => s + d.value, 0);
+  const floorTotal = Math.min(100, visible.length * SEGMENT_FLOOR_PCT);
+  const floorEach = floorTotal / visible.length;
+  const remaining = 100 - floorTotal;
+  for (const seg of visible) {
+    widths.set(seg.key, floorEach + (seg.value / sum) * remaining);
+  }
+  return widths;
+};
 
 const SegmentedPill = ({
   segments,
@@ -53,7 +75,6 @@ const SegmentedPill = ({
   maxModelTotal: number;
   grandTotal: number;
 }) => {
-  const sum = segments.reduce((s, d) => s + d.value, 0);
   // sqrt-scale vs. the biggest model so small-usage models stay visible
   // while the largest still fills the whole bar. Strict ordering preserved.
   const ratio = maxModelTotal > 0 ? Math.min(1, modelTotal / maxModelTotal) : 0;
@@ -61,6 +82,7 @@ const SegmentedPill = ({
   const displayPct = modelTotal > 0 ? Math.max(scaled, MIN_VISIBLE_PCT) : 0;
   const realPct =
     grandTotal > 0 ? ((modelTotal / grandTotal) * 100).toFixed(1) : "0.0";
+  const segmentWidths = allocateSegmentWidths(segments);
 
   return (
     <div
@@ -72,13 +94,13 @@ const SegmentedPill = ({
         style={{ width: `${displayPct}%` }}
       >
         {segments.map((seg) => {
-          const pct = sum > 0 ? (seg.value / sum) * 100 : 0;
-          if (pct <= 0) return null;
+          const width = segmentWidths.get(seg.key);
+          if (!width) return null;
           return (
             <div
               key={seg.key}
               style={{
-                width: `${pct}%`,
+                width: `${width}%`,
                 backgroundColor: CATEGORY_COLORS[seg.key],
               }}
               title={`${CATEGORY_LABELS[seg.key]}: ${formatTokens(seg.value)}`}
@@ -112,22 +134,6 @@ const ModelSegmentedPillList = ({
     0,
   );
 
-  // Per-model shade: each model's color is a shade of its provider's base
-  // hue. Assigned by the model's index within its provider group (sorted
-  // biggest-first), so the most-used model of each provider gets the
-  // deepest shade — identity + ranking at a glance.
-  const modelColorMap = useMemo(() => {
-    const perProviderIndex: Record<string, number> = {};
-    const map: Record<string, string> = {};
-    for (const { model, usage } of entries) {
-      const pid = usage.provider || "unknown";
-      const idx = perProviderIndex[pid] ?? 0;
-      perProviderIndex[pid] = idx + 1;
-      map[model] = providerShade(pid, idx);
-    }
-    return map;
-  }, [entries]);
-
   if (entries.length === 0) {
     return (
       <div className="flex items-center justify-center py-10">
@@ -155,11 +161,6 @@ const ModelSegmentedPillList = ({
             onClick={() => onModelClick(model)}
             className="group flex items-center gap-3 w-full text-left cursor-pointer hover:opacity-90 transition-opacity"
           >
-            <span
-              className="w-1 h-6 rounded-full shrink-0"
-              style={{ backgroundColor: modelColorMap[model] }}
-              aria-hidden="true"
-            />
             <div className="flex items-center gap-2 w-44 md:w-56 shrink-0 min-w-0">
               {icon && (
                 <img src={icon} alt="" className="w-4 h-4 object-contain shrink-0" />
