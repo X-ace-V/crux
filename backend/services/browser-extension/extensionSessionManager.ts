@@ -132,6 +132,8 @@ const startExtensionOpencodeServer = (
         OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig),
         CRUX_SELECTED_MODEL: sessionState.currentModel || '',
         CRUX_SELECTED_PROVIDER: sessionState.currentProvider || '',
+        CRUX_USERNAME: sessionState.username || '',
+        CRUX_BACKEND_PORT: String(process.env.PORT || 3000),
       },
     });
 
