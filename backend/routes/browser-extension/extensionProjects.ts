@@ -4,6 +4,9 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { extensionState, getUserProjects, getUserSessions, type ExtensionProject, type ExtensionSession } from '../../services/browser-extension/extensionState.js';
+import { warmExtensionSession } from '../../services/browser-extension/extensionSessionManager.js';
+import { getAllProviderKeys } from '../../services/storage/apiKeys.js';
+import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 
 // GET /agent/projects
 export const listProjectsRoute = async (req: FastifyRequest, reply: FastifyReply) => {
@@ -159,6 +162,16 @@ export const createProjectSessionRoute = async (
   };
 
   extensionState.sessions.set(sessionId, session);
+
+  // Pre-spawn OpenCode + Chrome MCP in the background so the first message
+  // lands on a warm session. Use the first available provider as a placeholder —
+  // the chat handler reconciles the real provider/model on first message.
+  const keys = getAllProviderKeys(username);
+  if (keys.length > 0) {
+    const warmupProvider = keys[0].id;
+    const warmupModel = getDefaultModelForProvider(warmupProvider) || '';
+    warmExtensionSession(sessionId, projectId, warmupProvider, warmupModel, username, userId);
+  }
 
   return {
     session: {

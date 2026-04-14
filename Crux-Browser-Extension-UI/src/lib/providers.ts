@@ -28,7 +28,7 @@ const PROVIDERS: Record<string, ProviderMeta> = {
   },
   grok: {
     name: 'Grok',
-    providerId: 'grok',
+    providerId: 'xai',
     darkIcon: '/assets/grok-white.svg',
     lightIcon: '/assets/grok-black.svg',
   },

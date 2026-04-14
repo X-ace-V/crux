@@ -7,7 +7,7 @@ import { createLogger } from '../../utils/logger.js';
 const log = createLogger('API_KEYS');
 
 const VALID_PROVIDERS = [
-  'openai', 'anthropic', 'google', 'grok',
+  'openai', 'anthropic', 'google', 'xai',
   'groq', 'openrouter', 'tavily',
 ] as const;
 
@@ -38,6 +38,16 @@ const loadModels = (userId?: string): ModelsData => {
   if (cached && cached.expiresAt > Date.now()) return cached.data;
 
   const data = safeReadJSON<ModelsData>(getModelsPath(userId), {});
+
+  // One-shot migration: provider ID renamed from 'grok' → 'xai' to match
+  // OpenCode/models.dev canonical naming. Move any legacy entry on first load.
+  if (data.grok && !data.xai) {
+    data.xai = data.grok;
+    delete data.grok;
+    safeWriteJSON(getModelsPath(userId), data);
+    log.info('Migrated legacy API key entry: grok → xai');
+  }
+
   modelsCache.set(key, { data, expiresAt: Date.now() + MODELS_CACHE_TTL });
   return data;
 };

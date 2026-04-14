@@ -7,6 +7,7 @@ import TopBar from './components/TopBar';
 import WelcomeScreen from './components/WelcomeScreen';
 import ChatView from './components/ChatView';
 import ChatInput from './components/ChatInput';
+import { fetchJSON } from './lib/api';
 
 function AppContent() {
   const { isAuthenticated, isLoading: authLoading } = useAuth();
@@ -14,6 +15,7 @@ function AppContent() {
   const { theme } = useTheme();
   const hasMsgs = messages.length > 0;
   const errorTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const warmupFiredRef = useRef(false);
 
   useEffect(() => {
     clearTimeout(errorTimerRef.current);
@@ -22,6 +24,18 @@ function AppContent() {
     }
     return () => clearTimeout(errorTimerRef.current);
   }, [error, clearError]);
+
+  // Pre-spawn OpenCode + Chrome MCP the moment we know the user is authenticated,
+  // mirroring the desktop app's POST /api/start-session on mount. The backend
+  // warms the user's most-recent session in the background so the first chat
+  // message lands on an already-warm server instead of paying spawn cost.
+  useEffect(() => {
+    if (authLoading || !isAuthenticated || warmupFiredRef.current) return;
+    warmupFiredRef.current = true;
+    fetchJSON('POST', '/agent/start-session').catch(() => {
+      // Warmup is best-effort — failures are logged server-side.
+    });
+  }, [isAuthenticated, authLoading]);
 
   // Drag-and-drop state (same pattern as desktop ChatPage.tsx)
   const [isDragging, setIsDragging] = useState(false);

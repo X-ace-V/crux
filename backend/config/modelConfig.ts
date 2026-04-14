@@ -70,16 +70,20 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'gemini-2.5-pro', 'gemini-2.5-flash',
   ],
   anthropic: [
-    'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-opus-4.5',
-    'claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-1',
-    'claude-opus-4', 'claude-sonnet-4',
+    'claude-opus-4-6', 'claude-sonnet-4-6',
+    'claude-opus-4-5', 'claude-sonnet-4-5', 'claude-haiku-4-5',
+    'claude-opus-4-1',
+    'claude-sonnet-4-0', 'claude-opus-4-0',
   ],
   openai: [
     'gpt-5.3-codex', 'gpt-5.2', 'gpt-5.2-pro', 'gpt-5.2-codex',
     'gpt-5.1', 'gpt-5.1-codex', 'gpt-5.1-codex-max', 'gpt-5.1-codex-mini',
     'gpt-5', 'gpt-5-codex', 'gpt-5-pro',
   ],
-  grok: ['grok-4', 'grok-code-fast-1', 'grok-4-fast', 'grok-4.1-fast'],
+  xai: [
+    'grok-4', 'grok-4-fast-reasoning', 'grok-4-fast-non-reasoning',
+    'grok-code-fast-1', 'grok-3-mini',
+  ],
   groq: [
     'meta-llama/llama-4-maverick-17b-128e-instruct',
     'meta-llama/llama-4-scout-17b-16e-instruct',

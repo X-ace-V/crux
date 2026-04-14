@@ -27,7 +27,7 @@ export const PROVIDER_ENDPOINTS: Record<string, string> = {
   google: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
   openai: 'https://api.openai.com/v1/chat/completions',
   anthropic: 'https://api.anthropic.com/v1/messages',
-  grok: 'https://api.x.ai/v1/chat/completions',
+  xai: 'https://api.x.ai/v1/chat/completions',
   groq: 'https://api.groq.com/openai/v1/chat/completions',
   openrouter: 'https://openrouter.ai/api/v1/chat/completions',
 };
@@ -36,12 +36,12 @@ export const SUMMARY_MODELS: Record<string, string> = {
   google: 'gemini-2.5-flash',
   openai: 'gpt-4o-mini',
   anthropic: 'claude-haiku-4-5-20251001',
-  grok: 'grok-3-mini-fast',
+  xai: 'grok-code-fast-1',
   groq: 'gemma2-9b-it',
   openrouter: 'openai/gpt-oss-20b',
 };
 
-const SUMMARY_PROVIDER_PRIORITY = ['google', 'openai', 'anthropic', 'grok', 'groq', 'openrouter'] as const;
+const SUMMARY_PROVIDER_PRIORITY = ['google', 'openai', 'anthropic', 'xai', 'groq', 'openrouter'] as const;
 
 // ── LLM Helpers ──
 

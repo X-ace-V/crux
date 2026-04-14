@@ -21,6 +21,7 @@ import {
   historyRoute,
   claudeInfoRoute,
 } from './extensionSessions.js';
+import { startExtensionSessionRoute } from './extensionWarmup.js';
 import { startExtensionHeartbeat } from '../../services/browser-extension/extensionSse.js';
 import { requireAuth } from '../../auth/authMiddleware.js';
 import { rl } from '../../middleware/rateLimit.js';
@@ -35,6 +36,9 @@ export const registerBrowserExtensionRoutes = (fastify: FastifyInstance): void =
     if (!req.url.startsWith('/agent/')) return;
     await requireAuth(req, reply);
   });
+
+  // ── Warmup ──
+  fastify.post('/agent/start-session', { config: { rateLimit: rl('read') } }, startExtensionSessionRoute);
 
   // ── Engines ──
   fastify.get('/agent/engines', { config: { rateLimit: rl('read') } }, enginesRoute);

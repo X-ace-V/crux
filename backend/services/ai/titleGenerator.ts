@@ -11,8 +11,8 @@ const log = createLogger('TITLE');
 
 const DEFAULT_TITLE = 'New conversation';
 const MAX_TITLE_LENGTH = 60;
-const MIN_TITLE_WORDS = 3;
-const MAX_TITLE_WORDS = 6;
+const MIN_TITLE_WORDS = 2;
+const MAX_TITLE_WORDS = 4;
 const TITLE_MAX_TOKENS = 80;
 
 // ── Prompt ──
@@ -67,8 +67,8 @@ Your output must be:
 const TITLE_MODELS: Record<string, string> = {
   google: 'gemini-2.5-flash-lite',
   openai: 'gpt-5-nano',
-  anthropic: 'claude-3-haiku',
-  grok: 'grok-4.1-fast',
+  anthropic: 'claude-haiku-4-5-20251001',
+  xai: 'grok-code-fast-1',
   groq: 'gemma2-9b-it',
   openrouter: 'google/gemini-2.5-flash-lite',
 };

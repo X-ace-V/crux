@@ -12,6 +12,7 @@ import { validatePasswordStrength } from './passwordValidation.js';
 import { registerForgotPasswordRoutes } from './forgotPassword.js';
 import { registerEmailVerificationRoutes, sendEmailVerification } from './emailVerification.js';
 import { prisma } from '../../lib/prisma.js';
+import { warmMostRecentSessionForUser } from '../../services/browser-extension/extensionSessionManager.js';
 
 const log = createLogger('AUTH');
 
@@ -117,6 +118,11 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
               event.record('user.signed_up', { method: request.url.split('/sign-up/')[1]?.split('?')[0] }, { user_id: json.user.id });
             } else if (request.url.includes('/sign-in/')) {
               event.record('user.signed_in', { method: request.url.split('/sign-in/')[1]?.split('?')[0] }, { user_id: json.user.id });
+              // Pre-spawn OpenCode for the user's most-recent extension session so
+              // the first message after login lands on a warm server.
+              if (json.user.slug) {
+                warmMostRecentSessionForUser(json.user.slug, json.user.id).catch(() => {});
+              }
             }
           } else if (response.status >= 400 && request.url.includes('/sign-in/')) {
             event.record('user.sign_in_failed', { status: response.status }, { level: 'warn' });

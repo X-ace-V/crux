@@ -22,11 +22,12 @@ import {
   getSession as getDbSession,
   updateOpencodeSessionId,
   getMessagesPaginated,
+  listSessionsPaginated,
 } from './extensionDb.js';
-import axios from 'axios';
-import { killBridgeProcess, waitForBridge } from '../mcp/chromeBridge.js';
+import { killBridgeProcess, waitForBridge, isBridgeAlive } from '../mcp/chromeBridge.js';
 import { createLogger } from '../../utils/logger.js';
 import { event } from '../analytics/index.js';
+import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 
 const log = createLogger('EXT-SESSION-MGR');
 const BROWSER_PLUGIN_URL = new URL('../../custom-plugin/browser-tools.ts', import.meta.url).href;
@@ -34,9 +35,6 @@ const OPENCODE_MCP_TIMEOUT_MS = 120000;
 const OPENCODE_STARTUP_GRACE_MS = 10000;
 const BRIDGE_INITIAL_RESPAWN_TIMEOUT_MS = 15000;
 const BRIDGE_READY_POLL_INTERVAL_MS = 500;
-const MCP_PREWARM_TIMEOUT_MS = 10000;
-const MCP_TOOLS_LIST_TIMEOUT_MS = 25000;
-const BRIDGE_POST_WARMUP_TIMEOUT_MS = 10000;
 const EXTENSION_MCP_TIMEOUT_MS = 30000;
 
 const PROVIDER_API_KEY_ENV_BY_ID: Record<string, string> = {
@@ -44,7 +42,7 @@ const PROVIDER_API_KEY_ENV_BY_ID: Record<string, string> = {
   openai: 'OPENAI_API_KEY',
   anthropic: 'ANTHROPIC_API_KEY',
   deepseek: 'DEEPSEEK_API_KEY',
-  grok: 'GROK_API_KEY',
+  xai: 'XAI_API_KEY',
   qwen: 'QWEN_API_KEY',
   moonshot: 'MOONSHOT_API_KEY',
   minimax: 'MINIMAX_API_KEY',
@@ -53,6 +51,12 @@ const PROVIDER_API_KEY_ENV_BY_ID: Record<string, string> = {
 // Per-user session rotation — keyed by username
 const currentSessionByUser = new Map<string, string>();
 const previousSessionByUser = new Map<string, string>();
+
+// In-flight warmup promises keyed by sessionId. Lets login/new-chat pre-spawn
+// OpenCode in the background while the user is still reading/typing — when the
+// first chat arrives, getOrCreateExtensionSession awaits the in-flight promise
+// instead of duplicating the work.
+const warmupInFlight = new Map<string, Promise<ExtensionSession>>();
 
 const buildExtensionOpencodeConfig = () => ({
   permission: {
@@ -206,8 +210,9 @@ export const getOrCreateExtensionSession = async (
   if (existingSession && username && existingSession.username && existingSession.username !== username) {
     throw new Error('Session belongs to a different user');
   }
+  // Fast path: fully initialized session — just reconcile provider/model and return
   if (existingSession?.opencodeState?.client && existingSession.opencodeState.serverProcess) {
-    if (existingSession.provider !== provider || existingSession.model !== model) {
+    if (provider && model && (existingSession.provider !== provider || existingSession.model !== model)) {
       existingSession.provider = provider;
       existingSession.model = model;
       const key = getProviderKey(provider, username);
@@ -223,9 +228,44 @@ export const getOrCreateExtensionSession = async (
     return existingSession;
   }
 
+  // Warmup-in-flight dedupe: if another caller (login hook, new-chat hook) is
+  // already spawning this session, await their work instead of duplicating it.
+  const inFlight = warmupInFlight.get(sessionId);
+  if (inFlight) {
+    const warmed = await inFlight;
+    // Reconcile provider/model after warmup — warmup may have used placeholders
+    if (provider && model && (warmed.provider !== provider || warmed.model !== model)) {
+      warmed.provider = provider;
+      warmed.model = model;
+      const key = getProviderKey(provider, username);
+      if (key && warmed.opencodeState?.client) {
+        try {
+          await authenticate(warmed.opencodeState, provider, key);
+        } catch (err) {
+          log.warn(`Post-warmup re-auth failed for ${provider}:`, (err as Error).message);
+        }
+      }
+    }
+    return warmed;
+  }
+
+  const warmup = performWarmup(sessionId, projectId, provider, model, username, userId);
+  warmupInFlight.set(sessionId, warmup);
+  warmup.finally(() => warmupInFlight.delete(sessionId));
+  return warmup;
+};
+
+async function performWarmup(
+  sessionId: string,
+  projectId: string,
+  provider: string,
+  model: string,
+  username?: string,
+  userId?: string | null,
+): Promise<ExtensionSession> {
   await rotateActiveSession(username || '', sessionId);
 
-  log.info(`Creating extension session: ${sessionId} (${provider}/${model})`);
+  log.info(`Creating extension session: ${sessionId} (${provider || '-'}/${model || '-'})`);
 
   const placeholderSession = extensionState.sessions.get(sessionId);
   const existingSseClients = placeholderSession?.sseClients || new Set();
@@ -371,43 +411,22 @@ export const getOrCreateExtensionSession = async (
     }
     throw err;
   }
-};
+}
 
 async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void> {
   if (!sessionState.client) return;
 
-  await killBridgeProcess();
-  const bridgeReady = await waitForBridge(BRIDGE_INITIAL_RESPAWN_TIMEOUT_MS, BRIDGE_READY_POLL_INTERVAL_MS);
-  if (!bridgeReady) {
-    log.warn('Chrome bridge did not respawn within 15s — browser tools may not work');
-  }
-
-  const proxyUrl = `http://127.0.0.1:${PORT}/api/chrome-mcp`;
-  try {
-    log.info('Pre-warming Chrome MCP tools/list via proxy...');
-    const initializeResponse = await axios.post(proxyUrl, {
-      jsonrpc: '2.0', id: 1, method: 'initialize',
-      params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'crux-prewarm', version: '1.0' } },
-    }, {
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream' },
-      timeout: MCP_PREWARM_TIMEOUT_MS, responseType: 'text', validateStatus: () => true,
-    });
-    const warmupSessionId = initializeResponse.headers['mcp-session-id'] as string || '';
-    if (warmupSessionId) {
-      await axios.post(proxyUrl, {
-        jsonrpc: '2.0', id: 2, method: 'tools/list', params: {},
-      }, {
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream', 'mcp-session-id': warmupSessionId },
-        timeout: MCP_TOOLS_LIST_TIMEOUT_MS, responseType: 'text', validateStatus: () => true,
-      });
-      log.info('Pre-warm complete — proxy cache populated');
+  // Only respawn the bridge if it isn't already alive. Previously this killed
+  // a healthy bridge and waited up to 15s for respawn — the single biggest
+  // source of cold-start latency on first message.
+  const alreadyAlive = await isBridgeAlive();
+  if (!alreadyAlive) {
+    await killBridgeProcess();
+    const bridgeReady = await waitForBridge(BRIDGE_INITIAL_RESPAWN_TIMEOUT_MS, BRIDGE_READY_POLL_INTERVAL_MS);
+    if (!bridgeReady) {
+      log.warn('Chrome bridge did not come up within 15s — browser tools may not work');
     }
-  } catch (err) {
-    log.debug(`Pre-warm failed (non-critical): ${(err as Error)?.message}`);
   }
-
-  await killBridgeProcess();
-  await waitForBridge(BRIDGE_POST_WARMUP_TIMEOUT_MS, BRIDGE_READY_POLL_INTERVAL_MS);
 
   const chromeMcpConfig = {
     type: 'remote' as const,
@@ -451,6 +470,52 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
     }
   }
 }
+
+// Fire-and-forget warmup. Used by login + new-chat hooks so the OpenCode server,
+// provider auth, and Chrome MCP are all ready before the user sends their first
+// message. Errors are logged but never propagate — the chat handler will hit
+// the same code path on first message and surface any real failure there.
+export const warmExtensionSession = (
+  sessionId: string,
+  projectId: string,
+  provider: string,
+  model: string,
+  username: string,
+  userId: string | null,
+): void => {
+  getOrCreateExtensionSession(sessionId, projectId, provider, model, username, userId)
+    .then(() => log.info(`Warmup complete for ${sessionId}`))
+    .catch((err) => log.warn(`Warmup failed for ${sessionId}:`, (err as Error)?.message));
+};
+
+// Kicks off warmup for the user's most-recent extension session after login.
+// Skips if the user has no stored API keys (OpenCode would be useless) or no
+// prior sessions (the new-chat flow will warm on demand).
+export const warmMostRecentSessionForUser = async (
+  username: string,
+  userId: string | null,
+): Promise<void> => {
+  try {
+    const keys = getAllProviderKeys(username);
+    if (keys.length === 0) {
+      log.debug('No API keys for user — skipping login warmup');
+      return;
+    }
+    const { sessions } = listSessionsPaginated(username, 1);
+    if (sessions.length === 0) {
+      log.debug('No prior extension sessions — skipping login warmup');
+      return;
+    }
+    const session = sessions[0];
+    const provider = session.provider || keys[0].id;
+    const model = session.model || getDefaultModelForProvider(provider) || '';
+    const projectId = session.projectId || 'default';
+    log.info(`Login warmup: kicking off for most-recent session ${session.id}`);
+    warmExtensionSession(session.id, projectId, provider, model, username, userId);
+  } catch (err) {
+    log.warn('Login warmup failed to initiate:', (err as Error)?.message);
+  }
+};
 
 export const getExtensionSession = (sessionId: string, username?: string): ExtensionSession | undefined => {
   if (username) return getSessionForUser(sessionId, username);
