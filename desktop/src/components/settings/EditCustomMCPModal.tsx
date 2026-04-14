@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, memo} from "react";
 import { updateCustomMCPApi } from "../../api/coworkApi";
+import { classifyError } from "../../utils/errors/classifier";
 import type { MCPFullInfo } from "../../types/cowork";
 
 interface EditCustomMCPModalProps {
@@ -102,6 +103,13 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
     }
   };
 
+  const extractErrorMessage = (err: unknown, fallback: string): string => {
+    const axiosData = (err as any)?.response?.data;
+    if (axiosData?.error && typeof axiosData.error === 'string') return axiosData.error;
+    const raw = err instanceof Error ? err.message : fallback;
+    return classifyError(raw).message;
+  };
+
   const handleSave = useCallback(async () => {
     if (!mcp) return;
 
@@ -122,8 +130,8 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
         });
         onUpdated();
         onClose();
-      } catch (err: any) {
-        setError(err?.message || "Failed to update connector");
+      } catch (err: unknown) {
+        setError(extractErrorMessage(err, "Failed to update connector"));
       } finally {
         setIsUpdating(false);
       }
@@ -148,8 +156,8 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
           });
           onUpdated();
           onClose();
-        } catch (err: any) {
-          setError(err?.message || "Failed to update connector");
+        } catch (err: unknown) {
+          setError(extractErrorMessage(err, "Failed to update connector"));
         } finally {
           setIsUpdating(false);
         }
@@ -163,8 +171,8 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
           });
           onUpdated();
           onClose();
-        } catch (err: any) {
-          setError(err?.message || "Failed to update connector");
+        } catch (err: unknown) {
+          setError(extractErrorMessage(err, "Failed to update connector"));
         } finally {
           setIsUpdating(false);
         }

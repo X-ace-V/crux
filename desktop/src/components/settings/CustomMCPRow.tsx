@@ -3,6 +3,7 @@
 import { useState, memo} from "react";
 import { useTheme } from "../../context/ThemeContext";
 import { deleteCustomMCPApi } from "../../api/coworkApi";
+import { classifyError } from "../../utils/errors/classifier";
 import type { MCPFullInfo, MCPStatusItem } from "../../types/cowork";
 import WebWhite from "../../assets/web-white.svg";
 import WebBlack from "../../assets/web-black.svg";
@@ -33,7 +34,8 @@ const CustomMCPRow = ({ mcp, status, onEdit, onRefresh, onError }: CustomMCPRowP
       await deleteCustomMCPApi(mcp.id);
       onRefresh();
     } catch (err: any) {
-      onError(err?.message || `Failed to delete ${mcp.name}`);
+      const backendMsg = err?.response?.data?.error;
+      onError((typeof backendMsg === 'string' && backendMsg) || classifyError(err?.message || '').message || `Failed to delete ${mcp.name}`);
     } finally {
       setIsDeleting(false);
     }

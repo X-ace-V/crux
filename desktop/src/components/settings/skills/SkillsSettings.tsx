@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, memo} from "react";
 import { fetchAllSkills, fetchCustomSkills, deleteCustomSkillApi } from "../../../api/coworkApi";
+import { classifyError } from "../../../utils/errors/classifier";
 import type { SkillInfo, CustomSkillInfo } from "../../../api/coworkApi";
 import SkillCard from "./SkillCard";
 import SkillPreviewDialog from "./SkillPreviewDialog";
@@ -89,7 +90,8 @@ const SkillsSettings = () => {
       await deleteCustomSkillApi(skillId);
       await loadCustomSkills();
     } catch (err: any) {
-      setError(err?.message || "Failed to delete skill");
+      const backendMsg = err?.response?.data?.error;
+      setError((typeof backendMsg === 'string' && backendMsg) || classifyError(err?.message || '').message || "Failed to delete skill");
     } finally {
       setDeletingSkillId(null);
     }

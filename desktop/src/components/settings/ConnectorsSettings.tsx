@@ -201,10 +201,11 @@ const ConnectorsSettings = () => {
       }
       await loadMCPs();
     } catch (err: any) {
-      const raw = err?.message || `Failed to ${mcp.connected ? "disconnect" : "connect"} ${mcp.name}`;
+      const backendMsg = err?.response?.data?.error;
+      const raw = (typeof backendMsg === 'string' && backendMsg) || err?.message || `Failed to ${mcp.connected ? "disconnect" : "connect"} ${mcp.name}`;
       const classified = classifyError(raw);
       setError(raw);
-      showToast(classified.message, 'error');
+      showToast(backendMsg || classified.message, 'error');
     } finally {
       if (!pollingRef.current) setConnectingId(null);
     }
@@ -258,7 +259,8 @@ const ConnectorsSettings = () => {
       setApiKeyInput("");
       await loadMCPs();
     } catch (err: any) {
-      setApiKeyError(err?.message || 'Connection failed. The URL may be invalid or expired.');
+      const backendMsg = err?.response?.data?.error;
+      setApiKeyError((typeof backendMsg === 'string' && backendMsg) || classifyError(err?.message || '').message || 'Connection failed. The URL may be invalid or expired.');
     } finally {
       setApiKeySubmitting(false);
     }

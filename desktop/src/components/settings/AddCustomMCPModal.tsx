@@ -5,6 +5,7 @@
 
 import { useState, useEffect, useCallback, memo} from "react";
 import { addCustomMCPApi } from "../../api/coworkApi";
+import { classifyError } from "../../utils/errors/classifier";
 
 interface AddCustomMCPModalProps {
   isOpen: boolean;
@@ -110,6 +111,13 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
     }
   };
 
+  const extractErrorMessage = (err: unknown, fallback: string): string => {
+    const axiosData = (err as any)?.response?.data;
+    if (axiosData?.error && typeof axiosData.error === 'string') return axiosData.error;
+    const raw = err instanceof Error ? err.message : fallback;
+    return classifyError(raw).message;
+  };
+
   const handleAdd = useCallback(async () => {
     if (mode === "simple") {
       if (!simpleName.trim() || !simpleUrl.trim()) return;
@@ -130,8 +138,8 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
         });
         onAdded();
         onClose();
-      } catch (err: any) {
-        setError(err?.message || "Failed to add custom connector");
+      } catch (err: unknown) {
+        setError(extractErrorMessage(err, "Failed to add custom connector"));
       } finally {
         setIsAdding(false);
       }
@@ -157,8 +165,8 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
         });
         onAdded();
         onClose();
-      } catch (err: any) {
-        setError(err?.message || "Failed to add custom connector");
+      } catch (err: unknown) {
+        setError(extractErrorMessage(err, "Failed to add custom connector"));
       } finally {
         setIsAdding(false);
       }

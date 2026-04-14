@@ -3,6 +3,7 @@
 import { useEffect, useState, memo} from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { fetchCustomSkillContent, updateSkillContentApi } from "../../../api/coworkApi";
+import { classifyError } from "../../../utils/errors/classifier";
 import DocsWhite from "../../../assets/docs-white.svg";
 
 interface SkillEditDialogProps {
@@ -68,7 +69,8 @@ const SkillEditDialog = ({ skillId, onClose, onSaved }: SkillEditDialogProps) =>
       onSaved();
       onClose();
     } catch (err: any) {
-      setError(err?.message || "Failed to save skill content");
+      const backendMsg = err?.response?.data?.error;
+      setError((typeof backendMsg === 'string' && backendMsg) || classifyError(err?.message || '').message || "Failed to save skill content");
     } finally {
       setSaving(false);
     }

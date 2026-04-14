@@ -34,6 +34,7 @@ import ApiKeyToast from '../components/ApiKeyToast';
 import { API_BASE_URL } from '../api/axiosClient';
 import { getAvailableImageGenOptions } from '../components/chat/ModelSelectMenu';
 import * as userStorage from '../utils/userStorage';
+import { classifyError } from '../utils/errors/classifier';
 
 const CoworkContext = createContext<CoworkContextType | null>(null);
 
@@ -424,7 +425,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           throw new Error(response.error || 'Failed to initialize session');
         }
       } catch (err) {
-        const message = (err as any)?.response?.data?.error || (err instanceof Error ? err.message : 'Failed to connect folder');
+        const backendMsg = (err as any)?.response?.data?.error;
+        const message = (typeof backendMsg === 'string' && backendMsg) || classifyError(err instanceof Error ? err.message : '').message || 'Failed to connect folder';
         session.setError(message);
         console.error('[Cowork] Connect folder error:', message);
       } finally {
@@ -514,7 +516,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         );
       } catch (err) {
         const rawError = (err as any)?.response?.data?.error;
-        const message = typeof rawError === 'string' ? rawError : rawError?.message || (err instanceof Error ? err.message : 'Failed to send message');
+        const backendMsg = typeof rawError === 'string' ? rawError : rawError?.message;
+        const message = backendMsg || classifyError(err instanceof Error ? err.message : '').message || 'Failed to send message';
 
         // API key errors: show toast and remove the user message (don't pollute chat).
         // Only match when there IS a server response (has status code) — otherwise

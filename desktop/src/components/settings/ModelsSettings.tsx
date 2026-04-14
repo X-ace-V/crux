@@ -6,6 +6,7 @@ import { useCowork } from "../../context/CoworkContext";
 import { fetchProviders, saveProviderKeyApi, deleteProviderKeyApi } from "../../api/coworkApi";
 import type { ProviderStatus } from "../../types/cowork";
 import useIsMobile from "../../hooks/useIsMobile";
+import { classifyError } from "../../utils/errors/classifier";
 
 import OpenAIWhite from "../../assets/openai-white.svg";
 import OpenAIBlack from "../../assets/openai-black.svg";
@@ -129,6 +130,13 @@ const ModelsSettings = () => {
     setVisibleKeys((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const extractErrorMessage = (err: unknown, fallback: string): string => {
+    const axiosData = (err as any)?.response?.data;
+    if (axiosData?.error && typeof axiosData.error === 'string') return axiosData.error;
+    const raw = err instanceof Error ? err.message : fallback;
+    return classifyError(raw).message;
+  };
+
   const handleSave = async (id: string) => {
     const key = apiKeys[id];
     if (!key.trim()) return;
@@ -144,10 +152,7 @@ const ModelsSettings = () => {
       await loadProviders();
       coworkContext?.refreshProviders();
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to save key';
-      // Show simplified message for invalid keys
-      const isInvalidKey = message.toLowerCase().includes('invalid api key') || message.toLowerCase().includes('invalid') ;
-      showFeedback(id, 'error', isInvalidKey ? 'Invalid API key' : message);
+      showFeedback(id, 'error', extractErrorMessage(err, 'Failed to save key'));
     } finally {
       setSaving((prev) => ({ ...prev, [id]: false }));
     }
@@ -163,8 +168,7 @@ const ModelsSettings = () => {
       await loadProviders();
       coworkContext?.refreshProviders();
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to delete key';
-      showFeedback(id, 'error', message);
+      showFeedback(id, 'error', extractErrorMessage(err, 'Failed to delete key'));
     }
   };
 
