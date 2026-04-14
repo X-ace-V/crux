@@ -23,6 +23,7 @@ import {
   cancelGeneration as cancelGenerationApi,
   fetchProviders,
   startSession,
+  endSessionApi,
 } from '../api/coworkApi';
 import { useCoworkSession } from './coworkcontextutils/useCoworkSession';
 import { useEnvironment } from './EnvironmentContext';
@@ -31,6 +32,7 @@ import type { CoworkContextType } from './coworkcontextutils/coworkTypes';
 import type { ChatImage, SelectedModel, ProviderStatus } from '../types/cowork';
 import type { Message, Attachment } from '../types/chat';
 import ApiKeyToast from '../components/ApiKeyToast';
+import WorkspaceToast, { type WorkspaceToastKind } from '../components/WorkspaceToast';
 import { API_BASE_URL } from '../api/axiosClient';
 import { getAvailableImageGenOptions } from '../components/chat/ModelSelectMenu';
 import * as userStorage from '../utils/userStorage';
@@ -137,6 +139,18 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setApiKeyError(message);
     if (apiKeyErrorTimer.current) clearTimeout(apiKeyErrorTimer.current);
     apiKeyErrorTimer.current = setTimeout(() => setApiKeyError(null), 5000);
+  }, []);
+
+  // Workspace connect/disconnect lifecycle toast — auto-dismisses on success/idle states.
+  const [workspaceToast, setWorkspaceToast] = useState<{ kind: WorkspaceToastKind; message: string } | null>(null);
+  const workspaceToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showWorkspaceToast = useCallback((kind: WorkspaceToastKind, message: string, autoDismissMs?: number) => {
+    setWorkspaceToast({ kind, message });
+    if (workspaceToastTimer.current) clearTimeout(workspaceToastTimer.current);
+    if (autoDismissMs) {
+      workspaceToastTimer.current = setTimeout(() => setWorkspaceToast(null), autoDismissMs);
+    }
   }, []);
 
   const store = useSessionStore();
@@ -394,6 +408,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         return;
       }
 
+      showWorkspaceToast('connecting', `Connecting to ${name}...`);
+
       try {
         // Backend creates new session and returns the new sessionId
         const response = await initCoworkSession(
@@ -427,6 +443,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           }
 
           console.log('[Cowork] Folder connected:', name, 'New session:', response.sessionId);
+          showWorkspaceToast('connected', `Connected to ${name}`, 2500);
         } else {
           throw new Error(response.error || 'Failed to initialize session');
         }
@@ -435,20 +452,33 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         const message = (typeof backendMsg === 'string' && backendMsg) || classifyError(err instanceof Error ? err.message : '').message || 'Failed to connect folder';
         session.setError(message);
         console.error('[Cowork] Connect folder error:', message);
+        setWorkspaceToast(null);
       } finally {
         session.setIsInitializing(false);
       }
     },
-    [session.navigate, sse.clearToolEvents, sse.clearFileDiffs, sse.clearThinkingSteps, isOverlayMode, store, selectedModel]
+    [session.navigate, sse.clearToolEvents, sse.clearFileDiffs, sse.clearThinkingSteps, isOverlayMode, store, selectedModel, showWorkspaceToast]
   );
 
-  const disconnectFolder = useCallback(() => {
+  const disconnectFolder = useCallback(async () => {
+    const name = session.folderName;
+    const id = session.sessionId;
+    showWorkspaceToast('disconnecting', name ? `Disconnecting ${name}...` : 'Disconnecting workspace...');
+
+    // Frontend cleanup first so the UI feels instant
     session.setFolderPath(null);
     session.setFolderName(null);
     session.setError(null);
     sse.resetState();
-    console.log('[Cowork] Folder disconnected');
-  }, [sse.resetState]);
+
+    // Backend shutdown — best-effort. endSessionApi swallows its own errors.
+    if (id) {
+      await endSessionApi(id);
+    }
+
+    console.log('[Cowork] Folder disconnected:', name);
+    showWorkspaceToast('disconnected', name ? `Disconnected from ${name}` : 'Workspace disconnected', 2500);
+  }, [sse.resetState, session.folderName, session.sessionId, showWorkspaceToast]);
 
   const sendMessage = useCallback(
     async (text: string, images?: ChatImage[], attachments?: Attachment[], mcpId?: string, variant?: string) => {
@@ -726,6 +756,13 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       <RouteInfoContext.Provider value={setRouteInfo}>
         {children}
         {apiKeyError && <ApiKeyToast onClose={() => setApiKeyError(null)} />}
+        {workspaceToast && (
+          <WorkspaceToast
+            kind={workspaceToast.kind}
+            message={workspaceToast.message}
+            onClose={() => setWorkspaceToast(null)}
+          />
+        )}
       </RouteInfoContext.Provider>
       {sse.channelError && createPortal(
         <div
