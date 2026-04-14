@@ -21,7 +21,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   openai: 'Open AI',
   anthropic: 'Anthropic',
   google: 'Google',
-  grok: 'Grok',
+  xai: 'Grok',
   groq: 'Groq',
   openrouter: 'OpenRouter',
   tavily: 'Tavily',
@@ -49,7 +49,7 @@ const PROVIDER_VALIDATION: Record<string, {
       'anthropic-version': '2023-06-01',
     }),
   },
-  grok: {
+  xai: {
     url: () => 'https://api.x.ai/v1/models',
     headers: (key) => ({ 'Authorization': `Bearer ${key}` }),
   },
@@ -94,14 +94,30 @@ async function validateProviderKey(providerId: string, apiKey: string): Promise<
       return null;
     }
 
+    const providerName = PROVIDER_NAMES[providerId] || providerId;
+
     if (res.status === 401 || res.status === 403) {
-      return `Invalid API key for ${PROVIDER_NAMES[providerId] || providerId}`;
+      return `Invalid API key for ${providerName}`;
+    }
+    if (res.status === 429) {
+      return `${providerName} rate limit reached. Try again in a moment.`;
     }
 
-    const body = typeof res.data === 'string' ? res.data : JSON.stringify(res.data || '');
-    return `${PROVIDER_NAMES[providerId] || providerId} returned ${res.status}: ${body.slice(0, 200)}`;
+    log.warn(`${providerName} key validation returned ${res.status}:`, res.data);
+    return `Invalid API key for ${providerName}`;
   } catch (err) {
-    return `Failed to reach ${PROVIDER_NAMES[providerId] || providerId}: ${(err as Error).message}`;
+    const errMsg = (err as Error).message || '';
+    const providerName = PROVIDER_NAMES[providerId] || providerId;
+
+    if (/timeout|ETIMEDOUT/i.test(errMsg)) {
+      return `Could not verify key — ${providerName} took too long to respond. Try again.`;
+    }
+    if (/ECONNREFUSED|ENOTFOUND|network/i.test(errMsg)) {
+      return `Could not reach ${providerName}. Check your internet connection.`;
+    }
+
+    log.warn(`${providerName} key validation error:`, errMsg);
+    return `Could not verify key for ${providerName}. Try again.`;
   }
 }
 
