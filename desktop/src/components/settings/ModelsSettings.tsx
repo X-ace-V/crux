@@ -35,7 +35,7 @@ const MODEL_PROVIDERS: ModelProvider[] = [
   { id: "openai", name: "Open AI", darkIcon: OpenAIWhite, lightIcon: OpenAIBlack },
   { id: "anthropic", name: "Anthropic", darkIcon: Claude, lightIcon: Claude },
   { id: "google", name: "Google", darkIcon: Gemini, lightIcon: Gemini },
-  { id: "grok", name: "Grok", darkIcon: GrokWhite, lightIcon: GrokBlack },
+  { id: "xai", name: "Grok", darkIcon: GrokWhite, lightIcon: GrokBlack },
   { id: "groq", name: "Groq", darkIcon: GroqWhite, lightIcon: GroqBlack },
   { id: "openrouter", name: "OpenRouter", darkIcon: OpenRouterWhite, lightIcon: OpenRouterBlack },
 ];

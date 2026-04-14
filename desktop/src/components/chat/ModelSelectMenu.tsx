@@ -39,9 +39,10 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
   {
     id: 'anthropic', name: 'Anthropic', darkIcon: Claude, lightIcon: Claude,
     models: [
-      'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-opus-4.5',
-      'claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-1',
-      'claude-opus-4', 'claude-sonnet-4',
+      'claude-opus-4-6', 'claude-sonnet-4-6',
+      'claude-opus-4-5', 'claude-sonnet-4-5', 'claude-haiku-4-5',
+      'claude-opus-4-1',
+      'claude-sonnet-4-0', 'claude-opus-4-0',
     ],
   },
   {
@@ -52,8 +53,11 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
     ],
   },
   {
-    id: 'grok', name: 'Grok', darkIcon: GrokWhite, lightIcon: GrokBlack,
-    models: ['grok-4', 'grok-code-fast-1', 'grok-4-fast', 'grok-4.1-fast'],
+    id: 'xai', name: 'Grok', darkIcon: GrokWhite, lightIcon: GrokBlack,
+    models: [
+      'grok-4', 'grok-4-fast-reasoning', 'grok-4-fast-non-reasoning',
+      'grok-code-fast-1', 'grok-3-mini',
+    ],
   },
   {
     id: 'groq', name: 'Groq', darkIcon: GroqWhite, lightIcon: GroqBlack,
@@ -184,22 +188,23 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   // Anthropic — all Claude 4.x support extended thinking + vision
   'claude-opus-4-6': { reasoning: true, vision: true },
   'claude-sonnet-4-6': { reasoning: true, vision: true },
-  'claude-opus-4.5': { reasoning: true, vision: true },
+  'claude-opus-4-5': { reasoning: true, vision: true },
   'claude-sonnet-4-5': { reasoning: true, vision: true },
   'claude-haiku-4-5': { reasoning: true, vision: true },
   'claude-opus-4-1': { reasoning: true, vision: true },
-  'claude-opus-4': { reasoning: true, vision: true },
-  'claude-sonnet-4': { reasoning: true, vision: true },
+  'claude-opus-4-0': { reasoning: true, vision: true },
+  'claude-sonnet-4-0': { reasoning: true, vision: true },
   // Google — Gemini 3.x are thinking models with native multimodal input
   'gemini-3.1-pro-preview': { reasoning: true, vision: true },
   'gemini-3.1-flash-lite-preview': { reasoning: true, vision: true },
   'gemini-3-pro-preview': { reasoning: true, vision: true },
   'gemini-3-flash-preview': { reasoning: true, vision: true },
-  // Grok — all models have reasoning + vision except grok-code-fast-1 (text/code only)
+  // xAI Grok — all models have reasoning + vision except grok-code-fast-1 (text/code only)
   'grok-4': { reasoning: true, vision: true },
   'grok-code-fast-1': { reasoning: true },
-  'grok-4-fast': { reasoning: true, vision: true },
-  'grok-4.1-fast': { reasoning: true, vision: true },
+  'grok-4-fast-reasoning': { reasoning: true, vision: true },
+  'grok-4-fast-non-reasoning': { vision: true },
+  'grok-3-mini': { reasoning: true },
   // Groq-hosted — Llama 4 is natively multimodal; R1/QwQ are reasoning text-only
   'meta-llama/llama-4-maverick-17b-128e-instruct': { vision: true },
   'meta-llama/llama-4-scout-17b-16e-instruct': { vision: true },
@@ -300,12 +305,12 @@ export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
   'claude-opus-4-6':     { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
   'claude-sonnet-4-6':   { levels: ['low', 'medium', 'high'], default: 'high' },
   // Older Claude — manual budget_tokens, only high/max variants in OpenCode
-  'claude-opus-4.5':     { levels: ['high', 'max'], default: 'high' },
+  'claude-opus-4-5':     { levels: ['high', 'max'], default: 'high' },
   'claude-sonnet-4-5':   { levels: ['high', 'max'], default: 'high' },
   'claude-haiku-4-5':    { levels: ['high', 'max'], default: 'high' },
   'claude-opus-4-1':     { levels: ['high', 'max'], default: 'high' },
-  'claude-opus-4':       { levels: ['high', 'max'], default: 'high' },
-  'claude-sonnet-4':     { levels: ['high', 'max'], default: 'high' },
+  'claude-opus-4-0':     { levels: ['high', 'max'], default: 'high' },
+  'claude-sonnet-4-0':   { levels: ['high', 'max'], default: 'high' },
 
   // ── Google (direct) ──
   'gemini-3.1-pro-preview':        { levels: ['low', 'medium', 'high'], default: 'high' },

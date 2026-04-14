@@ -289,7 +289,30 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     const handleUserReady = () => {
       try {
         const stored = userStorage.getItem('cowork_selected_model');
-        const model = stored ? JSON.parse(stored) : null;
+        let model = stored ? JSON.parse(stored) : null;
+        if (model) {
+          let mutated = false;
+          // providerId rename: 'grok' → 'xai' (OpenCode/models.dev canonical ID)
+          if (model.providerId === 'grok') {
+            model = { ...model, providerId: 'xai' };
+            mutated = true;
+          }
+          // modelName rename: legacy IDs → canonical aliases
+          const MODEL_NAME_MIGRATIONS: Record<string, string> = {
+            'claude-sonnet-4':   'claude-sonnet-4-0',
+            'claude-opus-4':     'claude-opus-4-0',
+            'claude-opus-4.5':   'claude-opus-4-5',
+            'grok-4-fast':       'grok-4-fast-reasoning',
+            'grok-4.1-fast':     'grok-4-fast-reasoning',
+          };
+          if (model.modelName && MODEL_NAME_MIGRATIONS[model.modelName]) {
+            model = { ...model, modelName: MODEL_NAME_MIGRATIONS[model.modelName] };
+            mutated = true;
+          }
+          if (mutated) {
+            userStorage.setItem('cowork_selected_model', JSON.stringify(model));
+          }
+        }
         setSelectedModelState(model);
         selectedModelRef.current = model;
       } catch { /* ignore */ }
