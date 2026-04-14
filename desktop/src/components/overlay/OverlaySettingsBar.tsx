@@ -35,7 +35,7 @@ const OverlaySettingsBar = ({
   position = 'below',
   onDialogChange,
 }: OverlaySettingsBarProps) => {
-  const { coworkMode, setCoworkMode, isFolderConnected, connectFolder, disconnectFolder } = useCowork();
+  const { coworkMode, setCoworkMode, isFolderConnected, connectFolder, disconnectFolder, isAgentWorking } = useCowork();
   const [showConfirm, setShowConfirm] = useState(false);
 
   const handleNewChat = () => {
@@ -43,6 +43,7 @@ const OverlaySettingsBar = ({
   };
 
   const handleDesktopClick = () => {
+    if (isAgentWorking) return;
     setShowConfirm(true);
     onDialogChange?.(true);
   };
@@ -113,8 +114,13 @@ const OverlaySettingsBar = ({
           </button>
         )}
 
-        {/* Desktop Switch */}
-        <button onClick={handleDesktopClick} className={iconBtnClass} title="Desktop mode">
+        {/* Desktop Switch — disabled while agent works */}
+        <button
+          onClick={handleDesktopClick}
+          disabled={isAgentWorking}
+          className={`${iconBtnClass} ${isAgentWorking ? 'opacity-30 cursor-not-allowed hover:bg-transparent' : ''}`}
+          title={isAgentWorking ? 'Wait for the agent to finish before switching modes' : 'Desktop mode'}
+        >
           <img src={DesktopWhite} alt="Desktop" className="w-4 h-4" />
         </button>
 

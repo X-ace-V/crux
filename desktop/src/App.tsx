@@ -42,13 +42,14 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 
 function AppShell() {
   const { setOverlayMode } = useEnvironment();
-  const { sessionId } = useCowork();
+  const { sessionId, isAgentWorking } = useCowork();
   const navigate = useNavigate();
 
-  // Ctrl+Shift+Space (Cmd on macOS) enters overlay mode
+  // Ctrl+Shift+Space (Cmd on macOS) enters overlay mode — blocked while agent works
   const enterOverlay = useCallback(() => {
+    if (isAgentWorking) return;
     setOverlayMode(true, { sessionId });
-  }, [sessionId, setOverlayMode]);
+  }, [sessionId, setOverlayMode, isAgentWorking]);
   useOverlayShortcut(enterOverlay);
 
   // When the overlay closes, force-reload the session from DB (overlay may have added messages)

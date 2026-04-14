@@ -388,12 +388,18 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       session.setIsInitializing(true);
       session.setError(null);
 
+      if (!selectedModel) {
+        session.setError('Please select a model before connecting a folder.');
+        session.setIsInitializing(false);
+        return;
+      }
+
       try {
         // Backend creates new session and returns the new sessionId
         const response = await initCoworkSession(
           path,
-          selectedModel?.providerId || 'google',
-          selectedModel?.modelName || 'gemini-2.5-flash'
+          selectedModel.providerId,
+          selectedModel.modelName
         );
 
         if (response.success && response.sessionId) {
@@ -433,7 +439,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         session.setIsInitializing(false);
       }
     },
-    [session.navigate, sse.clearToolEvents, sse.clearFileDiffs, sse.clearThinkingSteps, isOverlayMode, store]
+    [session.navigate, sse.clearToolEvents, sse.clearFileDiffs, sse.clearThinkingSteps, isOverlayMode, store, selectedModel]
   );
 
   const disconnectFolder = useCallback(() => {
@@ -452,6 +458,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       // instead of sending — avoids false "API key not set" from the backend.
       if (sse.isConnected === false) {
         session.setError('network');
+        return;
+      }
+
+      if (!selectedModel) {
+        session.setError('Please select a model before sending a message.');
         return;
       }
 
@@ -507,8 +518,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           text,
           currentSessionId,
           coworkMode,
-          selectedModel?.modelName || 'gemini-2.5-flash',
-          selectedModel?.providerId || 'google',
+          selectedModel.modelName,
+          selectedModel.providerId,
           images,
           mcpId,
           selectedImageModel || undefined,

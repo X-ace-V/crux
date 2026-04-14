@@ -443,19 +443,19 @@ export const useCoworkSession = (sse: SSEDeps) => {
         });
 
         // Resume backend session
-        try {
-          setIsResuming(true);
-          const model = sse.getSelectedModel?.();
-          await resumeSessionApi(
-            id,
-            model?.providerId || 'google',
-            model?.modelName || 'gemini-2.5-flash'
-          );
-          console.log('[Cowork] Backend session resumed for:', id);
-        } catch (resumeErr) {
-          console.error('[Cowork] Failed to resume backend session:', resumeErr);
-        } finally {
-          setIsResuming(false);
+        const model = sse.getSelectedModel?.();
+        if (!model) {
+          console.warn('[Cowork] Skipping backend resume — no model selected. User must pick a model before sending.');
+        } else {
+          try {
+            setIsResuming(true);
+            await resumeSessionApi(id, model.providerId, model.modelName);
+            console.log('[Cowork] Backend session resumed for:', id);
+          } catch (resumeErr) {
+            console.error('[Cowork] Failed to resume backend session:', resumeErr);
+          } finally {
+            setIsResuming(false);
+          }
         }
       } else {
         // Session not found (404) — clear sessionId so downstream hooks

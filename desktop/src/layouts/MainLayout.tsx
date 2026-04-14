@@ -17,7 +17,7 @@ import useIsMobile from '../hooks/useIsMobile';
 
 const MainLayout = () => {
   const { toggleFiles, toggleDiffs, isOpen, computerTab, setOverlayMode, isSidebarExpanded, setSidebarExpanded } = useEnvironment();
-  const { sessionId, fileDiffs, toolEvents } = useCowork();
+  const { sessionId, fileDiffs, toolEvents, isAgentWorking } = useCowork();
   const { theme } = useTheme();
   const isMobile = useIsMobile();
   const location = useLocation();
@@ -55,12 +55,17 @@ const MainLayout = () => {
           {/* TOP RIGHT CONTROLS */}
           <div className="absolute top-2.5 right-5 z-50 flex items-center gap-4">
 
-            {/* Overlay Mode Toggle — hide on mobile, settings, and when side panels are open */}
+            {/* Overlay Mode Toggle — hide on mobile, settings, and when side panels are open. Disabled while agent works. */}
             {!isSettingsPage && !isOpen && !isMobile && (
               <button
-                onClick={() => setOverlayMode(true, { sessionId })}
-                className="w-5 h-5 flex items-center justify-center cursor-pointer opacity-40 hover:opacity-100 transition-all duration-200"
-                title="Overlay mode (Ctrl+Shift+Space)"
+                onClick={() => { if (!isAgentWorking) setOverlayMode(true, { sessionId }); }}
+                disabled={isAgentWorking}
+                className={`w-5 h-5 flex items-center justify-center transition-all duration-200 ${
+                  isAgentWorking
+                    ? 'opacity-25 cursor-not-allowed'
+                    : 'opacity-40 hover:opacity-100 cursor-pointer'
+                }`}
+                title={isAgentWorking ? 'Wait for the agent to finish before switching modes' : 'Overlay mode (Ctrl+Shift+Space)'}
               >
                 <img src={overlayIcon} alt="Overlay" className="w-full h-full" />
               </button>

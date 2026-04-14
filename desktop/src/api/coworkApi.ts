@@ -106,8 +106,8 @@ export const endSessionApi = async (sessionId: string): Promise<void> => {
 
 export const initCoworkSession = async (
   folderPath: string,
-  provider: string = 'google',
-  model: string = 'gemini-2.5-flash'
+  provider: string,
+  model: string
 ): Promise<InitResponse> => {
   const { data } = await api.post('/init', { folderPath, provider, model });
   return data;
@@ -116,9 +116,9 @@ export const initCoworkSession = async (
 export const sendAgentMessage = async (
   message: string,
   sessionId: string,
-  agent: 'build' | 'plan' = 'build',
-  model: string = 'gemini-2.5-flash',
-  provider: string = 'google',
+  agent: 'build' | 'plan',
+  model: string,
+  provider: string,
   images?: ChatImage[],
   mcpId?: string,
   imageModel?: string,
@@ -165,8 +165,8 @@ export const getUploadedImageUrl = (imageId: string): string => {
  */
 export const resumeSessionApi = async (
   sessionId: string,
-  provider: string = 'google',
-  model: string = 'gemini-2.5-flash'
+  provider: string,
+  model: string
 ): Promise<ResumeResponse> => {
   const { data } = await api.post(`/sessions/${sessionId}/resume`, { provider, model });
   return data;

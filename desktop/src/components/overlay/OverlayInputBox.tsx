@@ -660,7 +660,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             )}
 
             {/* Provider icon */}
-            {(isIdle || isActive) && providerIcon && (
+            {providerIcon && (
               <button
                 ref={modelBtnRef}
                 onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}

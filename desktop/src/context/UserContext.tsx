@@ -1,6 +1,6 @@
 /** Fetches the authenticated user on mount and broadcasts a storage-ready event for user-scoped contexts. */
 
-import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import { getSession, type AuthUser } from '../api/authApi';
 import { setActiveUserId } from '../utils/userStorage';
 
@@ -12,17 +12,34 @@ const UserContext = createContext<UserContextValue>({ user: null });
 
 export function UserProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const userIdRef = useRef<string | null>(null);
+
+  const refreshSession = useCallback(async () => {
+    const session = await getSession();
+    if (session?.user) {
+      // Skip work if the same user is already loaded (overlay re-activation case)
+      if (userIdRef.current === session.user.id) return;
+      userIdRef.current = session.user.id;
+      setUser(session.user);
+      setActiveUserId(session.user.id);
+      // Signal other contexts (Theme, Cowork) that user-scoped storage keys are ready
+      window.dispatchEvent(new Event('user-storage-ready'));
+    }
+  }, []);
 
   useEffect(() => {
-    getSession().then((session) => {
-      if (session?.user) {
-        setUser(session.user);
-        setActiveUserId(session.user.id);
-        // Signal other contexts (Theme, Cowork) that user-scoped storage keys are ready
-        window.dispatchEvent(new Event('user-storage-ready'));
-      }
+    refreshSession();
+  }, [refreshSession]);
+
+  // Overlay window is pre-created at app startup (before login), so its initial
+  // getSession() may return null. Re-check whenever the overlay activates so the
+  // user is identified once they've signed in via the desktop window.
+  useEffect(() => {
+    const cleanup = window.electronAPI?.onOverlayActivate?.(() => {
+      refreshSession();
     });
-  }, []);
+    return () => cleanup?.();
+  }, [refreshSession]);
 
   return <UserContext.Provider value={{ user }}>{children}</UserContext.Provider>;
 }

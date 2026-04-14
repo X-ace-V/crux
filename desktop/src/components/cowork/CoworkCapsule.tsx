@@ -22,6 +22,9 @@ import StitchIcon from '../../assets/stitch.svg';
 import FramerIcon from '../../assets/framer.svg';
 import FramerDarkIcon from '../../assets/framer-dark.svg';
 import RemotionIcon from '../../assets/remotion.png';
+import BuildIcon from '../../assets/build.svg';
+import PlanIcon from '../../assets/plan.svg';
+
 interface CoworkCapsuleProps {
   isDark: boolean;
   mode: 'build' | 'plan';
@@ -56,7 +59,6 @@ const CoworkCapsule = ({
   onRemoveMcp
 }: CoworkCapsuleProps) => {
   const [isExpanded, setIsExpanded] = useState(false);
-  const [isHoveringText, setIsHoveringText] = useState(false);
   const [isHoveringMcp, setIsHoveringMcp] = useState(false);
 
   // Delay expansion by one frame so the CSS transition actually animates
@@ -74,13 +76,11 @@ const CoworkCapsule = ({
   // Capsule width grows in steps: collapsed → base → with MCP section
   const getWidthClass = () => {
     if (!isExpanded) return 'w-10';
-    if (selectedMcp) return 'w-35'; // Plus + MCP + Mode
-    return 'w-[100px]'; // Plus + Mode
+    if (selectedMcp) return 'w-35'; // Plus + MCP + Mode icon
+    return 'w-[100px]'; // Plus + Mode icon
   };
 
   const contentOpacity = isExpanded ? 'opacity-100 delay-100' : 'opacity-0 duration-200';
-
-  const label = mode.charAt(0).toUpperCase() + mode.slice(1);
 
   const getMcpIcon = (mcpId: string) => {
     const icons = MCP_ICONS[mcpId];
@@ -162,22 +162,19 @@ const CoworkCapsule = ({
             </>
           )}
 
-          {/* Build / Plan mode toggle */}
+          {/* Build / Plan mode toggle — single icon button, click flips mode */}
           <div className="flex-1 h-full flex items-center justify-center min-w-0">
             <button
               onClick={onToggleMode}
-              onMouseEnter={() => setIsHoveringText(true)}
-              onMouseLeave={() => setIsHoveringText(false)}
-              className="w-full h-full flex items-center justify-center cursor-pointer px-1"
+              title={mode === 'build' ? 'Build mode (click to switch to Plan)' : 'Plan mode (click to switch to Build)'}
+              className="w-full h-full flex items-center justify-center cursor-pointer hover:opacity-70 transition-opacity duration-200"
             >
-              <span className={`
-                text-md font-medium select-none whitespace-nowrap
-                ${isDark ? 'text-white' : 'text-black'}
-                ${isHoveringText ? 'opacity-70' : 'opacity-100'}
-                transition-opacity duration-200
-              `}>
-                {label}
-              </span>
+              <img
+                src={mode === 'build' ? BuildIcon : PlanIcon}
+                alt={mode === 'build' ? 'Build' : 'Plan'}
+                className={mode === 'build' ? 'w-4.5 h-4.5' : 'w-4 h-4'}
+                style={isDark ? undefined : { filter: 'invert(1)' }}
+              />
             </button>
           </div>
 
