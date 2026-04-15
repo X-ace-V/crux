@@ -33,7 +33,7 @@ import { formatAIResponse, splitMessage } from './responseFormatter.js';
 import { isCommand, parseCommand } from './commandParser.js';
 import { getUser, bindSession, ensureApprovedUser, invalidateUserCache, seedUserCache } from './pairingStore.js';
 import { consumePendingClaim } from './whatsapp/pendingClaim.js';
-import { getLinkedTelegramUser, getLinkedDiscordUser } from '../services/storage/database.js';
+import { getLinkedTelegramUser, getLinkedDiscordUser } from '../services/storage/channelLinks.js';
 import { executeCommand, handleButtonPress } from './commandHandlers.js';
 import { sendCreatedFiles } from './responseHelpers.js';
 import { setCleanupSessionQueue, resolveSlug } from './sessionHelpers.js';

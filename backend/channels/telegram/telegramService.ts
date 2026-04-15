@@ -15,7 +15,7 @@ import {
   getLinkedTelegramUser,
   createTelegramAuthToken,
   unlinkTelegramByTelegramUser,
-} from '../../services/storage/database.js';
+} from '../../services/storage/channelLinks.js';
 import { ensureApprovedUser } from '../pairingStore.js';
 import { createLogger } from '../../utils/logger.js';
 

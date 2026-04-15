@@ -1,0 +1,171 @@
+// esbuild.local.cjs
+// Builds `backend/dist-local/server.cjs` — the single-file bundle that
+// ships in the Electron installer and is spawned by backend-spawner.js.
+//
+// Design goals:
+//   1. Single-file output to simplify extraResources packaging.
+//   2. Native modules (better-sqlite3, onnxruntime-node, transformers,
+//      ffprobe-static) stay EXTERNAL — they contain platform-specific .node
+//      binaries that electron-builder's `asarUnpack: ["**/*.node"]` + the
+//      postinstall electron-rebuild step deliver separately. Bundling them
+//      would force an extract at runtime and defeat asarUnpack.
+//   3. Forbidden-imports plugin fails the build if the import graph touches
+//      anything hosted-only. This prevents silently shipping Prisma +
+//      better-auth + Baileys (~30 MB of wire weight) into the local bundle.
+//
+// Run:  node esbuild.local.cjs
+// Via:  npm run build:local
+
+const esbuild = require('esbuild');
+const path = require('path');
+
+// Packages that must NEVER appear in the local bundle's import graph.
+// Any transitive import triggers a build error with the offending chain.
+const FORBIDDEN_PACKAGES = [
+  '@prisma/client',
+  '@prisma/adapter-neon',
+  '@neondatabase/serverless',
+  'better-auth',
+  'baileys',
+  'telegraf',
+  'discord.js',
+  'resend',
+  'nodemailer',
+];
+
+// Relative path substrings that must never resolve in the local bundle.
+// These are files that transitively include forbidden packages OR ship the
+// user's OAuth client secrets / channel bot tokens.
+//
+// Note: items in SWAP_MAP below take precedence — those paths are silently
+// rewritten to a local stub instead of failing the build.
+const FORBIDDEN_PATHS = [
+  '/routes/admin/',
+  '/routes/auth/',
+  '/routes/hosted.ts',
+  '/services/analytics/writer.ts',
+  '/services/analytics/buffer.ts',
+  '/services/analytics/client.ts',
+  '/services/analytics/maintenance.ts',
+  '/services/analytics/discordAlert.ts',
+  '/services/analytics/eventSummarizer.ts',
+  '/services/storage/channelLinks.ts',
+  '/services/email/',
+  '/auth/auth.ts',
+  '/auth/authMiddleware.ts',
+  '/channels/channelRouter.ts',
+  '/channels/channelProgress.ts',
+  '/channels/pairingStore.ts',
+  '/channels/sessionHelpers.ts',
+  '/channels/responseFormatter.ts',
+  '/channels/responseHelpers.ts',
+  '/channels/commandHandlers.ts',
+  '/channels/commandParser.ts',
+  '/channels/telegram/',
+  '/channels/discord/',
+  '/channels/whatsapp/',
+];
+
+// Path-substring → replacement path. When a resolved file path ends with the
+// key, the resolver returns the absolute path of the replacement instead.
+// Used to swap hosted-only modules with local-safe stubs when the call site
+// MUST keep working in the local bundle (just with reduced behavior).
+const SWAP_MAP = {
+  '/lib/prisma.ts': path.resolve(__dirname, 'lib/prisma.local-stub.ts'),
+  '/services/mcp/connectors.ts': path.resolve(__dirname, 'services/mcp/connectors.local-stub.ts'),
+  '/channels/channelRouter.ts': path.resolve(__dirname, 'channels/channelRouter.local-stub.ts'),
+  '/channels/channelProgress.ts': path.resolve(__dirname, 'channels/channelProgress.local-stub.ts'),
+};
+
+const forbiddenImportsPlugin = {
+  name: 'forbidden-imports',
+  setup(build) {
+    build.onResolve({ filter: /.*/ }, (args) => {
+      // Skip the entry point itself — no importer, nothing to check.
+      if (args.kind === 'entry-point') return null;
+
+      // Bare imports (npm packages) — block by exact name or prefix.
+      // A bare import starts with a letter, digit, or '@'. Relative imports
+      // start with '.', absolute with '/' or a drive letter.
+      const isBareImport =
+        !args.path.startsWith('.') &&
+        !args.path.startsWith('/') &&
+        !args.path.startsWith('\\') &&
+        !path.isAbsolute(args.path);
+
+      if (isBareImport) {
+        for (const pkg of FORBIDDEN_PACKAGES) {
+          if (args.path === pkg || args.path.startsWith(`${pkg}/`)) {
+            return {
+              errors: [{
+                text: `Forbidden import in local bundle: "${args.path}"`,
+                notes: [{ text: `Imported from ${args.importer}. This package is hosted-only. If the local backend genuinely needs it, update the plan — do not silently whitelist.` }],
+              }],
+            };
+          }
+        }
+        return null; // allow
+      }
+
+      // Relative or absolute file paths — resolve against the importer's
+      // directory. Append .ts to bare paths since esbuild gives us the
+      // pre-resolution string (which often ends in .js per ESM convention).
+      const importerDir = args.importer
+        ? path.dirname(args.importer)
+        : (build.initialOptions.absWorkingDir || process.cwd());
+      const resolved = path.resolve(importerDir, args.path).replace(/\\/g, '/');
+      const resolvedAsTs = resolved.replace(/\.js$/, '.ts');
+
+      // Swap hosted-only modules with local-safe stubs.
+      for (const [needle, replacement] of Object.entries(SWAP_MAP)) {
+        if (resolvedAsTs.endsWith(needle)) {
+          return { path: replacement };
+        }
+      }
+
+      // Hard-block remaining forbidden paths.
+      for (const forbiddenPath of FORBIDDEN_PATHS) {
+        if (resolvedAsTs.includes(forbiddenPath)) {
+          return {
+            errors: [{
+              text: `Forbidden local import: "${args.path}"`,
+              notes: [{ text: `Resolves to ${resolvedAsTs}, imported from ${args.importer}. This file is hosted-only or contains secrets that must not ship.` }],
+            }],
+          };
+        }
+      }
+      return null;
+    });
+  },
+};
+
+esbuild.build({
+  entryPoints: [path.join(__dirname, 'server-local.ts')],
+  bundle: true,
+  platform: 'node',
+  target: 'node20',
+  // ESM output: server-local.ts uses top-level await (analytics forwarder
+  // registration) and `import.meta.url` (PROJECT_ROOT resolution in env.ts).
+  // CJS would reject both. Output extension .mjs so Node always treats as ESM
+  // regardless of any sibling package.json in the installed resources dir.
+  format: 'esm',
+  outfile: path.join(__dirname, 'dist-local', 'server.mjs'),
+  sourcemap: false,
+  minify: false, // turn on once the bundle is stable; minification complicates stack traces
+  external: [
+    // Native modules — ship as-is via electron-builder extraResources/asarUnpack
+    'better-sqlite3',
+    'onnxruntime-node',
+    '@huggingface/transformers',
+    'ffprobe-static',
+    'sharp', // transitive from some image lib if pulled
+  ],
+  logLevel: 'info',
+  plugins: [forbiddenImportsPlugin],
+  banner: {
+    js: '// Crux local backend — bundled entry. Source: backend/server-local.ts',
+  },
+}).catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

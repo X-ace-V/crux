@@ -17,7 +17,7 @@ import { sendSSE } from '../../services/sse.js';
 import { sendChannelError } from '../errors/channelErrors.js';
 import { saveDiscordConfig, type DiscordConfig } from './discordConfig.js';
 import { FRONTEND_URL } from '../../config.js';
-import { getLinkedDiscordUser } from '../../services/storage/database.js';
+import { getLinkedDiscordUser } from '../../services/storage/channelLinks.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('DISCORD');

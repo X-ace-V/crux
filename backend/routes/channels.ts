@@ -19,7 +19,7 @@ import {
   unlinkWhatsAppByCruxUser,
   getLinkedDiscordByCruxUser,
   unlinkDiscordByCruxUser,
-} from '../services/storage/database.js';
+} from '../services/storage/channelLinks.js';
 import { ensureApprovedUser } from '../channels/pairingStore.js';
 import { WhatsAppService } from '../channels/whatsapp/whatsappService.js';
 import { setPendingClaim, clearPendingClaimFor } from '../channels/whatsapp/pendingClaim.js';

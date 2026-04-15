@@ -1,0 +1,248 @@
+// server-local.ts
+// Entry point for the Electron-bundled backend. Strips out everything that
+// requires Postgres, better-auth cookies, channel bot tokens, or the Neon
+// analytics writer. The esbuild config (esbuild.local.cjs) enforces this at
+// build time via a forbidden-imports plugin — if a refactor accidentally
+// pulls Prisma or `@neondatabase/serverless` into the local graph, the build
+// fails loudly instead of silently bloating the installer.
+//
+// Key differences from server-hosted.ts:
+//   - No Prisma / better-auth / channel adapters
+//   - No `initAnalytics` / maintenance loops (forwarder.ts posts to hosted)
+//   - No admin routes
+//   - Auth hook is localTokenValidator (JWT signature verify lands in C12)
+//   - Port from CRUX_BACKEND_PORT (Electron assigns 47561–47570 per install)
+//
+// This file is the LOCAL entry point only. Running `npm run dev` still uses
+// server-hosted.ts (unchanged behavior). Production desktop installs spawn
+// `dist-local/server.cjs` via backend-spawner.js (C7).
+
+import { NODE_ENV, LOG_LEVEL, APP_VERSION } from './config/env.js';
+
+// Force runtime flag so routes/index.ts classifyRuntime() picks the right set
+// even if Electron forgot to set the env var (belt + suspenders).
+process.env.CRUX_RUNTIME = 'local';
+
+// Register the analytics forwarder BEFORE anything else calls event.record().
+// The forbidden-imports plugin verifies this doesn't transitively pull Neon.
+await import('./services/analytics/forwarder.js');
+
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import multipart from '@fastify/multipart';
+import rateLimit from '@fastify/rate-limit';
+import { CRUX_DATA_DIR } from './config.js';
+import { healthRoute } from './routes/health.js';
+import { registerLocalRoutes } from './routes/local.js';
+import { globalState } from './state.js';
+import { warmUpWhisper } from './services/localWhisper.js';
+import { ensureCruxRootDir } from './services/storage/storage.js';
+import { initDatabase, runDbContextSync } from './services/storage/database.js';
+import { markUserActive, onUserActivated } from './services/storage/activeUsers.js';
+import { stopAllSessions } from './services/session/sessionManager.js';
+import { markAllSessionsDirty } from './services/ai/dailySummary.js';
+import { startSummarySweeper, stopSummarySweeper } from './services/ai/summarySweeper.js';
+import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
+import { ensureEncryptionKey } from './lib/encryption.js';
+import { event, errorTracker, recordHttp } from './services/analytics/index.js';
+import { validateLocalToken } from './auth/localTokenValidator.js';
+import { createLogger, setLoggerErrorHandler } from './utils/logger.js';
+import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
+import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
+
+const log = createLogger('SERVER-LOCAL');
+const httpLog = createLogger('HTTP');
+
+const DEFAULT_LOCAL_PORT = 47561;
+const MAX_UPLOAD_SIZE_BYTES = 30 * 1024 * 1024;
+const RATE_LIMIT_FALLBACK_TTL_MS = 60000;
+
+const fastify = Fastify({ logger: false });
+
+const PORT = parseInt(process.env.CRUX_BACKEND_PORT || String(DEFAULT_LOCAL_PORT), 10);
+
+// ── Route Checks (mirrors server-hosted.ts but no admin/auth/oauth-callback paths) ──
+const isApiRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/');
+const isHealthRoute = (requestUrl: string): boolean => requestUrl === '/api/health' || requestUrl.startsWith('/api/health?');
+const isInternalRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/internal/');
+const isChromeMcpProxyRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/chrome-mcp');
+
+const shouldRequireLocalAuth = (requestUrl: string): boolean => {
+  if (!isApiRoute(requestUrl)) return false;
+  if (isHealthRoute(requestUrl)) return false;
+  if (isInternalRoute(requestUrl)) return false;       // localhost-only, opencode plugin subprocess
+  if (isChromeMcpProxyRoute(requestUrl)) return false; // extension proxy, auth handled downstream
+  return true;
+};
+
+const isAllowedCorsOrigin = (origin?: string): boolean => {
+  // Local backend is localhost-only. Electron renderer is the main caller
+  // (file:// origin, which browsers send as null or omit). Chrome extension
+  // uses its own origin. Any localhost port works in dev.
+  if (!origin) return true;
+  if (origin.startsWith('chrome-extension://')) return true;
+  if (origin.startsWith('http://localhost:')) return true;
+  if (origin.startsWith('http://127.0.0.1:')) return true;
+  return false;
+};
+
+const getRateLimitRetryAfterSeconds = (ttlMs?: number): number => {
+  return Math.ceil((ttlMs || RATE_LIMIT_FALLBACK_TTL_MS) / 1000);
+};
+
+const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: number, elapsedMs: number): void => {
+  if (statusCode === 401 && requestUrl === '/api/events') return;
+  const logLine = `${requestMethod} ${requestUrl} ${statusCode} ${elapsedMs}ms`;
+  if (statusCode >= 500) httpLog.error(logLine);
+  else if (statusCode >= 400) httpLog.warn(logLine);
+  else httpLog.debug(logLine);
+};
+
+// ── Plugins ──
+await fastify.register(cors, {
+  origin: (origin, cb) => {
+    if (isAllowedCorsOrigin(origin)) cb(null, true);
+    else cb(null, false);
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+});
+
+await fastify.register(multipart, {
+  limits: { fileSize: MAX_UPLOAD_SIZE_BYTES },
+});
+
+await fastify.register(rateLimit, {
+  max: GLOBAL_RATE_LIMIT.max,
+  timeWindow: GLOBAL_RATE_LIMIT.timeWindow,
+  keyGenerator: rateLimitKeyGenerator,
+  allowList: [],
+  errorResponseBuilder: (_req, context) => ({
+    statusCode: 429,
+    error: 'Too Many Requests',
+    message: `Rate limit exceeded — try again in ${getRateLimitRetryAfterSeconds(context.ttl)}s`,
+    retryAfter: getRateLimitRetryAfterSeconds(context.ttl),
+  }),
+});
+
+// ── Auth + per-request DB context ──
+fastify.addHook('onRequest', (req, reply, done) => {
+  if (!shouldRequireLocalAuth(req.url)) {
+    done();
+    return;
+  }
+
+  (async () => {
+    await validateLocalToken(req, reply);
+    if (reply.sent) return null;
+    const slug = (req as any).authUser?.slug;
+    if (!slug) return null;
+    await initDatabase(slug);
+    markUserActive(slug);
+    return slug;
+  })()
+    .then((slug) => {
+      if (slug && !reply.sent) {
+        runDbContextSync(slug, () => done());
+      } else {
+        done();
+      }
+    })
+    .catch((err) => done(err));
+});
+
+fastify.addHook('onResponse', async (req, reply) => {
+  const duration = Math.round(reply.elapsedTime);
+  logHttpResponse(req.method, req.url, reply.statusCode, duration);
+  const userId = (req as any).authUser?.id ?? null;
+  recordHttp({
+    method: req.method,
+    path: req.url.split('?')[0],
+    status: reply.statusCode,
+    duration_ms: duration,
+    user_id: userId,
+    request_id: req.id,
+  });
+});
+
+fastify.setErrorHandler((err, req, reply) => {
+  errorTracker.capture(err, {
+    route: req.url.split('?')[0],
+    user_id: (req as any).authUser?.id ?? null,
+    request_id: req.id,
+  });
+  reply.send(err);
+});
+
+fastify.get('/api/health', { config: { rateLimit: false } }, healthRoute);
+registerLocalRoutes(fastify);
+
+warmUpWhisper();
+
+// ── Startup ──
+// Electron passes ENCRYPTION_KEY via env (per-install key from safeStorage —
+// see frontend/electron/encryption-key.js in C17). ensureEncryptionKey still
+// requires it to be present in the environment; fail fast if not.
+ensureEncryptionKey();
+ensureCruxRootDir();
+loadMCPAuthConfigs();
+
+setLoggerErrorHandler((err, ctx) => {
+  errorTracker.capture(err, { route: ctx.tag });
+});
+
+// ── Shutdown ──
+const gracefulShutdown = async (signal: string) => {
+  log.info(`Received ${signal}, shutting down...`);
+  event.record('server.stopped', { signal });
+  stopSummarySweeper();
+  const activeSessionIds = Array.from(globalState.sessions.keys());
+  await markAllSessionsDirty(activeSessionIds);
+  await stopAllSessions();
+  stopSSEHeartbeat();
+  await fastify.close();
+  process.exit(0);
+};
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+
+process.on('uncaughtException', (err) => {
+  log.error('Uncaught Exception:', err);
+  errorTracker.capture(err, { route: 'uncaughtException' });
+  gracefulShutdown('uncaughtException').catch(() => process.exit(1));
+});
+process.on('unhandledRejection', (reason) => {
+  log.error('Unhandled Rejection:', reason);
+  errorTracker.capture(reason instanceof Error ? reason : new Error(String(reason)), { route: 'unhandledRejection' });
+});
+
+// ── Start Server ──
+const printStartupBanner = (): void => {
+  log.info('────────────────────────────────────');
+  log.info(' Crux Backend (LOCAL)');
+  log.info(` Mode:      ${NODE_ENV}`);
+  log.info(` Log level: ${LOG_LEVEL}`);
+  log.info(` Version:   ${APP_VERSION}`);
+  log.info(` Port:      ${PORT}`);
+  log.info(` Data dir:  ${CRUX_DATA_DIR}`);
+  log.info('────────────────────────────────────');
+};
+
+try {
+  await fastify.listen({ port: PORT, host: '127.0.0.1' });
+  startSSEHeartbeat();
+  printStartupBanner();
+  log.info(`Running on http://127.0.0.1:${PORT}`);
+  event.record('server.started', { mode: NODE_ENV, version: APP_VERSION, port: PORT, runtime: 'local' });
+
+  onUserActivated((_username) => {
+    // First-login per-user catch-up runs on demand in the hosted entry too;
+    // same hook here so session summaries get drained without a boot scan.
+  });
+
+  startSummarySweeper();
+} catch (err) {
+  log.error('Failed to start server:', err);
+  process.exit(1);
+}

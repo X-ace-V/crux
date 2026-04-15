@@ -1,0 +1,32 @@
+// routes/hosted.ts
+// Routes registered only by the hosted backend. Everything here depends on
+// server-side secrets (OAuth client secrets, channel bot tokens), a public
+// URL (OAuth callbacks, channel webhooks), or Postgres-backed state
+// (better-auth sessions, ChannelLink table).
+//
+// The local Electron bundle MUST NOT import this file — it transitively
+// pulls Prisma, better-auth, baileys, telegraf, discord.js. The esbuild
+// forbidden-imports plugin enforces this at build time.
+
+import type { FastifyInstance } from 'fastify';
+import { registerAuthRoutes } from './auth/auth.js';
+import {
+  mcpOAuthStartRoute,
+  mcpOAuthCallbackRoute,
+  opencodeOAuthCallbackRoute,
+} from './mcp/mcp.js';
+import { registerChannelRoutes } from './channels.js';
+import { rl } from '../middleware/rateLimit.js';
+
+export const registerHostedRoutes = (fastify: FastifyInstance): void => {
+  // Auth routes (must be registered before other routes so /api/auth/* is matched)
+  registerAuthRoutes(fastify);
+
+  // ── MCP OAuth callbacks — public URLs registered with GitHub/Google, use client secrets ──
+  fastify.get('/api/mcp/oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, mcpOAuthCallbackRoute);
+  fastify.get('/api/mcp/opencode-oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, opencodeOAuthCallbackRoute);
+  fastify.get('/api/mcp/:id/oauth/start', { config: { rateLimit: rl('write') } }, mcpOAuthStartRoute);
+
+  // ── Channels (TG/Discord/WA bot tokens, 24/7 presence, public webhooks) ──
+  registerChannelRoutes(fastify);
+};
