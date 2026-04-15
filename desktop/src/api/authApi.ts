@@ -1,4 +1,12 @@
 import hostedApi, { getHostedBaseUrl } from './hostedClient';
+import api from './axiosClient';
+
+type ElectronApi = {
+  getJwt?: () => Promise<string | null>;
+  setJwt?: (token: string) => Promise<boolean>;
+  clearJwt?: () => Promise<boolean>;
+};
+const electronApi = (): ElectronApi | undefined => (window as any).electronAPI;
 
 // Auth lives on the hosted backend (better-auth + Postgres + cookies). All
 // /auth/* paths route through the hostedApi axios instance configured at
@@ -128,6 +136,9 @@ export const signOut = async (): Promise<void> => {
     // Fall back to auth-only sign-out if the broader logout path is unavailable.
     await authClient.post('/sign-out');
   }
+  // Wipe the local-token bridge so the bundled backend no longer trusts the
+  // cached JWT after sign-out.
+  await clearLocalToken();
   // Reset to shared storage keys so pre-auth screens read the default values again.
   const { setActiveUserId } = await import('../utils/userStorage');
   setActiveUserId(null);
@@ -138,6 +149,72 @@ export const signOut = async (): Promise<void> => {
  */
 export const googleSignIn = (): void => {
   window.location.href = buildAuthUrl('/login/google');
+};
+
+/**
+ * Requests a new JWT from the hosted backend using the current better-auth
+ * session cookie. Caller is responsible for persisting + forwarding it; see
+ * ensureLocalToken() for the full acquire-store-push flow.
+ */
+export const issueLocalToken = async (): Promise<string | null> => {
+  try {
+    const { data } = await hostedApi.post('/api/local-token/issue');
+    return typeof data?.token === 'string' ? data.token : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * End-to-end JWT bridge for the current session. Runs on every session
+ * refresh — it is idempotent and cheap.
+ *
+ *   1. Read cached JWT from Electron safeStorage.
+ *   2. If missing, request one from hosted /api/local-token/issue (requires
+ *      a valid better-auth cookie — getSession() just ran so we should have it).
+ *   3. Push the JWT into the running local backend via /api/internal/set-token
+ *      so subsequent local calls carry authorization via cachedBootstrapToken
+ *      without every consumer needing to attach the header (C14 wires a
+ *      belt-and-suspenders axios interceptor too).
+ *
+ * Silently no-ops in a plain-browser dev context where window.electronAPI
+ * isn't present.
+ */
+export const ensureLocalToken = async (): Promise<string | null> => {
+  const electron = electronApi();
+  if (!electron?.getJwt || !electron?.setJwt) return null;
+
+  let token = await electron.getJwt();
+  if (!token) {
+    token = await issueLocalToken();
+    if (!token) return null;
+    await electron.setJwt(token);
+  }
+
+  try {
+    await api.post('/internal/set-token', { token });
+  } catch (err) {
+    // Don't fail the session refresh if the local backend is briefly
+    // unreachable — the axios interceptor (C14) will retry with Bearer.
+    console.warn('[auth] failed to push JWT to local backend:', err);
+  }
+
+  return token;
+};
+
+/**
+ * Clear the JWT bridge — used during sign-out. Wipes safeStorage and
+ * tells the local backend to drop its cached bootstrap token so further
+ * requests without a Bearer header 401.
+ */
+export const clearLocalToken = async (): Promise<void> => {
+  const electron = electronApi();
+  if (electron?.clearJwt) await electron.clearJwt();
+  try {
+    await api.post('/internal/set-token', { token: '' });
+  } catch {
+    // Best-effort — if the local backend is gone there's nothing to clear
+  }
 };
 
 // ── Email Verification ──

@@ -409,8 +409,15 @@ ipcMain.on('overlay-session-update', (_, sessionId) => {
 // first paint. If the backend fails to start the user gets an error dialog
 // instead of an opaque blank window.
 const bootApp = async () => {
+  // Load any persisted JWT so the backend boots already-authenticated and
+  // SSE / session-init calls don't 401 before the renderer gets a chance
+  // to call /api/internal/set-token. Safe to read at this point — safeStorage
+  // requires whenReady which has already fired.
+  const initialJwt = readJwt();
+
   try {
     backendPort = await startBackend({
+      initialJwt,
       onCrashFatal: (err) => {
         dialog.showErrorBox(
           'Crux backend stopped responding',

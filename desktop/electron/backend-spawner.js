@@ -176,6 +176,11 @@ const launchChild = (port, target) => {
     // Required when we spawn the bundled .mjs via the Electron binary in
     // packaged installs (so we can ship one runtime instead of bundling node).
     ...(target.runAsNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
+    // Carry the persisted JWT through to the bundle so it boots already
+    // authenticated. Renderer's ensureLocalToken() will also POST it to
+    // /api/internal/set-token post-boot, but this eliminates the pre-login
+    // 401 window.
+    ...(startupInitialJwt ? { CRUX_INITIAL_JWT: startupInitialJwt } : {}),
     // ENCRYPTION_KEY: lands in C17 via safeStorage. For now the backend's
     // .env file (loaded by config/env.ts) supplies it in dev. Packaged
     // installs without C17 wired up will fail loud at ensureEncryptionKey.
@@ -237,14 +242,23 @@ const attachSupervisor = (proc, port, target, onCrashFatal) => {
   });
 };
 
+let startupInitialJwt = null;
+
 /**
  * Spawn the backend, wait until /api/health is 200, and start supervising.
  * Returns the chosen port. Throws if the backend never becomes healthy.
+ *
+ * `initialJwt` (optional) is the persisted hosted-issued token. Passed as
+ * CRUX_INITIAL_JWT so the backend's localTokenValidator accepts requests
+ * from the renderer starting at the very first paint — otherwise every
+ * pre-login-screen API call (session list, model providers, etc.) would
+ * 401 until the renderer calls /api/internal/set-token.
  */
-export const startBackend = async ({ onCrashFatal } = {}) => {
+export const startBackend = async ({ onCrashFatal, initialJwt } = {}) => {
   ensureLogDir();
   chosenPort = await findFreePort();
-  log(`chosen port: ${chosenPort}`);
+  startupInitialJwt = initialJwt || null;
+  log(`chosen port: ${chosenPort}${initialJwt ? ' (with initial JWT)' : ' (no initial JWT)'}`);
 
   const target = buildSpawnTarget();
   child = launchChild(chosenPort, target);

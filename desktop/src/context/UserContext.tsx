@@ -1,7 +1,7 @@
 /** Fetches the authenticated user on mount and broadcasts a storage-ready event for user-scoped contexts. */
 
 import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
-import { getSession, type AuthUser } from '../api/authApi';
+import { getSession, ensureLocalToken, type AuthUser } from '../api/authApi';
 import { setActiveUserId } from '../utils/userStorage';
 
 interface UserContextValue {
@@ -22,6 +22,11 @@ export function UserProvider({ children }: { children: ReactNode }) {
       userIdRef.current = session.user.id;
       setUser(session.user);
       setActiveUserId(session.user.id);
+      // Bridge the hosted-issued JWT into the local backend's bootstrap token
+      // cache. Runs on every fresh session (new login, cold boot with existing
+      // cookie, OAuth return). Idempotent and silent on failure — the axios
+      // interceptor is the belt-and-suspenders fallback.
+      void ensureLocalToken();
       // Signal other contexts (Theme, Cowork) that user-scoped storage keys are ready
       window.dispatchEvent(new Event('user-storage-ready'));
     }
