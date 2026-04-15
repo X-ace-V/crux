@@ -163,7 +163,14 @@ esbuild.build({
   logLevel: 'info',
   plugins: [forbiddenImportsPlugin],
   banner: {
-    js: '// Crux local backend — bundled entry. Source: backend/server-local.ts',
+    // ESM output + CJS dependencies (dotenv, etc.) need createRequire to satisfy
+    // their internal `require('fs')`-style calls. Without this the bundle throws
+    // 'Dynamic require of "fs" is not supported' on first hit of any CJS dep.
+    js: [
+      '// Crux local backend — bundled entry. Source: backend/server-local.ts',
+      "import { createRequire as __cruxCreateRequire } from 'module';",
+      'const require = __cruxCreateRequire(import.meta.url);',
+    ].join('\n'),
   },
 }).catch((err) => {
   console.error(err);
