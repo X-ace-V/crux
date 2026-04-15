@@ -1,12 +1,15 @@
-import axios from 'axios';
-import { API_BASE_URL } from './axiosClient';
+import hostedApi, { getHostedBaseUrl } from './hostedClient';
 
-const AUTH_API_URL = `${API_BASE_URL}/auth`;
+// Auth lives on the hosted backend (better-auth + Postgres + cookies). All
+// /auth/* paths route through the hostedApi axios instance configured at
+// startup by initHostedClient(). Use a path-prefixed wrapper so existing
+// call shapes (`authClient.post('/sign-in/email', ...)`) keep working.
+const authClient = {
+  post: (path: string, body?: unknown) => hostedApi.post(`/api/auth${path}`, body),
+  get:  (path: string) => hostedApi.get(`/api/auth${path}`),
+};
 
-const authClient = axios.create({
-  baseURL: AUTH_API_URL,
-  withCredentials: true,
-});
+const buildAuthUrl = (path: string) => `${getHostedBaseUrl()}/api/auth${path}`;
 
 export interface AuthUser {
   id: string;
@@ -134,7 +137,7 @@ export const signOut = async (): Promise<void> => {
  * Performs a full-page redirect to the backend OAuth entrypoint.
  */
 export const googleSignIn = (): void => {
-  window.location.href = `${AUTH_API_URL}/login/google`;
+  window.location.href = buildAuthUrl('/login/google');
 };
 
 // ── Email Verification ──

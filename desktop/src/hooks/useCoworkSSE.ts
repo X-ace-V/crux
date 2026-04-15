@@ -14,9 +14,13 @@ import type {
 } from '../types/cowork';
 import type { ThinkingStep } from '../types/chat';
 import type { SessionStore } from './useSessionStore';
-import { API_BASE_URL } from '../api/axiosClient';
+import { getApiBaseUrl } from '../api/axiosClient';
 
-const SSE_URL = `${API_BASE_URL}/events`;
+// Built per-call (not at module top) so the live binding from initApiClient()
+// is read after Electron tells us the backend port. With a const at module
+// load we'd capture the bootstrap localhost:3000 and connect to the wrong
+// host inside the packaged app.
+const buildSseUrl = () => `${getApiBaseUrl()}/events`;
 
 // ── Reconnect Config ──
 // Exponential backoff: 1s, 2s, 4s, 8s, 15s, 15s, 15s, 15s, 15s, 15s ≈ 105s total
@@ -133,10 +137,12 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       eventSourceRef.current.close();
     }
 
+    const sseUrl = buildSseUrl();
+
     // Build URL with lastSeq for replay on reconnect
     const connectUrl = lastReceivedSeqRef.current > 0
-      ? `${SSE_URL}?lastSeq=${lastReceivedSeqRef.current}`
-      : SSE_URL;
+      ? `${sseUrl}?lastSeq=${lastReceivedSeqRef.current}`
+      : sseUrl;
 
     console.log('[SSE] Connecting to', connectUrl, isRetry ? `(retry #${reconnectAttemptRef.current})` : '');
     const eventSource = new EventSource(connectUrl, { withCredentials: true });
