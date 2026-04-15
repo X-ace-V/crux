@@ -130,7 +130,8 @@ const launchChild = (port, target) => {
     NODE_ENV: process.env.NODE_ENV || (app.isPackaged ? 'production' : 'development'),
     CRUX_RUNTIME: 'local',
     CRUX_BACKEND_PORT: String(port),
-    CRUX_HOSTED_URL: process.env.CRUX_HOSTED_URL || 'http://localhost:3000',
+    CRUX_HOSTED_URL: process.env.CRUX_HOSTED_URL
+      || (app.isPackaged ? 'https://api.crux.org.in' : 'http://localhost:3000'),
     // CRUX_DATA_DIR is intentionally NOT overridden in dev — the backend's
     // built-in OS-default (%LOCALAPPDATA%\Crux on Windows) keeps existing
     // dev installs and their chat history intact. Packaged builds DO get

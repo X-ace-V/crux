@@ -2,6 +2,12 @@ import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen, desktopCaptur
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { startBackend, stopBackend, getBackendPort } from './backend-spawner.js';
+import { readJwt, writeJwt, clearJwt } from './jwt-store.js';
+
+// Hosted base URL for hosted-only endpoints (auth, OAuth callbacks, channel
+// webhooks, analytics ingest). Dev: same machine on 3000. Prod: domain.
+const HOSTED_URL = process.env.CRUX_HOSTED_URL
+  || (app.isPackaged ? 'https://api.crux.org.in' : 'http://localhost:3000');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -196,6 +202,17 @@ app.whenReady().then(() => {
     });
   }
 });
+
+// Backend discovery — renderer needs the dynamically-chosen local port +
+// the hosted base URL (which differs between dev and packaged builds).
+ipcMain.handle('get-backend-port', () => getBackendPort());
+ipcMain.handle('get-hosted-url', () => HOSTED_URL);
+
+// JWT bridge — wraps the safeStorage-encrypted file at userData/auth.enc.
+// Renderer never sees the file path or the raw blob.
+ipcMain.handle('jwt-get', () => readJwt());
+ipcMain.handle('jwt-set', (_, token) => writeJwt(token));
+ipcMain.handle('jwt-clear', () => clearJwt());
 
 // Handle folder selection
 ipcMain.handle('select-folder', async () => {

@@ -6,6 +6,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
   selectFolder: () => ipcRenderer.invoke('select-folder'),
 
+  // Backend discovery — renderer reads the local backend port at startup
+  // (it changes between launches if the default 47561 is taken) and the
+  // hosted base URL (localhost:3000 in dev, https://api.crux.org.in in prod).
+  getBackendPort: () => ipcRenderer.invoke('get-backend-port'),
+  getHostedUrl: () => ipcRenderer.invoke('get-hosted-url'),
+
+  // JWT bridge — Electron stores the hosted-issued token in the OS keychain
+  // via safeStorage. C13 wires the actual login flow that produces the JWT.
+  getJwt: () => ipcRenderer.invoke('jwt-get'),
+  setJwt: (token) => ipcRenderer.invoke('jwt-set', token),
+  clearJwt: () => ipcRenderer.invoke('jwt-clear'),
+
   // Window controls
   minimizeWindow: () => ipcRenderer.send('window-minimize'),
   maximizeWindow: () => ipcRenderer.send('window-maximize'),
