@@ -299,7 +299,9 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
   }
 
   // ── Session Resolution ──
+  log.info(`[chat-debug] entry: req sessionId=${sessionId}, slug=${chatSlug}, bootSessionId=${globalState.bootSessionId}`);
   let activeState = smGetSession(sessionId);
+  log.info(`[chat-debug] smGetSession(${sessionId}) ${activeState ? 'HIT (sessionState.sessionId=' + activeState.sessionId + ')' : 'MISS'}`);
 
   if (!activeState) {
     // No running server for this sessionId. Two cases:
@@ -419,7 +421,14 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
     if (!session) {
       const mode = activeState.isSandboxMode ? 'sandbox' : 'opencode';
-      session = await createSession(sessionId, mode, activeState.folderPath, activeState.sandboxPath, activeState.username);
+      log.info(`[chat-debug] Creating DB session row id=${sessionId} mode=${mode} username=${activeState.username} sandboxPath=${activeState.sandboxPath}`);
+      try {
+        session = await createSession(sessionId, mode, activeState.folderPath, activeState.sandboxPath, activeState.username);
+        log.info(`[chat-debug] DB session row created OK: id=${sessionId}`);
+      } catch (err) {
+        log.error(`[chat-debug] DB session row INSERT FAILED for id=${sessionId}:`, err);
+        throw err;
+      }
       log.debug(`Created new ${mode} DB session: ${sessionId}`);
 
       event.record('session.created', {
