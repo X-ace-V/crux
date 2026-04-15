@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { startBackend, stopBackend, getBackendPort } from './backend-spawner.js';
 import { readJwt, writeJwt, clearJwt } from './jwt-store.js';
+import { getOrCreateEncryptionKey } from './encryption-key.js';
 
 // Hosted base URL for hosted-only endpoints (auth, OAuth callbacks, channel
 // webhooks, analytics ingest). Dev: same machine on 3000. Prod: domain.
@@ -415,9 +416,16 @@ const bootApp = async () => {
   // requires whenReady which has already fired.
   const initialJwt = readJwt();
 
+  // Per-install encryption key — used by the bundled backend to encrypt
+  // per-user secrets at rest (MCP tokens, future fields). Generated on
+  // first launch, persisted via safeStorage. Same OS-keychain protection
+  // as the JWT, but never leaves the main process.
+  const encryptionKey = getOrCreateEncryptionKey();
+
   try {
     backendPort = await startBackend({
       initialJwt,
+      encryptionKey,
       onCrashFatal: (err) => {
         dialog.showErrorBox(
           'Crux backend stopped responding',

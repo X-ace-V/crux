@@ -181,6 +181,12 @@ const launchChild = (port, target) => {
     // /api/internal/set-token post-boot, but this eliminates the pre-login
     // 401 window.
     ...(startupInitialJwt ? { CRUX_INITIAL_JWT: startupInitialJwt } : {}),
+    // Per-install encryption key from main-process safeStorage. Override
+    // any value in the bundle's bundled .env (which would be the dev-time
+    // value, not safe to ship). When absent the backend's
+    // ensureEncryptionKey() falls back to whatever .env / process.env had
+    // — fine in dev, blows up loud in packaged builds without C17.
+    ...(startupEncryptionKey ? { ENCRYPTION_KEY: startupEncryptionKey } : {}),
     // ENCRYPTION_KEY: lands in C17 via safeStorage. For now the backend's
     // .env file (loaded by config/env.ts) supplies it in dev. Packaged
     // installs without C17 wired up will fail loud at ensureEncryptionKey.
@@ -243,22 +249,27 @@ const attachSupervisor = (proc, port, target, onCrashFatal) => {
 };
 
 let startupInitialJwt = null;
+let startupEncryptionKey = null;
 
 /**
  * Spawn the backend, wait until /api/health is 200, and start supervising.
  * Returns the chosen port. Throws if the backend never becomes healthy.
  *
- * `initialJwt` (optional) is the persisted hosted-issued token. Passed as
- * CRUX_INITIAL_JWT so the backend's localTokenValidator accepts requests
- * from the renderer starting at the very first paint — otherwise every
- * pre-login-screen API call (session list, model providers, etc.) would
- * 401 until the renderer calls /api/internal/set-token.
+ * Options:
+ *   - initialJwt    : persisted hosted-issued JWT (CRUX_INITIAL_JWT).
+ *                     Backend boots already-authenticated so first paint's
+ *                     API calls don't 401 before /api/internal/set-token.
+ *   - encryptionKey : per-install AES key (ENCRYPTION_KEY, 32-byte hex).
+ *                     Replaces the global env var pattern; rotation invalidates
+ *                     all previously-encrypted MCP tokens.
+ *   - onCrashFatal  : called when restart budget is exhausted.
  */
-export const startBackend = async ({ onCrashFatal, initialJwt } = {}) => {
+export const startBackend = async ({ onCrashFatal, initialJwt, encryptionKey } = {}) => {
   ensureLogDir();
   chosenPort = await findFreePort();
   startupInitialJwt = initialJwt || null;
-  log(`chosen port: ${chosenPort}${initialJwt ? ' (with initial JWT)' : ' (no initial JWT)'}`);
+  startupEncryptionKey = encryptionKey || null;
+  log(`chosen port: ${chosenPort}${initialJwt ? ' (with initial JWT)' : ' (no initial JWT)'}${encryptionKey ? ' (with per-install ENCRYPTION_KEY)' : ' (no ENCRYPTION_KEY override)'}`);
 
   const target = buildSpawnTarget();
   child = launchChild(chosenPort, target);
