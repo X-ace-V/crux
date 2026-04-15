@@ -241,6 +241,22 @@ const createTablesOn = (database: Database.Database) => {
     CREATE INDEX IF NOT EXISTS idx_user_facts_active_cat ON user_facts(status, category);
     CREATE INDEX IF NOT EXISTS idx_user_facts_key ON user_facts(category, fact_key, status);
     CREATE INDEX IF NOT EXISTS idx_user_facts_source ON user_facts(source_session);
+
+    -- ── MCP connector state, per-user (replaces hosted Postgres UserMcpConnection) ──
+    -- One row per connector the user has authorized. auth_data_enc holds the
+    -- AES-GCM-encrypted JSON payload (OAuth tokens, API keys) — encryption key
+    -- comes from the per-install ENCRYPTION_KEY (see C17 / lib/encryption.ts).
+    -- connector_id is the primary key — one connection per connector per user
+    -- DB; reauth replaces the row instead of appending.
+    CREATE TABLE IF NOT EXISTS mcp_connections (
+      connector_id TEXT PRIMARY KEY,
+      connected INTEGER NOT NULL DEFAULT 0,
+      connected_at TEXT,
+      account_email TEXT,
+      auth_data_enc TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   // Migration: add user_id column if missing (for existing databases)
@@ -1662,3 +1678,73 @@ export const deleteAllUserFacts = async (): Promise<number> => {
 // stays runtime-agnostic. Update imports accordingly:
 //   old: from '../services/storage/database.js'
 //   new: from '../services/storage/channelLinks.js'
+
+// ── MCP Connection State (per-user, replaces hosted UserMcpConnection) ──
+
+export interface McpConnectionRow {
+  connectorId: string;
+  connected: boolean;
+  connectedAt: string | null;
+  accountEmail: string | null;
+  authDataEnc: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const rowToMcpConnection = (row: any): McpConnectionRow => ({
+  connectorId: row.connector_id,
+  connected: row.connected === 1,
+  connectedAt: row.connected_at,
+  accountEmail: row.account_email,
+  authDataEnc: row.auth_data_enc,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
+export const getMcpConnection = (connectorId: string): McpConnectionRow | null => {
+  const { db } = active();
+  const row = db.prepare(`SELECT * FROM mcp_connections WHERE connector_id = ?`).get(connectorId);
+  return row ? rowToMcpConnection(row) : null;
+};
+
+export const getAllMcpConnections = (): McpConnectionRow[] => {
+  const { db } = active();
+  const rows = db.prepare(`SELECT * FROM mcp_connections ORDER BY connector_id`).all() as any[];
+  return rows.map(rowToMcpConnection);
+};
+
+export const upsertMcpConnection = (input: {
+  connectorId: string;
+  connected: boolean;
+  connectedAt?: string | null;
+  accountEmail?: string | null;
+  authDataEnc?: string | null;
+}): void => {
+  const { db } = active();
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO mcp_connections (
+      connector_id, connected, connected_at, account_email, auth_data_enc, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(connector_id) DO UPDATE SET
+      connected     = excluded.connected,
+      connected_at  = excluded.connected_at,
+      account_email = COALESCE(excluded.account_email, mcp_connections.account_email),
+      auth_data_enc = COALESCE(excluded.auth_data_enc, mcp_connections.auth_data_enc),
+      updated_at    = excluded.updated_at
+  `).run(
+    input.connectorId,
+    input.connected ? 1 : 0,
+    input.connectedAt ?? null,
+    input.accountEmail ?? null,
+    input.authDataEnc ?? null,
+    now,
+    now,
+  );
+};
+
+export const deleteMcpConnection = (connectorId: string): boolean => {
+  const { db } = active();
+  const result = db.prepare(`DELETE FROM mcp_connections WHERE connector_id = ?`).run(connectorId);
+  return result.changes > 0;
+};
