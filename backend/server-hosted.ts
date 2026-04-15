@@ -1,0 +1,448 @@
+// server-hosted.ts
+// Hosted backend entry point — runs on Render/Railway. Owns better-auth,
+// Postgres (Prisma), MCP OAuth callbacks, channel adapters (TG/Discord/WA),
+// admin dashboard, and the analytics writer. The Electron-bundled local
+// backend uses server-local.ts instead — different entry, slimmer deps,
+// no Postgres / no channels / no admin.
+//
+// IMPORTANT: ./config/env.js must be the FIRST import — it loads the right .env file
+// based on NODE_ENV and resolves LOG_LEVEL before anything else reads process.env.
+import { NODE_ENV, LOG_LEVEL, APP_VERSION } from './config/env.js';
+import { isLocalRuntime, isHostedRuntime } from './config/runtime.js';
+
+// Register the analytics sink for this runtime (before any code calls event.record).
+// Hosted pulls the Neon-backed writer; local pulls the HTTP forwarder. The two files
+// are separated so the local esbuild bundle can strip `@neondatabase/serverless`
+// entirely — the forbidden-imports plugin (C4) enforces this.
+if (isLocalRuntime()) {
+  await import('./services/analytics/forwarder.js');
+} else {
+  await import('./services/analytics/writer.js');
+}
+
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import multipart from '@fastify/multipart';
+import rateLimit from '@fastify/rate-limit';
+import fs from 'fs';
+import path from 'path';
+import {
+  PORT,
+  CRUX_DATA_DIR,
+} from './config.js';
+import { registerRoutes } from './routes/index.js';
+import { registerAdminRoutes } from './routes/admin/index.js';
+import { initAnalytics, event, errorTracker, recordHttp, flushAnalyticsNow, startAnalyticsMaintenance, stopAnalyticsMaintenance } from './services/analytics/index.js';
+import { globalState } from './state.js';
+import { warmUpWhisper } from './services/localWhisper.js';
+import { ensureCruxRootDir } from './services/storage/storage.js';
+import { requireAuth } from './auth/authMiddleware.js';
+import { initDatabase, runDbContextSync } from './services/storage/database.js';
+import { markUserActive, getActiveUsers, onUserActivated } from './services/storage/activeUsers.js';
+import {
+  stopAllSessions,
+} from './services/session/sessionManager.js';
+import { markAllSessionsDirty } from './services/ai/dailySummary.js';
+import { startSummarySweeper, stopSummarySweeper } from './services/ai/summarySweeper.js';
+import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
+import { ensureEncryptionKey } from './lib/encryption.js';
+import { createLogger, setLoggerErrorHandler } from './utils/logger.js';
+import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
+
+import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
+import { TelegramService } from './channels/telegram/telegramService.js';
+import { DiscordService } from './channels/discord/discordService.js';
+import { registerAdapter, getAdapter } from './channels/channelRouter.js';
+import { prisma } from './lib/prisma.js';
+
+const log = createLogger('SERVER');
+const httpLog = createLogger('HTTP');
+
+const fastify = Fastify({ logger: false });
+
+// ── Limits ──
+const DEFAULT_CORS_ORIGIN = 'http://localhost:5173';
+const MAX_UPLOAD_SIZE_BYTES = 30 * 1024 * 1024;
+const RATE_LIMIT_FALLBACK_TTL_MS = 60000;
+const BACKGROUND_CATCH_UP_DELAY_MS = 10000;
+const USER_DATABASE_FILENAME = 'crux.db';
+
+// ── Route Checks ──
+const isApiRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/');
+const isAuthRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/auth/');
+const isChromeMcpProxyRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/chrome-mcp');
+const isAdminRoute = (requestUrl: string): boolean => requestUrl.startsWith('/admin/');
+const isHealthRoute = (requestUrl: string): boolean => requestUrl === '/api/health' || requestUrl.startsWith('/api/health?');
+
+const isMcpOauthCallbackRoute = (requestUrl: string): boolean => {
+  return requestUrl.startsWith('/api/mcp/oauth/callback')
+    || requestUrl.startsWith('/api/mcp/opencode-oauth/callback');
+};
+
+const isInternalRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/internal/');
+
+const shouldRequireApiAuth = (requestUrl: string): boolean => {
+  if (isAdminRoute(requestUrl)) return false;        // admin routes use Bearer token, not better-auth
+  if (!isApiRoute(requestUrl)) return false;
+  if (isAuthRoute(requestUrl)) return false;
+  if (isChromeMcpProxyRoute(requestUrl)) return false;
+  if (isMcpOauthCallbackRoute(requestUrl)) return false;
+  if (isInternalRoute(requestUrl)) return false;     // localhost-only, called by opencode plugin subprocess
+  if (isHealthRoute(requestUrl)) return false;       // liveness probe (Electron spawner + hosted uptime)
+  return true;
+};
+
+// ── Helpers ──
+const isAllowedCorsOrigin = (origin?: string): boolean => {
+  const configuredOrigin = process.env.CORS_ORIGIN || DEFAULT_CORS_ORIGIN;
+  return !origin || origin === configuredOrigin || origin.startsWith('chrome-extension://');
+};
+
+const getRateLimitRetryAfterSeconds = (ttlMs?: number): number => {
+  return Math.ceil((ttlMs || RATE_LIMIT_FALLBACK_TTL_MS) / 1000);
+};
+
+const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: number, elapsedMs: number): void => {
+  // SSE 401s are expected when the frontend hasn't authenticated yet — suppress to avoid log spam
+  if (statusCode === 401 && requestUrl === '/api/events') return;
+
+  const logLine = `${requestMethod} ${requestUrl} ${statusCode} ${elapsedMs}ms`;
+  // Production stdout stays clean: only failures (4xx/5xx) print at info+ levels.
+  // 2xx/3xx happen on every successful request — they're firehose noise. The full
+  // sample (10% of successes, 100% of failures) is captured in the analytics
+  // http_requests table by recordHttp() in the onResponse hook.
+  if (statusCode >= 500) {
+    httpLog.error(logLine);
+  } else if (statusCode >= 400) {
+    httpLog.warn(logLine);
+  } else {
+    httpLog.debug(logLine);
+  }
+};
+// ── Channel Auto-Reconnect ──
+// Shared bots (one Telegram bot, one Discord bot) restored at boot iff
+// at least one Crux user has an active link in channelLink. The DB is the
+// source of truth for "someone wants this bot alive" — not filesystem state.
+// Errors are suppressed — no SSE toasts on startup failures.
+
+const hasActiveChannelLinks = async (channelType: 'telegram' | 'discord' | 'whatsapp'): Promise<boolean> => {
+  try {
+    const count = await prisma.channelLink.count({
+      where: { channelType, status: 'approved' },
+    });
+    return count > 0;
+  } catch (err) {
+    log.warn(`Failed to query channelLink count for ${channelType}:`, (err as Error)?.message);
+    return false;
+  }
+};
+
+const reconnectPreviouslyConnectedAdapters = async (): Promise<void> => {
+  if (await hasActiveChannelLinks('telegram')) {
+    const token = process.env.TELEGRAM_BOT_TOKEN;
+    if (token) {
+      try {
+        const service = new TelegramService(token, '', { suppressInitErrors: true });
+        await service.initialize();
+        registerAdapter(service);
+        log.info('Telegram bot auto-reconnected');
+      } catch (err) {
+        log.warn('Telegram auto-reconnect failed:', (err as Error)?.message);
+      }
+    }
+  }
+
+  if (await hasActiveChannelLinks('discord')) {
+    const token = process.env.DISCORD_BOT_TOKEN;
+    if (token) {
+      try {
+        const service = new DiscordService(token, '', { suppressInitErrors: true });
+        await service.initialize();
+        registerAdapter(service);
+        log.info('Discord bot auto-reconnected');
+      } catch (err) {
+        log.warn('Discord auto-reconnect failed:', (err as Error)?.message);
+      }
+    }
+  }
+};
+
+const shutdownRegisteredAdapter = async (adapterName: 'telegram' | 'discord' | 'whatsapp'): Promise<void> => {
+  const adapter = getAdapter(adapterName);
+  if (!adapter) return;
+  await adapter.shutdown();
+};
+
+const runBackgroundUserCatchUp = async (): Promise<void> => {
+  // Only operate on users who have authenticated this process. The previous
+  // implementation scanned CRUX_DATA_DIR and ran catch-up for every directory
+  // it found, which fired LLM calls for users who weren't using the app.
+  // First-time logins are handled by the onUserActivated listener below, so
+  // a user who logs in AFTER this initial catch-up still gets caught up.
+  const activeUsernames = getActiveUsers();
+  if (activeUsernames.length === 0) {
+    log.debug('Background catch-up: no active users yet, skipping');
+    return;
+  }
+
+  const { runWithUserDb, closeDatabase } = await import('./services/storage/database.js');
+  const { catchUpPendingSummaries } = await import('./services/ai/dailySummary.js');
+
+  for (const username of activeUsernames) {
+    const userDatabasePath = path.join(CRUX_DATA_DIR, username, USER_DATABASE_FILENAME);
+    if (!fs.existsSync(userDatabasePath)) continue;
+
+    await runWithUserDb(username, () => catchUpPendingSummaries());
+    closeDatabase(username);
+    log.debug('Background catch-up complete for user');
+  }
+  log.info('Background catch-up complete');
+};
+
+/**
+ * Per-user catch-up triggered the first time a user authenticates this process.
+ * Replaces the role of the boot-time filesystem scan for cold logins.
+ */
+const runCatchUpForUser = async (username: string): Promise<void> => {
+  try {
+    const userDatabasePath = path.join(CRUX_DATA_DIR, username, USER_DATABASE_FILENAME);
+    if (!fs.existsSync(userDatabasePath)) return;
+
+    const { runWithUserDb } = await import('./services/storage/database.js');
+    const { catchUpPendingSummaries } = await import('./services/ai/dailySummary.js');
+    await runWithUserDb(username, () => catchUpPendingSummaries());
+    log.debug('First-login catch-up complete for user');
+  } catch (err) {
+    log.error('First-login catch-up failed:', err);
+  }
+};
+
+const scheduleBackgroundUserCatchUp = (): void => {
+  setTimeout(async () => {
+    try {
+      await runBackgroundUserCatchUp();
+    } catch (err) {
+      log.error('Background catch-up failed:', err);
+    }
+  }, BACKGROUND_CATCH_UP_DELAY_MS);
+};
+
+await fastify.register(cors, {
+  origin: (origin, cb) => {
+    if (isAllowedCorsOrigin(origin)) {
+      cb(null, true);
+    } else {
+      cb(null, false);
+    }
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+});
+
+await fastify.register(multipart, {
+  limits: {
+    fileSize: MAX_UPLOAD_SIZE_BYTES,
+  },
+});
+
+// ── Rate Limiting ──
+await fastify.register(rateLimit, {
+  max: GLOBAL_RATE_LIMIT.max,
+  timeWindow: GLOBAL_RATE_LIMIT.timeWindow,
+  keyGenerator: rateLimitKeyGenerator,
+  allowList: [],
+  errorResponseBuilder: (_req, context) => ({
+    statusCode: 429,
+    error: 'Too Many Requests',
+    message: `Rate limit exceeded — try again in ${getRateLimitRetryAfterSeconds(context.ttl)}s`,
+    retryAfter: getRateLimitRetryAfterSeconds(context.ttl),
+  }),
+});
+
+// ── Auth + per-request DB context ──
+// After auth resolves the user, bind a per-request AsyncLocalStorage scope to
+// the user's slug so every `active()` call inside the route handler resolves
+// to that user's SQLite connection. Two concurrent users can no longer clobber
+// each other because there is no global "active user" — each request gets its
+// own isolated context that flows through awaits automatically.
+//
+// CAREFUL: this hook is callback-style on purpose. AsyncLocalStorage's
+// `enterWith` only mutates the current async resource; if we call it from an
+// `async` hook, the store does NOT propagate to the route handler that runs
+// after the hook resolves. The fix is to call `done()` from inside
+// `dbContext.run(slug, ...)`, which makes Fastify's continuation chain
+// (subsequent hooks + handler) inherit the ALS scope.
+fastify.addHook('onRequest', (req, reply, done) => {
+  if (!shouldRequireApiAuth(req.url)) {
+    done();
+    return;
+  }
+
+  (async () => {
+    await requireAuth(req, reply);
+    if (reply.sent) return null;
+    const slug = (req as any).authUser?.slug;
+    if (!slug) return null;
+    await initDatabase(slug);
+    // Register this slug as "active in this process" so background jobs
+    // (sweeper, catch-up, TTL purge) know they're allowed to operate on it.
+    // First-time activations also trigger a one-shot per-user catch-up via
+    // the onUserActivated listener wired up below.
+    markUserActive(slug);
+    return slug;
+  })()
+    .then((slug) => {
+      if (slug && !reply.sent) {
+        runDbContextSync(slug, () => done());
+      } else {
+        done();
+      }
+    })
+    .catch((err) => done(err));
+});
+
+// ── Response Logging + Analytics HTTP Sampling ──
+fastify.addHook('onResponse', async (req, reply) => {
+  const duration = Math.round(reply.elapsedTime);
+  logHttpResponse(req.method, req.url, reply.statusCode, duration);
+
+  // Skip admin routes from analytics — they're called by us, not real users
+  if (!req.url.startsWith('/admin/')) {
+    const userId = (req as any).authUser?.id ?? null;
+    recordHttp({
+      method: req.method,
+      path: req.url.split('?')[0],     // strip query string for cleaner aggregation
+      status: reply.statusCode,
+      duration_ms: duration,
+      user_id: userId,
+      request_id: req.id,
+    });
+  }
+});
+
+// Wire Fastify's error handler to the analytics errorTracker so that any
+// thrown exception inside a route handler gets fingerprinted, deduped,
+// written to the errors table, and (on first occurrence of a fingerprint)
+// fires the Discord webhook. Without this hook, Fastify catches the error
+// internally and we never see it in the dashboard or in alerts.
+fastify.setErrorHandler((err, req, reply) => {
+  errorTracker.capture(err, {
+    route: req.url.split('?')[0],
+    user_id: (req as any).authUser?.id ?? null,
+    request_id: req.id,
+  });
+  // Preserve Fastify's default error response shape so existing clients
+  // (frontend, tests, etc.) keep getting the same JSON they expect.
+  reply.send(err);
+});
+
+registerRoutes(fastify);
+registerAdminRoutes(fastify);
+
+warmUpWhisper();
+
+// ── Startup ──
+ensureEncryptionKey();
+ensureCruxRootDir();
+loadMCPAuthConfigs();
+await initAnalytics();
+startAnalyticsMaintenance();
+
+// Wire the logger to forward Errors to the analytics errorTracker. Every
+// log.error('msg', err) call now automatically: (1) prints a one-liner to
+// stdout, (2) writes the full stack to the analytics `errors` table with
+// fingerprint dedup, (3) fires the Discord webhook on first occurrence.
+// No call site changes needed — this turns every existing log.error in the
+// codebase into a fully-tracked error.
+setLoggerErrorHandler((err, ctx) => {
+  errorTracker.capture(err, { route: ctx.tag });
+});
+
+// ── Shutdown ──
+
+const gracefulShutdown = async (signal: string) => {
+  log.info(`Received ${signal}, shutting down...`);
+  event.record('server.stopped', { signal });
+  stopSummarySweeper();
+  stopAnalyticsMaintenance();
+  await flushAnalyticsNow();
+  const activeSessionIds = Array.from(globalState.sessions.keys());
+  await markAllSessionsDirty(activeSessionIds);
+  await stopAllSessions();
+  stopSSEHeartbeat();
+  try { await shutdownRegisteredAdapter('telegram'); } catch {}
+  try { await shutdownRegisteredAdapter('discord'); } catch {}
+  try { await shutdownRegisteredAdapter('whatsapp'); } catch {}
+  await fastify.close();
+  process.exit(0);
+};
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+
+process.on('uncaughtException', (err) => {
+  log.error('Uncaught Exception:', err);
+  errorTracker.capture(err, { route: 'uncaughtException' });
+  gracefulShutdown('uncaughtException').catch(() => process.exit(1));
+});
+process.on('unhandledRejection', (reason) => {
+  log.error('Unhandled Rejection:', reason);
+  errorTracker.capture(reason instanceof Error ? reason : new Error(String(reason)), { route: 'unhandledRejection' });
+});
+
+// SIGKILL cannot be intercepted — these handlers cover the remaining exit paths.
+process.on('exit', (code) => {
+  log.info(`Process exiting with code: ${code}`);
+});
+process.on('SIGHUP', () => {
+  log.info('Received SIGHUP');
+});
+process.on('SIGUSR1', () => {
+  log.info('Received SIGUSR1');
+});
+process.on('SIGUSR2', () => {
+  log.info('Received SIGUSR2 (nodemon/tsx restart signal)');
+});
+
+// ── Start Server ──
+
+const printStartupBanner = (): void => {
+  // Always at info — banner must show in every mode (info or above is always enabled).
+  log.info('────────────────────────────────────');
+  log.info(' Crux Backend');
+  log.info(` Mode:      ${NODE_ENV}`);
+  log.info(` Log level: ${LOG_LEVEL}`);
+  log.info(` Version:   ${APP_VERSION}`);
+  log.info(` Port:      ${PORT}`);
+  log.info('────────────────────────────────────');
+};
+
+try {
+  await fastify.listen({ port: PORT });
+  startSSEHeartbeat();
+  printStartupBanner();
+  log.info(`Running on http://localhost:${PORT}`);
+  event.record('server.started', { mode: NODE_ENV, version: APP_VERSION, port: PORT });
+  // Catch-up + sweeper are now gated on the active-users registry. The boot
+  // scheduleBackgroundUserCatchUp() runs 10s after boot and is a no-op until
+  // somebody logs in. First-login catch-up is wired through onUserActivated
+  // so cold logins still get drained without scanning the filesystem.
+  onUserActivated((username) => {
+    runCatchUpForUser(username).catch((err) => log.error('Per-user catch-up failed:', err));
+  });
+  scheduleBackgroundUserCatchUp();
+  // The startup catch-up only runs once; this keeps the dirty queue draining
+  // continuously as users go idle, so memory becomes searchable without
+  // requiring a hard stopSession event.
+  startSummarySweeper();
+
+  // Reconnect channel adapters only on hosted — local mode never owns the
+  // shared bot tokens. With CRUX_RUNTIME unset (legacy monolith dev), the
+  // helper isHostedRuntime() returns true so behavior matches today.
+  if (isHostedRuntime()) {
+    reconnectPreviouslyConnectedAdapters();
+  }
+} catch (err) {
+  log.error('Failed to start server:', err);
+  process.exit(1);
+}

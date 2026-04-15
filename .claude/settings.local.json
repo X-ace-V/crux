@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(curl -sS http://localhost:3000/api/health)",
+      "Bash(curl -sS -o /dev/null -w \"%{http_code}\" http://localhost:3000/api/health)",
+      "Bash(CRUX_RUNTIME=hosted npm run dev)",
+      "Bash(curl -sS -o /dev/null -w \"%{http_code}\" http://localhost:3000/api/nonexistent-fake)",
+      "Bash(curl -sS -o /dev/null -w \"%{http_code}\" http://localhost:3000/api/mcp/oauth/callback)",
+      "Bash(curl -sS -o /dev/null -w \"%{http_code}\" -X POST http://localhost:3000/api/auth/sign-in/email)",
+      "Bash(curl -sS -o /dev/null -w \"%{http_code}\" -X POST http://localhost:3000/api/internal/embed-query)",
+      "Bash(curl -sS -o /dev/null -w \"%{http_code}\" http://localhost:3000/api/chrome-mcp/anything)",
+      "Bash(CRUX_RUNTIME=local npm run dev)",
+      "Bash(npm run:*)",
+      "Bash(grep:*)",
+      "Bash(head -n 1665 services/storage/database.ts)",
+      "Bash(mv services/storage/database.ts.new services/storage/database.ts)",
+      "Bash(npx tsc:*)"
+    ]
+  }
+}

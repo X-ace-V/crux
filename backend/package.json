@@ -2,16 +2,16 @@
   "name": "backend",
   "version": "1.0.0",
   "description": "",
-  "main": "dist/server.js",
+  "main": "dist/server-hosted.js",
   "type": "module",
   "scripts": {
-    "dev": "cross-env NODE_ENV=development tsx watch server.ts",
+    "dev": "cross-env NODE_ENV=development tsx watch server-hosted.ts",
     "dev:local": "cross-env NODE_ENV=development CRUX_RUNTIME=local tsx watch server-local.ts",
     "build": "tsc",
     "build:hosted": "tsc",
     "build:local": "node esbuild.local.cjs",
-    "start": "cross-env NODE_ENV=production node dist/server.js",
-    "start:dev-local": "cross-env NODE_ENV=development node dist/server.js"
+    "start": "cross-env NODE_ENV=production node dist/server-hosted.js",
+    "start:dev-local": "cross-env NODE_ENV=development node dist/server-hosted.js"
   },
   "keywords": [],
   "author": "",
