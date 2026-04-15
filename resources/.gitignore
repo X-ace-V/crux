@@ -1,0 +1,5 @@
+# opencode binaries are downloaded per platform, not committed
+opencode/win32-x64/opencode.exe
+opencode/darwin-arm64/opencode
+opencode/darwin-x64/opencode
+opencode/linux-x64/opencode

@@ -1,4 +1,5 @@
 // config.ts
+import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { getCruxDataDir as resolveCruxDataDir } from './utils/cruxDataDir.js';
@@ -7,7 +8,22 @@ export const PORT = 3000;
 export const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
 export const PLATFORM = os.platform();
 export const IS_WINDOWS = PLATFORM === 'win32';
-export const OPENCODE_CMD = IS_WINDOWS ? 'opencode.cmd' : 'opencode';
+
+// Resolves the `opencode` binary the session manager spawns.
+// Resolution order:
+//   1. CRUX_OPENCODE_PATH env var — Electron's backend-spawner sets this in
+//      packaged installs to point at the platform-specific binary shipped via
+//      extraResources (resources/opencode/<platform>-<arch>/opencode[.exe]).
+//      Letting the parent process resolve the path keeps the backend
+//      runtime-agnostic (no Electron-specific code here).
+//   2. PATH lookup — used by `tsx` dev runs and standalone hosted deployments
+//      that have opencode installed globally.
+const resolveOpencodeCmd = (): string => {
+  const explicit = process.env.CRUX_OPENCODE_PATH;
+  if (explicit && fs.existsSync(explicit)) return explicit;
+  return IS_WINDOWS ? 'opencode.cmd' : 'opencode';
+};
+export const OPENCODE_CMD = resolveOpencodeCmd();
 
 // Multi-session port config
 export const OPENCODE_BASE_PORT = 4000;
