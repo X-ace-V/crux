@@ -45,7 +45,7 @@ import { startSummarySweeper, stopSummarySweeper } from './services/ai/summarySw
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 import { startLocalOauthDrain, stopLocalOauthDrain } from './services/mcp/localOauthDrain.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
-import { event, errorTracker, recordHttp } from './services/analytics/index.js';
+import { event, errorTracker, recordHttp, flushAnalyticsNow } from './services/analytics/index.js';
 import { validateLocalToken } from './auth/localTokenValidator.js';
 import { createLogger, setLoggerErrorHandler } from './utils/logger.js';
 import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
@@ -205,6 +205,9 @@ const gracefulShutdown = async (signal: string) => {
   event.record('server.stopped', { signal });
   stopSummarySweeper();
   stopLocalOauthDrain();
+  // Forwarder's onFlush dumps the in-memory buffer to the JSONL queue file
+  // so nothing is lost between runs.
+  await flushAnalyticsNow();
   const activeSessionIds = Array.from(globalState.sessions.keys());
   await markAllSessionsDirty(activeSessionIds);
   await stopAllSessions();

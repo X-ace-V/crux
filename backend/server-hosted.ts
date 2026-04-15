@@ -83,6 +83,10 @@ const isMcpOauthDrainRoute = (requestUrl: string): boolean => {
   return requestUrl === '/api/mcp/oauth/drain' || requestUrl.startsWith('/api/mcp/oauth/drain?');
 };
 
+const isAnalyticsIngestRoute = (requestUrl: string): boolean => {
+  return requestUrl === '/api/analytics/events' || requestUrl.startsWith('/api/analytics/events?');
+};
+
 const isInternalRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/internal/');
 
 const shouldRequireApiAuth = (requestUrl: string): boolean => {
@@ -92,6 +96,7 @@ const shouldRequireApiAuth = (requestUrl: string): boolean => {
   if (isChromeMcpProxyRoute(requestUrl)) return false;
   if (isMcpOauthCallbackRoute(requestUrl)) return false;
   if (isMcpOauthDrainRoute(requestUrl)) return false; // local backend uses Bearer JWT, not session cookie
+  if (isAnalyticsIngestRoute(requestUrl)) return false; // same — local forwarder uses Bearer JWT
   if (isInternalRoute(requestUrl)) return false;     // localhost-only, called by opencode plugin subprocess
   if (isHealthRoute(requestUrl)) return false;       // liveness probe (Electron spawner + hosted uptime)
   return true;

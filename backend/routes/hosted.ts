@@ -17,6 +17,7 @@ import {
   opencodeOAuthCallbackRoute,
 } from './mcp/mcp.js';
 import { oauthDrainRoute } from './mcp/drain.js';
+import { analyticsEventsRoute } from './analytics.js';
 import { registerChannelRoutes } from './channels.js';
 import { rl } from '../middleware/rateLimit.js';
 
@@ -35,6 +36,11 @@ export const registerHostedRoutes = (fastify: FastifyInstance): void => {
   // ── OAuth token drain — local backend opens long-poll SSE here to receive
   // freshly-issued credentials and store them encrypted in its own SQLite ──
   fastify.get('/api/mcp/oauth/drain', { config: { rateLimit: false } }, oauthDrainRoute);
+
+  // ── Analytics ingest — local backend POSTs batched events from its
+  // forwarder. Bearer JWT authenticated, rate-limit disabled (batches can
+  // burst after reconnect draining the offline queue). ──
+  fastify.post('/api/analytics/events', { config: { rateLimit: false } }, analyticsEventsRoute);
 
   // ── Channels (TG/Discord/WA bot tokens, 24/7 presence, public webhooks) ──
   registerChannelRoutes(fastify);
