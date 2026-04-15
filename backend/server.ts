@@ -66,6 +66,7 @@ const isApiRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/
 const isAuthRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/auth/');
 const isChromeMcpProxyRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/chrome-mcp');
 const isAdminRoute = (requestUrl: string): boolean => requestUrl.startsWith('/admin/');
+const isHealthRoute = (requestUrl: string): boolean => requestUrl === '/api/health' || requestUrl.startsWith('/api/health?');
 
 const isMcpOauthCallbackRoute = (requestUrl: string): boolean => {
   return requestUrl.startsWith('/api/mcp/oauth/callback')
@@ -81,6 +82,7 @@ const shouldRequireApiAuth = (requestUrl: string): boolean => {
   if (isChromeMcpProxyRoute(requestUrl)) return false;
   if (isMcpOauthCallbackRoute(requestUrl)) return false;
   if (isInternalRoute(requestUrl)) return false;     // localhost-only, called by opencode plugin subprocess
+  if (isHealthRoute(requestUrl)) return false;       // liveness probe (Electron spawner + hosted uptime)
   return true;
 };
 
