@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback, memo} from "react";
 import { QRCodeSVG } from "qrcode.react";
 import TelegramIcon from "../../assets/telegram.svg";
-import api from "../../api/axiosClient";
+import { channelsApi } from '../../api/channelsClient';
 
 const POLL_INTERVAL = 2000;
 const TELEGRAM_BLUE = "#229ED9";
@@ -51,7 +51,7 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
     try {
       // Check if already linked
       try {
-        const { data: meData } = await api.get("/channels/telegram/link/me");
+        const { data: meData } = await channelsApi.get("/channels/telegram/link/me");
         if (meData.linked) {
           setDisplayName(meData.telegramDisplayName || null);
           setStatus("linked");
@@ -63,14 +63,14 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
       }
 
       // Get bot username for QR code (plain link, no deep-link token)
-      let { data } = await api.get("/channels/telegram/qr");
+      let { data } = await channelsApi.get("/channels/telegram/qr");
 
       // Bot not yet running — lazily start it. /connect is idempotent on the
       // backend (shared bot model): if it's already alive, returns the existing
       // botUsername without disrupting other linked users.
       if (!data.botLink || data.status !== "connected") {
         try {
-          const { data: connectData } = await api.post("/channels/telegram/connect");
+          const { data: connectData } = await channelsApi.post("/channels/telegram/connect");
           if (connectData?.botUsername) {
             data = {
               botUsername: connectData.botUsername,
@@ -125,7 +125,7 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
     pollRef.current = setInterval(async () => {
       if (!mountedRef.current) return;
       try {
-        const { data } = await api.get("/channels/telegram/link/me");
+        const { data } = await channelsApi.get("/channels/telegram/link/me");
         if (data.linked) {
           setStatus("linked");
           setDisplayName(data.telegramDisplayName || null);

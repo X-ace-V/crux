@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useRef, useCallback, memo} from "react";
 import DiscordIcon from "../../assets/discord.svg";
-import api, { API_ORIGIN } from "../../api/axiosClient";
+import { API_ORIGIN } from "../../api/axiosClient";
+import { channelsApi } from '../../api/channelsClient';
 import { openExternalUrl } from "../../utils/openExternal";
 
 const DISCORD_BLUE = "#5865F2";
@@ -49,7 +50,7 @@ const DiscordLinkModal = ({ isOpen, onClose, onConnected }: DiscordLinkModalProp
     try {
       // Check if already linked
       try {
-        const { data: meData } = await api.get("/channels/discord/link/me");
+        const { data: meData } = await channelsApi.get("/channels/discord/link/me");
         if (meData.linked) {
           setDisplayName(meData.displayName || null);
           setStatus("linked");
@@ -59,10 +60,10 @@ const DiscordLinkModal = ({ isOpen, onClose, onConnected }: DiscordLinkModalProp
       } catch { /* not linked */ }
 
       // Check bot status, auto-connect if needed
-      const { data: statusData } = await api.get("/channels/status");
+      const { data: statusData } = await channelsApi.get("/channels/status");
       if (!statusData.discord?.connected) {
         try {
-          await api.post("/channels/discord/connect");
+          await channelsApi.post("/channels/discord/connect");
         } catch {
           setStatus("bot_offline");
           setError("Discord bot is not configured. Add DISCORD_BOT_TOKEN to your .env file.");
@@ -101,7 +102,7 @@ const DiscordLinkModal = ({ isOpen, onClose, onConnected }: DiscordLinkModalProp
     pollRef.current = setInterval(async () => {
       if (!mountedRef.current) return;
       try {
-        const { data } = await api.get("/channels/discord/link/me");
+        const { data } = await channelsApi.get("/channels/discord/link/me");
         if (data.linked) {
           setStatus("linked");
           setDisplayName(data.displayName || null);

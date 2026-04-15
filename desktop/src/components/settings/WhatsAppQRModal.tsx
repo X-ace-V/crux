@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, memo} from "react";
 import { QRCodeSVG } from "qrcode.react";
 import WhatsAppIcon from "../../assets/whatsapp.svg";
-import api from "../../api/axiosClient";
+import { channelsApi } from '../../api/channelsClient';
 
 const POLL_INTERVAL = 2000;
 
@@ -33,20 +33,20 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
     // Ensure the WhatsApp adapter is running before fetching the QR code
     const doFetch = async () => {
       try {
-        let response = await api.get("/channels/whatsapp/qr");
+        let response = await channelsApi.get("/channels/whatsapp/qr");
         let data = response.data;
 
         // If adapter is not running, start it and retry
         if (data.status === "disabled") {
           try {
-            await api.post("/channels/whatsapp/connect");
+            await channelsApi.post("/channels/whatsapp/connect");
           } catch (err: any) {
             setStatus("error");
             setError(err.response?.data?.error || "Failed to start WhatsApp. Check backend logs.");
             return;
           }
           // Re-fetch QR after adapter started
-          response = await api.get("/channels/whatsapp/qr");
+          response = await channelsApi.get("/channels/whatsapp/qr");
           data = response.data;
         }
 
@@ -75,7 +75,7 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
     pollRef.current = setInterval(async () => {
       if (!mountedRef.current) return;
       try {
-        const { data } = await api.get("/channels/whatsapp/qr");
+        const { data } = await channelsApi.get("/channels/whatsapp/qr");
 
         if (data.status === "connected") {
           setStatus("connected");

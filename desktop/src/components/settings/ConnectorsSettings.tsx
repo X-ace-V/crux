@@ -27,7 +27,8 @@ import WhatsAppQRModal from "./WhatsAppQRModal";
 import TelegramQRModal from "./TelegramQRModal";
 import DiscordLinkModal from "./DiscordLinkModal";
 import { fetchAllMCPs, connectMCP, disconnectMCP, getMCPStatus } from "../../api/coworkApi";
-import api, { API_ORIGIN } from "../../api/axiosClient";
+import { API_ORIGIN } from "../../api/axiosClient";
+import { channelsApi } from '../../api/channelsClient';
 import { openExternalUrl } from "../../utils/openExternal";
 import type { MCPFullInfo, MCPStatusItem } from "../../types/cowork";
 import AddCustomMCPModal from "./AddCustomMCPModal";
@@ -102,16 +103,16 @@ const ConnectorsSettings = () => {
 
   const loadChannelStatus = useCallback(async () => {
     try {
-      const { data } = await api.get("/channels/status");
+      const { data } = await channelsApi.get("/channels/status");
       setWhatsappConnected(data.whatsapp?.connected ?? false);
 
       try {
-        const { data: tgData } = await api.get("/channels/telegram/link/me");
+        const { data: tgData } = await channelsApi.get("/channels/telegram/link/me");
         setTelegramLinked(tgData.linked ?? false);
       } catch { /* non-critical */ }
 
       try {
-        const { data: dcData } = await api.get("/channels/discord/link/me");
+        const { data: dcData } = await channelsApi.get("/channels/discord/link/me");
         setDiscordLinked(dcData.linked ?? false);
       } catch { /* non-critical */ }
     } catch {
@@ -342,7 +343,7 @@ const ConnectorsSettings = () => {
                 if (whatsappConnected) {
                   setWhatsappDisconnecting(true);
                   try {
-                    await api.post("/channels/whatsapp/disconnect");
+                    await channelsApi.post("/channels/whatsapp/disconnect");
                     setWhatsappConnected(false);
                     showToast("Disconnected", "error");
                   } catch {}
@@ -382,7 +383,7 @@ const ConnectorsSettings = () => {
                 if (telegramLinked) {
                   setTelegramUnlinking(true);
                   try {
-                    await api.delete("/channels/telegram/link/me");
+                    await channelsApi.delete("/channels/telegram/link/me");
                     setTelegramLinked(false);
                     showToast("Disconnected", "error");
                   } catch {}
@@ -422,7 +423,7 @@ const ConnectorsSettings = () => {
                 if (discordLinked) {
                   setDiscordUnlinking(true);
                   try {
-                    await api.delete("/channels/discord/link/me");
+                    await channelsApi.delete("/channels/discord/link/me");
                     setDiscordLinked(false);
                     showToast("Disconnected", "error");
                   } catch {}

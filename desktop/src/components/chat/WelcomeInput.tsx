@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo, memo} from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
-import api from '../../api/axiosClient';
+import { channelsApi } from '../../api/channelsClient';
 import ModelWhite from '../../assets/model-white.svg';
 import ModelBlack from '../../assets/model-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
@@ -168,17 +168,17 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
   const loadChannelStatus = useCallback(async () => {
     try {
-      const { data } = await api.get('/channels/status');
+      const { data } = await channelsApi.get('/channels/status');
       setWhatsappConnected(data.whatsapp?.connected ?? false);
 
       // Telegram and Discord expose per-user link state even though the bot itself stays online.
       try {
-        const { data: tgData } = await api.get('/channels/telegram/link/me');
+        const { data: tgData } = await channelsApi.get('/channels/telegram/link/me');
         setTelegramLinked(tgData.linked ?? false);
       } catch {}
 
       try {
-        const { data: dcData } = await api.get('/channels/discord/link/me');
+        const { data: dcData } = await channelsApi.get('/channels/discord/link/me');
         setDiscordLinked(dcData.linked ?? false);
       } catch {}
     } catch {

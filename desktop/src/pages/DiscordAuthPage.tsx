@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, memo} from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getSession } from '../api/authApi';
-import api from '../api/axiosClient';
+import { channelsApi } from '../api/channelsClient';
 import logoBlack from '../assets/logo-black.svg';
 
 type AuthState = 'checking' | 'linking' | 'success' | 'error';
@@ -43,7 +43,7 @@ const DiscordAuthPage = () => {
 
       setState('linking');
       try {
-        const { data } = await api.get('/channels/discord/auth', {
+        const { data } = await channelsApi.get('/channels/discord/auth', {
           params: { token },
         });
         setDisplayName(data.displayName || '');
