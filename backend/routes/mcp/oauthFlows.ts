@@ -5,6 +5,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
 import axios from 'axios';
 import { markConnectorConnected, saveConnectorAuthData } from '../../services/mcp/connectors.js';
+import { enqueueOAuthDelivery } from '../../services/mcp/oauthQueue.js';
 import { getMCPAuthConfig, generateCustomOAuthUrl, exchangeCodeForToken, saveGoogleCredentials } from '../../services/mcp/mcpAuth.js';
 import { authSuccessRedirect, authErrorRedirect } from '../../utils/authPages.js';
 import {
@@ -197,27 +198,37 @@ export const mcpOAuthCallbackRoute = async (
       throw new Error('Token exchange returned null');
     }
 
+    const credentialsPayload = config.type === 'local'
+      ? {
+          access_token: tokens.accessToken,
+          refresh_token: tokens.refreshToken || '',
+          scope: tokens.scope || '',
+          token_type: tokens.tokenType || 'Bearer',
+          expiry_date: tokens.expiresIn ? Date.now() + tokens.expiresIn * 1000 : Date.now() + DEFAULT_TOKEN_EXPIRY_MS,
+        }
+      : {
+          credentials: {
+            accessToken: tokens.accessToken,
+            refreshToken: tokens.refreshToken || '',
+            tokenType: tokens.tokenType || 'Bearer',
+            expiresAt: tokens.expiresIn ? Date.now() + tokens.expiresIn * 1000 : undefined,
+          },
+        };
+
     if (config.type === 'local') {
-      await saveGoogleCredentials(userId, {
-        access_token: tokens.accessToken,
-        refresh_token: tokens.refreshToken || '',
-        scope: tokens.scope || '',
-        token_type: tokens.tokenType || 'Bearer',
-        expiry_date: tokens.expiresIn ? Date.now() + tokens.expiresIn * 1000 : Date.now() + DEFAULT_TOKEN_EXPIRY_MS,
-      });
+      await saveGoogleCredentials(userId, credentialsPayload as any);
     } else {
-      await saveConnectorAuthData(userId, mcpId, {
-        credentials: {
-          accessToken: tokens.accessToken,
-          refreshToken: tokens.refreshToken || '',
-          tokenType: tokens.tokenType || 'Bearer',
-          expiresAt: tokens.expiresIn ? Date.now() + tokens.expiresIn * 1000 : undefined,
-        },
-      });
+      await saveConnectorAuthData(userId, mcpId, credentialsPayload as any);
     }
 
     await markConnectorConnected(userId, mcpId);
     log.info(`OAuth: ${mcpId} connected successfully`);
+
+    // Hand the freshly-issued token to the user's local backend so it can
+    // store the encrypted copy in its own SQLite. C20 drops the hosted-side
+    // saveConnectorAuthData write above; until then both sides hold the data
+    // (hosted as the legacy fallback, local as the new authoritative store).
+    enqueueOAuthDelivery(userId, { mcpId, payload: credentialsPayload });
 
     return reply.redirect(authSuccessRedirect());
   } catch (err) {
@@ -283,7 +294,7 @@ export const opencodeOAuthCallbackRoute = async (
 
     const { access_token, refresh_token, expires_in, token_type } = tokenResponse.data;
 
-    await saveConnectorAuthData(userId, mcpId, {
+    const credentialsPayload = {
       credentials: {
         accessToken: access_token,
         refreshToken: refresh_token || '',
@@ -293,10 +304,13 @@ export const opencodeOAuthCallbackRoute = async (
         dcrClientSecret: pending.clientSecret,
         tokenEndpoint: pending.tokenEndpoint,
       },
-    });
+    };
+    await saveConnectorAuthData(userId, mcpId, credentialsPayload);
 
     await markConnectorConnected(userId, mcpId);
     log.info(`OpenCode OAuth: ${mcpId} authorized successfully`);  // userId dropped — opaque UUID still PII at info
+
+    enqueueOAuthDelivery(userId, { mcpId, payload: credentialsPayload });
 
     return reply.redirect(authSuccessRedirect());
   } catch (err) {

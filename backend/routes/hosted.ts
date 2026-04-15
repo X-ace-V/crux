@@ -16,6 +16,7 @@ import {
   mcpOAuthCallbackRoute,
   opencodeOAuthCallbackRoute,
 } from './mcp/mcp.js';
+import { oauthDrainRoute } from './mcp/drain.js';
 import { registerChannelRoutes } from './channels.js';
 import { rl } from '../middleware/rateLimit.js';
 
@@ -30,6 +31,10 @@ export const registerHostedRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/mcp/oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, mcpOAuthCallbackRoute);
   fastify.get('/api/mcp/opencode-oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, opencodeOAuthCallbackRoute);
   fastify.get('/api/mcp/:id/oauth/start', { config: { rateLimit: rl('write') } }, mcpOAuthStartRoute);
+
+  // ── OAuth token drain — local backend opens long-poll SSE here to receive
+  // freshly-issued credentials and store them encrypted in its own SQLite ──
+  fastify.get('/api/mcp/oauth/drain', { config: { rateLimit: false } }, oauthDrainRoute);
 
   // ── Channels (TG/Discord/WA bot tokens, 24/7 presence, public webhooks) ──
   registerChannelRoutes(fastify);
