@@ -22,6 +22,14 @@ import { getApiBaseUrl } from '../api/axiosClient';
 // host inside the packaged app.
 const buildSseUrl = () => `${getApiBaseUrl()}/events`;
 
+// SSE auth note: native EventSource cannot send custom headers, but the local
+// backend (C13) authenticates via its cached bootstrap token — set by
+// /api/internal/set-token after login, no header needed. So plain EventSource
+// keeps working in the new architecture. If we ever hit a case where the
+// bootstrap cache is stale (e.g., overlay window opens before main window
+// pushed the token, or backend restart mid-session), migrate this file to
+// @microsoft/fetch-event-source which DOES support headers.
+
 // ── Reconnect Config ──
 // Exponential backoff: 1s, 2s, 4s, 8s, 15s, 15s, 15s, 15s, 15s, 15s ≈ 105s total
 const MAX_RECONNECT_ATTEMPTS = 10;
