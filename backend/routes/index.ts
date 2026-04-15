@@ -1,5 +1,6 @@
 // routes/index.ts
 import type { FastifyInstance } from 'fastify';
+import { healthRoute } from './health.js';
 import { eventsRoute } from './events.js';
 import { initRoute } from './sessions/init.js';
 import { chatRoute, cancelRoute } from './sessions/chat.js';
@@ -81,10 +82,37 @@ import {
   putSettingsProfileRoute,
 } from './settingsProfile.js';
 
-export const registerRoutes = (fastify: FastifyInstance): void => {
+// Runtime classification. Reads raw CRUX_RUNTIME env var (not via getCruxRuntime helper)
+// so we can distinguish "unset" (register everything, today's behavior) from "explicit
+// hosted" (skip local-only) and "explicit local" (skip hosted-only).
+//
+// Hosted-only routes need Postgres / better-auth cookies / OAuth client secrets /
+// channel bot tokens / public webhook URLs.
+//
+// Local-only routes need SQLite / opencode spawn / per-user filesystem / localhost
+// plugin subprocess access.
+const classifyRuntime = (): { includeLocal: boolean; includeHosted: boolean } => {
+  const raw = process.env.CRUX_RUNTIME;
+  if (raw === 'local')  return { includeLocal: true,  includeHosted: false };
+  if (raw === 'hosted') return { includeLocal: false, includeHosted: true  };
+  // Unset → register both (preserves existing monolith deployments)
+  return { includeLocal: true, includeHosted: true };
+};
+
+const registerHostedRoutes = (fastify: FastifyInstance): void => {
   // Auth routes (must be registered before other routes so /api/auth/* is matched)
   registerAuthRoutes(fastify);
 
+  // ── MCP OAuth callbacks — public URLs registered with GitHub/Google, use client secrets ──
+  fastify.get('/api/mcp/oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, mcpOAuthCallbackRoute);
+  fastify.get('/api/mcp/opencode-oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, opencodeOAuthCallbackRoute);
+  fastify.get('/api/mcp/:id/oauth/start', { config: { rateLimit: rl('write') } }, mcpOAuthStartRoute);
+
+  // ── Channels (TG/Discord/WA bot tokens, 24/7 presence, public webhooks) ──
+  registerChannelRoutes(fastify);
+};
+
+const registerLocalRoutes = (fastify: FastifyInstance): void => {
   // SSE — rate limiting handled inside the handler (connection-based, not request-based)
   fastify.get('/api/events', { config: { rateLimit: false } }, eventsRoute);
 
@@ -142,11 +170,6 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.put('/api/mcp/custom/:id', { config: { rateLimit: rl('write') } }, updateCustomMCPRoute);
   fastify.delete('/api/mcp/custom/:id', { config: { rateLimit: rl('write') } }, deleteCustomMCPRoute);
 
-  // Must be before :id wildcard routes
-  fastify.get('/api/mcp/oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, mcpOAuthCallbackRoute);
-  fastify.get('/api/mcp/opencode-oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, opencodeOAuthCallbackRoute);
-  fastify.get('/api/mcp/:id/oauth/start', { config: { rateLimit: rl('write') } }, mcpOAuthStartRoute);
-
   // Connect/disconnect (plus menu — actually loads/unloads tools, one at a time)
   fastify.post('/api/mcp/:id/connect', { config: { rateLimit: rl('write') } }, connectMCPRoute);
   fastify.post('/api/mcp/:id/disconnect', { config: { rateLimit: rl('write') } }, disconnectMCPRoute);
@@ -180,9 +203,6 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/sessions/:sessionId/files', { config: { rateLimit: rl('read') } }, listFilesRoute);
   fastify.get('/api/sessions/:sessionId/file', { config: { rateLimit: rl('read') } }, readFileRoute);
 
-  // ── Channels ──
-  registerChannelRoutes(fastify);
-
   // ── Browser Extension ──
   registerBrowserExtensionRoutes(fastify);
 
@@ -196,7 +216,6 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/settings/profile', { config: { rateLimit: rl('read') } }, getSettingsProfileRoute);
   fastify.put('/api/settings/profile', { config: { rateLimit: rl('write') } }, putSettingsProfileRoute);
 
-
   // ── Internal (consumed by the opencode plugin subprocess, not frontend) ──
   fastify.post('/api/internal/embed-query', { config: { rateLimit: rl('heavy') } }, embedQueryRoute);
   fastify.post('/api/internal/recall-facts', { config: { rateLimit: rl('heavy') } }, recallFactsRoute);
@@ -204,4 +223,14 @@ export const registerRoutes = (fastify: FastifyInstance): void => {
   // ── Dev escape hatches (no-op in production via NODE_ENV check inside handler) ──
   fastify.post('/api/dev/flush-summaries', { config: { rateLimit: rl('write') } }, flushSummariesRoute);
   fastify.post('/api/dev/backfill-memory', { config: { rateLimit: rl('heavy') } }, backfillMemoryRoute);
+};
+
+export const registerRoutes = (fastify: FastifyInstance): void => {
+  // /api/health registered in both runtimes — Electron's backend-spawner probes it
+  // to know when the local child is ready; hosted uptime checks hit the same path.
+  fastify.get('/api/health', { config: { rateLimit: false } }, healthRoute);
+
+  const { includeLocal, includeHosted } = classifyRuntime();
+  if (includeHosted) registerHostedRoutes(fastify);
+  if (includeLocal)  registerLocalRoutes(fastify);
 };
