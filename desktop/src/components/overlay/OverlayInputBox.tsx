@@ -66,9 +66,13 @@ function getArcBackground(providerId: string | undefined): string {
  * below the pill depending on which screen half it occupies.
  */
 const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop }: OverlayInputBoxProps) => {
+  // `isLoading` from useCowork() is intentionally NOT destructured: it
+  // fires during the brief DB fetch when the overlay mounts / switches
+  // session, which is not the same as "agent is producing a response"
+  // (that's `isAgentWorking`). Including it caused the arc to flash
+  // every time the user switched into overlay mode.
   const {
     isAgentWorking,
-    isLoading,
     isCancelling,
     thinkingSteps,
     toolEvents,
@@ -131,10 +135,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
   const hasRunningToolEvents = toolEvents.some(e => e.status === 'running');
   const hasThinkingSteps = thinkingSteps.length > 0;
-  // `isLoading` is intentionally excluded: it fires during the brief DB fetch
-  // when the overlay mounts / switches session, which is not the same thing
-  // as "agent is producing a response". Including it caused the arc to flash
-  // every time the user switched into overlay mode.
   const isBusy = isAgentWorking || isSending;
   const isIdle = !isBusy;
   const isWaiting = isBusy && !hasThinkingSteps && !hasRunningToolEvents;

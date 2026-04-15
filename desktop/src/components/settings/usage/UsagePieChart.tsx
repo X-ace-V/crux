@@ -286,11 +286,14 @@ const UsagePieChart = (props: UsagePieChartProps) => {
                 paddingAngle={1}
                 dataKey="display"
                 stroke="none"
-                activeIndex={activeIndex}
                 activeShape={ActiveSliceShape}
                 onMouseEnter={(_, idx) => setActiveIndex(idx)}
                 onMouseLeave={() => setActiveIndex(undefined)}
                 onClick={clickable ? (d: any) => handleSliceClick(d.payload) : undefined}
+                // recharts v3 dropped activeIndex from the public Pie props —
+                // still honored at runtime, spread via `any` to satisfy the
+                // stricter v3 type definition.
+                {...({ activeIndex } as any)}
               >
                 {data.map((entry) => (
                   <Cell key={entry.id} fill={entry.color} />

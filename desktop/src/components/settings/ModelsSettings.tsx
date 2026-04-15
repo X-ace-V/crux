@@ -233,7 +233,7 @@ const ModelsSettings = () => {
       </p>
 
       <div className="flex flex-col gap-4">
-        {ALL_PROVIDERS.map((provider, index) => {
+        {ALL_PROVIDERS.map((provider) => {
           const isFirstTool = TOOL_PROVIDERS[0]?.id === provider.id;
           const toolSection = isFirstTool ? (
             <div key="tools-header" className="mt-4 mb-1">

@@ -3,7 +3,6 @@ import { useTheme } from '../../../context/ThemeContext';
 import api from '../../../api/axiosClient';
 import RemotionIcon from '../../../assets/remotion.png';
 import ExpandWhite from '../../../assets/expand-white.svg';
-import ExpandBlack from '../../../assets/expand-black.svg';
 import { ExpandedOverlay } from './shared';
 import type { McpAppCardProps } from './shared';
 

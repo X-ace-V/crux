@@ -91,13 +91,8 @@ const CoworkPlusMenu = ({
     onClose();
   };
 
-  const getMcpIcon = (mcpId: string) => {
-    const icons = MCP_ICONS[mcpId];
-    if (!icons) return null;
-    return isDark ? icons.dark : icons.light;
-  };
-
   // Shared across both mobile and desktop renders
+  // (inline MCP icon resolution happens below in the .map callback)
   const menuItems = (
     <>
       <button

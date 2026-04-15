@@ -1,7 +1,6 @@
 import '@excalidraw/excalidraw/index.css';
 import { useState, useEffect, useMemo, lazy, Suspense, memo} from 'react';
 import { useTheme } from '../../../context/ThemeContext';
-import ExcalidrawIcon from '../../../assets/Excalidraw.svg';
 import ExpandWhite from '../../../assets/expand-white.svg';
 import { ExpandedOverlay } from './shared';
 import type { McpAppCardProps } from './shared';
