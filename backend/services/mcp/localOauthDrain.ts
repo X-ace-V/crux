@@ -134,7 +134,8 @@ const runConsumerLoop = async (token: string): Promise<void> => {
         log.debug('drain stream aborted (token change or shutdown)');
         return;
       }
-      log.warn(`drain stream error: ${err?.message || err}; reconnecting in ${backoffMs}ms`);
+      const cause = err?.cause ? ` (cause: ${err.cause?.code || err.cause?.message || err.cause})` : '';
+      log.warn(`drain stream error: ${err?.message || err}${cause}; reconnecting in ${backoffMs}ms`);
     }
     if (!active || token !== currentToken) return;
     await new Promise((resolve) => setTimeout(resolve, backoffMs));
