@@ -81,10 +81,18 @@ const resolveDevBackendPath = () => {
 // Resolve the command + args to spawn the backend. Returns { cmd, args, cwd }.
 const buildSpawnTarget = () => {
   if (app.isPackaged) {
-    // Wired in C10 — for now fail loudly so packaged builds don't silently
-    // run the dev path against a missing source dir.
+    // Packaged install: the bundled .mjs lives under extraResources alongside
+    // node_modules for the externalized native modules. We invoke Electron's
+    // own binary in node-mode (ELECTRON_RUN_AS_NODE=1) instead of shipping a
+    // separate Node runtime — saves ~50 MB and pins the Node version to
+    // whatever Electron uses.
     const bundled = path.join(process.resourcesPath, 'backend', 'server.mjs');
-    return { cmd: process.execPath, args: [bundled], cwd: path.dirname(bundled), node: true };
+    return {
+      cmd: process.execPath,
+      args: [bundled],
+      cwd: path.dirname(bundled),
+      runAsNode: true,
+    };
   }
 
   const backendDir = resolveDevBackendPath();
@@ -92,7 +100,26 @@ const buildSpawnTarget = () => {
   if (!fs.existsSync(tsxBin)) {
     throw new Error(`tsx not found at ${tsxBin}. Run \`npm install\` in the backend dir first.`);
   }
-  return { cmd: tsxBin, args: ['server-local.ts'], cwd: backendDir, node: false };
+  return { cmd: tsxBin, args: ['server-local.ts'], cwd: backendDir, runAsNode: false };
+};
+
+// Resolves the platform-specific opencode binary shipped via extraResources
+// in packaged installs. In dev returns null — the backend's PATH lookup
+// (config.ts:resolveOpencodeCmd) handles it instead.
+const resolvePackagedOpencodePath = () => {
+  if (!app.isPackaged) return null;
+  const platformArch = `${process.platform}-${process.arch}`;
+  const binaryName = isWindows ? 'opencode.exe' : 'opencode';
+  const candidate = path.join(process.resourcesPath, 'opencode', platformArch, binaryName);
+  if (fs.existsSync(candidate)) {
+    if (!isWindows) {
+      // Unix permissions don't survive most asar/extraResources flows
+      try { fs.chmodSync(candidate, 0o755); } catch { /* best effort */ }
+    }
+    return candidate;
+  }
+  log(`packaged opencode binary missing at ${candidate}`);
+  return null;
 };
 
 const waitForHealth = (port) => {
@@ -125,6 +152,8 @@ const waitForHealth = (port) => {
 };
 
 const launchChild = (port, target) => {
+  const opencodePath = resolvePackagedOpencodePath();
+
   const env = {
     ...process.env,
     NODE_ENV: process.env.NODE_ENV || (app.isPackaged ? 'production' : 'development'),
@@ -138,6 +167,15 @@ const launchChild = (port, target) => {
     // app.getPath('userData') so installer apps land in the platform-
     // conventional location.
     ...(app.isPackaged ? { CRUX_DATA_DIR: process.env.CRUX_DATA_DIR || app.getPath('userData') } : {}),
+    // CRUX_OPENCODE_PATH is set in packaged installs only — points at the
+    // platform-specific binary shipped via extraResources. In dev the backend
+    // falls back to its PATH lookup (whatever the developer has installed
+    // globally), which mirrors the pre-bundling behavior.
+    ...(opencodePath ? { CRUX_OPENCODE_PATH: opencodePath } : {}),
+    // ELECTRON_RUN_AS_NODE makes process.execPath behave like plain node.
+    // Required when we spawn the bundled .mjs via the Electron binary in
+    // packaged installs (so we can ship one runtime instead of bundling node).
+    ...(target.runAsNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
     // ENCRYPTION_KEY: lands in C17 via safeStorage. For now the backend's
     // .env file (loaded by config/env.ts) supplies it in dev. Packaged
     // installs without C17 wired up will fail loud at ensureEncryptionKey.

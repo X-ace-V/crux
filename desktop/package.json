@@ -10,8 +10,10 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "electron:dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
-    "electron:build": "npm run build && electron-builder",
-    "electron:preview": "npm run build && electron ."
+    "electron:build": "npm run prebuild:backend && npm run build && electron-builder",
+    "electron:preview": "npm run build && electron .",
+    "prebuild:backend": "cd ../../opencode-cowork/backend && npm run build:local",
+    "rebuild:native": "electron-rebuild -f -w better-sqlite3,onnxruntime-node"
   },
   "build": {
     "appId": "com.crux.desktop",
@@ -24,17 +26,75 @@
       "electron/**/*",
       "build/**/*"
     ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "extraResources": [
+      {
+        "from": "../../opencode-cowork/backend/dist-local/server.mjs",
+        "to": "backend/server.mjs"
+      },
+      {
+        "from": "../../opencode-cowork/backend/custom-plugin",
+        "to": "custom-plugin"
+      },
+      {
+        "from": "../../opencode-cowork/backend/google-workspace",
+        "to": "google-workspace"
+      },
+      {
+        "from": "../../opencode-cowork/backend/skills",
+        "to": "skills"
+      },
+      {
+        "from": "../../opencode-cowork/backend/templates",
+        "to": "templates"
+      },
+      {
+        "from": "../../opencode-cowork/backend/node_modules/better-sqlite3",
+        "to": "backend/node_modules/better-sqlite3"
+      },
+      {
+        "from": "../../opencode-cowork/backend/node_modules/onnxruntime-node",
+        "to": "backend/node_modules/onnxruntime-node"
+      },
+      {
+        "from": "../../opencode-cowork/backend/node_modules/@huggingface/transformers",
+        "to": "backend/node_modules/@huggingface/transformers"
+      },
+      {
+        "from": "../../opencode-cowork/backend/node_modules/ffprobe-static",
+        "to": "backend/node_modules/ffprobe-static"
+      },
+      {
+        "from": "../../opencode-cowork/resources/opencode",
+        "to": "opencode",
+        "filter": ["**/*"]
+      }
+    ],
     "mac": {
-      "target": "dmg",
-      "icon": "build/icon.icns"
+      "target": ["dmg", "zip"],
+      "icon": "build/icon.icns",
+      "hardenedRuntime": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "category": "public.app-category.productivity"
     },
     "win": {
       "target": "nsis",
       "icon": "build/icon.ico"
     },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
     "linux": {
       "target": "AppImage",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "category": "Utility"
     }
   },
   "dependencies": {
@@ -64,6 +124,7 @@
     "@types/react-dom": "^19.2.3",
     "@types/react-syntax-highlighter": "^15.5.13",
     "@vitejs/plugin-react": "^5.1.1",
+    "@electron/rebuild": "^3.7.0",
     "concurrently": "^9.2.1",
     "electron": "^40.1.0",
     "electron-builder": "^26.7.0",

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTD/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Whisper STT needs microphone access -->
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+
+  <!-- Electron sandbox + opencode child process need JIT permissions -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+
+  <!-- Spawn child processes (the bundled backend + opencode binary) -->
+  <key>com.apple.security.cs.allow-dyld-environment-variables</key>
+  <true/>
+
+  <!-- Outbound network for hosted backend + LLM API calls (with BYOK keys) -->
+  <key>com.apple.security.network.client</key>
+  <true/>
+
+  <!-- Local backend listens on loopback for the renderer + extension -->
+  <key>com.apple.security.network.server</key>
+  <true/>
+
+  <!-- Read/write user data directory -->
+  <key>com.apple.security.files.user-selected.read-write</key>
+  <true/>
+</dict>
+</plist>
