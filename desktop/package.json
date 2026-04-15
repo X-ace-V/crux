@@ -13,7 +13,7 @@
     "electron:build": "npm run prebuild:backend && npm run build && electron-builder",
     "electron:preview": "npm run build && electron .",
     "prebuild:backend": "cd ../../opencode-cowork/backend && npm run build:local",
-    "rebuild:native": "electron-rebuild -f -w better-sqlite3,onnxruntime-node"
+    "rebuild:native": "electron-rebuild -f -m ../../opencode-cowork/backend -w better-sqlite3,onnxruntime-node"
   },
   "build": {
     "appId": "com.crux.desktop",
