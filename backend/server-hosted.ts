@@ -336,6 +336,7 @@ fastify.addHook('onResponse', async (req, reply) => {
 // fires the Discord webhook. Without this hook, Fastify catches the error
 // internally and we never see it in the dashboard or in alerts.
 fastify.setErrorHandler((err, req, reply) => {
+  log.error(`Route handler error on ${req.method} ${req.url}: ${err?.message || err}`, err);
   errorTracker.capture(err, {
     route: req.url.split('?')[0],
     user_id: (req as any).authUser?.id ?? null,
