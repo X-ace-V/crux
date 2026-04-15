@@ -4,7 +4,7 @@
 // GET /admin/users/:id/activity — single user's event timeline (for support debugging)
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { getAnalyticsClient } from '../../services/analytics/index.js';
+import { getAnalyticsClient } from '../../services/analytics/client.js';
 import { summarizeEvent } from '../../services/analytics/eventSummarizer.js';
 
 export const userStatsRoute = async (_req: FastifyRequest, reply: FastifyReply) => {

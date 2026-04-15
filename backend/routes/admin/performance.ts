@@ -2,7 +2,7 @@
 // GET /admin/performance — endpoint latency stats from sampled http_requests.
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { getAnalyticsClient } from '../../services/analytics/index.js';
+import { getAnalyticsClient } from '../../services/analytics/client.js';
 
 export const performanceRoute = async (
   req: FastifyRequest<{ Querystring: { hours?: string } }>,

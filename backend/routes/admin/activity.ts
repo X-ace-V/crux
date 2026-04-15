@@ -3,7 +3,7 @@
 // Filters: type, level, user_id, time range. All optional.
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { getAnalyticsClient } from '../../services/analytics/index.js';
+import { getAnalyticsClient } from '../../services/analytics/client.js';
 import { summarizeEvent } from '../../services/analytics/eventSummarizer.js';
 
 interface ActivityQuery {

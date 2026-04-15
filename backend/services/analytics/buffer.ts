@@ -5,25 +5,14 @@
 // On flush failure: falls back to logging the dropped events to stdout so they're not lost
 // silently. The backend keeps running.
 
-import { neon } from '@neondatabase/serverless';
 import { getAnalyticsClient } from './client.js';
 import { createLogger } from '../../utils/logger.js';
+import type { PendingEvent } from './event.js';
 
 const log = createLogger('ANALYTICS');
 
 const FLUSH_INTERVAL_MS = 2_000;   // flush every 2s
 const MAX_BUFFER_SIZE = 100;       // or when 100 events accumulate
-const MAX_DROP_RETRY = 3;          // give up after 3 failed flushes for the same batch
-
-export interface PendingEvent {
-  type: string;
-  level: 'info' | 'warn' | 'error';
-  user_id: string | null;
-  session_id: string | null;
-  request_id: string | null;
-  payload: Record<string, unknown>;
-  ts: Date;
-}
 
 const buffer: PendingEvent[] = [];
 let flushTimer: NodeJS.Timeout | null = null;

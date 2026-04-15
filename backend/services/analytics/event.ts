@@ -4,9 +4,25 @@
 //   import { event } from '../services/analytics/event.js';
 //   event.record('chat.sent', { user_id, session_id, model, agent });
 //
-// All writes are async/buffered — never blocks the caller. PII is auto-redacted.
+// Fire-and-forget — never blocks the caller. PII is auto-redacted.
+//
+// The actual sink is runtime-specific:
+//   - hosted: buffered write to Neon (registered by writer.ts)
+//   - local:  HTTP forward to hosted + offline queue (registered by forwarder.ts)
+// Before any sink registers, calls are silently dropped — same as today's
+// "graceful degradation when ANALYTICS_DATABASE_URL is unset" behavior.
 
-import { enqueueEvent } from './buffer.js';
+import { dispatchEvent } from './collector.js';
+
+export interface PendingEvent {
+  type: string;
+  level: 'info' | 'warn' | 'error';
+  user_id: string | null;
+  session_id: string | null;
+  request_id: string | null;
+  payload: Record<string, unknown>;
+  ts: Date;
+}
 
 // ── Event types catalog ────────────────────────────────────────────────────
 // Add new types here so they're discoverable. Format: 'noun.verb_past'
@@ -103,7 +119,7 @@ const record = (
 ): void => {
   const cleanPayload = redact(payload) as Record<string, unknown>;
 
-  enqueueEvent({
+  dispatchEvent({
     type,
     level: options.level ?? 'info',
     user_id: options.user_id ?? null,

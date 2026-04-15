@@ -6,7 +6,7 @@
 // arrow inside each StatCard, so we batch-fetch everything in one round trip.
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { getAnalyticsClient } from '../../services/analytics/index.js';
+import { getAnalyticsClient } from '../../services/analytics/client.js';
 
 export const overviewRoute = async (_req: FastifyRequest, reply: FastifyReply) => {
   const sql = getAnalyticsClient();

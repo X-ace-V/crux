@@ -4,7 +4,7 @@
 // POST /admin/errors/:fingerprint/resolve — mark resolved
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { getAnalyticsClient } from '../../services/analytics/index.js';
+import { getAnalyticsClient } from '../../services/analytics/client.js';
 
 export const listErrorsRoute = async (
   req: FastifyRequest<{ Querystring: { status?: 'open' | 'resolved' | 'all'; limit?: string } }>,

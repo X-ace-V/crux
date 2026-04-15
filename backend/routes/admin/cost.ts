@@ -9,7 +9,7 @@
 // The frontend labels them clearly so users aren't confused.
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { getAnalyticsClient } from '../../services/analytics/index.js';
+import { getAnalyticsClient } from '../../services/analytics/client.js';
 
 export const costRoute = async (
   req: FastifyRequest<{ Querystring: { days?: string } }>,

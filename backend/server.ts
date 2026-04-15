@@ -2,6 +2,18 @@
 // IMPORTANT: ./config/env.js must be the FIRST import — it loads the right .env file
 // based on NODE_ENV and resolves LOG_LEVEL before anything else reads process.env.
 import { NODE_ENV, LOG_LEVEL, APP_VERSION } from './config/env.js';
+import { isLocalRuntime } from './config/runtime.js';
+
+// Register the analytics sink for this runtime (before any code calls event.record).
+// Hosted pulls the Neon-backed writer; local pulls the HTTP forwarder. The two files
+// are separated so the local esbuild bundle can strip `@neondatabase/serverless`
+// entirely — the forbidden-imports plugin (C4) enforces this.
+if (isLocalRuntime()) {
+  await import('./services/analytics/forwarder.js');
+} else {
+  await import('./services/analytics/writer.js');
+}
+
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
