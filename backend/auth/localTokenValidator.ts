@@ -1,39 +1,32 @@
 // auth/localTokenValidator.ts
-// Validates a JWT issued by the hosted backend — the local backend's auth path.
-// Replaces requireAuth (which needs Prisma + better-auth session lookup) on
-// routes served by the local bundle.
+// Validates JWTs issued by the hosted backend via /api/local-token/issue.
+// Replaces requireAuth on local routes — no Postgres, no better-auth session
+// lookup, just a signature verify against HOSTED_JWT_SECRET (HS256).
 //
-// C4 (this file, first cut): decodes the payload WITHOUT cryptographic
-// verification. Accepts a token via `Authorization: Bearer <jwt>` or via
-// the `CRUX_INITIAL_JWT` env var (for startup before the renderer has pushed
-// a token into the backend). Sets req.authUser = { id, slug } so existing
-// routes that read from it work unchanged.
+// Token source, in order:
+//   1. Authorization: Bearer <jwt> header — normal request-time flow.
+//   2. In-memory bootstrap token — set by POST /api/internal/set-token (C13)
+//      when Electron finishes login and pushes the JWT into the running
+//      backend. Lets the renderer make authenticated calls without passing
+//      the header on every request.
+//   3. CRUX_INITIAL_JWT env var — legacy fallback the spawner can set for
+//      dev convenience. Not used in production flow.
 //
-// C12 will replace the decode with a real signature check using jwtKeys.ts
-// and the HOSTED_JWT_SECRET key distributed at build time.
-//
-// DO NOT SHIP without C12 — this file deliberately accepts ANY well-formed
-// JWT as valid, which is only safe on a localhost-only port during Phase 1
-// testing before the signing pipeline lands.
+// 401 on anything that doesn't cryptographically verify.
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
+import { verifyLocalToken } from './jwtKeys.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('LOCAL-AUTH');
 
 const HTTP_UNAUTHORIZED = 401;
 
-interface DecodedPayload {
-  userId?: string;
-  sub?: string;
-  slug?: string;
-  exp?: number;
-}
-
 let cachedBootstrapToken: string | null = null;
 
 export const setBootstrapToken = (token: string | null): void => {
   cachedBootstrapToken = token;
+  log.info(token ? 'Bootstrap token installed' : 'Bootstrap token cleared');
 };
 
 const readHeaderToken = (req: FastifyRequest): string | null => {
@@ -44,54 +37,22 @@ const readHeaderToken = (req: FastifyRequest): string | null => {
   return token;
 };
 
-const base64UrlDecode = (segment: string): string => {
-  const pad = segment.length % 4 === 0 ? '' : '='.repeat(4 - (segment.length % 4));
-  const normal = (segment + pad).replace(/-/g, '+').replace(/_/g, '/');
-  return Buffer.from(normal, 'base64').toString('utf-8');
-};
-
-const decodeWithoutVerify = (token: string): DecodedPayload | null => {
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  try {
-    return JSON.parse(base64UrlDecode(parts[1])) as DecodedPayload;
-  } catch {
-    return null;
-  }
-};
-
 export const validateLocalToken = async (
   req: FastifyRequest,
   reply: FastifyReply,
 ): Promise<void> => {
-  const token = readHeaderToken(req) ?? process.env.CRUX_INITIAL_JWT ?? cachedBootstrapToken;
+  const token = readHeaderToken(req) ?? cachedBootstrapToken ?? process.env.CRUX_INITIAL_JWT ?? null;
   if (!token) {
     reply.code(HTTP_UNAUTHORIZED).send({ error: 'Authentication required' });
     return;
   }
 
-  const payload = decodeWithoutVerify(token);
-  if (!payload) {
-    reply.code(HTTP_UNAUTHORIZED).send({ error: 'Malformed token' });
+  const claims = verifyLocalToken(token);
+  if (!claims) {
+    reply.code(HTTP_UNAUTHORIZED).send({ error: 'Invalid or expired token' });
     return;
   }
 
-  if (payload.exp && payload.exp * 1000 < Date.now()) {
-    reply.code(HTTP_UNAUTHORIZED).send({ error: 'Token expired' });
-    return;
-  }
-
-  const userId = payload.userId ?? payload.sub;
-  const slug = payload.slug;
-  if (!userId || !slug) {
-    reply.code(HTTP_UNAUTHORIZED).send({ error: 'Token missing userId/slug' });
-    return;
-  }
-
-  (req as any).authUser = { id: userId, slug };
+  (req as any).authUser = { id: claims.userId, slug: claims.slug };
   (req as any).authSession = null;
-
-  if (!cachedBootstrapToken) {
-    log.debug('Accepted bootstrap token (no signature verification — C4 stub)');
-  }
 };
