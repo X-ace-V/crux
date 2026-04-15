@@ -319,6 +319,18 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         activeState = smGetSession(sessionId)!;
         log.info(`Adopted boot server as session: ${sessionId} (folder: ${activeState.sandboxPath})`);
 
+        // Insert the DB row now so file-listing / ownership checks have a
+        // user_id to verify against. Without this, /api/sessions/:id/files
+        // returns 403 ("file owner missing") on adopted sessions until the
+        // first message gets persisted.
+        try {
+          await createSession(sessionId, 'sandbox', null, activeState.sandboxPath, chatSlug || null);
+        } catch (err) {
+          // Race: another concurrent request may have inserted the row first.
+          // Fail-soft — the row exists, that's all we cared about.
+          log.debug(`createSession on boot-adopt skipped: ${(err as Error)?.message}`);
+        }
+
         if (mcpId && activeState.client) {
           try {
             await connectMcpIfNeeded(activeState, mcpId);
