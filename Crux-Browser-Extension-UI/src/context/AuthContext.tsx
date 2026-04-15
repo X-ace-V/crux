@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
-import { BASE_URL } from '../lib/constants';
+import { HOSTED_URL } from '../lib/constants';
 import { setActiveUserId } from '../lib/userStorage';
 
 interface User {
@@ -31,7 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch(`${BASE_URL}/api/auth/get-session`, {
+        const res = await fetch(`${HOSTED_URL}/api/auth/get-session`, {
           credentials: 'include',
         });
         if (res.ok) {
@@ -53,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(async (email: string, password: string) => {
     setError(null);
     try {
-      const res = await fetch(`${BASE_URL}/api/auth/sign-in/email`, {
+      const res = await fetch(`${HOSTED_URL}/api/auth/sign-in/email`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -75,7 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     try {
-      await fetch(`${BASE_URL}/api/auth/sign-out`, {
+      await fetch(`${HOSTED_URL}/api/auth/sign-out`, {
         method: 'POST',
         credentials: 'include',
       });
@@ -87,7 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const googleSignIn = useCallback(() => {
-    window.location.href = `${BASE_URL}/api/auth/login/google`;
+    window.location.href = `${HOSTED_URL}/api/auth/login/google`;
   }, []);
 
   const clearError = useCallback(() => setError(null), []);

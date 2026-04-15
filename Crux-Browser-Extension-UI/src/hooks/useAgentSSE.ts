@@ -1,5 +1,5 @@
 import { useEffect, useRef, useCallback } from 'react';
-import { BASE_URL, SSE_RECONNECT_DELAY, MAX_SSE_RETRIES } from '../lib/constants';
+import { getLocalBaseUrl, SSE_RECONNECT_DELAY, MAX_SSE_RETRIES } from '../lib/constants';
 import type { SSEEvent, SSEMessageData, SSEUsageData, SSEStatusData, SSEReasoningData } from '../types/chat';
 
 export interface SSEHandlers {
@@ -32,8 +32,10 @@ export function useAgentSSE(
   useEffect(() => {
     if (!sessionId) return;
 
-    function connect() {
-      const url = `${BASE_URL}/agent/chat/${sessionId}/stream`;
+    async function connect() {
+      // Resolved per-call so a port change between reconnects is picked up.
+      const base = await getLocalBaseUrl();
+      const url = `${base}/agent/chat/${sessionId}/stream`;
       const es = new EventSource(url, { withCredentials: true });
       esRef.current = es;
 

@@ -1,11 +1,16 @@
 import { useState, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { BASE_URL } from '../lib/constants';
+import { BASE_URL, getLocalBaseUrlSync } from '../lib/constants';
 import type { WebSearchImage } from '../types/chat';
 
-/** Proxy an image URL through the backend to avoid CORS / hotlinking issues */
-const proxyImage = (url: string) =>
-  `${BASE_URL}/api/mcp/image-proxy?url=${encodeURIComponent(url)}`;
+/** Proxy an image URL through the backend to avoid CORS / hotlinking issues.
+ *  Uses the discovered local port when available (extension typically has it
+ *  cached from the first api.ts call); falls back to the legacy BASE_URL
+ *  before discovery completes so images don't break on very first render. */
+const proxyImage = (url: string) => {
+  const base = getLocalBaseUrlSync() ?? BASE_URL;
+  return `${base}/api/mcp/image-proxy?url=${encodeURIComponent(url)}`;
+};
 
 // ── Full-Page Lightbox Gallery ──────────────────────────────────────────────
 
