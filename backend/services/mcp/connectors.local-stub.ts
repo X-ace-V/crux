@@ -22,12 +22,13 @@ import {
 } from '../storage/database.js';
 import { createLogger } from '../../utils/logger.js';
 import type { ConnectorInfo } from '../../types/mcp.js';
+import type { StoredConnectorAuthData } from './connectors.js';
 
 export type { ConnectorInfo };
 
 const log = createLogger('MCP_CONN_LOCAL');
 
-const safeEncrypt = (data: Record<string, unknown>): string | null => {
+const safeEncrypt = (data: StoredConnectorAuthData): string | null => {
   try {
     return encrypt(JSON.stringify(data));
   } catch (err) {
@@ -36,7 +37,7 @@ const safeEncrypt = (data: Record<string, unknown>): string | null => {
   }
 };
 
-const safeDecrypt = (blob: string | null): Record<string, unknown> | null => {
+const safeDecrypt = (blob: string | null): StoredConnectorAuthData | null => {
   if (!blob) return null;
   try {
     return JSON.parse(decrypt(blob));
@@ -96,7 +97,7 @@ export const markConnectorConnected = async (
 export const saveConnectorAuthData = async (
   _userId: string,
   id: string,
-  data: Record<string, unknown>,
+  data: StoredConnectorAuthData,
 ): Promise<void> => {
   const enc = safeEncrypt(data);
   if (!enc) return;
@@ -111,10 +112,10 @@ export const saveConnectorAuthData = async (
 export const getConnectorAuthData = async (
   _userId: string,
   id: string,
-): Promise<Record<string, unknown> | null> => {
+): Promise<StoredConnectorAuthData | undefined> => {
   const row = getMcpConnection(id);
-  if (!row?.authDataEnc) return null;
-  return safeDecrypt(row.authDataEnc);
+  if (!row?.authDataEnc) return undefined;
+  return safeDecrypt(row.authDataEnc) ?? undefined;
 };
 
 export const hasConnectorAuthData = async (_userId: string, id: string): Promise<boolean> => {
