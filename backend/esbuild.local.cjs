@@ -72,9 +72,9 @@ const FORBIDDEN_PATHS = [
 // MUST keep working in the local bundle (just with reduced behavior).
 const SWAP_MAP = {
   '/lib/prisma.ts': path.resolve(__dirname, 'lib/prisma.local-stub.ts'),
-  '/services/mcp/connectors.ts': path.resolve(__dirname, 'services/mcp/connectors.local-stub.ts'),
   '/channels/channelRouter.ts': path.resolve(__dirname, 'channels/channelRouter.local-stub.ts'),
   '/channels/channelProgress.ts': path.resolve(__dirname, 'channels/channelProgress.local-stub.ts'),
+  // connectors.ts now self-dispatches by runtime — no swap needed.
 };
 
 const forbiddenImportsPlugin = {

@@ -1,25 +1,33 @@
 // services/mcp/connectors.ts
-// Per-user MCP connection state lives in the local (Electron-bundled) backend's
-// SQLite DB (services/storage/database.ts mcp_connections table, wired via
-// connectors.local-stub.ts at build time). Hosted never persists connector
-// tokens — OAuth callbacks enqueue deliveries via oauthQueue.ts, the local
-// backend drains them (C18/C19).
+// Per-user MCP connection state. Runtime-aware:
 //
-// Hosted still needs this module to compile — LOCAL-only routes that import
-// from here (routes/oauth.ts, routes/mcp/connectorLifecycle.ts,
-// routes/mcp/customConnectors.ts) exist in the shared codebase even though
-// they're not registered on hosted. Every call below is a no-op stub on
-// hosted; the esbuild-swapped local-stub.ts is where the real implementation
-// lives.
+//   - LOCAL  (CRUX_RUNTIME=local) → reads/writes per-user SQLite via the
+//     mcp_connections table (database.upsertMcpConnection / friends from C16).
+//     auth_data_enc is AES-GCM encrypted with the per-install ENCRYPTION_KEY.
+//   - HOSTED (CRUX_RUNTIME=hosted or unset) → no-op. OAuth callbacks on hosted
+//     enqueue tokens via enqueueOAuthDelivery; the user's local backend drains
+//     and persists. Hosted never holds connector state at rest.
+//
+// One file with both branches (rather than a stub-swap) so dev (tsx, no
+// esbuild) and prod (bundled) behave identically without depending on the
+// build-time forbidden-imports plugin.
 
+import { encrypt, decrypt } from '../../lib/encryption.js';
+import { isLocalRuntime } from '../../config/runtime.js';
+import { getMCPAuthConfig, getAllMCPConfigs } from './mcpAuth.js';
+import {
+  getMcpConnection,
+  getAllMcpConnections,
+  upsertMcpConnection,
+  deleteMcpConnection,
+} from '../storage/database.js';
 import { createLogger } from '../../utils/logger.js';
 import type { ConnectorInfo } from '../../types/mcp.js';
 
 export type { ConnectorInfo };
 
 // Preserved from the original Prisma-backed impl so call sites that destructure
-// authData.credentials.accessToken / .apiKey / .mcpUrl still typecheck. The
-// local-stub implementation returns the same shape.
+// authData.credentials.accessToken / .apiKey / .mcpUrl still typecheck.
 export type StoredConnectorAuthData = {
   oauthKeys?: Record<string, unknown>;
   credentials?: {
@@ -38,58 +46,148 @@ export type StoredConnectorAuthData = {
 
 const log = createLogger('MCP_CONN');
 
-const notImplementedHosted = (op: string): void => {
-  log.warn(`MCP connector op "${op}" called on hosted — should be local-only after C18-C20 refactor`);
+// ── Helpers ──
+
+const safeEncrypt = (data: StoredConnectorAuthData): string | null => {
+  try {
+    return encrypt(JSON.stringify(data));
+  } catch (err) {
+    log.error('Failed to encrypt connector auth data:', (err as Error)?.message);
+    return null;
+  }
 };
+
+const safeDecrypt = (blob: string | null): StoredConnectorAuthData | null => {
+  if (!blob) return null;
+  try {
+    return JSON.parse(decrypt(blob));
+  } catch (err) {
+    log.error('Failed to decrypt connector auth data:', (err as Error)?.message);
+    return null;
+  }
+};
+
+const mergeAuthData = (
+  existing: string | null,
+  next: StoredConnectorAuthData,
+): StoredConnectorAuthData => {
+  if (!existing) return next;
+  const decoded = safeDecrypt(existing);
+  if (!decoded) return next;
+  return {
+    ...decoded,
+    ...next,
+    credentials: { ...(decoded.credentials || {}), ...(next.credentials || {}) },
+    oauthKeys: { ...(decoded.oauthKeys || {}), ...(next.oauthKeys || {}) },
+  };
+};
+
+// ── Public API ──
 
 export const getAllConnectors = async (_userId: string): Promise<ConnectorInfo[]> => {
-  notImplementedHosted('getAllConnectors');
-  return [];
+  const configs = getAllMCPConfigs();
+  if (!isLocalRuntime()) {
+    return Object.values(configs).map((c) => ({
+      id: c.id,
+      name: c.name,
+      connected: false,
+      accountEmail: null,
+      connectedAt: null,
+    }));
+  }
+  const rows = getAllMcpConnections();
+  const rowMap = new Map(rows.map((r) => [r.connectorId, r]));
+  return Object.values(configs).map((c) => {
+    const row = rowMap.get(c.id);
+    return {
+      id: c.id,
+      name: c.name,
+      connected: row?.connected ?? false,
+      accountEmail: row?.accountEmail ?? null,
+      connectedAt: row?.connectedAt ?? null,
+    };
+  });
 };
 
-export const getConnector = async (_userId: string, _id: string): Promise<ConnectorInfo | null> => {
-  notImplementedHosted('getConnector');
-  return null;
+export const getConnector = async (_userId: string, id: string): Promise<ConnectorInfo | null> => {
+  const config = getMCPAuthConfig(id);
+  if (!config) return null;
+  const base = { id: config.id, name: config.name };
+  if (!isLocalRuntime()) {
+    return { ...base, connected: false, accountEmail: null, connectedAt: null };
+  }
+  const row = getMcpConnection(id);
+  return {
+    ...base,
+    connected: row?.connected ?? false,
+    accountEmail: row?.accountEmail ?? null,
+    connectedAt: row?.connectedAt ?? null,
+  };
 };
 
-export const isConnectorConnected = async (_userId: string, _id: string): Promise<boolean> => {
-  return false;
+export const isConnectorConnected = async (_userId: string, id: string): Promise<boolean> => {
+  if (!isLocalRuntime()) return false;
+  return getMcpConnection(id)?.connected ?? false;
 };
 
 export const markConnectorConnected = async (
   _userId: string,
-  _id: string,
-  _accountInfo?: string | null,
+  id: string,
+  accountEmail?: string | null,
 ): Promise<void> => {
-  // hosted no-op; local-stub persists. OAuth flow calls this but hosted
-  // routes that display connector state live on local.
+  if (!isLocalRuntime()) {
+    // Hosted: OAuth flow's enqueueOAuthDelivery handles state hand-off.
+    return;
+  }
+  upsertMcpConnection({
+    connectorId: id,
+    connected: true,
+    connectedAt: new Date().toISOString(),
+    accountEmail: accountEmail ?? null,
+  });
+  log.debug(`${id} marked connected`);
 };
 
 export const saveConnectorAuthData = async (
   _userId: string,
-  _id: string,
-  _authData: StoredConnectorAuthData,
+  id: string,
+  authData: StoredConnectorAuthData,
 ): Promise<void> => {
-  // hosted no-op; the enqueueOAuthDelivery call in oauthFlows.ts hands the
-  // freshly-issued token to the user's local backend for persistence.
+  if (!isLocalRuntime()) return;
+  const existing = getMcpConnection(id)?.authDataEnc ?? null;
+  const merged = mergeAuthData(existing, authData);
+  const enc = safeEncrypt(merged);
+  if (!enc) return;
+  upsertMcpConnection({
+    connectorId: id,
+    connected: true,
+    connectedAt: new Date().toISOString(),
+    authDataEnc: enc,
+  });
+  log.debug(`Saved auth data for ${id}`);
 };
 
 export const getConnectorAuthData = async (
   _userId: string,
-  _id: string,
+  id: string,
 ): Promise<StoredConnectorAuthData | undefined> => {
-  return undefined;
+  if (!isLocalRuntime()) return undefined;
+  const row = getMcpConnection(id);
+  if (!row?.authDataEnc) return undefined;
+  return safeDecrypt(row.authDataEnc) ?? undefined;
 };
 
-export const hasConnectorAuthData = async (_userId: string, _id: string): Promise<boolean> => {
-  return false;
+export const hasConnectorAuthData = async (_userId: string, id: string): Promise<boolean> => {
+  if (!isLocalRuntime()) return false;
+  return !!getMcpConnection(id)?.authDataEnc;
 };
 
-export const disconnectConnector = async (_userId: string, _id: string): Promise<boolean> => {
-  notImplementedHosted('disconnectConnector');
-  return false;
+export const disconnectConnector = async (_userId: string, id: string): Promise<boolean> => {
+  if (!isLocalRuntime()) return false;
+  return deleteMcpConnection(id);
 };
 
-export const isConnectorConnectedGlobal = async (_id: string): Promise<boolean> => {
-  return false;
+export const isConnectorConnectedGlobal = async (id: string): Promise<boolean> => {
+  if (!isLocalRuntime()) return false;
+  return getMcpConnection(id)?.connected ?? false;
 };

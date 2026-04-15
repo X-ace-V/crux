@@ -167,7 +167,7 @@ fastify.addHook('onResponse', async (req, reply) => {
 });
 
 fastify.setErrorHandler((err, req, reply) => {
-  log.error(`Route handler error on ${req.method} ${req.url}: ${err?.message || err}`, err);
+  log.error(`Route handler error on ${req.method} ${req.url}: ${(err as Error)?.message || err}`, err);
   errorTracker.capture(err, {
     route: req.url.split('?')[0],
     user_id: (req as any).authUser?.id ?? null,
