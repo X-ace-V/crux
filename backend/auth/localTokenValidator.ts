@@ -23,10 +23,36 @@ const log = createLogger('LOCAL-AUTH');
 const HTTP_UNAUTHORIZED = 401;
 
 let cachedBootstrapToken: string | null = null;
+type BootstrapListener = (token: string | null) => void;
+const bootstrapListeners = new Set<BootstrapListener>();
 
 export const setBootstrapToken = (token: string | null): void => {
+  if (cachedBootstrapToken === token) return;
   cachedBootstrapToken = token;
   log.info(token ? 'Bootstrap token installed' : 'Bootstrap token cleared');
+  for (const listener of bootstrapListeners) {
+    try { listener(token); } catch { /* listener errors mustn't break token install */ }
+  }
+};
+
+export const getBootstrapToken = (): string | null => {
+  return cachedBootstrapToken ?? process.env.CRUX_INITIAL_JWT ?? null;
+};
+
+/**
+ * Subscribe to bootstrap-token changes (install / clear / replace). Returns
+ * an unsubscribe function. Used by services that need to start work only
+ * when a user is authenticated (e.g. the local OAuth drain).
+ */
+export const onBootstrapTokenChange = (listener: BootstrapListener): (() => void) => {
+  bootstrapListeners.add(listener);
+  // Replay current state so subscribers don't miss the bootstrap that already
+  // happened (env var set at spawn, or set-token already called).
+  const current = getBootstrapToken();
+  if (current) {
+    try { listener(current); } catch { /* ignore */ }
+  }
+  return () => { bootstrapListeners.delete(listener); };
 };
 
 const readHeaderToken = (req: FastifyRequest): string | null => {

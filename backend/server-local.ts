@@ -43,6 +43,7 @@ import { stopAllSessions } from './services/session/sessionManager.js';
 import { markAllSessionsDirty } from './services/ai/dailySummary.js';
 import { startSummarySweeper, stopSummarySweeper } from './services/ai/summarySweeper.js';
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
+import { startLocalOauthDrain, stopLocalOauthDrain } from './services/mcp/localOauthDrain.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
 import { event, errorTracker, recordHttp } from './services/analytics/index.js';
 import { validateLocalToken } from './auth/localTokenValidator.js';
@@ -187,6 +188,13 @@ ensureEncryptionKey();
 ensureCruxRootDir();
 loadMCPAuthConfigs();
 
+// Subscribes to bootstrap-token changes and opens an SSE long-poll to
+// hosted /api/mcp/oauth/drain whenever a token is installed. Each
+// delivered token is encrypted with ENCRYPTION_KEY and written to the
+// per-user SQLite mcp_connections table. No-op until a JWT is set via
+// /api/internal/set-token (or CRUX_INITIAL_JWT at spawn).
+startLocalOauthDrain();
+
 setLoggerErrorHandler((err, ctx) => {
   errorTracker.capture(err, { route: ctx.tag });
 });
@@ -196,6 +204,7 @@ const gracefulShutdown = async (signal: string) => {
   log.info(`Received ${signal}, shutting down...`);
   event.record('server.stopped', { signal });
   stopSummarySweeper();
+  stopLocalOauthDrain();
   const activeSessionIds = Array.from(globalState.sessions.keys());
   await markAllSessionsDirty(activeSessionIds);
   await stopAllSessions();
