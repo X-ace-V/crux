@@ -1,5 +1,5 @@
 import hostedApi, { getHostedBaseUrl } from './hostedClient';
-import api from './axiosClient';
+import api, { setLocalBearer } from './axiosClient';
 
 type ElectronApi = {
   getJwt?: () => Promise<string | null>;
@@ -191,11 +191,17 @@ export const ensureLocalToken = async (): Promise<string | null> => {
     await electron.setJwt(token);
   }
 
+  // Update the request interceptor cache so every outbound local call
+  // carries this as Authorization: Bearer — independent of the backend's
+  // bootstrap-token cache, which can be stale across overlay windows or
+  // restarts mid-session.
+  setLocalBearer(token);
+
   try {
     await api.post('/internal/set-token', { token });
   } catch (err) {
     // Don't fail the session refresh if the local backend is briefly
-    // unreachable — the axios interceptor (C14) will retry with Bearer.
+    // unreachable — the axios interceptor above will retry with Bearer.
     console.warn('[auth] failed to push JWT to local backend:', err);
   }
 
@@ -208,6 +214,7 @@ export const ensureLocalToken = async (): Promise<string | null> => {
  * requests without a Bearer header 401.
  */
 export const clearLocalToken = async (): Promise<void> => {
+  setLocalBearer(null);
   const electron = electronApi();
   if (electron?.clearJwt) await electron.clearJwt();
   try {

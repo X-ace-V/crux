@@ -23,11 +23,34 @@ const api = axios.create({
 
 let initPromise: Promise<void> | null = null;
 
+// Cached JWT attached to outbound local-bound requests. Updated via
+// setLocalBearer() from authApi.ensureLocalToken / clearLocalToken.
+// The local backend also caches a bootstrap token (C13) so requests still
+// work without this header, but attaching it is belt-and-suspenders for
+// overlay windows / race windows / explicit-auth flows.
+let currentJwt: string | null = null;
+
+export const setLocalBearer = (token: string | null): void => {
+  currentJwt = token;
+};
+
+api.interceptors.request.use((config) => {
+  if (currentJwt) {
+    config.headers = config.headers || {};
+    (config.headers as any).Authorization = `Bearer ${currentJwt}`;
+  }
+  return config;
+});
+
 /**
  * Resolves the runtime backend URL. In Electron, asks the main process for the
  * dynamically-chosen port (47561-47570). In a plain browser dev, falls back to
  * VITE_API_URL. Must be awaited from main.tsx before rendering React so that
  * the first render's API calls go to the right host.
+ *
+ * Also seeds currentJwt from safeStorage so the very first request (e.g.
+ * initial /api/sessions list on the main screen) carries the bearer token
+ * even before UserContext mounts.
  */
 export const initApiClient = async (): Promise<void> => {
   if (initPromise) return initPromise;
@@ -40,13 +63,21 @@ export const initApiClient = async (): Promise<void> => {
           API_BASE_URL = `http://127.0.0.1:${port}/api`;
           API_ORIGIN = `http://127.0.0.1:${port}`;
           api.defaults.baseURL = API_BASE_URL;
-          return;
         }
       } catch (err) {
         console.warn('[api] failed to read backend port from Electron:', err);
       }
     }
-    // Browser-only dev — keep the bootstrap fallback. Nothing to mutate.
+    // Seed the bearer cache from safeStorage. Safe to call even in browser-only
+    // dev (electronApi?.getJwt is undefined → skip).
+    if (electronApi && typeof electronApi.getJwt === 'function') {
+      try {
+        const jwt: string | null = await electronApi.getJwt();
+        if (jwt) currentJwt = jwt;
+      } catch (err) {
+        console.warn('[api] failed to seed JWT from Electron safeStorage:', err);
+      }
+    }
   })();
   return initPromise;
 };
