@@ -79,7 +79,7 @@ import { listAgentsRoute, liveAgentsRoute } from './agents.js';
 import { rl } from '../middleware/rateLimit.js';
 import { registerBrowserExtensionRoutes } from './browser-extension/index.js';
 import { flushSummariesRoute, backfillMemoryRoute } from './dev.js';
-import { embedQueryRoute, recallFactsRoute } from './internal.js';
+import { embedQueryRoute, recallFactsRoute, setTokenRoute } from './internal.js';
 import {
   listTagsRoute,
   forgetSessionRoute,
@@ -193,9 +193,10 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/settings/profile', { config: { rateLimit: rl('read') } }, getSettingsProfileRoute);
   fastify.put('/api/settings/profile', { config: { rateLimit: rl('write') } }, putSettingsProfileRoute);
 
-  // ── Internal (consumed by the opencode plugin subprocess, not frontend) ──
+  // ── Internal (consumed by the opencode plugin subprocess + Electron main, not frontend) ──
   fastify.post('/api/internal/embed-query', { config: { rateLimit: rl('heavy') } }, embedQueryRoute);
   fastify.post('/api/internal/recall-facts', { config: { rateLimit: rl('heavy') } }, recallFactsRoute);
+  fastify.post('/api/internal/set-token', { config: { rateLimit: rl('write') } }, setTokenRoute);
 
   // ── Dev escape hatches (no-op in production via NODE_ENV check inside handler) ──
   fastify.post('/api/dev/flush-summaries', { config: { rateLimit: rl('write') } }, flushSummariesRoute);
