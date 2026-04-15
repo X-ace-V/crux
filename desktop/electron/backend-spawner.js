@@ -1,0 +1,249 @@
+// electron/backend-spawner.js
+// Spawns and supervises the Crux local backend. Picks a free port from a
+// fixed range, starts the child, polls /api/health until ready, and restarts
+// on crash with bounded backoff.
+//
+// Two modes:
+//   - dev (app.isPackaged === false): runs `tsx server-local.ts` against the
+//     source tree at process.env.CRUX_BACKEND_DEV_PATH (default below).
+//     Fast iteration, hits the same .env file as `npm run dev`.
+//   - prod: runs `node <resources>/backend/server.mjs` against the bundled
+//     output produced by esbuild.local.cjs and shipped via extraResources.
+//     Wired in C10 — for now dev path is what we exercise.
+//
+// Logs both stdout/stderr to %LOCALAPPDATA%\Crux\logs\backend.log so we can
+// post-mortem when the renderer can't reach the backend.
+
+import net from 'net';
+import path from 'path';
+import fs from 'fs';
+import http from 'http';
+import { spawn } from 'child_process';
+import { app } from 'electron';
+
+const PORT_RANGE_START = 47561;
+const PORT_RANGE_END = 47570;
+const HEALTH_POLL_INTERVAL_MS = 200;
+const HEALTH_TIMEOUT_MS = 30_000;
+const RESTART_WINDOW_MS = 60_000;
+const MAX_RESTARTS_PER_WINDOW = 3;
+const KILL_GRACE_MS = 3_000;
+
+const DEFAULT_DEV_BACKEND_PATH = 'E:\\opencode-cowork\\backend';
+
+const isWindows = process.platform === 'win32';
+
+let child = null;
+let restartTimestamps = [];
+let supervising = true;
+let chosenPort = null;
+let logStream = null;
+
+const log = (...args) => {
+  const line = `[backend-spawner ${new Date().toISOString()}] ${args.join(' ')}\n`;
+  process.stdout.write(line);
+  if (logStream) logStream.write(line);
+};
+
+const tryListen = (port) =>
+  new Promise((resolve) => {
+    const server = net.createServer();
+    server.once('error', () => resolve(false));
+    server.once('listening', () => server.close(() => resolve(true)));
+    server.listen(port, '127.0.0.1');
+  });
+
+const findFreePort = async () => {
+  for (let p = PORT_RANGE_START; p <= PORT_RANGE_END; p++) {
+    if (await tryListen(p)) return p;
+  }
+  throw new Error(`No free port in range ${PORT_RANGE_START}-${PORT_RANGE_END}`);
+};
+
+const ensureLogDir = () => {
+  const userData = app.getPath('userData');
+  const logsDir = path.join(userData, 'logs');
+  if (!fs.existsSync(logsDir)) fs.mkdirSync(logsDir, { recursive: true });
+  const logPath = path.join(logsDir, 'backend.log');
+  logStream = fs.createWriteStream(logPath, { flags: 'a' });
+  return logPath;
+};
+
+const resolveDevBackendPath = () => {
+  const envPath = process.env.CRUX_BACKEND_DEV_PATH;
+  if (envPath && fs.existsSync(envPath)) return envPath;
+  if (fs.existsSync(DEFAULT_DEV_BACKEND_PATH)) return DEFAULT_DEV_BACKEND_PATH;
+  throw new Error(
+    `Backend source not found. Set CRUX_BACKEND_DEV_PATH or place the backend at ${DEFAULT_DEV_BACKEND_PATH}`,
+  );
+};
+
+// Resolve the command + args to spawn the backend. Returns { cmd, args, cwd }.
+const buildSpawnTarget = () => {
+  if (app.isPackaged) {
+    // Wired in C10 — for now fail loudly so packaged builds don't silently
+    // run the dev path against a missing source dir.
+    const bundled = path.join(process.resourcesPath, 'backend', 'server.mjs');
+    return { cmd: process.execPath, args: [bundled], cwd: path.dirname(bundled), node: true };
+  }
+
+  const backendDir = resolveDevBackendPath();
+  const tsxBin = path.join(backendDir, 'node_modules', '.bin', isWindows ? 'tsx.cmd' : 'tsx');
+  if (!fs.existsSync(tsxBin)) {
+    throw new Error(`tsx not found at ${tsxBin}. Run \`npm install\` in the backend dir first.`);
+  }
+  return { cmd: tsxBin, args: ['server-local.ts'], cwd: backendDir, node: false };
+};
+
+const waitForHealth = (port) => {
+  const url = `http://127.0.0.1:${port}/api/health`;
+  const deadline = Date.now() + HEALTH_TIMEOUT_MS;
+
+  return new Promise((resolve, reject) => {
+    const probe = () => {
+      const req = http.get(url, (res) => {
+        if (res.statusCode === 200) {
+          res.resume();
+          resolve();
+          return;
+        }
+        res.resume();
+        scheduleNext();
+      });
+      req.on('error', scheduleNext);
+      req.setTimeout(2_000, () => req.destroy());
+    };
+    const scheduleNext = () => {
+      if (Date.now() >= deadline) {
+        reject(new Error(`Backend did not become healthy on port ${port} within ${HEALTH_TIMEOUT_MS / 1000}s`));
+        return;
+      }
+      setTimeout(probe, HEALTH_POLL_INTERVAL_MS);
+    };
+    probe();
+  });
+};
+
+const launchChild = (port, target) => {
+  const env = {
+    ...process.env,
+    NODE_ENV: process.env.NODE_ENV || (app.isPackaged ? 'production' : 'development'),
+    CRUX_RUNTIME: 'local',
+    CRUX_BACKEND_PORT: String(port),
+    CRUX_HOSTED_URL: process.env.CRUX_HOSTED_URL || 'http://localhost:3000',
+    // CRUX_DATA_DIR is intentionally NOT overridden in dev — the backend's
+    // built-in OS-default (%LOCALAPPDATA%\Crux on Windows) keeps existing
+    // dev installs and their chat history intact. Packaged builds DO get
+    // app.getPath('userData') so installer apps land in the platform-
+    // conventional location.
+    ...(app.isPackaged ? { CRUX_DATA_DIR: process.env.CRUX_DATA_DIR || app.getPath('userData') } : {}),
+    // ENCRYPTION_KEY: lands in C17 via safeStorage. For now the backend's
+    // .env file (loaded by config/env.ts) supplies it in dev. Packaged
+    // installs without C17 wired up will fail loud at ensureEncryptionKey.
+  };
+
+  // On Windows, child_process.spawn cannot execute `.cmd`/`.bat` files
+  // directly without `shell: true` — Node 20 requires the cmd interpreter
+  // for batch shims. The packaged path (node + .mjs) doesn't need a shell.
+  const useShell = isWindows && target.cmd.toLowerCase().endsWith('.cmd');
+
+  log(`spawning ${target.cmd} ${target.args.join(' ')} on port ${port} (shell=${useShell})`);
+  const proc = spawn(target.cmd, target.args, {
+    cwd: target.cwd,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+    shell: useShell,
+  });
+
+  proc.on('error', (err) => {
+    log(`spawn error: ${err?.message || err}`);
+  });
+
+  proc.stdout.on('data', (chunk) => {
+    process.stdout.write(chunk);
+    if (logStream) logStream.write(chunk);
+  });
+  proc.stderr.on('data', (chunk) => {
+    process.stderr.write(chunk);
+    if (logStream) logStream.write(chunk);
+  });
+
+  return proc;
+};
+
+const recordRestart = () => {
+  const now = Date.now();
+  restartTimestamps = restartTimestamps.filter((t) => now - t < RESTART_WINDOW_MS);
+  restartTimestamps.push(now);
+  return restartTimestamps.length;
+};
+
+const attachSupervisor = (proc, port, target, onCrashFatal) => {
+  proc.once('exit', (code, signal) => {
+    if (!supervising) {
+      log(`backend exited (code=${code}, signal=${signal}) — shutdown requested, not restarting`);
+      return;
+    }
+    const count = recordRestart();
+    log(`backend exited unexpectedly (code=${code}, signal=${signal}). Restart attempt ${count}/${MAX_RESTARTS_PER_WINDOW} within ${RESTART_WINDOW_MS / 1000}s.`);
+    if (count > MAX_RESTARTS_PER_WINDOW) {
+      log('restart budget exceeded — giving up');
+      onCrashFatal?.(new Error('Backend keeps crashing'));
+      return;
+    }
+    const restarted = launchChild(port, target);
+    child = restarted;
+    attachSupervisor(restarted, port, target, onCrashFatal);
+  });
+};
+
+/**
+ * Spawn the backend, wait until /api/health is 200, and start supervising.
+ * Returns the chosen port. Throws if the backend never becomes healthy.
+ */
+export const startBackend = async ({ onCrashFatal } = {}) => {
+  ensureLogDir();
+  chosenPort = await findFreePort();
+  log(`chosen port: ${chosenPort}`);
+
+  const target = buildSpawnTarget();
+  child = launchChild(chosenPort, target);
+  attachSupervisor(child, chosenPort, target, onCrashFatal);
+
+  await waitForHealth(chosenPort);
+  log('backend healthy');
+  return chosenPort;
+};
+
+export const getBackendPort = () => chosenPort;
+
+export const stopBackend = async () => {
+  supervising = false;
+  if (!child) return;
+  log('killing backend');
+  try {
+    if (isWindows) {
+      // taskkill kills the whole tree — tsx spawns node as a child, simple
+      // SIGTERM only kills the wrapper and leaves the node process holding
+      // the port.
+      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F']);
+    } else {
+      child.kill('SIGTERM');
+    }
+    await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        try { child?.kill('SIGKILL'); } catch { /* already gone */ }
+        resolve();
+      }, KILL_GRACE_MS);
+      child?.once('exit', () => { clearTimeout(timer); resolve(); });
+    });
+  } catch (err) {
+    log(`error during stopBackend: ${err?.message || err}`);
+  }
+  child = null;
+  if (logStream) {
+    logStream.end();
+    logStream = null;
+  }
+};

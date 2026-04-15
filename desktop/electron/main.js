@@ -1,12 +1,17 @@
 import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen, desktopCapturer, session, systemPreferences } from 'electron';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { startBackend, stopBackend, getBackendPort } from './backend-spawner.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const isDev = !app.isPackaged;
 const isMac = process.platform === 'darwin';
+
+// Backend lifecycle state. Renderer reads `backendPort` via IPC (wired in C8).
+let backendPort = null;
+let backendStartError = null;
 
 function setupApplicationMenu() {
   if (isMac) {
@@ -162,8 +167,14 @@ function activateOverlay(sessionId) {
 }
 
 // Handle app quitting — let overlay close naturally
-app.on('before-quit', () => {
+app.on('before-quit', async (event) => {
   app.isQuitting = true;
+  if (backendPort !== null) {
+    event.preventDefault();
+    await stopBackend();
+    backendPort = null;
+    app.quit();
+  }
 });
 
 app.whenReady().then(() => {
@@ -376,7 +387,33 @@ ipcMain.on('overlay-session-update', (_, sessionId) => {
   mainWindow?.webContents.send('overlay-session-update', sessionId);
 });
 
-app.whenReady().then(createWindow);
+// Boot sequence: start the local backend child, wait for /api/health, then
+// create the main window so the renderer never sees a missing backend on
+// first paint. If the backend fails to start the user gets an error dialog
+// instead of an opaque blank window.
+const bootApp = async () => {
+  try {
+    backendPort = await startBackend({
+      onCrashFatal: (err) => {
+        dialog.showErrorBox(
+          'Crux backend stopped responding',
+          `The local backend keeps crashing. Logs are at:\n${path.join(app.getPath('userData'), 'logs', 'backend.log')}\n\nDetails: ${err?.message || err}`,
+        );
+      },
+    });
+  } catch (err) {
+    backendStartError = err;
+    dialog.showErrorBox(
+      'Could not start Crux backend',
+      `${err?.message || err}\n\nLogs: ${path.join(app.getPath('userData'), 'logs', 'backend.log')}`,
+    );
+    app.exit(1);
+    return;
+  }
+  createWindow();
+};
+
+app.whenReady().then(bootApp);
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
