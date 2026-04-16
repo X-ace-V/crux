@@ -29,7 +29,19 @@ const RESTART_WINDOW_MS = 60_000;
 const MAX_RESTARTS_PER_WINDOW = 3;
 const KILL_GRACE_MS = 3_000;
 
-const DEFAULT_DEV_BACKEND_PATH = path.join(path.dirname(app.getAppPath()), 'opencode-cowork', 'backend');
+// Try to find the backend source relative to the Electron app. The two repos
+// might be siblings under the same parent OR siblings two levels up (e.g. both
+// directly under E:\ on Windows). Probe both before falling back to env var.
+const probeBackendPaths = () => {
+  const appDir = app.getAppPath();                            // e.g. E:\crux-frontend-rebrand\frontend
+  const oneUp = path.dirname(appDir);                         // e.g. E:\crux-frontend-rebrand
+  const twoUp = path.dirname(oneUp);                          // e.g. E:\
+  return [
+    path.join(oneUp, 'opencode-cowork', 'backend'),           // repos are siblings inside same parent dir
+    path.join(twoUp, 'opencode-cowork', 'backend'),           // repos are siblings under grandparent (Windows E:\)
+    path.join(oneUp, '..', 'opencode-cowork', 'backend'),     // alternate traversal
+  ];
+};
 
 const isWindows = process.platform === 'win32';
 
@@ -72,9 +84,17 @@ const ensureLogDir = () => {
 const resolveDevBackendPath = () => {
   const envPath = process.env.CRUX_BACKEND_DEV_PATH;
   if (envPath && fs.existsSync(envPath)) return envPath;
-  if (fs.existsSync(DEFAULT_DEV_BACKEND_PATH)) return DEFAULT_DEV_BACKEND_PATH;
+
+  const candidates = probeBackendPaths();
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      log(`found backend at ${candidate}`);
+      return candidate;
+    }
+  }
+
   throw new Error(
-    `Backend source not found. Set CRUX_BACKEND_DEV_PATH or place the backend at ${DEFAULT_DEV_BACKEND_PATH}`,
+    `Backend source not found. Set CRUX_BACKEND_DEV_PATH env var or ensure opencode-cowork/backend exists relative to ${app.getAppPath()}.\nProbed: ${candidates.join(', ')}`,
   );
 };
 
