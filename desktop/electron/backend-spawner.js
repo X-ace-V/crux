@@ -29,7 +29,7 @@ const RESTART_WINDOW_MS = 60_000;
 const MAX_RESTARTS_PER_WINDOW = 3;
 const KILL_GRACE_MS = 3_000;
 
-const DEFAULT_DEV_BACKEND_PATH = 'E:\\opencode-cowork\\backend';
+const DEFAULT_DEV_BACKEND_PATH = path.join(path.dirname(app.getAppPath()), 'opencode-cowork', 'backend');
 
 const isWindows = process.platform === 'win32';
 
@@ -160,7 +160,7 @@ const launchChild = (port, target) => {
     CRUX_RUNTIME: 'local',
     CRUX_BACKEND_PORT: String(port),
     CRUX_HOSTED_URL: process.env.CRUX_HOSTED_URL
-      || (app.isPackaged ? 'https://api.crux.org.in' : 'http://127.0.0.1:3000'),
+      || (app.isPackaged ? 'https://api.crux.org.in' : 'http://localhost:3000'),
     // CRUX_DATA_DIR is intentionally NOT overridden in dev — the backend's
     // built-in OS-default (%LOCALAPPDATA%\Crux on Windows) keeps existing
     // dev installs and their chat history intact. Packaged builds DO get

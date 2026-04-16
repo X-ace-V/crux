@@ -113,15 +113,20 @@ export const signIn = async (
 /**
  * Treats any failure as "not authenticated" so app bootstrap can handle missing
  * or expired cookies without special-case error handling.
+ *
+ * Deduped: concurrent callers (AuthGuard + UserProvider, StrictMode double-
+ * effects, overlay window) share a single in-flight request instead of each
+ * firing their own. Keeps hosted /api/auth/get-session calls to 1 per burst.
  */
-export const getSession = async (): Promise<SessionResponse | null> => {
-  try {
-    const { data } = await authClient.get('/get-session');
-    if (!data?.user) return null;
-    return data;
-  } catch {
-    return null;
+let _getSessionPromise: Promise<SessionResponse | null> | null = null;
+export const getSession = (): Promise<SessionResponse | null> => {
+  if (!_getSessionPromise) {
+    _getSessionPromise = authClient.get('/get-session')
+      .then(({ data }) => (data?.user ? data : null))
+      .catch(() => null)
+      .finally(() => { _getSessionPromise = null; });
   }
+  return _getSessionPromise;
 };
 
 /**

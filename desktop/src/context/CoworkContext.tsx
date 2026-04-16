@@ -28,6 +28,7 @@ import {
 import { useCoworkSession } from './coworkcontextutils/useCoworkSession';
 import { useEnvironment } from './EnvironmentContext';
 import { useTheme } from './ThemeContext';
+import { useUser } from './UserContext';
 import type { CoworkContextType } from './coworkcontextutils/coworkTypes';
 import type { ChatImage, SelectedModel, ProviderStatus } from '../types/cowork';
 import type { Message, Attachment } from '../types/chat';
@@ -72,6 +73,7 @@ const noopNavigate = (_path: string, _options?: { replace?: boolean }) => {};
 
 export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   const { isOverlayMode } = useEnvironment();
+  const { user } = useUser();
 
   const routeInfoRef = useRef<RouteInfo>({
     urlSessionId: undefined,
@@ -89,9 +91,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setRouteInfoState(info);
   }, []);
 
-  // Boot the backend session (creates user dirs + sandbox) — non-blocking
+  // Boot the backend session (creates user dirs + sandbox) — non-blocking.
+  // Gated on user so the overlay window (no AuthGuard) doesn't fire before login.
   const [, setBackendReady] = useState(false);
   useEffect(() => {
+    if (!user) return;
     startSession()
       .then((res) => {
         console.log(`[CoworkProvider] Backend session ready: ${res.username} (${res.alreadyActive ? 'existing' : 'new'})`);
@@ -102,7 +106,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         // Still mark ready so the UI doesn't hang — features fail gracefully
         setBackendReady(true);
       });
-  }, []);
+  }, [user]);
 
   // On tab close / page unload, notify the backend to release session slots.
   // fetch + keepalive survives unload and sends cookies (unlike sendBeacon cross-origin).
@@ -354,10 +358,12 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   const refreshProvidersRef = useRef(refreshProviders);
   refreshProvidersRef.current = refreshProviders;
 
-  // Initial fetch — will re-run via user-storage-ready when user identity resolves
+  // Initial fetch — gated on user so pre-auth overlay doesn't 401.
+  // Re-runs via user-storage-ready when user identity resolves.
   useEffect(() => {
+    if (!user) return;
     refreshProviders();
-  }, [refreshProviders]);
+  }, [user, refreshProviders]);
 
   // Auto-select image gen model: single option → auto-pick, multiple → default to gemini
   useEffect(() => {

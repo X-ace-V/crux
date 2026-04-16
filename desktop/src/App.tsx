@@ -21,7 +21,7 @@ import TabSessionBridge from './components/TabSessionBridge';
 import { useEnvironment } from './context/EnvironmentContext';
 import { useCowork } from './context/CoworkContext';
 import { useCallback, useEffect, useState } from 'react';
-import { getSession } from './api/authApi';
+import { getSession, ensureLocalToken } from './api/authApi';
 import { useOverlayShortcut } from './hooks/useOverlayShortcut';
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
@@ -29,10 +29,12 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   const [authenticated, setAuthenticated] = useState(false);
 
   useEffect(() => {
-    getSession().then((session) => {
+    (async () => {
+      const session = await getSession();
+      if (session) await ensureLocalToken();
       setAuthenticated(!!session);
       setChecking(false);
-    });
+    })();
   }, []);
 
   if (checking) return null;

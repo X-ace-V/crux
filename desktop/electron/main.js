@@ -8,7 +8,7 @@ import { getOrCreateEncryptionKey } from './encryption-key.js';
 // Hosted base URL for hosted-only endpoints (auth, OAuth callbacks, channel
 // webhooks, analytics ingest). Dev: same machine on 3000. Prod: domain.
 const HOSTED_URL = process.env.CRUX_HOSTED_URL
-  || (app.isPackaged ? 'https://api.crux.org.in' : 'http://127.0.0.1:3000');
+  || (app.isPackaged ? 'https://api.crux.org.in' : 'http://localhost:3000');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
