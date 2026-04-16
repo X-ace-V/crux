@@ -523,7 +523,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
           style={{ height: isIdle ? boxHeight : MIN_BOX_H }}
           className={`
             relative z-10 w-full rounded-[26px] flex flex-col overflow-hidden
-            backdrop-blur-2xl bg-black/75
+            bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150
             border border-white/15
             transition-[height] duration-100 ease-out
           `}
@@ -541,15 +541,15 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
               return (
                 <div className={`
-                  flex items-center h-7 rounded-full bg-white/10 shrink-0 mt-0.5 self-start overflow-hidden
+                  flex items-center h-8 rounded-full bg-white/10 shrink-0 self-start overflow-hidden
                   transition-all duration-300 ease-[cubic-bezier(0.25,1,0.5,1)]
-                  ${selectedMcp ? 'w-[60px]' : 'w-7'}
+                  ${selectedMcp ? 'w-[68px]' : 'w-8'}
                 `}>
                   {/* Plus button */}
                   <button
                     ref={plusBtnRef}
                     onClick={() => setIsPlusMenuOpen(!isPlusMenuOpen)}
-                    className="w-7 h-7 flex items-center justify-center cursor-pointer hover:bg-white/10 transition-colors shrink-0"
+                    className="w-8 h-8 flex items-center justify-center cursor-pointer hover:bg-white/10 transition-colors shrink-0"
                   >
                     <img
                       src={plusIcon}
@@ -568,7 +568,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                           disconnectMCP(selectedMcp, sessionId || undefined, true).catch(() => {});
                           setSelectedMcp(null);
                         }}
-                        className="w-8 h-7 flex items-center justify-center cursor-pointer transition-colors shrink-0 group"
+                        className="w-8 h-8 flex items-center justify-center cursor-pointer transition-colors shrink-0 group"
                         title={`${selectedMcp} — click to disconnect`}
                       >
                         {/* Default: MCP icon */}

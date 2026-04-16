@@ -101,7 +101,7 @@ const ReasoningEffortMenu = ({
         <div className="fixed inset-0 z-10002 pointer-events-auto" data-overlay-interactive onClick={onClose} />
         <div style={menuStyle} data-overlay-interactive>
           {renderRows(
-            `rounded-xl py-1.5 px-1.5 shadow-2xl pointer-events-auto backdrop-blur-2xl bg-black/60 border border-white/20 overlay-animate-in max-h-72 overflow-y-auto custom-scrollbar`,
+            `rounded-xl py-1.5 px-1.5 shadow-2xl pointer-events-auto bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150 border border-white/20 overlay-animate-in max-h-72 overflow-y-auto custom-scrollbar`,
             'bg-white/10',
             'text-white',
             'hover:bg-white/10',

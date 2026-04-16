@@ -91,7 +91,7 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, anchorRect, d
     <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
     <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
       w-44 rounded-xl overflow-y-auto max-h-72 custom-scrollbar overlay-animate-in
-      backdrop-blur-2xl bg-black/60
+      bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150
       border border-white/20 shadow-2xl
       flex flex-col py-1.5 px-1.5 pointer-events-auto
     ">

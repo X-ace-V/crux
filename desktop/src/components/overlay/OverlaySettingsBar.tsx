@@ -89,7 +89,7 @@ const OverlaySettingsBar = ({
     <>
       <div className={`
         w-fit flex items-center gap-1.5 px-1.5 py-0.5
-        backdrop-blur-2xl bg-black/75
+        bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150
         border border-white/15
         ${position === 'below' ? 'border-t-0' : 'border-b-0'}
         ${rounding}
