@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, memo} from 'react';
-import { getAvatarGif, isStationaryAvatar, getIdleCycleFrames } from '../../utils/avatarRegistry';
+import { getAvatarGif, isStationaryAvatar, getIdleCycleFrames, getAvatarLayout } from '../../utils/avatarRegistry';
 import type { AvatarName, AvatarState } from '../../utils/avatarRegistry';
 
-const AVATAR_SIZE = 32;
+const CONTAINER_HEIGHT = 70; // Reserved vertical space above the input bar — constant so layout doesn't jitter when swapping avatars.
 const WALK_SPEED = 0.1; // Fraction of container width per second while typing.
 const RUN_SPEED = 0.18; // Fraction of container width per second while working.
 const IDLE_CYCLE_INTERVAL = 3000; // ms between idle frame swaps
@@ -15,6 +15,7 @@ interface AvatarBuddyProps {
 const AvatarBuddy = ({ avatarName, state }: AvatarBuddyProps) => {
   const stationary = isStationaryAvatar(avatarName);
   const idleFrames = getIdleCycleFrames(avatarName);
+  const layout = getAvatarLayout(avatarName);
 
   // Preload every animation state for the selected avatar so state changes swap instantly.
   useEffect(() => {
@@ -103,18 +104,20 @@ const AvatarBuddy = ({ avatarName, state }: AvatarBuddyProps) => {
   const displayPos = stationary ? 1 : pos;
 
   return (
-    <div className="relative w-full pointer-events-none" style={{ height: AVATAR_SIZE }}>
+    <div className="relative w-full pointer-events-none" style={{ height: CONTAINER_HEIGHT }}>
       <img
         src={src}
         alt="avatar buddy"
         draggable={false}
         style={{
           position: 'absolute',
-          bottom: 0,
-          left: `calc(${displayPos * 100}% - ${displayPos * AVATAR_SIZE}px)`,
-          width: AVATAR_SIZE,
-          height: AVATAR_SIZE,
-          transform: stationary ? undefined : (movingRight ? 'scaleX(1)' : 'scaleX(-1)'),
+          bottom: layout.offsetY,
+          left: `calc(${displayPos * 100}% - ${displayPos * layout.width}px)`,
+          width: layout.width,
+          height: layout.height,
+          transform: stationary
+            ? undefined
+            : (movingRight !== !!layout.facesLeft ? 'scaleX(1)' : 'scaleX(-1)'),
           imageRendering: 'pixelated',
           transition: 'none',
         }}

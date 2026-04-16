@@ -32,6 +32,43 @@ export function isStationaryAvatar(name: string): boolean {
   return STATIONARY_AVATARS.has(name);
 }
 
+/** Per-avatar render layout. Normalizes visual size across webp source files
+ *  whose native canvas dimensions vary (32x40 → 256x256) and compensates for
+ *  transparent padding below the sprite's feet. `offsetY` is applied as CSS
+ *  `bottom` on the img — negative pushes the sprite down onto the bar. */
+export type AvatarLayout = {
+  width: number;
+  height: number;
+  offsetY: number;
+  /** True if the sprite's default pose faces left. Flips the walk-direction transform. */
+  facesLeft?: boolean;
+};
+
+const DEFAULT_LAYOUT: AvatarLayout = { width: 70, height: 70, offsetY: 0 };
+
+const AVATAR_LAYOUT: Partial<Record<string, AvatarLayout>> = {
+  // 256x256 canvas — sprite occupies a small region, upscale the render box.
+  'Ink Rebel':   { width: 130, height: 130, offsetY: 0 },
+  'Spray Nova':  { width: 130, height: 130, offsetY: 0 },
+  'Tag Master':  { width: 130, height: 130, offsetY: 0 },
+
+  // 64x64 canvas with ~17/64 transparent padding below feet → ~15px at 55 render height.
+  'Marmalade':   { width: 55, height: 55, offsetY: -15, facesLeft: true },
+  'Shadow Paws': { width: 55, height: 55, offsetY: -15, facesLeft: true },
+  'Snowwhisker': { width: 55, height: 55, offsetY: -15, facesLeft: true },
+  'Duskwing':    { width: 55, height: 55, offsetY: -16 },
+
+  // 45x64 canvas — ~4/64 padding below feet.
+  'Bun Bun':     { width: 39, height: 55, offsetY: -5 },
+
+  // 32x40 canvas with ~8/40 padding below feet → ~11px at 55 render height.
+  'Golden Boy':  { width: 44, height: 55, offsetY: -12, facesLeft: true },
+};
+
+export function getAvatarLayout(name: string): AvatarLayout {
+  return AVATAR_LAYOUT[name] ?? DEFAULT_LAYOUT;
+}
+
 /** Build idle-cycle frame list dynamically from webp assets.
  *  Returns all frames except typing/working for any webp-based avatar. */
 const _idleCycleCache = new Map<string, string[] | null>();

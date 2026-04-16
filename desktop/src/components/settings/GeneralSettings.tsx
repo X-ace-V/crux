@@ -123,7 +123,10 @@ const AvatarBuddySection = ({ selectedAvatar, onSelect }: {
               </button>
             </div>
             <div className="p-6 overflow-y-auto max-h-[calc(80vh-64px)]">
-              <div className="flex flex-wrap gap-3">
+              <div
+                className="grid gap-3 justify-center"
+                style={{ gridTemplateColumns: 'repeat(auto-fill, 6rem)' }}
+              >
                 <AvatarButton name={null} isSelected={selectedAvatar === null} onSelect={handleModalSelect} />
                 {AVATAR_OPTIONS.map((name) => (
                   <AvatarButton key={name} name={name} isSelected={selectedAvatar === name} onSelect={handleModalSelect} />
