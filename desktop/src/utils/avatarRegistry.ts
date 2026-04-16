@@ -23,6 +23,10 @@ export type AvatarState = 'idle' | 'typing' | 'working';
 
 const AVATAR_STORAGE_KEY = 'crux-avatar';
 
+/** Fired on the window when the stored avatar changes. Consumers that rendered before
+ *  auth resolved (notably the pre-login overlay window) also listen to `user-storage-ready`. */
+export const AVATAR_CHANGE_EVENT = 'crux-avatar-change';
+
 /** Avatars that stay fixed at the right end and don't walk/run. */
 const STATIONARY_AVATARS: ReadonlySet<string> = new Set([
   'Merchant Marco', 'Bazaar Betty', 'Haggle Hans',
@@ -103,4 +107,5 @@ export function getStoredAvatar(): AvatarName | null {
 export function setStoredAvatar(name: AvatarName | null): void {
   if (name) userStorage.setItem(AVATAR_STORAGE_KEY, name);
   else userStorage.removeItem(AVATAR_STORAGE_KEY);
+  try { window.dispatchEvent(new Event(AVATAR_CHANGE_EVENT)); } catch { /* SSR */ }
 }

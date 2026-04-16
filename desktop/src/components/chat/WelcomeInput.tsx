@@ -23,7 +23,7 @@ import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP } from '../.
 import type { ChatImage, MCPInfo } from '../../types/cowork';
 import useIsMobile from '../../hooks/useIsMobile';
 import AvatarBuddy from './AvatarBuddy';
-import { getStoredAvatar } from '../../utils/avatarRegistry';
+import { getStoredAvatar, AVATAR_CHANGE_EVENT } from '../../utils/avatarRegistry';
 import type { AvatarName, AvatarState } from '../../utils/avatarRegistry';
 import WhatsAppQRModal from '../settings/WhatsAppQRModal';
 import TelegramQRModal from '../settings/TelegramQRModal';
@@ -96,9 +96,17 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const avatarState: AvatarState = isAgentWorking ? 'working' : (isTyping ? 'typing' : 'idle');
 
-  // Re-read avatar selection on mount so Settings changes are reflected when chat remounts.
+  // Re-read avatar selection on mount and on live updates — covers Settings changes
+  // that happen without remounting the chat screen.
   useEffect(() => {
-    setSelectedAvatar(getStoredAvatar());
+    const sync = () => setSelectedAvatar(getStoredAvatar());
+    sync();
+    window.addEventListener('user-storage-ready', sync);
+    window.addEventListener(AVATAR_CHANGE_EVENT, sync);
+    return () => {
+      window.removeEventListener('user-storage-ready', sync);
+      window.removeEventListener(AVATAR_CHANGE_EVENT, sync);
+    };
   }, []);
 
   useEffect(() => {

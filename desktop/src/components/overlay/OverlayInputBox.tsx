@@ -24,7 +24,7 @@ import OverlayModelMenu from './OverlayModelMenu';
 import OverlayFileMenu from './OverlayFileMenu';
 import OverlaySettingsBar from './OverlaySettingsBar';
 import AvatarBuddy from '../chat/AvatarBuddy';
-import { getStoredAvatar } from '../../utils/avatarRegistry';
+import { getStoredAvatar, AVATAR_CHANGE_EVENT } from '../../utils/avatarRegistry';
 import type { AvatarName, AvatarState } from '../../utils/avatarRegistry';
 
 interface OverlayInputBoxProps {
@@ -116,7 +116,19 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const avatarState: AvatarState = isAgentWorking ? 'working' : (isTyping ? 'typing' : 'idle');
 
-  useEffect(() => { setSelectedAvatar(getStoredAvatar()); }, []);
+  // The overlay window is pre-created before login, so the initial read may run before
+  // user-scoped storage is ready. Re-read when auth signals ready and when the user
+  // picks a different avatar from settings in the main window.
+  useEffect(() => {
+    const sync = () => setSelectedAvatar(getStoredAvatar());
+    sync();
+    window.addEventListener('user-storage-ready', sync);
+    window.addEventListener(AVATAR_CHANGE_EVENT, sync);
+    return () => {
+      window.removeEventListener('user-storage-ready', sync);
+      window.removeEventListener(AVATAR_CHANGE_EVENT, sync);
+    };
+  }, []);
   useEffect(() => { return () => { if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current); }; }, []);
 
   const { latestFrameRef, startStream, stopStream } = useScreenStream();
