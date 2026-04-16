@@ -3,7 +3,7 @@
 // Uses Tavily API with include_images for visual search cards in chat
 
 import { z } from 'zod';
-import { createLogger } from '../utils/logger.js';
+import { createLogger, errMsg } from '../utils/logger.js';
 
 const log = createLogger('WEB_SEARCH_IMAGES');
 
@@ -95,9 +95,10 @@ For purely technical/code questions, the regular web_search tool is sufficient.`
           images,
           answer: data.answer || '',
         });
-      } catch (err: any) {
-        log.error('Web search images error:', err?.message || err);
-        return JSON.stringify({ error: `Search failed: ${err?.message || 'Unknown error'}` });
+      } catch (err: unknown) {
+        const msg = errMsg(err);
+        log.error(`Web search images error: ${msg}`);
+        return JSON.stringify({ error: `Search failed: ${msg}` });
       }
     },
   },

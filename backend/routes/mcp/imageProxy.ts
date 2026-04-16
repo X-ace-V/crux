@@ -5,6 +5,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import axios from 'axios';
 import { getConnectorAuthData } from '../../services/mcp/connectors.js';
 import { log, IMAGE_PROXY_TIMEOUT_MS, IMAGE_CACHE_MAX_AGE_SECONDS } from './shared.js';
+import { errMsg } from '../../utils/logger.js';
 
 // GET /api/mcp/image-proxy
 export const mcpImageProxyRoute = async (
@@ -88,8 +89,8 @@ export const mcpImageProxyRoute = async (
     reply.header('Cross-Origin-Resource-Policy', 'cross-origin');
 
     return reply.send(response.data);
-  } catch (err: any) {
-    log.error('Image proxy error:', err?.message || err);
+  } catch (err: unknown) {
+    log.error(`Image proxy error: ${errMsg(err)}`);
     return reply.code(500).send({ error: 'Failed to proxy image' });
   }
 };

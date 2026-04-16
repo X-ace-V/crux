@@ -11,7 +11,7 @@ import {
   createSession as smCreateSession,
   canCreateNewSession,
 } from '../../services/session/sessionManager.js';
-import { createLogger } from '../../utils/logger.js';
+import { createLogger, errMsg } from '../../utils/logger.js';
 
 const log = createLogger('INIT');
 
@@ -108,8 +108,9 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
       folderPath,
       mode: 'opencode',
     };
-  } catch (error) {
-    log.error('Init failed:', error);
-    return reply.code(500).send({ error: (error as Error).message });
+  } catch (error: unknown) {
+    const msg = errMsg(error);
+    log.error(`Init failed: ${msg}`);
+    return reply.code(500).send({ error: msg });
   }
 };

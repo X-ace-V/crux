@@ -47,7 +47,7 @@ import type {
   ChannelSessionBinding,
   MenuItem,
 } from '../types/channel.js';
-import { createLogger } from '../utils/logger.js';
+import { createLogger, errMsg } from '../utils/logger.js';
 import { PROJECT_ROOT } from '../config/env.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -744,15 +744,15 @@ const handleMcpCommand = async (
           noReply: true,
           parts: [{ type: 'text', text: `[System] MCP "${authConfig.name}" has been connected. You now have access to ${authConfig.name} tools.${toolList}\nUse these tools when the user asks for ${authConfig.name}-related tasks.` }],
         },
-      }).catch((err: any) => {
-        log.warn(`Failed to notify agent of MCP connect:`, err?.message);
+      }).catch((err: unknown) => {
+        log.warn(`Failed to notify agent of MCP connect: ${errMsg(err)}`);
       });
     }
 
     await adapter.sendTextMessage(msg.channelUserId, `Connected MCP: *${authConfig.name}*`);
     log.info(`MCP connected: ${mcpId} for session ${sessionState.sessionId}`);
-  } catch (err: any) {
-    log.error(`Failed to connect MCP ${mcpId}:`, err?.message || err);
+  } catch (err: unknown) {
+    log.error(`Failed to connect MCP ${mcpId}: ${errMsg(err)}`);
     await adapter.sendTextMessage(msg.channelUserId, `Failed to connect "${authConfig.name}". Try /mcp list.`);
   }
 };

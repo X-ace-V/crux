@@ -336,7 +336,8 @@ fastify.addHook('onResponse', async (req, reply) => {
 // fires the Discord webhook. Without this hook, Fastify catches the error
 // internally and we never see it in the dashboard or in alerts.
 fastify.setErrorHandler((err, req, reply) => {
-  log.error(`Route handler error on ${req.method} ${req.url}: ${(err as Error)?.message || err}`, err);
+  const errMsg = err instanceof Error ? err.message : (typeof err === 'string' ? err : JSON.stringify(err));
+  log.error(`Route handler error on ${req.method} ${req.url}: ${errMsg}`, err);
   errorTracker.capture(err, {
     route: req.url.split('?')[0],
     user_id: (req as any).authUser?.id ?? null,
@@ -398,7 +399,7 @@ process.on('uncaughtException', (err) => {
 });
 process.on('unhandledRejection', (reason) => {
   log.error('Unhandled Rejection:', reason);
-  errorTracker.capture(reason instanceof Error ? reason : new Error(String(reason)), { route: 'unhandledRejection' });
+  errorTracker.capture(reason, { route: 'unhandledRejection' });
 });
 
 // SIGKILL cannot be intercepted — these handlers cover the remaining exit paths.

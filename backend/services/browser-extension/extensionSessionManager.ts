@@ -25,7 +25,7 @@ import {
   listSessionsPaginated,
 } from './extensionDb.js';
 import { killBridgeProcess, waitForBridge, isBridgeAlive } from '../mcp/chromeBridge.js';
-import { createLogger } from '../../utils/logger.js';
+import { createLogger, errMsg } from '../../utils/logger.js';
 import { event } from '../analytics/index.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 
@@ -219,8 +219,8 @@ export const getOrCreateExtensionSession = async (
       if (key && existingSession.opencodeState.client) {
         try {
           await authenticate(existingSession.opencodeState, provider, key);
-        } catch (err) {
-          log.warn(`Re-auth failed for ${provider}:`, (err as Error).message);
+        } catch (err: unknown) {
+          log.warn(`Re-auth failed for ${provider}: ${errMsg(err)}`);
         }
       }
     }
@@ -241,8 +241,8 @@ export const getOrCreateExtensionSession = async (
       if (key && warmed.opencodeState?.client) {
         try {
           await authenticate(warmed.opencodeState, provider, key);
-        } catch (err) {
-          log.warn(`Post-warmup re-auth failed for ${provider}:`, (err as Error).message);
+        } catch (err: unknown) {
+          log.warn(`Post-warmup re-auth failed for ${provider}: ${errMsg(err)}`);
         }
       }
     }
@@ -386,12 +386,13 @@ async function performWarmup(
         user_id: extensionSession.userId,
         session_id: sessionId,
       });
-    } catch (err) {
-      log.warn('Chrome MCP connection failed:', (err as Error).message);
+    } catch (err: unknown) {
+      const msg = errMsg(err);
+      log.warn(`Chrome MCP connection failed: ${msg}`);
       event.record('mcp.connect_failed', {
         mcp_id: 'chrome-browser',
         source: 'extension',
-        error: (err as Error)?.message || String(err),
+        error: msg,
       }, {
         level: 'warn',
         user_id: extensionSession.userId,
@@ -402,8 +403,8 @@ async function performWarmup(
     startExtensionEventListener(extensionSession, sessionState);
 
     return extensionSession;
-  } catch (err) {
-    log.error(`Failed to create extension session ${sessionId}:`, err);
+  } catch (err: unknown) {
+    log.error(`Failed to create extension session ${sessionId}: ${errMsg(err)}`);
     extensionState.sessions.delete(sessionId);
     extensionState.usedPorts.delete(port);
     if (sessionState.serverProcess) {
@@ -465,8 +466,8 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
           }],
         },
       });
-    } catch (err) {
-      log.warn('Failed to notify extension session about Chrome MCP:', (err as Error)?.message);
+    } catch (err: unknown) {
+      log.warn(`Failed to notify extension session about Chrome MCP: ${errMsg(err)}`);
     }
   }
 }
@@ -485,7 +486,7 @@ export const warmExtensionSession = (
 ): void => {
   getOrCreateExtensionSession(sessionId, projectId, provider, model, username, userId)
     .then(() => log.info(`Warmup complete for ${sessionId}`))
-    .catch((err) => log.warn(`Warmup failed for ${sessionId}:`, (err as Error)?.message));
+    .catch((err: unknown) => log.warn(`Warmup failed for ${sessionId}: ${errMsg(err)}`));
 };
 
 // Kicks off warmup for the user's most-recent extension session after login.
@@ -512,8 +513,8 @@ export const warmMostRecentSessionForUser = async (
     const projectId = session.projectId || 'default';
     log.info(`Login warmup: kicking off for most-recent session ${session.id}`);
     warmExtensionSession(session.id, projectId, provider, model, username, userId);
-  } catch (err) {
-    log.warn('Login warmup failed to initiate:', (err as Error)?.message);
+  } catch (err: unknown) {
+    log.warn(`Login warmup failed to initiate: ${errMsg(err)}`);
   }
 };
 

@@ -198,3 +198,10 @@ export const createLogger = (tag: string): Logger => {
 
 // Root logger — use createLogger('TAG') for tagged loggers
 export const log = createLogger('APP');
+
+/** Safely extract a readable message from any thrown value. Avoids [object Object]. */
+export const errMsg = (err: unknown): string => {
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'string') return err;
+  try { return JSON.stringify(err); } catch { return String(err); }
+};

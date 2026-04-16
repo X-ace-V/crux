@@ -14,7 +14,7 @@ import { callLLM, SUMMARY_MODELS } from './dailySummary.js';
 import { generateEmbedding, getEmbeddingModelName } from './embeddings.js';
 import { upsertUserFact, type FactCategory, type FactSensitivity } from '../storage/database.js';
 import { getProviderKey } from '../storage/apiKeys.js';
-import { createLogger } from '../../utils/logger.js';
+import { createLogger, errMsg } from '../../utils/logger.js';
 import { event } from '../analytics/index.js';
 
 const log = createLogger('FACT_EXTRACT');
@@ -282,8 +282,8 @@ const persistFacts = async (
         embeddingModel: embedded ? embeddingModel : null,
         embeddingDimensions: embedded?.dimensions ?? null,
       });
-    } catch (error) {
-      log.warn(`Failed to persist fact ${fact.category}/${fact.factKey}:`, error);
+    } catch (error: unknown) {
+      log.warn(`Failed to persist fact ${fact.category}/${fact.factKey}: ${errMsg(error)}`);
     }
   }
 };
@@ -331,11 +331,12 @@ export const extractFactsFromMessage = async (
       facts: facts.length,
     });
     return facts.length;
-  } catch (error) {
-    log.warn('Inline fact extraction failed:', error);
+  } catch (error: unknown) {
+    const msg = errMsg(error);
+    log.warn(`Inline fact extraction failed: ${msg}`);
     event.record('background.failed', {
       job: 'fact_extract_inline',
-      error: (error as Error)?.message || String(error),
+      error: msg,
     }, { level: 'warn' });
     return 0;
   }
@@ -390,11 +391,12 @@ export const extractFactsFromTranscript = async (
       facts: facts.length,
     });
     return facts.length;
-  } catch (error) {
-    log.warn('Deep fact extraction failed:', error);
+  } catch (error: unknown) {
+    const msg = errMsg(error);
+    log.warn(`Deep fact extraction failed: ${msg}`);
     event.record('background.failed', {
       job: 'fact_extract_deep',
-      error: (error as Error)?.message || String(error),
+      error: msg,
     }, { level: 'warn' });
     return 0;
   }

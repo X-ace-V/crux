@@ -14,7 +14,7 @@ import {
   getSession as smGetSession,
   canCreateNewSession,
 } from '../../services/session/sessionManager.js';
-import { createLogger } from '../../utils/logger.js';
+import { createLogger, errMsg } from '../../utils/logger.js';
 
 const log = createLogger('RESUME');
 
@@ -201,8 +201,9 @@ export const resumeSessionRoute = async (
         ? 'Session resumed with full context'
         : 'Fresh session created',
     };
-  } catch (error) {
-    log.error('Resume failed:', error);
-    return reply.code(500).send({ error: (error as Error).message });
+  } catch (error: unknown) {
+    const msg = errMsg(error);
+    log.error(`Resume failed: ${msg}`);
+    return reply.code(500).send({ error: msg });
   }
 };

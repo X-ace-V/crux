@@ -5,7 +5,7 @@
 // (avoids sending large base64 data through the SDK event stream)
 
 import { z } from 'zod';
-import { createLogger } from '../utils/logger.js';
+import { createLogger, errMsg } from '../utils/logger.js';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -309,11 +309,12 @@ IMPORTANT: The generated image is automatically displayed as a visual card in th
           selectedModel: preferredModel,
           note: 'Image generated and displayed as a visual card in the chat. Do not embed it in markdown.',
         });
-      } catch (err: any) {
-        log.error('Image generation error:', err?.message || err);
+      } catch (err: unknown) {
+        const msg = errMsg(err);
+        log.error(`Image generation error: ${msg}`);
         return JSON.stringify({
           success: false,
-          error: `Image generation failed: ${err?.message || 'Unknown error'}`,
+          error: `Image generation failed: ${msg}`,
         });
       }
     },

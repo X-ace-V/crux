@@ -10,6 +10,7 @@ import { getSession as smGetSession, getAnySessionWithClient } from '../../servi
 import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../../services/mcp/connectors.js';
 import { getMCPAuthConfig, isCustomMCP, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, generateCustomOAuthUrl } from '../../services/mcp/mcpAuth.js';
 import { log, MCP_URL_PROBE_TIMEOUT_MS, LOCAL_MCP_TIMEOUT_MS, notifyAgentOfToolChange } from './shared.js';
+import { errMsg } from '../../utils/logger.js';
 import type { MCPParams } from '../../types/routes.js';
 import { fetchOAuthMetadata, performDCR, generatePKCE, getOAuthCallbackUrl, pendingOAuthFlows } from './oauthFlows.js';
 import { PROJECT_ROOT } from '../../config/env.js';
@@ -151,10 +152,11 @@ export const connectMCPRoute = async (
           authUrl: providerAuthUrl,
           message: `OAuth authentication required for ${config.name}. Redirect the user to the authUrl.`,
         });
-      } catch (err: any) {
-        log.error(`${id} OAuth initiation failed:`, err?.message);
+      } catch (err: unknown) {
+        const msg = errMsg(err);
+        log.error(`${id} OAuth initiation failed: ${msg}`);
         return reply.code(500).send({
-          error: `Failed to initiate OAuth for ${config.name}: ${err?.message || 'Unknown error'}`,
+          error: `Failed to initiate OAuth for ${config.name}: ${msg}`,
         });
       }
     }
@@ -326,9 +328,10 @@ export const connectMCPRoute = async (
     await notifyAgentOfToolChange(activeSession, id, config.name, 'connected');
 
     return { success: true, mcpId: id, connected: result.data };
-  } catch (err: any) {
-    log.error(`Connect error for ${id}:`, err?.message || err);
-    event.record('mcp.connect_failed', { mcp_id: id, error: err?.message || String(err) }, {
+  } catch (err: unknown) {
+    const msg = errMsg(err);
+    log.error(`Connect error for ${id}: ${msg}`);
+    event.record('mcp.connect_failed', { mcp_id: id, error: msg }, {
       level: 'warn',
       user_id: userId,
     });
@@ -397,8 +400,8 @@ export const disconnectMCPRoute = async (
       session_id: resolvedSession?.sessionId || null,
     });
     return { success: true, mcpId: id, disconnected: {} };
-  } catch (err) {
-    log.error(`Disconnect error for ${id}:`, err);
+  } catch (err: unknown) {
+    log.error(`Disconnect error for ${id}: ${errMsg(err)}`);
     return reply.code(500).send({ error: `Failed to disconnect MCP: ${id}` });
   }
 };

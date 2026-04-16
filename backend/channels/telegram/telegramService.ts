@@ -17,7 +17,7 @@ import {
   unlinkTelegramByTelegramUser,
 } from '../../services/storage/channelLinks.js';
 import { ensureApprovedUser } from '../pairingStore.js';
-import { createLogger } from '../../utils/logger.js';
+import { createLogger, errMsg } from '../../utils/logger.js';
 
 const log = createLogger('TELEGRAM');
 
@@ -408,8 +408,8 @@ export class TelegramService implements ChannelAdapter {
       };
     }
 
-    ctx.reply(message, options).catch((err: any) => {
-      log.error(`Failed to send auth prompt to ${telegramUserId}:`, err?.message || err);
+    ctx.reply(message, options).catch((err: unknown) => {
+      log.error(`Failed to send auth prompt to ${telegramUserId}: ${errMsg(err)}`);
     });
 
     log.debug(`Auth prompt sent to ${displayName} (${telegramUserId})`);

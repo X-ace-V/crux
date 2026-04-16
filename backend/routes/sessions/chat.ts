@@ -31,7 +31,7 @@ import { buildConversationReplay } from '../../services/session/contextReplay.js
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 import { getAgentIds, getAgentDefinition } from '../../config/agentRegistry.js';
 import { getMCPAuthConfig } from '../../services/mcp/mcpAuth.js';
-import { createLogger } from '../../utils/logger.js';
+import { createLogger, errMsg } from '../../utils/logger.js';
 import { event } from '../../services/analytics/index.js';
 import { createBreakdown, countToolTokens } from '../../utils/tokenEstimator.js';
 import { buildError } from '../../utils/errors/buildError.js';
@@ -252,9 +252,10 @@ export const cancelRoute = async (req: FastifyRequest<{ Body: CancelBody }>, rep
     });
     log.debug(`Cancelled generation for session: ${sessionId}`);
     return { success: true };
-  } catch (error) {
-    log.error('Cancel error:', error);
-    return reply.code(500).send({ error: (error as Error).message });
+  } catch (error: unknown) {
+    const msg = errMsg(error);
+    log.error(`Cancel error: ${msg}`);
+    return reply.code(500).send({ error: msg });
   }
 };
 
@@ -683,13 +684,15 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           }
           return;
         }
-        log.error('Prompt error:', err);
-        sendSSE('error', { sessionId, message: err.message });
+        const promptMsg = errMsg(err);
+        log.error(`Prompt error: ${promptMsg}`);
+        sendSSE('error', { sessionId, message: promptMsg });
       });
 
     return { status: 'processing', sessionId };
-  } catch (error) {
-    log.error('Error:', error);
-    return reply.code(500).send({ error: (error as Error).message });
+  } catch (error: unknown) {
+    const msg = errMsg(error);
+    log.error(`Error: ${msg}`);
+    return reply.code(500).send({ error: msg });
   }
 };

@@ -25,7 +25,7 @@ import { WhatsAppService } from '../channels/whatsapp/whatsappService.js';
 import { setPendingClaim, clearPendingClaimFor } from '../channels/whatsapp/pendingClaim.js';
 import { DiscordService } from '../channels/discord/discordService.js';
 import { clearDiscordConfig } from '../channels/discord/discordConfig.js';
-import { createLogger } from '../utils/logger.js';
+import { createLogger, errMsg } from '../utils/logger.js';
 import { rl } from '../middleware/rateLimit.js';
 import { authSuccessRedirect, authErrorRedirect } from '../utils/authPages.js';
 
@@ -347,8 +347,8 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       await discord.initialize();
       log.info('Discord bot connected via API');
       return { success: true, botUsername: discord.getBotUsername() };
-    } catch (err) {
-      return reply.code(500).send({ error: `Failed to connect Discord bot: ${(err as Error)?.message}` });
+    } catch (err: unknown) {
+      return reply.code(500).send({ error: `Failed to connect Discord bot: ${errMsg(err)}` });
     }
   });
 

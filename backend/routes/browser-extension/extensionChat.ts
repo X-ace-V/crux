@@ -14,7 +14,7 @@ import {
 import { generateTitle } from '../../services/ai/titleGenerator.js';
 import { getImageAsBase64 } from '../upload.js';
 import type { ChatImage } from '../../types/routes.js';
-import { createLogger } from '../../utils/logger.js';
+import { createLogger, errMsg } from '../../utils/logger.js';
 import { event } from '../../services/analytics/index.js';
 
 const log = createLogger('EXT-CHAT');
@@ -251,15 +251,16 @@ export const actRoute = async (
           sendExtensionSse(sessionId, 'session_updated', { sessionId, title });
           log.info(`Title generated for ${sessionId}: "${title}"`);
         })
-        .catch((err) => {
-          log.warn('Title generation failed:', (err as Error).message);
+        .catch((err: unknown) => {
+          log.warn(`Title generation failed: ${errMsg(err)}`);
         });
     }
 
     return { requestId };
-  } catch (error) {
-    log.error('Extension chat error:', error);
-    return reply.code(500).send({ error: (error as Error).message });
+  } catch (error: unknown) {
+    const msg = errMsg(error);
+    log.error(`Extension chat error: ${msg}`);
+    return reply.code(500).send({ error: msg });
   }
 };
 
@@ -287,8 +288,8 @@ export const cancelRoute = async (
     extensionSession.streamBuffer = '';
 
     return { success: true, message: 'Request cancelled' };
-  } catch (error) {
-    return reply.code(500).send({ error: (error as Error).message });
+  } catch (error: unknown) {
+    return reply.code(500).send({ error: errMsg(error) });
   }
 };
 

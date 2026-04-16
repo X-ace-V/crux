@@ -23,7 +23,7 @@ import { saveConnectorAuthData, markConnectorConnected } from './connectors.js';
 import { onBootstrapTokenChange } from '../../auth/localTokenValidator.js';
 import { verifyLocalToken } from '../../auth/jwtKeys.js';
 import { HOSTED_URL } from '../../config/hostedUrl.js';
-import { createLogger } from '../../utils/logger.js';
+import { createLogger, errMsg } from '../../utils/logger.js';
 
 const log = createLogger('OAUTH-DRAIN-LOCAL');
 
@@ -134,8 +134,8 @@ const runConsumerLoop = async (token: string): Promise<void> => {
         log.debug('drain stream aborted (token change or shutdown)');
         return;
       }
-      const cause = err?.cause ? ` (cause: ${err.cause?.code || err.cause?.message || err.cause})` : '';
-      log.warn(`drain stream error: ${err?.message || err}${cause}; reconnecting in ${backoffMs}ms`);
+      const cause = err?.cause ? ` (cause: ${err.cause?.code || errMsg(err.cause)})` : '';
+      log.warn(`drain stream error: ${errMsg(err)}${cause}; reconnecting in ${backoffMs}ms`);
     }
     if (!active || token !== currentToken) return;
     await new Promise((resolve) => setTimeout(resolve, backoffMs));

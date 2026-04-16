@@ -9,7 +9,7 @@ import { sendExtensionSse } from './extensionSse.js';
 import { touchSession, savePart, nextPartOrder, updateMessageFinalText, saveUploadedImage } from './extensionDb.js';
 import { getUserPaths } from '../../config.js';
 import { popLatestScreenshot } from '../../utils/screenshotCache.js';
-import { createLogger } from '../../utils/logger.js';
+import { createLogger, errMsg } from '../../utils/logger.js';
 import { event } from '../../services/analytics/index.js';
 
 const log = createLogger('EXT-EVENTS');
@@ -80,15 +80,16 @@ export const startExtensionEventListener = async (
           break;
       }
     }
-  } catch (err) {
+  } catch (err: unknown) {
     if (abortController.signal.aborted) {
       log.info(`Extension listener cleanly stopped for session ${sessionId}`);
       return;
     }
-    log.error(`Extension listener crash for session ${sessionId}:`, err);
+    const msg = errMsg(err);
+    log.error(`Extension listener crash for session ${sessionId}: ${msg}`);
     sendExtensionSse(sessionId, 'error', {
       sessionId,
-      error: (err as Error).message,
+      error: msg,
     });
   }
 };

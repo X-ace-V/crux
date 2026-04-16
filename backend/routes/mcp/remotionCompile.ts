@@ -3,6 +3,7 @@
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { log } from './shared.js';
+import { errMsg } from '../../utils/logger.js';
 
 // POST /api/mcp/remotion-compile — compiles source to playable HTML (used as iframe srcDoc)
 export const remotionCompileRoute = async (
@@ -24,8 +25,9 @@ export const remotionCompileRoute = async (
     reply.header('Content-Type', 'text/html; charset=utf-8');
     reply.header('Cache-Control', 'no-cache');
     return reply.send(html);
-  } catch (err: any) {
-    log.error('Remotion compile error:', err?.message || err);
-    return reply.code(422).send({ error: `Compilation failed: ${err?.message || 'Unknown error'}` });
+  } catch (err: unknown) {
+    const msg = errMsg(err);
+    log.error(`Remotion compile error: ${msg}`);
+    return reply.code(422).send({ error: `Compilation failed: ${msg}` });
   }
 };

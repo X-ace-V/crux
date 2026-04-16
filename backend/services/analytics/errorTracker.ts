@@ -30,8 +30,14 @@ const fingerprintError = (err: Error): string => {
  *
  * Async/fire-and-forget. Never throws.
  */
+const stringifyUnknown = (value: unknown): string => {
+  if (value === null || value === undefined) return String(value);
+  if (typeof value === 'string') return value;
+  try { return JSON.stringify(value); } catch { return String(value); }
+};
+
 const capture = (err: Error | unknown, context: ErrorContext = {}): string => {
-  const error = err instanceof Error ? err : new Error(String(err));
+  const error = err instanceof Error ? err : new Error(stringifyUnknown(err));
   const fingerprint = fingerprintError(error);
 
   // Always also record as an event for the activity feed

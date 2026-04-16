@@ -7,7 +7,7 @@ import axios from 'axios';
 import { getUserPaths } from '../../config.js';
 import { getSession, getSessionsNeedingSummary, updateSession, runWithUserDb } from '../storage/database.js';
 import { getProviderKey } from '../storage/apiKeys.js';
-import { createLogger } from '../../utils/logger.js';
+import { createLogger, errMsg } from '../../utils/logger.js';
 import { event } from '../analytics/index.js';
 
 const log = createLogger('DAILY_SUMMARY');
@@ -194,7 +194,7 @@ export const callLLM = async (
       provider,
       model,
       duration_ms: Date.now() - startedAt,
-      error: (error as Error)?.message || String(error),
+      error: errMsg(error),
     }, { level: 'error' });
     throw error;
   }
@@ -597,10 +597,11 @@ export const generateSessionSummary = async (
       used_fallback: !rawSummary,
     }, { session_id: sessionId });
   } catch (error: unknown) {
-    log.error(`Error generating summary for ${sessionId}:`, error);
+    const msg = errMsg(error);
+    log.error(`Error generating summary for ${sessionId}: ${msg}`);
     event.record('background.failed', {
       job: 'session_summary',
-      error: (error as Error)?.message || String(error),
+      error: msg,
     }, { level: 'error', session_id: sessionId });
   } finally {
     inFlightSummaries.delete(sessionId);
