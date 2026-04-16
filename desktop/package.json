@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "electron:dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
+    "electron:prod": "concurrently \"vite\" \"wait-on http://localhost:5173 && NODE_ENV=production electron .\"",
     "electron:build": "npm run prebuild:backend && npm run build && electron-builder && npm run rebuild:dev",
     "electron:preview": "npm run build && electron .",
     "prebuild:backend": "cd ../../opencode-cowork/backend && npm run build:local",
