@@ -372,7 +372,7 @@ setLoggerErrorHandler((err, ctx) => {
 // ── Shutdown ──
 
 const gracefulShutdown = async (signal: string) => {
-  log.info(`Received ${signal}, shutting down...`);
+  log.startup(`Received ${signal}, shutting down...`);
   event.record('server.stopped', { signal });
   stopSummarySweeper();
   stopAnalyticsMaintenance();
@@ -418,21 +418,20 @@ process.on('SIGUSR2', () => {
 // ── Start Server ──
 
 const printStartupBanner = (): void => {
-  // Always at info — banner must show in every mode (info or above is always enabled).
-  log.info('────────────────────────────────────');
-  log.info(' Crux Backend');
-  log.info(` Mode:      ${NODE_ENV}`);
-  log.info(` Log level: ${LOG_LEVEL}`);
-  log.info(` Version:   ${APP_VERSION}`);
-  log.info(` Port:      ${PORT}`);
-  log.info('────────────────────────────────────');
+  log.startup('────────────────────────────────────');
+  log.startup(' Crux Backend');
+  log.startup(` Mode:      ${NODE_ENV}`);
+  log.startup(` Log level: ${LOG_LEVEL}`);
+  log.startup(` Version:   ${APP_VERSION}`);
+  log.startup(` Port:      ${PORT}`);
+  log.startup('────────────────────────────────────');
 };
 
 try {
   await fastify.listen({ port: PORT });
   startSSEHeartbeat();
   printStartupBanner();
-  log.info(`Running on http://localhost:${PORT}`);
+  log.startup(`Running on http://localhost:${PORT}`);
   event.record('server.started', { mode: NODE_ENV, version: APP_VERSION, port: PORT });
   // Catch-up + sweeper are now gated on the active-users registry. The boot
   // scheduleBackgroundUserCatchUp() runs 10s after boot and is a no-op until

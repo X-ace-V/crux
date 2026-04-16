@@ -77,14 +77,13 @@ if (fs.existsSync(defaultEnvPath)) {
 }
 
 // ── 4. Resolve LOG_LEVEL ──
-// Default to 'info' in every mode — same clean lifecycle signal in dev and prod.
-// Per-message / per-stream / per-state-change calls in the codebase are at `debug` level
-// and stay silent unless explicitly opted into. To see the deep firehose locally:
-//   cross-env LOG_LEVEL=debug npm run dev
-// To temporarily debug a prod incident: set LOG_LEVEL=debug in the platform dashboard.
-// Test mode is the one exception — defaults to 'error' so test output stays clean.
+// Dev  → 'info'  : full lifecycle + per-message logs (title gen, gate stats, tool calls, token usage)
+// Prod → 'warn'  : only warnings and errors reach stdout; analytics DB events are unaffected
+// Test → 'error' : test output stays clean
+// Override in any mode: set LOG_LEVEL env var or platform dashboard.
+// To temporarily debug a prod incident: LOG_LEVEL=info (or =debug for the deep firehose).
 if (!process.env.LOG_LEVEL) {
-  process.env.LOG_LEVEL = isTest ? 'error' : 'info';
+  process.env.LOG_LEVEL = isTest ? 'error' : isProd ? 'warn' : 'info';
 }
 
 export const LOG_LEVEL = process.env.LOG_LEVEL;

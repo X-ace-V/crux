@@ -140,6 +140,8 @@ export interface Logger {
   success: (...args: any[]) => void;
   warn:    (...args: any[]) => void;
   error:   (...args: any[]) => void;
+  /** Always prints regardless of LOG_LEVEL. Use only for the startup banner and shutdown signals. */
+  startup: (...args: any[]) => void;
 }
 
 export const createLogger = (tag: string): Logger => {
@@ -165,6 +167,10 @@ export const createLogger = (tag: string): Logger => {
       if (getLevel() > LEVELS.warn) return;
       const resolved = redactArgs(resolveArgs(args));
       console.warn(prefix, `${ansi.yellow}${resolved.map(String).join(' ')}${ansi.reset}`);
+    },
+    startup(...args: any[]) {
+      const resolved = redactArgs(resolveArgs(args));
+      console.log(prefix, `${ansi.cyan}${resolved.map(String).join(' ')}${ansi.reset}`);
     },
     error(...args: any[]) {
       if (getLevel() > LEVELS.error) return;
