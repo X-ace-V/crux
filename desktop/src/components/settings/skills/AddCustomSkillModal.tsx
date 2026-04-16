@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef, memo} from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { addCustomSkillApi, fetchSkillProjects } from "../../../api/coworkApi";
-import { classifyError } from "../../../utils/errors/classifier";
+import { classifyError, extractErrorMessage } from "../../../utils/errors";
 import type { RegisteredProject } from "../../../api/coworkApi";
 import ChevronDown from "../../../assets/chevron-down.svg";
 import ChevronDownWhite from "../../../assets/chevron-down-white.svg";
@@ -61,9 +61,8 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
       await addCustomSkillApi(file, scope, scope === "project" ? selectedProjects : []);
       onAdded();
       onClose();
-    } catch (err: any) {
-      const backendMsg = err?.response?.data?.error;
-      setError((typeof backendMsg === 'string' && backendMsg) || classifyError(err?.message || '').message || "Failed to add custom skill");
+    } catch (err: unknown) {
+      setError(classifyError(extractErrorMessage(err, "Failed to add custom skill")).message);
     } finally {
       setIsAdding(false);
     }

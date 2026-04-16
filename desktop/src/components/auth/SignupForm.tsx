@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, memo } from 'react';
 import { signUp, resendVerification } from '../../api/authApi';
+import { extractErrorMessage } from '../../utils/errors';
 import profileIcon from '../../assets/profile-black.svg';
 import emailIcon from '../../assets/email.svg';
 import passwordIcon from '../../assets/password.svg';
@@ -90,17 +91,18 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
       } else {
         onSuccess();
       }
-    } catch (err: any) {
-      const code = err.code || '';
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      const message = extractErrorMessage(err, 'Sign up failed');
       if (code === 'USER_ALREADY_EXISTS') {
         setError('An account with this email already exists');
         setErrorField('email');
       } else if (code === 'WEAK_PASSWORD') {
-        setError(err.message);
+        setError(message);
         setErrorField('password');
         setShowRules(true);
       } else {
-        setError(err.message || 'Sign up failed');
+        setError(message);
         setErrorField('email');
       }
       onFail?.();

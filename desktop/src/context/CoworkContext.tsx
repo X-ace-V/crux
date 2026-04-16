@@ -37,7 +37,7 @@ import WorkspaceToast, { type WorkspaceToastKind } from '../components/Workspace
 import { API_BASE_URL } from '../api/axiosClient';
 import { getAvailableImageGenOptions } from '../components/chat/ModelSelectMenu';
 import * as userStorage from '../utils/userStorage';
-import { classifyError } from '../utils/errors/classifier';
+import { classifyError, extractErrorMessage } from '../utils/errors';
 
 const CoworkContext = createContext<CoworkContextType | null>(null);
 
@@ -453,9 +453,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         } else {
           throw new Error(response.error || 'Failed to initialize session');
         }
-      } catch (err) {
-        const backendMsg = (err as any)?.response?.data?.error;
-        const message = (typeof backendMsg === 'string' && backendMsg) || classifyError(err instanceof Error ? err.message : '').message || 'Failed to connect folder';
+      } catch (err: unknown) {
+        const message = classifyError(extractErrorMessage(err, 'Failed to connect folder')).message;
         session.setError(message);
         console.error('[Cowork] Connect folder error:', message);
         setWorkspaceToast(null);
@@ -561,15 +560,13 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           selectedImageModel || undefined,
           variant
         );
-      } catch (err) {
-        const rawError = (err as any)?.response?.data?.error;
-        const backendMsg = typeof rawError === 'string' ? rawError : rawError?.message;
-        const message = backendMsg || classifyError(err instanceof Error ? err.message : '').message || 'Failed to send message';
+      } catch (err: unknown) {
+        const message = classifyError(extractErrorMessage(err, 'Failed to send message')).message;
 
         // API key errors: show toast and remove the user message (don't pollute chat).
         // Only match when there IS a server response (has status code) — otherwise
         // network errors (no internet) can false-positive on "api key" in the message.
-        const hasServerResponse = !!(err as any)?.response?.status;
+        const hasServerResponse = !!(err as { response?: { status?: number } })?.response?.status;
         if (hasServerResponse && (message.toLowerCase().includes('no api key') || message.toLowerCase().includes('api key'))) {
           showApiKeyError(message);
           session.setIsLoading(false);

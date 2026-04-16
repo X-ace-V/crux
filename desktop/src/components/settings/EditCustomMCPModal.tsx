@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, memo} from "react";
 import { updateCustomMCPApi } from "../../api/coworkApi";
-import { classifyError } from "../../utils/errors/classifier";
+import { classifyError, extractErrorMessage } from "../../utils/errors";
 import type { MCPFullInfo } from "../../types/cowork";
 
 interface EditCustomMCPModalProps {
@@ -98,17 +98,13 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
 
     try {
       parseConfigJson(value);
-    } catch (err: any) {
-      setJsonError(err.message || "Invalid JSON");
+    } catch (err: unknown) {
+      setJsonError(extractErrorMessage(err, "Invalid JSON"));
     }
   };
 
-  const extractErrorMessage = (err: unknown, fallback: string): string => {
-    const axiosData = (err as any)?.response?.data;
-    if (axiosData?.error && typeof axiosData.error === 'string') return axiosData.error;
-    const raw = err instanceof Error ? err.message : fallback;
-    return classifyError(raw).message;
-  };
+  const classifiedError = (err: unknown, fallback: string): string =>
+    classifyError(extractErrorMessage(err, fallback)).message;
 
   const handleSave = useCallback(async () => {
     if (!mcp) return;
@@ -131,7 +127,7 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
         onUpdated();
         onClose();
       } catch (err: unknown) {
-        setError(extractErrorMessage(err, "Failed to update connector"));
+        setError(classifiedError(err, "Failed to update connector"));
       } finally {
         setIsUpdating(false);
       }
@@ -140,8 +136,8 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
         let parsed: ParsedMCPConfig;
         try {
           parsed = parseConfigJson(configJson);
-        } catch (err: any) {
-          setJsonError(err.message || "Invalid JSON");
+        } catch (err: unknown) {
+          setJsonError(extractErrorMessage(err, "Invalid JSON"));
           return;
         }
 
@@ -157,7 +153,7 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
           onUpdated();
           onClose();
         } catch (err: unknown) {
-          setError(extractErrorMessage(err, "Failed to update connector"));
+          setError(classifiedError(err, "Failed to update connector"));
         } finally {
           setIsUpdating(false);
         }
@@ -172,7 +168,7 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
           onUpdated();
           onClose();
         } catch (err: unknown) {
-          setError(extractErrorMessage(err, "Failed to update connector"));
+          setError(classifiedError(err, "Failed to update connector"));
         } finally {
           setIsUpdating(false);
         }

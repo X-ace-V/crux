@@ -8,6 +8,7 @@ import passwordIcon from '../assets/password.svg';
 import openEye from '../assets/open-eye.svg';
 import closedEye from '../assets/closed-eye.svg';
 import { requestPasswordReset, verifyOtp, resetPassword } from '../api/authApi';
+import { extractErrorMessage } from '../utils/errors';
 
 import gifFire from '../assets/Gifs/motioned-fire.gif';
 import gifWheel from '../assets/Gifs/motioned-wheel.gif';
@@ -118,8 +119,8 @@ const ForgotPasswordPage = () => {
     try {
       await requestPasswordReset(email);
       setStep('otp');
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'Failed to send reset code'));
     } finally {
       setLoading(false);
     }
@@ -133,8 +134,8 @@ const ForgotPasswordPage = () => {
       const { resetToken: token } = await verifyOtp(email, otp);
       setResetToken(token);
       setStep('reset');
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'Invalid verification code'));
     } finally {
       setLoading(false);
     }
@@ -159,8 +160,8 @@ const ForgotPasswordPage = () => {
       await resetPassword(email, resetToken, newPassword);
       setSuccess(true);
       setTimeout(() => navigate('/auth/login', { replace: true }), 2000);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'Failed to reset password'));
     } finally {
       setLoading(false);
     }

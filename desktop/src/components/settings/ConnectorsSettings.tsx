@@ -5,7 +5,7 @@
 
 import { useState, useEffect, useCallback, useRef, memo} from "react";
 import { useTheme } from "../../context/ThemeContext";
-import { classifyError } from "../../utils/errors";
+import { classifyError, extractErrorMessage } from "../../utils/errors";
 import NotionIcon from "../../assets/notion-white.svg";
 import NotionDarkIcon from "../../assets/notion-black.svg";
 import GithubIcon from "../../assets/github.svg";
@@ -201,12 +201,11 @@ const ConnectorsSettings = () => {
         showToast(`${mcp.name} connected`, 'success');
       }
       await loadMCPs();
-    } catch (err: any) {
-      const backendMsg = err?.response?.data?.error;
-      const raw = (typeof backendMsg === 'string' && backendMsg) || err?.message || `Failed to ${mcp.connected ? "disconnect" : "connect"} ${mcp.name}`;
+    } catch (err: unknown) {
+      const raw = extractErrorMessage(err, `Failed to ${mcp.connected ? "disconnect" : "connect"} ${mcp.name}`);
       const classified = classifyError(raw);
-      setError(raw);
-      showToast(backendMsg || classified.message, 'error');
+      setError(classified.message);
+      showToast(classified.message, 'error');
     } finally {
       if (!pollingRef.current) setConnectingId(null);
     }
@@ -259,9 +258,8 @@ const ConnectorsSettings = () => {
       setApiKeyMcp(null);
       setApiKeyInput("");
       await loadMCPs();
-    } catch (err: any) {
-      const backendMsg = err?.response?.data?.error;
-      setApiKeyError((typeof backendMsg === 'string' && backendMsg) || classifyError(err?.message || '').message || 'Connection failed. The URL may be invalid or expired.');
+    } catch (err: unknown) {
+      setApiKeyError(classifyError(extractErrorMessage(err, 'Connection failed. The URL may be invalid or expired.')).message);
     } finally {
       setApiKeySubmitting(false);
     }

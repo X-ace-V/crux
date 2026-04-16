@@ -281,8 +281,10 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       trackSeq(e as MessageEvent);
       try {
         const data: SSEErrorEvent = JSON.parse((e as MessageEvent).data);
-        // Pass code if available so the frontend can do instant lookup
-        const errorKey = data.code || data.message;
+        // Pass code if available so the frontend can do instant lookup.
+        // Guard against non-string payloads leaking "[object Object]" into the UI.
+        const rawKey = data.code || data.message;
+        const errorKey = typeof rawKey === 'string' ? rawKey : 'Unknown error';
         if (data.sessionId) {
           storeRef.current.processError(data.sessionId, errorKey);
         }

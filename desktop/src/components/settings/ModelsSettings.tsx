@@ -6,7 +6,7 @@ import { useCowork } from "../../context/CoworkContext";
 import { fetchProviders, saveProviderKeyApi, deleteProviderKeyApi } from "../../api/coworkApi";
 import type { ProviderStatus } from "../../types/cowork";
 import useIsMobile from "../../hooks/useIsMobile";
-import { classifyError } from "../../utils/errors/classifier";
+import { classifyError, extractErrorMessage } from "../../utils/errors";
 
 import OpenAIWhite from "../../assets/openai-white.svg";
 import OpenAIBlack from "../../assets/openai-black.svg";
@@ -130,12 +130,8 @@ const ModelsSettings = () => {
     setVisibleKeys((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const extractErrorMessage = (err: unknown, fallback: string): string => {
-    const axiosData = (err as any)?.response?.data;
-    if (axiosData?.error && typeof axiosData.error === 'string') return axiosData.error;
-    const raw = err instanceof Error ? err.message : fallback;
-    return classifyError(raw).message;
-  };
+  const classifiedError = (err: unknown, fallback: string): string =>
+    classifyError(extractErrorMessage(err, fallback)).message;
 
   const handleSave = async (id: string) => {
     const key = apiKeys[id];
@@ -151,8 +147,8 @@ const ModelsSettings = () => {
       setEditing((prev) => ({ ...prev, [id]: false }));
       await loadProviders();
       coworkContext?.refreshProviders();
-    } catch (err) {
-      showFeedback(id, 'error', extractErrorMessage(err, 'Failed to save key'));
+    } catch (err: unknown) {
+      showFeedback(id, 'error', classifiedError(err, 'Failed to save key'));
     } finally {
       setSaving((prev) => ({ ...prev, [id]: false }));
     }
@@ -167,8 +163,8 @@ const ModelsSettings = () => {
       showFeedback(id, 'success', 'Key deleted');
       await loadProviders();
       coworkContext?.refreshProviders();
-    } catch (err) {
-      showFeedback(id, 'error', extractErrorMessage(err, 'Failed to delete key'));
+    } catch (err: unknown) {
+      showFeedback(id, 'error', classifiedError(err, 'Failed to delete key'));
     }
   };
 

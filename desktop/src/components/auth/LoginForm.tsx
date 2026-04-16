@@ -1,6 +1,7 @@
 import { useState, memo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { signIn, googleSignIn } from '../../api/authApi';
+import { extractErrorMessage } from '../../utils/errors';
 import googleIcon from '../../assets/google.svg';
 import emailIcon from '../../assets/email.svg';
 import passwordIcon from '../../assets/password.svg';
@@ -34,12 +35,12 @@ const LoginForm = ({ onSuccess, onFail }: LoginFormProps) => {
     try {
       await signIn(email, password);
       onSuccess();
-    } catch (err: any) {
-      if (err.code === 'EMAIL_NOT_VERIFIED') {
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code === 'EMAIL_NOT_VERIFIED') {
         navigate('/auth/verify-email', { state: { email } });
         return;
       }
-      setError(err.message || 'Invalid email or password');
+      setError(extractErrorMessage(err, 'Invalid email or password'));
       setHasError(true);
       onFail?.();
     } finally {

@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback, memo} from "react";
 import { QRCodeSVG } from "qrcode.react";
 import TelegramIcon from "../../assets/telegram.svg";
 import { channelsApi } from '../../api/channelsClient';
+import { extractErrorMessage } from '../../utils/errors';
 
 const POLL_INTERVAL = 2000;
 const TELEGRAM_BLUE = "#229ED9";
@@ -78,12 +79,9 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
               status: "connected",
             };
           }
-        } catch (err: any) {
+        } catch (err: unknown) {
           setStatus("error");
-          setError(
-            err?.response?.data?.error ||
-            "Failed to start Telegram bot. Check TELEGRAM_BOT_TOKEN in the backend .env.",
-          );
+          setError(extractErrorMessage(err, "Failed to start Telegram bot. Check TELEGRAM_BOT_TOKEN in the backend .env."));
           return;
         }
       }

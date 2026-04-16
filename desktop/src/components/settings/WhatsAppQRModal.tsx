@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, memo} from "react";
 import { QRCodeSVG } from "qrcode.react";
 import WhatsAppIcon from "../../assets/whatsapp.svg";
 import { channelsApi } from '../../api/channelsClient';
+import { extractErrorMessage } from '../../utils/errors';
 
 const POLL_INTERVAL = 2000;
 
@@ -40,9 +41,9 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
         if (data.status === "disabled") {
           try {
             await channelsApi.post("/channels/whatsapp/connect");
-          } catch (err: any) {
+          } catch (err: unknown) {
             setStatus("error");
-            setError(err.response?.data?.error || "Failed to start WhatsApp. Check backend logs.");
+            setError(extractErrorMessage(err, "Failed to start WhatsApp. Check backend logs."));
             return;
           }
           // Re-fetch QR after adapter started
@@ -62,10 +63,10 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
         } else {
           setStatus("waiting_for_scan");
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error("[WhatsAppQR] Fetch error:", err);
         setStatus("error");
-        setError(err.response?.data?.error || "Failed to connect to backend. Is the server running?");
+        setError(extractErrorMessage(err, "Failed to connect to backend. Is the server running?"));
       }
     };
 

@@ -18,6 +18,7 @@ import {
 import { MODEL_PROVIDERS } from "../../chat/ModelSelectMenu";
 import { useTheme } from "../../../context/ThemeContext";
 import { formatCost, providerColor } from "./usageColors";
+import { extractErrorMessage } from "../../../utils/errors";
 
 const UsagePerModel = () => {
   const { theme } = useTheme();
@@ -34,8 +35,8 @@ const UsagePerModel = () => {
         setLoading(true);
         const data = await fetchTotalUsage();
         setUsage(data);
-      } catch (err) {
-        setError((err as Error).message);
+      } catch (err: unknown) {
+        setError(extractErrorMessage(err, 'Failed to load usage'));
       } finally {
         setLoading(false);
       }

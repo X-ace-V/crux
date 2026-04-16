@@ -5,7 +5,7 @@
 
 import { useState, useEffect, useCallback, memo} from "react";
 import { addCustomMCPApi } from "../../api/coworkApi";
-import { classifyError } from "../../utils/errors/classifier";
+import { classifyError, extractErrorMessage } from "../../utils/errors";
 
 interface AddCustomMCPModalProps {
   isOpen: boolean;
@@ -106,17 +106,13 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
 
     try {
       parseMCPJson(value);
-    } catch (err: any) {
-      setJsonError(err.message || "Invalid JSON");
+    } catch (err: unknown) {
+      setJsonError(extractErrorMessage(err, "Invalid JSON"));
     }
   };
 
-  const extractErrorMessage = (err: unknown, fallback: string): string => {
-    const axiosData = (err as any)?.response?.data;
-    if (axiosData?.error && typeof axiosData.error === 'string') return axiosData.error;
-    const raw = err instanceof Error ? err.message : fallback;
-    return classifyError(raw).message;
-  };
+  const classifiedError = (err: unknown, fallback: string): string =>
+    classifyError(extractErrorMessage(err, fallback)).message;
 
   const handleAdd = useCallback(async () => {
     if (mode === "simple") {
@@ -139,7 +135,7 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
         onAdded();
         onClose();
       } catch (err: unknown) {
-        setError(extractErrorMessage(err, "Failed to add custom connector"));
+        setError(classifiedError(err, "Failed to add custom connector"));
       } finally {
         setIsAdding(false);
       }
@@ -149,8 +145,8 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
       let parsed: ParsedMCPConfig;
       try {
         parsed = parseMCPJson(mcpJson);
-      } catch (err: any) {
-        setJsonError(err.message || "Invalid JSON");
+      } catch (err: unknown) {
+        setJsonError(extractErrorMessage(err, "Invalid JSON"));
         return;
       }
 
@@ -166,7 +162,7 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
         onAdded();
         onClose();
       } catch (err: unknown) {
-        setError(extractErrorMessage(err, "Failed to add custom connector"));
+        setError(classifiedError(err, "Failed to add custom connector"));
       } finally {
         setIsAdding(false);
       }

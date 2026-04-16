@@ -15,6 +15,7 @@ import {
   EMPTY_COST_BREAKDOWN,
 } from "../../../api/coworkApi";
 import { formatCost } from "./usageColors";
+import { extractErrorMessage } from "../../../utils/errors";
 
 const UsageTotal = () => {
   const [usage, setUsage] = useState<TotalUsageData | null>(null);
@@ -27,8 +28,8 @@ const UsageTotal = () => {
         setLoading(true);
         const data = await fetchTotalUsage();
         setUsage(data);
-      } catch (err) {
-        setError((err as Error).message);
+      } catch (err: unknown) {
+        setError(extractErrorMessage(err, 'Failed to load usage'));
       } finally {
         setLoading(false);
       }
