@@ -7,6 +7,7 @@ import { initApiClient } from './api/axiosClient'
 import { initHostedClient } from './api/hostedClient'
 
 const isOverlay = new URLSearchParams(window.location.search).get('overlay') === 'true';
+if (isOverlay) document.documentElement.classList.add('overlay');
 
 // Resolve the local + hosted base URLs from Electron BEFORE the first render so
 // every subsequent API call hits the right host. In a non-Electron browser

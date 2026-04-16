@@ -369,6 +369,12 @@ html, body {
   color: black;
 }
 
+/* Overlay mode: always white selection, black text (glass bg is dark) */
+html.overlay ::selection {
+  background-color: white;
+  color: black;
+}
+
 /* Toast fade-in animation */
 @keyframes fade-in {
   from {

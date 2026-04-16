@@ -136,7 +136,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const { position, onMouseDown, elementRef } = useDraggable({
     initialPosition: {
       x: Math.max(8, (window.screen.availWidth || window.innerWidth) / 2 - 260),
-      y: 50,
+      y: 30,
     },
   });
 
@@ -469,6 +469,15 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       style={containerStyle}
       className="cursor-move flex flex-col items-center"
     >
+      {/* Avatar buddy — absolutely positioned above the pill, out of flow so
+          the pill can be dragged (or initially render) flush to the viewport
+          top; avatar simply clips above the screen when there's no room. */}
+      {selectedAvatar && (
+        <div className="absolute bottom-full left-0 w-full px-6 pointer-events-none">
+          <AvatarBuddy avatarName={selectedAvatar} state={avatarState} />
+        </div>
+      )}
+
       {/* File attachment indicator (above pill) */}
       {selectedFiles.length > 0 && isIdle && (
         <div ref={fileIndicatorRef} className="flex items-center gap-1.5 px-3 mb-1 self-start group">
@@ -498,13 +507,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               {selectedFiles.length} files attached
             </button>
           )}
-        </div>
-      )}
-
-      {/* Avatar buddy — sits on top of overlay pill */}
-      {selectedAvatar && (
-        <div className="w-full px-6 mb-0">
-          <AvatarBuddy avatarName={selectedAvatar} state={avatarState} />
         </div>
       )}
 
@@ -543,7 +545,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                 <div className={`
                   flex items-center h-8 rounded-full bg-white/10 shrink-0 self-start overflow-hidden
                   transition-all duration-300 ease-[cubic-bezier(0.25,1,0.5,1)]
-                  ${selectedMcp ? 'w-[68px]' : 'w-8'}
+                  ${selectedMcp ? 'w-17' : 'w-8'}
                 `}>
                   {/* Plus button */}
                   <button
