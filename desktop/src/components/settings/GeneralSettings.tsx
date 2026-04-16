@@ -1,6 +1,7 @@
 /** General profile settings — name, display name, work function, preferences, avatar buddy, and logout. */
 
 import { useState, useRef, useEffect, memo, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { signOut, getSession } from "../../api/authApi";
 import { getSettingsProfile, saveSettingsProfile } from "../../api/settingsProfileApi";
@@ -26,6 +27,116 @@ const workFunctions = [
   "Legal",
   "Other",
 ];
+
+const PREVIEW_COUNT = 10;
+
+const AvatarButton = ({ name, isSelected, onSelect }: {
+  name: AvatarName | null;
+  isSelected: boolean;
+  onSelect: (name: AvatarName | null) => void;
+}) => (
+  <button
+    onClick={() => onSelect(name)}
+    title={name ?? 'None'}
+    className={`w-24 h-24 rounded-xl flex flex-col items-center justify-center cursor-pointer transition-all border-2 gap-1
+      ${isSelected
+        ? 'border-accent dark:border-accent-dark bg-accent/10 dark:bg-accent-dark/10'
+        : 'border-transparent bg-white dark:bg-dark-input hover:bg-accent-tint dark:hover:bg-accent-dark-tint'
+      }`}
+  >
+    {name ? (
+      <>
+        <img
+          src={getAvatarGif(name, 'display')}
+          alt={name}
+          className="object-contain w-12 h-12"
+          draggable={false}
+        />
+        <span className="text-[10px] text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi truncate max-w-20 leading-tight">{name}</span>
+      </>
+    ) : (
+      <span className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">None</span>
+    )}
+  </button>
+);
+
+const AvatarBuddySection = ({ selectedAvatar, onSelect }: {
+  selectedAvatar: AvatarName | null;
+  onSelect: (name: AvatarName | null) => void;
+}) => {
+  const [isModalOpen, setIsModalOpen] = useState(false);
+
+  // Build the preview list: first 10, but always include the selected avatar
+  const previewAvatars = (() => {
+    const first10 = AVATAR_OPTIONS.slice(0, PREVIEW_COUNT);
+    if (selectedAvatar && !first10.includes(selectedAvatar)) {
+      // Replace the last slot with the selected avatar
+      return [...first10.slice(0, PREVIEW_COUNT - 1), selectedAvatar];
+    }
+    return [...first10];
+  })();
+
+  const handleModalSelect = (name: AvatarName | null) => {
+    onSelect(name);
+    setIsModalOpen(false);
+  };
+
+  return (
+    <div className="mb-8">
+      <h2 className="text-md font-semibold text-black dark:text-white font-family-satoshi mb-4">
+        Avatar Buddy
+      </h2>
+      <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mb-4">
+        Pick a companion that sits on top of your input box
+      </p>
+      <div className="flex flex-wrap gap-3 items-center">
+        <AvatarButton name={null} isSelected={selectedAvatar === null} onSelect={onSelect} />
+        {previewAvatars.map((name) => (
+          <AvatarButton key={name} name={name} isSelected={selectedAvatar === name} onSelect={onSelect} />
+        ))}
+        <button
+          onClick={() => setIsModalOpen(true)}
+          className="w-24 h-24 rounded-xl flex items-center justify-center cursor-pointer transition-all border-2 border-dashed border-light-text-secondary/30 dark:border-dark-text-secondary/30 hover:border-accent dark:hover:border-accent-dark hover:bg-accent-tint dark:hover:bg-accent-dark-tint"
+        >
+          <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi font-medium">View All</span>
+        </button>
+      </div>
+
+      {isModalOpen && createPortal(
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
+          onClick={() => setIsModalOpen(false)}
+        >
+          <div
+            className="relative w-full max-w-2xl max-h-[80vh] mx-4 rounded-2xl overflow-hidden bg-white dark:bg-dark-sidebar shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#e0e0e0] dark:border-dark-sidebar-stroke">
+              <h3 className="text-lg font-semibold text-black dark:text-white font-family-satoshi">Choose Avatar</h3>
+              <button
+                onClick={() => setIsModalOpen(false)}
+                className="w-8 h-8 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/10 dark:hover:bg-white/10 transition-colors"
+              >
+                <svg className="w-4 h-4 text-light-text-secondary dark:text-dark-text-secondary" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            <div className="p-6 overflow-y-auto max-h-[calc(80vh-64px)]">
+              <div className="flex flex-wrap gap-3">
+                <AvatarButton name={null} isSelected={selectedAvatar === null} onSelect={handleModalSelect} />
+                {AVATAR_OPTIONS.map((name) => (
+                  <AvatarButton key={name} name={name} isSelected={selectedAvatar === name} onSelect={handleModalSelect} />
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+};
 
 const GeneralSettings = () => {
   const navigate = useNavigate();
@@ -246,46 +357,10 @@ const GeneralSettings = () => {
         </div>
       </div>
 
-      <div className="mb-8">
-        <h2 className="text-md font-semibold text-black dark:text-white font-family-satoshi mb-4">
-          Avatar Buddy
-        </h2>
-        <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mb-4">
-          Pick a companion that sits on top of your input box
-        </p>
-        <div className="flex flex-wrap gap-3">
-          <button
-            onClick={() => handleAvatarSelect(null)}
-            className={`w-24 h-24 rounded-xl flex items-center justify-center cursor-pointer transition-all border-2
-              ${selectedAvatar === null
-                ? 'border-accent dark:border-accent-dark bg-accent/10 dark:bg-accent-dark/10'
-                : 'border-transparent bg-white dark:bg-dark-input hover:bg-accent-tint dark:hover:bg-accent-dark-tint'
-              }`}
-          >
-            <span className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">None</span>
-          </button>
-          {AVATAR_OPTIONS.map((name) => (
-            <button
-              key={name}
-              onClick={() => handleAvatarSelect(name)}
-              title={name.charAt(0).toUpperCase() + name.slice(1)}
-              className={`w-24 h-24 rounded-xl flex items-center justify-center cursor-pointer transition-all border-2
-                ${selectedAvatar === name
-                  ? 'border-accent dark:border-accent-dark bg-accent/10 dark:bg-accent-dark/10'
-                  : 'border-transparent bg-white dark:bg-dark-input hover:bg-accent-tint dark:hover:bg-accent-dark-tint'
-                }`}
-            >
-              <img
-                src={getAvatarGif(name, 'display')}
-                alt={name}
-                className={`object-contain ${name === 'panda' || name === 'deno' || name === 'snake' ? 'w-11 h-11' : 'w-14 h-14'}`}
-                style={{ imageRendering: 'pixelated' }}
-                draggable={false}
-              />
-            </button>
-          ))}
-        </div>
-      </div>
+      <AvatarBuddySection
+        selectedAvatar={selectedAvatar}
+        onSelect={handleAvatarSelect}
+      />
 
       <div className="mt-8 pt-6 border-t border-[#e0e0e0] dark:border-dark-sidebar-stroke">
         <div className="flex items-center justify-between">

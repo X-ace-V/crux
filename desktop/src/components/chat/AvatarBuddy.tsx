@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, memo} from 'react';
-import { getAvatarGif } from '../../utils/avatarRegistry';
+import { getAvatarGif, isStationaryAvatar, getIdleCycleFrames } from '../../utils/avatarRegistry';
 import type { AvatarName, AvatarState } from '../../utils/avatarRegistry';
 
 const AVATAR_SIZE = 32;
 const WALK_SPEED = 0.1; // Fraction of container width per second while typing.
 const RUN_SPEED = 0.18; // Fraction of container width per second while working.
+const IDLE_CYCLE_INTERVAL = 3000; // ms between idle frame swaps
 
 interface AvatarBuddyProps {
   avatarName: AvatarName;
@@ -12,9 +13,13 @@ interface AvatarBuddyProps {
 }
 
 const AvatarBuddy = ({ avatarName, state }: AvatarBuddyProps) => {
+  const stationary = isStationaryAvatar(avatarName);
+  const idleFrames = getIdleCycleFrames(avatarName);
+
   // Preload every animation state for the selected avatar so state changes swap instantly.
   useEffect(() => {
-    const states: AvatarState[] = ['idle', 'typing', 'working'];
+    const states: (AvatarState | string)[] = ['idle', 'typing', 'working'];
+    if (idleFrames) states.push(...idleFrames.filter(f => !states.includes(f)));
     states.forEach((s) => {
       const src = getAvatarGif(avatarName, s);
       if (src) {
@@ -24,19 +29,33 @@ const AvatarBuddy = ({ avatarName, state }: AvatarBuddyProps) => {
     });
   }, [avatarName]);
 
-  // Track horizontal progress as a normalized 0-1 position across the container.
+  // --- Idle frame cycling for avatars with multiple idle animations ---
+  const [idleFrameIndex, setIdleFrameIndex] = useState(0);
+
+  useEffect(() => {
+    if (state !== 'idle' || !idleFrames) {
+      setIdleFrameIndex(0);
+      return;
+    }
+    const timer = setInterval(() => {
+      setIdleFrameIndex(prev => (prev + 1) % idleFrames.length);
+    }, IDLE_CYCLE_INTERVAL);
+    return () => clearInterval(timer);
+  }, [state, idleFrames]);
+
+  // --- Movement logic (only for non-stationary avatars) ---
   const posRef = useRef(1);
-  // -1 moves left, 1 moves right.
   const dirRef = useRef<-1 | 1>(-1);
   const rafRef = useRef(0);
 
   const [pos, setPos] = useState(1);
-  // Source sprites face right, so leftward movement mirrors the image.
   const [movingRight, setMovingRight] = useState(false);
 
   useEffect(() => {
+    // Stationary avatars never move.
+    if (stationary) return;
+
     if (state === 'idle') {
-      // Idle avatars stay parked at their last position.
       cancelAnimationFrame(rafRef.current);
       return;
     }
@@ -50,7 +69,6 @@ const AvatarBuddy = ({ avatarName, state }: AvatarBuddyProps) => {
 
       let p = posRef.current + dirRef.current * speed * dt;
 
-      // Reverse direction at the container edges instead of teleporting.
       if (p <= 0) {
         p = 0;
         dirRef.current = 1;
@@ -68,10 +86,21 @@ const AvatarBuddy = ({ avatarName, state }: AvatarBuddyProps) => {
 
     rafRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [state]);
+  }, [state, stationary]);
 
-  const src = getAvatarGif(avatarName, state);
+  // Resolve the current frame to display.
+  let currentFrame: string;
+  if (state === 'idle' && idleFrames) {
+    currentFrame = idleFrames[idleFrameIndex];
+  } else {
+    currentFrame = state;
+  }
+
+  const src = getAvatarGif(avatarName, currentFrame);
   if (!src) return null;
+
+  // Stationary avatars are always pinned to the right end.
+  const displayPos = stationary ? 1 : pos;
 
   return (
     <div className="relative w-full pointer-events-none" style={{ height: AVATAR_SIZE }}>
@@ -82,10 +111,10 @@ const AvatarBuddy = ({ avatarName, state }: AvatarBuddyProps) => {
         style={{
           position: 'absolute',
           bottom: 0,
-          left: `calc(${pos * 100}% - ${pos * AVATAR_SIZE}px)`,
+          left: `calc(${displayPos * 100}% - ${displayPos * AVATAR_SIZE}px)`,
           width: AVATAR_SIZE,
           height: AVATAR_SIZE,
-          transform: movingRight ? 'scaleX(1)' : 'scaleX(-1)',
+          transform: stationary ? undefined : (movingRight ? 'scaleX(1)' : 'scaleX(-1)'),
           imageRendering: 'pixelated',
           transition: 'none',
         }}
