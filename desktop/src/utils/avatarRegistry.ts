@@ -16,6 +16,7 @@ export const AVATAR_OPTIONS = [
   'Tommy Knuckles', 'Volt Arcanus', 'Wanderer Joe',
   'Marmalade', 'Shadow Paws', 'Snowwhisker',
   'Bun Bun', 'Duskwing', 'Golden Boy',
+  'Mischief Meow',
 ] as const;
 
 export type AvatarName = (typeof AVATAR_OPTIONS)[number];
@@ -30,6 +31,7 @@ export const AVATAR_CHANGE_EVENT = 'crux-avatar-change';
 /** Avatars that stay fixed at the right end and don't walk/run. */
 const STATIONARY_AVATARS: ReadonlySet<string> = new Set([
   'Merchant Marco', 'Bazaar Betty', 'Haggle Hans',
+  'Mischief Meow',
 ]);
 
 export function isStationaryAvatar(name: string): boolean {
@@ -67,6 +69,8 @@ const AVATAR_LAYOUT: Partial<Record<string, AvatarLayout>> = {
 
   // 32x40 canvas with ~8/40 padding below feet → ~11px at 55 render height.
   'Golden Boy':  { width: 44, height: 55, offsetY: -12, facesLeft: true },
+
+  'Mischief Meow': { width: 45, height: 45, offsetY: 0 },
 };
 
 export function getAvatarLayout(name: string): AvatarLayout {
@@ -93,7 +97,11 @@ export function getIdleCycleFrames(name: string): string[] | null {
 
 export function getAvatarGif(name: string, state: AvatarState | 'display' | string): string {
   const webpKey = `/src/assets/avatars/${name}/${state}.webp`;
-  return webpModules[webpKey] || '';
+  if (webpModules[webpKey]) return webpModules[webpKey];
+  // Fallback: single-state avatars only ship `idle.webp` — use it for every state
+  // so the sprite stays visible during typing/working instead of disappearing.
+  const idleKey = `/src/assets/avatars/${name}/idle.webp`;
+  return webpModules[idleKey] || '';
 }
 
 export function getStoredAvatar(): AvatarName | null {
