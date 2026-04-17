@@ -12159,3 +12159,12 @@ var background = (function() {
 	//#endregion
 	return result;
 })();
+
+// ── Patch: open side panel on extension action click ──
+// The upstream WXT bundle never calls setPanelBehavior, so clicking the
+// toolbar icon does nothing. Register the default behavior once per SW
+// boot. Safe to run at top level — setPanelBehavior is idempotent.
+try {
+	chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+} catch { /* sidePanel API missing — older Chrome */ }
+

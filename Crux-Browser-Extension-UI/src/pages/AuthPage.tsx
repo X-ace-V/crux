@@ -127,6 +127,20 @@ export default function AuthPage() {
               {isSubmitting ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
+
+          {/* Download hint — the extension is a companion to the desktop app,
+              so a subset of new users land here without having Crux installed. */}
+          <p className="text-xs text-black/60 font-satoshi mt-6 text-center">
+            Don't have the desktop app?{' '}
+            <a
+              href="https://crux.org.in"
+              target="_blank"
+              rel="noreferrer"
+              className="underline hover:text-black cursor-pointer"
+            >
+              Download Crux
+            </a>
+          </p>
         </div>
       </div>
     </div>

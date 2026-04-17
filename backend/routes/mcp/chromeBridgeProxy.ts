@@ -172,7 +172,17 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
 
       const chunks: Buffer[] = [];
       for await (const chunk of bridgeRes.data) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-      return reply.send(Buffer.concat(chunks).toString());
+      const bodyText = Buffer.concat(chunks).toString();
+      // The bridge at :12306 sometimes responds 5xx during startup (extension
+      // not yet attached, stale session). We forward it transparently — but
+      // without a log line the only visible trace is the HTTP line with no
+      // reason. Capture a short body preview so diagnosis is possible.
+      if (bridgeRes.status >= 500) {
+        const preview = bodyText.slice(0, 200).replace(/\s+/g, ' ');
+        const method = (req.body as any)?.method || 'unknown';
+        proxyLog.warn(`bridge responded ${bridgeRes.status} for ${method}: ${preview}`);
+      }
+      return reply.send(bodyText);
     } catch (err: any) {
       proxyLog.error('POST error:', err?.message);
       return reply.code(502).send({ error: 'Bridge proxy error' });
