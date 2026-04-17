@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { startBackend, stopBackend, getBackendPort } from './backend-spawner.js';
 import { readJwt, writeJwt, clearJwt } from './jwt-store.js';
 import { getOrCreateEncryptionKey } from './encryption-key.js';
+import { maybePromptAutoLaunch } from './autolaunch-consent.js';
 
 // Hosted base URL for hosted-only endpoints (auth, OAuth callbacks, channel
 // webhooks, analytics ingest). Dev: same machine on 3000. Prod: domain.
@@ -19,6 +20,61 @@ const isMac = process.platform === 'darwin';
 // Backend lifecycle state. Renderer reads `backendPort` via IPC (wired in C8).
 let backendPort = null;
 let backendStartError = null;
+
+// ── Deep link (crux://) ──
+// The browser extension opens `crux://open` when the user clicks "Open Crux"
+// in its companion banner. The OS routes it here — our job is to bring the
+// main window to the front. If the app isn't running, OS launches us with
+// the URL as argv[1] (Windows/Linux) or via `open-url` (macOS) after whenReady.
+const CRUX_PROTOCOL = 'crux';
+
+// Windows/Linux dev: Electron needs execPath + the script path so reopening
+// via the OS finds our app instead of failing. Packaged builds just register
+// the app itself.
+if (process.defaultApp) {
+  if (process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient(CRUX_PROTOCOL, process.execPath, [path.resolve(process.argv[1])]);
+  }
+} else {
+  app.setAsDefaultProtocolClient(CRUX_PROTOCOL);
+}
+
+// Single-instance lock — without this, launching the app a second time
+// (which is what the OS does when it hits a crux:// URL) would spawn a new
+// process competing for the backend port. The lock makes the second process
+// exit immediately and forwards its argv to the running instance via the
+// `second-instance` event.
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+}
+
+const focusMainWindow = () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (!mainWindow.isVisible()) mainWindow.show();
+  mainWindow.focus();
+};
+
+const handleDeepLink = (url) => {
+  // For crux://open the action is just "foreground the app". Future variants
+  // (crux://session/<id>, crux://settings) can parse url here and forward
+  // the payload to the renderer via webContents.send.
+  if (!url || !url.startsWith(`${CRUX_PROTOCOL}://`)) return;
+  focusMainWindow();
+};
+
+app.on('second-instance', (_event, commandLine) => {
+  const url = commandLine.find((arg) => typeof arg === 'string' && arg.startsWith(`${CRUX_PROTOCOL}://`));
+  if (url) handleDeepLink(url);
+  else focusMainWindow();
+});
+
+// macOS delivers custom-protocol launches through open-url instead of argv.
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  handleDeepLink(url);
+});
 
 function setupApplicationMenu() {
   if (isMac) {
@@ -443,6 +499,13 @@ const bootApp = async () => {
     return;
   }
   createWindow();
+
+  // Ask once whether the user wants Crux to launch at OS login. Packaged-only
+  // (see autolaunch-consent.js). Fire-and-forget: any failure here shouldn't
+  // block the app from rendering.
+  maybePromptAutoLaunch({ parentWindow: mainWindow }).catch((err) => {
+    console.warn('[main] auto-launch consent failed:', err?.message || err);
+  });
 };
 
 app.whenReady().then(bootApp);
