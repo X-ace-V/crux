@@ -482,13 +482,19 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Re-fetch engines when a different user logs in
+  // Re-fetch engines when a different user logs in, or when the local backend
+  // transitions from offline → online (desktop app came back up). Without the
+  // second listener the engines list would stay empty from the initial 503.
   useEffect(() => {
-    const handleUserReady = () => {
+    const handleReload = () => {
       loadEngines();
     };
-    window.addEventListener('user-storage-ready', handleUserReady);
-    return () => window.removeEventListener('user-storage-ready', handleUserReady);
+    window.addEventListener('user-storage-ready', handleReload);
+    window.addEventListener('backend-online', handleReload);
+    return () => {
+      window.removeEventListener('user-storage-ready', handleReload);
+      window.removeEventListener('backend-online', handleReload);
+    };
   }, [loadEngines]);
 
   // Send message
