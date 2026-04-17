@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { getLocalBaseUrl, SSE_RECONNECT_DELAY, MAX_SSE_RETRIES } from '../lib/constants';
+import { getLocalToken } from '../lib/localToken';
 import type { SSEEvent, SSEMessageData, SSEUsageData, SSEStatusData, SSEReasoningData } from '../types/chat';
 
 export interface SSEHandlers {
@@ -35,7 +36,12 @@ export function useAgentSSE(
     async function connect() {
       // Resolved per-call so a port change between reconnects is picked up.
       const base = await getLocalBaseUrl();
-      const url = `${base}/agent/chat/${sessionId}/stream`;
+      // EventSource can't set Authorization headers, so the JWT rides as a
+      // query param. localTokenValidator reads token from the query string
+      // as a fallback for this exact case.
+      const token = await getLocalToken();
+      const tokenParam = token ? `?token=${encodeURIComponent(token)}` : '';
+      const url = `${base}/agent/chat/${sessionId}/stream${tokenParam}`;
       const es = new EventSource(url, { withCredentials: true });
       esRef.current = es;
 

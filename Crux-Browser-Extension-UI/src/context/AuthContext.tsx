@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { HOSTED_URL } from '../lib/constants';
 import { setActiveUserId } from '../lib/userStorage';
+import { refreshLocalToken, clearLocalToken } from '../lib/localToken';
 
 interface User {
   id: string;
@@ -39,6 +40,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (data.user) {
             setUser(data.user);
             setActiveUserId(data.user.id);
+            // Mint a local-backend JWT while the session cookie is still warm.
+            // Without this every /agent/* call would 401 until the first
+            // request-driven refresh lands.
+            refreshLocalToken().catch(() => {});
             window.dispatchEvent(new Event('user-storage-ready'));
           }
         }
@@ -65,6 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setUser(data.user);
       setActiveUserId(data.user.id);
+      await refreshLocalToken();
       window.dispatchEvent(new Event('user-storage-ready'));
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sign in failed';
@@ -82,6 +88,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // ignore
     }
+    await clearLocalToken();
     setUser(null);
     setActiveUserId(null);
   }, []);

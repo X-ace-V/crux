@@ -63,11 +63,21 @@ const readHeaderToken = (req: FastifyRequest): string | null => {
   return token;
 };
 
+// EventSource and <img> can't set Authorization headers — the JWT rides as
+// `?token=<jwt>` in those cases. Only accept it on GET to limit blast radius
+// if a token ever leaked into a URL.
+const readQueryToken = (req: FastifyRequest): string | null => {
+  if (req.method !== 'GET') return null;
+  const query = req.query as { token?: unknown } | undefined;
+  const token = query?.token;
+  return typeof token === 'string' && token.length > 0 ? token : null;
+};
+
 export const validateLocalToken = async (
   req: FastifyRequest,
   reply: FastifyReply,
 ): Promise<void> => {
-  const token = readHeaderToken(req) ?? cachedBootstrapToken ?? process.env.CRUX_INITIAL_JWT ?? null;
+  const token = readHeaderToken(req) ?? readQueryToken(req) ?? cachedBootstrapToken ?? process.env.CRUX_INITIAL_JWT ?? null;
   if (!token) {
     reply.code(HTTP_UNAUTHORIZED).send({ error: 'Authentication required' });
     return;
