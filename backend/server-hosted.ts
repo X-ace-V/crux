@@ -89,6 +89,16 @@ const isAnalyticsIngestRoute = (requestUrl: string): boolean => {
 
 const isInternalRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/internal/');
 
+const isPairBootstrapRoute = (requestUrl: string): boolean => {
+  // /api/pair/start creates a pending pairing (no user context — the pairingId
+  // IS the capability); /api/pair/poll is the extension's long-poll, keyed by
+  // the same pairingId. /api/pair/complete is NOT exempt — it mints the token
+  // and requires the desktop's session cookie.
+  if (requestUrl === '/api/pair/start' || requestUrl.startsWith('/api/pair/start?')) return true;
+  if (requestUrl === '/api/pair/poll' || requestUrl.startsWith('/api/pair/poll?')) return true;
+  return false;
+};
+
 const shouldRequireApiAuth = (requestUrl: string): boolean => {
   if (isAdminRoute(requestUrl)) return false;        // admin routes use Bearer token, not better-auth
   if (!isApiRoute(requestUrl)) return false;
@@ -99,6 +109,7 @@ const shouldRequireApiAuth = (requestUrl: string): boolean => {
   if (isAnalyticsIngestRoute(requestUrl)) return false; // same — local forwarder uses Bearer JWT
   if (isInternalRoute(requestUrl)) return false;     // localhost-only, called by opencode plugin subprocess
   if (isHealthRoute(requestUrl)) return false;       // liveness probe (Electron spawner + hosted uptime)
+  if (isPairBootstrapRoute(requestUrl)) return false; // pairing start/poll — gated by pairingId, not auth
   return true;
 };
 

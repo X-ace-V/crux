@@ -1,13 +1,18 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { HOSTED_URL } from '../lib/constants';
 import { setActiveUserId } from '../lib/userStorage';
-import { refreshLocalToken, clearLocalToken } from '../lib/localToken';
+import { refreshLocalToken, clearLocalToken, setLocalToken } from '../lib/localToken';
 
 interface User {
   id: string;
   name: string;
   email: string;
   slug?: string;
+}
+
+interface PairingSignIn {
+  token: string;
+  user: User;
 }
 
 interface AuthContextValue {
@@ -18,6 +23,10 @@ interface AuthContextValue {
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   googleSignIn: () => void;
+  /** Completes auth state after a successful desktop pairing handshake —
+   *  caller passes the minted JWT + user object; we install them without
+   *  going through the hosted cookie flow. */
+  finalizePairedSignIn: (payload: PairingSignIn) => Promise<void>;
   clearError: () => void;
 }
 
@@ -97,6 +106,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.location.href = `${HOSTED_URL}/api/auth/login/google`;
   }, []);
 
+  const finalizePairedSignIn = useCallback(async ({ token, user: pairedUser }: PairingSignIn) => {
+    await setLocalToken(token);
+    setUser(pairedUser);
+    setActiveUserId(pairedUser.id);
+    window.dispatchEvent(new Event('user-storage-ready'));
+  }, []);
+
   const clearError = useCallback(() => setError(null), []);
 
   return (
@@ -108,6 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn,
       signOut,
       googleSignIn,
+      finalizePairedSignIn,
       clearError,
     }}>
       {children}

@@ -19,6 +19,7 @@ import {
 import { oauthDrainRoute } from './mcp/drain.js';
 import { analyticsEventsRoute } from './analytics.js';
 import { registerChannelRoutes } from './channels.js';
+import { registerPairRoutes } from './pair.js';
 import { rl } from '../middleware/rateLimit.js';
 
 export const registerHostedRoutes = (fastify: FastifyInstance): void => {
@@ -27,6 +28,9 @@ export const registerHostedRoutes = (fastify: FastifyInstance): void => {
 
   // ── Local-token bridge — issues the JWT the Electron-bundled local backend verifies ──
   fastify.post('/api/local-token/issue', { config: { rateLimit: rl('write') } }, issueLocalTokenRoute);
+
+  // ── Extension ↔ desktop pairing bridge (see routes/pair.ts) ──
+  registerPairRoutes(fastify);
 
   // ── MCP OAuth callbacks — public URLs registered with GitHub/Google, use client secrets ──
   fastify.get('/api/mcp/oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, mcpOAuthCallbackRoute);
