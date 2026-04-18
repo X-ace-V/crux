@@ -11,9 +11,15 @@
 import type { LiveAssistErrorCode } from './liveAssistErrors';
 
 export type LiveAssistEvent =
-  | { type: 'state'; state: 'idle' | 'connecting' | 'listening' | 'reconnecting' | 'stopped' }
+  | { type: 'state'; state: 'idle' | 'connecting' | 'listening' | 'reconnecting' | 'stopped' | 'thinking' }
   | { type: 'transcript'; stream: 'mic' | 'sys'; text: string; durationMs: number; endedAt: number }
-  | { type: 'error'; code: LiveAssistErrorCode | string; message: string; terminal: boolean; providerId?: string };
+  | { type: 'error'; code: LiveAssistErrorCode | string; message: string; terminal: boolean; providerId?: string }
+  | { type: 'provider-resolved'; providerId: string; modelId: string; source: string }
+  | { type: 'stt-engine'; engine: 'whisper' | 'deepgram'; reason?: 'pref' | 'auto' | 'fallback' }
+  | { type: 'hint-start'; providerId: string; modelId: string; source: string; triggerReason: string }
+  | { type: 'hint-token'; text: string }
+  | { type: 'hint-end'; usd: number; inputTokens: number; outputTokens: number; stopReason: string }
+  | { type: 'cost'; usdSession: number };
 
 export type LiveAssistListener = (ev: LiveAssistEvent) => void;
 
@@ -23,6 +29,8 @@ interface StartOptions {
   token: string;
   /** Whether to also attempt system-audio loopback capture. */
   captureSystemAudio: boolean;
+  /** Provider id the user has selected in normal-agent mode (resolver hint). */
+  mainAgentProviderId?: string;
 }
 
 // Vite-native asset URL. In dev this resolves to an http://localhost:5173/...
@@ -148,6 +156,12 @@ export class LiveAssistClient {
       return;
     }
 
+    // Push the main-agent provider hint right after connect so the resolver
+    // has it before the first trigger fires.
+    if (opts.mainAgentProviderId) {
+      this.setMainAgentProvider(opts.mainAgentProviderId);
+    }
+
     this.emit({ type: 'state', state: 'listening' });
   }
 
@@ -158,6 +172,24 @@ export class LiveAssistClient {
     this.ws = null;
     this.teardownAudio();
     this.emit({ type: 'state', state: 'stopped' });
+  }
+
+  /** Push a manual-trigger to the backend (hotkey or button). Safe no-op if not connected. */
+  manualTrigger(): void {
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    try { this.ws.send(JSON.stringify({ type: 'manual-trigger' })); } catch { /* ignore */ }
+  }
+
+  /** Tell the backend to re-resolve the active provider (after a pref change). */
+  refreshResolved(): void {
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    try { this.ws.send(JSON.stringify({ type: 'refresh-resolved' })); } catch { /* ignore */ }
+  }
+
+  /** Update the main-agent provider hint mid-session. */
+  setMainAgentProvider(providerId?: string): void {
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    try { this.ws.send(JSON.stringify({ type: 'set-context', mainAgentProviderId: providerId ?? null })); } catch { /* ignore */ }
   }
 
   // ── Internals ──
@@ -206,8 +238,11 @@ export class LiveAssistClient {
 
     switch (msg.type) {
       case 'ready':
+        break;
       case 'status':
-        // 'listening' / 'thinking' reserved for Milestone B
+        // Server tells us listening / thinking; surface it so UI can show spinner.
+        if (msg.state === 'thinking') this.emit({ type: 'state', state: 'thinking' });
+        else if (msg.state === 'listening') this.emit({ type: 'state', state: 'listening' });
         break;
       case 'transcript':
         this.emit({
@@ -217,6 +252,45 @@ export class LiveAssistClient {
           durationMs: Number(msg.durationMs || 0),
           endedAt: Number(msg.endedAt || Date.now()),
         });
+        break;
+      case 'provider-resolved':
+        this.emit({
+          type: 'provider-resolved',
+          providerId: String(msg.providerId || ''),
+          modelId: String(msg.modelId || ''),
+          source: String(msg.source || 'auto-cheapest'),
+        });
+        break;
+      case 'stt-engine':
+        this.emit({
+          type: 'stt-engine',
+          engine: msg.engine === 'deepgram' ? 'deepgram' : 'whisper',
+          reason: msg.reason,
+        });
+        break;
+      case 'hint-start':
+        this.emit({
+          type: 'hint-start',
+          providerId: String(msg.providerId || ''),
+          modelId: String(msg.modelId || ''),
+          source: String(msg.source || 'auto-cheapest'),
+          triggerReason: String(msg.triggerReason || 'manual'),
+        });
+        break;
+      case 'hint-token':
+        this.emit({ type: 'hint-token', text: String(msg.text || '') });
+        break;
+      case 'hint-end':
+        this.emit({
+          type: 'hint-end',
+          usd: Number(msg.usd || 0),
+          inputTokens: Number(msg.inputTokens || 0),
+          outputTokens: Number(msg.outputTokens || 0),
+          stopReason: String(msg.stopReason || 'unknown'),
+        });
+        break;
+      case 'cost':
+        this.emit({ type: 'cost', usdSession: Number(msg.usdSession || 0) });
         break;
       case 'error':
         this.emit({

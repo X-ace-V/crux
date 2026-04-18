@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback, memo} from 'react';
 import { createPortal } from 'react-dom';
-import { MODEL_PROVIDERS, displayModelName, GROUP_LABELS, getModelGroup, getAvailableImageGenOptions, getModelCapabilities, BrainIcon, EyeIcon } from '../chat/ModelSelectMenu';
+import { MODEL_PROVIDERS, displayModelName, GROUP_LABELS, getModelGroup, getAvailableImageGenOptions, getModelCapabilities, BrainIcon, EyeIcon, type ModelProvider } from '../chat/ModelSelectMenu';
 import type { SelectedModel } from '../../types/cowork';
 
 import ImageGenWhite from '../../assets/image-gen-white.svg';
@@ -15,6 +15,25 @@ interface OverlayModelMenuProps {
   direction: 'above' | 'below';
   selectedImageModel?: string | null;
   onSelectImageModel?: (imageModelId: string) => void;
+  /**
+   * When provided, replaces the global MODEL_PROVIDERS list. Used by
+   * Live Assist mode to render only the 5 supported providers + a curated
+   * multimodal model subset. Image-gen submenu is suppressed when set.
+   */
+  customProviders?: ModelProvider[];
+  /** Optional: which model is the hardcoded default; rendered with a ★ badge. */
+  defaultModelByProvider?: Record<string, string>;
+  /** Optional: extra "Use default" entry below the model list. */
+  onClearSelection?: () => void;
+
+  // ── Live-Assist STT toggle (only set in live mode, only meaningful when
+  //    a Deepgram key exists). ──
+  /** True when the user has saved a Deepgram API key. Hides the toggle when false. */
+  showSttToggle?: boolean;
+  /** Current STT engine the backend is running, for the badge state. */
+  currentSttEngine?: 'whisper' | 'deepgram' | null;
+  /** Click handler — receives the new on/off intent. */
+  onToggleStt?: (useDeepgram: boolean) => void;
 }
 
 const OverlayModelMenu = ({
@@ -27,6 +46,12 @@ const OverlayModelMenu = ({
   direction,
   selectedImageModel,
   onSelectImageModel,
+  customProviders,
+  defaultModelByProvider,
+  onClearSelection,
+  showSttToggle,
+  currentSttEngine,
+  onToggleStt,
 }: OverlayModelMenuProps) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [hoveredProvider, setHoveredProvider] = useState<string | null>(null);
@@ -97,11 +122,16 @@ const OverlayModelMenu = ({
 
   if (!isOpen || !anchorRect) return null;
 
-  const filteredProviders = availableProviderIds
-    ? MODEL_PROVIDERS.filter((p) => availableProviderIds.includes(p.id))
-    : MODEL_PROVIDERS;
+  // customProviders (live-assist mode) wins over MODEL_PROVIDERS + availableProviderIds.
+  const baseProviders = customProviders ?? MODEL_PROVIDERS;
+  const filteredProviders = customProviders
+    ? customProviders
+    : (availableProviderIds
+        ? baseProviders.filter((p) => availableProviderIds.includes(p.id))
+        : baseProviders);
 
-  const imageGenOptions = getAvailableImageGenOptions(availableProviderIds || []);
+  // Image-gen submenu only makes sense in normal mode.
+  const imageGenOptions = customProviders ? [] : getAvailableImageGenOptions(availableProviderIds || []);
   const showImageGenSelector = imageGenOptions.length >= 2 && !!onSelectImageModel;
 
   const menuWidth = 176; // w-44 = 11rem = 176px
@@ -276,6 +306,38 @@ const OverlayModelMenu = ({
       border border-white/20 shadow-2xl
       flex flex-col py-1.5 px-1.5
     ">
+      {/* Live-Assist STT toggle. Only renders when caller passed showSttToggle=true,
+          which OverlayInputBox does only in live-assist mode AND when a Deepgram
+          API key is present. */}
+      {showSttToggle && onToggleStt && (
+        <>
+          <div className="px-2 pt-1 pb-0.5 text-[9px] font-semibold uppercase tracking-wider text-white/40 font-family-satoshi">
+            Speech engine
+          </div>
+          <button
+            onClick={() => {
+              onToggleStt(currentSttEngine !== 'deepgram');
+              onClose();
+            }}
+            className="w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi text-white hover:bg-white/10 cursor-pointer"
+            title={currentSttEngine === 'deepgram' ? 'Disable Deepgram, use local Whisper' : 'Enable Deepgram for higher-accuracy STT'}
+          >
+            <span className="w-4 h-4 flex items-center justify-center text-[10px]">🎙</span>
+            <span className="flex-1 text-left">
+              {currentSttEngine === 'deepgram' ? 'Deepgram' : 'Whisper'}
+            </span>
+            <span className={`text-[9px] px-1.5 py-0.5 rounded-full ${
+              currentSttEngine === 'deepgram'
+                ? 'bg-blue-500/30 text-blue-200'
+                : 'bg-white/10 text-white/60'
+            }`}>
+              {currentSttEngine === 'deepgram' ? 'ON' : 'OFF'}
+            </span>
+          </button>
+          <div className="my-1 border-t border-white/10" />
+        </>
+      )}
+
       {filteredProviders.map((provider) => {
         const icon = provider.darkIcon;
         const hasModels = provider.models && provider.models.length > 0;

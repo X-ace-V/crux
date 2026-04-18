@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef, memo} from 'react';
 import { useEnvironment } from '../../context/EnvironmentContext';
 import { useCowork } from '../../context/CoworkContext';
 import { useOverlayShortcut } from '../../hooks/useOverlayShortcut';
+import { useLiveAssistHotkey } from '../../hooks/useLiveAssistHotkey';
 import OverlayInputBox from './OverlayInputBox';
 import OverlayResponseBox from './OverlayResponseBox';
 import OverlayLiveHintBubble from './OverlayLiveHintBubble';
@@ -86,6 +87,9 @@ const OverlayRoot = () => {
 
   // Ctrl+Shift+Space (Cmd+Shift+Space on macOS) to close overlay
   useOverlayShortcut(handleSwitchToDesktop);
+
+  // Ctrl/Cmd + \ to fire a manual Live Assist hint while live mode is active.
+  useLiveAssistHotkey();
 
   const handleToggleResponseBox = useCallback(() => setShowResponseBox(prev => !prev), []);
 

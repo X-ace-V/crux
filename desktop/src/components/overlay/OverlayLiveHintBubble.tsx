@@ -1,52 +1,93 @@
 // components/overlay/OverlayLiveHintBubble.tsx
-// Milestone A: shows the live transcript stream with speaker labels so we can
-// verify the end-to-end pipeline (audio capture → backend → VAD → Whisper)
-// is working. Milestone B will replace this with streaming LLM hints.
+// Live-Assist response box. Same chat-style rendering as OverlayResponseBox
+// (uses OverlayMessageBubble + MarkdownRenderer), so a turn looks like a
+// normal back-and-forth: the spoken transcript appears as the user message,
+// the LLM hint streams in as the agent message with full markdown support.
 //
-// Rendering rules:
-//   - Only mounts when live-assist is active OR there's an error to show
-//   - Pinned to top-center of the viewport (below the overlay input pill)
-//   - Error banner takes precedence over transcript
-//   - User-interactive (click-through is disabled on this surface)
+// Header carries the live-mode metadata: status dot, active provider icon
+// + model name, STT engine badge, session cost, stop button.
 
 import { memo, useEffect, useRef, useState } from 'react';
 import { useLiveAssistContext } from '../../context/LiveAssistContext';
+import { useDraggable } from '../../hooks/useDraggable';
+import { PROVIDER_NAMES } from '../../lib/liveAssistProviders';
+import OverlayMessageBubble from './OverlayMessageBubble';
+import OpenAIWhite from '../../assets/openai-white.svg';
+import Claude from '../../assets/claude.svg';
+import Gemini from '../../assets/gemini.svg';
+import GrokWhite from '../../assets/grok-white.svg';
+import OpenRouterWhite from '../../assets/openrouter-white.svg';
 
-const LABEL: Record<'mic' | 'sys', string> = { mic: 'You', sys: 'Them' };
+const BOX_WIDTH = 560;
+const initialBoxPosition = (): { x: number; y: number } => {
+  const x = typeof window !== 'undefined'
+    ? Math.max(8, Math.round((window.innerWidth - BOX_WIDTH) / 2))
+    : 100;
+  return { x, y: 96 };
+};
 
-const MAX_VISIBLE_LINES = 6;
+const PROVIDER_ICON: Record<string, string> = {
+  openai: OpenAIWhite,
+  anthropic: Claude,
+  google: Gemini,
+  xai: GrokWhite,
+  openrouter: OpenRouterWhite,
+};
+
+const formatModel = (modelId: string): string => {
+  const last = modelId.includes('/') ? modelId.split('/').pop()! : modelId;
+  return last.length > 28 ? last.slice(0, 26) + '…' : last;
+};
+
+const formatUsd = (usd: number): string => {
+  if (usd === 0) return '$0.00';
+  if (usd < 0.001) return '<$0.001';
+  if (usd < 1) return `$${usd.toFixed(3)}`;
+  return `$${usd.toFixed(2)}`;
+};
 
 const OverlayLiveHintBubble = () => {
-  const { isLive, state, transcripts, error, dismissError, stop } = useLiveAssistContext();
+  const {
+    isLive,
+    state,
+    liveMessages,
+    error,
+    resolvedProvider,
+    costUsd,
+    sttEngine,
+    dismissError,
+    stop,
+  } = useLiveAssistContext();
   const [hover, setHover] = useState(false);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const { position, onMouseDown, elementRef } = useDraggable({
+    initialPosition: initialBoxPosition(),
+    padding: 8,
+  });
 
-  // Auto-scroll the transcript list when a new line arrives
+  // Auto-scroll to the newest message (and as tokens stream in).
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [transcripts.length]);
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [liveMessages]);
 
   if (!isLive && !error) return null;
 
-  const visibleLines = transcripts.slice(-MAX_VISIBLE_LINES);
+  const providerIcon = resolvedProvider ? PROVIDER_ICON[resolvedProvider.providerId] : null;
+  const providerName = resolvedProvider ? PROVIDER_NAMES[resolvedProvider.providerId] : 'No provider';
+  const providerDim = resolvedProvider ? resolvedProvider.source !== 'user-pref' : true;
 
-  const handleActionClick = () => {
+  const handleErrorAction = () => {
     if (!error?.action) return;
     switch (error.action.kind) {
-      case 'retry':
-        dismissError();
-        break;
-      case 'dismiss':
-        dismissError();
-        break;
       case 'open-settings':
-        // TODO(Milestone B): route to Settings → Providers. For now we just
-        // surface the intent via a custom event the desktop side can pick up.
         window.dispatchEvent(new CustomEvent('crux-open-settings', { detail: { section: 'providers' } }));
         dismissError();
         break;
+      case 'retry':
+      case 'dismiss':
       case 'open-system-permissions':
-        // Best effort — platform-specific deep link isn't wired yet.
         dismissError();
         break;
     }
@@ -54,20 +95,23 @@ const OverlayLiveHintBubble = () => {
 
   return (
     <div
+      ref={elementRef}
       data-overlay-interactive
-      className="pointer-events-auto fixed left-1/2 -translate-x-1/2 top-16 z-[10000] w-[520px] max-w-[calc(100vw-32px)]"
+      className="pointer-events-auto fixed z-[10000] cursor-grab active:cursor-grabbing"
+      style={{ left: position.x, top: position.y, width: BOX_WIDTH, maxWidth: 'calc(100vw - 32px)' }}
+      onMouseDown={onMouseDown}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >
       {error && (
         <div className={`
-          mb-2 rounded-xl border px-3 py-2 text-sm
+          mb-2 rounded-xl border px-3 py-2 text-sm shadow-xl
           ${error.severity === 'error'
             ? 'bg-red-900/85 border-red-500/40 text-white'
             : error.severity === 'warning'
               ? 'bg-amber-900/85 border-amber-500/40 text-white'
               : 'bg-neutral-900/85 border-white/15 text-white'}
-          backdrop-blur-3xl backdrop-saturate-150 shadow-xl
+          backdrop-blur-3xl backdrop-saturate-150
         `}>
           <div className="flex items-start gap-2">
             <div className="flex-1 min-w-0">
@@ -77,7 +121,7 @@ const OverlayLiveHintBubble = () => {
             <div className="flex items-center gap-1 shrink-0">
               {error.action && (
                 <button
-                  onClick={handleActionClick}
+                  onClick={handleErrorAction}
                   className="text-xs px-2 py-1 rounded-md bg-white/15 hover:bg-white/25 transition-colors"
                 >
                   {error.action.label}
@@ -95,48 +139,83 @@ const OverlayLiveHintBubble = () => {
         </div>
       )}
 
-      {isLive && visibleLines.length > 0 && (
-        <div className="rounded-xl bg-neutral-900/85 backdrop-blur-3xl backdrop-saturate-150 border border-white/15 shadow-xl overflow-hidden">
-          <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10">
-            <div className="flex items-center gap-2">
-              <span className={`w-1.5 h-1.5 rounded-full ${
-                state === 'listening' ? 'bg-red-500 animate-pulse'
+      {isLive && (
+        <div className="rounded-2xl bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150 border border-white/15 shadow-2xl overflow-hidden flex flex-col">
+          {/* Header: status • provider icon + model • STT badge • cost • stop */}
+          <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                state === 'thinking' ? 'bg-blue-500 animate-pulse'
                   : state === 'reconnecting' ? 'bg-yellow-400 animate-pulse'
-                  : 'bg-blue-500'
+                  : state === 'listening' ? 'bg-red-500 animate-pulse' : 'bg-white/40'
               }`} />
-              <span className="text-xs text-white/70 tracking-wide">
-                {state === 'listening' ? 'Listening' : state === 'reconnecting' ? 'Reconnecting' : state}
+              <span className="text-xs text-white/70 tracking-wide shrink-0">
+                {state === 'thinking' ? 'Thinking' : state === 'reconnecting' ? 'Reconnecting' : 'Listening'}
               </span>
+              {providerIcon && (
+                <>
+                  <span className="text-white/30 text-xs">•</span>
+                  <img
+                    src={providerIcon}
+                    alt={providerName}
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ opacity: providerDim ? 0.5 : 1 }}
+                    title={`${providerName}${providerDim ? ' (auto)' : ' (chosen)'}`}
+                  />
+                  {resolvedProvider && (
+                    <span className="text-xs text-white/60 truncate" title={resolvedProvider.modelId}>
+                      {formatModel(resolvedProvider.modelId)}
+                    </span>
+                  )}
+                </>
+              )}
             </div>
-            {hover && (
-              <button
-                onClick={stop}
-                className="text-xs text-white/60 hover:text-white px-2 py-0.5 rounded-md hover:bg-white/10"
-              >
-                Stop
-              </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {sttEngine && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full tracking-wide ${
+                    sttEngine === 'deepgram'
+                      ? 'bg-blue-500/20 text-blue-200'
+                      : 'bg-white/10 text-white/50'
+                  }`}
+                  title={`Speech engine: ${sttEngine === 'deepgram' ? 'Deepgram (cloud)' : 'Whisper (local)'}`}
+                >
+                  🎙 {sttEngine === 'deepgram' ? 'Deepgram' : 'Whisper'}
+                </span>
+              )}
+              <span className="text-[10px] text-white/40 tabular-nums" title="Cost this session">
+                {formatUsd(costUsd)}
+              </span>
+              {hover && (
+                <button
+                  onClick={stop}
+                  className="text-xs text-white/60 hover:text-white px-2 py-0.5 rounded-md hover:bg-white/10"
+                >
+                  Stop
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Chat-style message list — uses the same OverlayMessageBubble as the
+              normal agent chat so user messages appear right-aligned and agent
+              responses get full markdown rendering. */}
+          <div
+            ref={scrollRef}
+            className="overflow-y-auto px-3 py-2 custom-scrollbar"
+            style={{ maxHeight: 420, minHeight: 80 }}
+          >
+            {liveMessages.length === 0 ? (
+              <div className="py-3 text-xs text-white/50 italic flex items-center gap-2">
+                <span className="inline-block w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                Listening… start talking or playing audio. Hints will stream in here.
+              </div>
+            ) : (
+              liveMessages.map((msg) => (
+                <OverlayMessageBubble key={msg.messageId} message={msg} />
+              ))
             )}
           </div>
-          <div className="max-h-48 overflow-y-auto px-3 py-2 space-y-1 text-sm text-white">
-            {visibleLines.map((line) => (
-              <div key={line.id} className="flex gap-2">
-                <span className={`shrink-0 text-xs font-medium pt-0.5 w-10 ${
-                  line.stream === 'mic' ? 'text-blue-300' : 'text-green-300'
-                }`}>
-                  {LABEL[line.stream]}
-                </span>
-                <span className="flex-1">{line.text}</span>
-              </div>
-            ))}
-            <div ref={bottomRef} />
-          </div>
-        </div>
-      )}
-
-      {isLive && visibleLines.length === 0 && (
-        <div className="rounded-xl bg-neutral-900/70 backdrop-blur-3xl border border-white/10 px-3 py-2 text-xs text-white/60">
-          <span className="inline-block w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse mr-2 align-middle" />
-          Listening… start talking or playing audio to see the transcript.
         </div>
       )}
     </div>

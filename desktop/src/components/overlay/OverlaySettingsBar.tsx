@@ -46,11 +46,16 @@ const OverlaySettingsBar = ({
 
   const handleLiveAssistToggle = async () => {
     if (!liveAssist) return;
+    // Pre-flight: if no key for any of our 5 supported providers, refuse to
+    // toggle on. The hook also surfaces an error toast so the user sees why.
+    if (!liveAssist.isLive && liveAssist.noKey) {
+      // Re-trigger the error so it shows even if previously dismissed.
+      await liveAssist.start();
+      return;
+    }
     try {
       await liveAssist.toggle();
     } catch (err) {
-      // Toggle never throws in practice (errors are captured internally and surfaced
-      // via liveAssist.error), but defensive belt-and-suspenders.
       // eslint-disable-next-line no-console
       console.warn('[OverlaySettingsBar] live-assist toggle failed', err);
     }

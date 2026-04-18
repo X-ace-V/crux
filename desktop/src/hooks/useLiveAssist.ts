@@ -1,44 +1,139 @@
 // src/hooks/useLiveAssist.ts
-// React adapter on top of LiveAssistClient. Lifts transcript events, state,
-// and errors into component-consumable state. Exposes start/stop actions.
+// React adapter on top of LiveAssistClient. Lifts transcript events, hints,
+// resolved provider, errors, and cost into component-consumable state.
+//
+// Adds for B1:
+//   - pre-flight key check against the 5 supported providers; blocks start()
+//     with NO_KEY if none configured
+//   - main-agent provider hint pulled from the existing CoworkContext
+//     selectedModel and pushed to the backend
+//   - resolved-provider state so the input pill can render the right brand
+//     icon (dim if auto-resolved, full if user-picked)
+//   - streaming hint state (currentHint + history) and cumulative cost
+//   - manualTrigger() and setProviderPref() actions
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LiveAssistClient, type LiveAssistEvent } from '../lib/liveAssistClient';
 import { toUiError, type UiError, type LiveAssistErrorCode } from '../lib/liveAssistErrors';
+import { isLiveAssistProvider, type LiveAssistProviderId } from '../lib/liveAssistProviders';
+import { fetchProviders } from '../api/coworkApi';
+import { saveLiveAssistPrefs, fetchLiveAssistPrefs } from '../api/liveAssistApi';
+import { useCowork } from '../context/CoworkContext';
+import type { Message } from '../types/chat';
 
-export type LiveAssistState = 'idle' | 'connecting' | 'listening' | 'reconnecting' | 'stopped';
+export type LiveAssistState = 'idle' | 'connecting' | 'listening' | 'thinking' | 'reconnecting' | 'stopped';
+export type ResolvedSource = 'user-pref' | 'main-agent-mirror' | 'auto-cheapest' | 'only-key';
 
-export interface TranscriptLine {
-  id: string;
-  stream: 'mic' | 'sys';
-  text: string;
-  durationMs: number;
-  endedAt: number;
+export interface ResolvedProviderInfo {
+  providerId: LiveAssistProviderId;
+  modelId: string;
+  source: ResolvedSource;
 }
 
-const MAX_TRANSCRIPT_LINES = 120;
+const MAX_LIVE_MESSAGES = 60; // pairs, so ~30 exchanges before we trim
 
 const hasElectron = (): boolean =>
   typeof window !== 'undefined' && !!(window as any).electronAPI?.liveAssist;
 
+export type SttEngine = 'whisper' | 'deepgram';
+export type UseDeepgramPref = boolean | undefined;
+
 export interface UseLiveAssistReturn {
   state: LiveAssistState;
   isLive: boolean;
-  transcripts: TranscriptLine[];
+  /** True once we've checked keys at least once. */
+  keyCheckDone: boolean;
+  /** True if no live-assist provider has a key. Toggling is blocked when true. */
+  noKey: boolean;
+  /** True if the user has a Deepgram API key configured. */
+  hasDeepgramKey: boolean;
+  /** STT engine the backend is currently using for transcription. */
+  sttEngine: SttEngine | null;
+  /** Persisted user preference; undefined = "auto" (use Deepgram if key present). */
+  useDeepgramPref: UseDeepgramPref;
+  /** Chat-style list of {user transcript, agent hint} message pairs. */
+  liveMessages: Message[];
   error: UiError | null;
+  resolvedProvider: ResolvedProviderInfo | null;
+  costUsd: number;
   start: () => Promise<void>;
   stop: () => Promise<void>;
   toggle: () => Promise<void>;
+  manualTrigger: () => void;
+  /**
+   * Persist an explicit user pick for live-assist. Pass undefined model to
+   * keep the provider's hardcoded default. Pass undefined provider to clear
+   * the pref entirely (back to auto-resolve).
+   */
+  setProviderPref: (providerId?: LiveAssistProviderId, modelId?: string) => Promise<void>;
+  /**
+   * Persist the Deepgram on/off preference and live-switch the engine if a
+   * session is currently running. Pass undefined to revert to auto.
+   */
+  setUseDeepgram: (value: UseDeepgramPref) => Promise<void>;
   dismissError: () => void;
+  /** Pull the latest list of supported provider keys from the backend. */
+  refreshKeyAvailability: () => Promise<void>;
 }
 
 export const useLiveAssist = (): UseLiveAssistReturn => {
   const [state, setState] = useState<LiveAssistState>('idle');
-  const [transcripts, setTranscripts] = useState<TranscriptLine[]>([]);
+  const [liveMessages, setLiveMessages] = useState<Message[]>([]);
   const [error, setError] = useState<UiError | null>(null);
+  const [resolvedProvider, setResolvedProvider] = useState<ResolvedProviderInfo | null>(null);
+  const [costUsd, setCostUsd] = useState(0);
+  const [keyCheckDone, setKeyCheckDone] = useState(false);
+  const [noKey, setNoKey] = useState(false);
+  const [hasDeepgramKey, setHasDeepgramKey] = useState(false);
+  const [sttEngine, setSttEngine] = useState<SttEngine | null>(null);
+  const [useDeepgramPref, setUseDeepgramPref] = useState<UseDeepgramPref>(undefined);
+
   const clientRef = useRef<LiveAssistClient | null>(null);
-  // Keep a counter ref for stable transcript IDs — avoids re-render-time Math.random
-  const counterRef = useRef(0);
+  // Transcript lines accumulate here between hints. They get folded into ONE
+  // user message the moment a hint-start arrives, so the chat looks like
+  // a normal back-and-forth: user (combined transcripts) → agent (markdown hint).
+  const pendingTranscriptsRef = useRef<{ stream: 'mic' | 'sys'; text: string }[]>([]);
+  const currentAssistantIdRef = useRef<string | null>(null);
+  const messageCounterRef = useRef(0);
+
+  const nextMessageId = useCallback((): string => {
+    messageCounterRef.current += 1;
+    return `live-${Date.now()}-${messageCounterRef.current}`;
+  }, []);
+
+  // We pull the main-agent provider id straight from CoworkContext's selectedModel.
+  // It might be null on first paint; we also push updates if it changes mid-session.
+  const cowork = useCowork();
+  const mainAgentProviderId = cowork.selectedModel?.providerId;
+
+  const refreshKeyAvailability = useCallback(async (): Promise<void> => {
+    try {
+      const providers = await fetchProviders();
+      const hasAny = providers.some((p) => p.hasKey && isLiveAssistProvider(p.id));
+      setNoKey(!hasAny);
+      setHasDeepgramKey(providers.some((p) => p.id === 'deepgram' && p.hasKey));
+    } catch {
+      // If we can't reach the backend, don't block — let start() fail naturally.
+      setNoKey(false);
+    } finally {
+      setKeyCheckDone(true);
+    }
+  }, []);
+
+  const refreshPrefs = useCallback(async (): Promise<void> => {
+    try {
+      const prefs = await fetchLiveAssistPrefs();
+      setUseDeepgramPref(prefs.useDeepgram);
+    } catch {
+      // Non-fatal — defaults are fine.
+    }
+  }, []);
+
+  // Initial pre-flight check on mount
+  useEffect(() => {
+    void refreshKeyAvailability();
+    void refreshPrefs();
+  }, [refreshKeyAvailability, refreshPrefs]);
 
   const handleEvent = useCallback((ev: LiveAssistEvent) => {
     switch (ev.type) {
@@ -47,27 +142,88 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         if (ev.state === 'listening') setError(null);
         break;
       case 'transcript': {
-        counterRef.current += 1;
-        const line: TranscriptLine = {
-          id: `${ev.endedAt}-${counterRef.current}`,
-          stream: ev.stream,
-          text: ev.text,
-          durationMs: ev.durationMs,
-          endedAt: ev.endedAt,
-        };
-        setTranscripts((prev) => {
-          const next = [...prev, line];
-          return next.length > MAX_TRANSCRIPT_LINES
-            ? next.slice(next.length - MAX_TRANSCRIPT_LINES)
+        // Buffer the line; we flush it as a user message when the next hint starts.
+        pendingTranscriptsRef.current.push({ stream: ev.stream, text: ev.text });
+        break;
+      }
+      case 'provider-resolved': {
+        if (!isLiveAssistProvider(ev.providerId)) return;
+        setResolvedProvider({
+          providerId: ev.providerId,
+          modelId: ev.modelId,
+          source: ev.source as ResolvedSource,
+        });
+        break;
+      }
+      case 'stt-engine': {
+        setSttEngine(ev.engine);
+        break;
+      }
+      case 'hint-start': {
+        // Flush any pending transcripts as a single user message. Speaker
+        // labels are baked in so the chat shows "🎙 You: ..." and
+        // "🔊 Audio: ..." prefixes inside the user bubble.
+        const pending = pendingTranscriptsRef.current;
+        pendingTranscriptsRef.current = [];
+        const additions: Message[] = [];
+        if (pending.length > 0) {
+          const userText = pending
+            .map((t) => `${t.stream === 'mic' ? '🎙 You' : '🔊 Audio'}: ${t.text}`)
+            .join('\n');
+          additions.push({ role: 'user', content: userText, messageId: nextMessageId() });
+        }
+        // Spawn the streaming agent message.
+        const assistantId = nextMessageId();
+        currentAssistantIdRef.current = assistantId;
+        additions.push({
+          role: 'agent',
+          content: '',
+          messageId: assistantId,
+          isStreaming: true,
+        });
+        setLiveMessages((prev) => {
+          const next = [...prev, ...additions];
+          return next.length > MAX_LIVE_MESSAGES
+            ? next.slice(next.length - MAX_LIVE_MESSAGES)
             : next;
         });
         break;
       }
+      case 'hint-token': {
+        const id = currentAssistantIdRef.current;
+        if (!id) return;
+        setLiveMessages((prev) => prev.map((m) =>
+          m.messageId === id ? { ...m, content: (m.content || '') + ev.text } : m,
+        ));
+        break;
+      }
+      case 'hint-end': {
+        const id = currentAssistantIdRef.current;
+        currentAssistantIdRef.current = null;
+        if (!id) return;
+        // Remove empty agent messages (suppressed hints) so the UI doesn't
+        // show a blank bubble. Any non-empty content marks streaming complete.
+        setLiveMessages((prev) => {
+          const target = prev.find((m) => m.messageId === id);
+          if (!target) return prev;
+          if (!target.content || target.content.trim().length === 0) {
+            return prev.filter((m) => m.messageId !== id);
+          }
+          return prev.map((m) => (m.messageId === id ? { ...m, isStreaming: false } : m));
+        });
+        // Cost is sent separately via 'cost'; ev.usd is per-hint and aggregated server-side.
+        void ev;
+        break;
+      }
+      case 'cost':
+        setCostUsd(ev.usdSession);
+        break;
       case 'error': {
         const ui = toUiError(ev.code as LiveAssistErrorCode, ev.message, ev.providerId);
         setError(ui);
-        // Terminal errors stop the session; the client also emits 'state: stopped'
-        // on its own teardown path, so we don't need to chain here.
+        // If the backend tells us NO_KEY mid-session, also flip the pre-flight
+        // flag so the toggle blocks future starts until a key is added.
+        if (ev.code === 'NO_KEY') setNoKey(true);
         break;
       }
     }
@@ -75,6 +231,20 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
 
   const start = useCallback(async (): Promise<void> => {
     if (clientRef.current) return;
+
+    // Pre-flight check: block before doing anything if no supported key.
+    await refreshKeyAvailability();
+    // Note: noKey state may not be updated synchronously; check from the
+    // freshly-fetched providers via a re-read.
+    const providers = await fetchProviders().catch(() => []);
+    const hasAny = providers.some((p) => p.hasKey && isLiveAssistProvider(p.id));
+    if (!hasAny) {
+      setNoKey(true);
+      setError(toUiError('NO_KEY', 'No API key configured for any Live Assist provider.'));
+      return;
+    }
+    setNoKey(false);
+
     if (!hasElectron()) {
       setError(toUiError('INTERNAL', 'Live Assist only runs inside the desktop app.'));
       return;
@@ -83,7 +253,6 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     setError(null);
     setState('connecting');
 
-    // Ask Electron main to init loopback + give us the WS URL + platform info
     const startRes = await (window as any).electronAPI.liveAssist.start();
     if (!startRes?.ok) {
       setError(toUiError('BACKEND_UNREACHABLE', startRes?.error || 'Backend not ready.'));
@@ -91,8 +260,6 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
       return;
     }
 
-    // JWT: bootstrap token on the backend covers auth, but we still pass the
-    // renderer-side JWT if available (harmless if ignored by the server).
     let token = '';
     try {
       const j = (window as any).electronAPI?.getJwt ? await (window as any).electronAPI.getJwt() : null;
@@ -105,8 +272,9 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
       wsUrl: startRes.wsUrl,
       token,
       captureSystemAudio: Boolean(startRes.hasLoopback),
+      mainAgentProviderId,
     });
-  }, [handleEvent]);
+  }, [handleEvent, mainAgentProviderId, refreshKeyAvailability]);
 
   const stop = useCallback(async (): Promise<void> => {
     const c = clientRef.current;
@@ -115,6 +283,12 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     try {
       if (hasElectron()) await (window as any).electronAPI.liveAssist.stop();
     } catch { /* ignore */ }
+    pendingTranscriptsRef.current = [];
+    currentAssistantIdRef.current = null;
+    setLiveMessages([]);
+    setResolvedProvider(null);
+    setSttEngine(null);
+    setCostUsd(0);
     setState('idle');
   }, []);
 
@@ -123,16 +297,63 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     else await start();
   }, [start, stop]);
 
+  const manualTrigger = useCallback((): void => {
+    clientRef.current?.manualTrigger();
+  }, []);
+
+  const setProviderPref = useCallback(async (
+    providerId?: LiveAssistProviderId,
+    modelId?: string,
+  ): Promise<void> => {
+    try {
+      if (!providerId) {
+        // Clearing the LLM provider pref shouldn't wipe useDeepgram — re-save
+        // it so the merge on the server keeps it intact.
+        await saveLiveAssistPrefs({ explicitProvider: undefined, explicitModel: undefined });
+      } else {
+        await saveLiveAssistPrefs({ explicitProvider: providerId, explicitModel: modelId });
+      }
+      clientRef.current?.refreshResolved();
+    } catch (err: any) {
+      setError(toUiError('INTERNAL', err?.message || 'Could not save model preference.'));
+    }
+  }, []);
+
+  const setUseDeepgram = useCallback(async (value: UseDeepgramPref): Promise<void> => {
+    try {
+      // null tells the server to clear the field (revert to "auto").
+      await saveLiveAssistPrefs({ useDeepgram: value === undefined ? null : value });
+      setUseDeepgramPref(value);
+      // Live-switch any running session. Backend will emit a new stt-engine
+      // message once it's swapped, which updates sttEngine state.
+      clientRef.current?.refreshResolved();
+    } catch (err: any) {
+      setError(toUiError('INTERNAL', err?.message || 'Could not save STT preference.'));
+    }
+  }, []);
+
   const dismissError = useCallback(() => setError(null), []);
 
-  // Cleanup on unmount — never leave a session running with no UI attached
+  // Push main-agent provider changes to a running session
+  useEffect(() => {
+    clientRef.current?.setMainAgentProvider(mainAgentProviderId);
+  }, [mainAgentProviderId]);
+
+  // Cleanup on unmount
   useEffect(() => {
     return () => { void stop(); };
-    // stop is stable (useCallback [])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const isLive = state === 'listening' || state === 'connecting' || state === 'reconnecting';
+  const isLive = useMemo(
+    () => state === 'listening' || state === 'connecting' || state === 'reconnecting' || state === 'thinking',
+    [state],
+  );
 
-  return { state, isLive, transcripts, error, start, stop, toggle, dismissError };
+  return {
+    state, isLive, keyCheckDone, noKey, hasDeepgramKey, sttEngine, useDeepgramPref,
+    liveMessages, error, resolvedProvider, costUsd,
+    start, stop, toggle, manualTrigger, setProviderPref, setUseDeepgram,
+    dismissError, refreshKeyAvailability,
+  };
 };

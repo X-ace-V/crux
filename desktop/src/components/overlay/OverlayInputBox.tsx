@@ -1,9 +1,16 @@
 import { useState, useRef, useCallback, useEffect, useMemo, memo} from 'react';
 import { useCowork } from '../../context/CoworkContext';
+import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useScreenStream } from '../../hooks/useScreenStream';
 import { useSpeechToText } from '../../hooks/useSpeechToText';
-import { MODEL_PROVIDERS, getReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort } from '../chat/ModelSelectMenu';
+import { MODEL_PROVIDERS, getReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from '../chat/ModelSelectMenu';
+import {
+  LIVE_ASSIST_AVAILABLE_MODELS,
+  LIVE_ASSIST_DEFAULT_MODEL,
+  PROVIDER_NAMES as LIVE_PROVIDER_NAMES,
+  type LiveAssistProviderId,
+} from '../../lib/liveAssistProviders';
 import ReasoningEffortMenu from '../chat/ReasoningEffortMenu';
 import { uploadImage } from '../../api/coworkApi';
 import type { ChatImage } from '../../types/cowork';
@@ -215,6 +222,42 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       statusText = `Reasoning : ${lastStep.title || 'Thinking...'}`;
     }
   }
+
+  // Live Assist takes over the provider arc + model menu while active. We
+  // derive a "live" provider/icon that supersedes the cowork selectedModel.
+  const liveAssist = useLiveAssistContextOptional();
+  const liveActive = !!liveAssist?.isLive;
+  const liveResolved = liveAssist?.resolvedProvider ?? null;
+
+  // The arc + provider icon switch to whatever live-assist resolved to.
+  const effectiveProviderId: string | undefined = liveActive && liveResolved
+    ? liveResolved.providerId
+    : selectedModel?.providerId;
+  const effectiveProviderData = effectiveProviderId
+    ? MODEL_PROVIDERS.find(p => p.id === effectiveProviderId)
+    : undefined;
+  // Dim the icon when the provider was auto-resolved (not user-picked) in live mode.
+  const liveDim = liveActive && liveResolved ? liveResolved.source !== 'user-pref' : false;
+
+  // Build the curated live-assist menu data on demand. Only used when liveActive.
+  const liveCustomProviders: ModelProvider[] | undefined = useMemo(() => {
+    if (!liveActive) return undefined;
+    return (Object.keys(LIVE_ASSIST_AVAILABLE_MODELS) as LiveAssistProviderId[])
+      .map((id) => {
+        const base = MODEL_PROVIDERS.find((p) => p.id === id);
+        if (!base) return null;
+        return {
+          ...base,
+          name: LIVE_PROVIDER_NAMES[id],
+          models: [...LIVE_ASSIST_AVAILABLE_MODELS[id]],
+        } as ModelProvider;
+      })
+      .filter((p): p is ModelProvider => p !== null);
+  }, [liveActive]);
+
+  const liveSelectedModel = liveActive && liveResolved
+    ? { providerId: liveResolved.providerId, modelName: liveResolved.modelId }
+    : null;
 
   const providerData = selectedModel
     ? MODEL_PROVIDERS.find(p => p.id === selectedModel.providerId)
@@ -467,7 +510,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => { if (!dialogOpenRef.current) setIsHovered(false); }}
       style={containerStyle}
-      className="cursor-move flex flex-col items-center"
+      className="flex flex-col items-center cursor-grab active:cursor-grabbing"
     >
       {/* Avatar buddy — absolutely positioned above the pill, out of flow so
           the pill can be dragged (or initially render) flush to the viewport
@@ -655,17 +698,32 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               </button>
             )}
 
-            {/* Provider icon */}
-            {providerIcon && (
-              <button
-                ref={modelBtnRef}
-                onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
-                className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0 mt-0.5 self-start
-                  hover:bg-white/15 transition-colors"
-              >
-                <img src={providerIcon} alt="Model" className="w-5 h-5" />
-              </button>
-            )}
+            {/* Provider icon — switches to live-assist provider when live mode is active. */}
+            {(() => {
+              const iconSrc = liveActive && effectiveProviderData
+                ? effectiveProviderData.darkIcon
+                : providerIcon;
+              if (!iconSrc) return null;
+              const title = liveActive
+                ? `Live Assist: ${effectiveProviderData?.name ?? ''}${liveDim ? ' (auto)' : ' (chosen)'}`
+                : 'Select model';
+              return (
+                <button
+                  ref={modelBtnRef}
+                  onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
+                  className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0 mt-0.5 self-start
+                    hover:bg-white/15 transition-colors"
+                  title={title}
+                >
+                  <img
+                    src={iconSrc}
+                    alt="Model"
+                    className="w-5 h-5"
+                    style={liveActive && liveDim ? { opacity: 0.55 } : undefined}
+                  />
+                </button>
+              );
+            })()}
 
             {/* Send / Mic / Stop button */}
             {isIdle ? (
@@ -771,9 +829,22 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       <OverlayModelMenu
         isOpen={isModelMenuOpen}
         onClose={handleCloseModelMenu}
-        onSelectModel={setSelectedModel}
-        selectedModel={selectedModel}
-        availableProviderIds={availableProviderIds}
+        onSelectModel={(sel) => {
+          if (liveActive && liveAssist) {
+            void liveAssist.setProviderPref(sel.providerId as LiveAssistProviderId, sel.modelName);
+          } else {
+            setSelectedModel(sel);
+          }
+        }}
+        selectedModel={liveActive ? liveSelectedModel : selectedModel}
+        availableProviderIds={liveActive ? undefined : availableProviderIds}
+        customProviders={liveCustomProviders}
+        defaultModelByProvider={liveActive ? LIVE_ASSIST_DEFAULT_MODEL : undefined}
+        onClearSelection={liveActive && liveAssist ? () => void liveAssist.setProviderPref(undefined) : undefined}
+        // STT toggle — only meaningful in live mode AND when a Deepgram key exists.
+        showSttToggle={liveActive && !!liveAssist?.hasDeepgramKey}
+        currentSttEngine={liveAssist?.sttEngine ?? null}
+        onToggleStt={liveAssist ? (useDeepgram) => void liveAssist.setUseDeepgram(useDeepgram) : undefined}
         anchorRect={modelBtnRef.current?.getBoundingClientRect() ?? null}
         direction={menuDirection}
         selectedImageModel={selectedImageModel}

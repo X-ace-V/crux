@@ -20,6 +20,8 @@ import OpenRouterWhite from "../../assets/openrouter-white.svg";
 import OpenRouterBlack from "../../assets/openrouter-black.svg";
 import TavilyWhite from "../../assets/tavily-white.svg";
 import TavilyBlack from "../../assets/tavily-black.svg";
+import DeepgramWhite from "../../assets/deepgram-white.svg";
+import DeepgramBlack from "../../assets/deepgram-black.svg";
 import ClosedEyeWhite from "../../assets/closed-eye-white.svg";
 import ClosedEye from "../../assets/closed-eye.svg";
 import OpenEyeWhite from "../../assets/open-eye-white.svg";
@@ -43,6 +45,9 @@ const MODEL_PROVIDERS: ModelProvider[] = [
 
 const TOOL_PROVIDERS: ModelProvider[] = [
   { id: "tavily", name: "Tavily", darkIcon: TavilyWhite, lightIcon: TavilyBlack },
+  // Deepgram is an STT engine used by Live Assist — surfaced here so users
+  // can paste their key into the same settings page as everything else.
+  { id: "deepgram", name: "Deepgram", darkIcon: DeepgramWhite, lightIcon: DeepgramBlack },
 ];
 
 const ALL_PROVIDERS = [...MODEL_PROVIDERS, ...TOOL_PROVIDERS];
