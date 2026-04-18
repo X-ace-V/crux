@@ -39,13 +39,15 @@ type SttEngineKind = 'whisper' | 'deepgram';
 
 const log = createLogger('LIVE-ASSIST');
 
-const TRANSCRIPT_WINDOW_MS = 30_000;
-const HINT_COOLDOWN_MS = 1_500;
 const MAX_OUTPUT_TOKENS = 4096;
-// Heuristic: tells "this looks like a question" so we can fire on mic-side
-// utterances even without explicit punctuation. False positives are cheap;
-// false negatives just mean the user has to use the hotkey. Tuned conservatively.
-const QUESTION_PATTERN = /\?\s*$|^\s*(what|how|why|when|where|who|which|can|could|should|would|will|do|does|did|is|are|was|were|am|tell me|explain|describe|help me|any idea|any thoughts)\b/i;
+// Quiet window across BOTH streams that defines a "turn" boundary. After this
+// many ms of no new speech-end events, the accumulated transcripts get
+// dispatched as one turn to the LLM. 500ms keeps responses snappy (~900ms
+// total to first token) while still grouping most sentence-internal pauses.
+// If a turn occasionally splits across a long "um..." pause, the queue
+// catches the second half and dispatches it immediately as the next turn —
+// no harm done, just one extra LLM call.
+const QUIET_WINDOW_MS = 500;
 
 export type LiveAssistOutbound =
   | { type: 'ready' }
@@ -72,19 +74,34 @@ export class LiveAssistSession {
   private closed = false;
   private onTranscript: OnTranscript;
 
-  // Trigger / hint state
-  private transcripts: TranscriptLine[] = [];
+  // Provider state
   private mainAgentProviderHint: string | undefined;
   private lastResolved: ResolvedProvider | null = null;
-  private lastFireAt = 0;
-  private inflight: AbortController | null = null;
   private usdSession = 0;
+
+  // Turn-based dispatch state machine.
+  //   - 'idle'        : no speech accumulated, no LLM call running.
+  //   - 'collecting'  : at least one transcript in currentTurn, waiting for
+  //                     the quiet window to elapse before dispatching.
+  //   - 'dispatching' : LLM call in flight. New transcripts go into
+  //                     nextTurnQueue and are dispatched the moment the
+  //                     current call finishes.
+  // This kills the bug where the LLM was answering an older question while
+  // the visible user bubble showed a newer one — the LLM now ONLY sees the
+  // transcripts of the turn it's being asked to respond to.
+  private mode: 'idle' | 'collecting' | 'dispatching' = 'idle';
+  private currentTurn: TranscriptLine[] = [];
+  private nextTurnQueue: TranscriptLine[] = [];
+  private quietTimer: NodeJS.Timeout | null = null;
 
   constructor(deps: LiveAssistSessionDeps) {
     this.deps = deps;
     this.onTranscript = (ev: TranscriptEvent) => {
       if (this.closed) return;
-      // Forward raw transcript to UI (transcript view still useful).
+      // Forward raw transcript to the UI so the frontend's pendingTranscripts
+      // buffer can paint the user message at the next hint-start. Transcripts
+      // arrive over WS in the same order as they accumulate here, so the
+      // frontend's user bubble matches what the LLM actually sees.
       this.deps.send({
         type: 'transcript',
         stream: ev.stream,
@@ -92,16 +109,10 @@ export class LiveAssistSession {
         durationMs: ev.durationMs,
         endedAt: ev.endedAt,
       });
-      // Buffer it
-      this.transcripts.push({ stream: ev.stream, text: ev.text, endedAt: ev.endedAt });
-      this.trimTranscripts();
-      // Auto-trigger on the pause that produced this transcript
-      this.maybeAutoTrigger(ev);
+      this.handleNewTranscript({ stream: ev.stream, text: ev.text, endedAt: ev.endedAt });
     };
 
     // Initial pair will be replaced in start() based on resolved STT engine.
-    // We default to Whisper here so the types are happy if anyone calls feedPcm
-    // before start() (shouldn't, but defensive).
     this.mic = new StreamingWhisperSession('mic', this.onTranscript);
     this.sys = new StreamingWhisperSession('sys', this.onTranscript);
   }
@@ -239,9 +250,16 @@ export class LiveAssistSession {
     this.publishResolved();
   }
 
-  /** Fire a hint right now regardless of triggers (manual hotkey / button). */
-  async manualTrigger(): Promise<void> {
-    await this.fireHint('manual');
+  /**
+   * Hotkey / button: dispatch immediately without waiting for the quiet window.
+   * If a hint is already streaming, the manual trigger is ignored (the queue
+   * would handle it anyway when the in-flight call finishes).
+   */
+  manualTrigger(): void {
+    if (this.closed || this.mode === 'dispatching') return;
+    if (this.currentTurn.length === 0) return;
+    this.clearQuietTimer();
+    void this.dispatchCurrentTurn('manual');
   }
 
   /** Re-resolve and inform the UI. Called whenever resolver inputs may have changed. */
@@ -266,84 +284,91 @@ export class LiveAssistSession {
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.inflight?.abort();
-    this.inflight = null;
+    this.clearQuietTimer();
+    this.currentTurn = [];
+    this.nextTurnQueue = [];
+    this.mode = 'idle';
     this.mic.reset();
     this.sys.reset();
   }
 
   // ── internals ──
 
-  private trimTranscripts(): void {
-    const cutoff = Date.now() - TRANSCRIPT_WINDOW_MS;
-    while (this.transcripts.length > 0 && this.transcripts[0].endedAt < cutoff) {
-      this.transcripts.shift();
+  private clearQuietTimer(): void {
+    if (this.quietTimer) {
+      clearTimeout(this.quietTimer);
+      this.quietTimer = null;
     }
   }
 
-  private maybeAutoTrigger(ev: TranscriptEvent): void {
-    // Always fire on system-audio pauses (the other speaker just finished).
-    // For user mic, gate on question-shaped utterances only — otherwise we'd
-    // try to "answer" the user's own thinking-out-loud.
-    let reason: TriggerReason | null = null;
-    if (ev.stream === 'sys') {
-      reason = 'sys-speech-end';
-    } else if (QUESTION_PATTERN.test(ev.text)) {
-      reason = 'mic-question';
-    }
-    if (!reason) {
-      log.debug(`[trigger SKIP] stream=${ev.stream} (not a question) text="${ev.text.slice(0, 60)}"`);
+  /**
+   * Called on every transcript event. Routes the line into the right bucket
+   * based on the state machine, then either starts/restarts the quiet timer
+   * (collecting) or just appends to the queue (dispatching).
+   */
+  private handleNewTranscript(line: TranscriptLine): void {
+    if (this.closed) return;
+
+    if (this.mode === 'dispatching') {
+      // LLM is mid-stream — queue this for the next turn.
+      this.nextTurnQueue.push(line);
+      log.info(`[turn] queued during dispatch (queue size=${this.nextTurnQueue.length})`);
       return;
     }
-    log.info(`[trigger FIRE] reason=${reason} text="${ev.text.slice(0, 60)}"`);
-    void this.fireHint(reason);
+
+    // Idle or collecting → it joins the current turn.
+    this.currentTurn.push(line);
+    this.mode = 'collecting';
+    // Reset the quiet window — every new utterance pushes the dispatch out
+    // by another QUIET_WINDOW_MS so adjacent thoughts merge into one turn.
+    this.clearQuietTimer();
+    this.quietTimer = setTimeout(() => {
+      this.quietTimer = null;
+      if (this.mode !== 'collecting' || this.currentTurn.length === 0) return;
+      void this.dispatchCurrentTurn('quiet-window');
+    }, QUIET_WINDOW_MS);
   }
 
-  private async fireHint(reason: TriggerReason): Promise<void> {
-    if (this.closed) {
-      log.warn(`[fireHint] skipped — session closed`);
-      return;
-    }
-    const now = Date.now();
-    if (now - this.lastFireAt < HINT_COOLDOWN_MS) {
-      log.info(`[fireHint] skipped — cooldown (${now - this.lastFireAt}ms < ${HINT_COOLDOWN_MS}ms)`);
-      return;
-    }
+  /**
+   * Move currentTurn into a local, switch to dispatching, and run the LLM.
+   * On completion, if anything queued up while we were busy, recurse with
+   * the queued lines as the next turn.
+   */
+  private async dispatchCurrentTurn(reason: TriggerReason | 'quiet-window'): Promise<void> {
+    if (this.closed) return;
+    const turn = this.currentTurn;
+    this.currentTurn = [];
+    this.mode = 'dispatching';
 
-    // Cancel any in-flight hint — newer trigger wins.
-    if (this.inflight) {
-      this.inflight.abort();
-      this.inflight = null;
-    }
-
-    // Re-resolve every fire — cheap (10s key cache) and lets us pick up
-    // user pref / key changes mid-session.
+    // Re-resolve provider on every dispatch (cheap, picks up pref/key changes).
     this.publishResolved();
     if (!this.lastResolved) {
-      log.warn(`[fireHint] skipped — no resolved provider (NO_KEY?)`);
+      log.warn(`[dispatch] skipped — no resolved provider`);
+      this.mode = 'idle';
       return;
     }
     if (!isLiveAssistProvider(this.lastResolved.providerId)) {
-      log.warn(`[fireHint] skipped — provider ${this.lastResolved.providerId} not supported`);
+      log.warn(`[dispatch] skipped — provider ${this.lastResolved.providerId} not supported`);
+      this.mode = 'idle';
       return;
     }
-    if (this.transcripts.length === 0) {
-      log.warn(`[fireHint] skipped — empty transcript buffer`);
+    if (turn.length === 0) {
+      log.warn(`[dispatch] skipped — empty turn`);
+      this.maybeFlushQueueOrIdle();
       return;
     }
-    log.info(`[fireHint] → ${this.lastResolved.providerId}/${this.lastResolved.modelId} with ${this.transcripts.length} lines`);
 
-    this.lastFireAt = now;
-    const ac = new AbortController();
-    this.inflight = ac;
     const resolved = this.lastResolved;
+    const triggerReason: TriggerReason = reason === 'quiet-window' ? 'sys-speech-end' : reason;
+
+    log.info(`[dispatch] → ${resolved.providerId}/${resolved.modelId} reason=${reason} turn=${turn.length} lines: ${turn.map(t => `[${t.stream}]${t.text.slice(0, 40)}`).join(' | ')}`);
 
     this.deps.send({
       type: 'hint-start',
       providerId: resolved.providerId,
       modelId: resolved.modelId,
       source: resolved.source,
-      triggerReason: reason,
+      triggerReason,
     });
     this.deps.send({ type: 'status', state: 'thinking' });
 
@@ -356,13 +381,16 @@ export class LiveAssistSession {
           providerId: resolved.providerId,
           modelId: resolved.modelId,
           apiKey: resolved.apiKey,
-          transcripts: [...this.transcripts],
-          triggerReason: reason,
+          // KEY FIX: only the current turn's transcripts. The LLM no longer
+          // sees a 30-second rolling window of stale questions, so it can't
+          // answer something other than what was just asked.
+          transcripts: turn,
+          triggerReason,
           maxOutputTokens: MAX_OUTPUT_TOKENS,
         },
-        ac.signal,
+        // No abort controller — turns run to completion. New speech queues.
+        new AbortController().signal,
       )) {
-        if (ac.signal.aborted) break;
         if (chunk.type === 'token') {
           textAccum += chunk.text;
           this.deps.send({ type: 'hint-token', text: chunk.text });
@@ -373,15 +401,22 @@ export class LiveAssistSession {
         }
       }
 
-      // Truly empty responses + the "-" sentinel ("nothing to say") get suppressed.
       const trimmed = textAccum.trim();
       if (trimmed.length === 0 || trimmed === '-') {
-        log.info(`[fireHint] empty/sentinel response — suppressed`);
-        this.deps.send({ type: 'hint-end', usd: 0, inputTokens: lastUsage?.inputTokens ?? 0, outputTokens: lastUsage?.outputTokens ?? 0, stopReason: 'EMPTY' });
+        log.info(`[dispatch] empty/sentinel response — suppressed`);
+        this.deps.send({
+          type: 'hint-end',
+          usd: 0,
+          inputTokens: lastUsage?.inputTokens ?? 0,
+          outputTokens: lastUsage?.outputTokens ?? 0,
+          stopReason: 'EMPTY',
+        });
       } else {
-        const usd = lastUsage ? estimateHintCostUsd(resolved.modelId, lastUsage.inputTokens, lastUsage.outputTokens) : 0;
+        const usd = lastUsage
+          ? estimateHintCostUsd(resolved.modelId, lastUsage.inputTokens, lastUsage.outputTokens)
+          : 0;
         this.usdSession += usd;
-        log.info(`[fireHint] done — ${textAccum.length} chars, ${lastUsage?.inputTokens ?? 0}+${lastUsage?.outputTokens ?? 0} tokens, $${usd.toFixed(5)}`);
+        log.info(`[dispatch] done — ${textAccum.length} chars, ${lastUsage?.inputTokens ?? 0}+${lastUsage?.outputTokens ?? 0} tokens, $${usd.toFixed(5)}`);
         this.deps.send({
           type: 'hint-end',
           usd,
@@ -392,17 +427,36 @@ export class LiveAssistSession {
         this.deps.send({ type: 'cost', usdSession: this.usdSession });
       }
     } catch (err) {
-      if (ac.signal.aborted) {
-        // Cancelled by a newer trigger or session close — silent.
-      } else if (err instanceof LiveAssistError) {
+      if (err instanceof LiveAssistError) {
         this.sendError(err);
       } else {
         log.warn('hint stream errored', err);
         this.sendError(makeError('INTERNAL', 'Hint failed to generate.', { cause: err }));
       }
     } finally {
-      if (this.inflight === ac) this.inflight = null;
       if (!this.closed) this.deps.send({ type: 'status', state: 'listening' });
+      this.maybeFlushQueueOrIdle();
+    }
+  }
+
+  /**
+   * Called after a dispatch completes. If anything queued up during the
+   * call, those lines become the next turn and dispatch immediately. Otherwise
+   * we go back to idle and wait for new speech.
+   */
+  private maybeFlushQueueOrIdle(): void {
+    if (this.closed) return;
+    if (this.nextTurnQueue.length > 0) {
+      log.info(`[turn] flushing queued ${this.nextTurnQueue.length} line(s) as next turn`);
+      // Move queue into currentTurn and dispatch immediately. We don't wait
+      // for another quiet window because the queued speech already happened
+      // — making the user wait again would feel sluggish.
+      this.currentTurn = this.nextTurnQueue;
+      this.nextTurnQueue = [];
+      this.mode = 'dispatching';
+      void this.dispatchCurrentTurn('quiet-window');
+    } else {
+      this.mode = 'idle';
     }
   }
 
