@@ -282,6 +282,12 @@ function createOverlayWindow() {
     backgroundColor: '#00000000',
     alwaysOnTop: true,
     skipTaskbar: true,
+    // macOS draws a native drop shadow around the computed content bounds of
+    // transparent frameless windows. With multiple floating panels (input pill,
+    // bubble, portaled model menu), that bounding region grows as panels open
+    // and the OS shadow renders as a faint rectangular halo tracing around
+    // them. Disable it — each panel has its own CSS `shadow-2xl` for depth.
+    hasShadow: false,
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

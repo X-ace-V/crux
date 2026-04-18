@@ -240,9 +240,14 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const liveDim = liveActive && liveResolved ? liveResolved.source !== 'user-pref' : false;
 
   // Build the curated live-assist menu data on demand. Only used when liveActive.
+  // Filtered by availableProviderIds so a user without (say) an xAI key can't
+  // pick Grok — the backend resolver would silently fall back to the cheapest
+  // provider-with-key, which looks like a bug from the UI side.
   const liveCustomProviders: ModelProvider[] | undefined = useMemo(() => {
     if (!liveActive) return undefined;
+    const keyedSet = new Set(availableProviders?.filter((p) => p.hasKey).map((p) => p.id) ?? []);
     return (Object.keys(LIVE_ASSIST_AVAILABLE_MODELS) as LiveAssistProviderId[])
+      .filter((id) => keyedSet.has(id))
       .map((id) => {
         const base = MODEL_PROVIDERS.find((p) => p.id === id);
         if (!base) return null;
@@ -253,7 +258,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         } as ModelProvider;
       })
       .filter((p): p is ModelProvider => p !== null);
-  }, [liveActive]);
+  }, [liveActive, availableProviders]);
 
   const liveSelectedModel = liveActive && liveResolved
     ? { providerId: liveResolved.providerId, modelName: liveResolved.modelId }
