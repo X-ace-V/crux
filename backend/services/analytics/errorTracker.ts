@@ -1,13 +1,17 @@
 // services/analytics/errorTracker.ts
 // Public API for error capture. Computes a stable fingerprint (sha256 of message +
-// top stack frames) and dispatches to the registered sink. Also always records an
-// 'error.captured' event for the activity feed.
+// top stack frames) and dispatches to the registered sink.
 //
 // The actual database write + Discord webhook fires from writer.ts (hosted only).
 // On local, forwarder.ts receives the dispatch and forwards to hosted.
+//
+// Note: we deliberately do NOT mirror each capture as an `error.captured` event.
+// The `errors` table is the system of record — its upsert already deduplicates
+// by fingerprint and increments `count` on repeats, so a burst of the same
+// error from many users is one row, not thousands. Writing an event per
+// occurrence used to flood the events table during incidents.
 
 import crypto from 'crypto';
-import { event } from './event.js';
 import { dispatchError } from './collector.js';
 
 export interface ErrorContext {
@@ -39,22 +43,7 @@ const stringifyUnknown = (value: unknown): string => {
 const capture = (err: Error | unknown, context: ErrorContext = {}): string => {
   const error = err instanceof Error ? err : new Error(stringifyUnknown(err));
   const fingerprint = fingerprintError(error);
-
-  // Always also record as an event for the activity feed
-  event.record('error.captured', {
-    fingerprint,
-    message: error.message,
-    route: context.route,
-    metadata: context.metadata,
-  }, {
-    level: 'error',
-    user_id: context.user_id,
-    session_id: context.session_id,
-    request_id: context.request_id,
-  });
-
   void dispatchError(fingerprint, error, context);
-
   return fingerprint;
 };
 
