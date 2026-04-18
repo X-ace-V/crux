@@ -51,6 +51,8 @@ const OverlayLiveHintBubble = () => {
     isLive,
     state,
     liveMessages,
+    visionMessageIds,
+    watchingScreen,
     error,
     resolvedProvider,
     costUsd,
@@ -183,6 +185,14 @@ const OverlayLiveHintBubble = () => {
                   🎙 {sttEngine === 'deepgram' ? 'Deepgram' : 'Whisper'}
                 </span>
               )}
+              {watchingScreen && (
+                <span
+                  className="text-[10px] px-1.5 py-0.5 rounded-full bg-purple-500/20 text-purple-200 tracking-wide"
+                  title="Live Assist is watching your screen — frames are sent to the model only when you ask about what's on screen."
+                >
+                  👁 Watching
+                </span>
+              )}
               <span className="text-[10px] text-white/40 tabular-nums" title="Cost this session">
                 {formatUsd(costUsd)}
               </span>
@@ -212,7 +222,15 @@ const OverlayLiveHintBubble = () => {
               </div>
             ) : (
               liveMessages.map((msg) => (
-                <OverlayMessageBubble key={msg.messageId} message={msg} />
+                <div key={msg.messageId} className="relative">
+                  {msg.role === 'agent' && msg.messageId && visionMessageIds.has(msg.messageId) && (
+                    <div className="text-[10px] text-purple-300/80 mb-0.5 flex items-center gap-1">
+                      <span>👁</span>
+                      <span>used your screen to answer</span>
+                    </div>
+                  )}
+                  <OverlayMessageBubble message={msg} />
+                </div>
               ))
             )}
           </div>

@@ -594,18 +594,37 @@ ipcMain.handle('live-assist:stop', async () => {
 
 ipcMain.handle('live-assist:capture-frame', async () => {
   try {
+    // macOS gate: Screen Recording permission must be granted before
+    // desktopCapturer returns a non-empty thumbnail. Surface a clear error
+    // back to the renderer so it can show the "open System Settings" toast
+    // instead of silently capturing nothing.
+    if (process.platform === 'darwin') {
+      const status = systemPreferences.getMediaAccessStatus('screen');
+      if (status !== 'granted') {
+        return { error: 'screen-permission-denied', status };
+      }
+    }
+
+    // Multi-monitor: capture the display the cursor is currently on rather
+    // than always sources[0]. desktopCapturer's display_id field matches the
+    // string form of Electron screen API's display.id.
+    const cursor = screen.getCursorScreenPoint();
+    const activeDisplay = screen.getDisplayNearestPoint(cursor);
+
     const sources = await desktopCapturer.getSources({
       types: ['screen'],
       thumbnailSize: { width: 1280, height: 720 },
     });
-    if (sources.length === 0) return null;
-    const thumbnail = sources[0].thumbnail;
-    if (thumbnail.isEmpty()) return null;
+    if (sources.length === 0) return { error: 'no-sources' };
+    const matched = sources.find((s) => String(s.display_id) === String(activeDisplay.id));
+    const chosen = matched ?? sources[0];
+    const thumbnail = chosen.thumbnail;
+    if (thumbnail.isEmpty()) return { error: 'empty-thumbnail' };
     const jpegBuffer = thumbnail.toJPEG(60);
     return `data:image/jpeg;base64,${jpegBuffer.toString('base64')}`;
   } catch (err) {
     console.error('[LiveAssist] frame capture failed:', err);
-    return null;
+    return { error: 'capture-exception', message: err?.message || String(err) };
   }
 });
 

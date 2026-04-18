@@ -16,7 +16,8 @@ export type LiveAssistEvent =
   | { type: 'error'; code: LiveAssistErrorCode | string; message: string; terminal: boolean; providerId?: string }
   | { type: 'provider-resolved'; providerId: string; modelId: string; source: string }
   | { type: 'stt-engine'; engine: 'whisper' | 'deepgram'; reason?: 'pref' | 'auto' | 'fallback' }
-  | { type: 'hint-start'; providerId: string; modelId: string; source: string; triggerReason: string }
+  | { type: 'frame-ack'; hash: string; ageMs: number }
+  | { type: 'hint-start'; providerId: string; modelId: string; source: string; triggerReason: string; usedFrame: boolean }
   | { type: 'hint-token'; text: string }
   | { type: 'hint-end'; usd: number; inputTokens: number; outputTokens: number; stopReason: string }
   | { type: 'cost'; usdSession: number };
@@ -180,6 +181,14 @@ export class LiveAssistClient {
     try { this.ws.send(JSON.stringify({ type: 'manual-trigger' })); } catch { /* ignore */ }
   }
 
+  /** Push a screen frame to the backend. Used by ScreenCaptureLoop on pHash change. */
+  sendFrame(payload: { jpegBase64: string; hash: string; width: number; height: number; capturedAt: number }): void {
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    try {
+      this.ws.send(JSON.stringify({ type: 'frame', ...payload }));
+    } catch { /* socket closed mid-flight; capture loop will retry next tick */ }
+  }
+
   /** Tell the backend to re-resolve the active provider (after a pref change). */
   refreshResolved(): void {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
@@ -275,6 +284,14 @@ export class LiveAssistClient {
           modelId: String(msg.modelId || ''),
           source: String(msg.source || 'auto-cheapest'),
           triggerReason: String(msg.triggerReason || 'manual'),
+          usedFrame: Boolean(msg.usedFrame),
+        });
+        break;
+      case 'frame-ack':
+        this.emit({
+          type: 'frame-ack',
+          hash: String(msg.hash || ''),
+          ageMs: Number(msg.ageMs || 0),
         });
         break;
       case 'hint-token':

@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LiveAssistClient, type LiveAssistEvent } from '../lib/liveAssistClient';
 import { toUiError, type UiError, type LiveAssistErrorCode } from '../lib/liveAssistErrors';
 import { isLiveAssistProvider, type LiveAssistProviderId } from '../lib/liveAssistProviders';
+import { ScreenCaptureLoop } from '../lib/screenCaptureLoop';
 import { fetchProviders } from '../api/coworkApi';
 import { saveLiveAssistPrefs, fetchLiveAssistPrefs } from '../api/liveAssistApi';
 import { useCowork } from '../context/CoworkContext';
@@ -53,6 +54,12 @@ export interface UseLiveAssistReturn {
   useDeepgramPref: UseDeepgramPref;
   /** Chat-style list of {user transcript, agent hint} message pairs. */
   liveMessages: Message[];
+  /** Agent message IDs that included a screen frame in their LLM call. */
+  visionMessageIds: ReadonlySet<string>;
+  /** True when the screen-capture loop is actively shipping frames to the backend. */
+  watchingScreen: boolean;
+  /** Latest screen-capture error (typically permission denied), null if all is well. */
+  screenError: string | null;
   error: UiError | null;
   resolvedProvider: ResolvedProviderInfo | null;
   costUsd: number;
@@ -95,6 +102,14 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const pendingTranscriptsRef = useRef<{ stream: 'mic' | 'sys'; text: string }[]>([]);
   const currentAssistantIdRef = useRef<string | null>(null);
   const messageCounterRef = useRef(0);
+
+  // Screen capture state — loop runs while live; visionMessageIds remembers
+  // which agent messages were generated with a frame attached so the UI can
+  // render the 👁 indicator.
+  const captureLoopRef = useRef<ScreenCaptureLoop | null>(null);
+  const [visionMessageIds, setVisionMessageIds] = useState<Set<string>>(() => new Set());
+  const [watchingScreen, setWatchingScreen] = useState(false);
+  const [screenError, setScreenError] = useState<string | null>(null);
 
   const nextMessageId = useCallback((): string => {
     messageCounterRef.current += 1;
@@ -181,12 +196,27 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
           messageId: assistantId,
           isStreaming: true,
         });
+        // If the dispatcher attached a screen frame, mark this agent message
+        // so the UI can render the 👁 "saw screen" badge.
+        if (ev.usedFrame) {
+          setVisionMessageIds((prev) => {
+            const next = new Set(prev);
+            next.add(assistantId);
+            return next;
+          });
+        }
         setLiveMessages((prev) => {
           const next = [...prev, ...additions];
           return next.length > MAX_LIVE_MESSAGES
             ? next.slice(next.length - MAX_LIVE_MESSAGES)
             : next;
         });
+        break;
+      }
+      case 'frame-ack': {
+        // Backend confirmed it received and cached the frame. We could surface
+        // ageMs to the UI but for now this just unblocks the watching state.
+        if (!watchingScreen) setWatchingScreen(true);
         break;
       }
       case 'hint-token': {
@@ -274,18 +304,48 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
       captureSystemAudio: Boolean(startRes.hasLoopback),
       mainAgentProviderId,
     });
-  }, [handleEvent, mainAgentProviderId, refreshKeyAvailability]);
+
+    // Bring up the 1 fps screen-capture loop. Frames only ship when their
+    // perceptual hash changes meaningfully. Backend caches one frame and
+    // attaches it to LLM calls when the turn references the screen.
+    if (hasElectron()) {
+      try {
+        const loop = new ScreenCaptureLoop({
+          captureFrame: () => (window as any).electronAPI.liveAssist.captureFrame(),
+          sendFrame: (payload) => clientRef.current?.sendFrame(payload),
+          onError: (err) => {
+            const msg = err?.message || String(err);
+            setScreenError(msg);
+            // Permission denied is the most common hard-fail on macOS.
+            if (/permission|denied/i.test(msg)) {
+              setError(toUiError('SCREEN_PERM_REVOKED', msg));
+            }
+          },
+        });
+        captureLoopRef.current = loop;
+        loop.start();
+        setScreenError(null);
+      } catch (err: any) {
+        setScreenError(err?.message || 'Screen capture unavailable');
+      }
+    }
+  }, [handleEvent, mainAgentProviderId, refreshKeyAvailability, watchingScreen]);
 
   const stop = useCallback(async (): Promise<void> => {
     const c = clientRef.current;
     clientRef.current = null;
     if (c) await c.stop();
+    try { captureLoopRef.current?.stop(); } catch { /* ignore */ }
+    captureLoopRef.current = null;
     try {
       if (hasElectron()) await (window as any).electronAPI.liveAssist.stop();
     } catch { /* ignore */ }
     pendingTranscriptsRef.current = [];
     currentAssistantIdRef.current = null;
     setLiveMessages([]);
+    setVisionMessageIds(new Set());
+    setWatchingScreen(false);
+    setScreenError(null);
     setResolvedProvider(null);
     setSttEngine(null);
     setCostUsd(0);
@@ -352,7 +412,8 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
 
   return {
     state, isLive, keyCheckDone, noKey, hasDeepgramKey, sttEngine, useDeepgramPref,
-    liveMessages, error, resolvedProvider, costUsd,
+    liveMessages, visionMessageIds, watchingScreen, screenError,
+    error, resolvedProvider, costUsd,
     start, stop, toggle, manualTrigger, setProviderPref, setUseDeepgram,
     dismissError, refreshKeyAvailability,
   };
