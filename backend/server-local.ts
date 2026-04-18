@@ -36,6 +36,7 @@ import { healthRoute } from './routes/health.js';
 import { registerLocalRoutes } from './routes/local.js';
 import { globalState } from './state.js';
 import { warmUpWhisper } from './services/localWhisper.js';
+import { warmUpLiveAssist } from './services/liveAssist/index.js';
 import { ensureCruxRootDir } from './services/storage/storage.js';
 import { initDatabase, runDbContextSync } from './services/storage/database.js';
 import { markUserActive, onUserActivated } from './services/storage/activeUsers.js';
@@ -113,6 +114,10 @@ await fastify.register(multipart, {
   limits: { fileSize: MAX_UPLOAD_SIZE_BYTES },
 });
 
+// WebSocket plugin must be registered BEFORE listen(); route handlers with
+// { websocket: true } attach into the upgrade pipeline this plugin installs.
+await fastify.register(import('@fastify/websocket'));
+
 await fastify.register(rateLimit, {
   max: GLOBAL_RATE_LIMIT.max,
   timeWindow: GLOBAL_RATE_LIMIT.timeWindow,
@@ -181,6 +186,7 @@ fastify.get('/api/health', { config: { rateLimit: false } }, healthRoute);
 registerLocalRoutes(fastify);
 
 warmUpWhisper();
+warmUpLiveAssist();
 
 // ── Startup ──
 // Electron passes ENCRYPTION_KEY via env (per-install key from safeStorage —

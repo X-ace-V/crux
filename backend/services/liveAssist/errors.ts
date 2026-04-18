@@ -1,0 +1,121 @@
+// services/liveAssist/errors.ts
+// Error taxonomy for live-assist. Every failure in the pipeline is normalized
+// to one of these codes before reaching the renderer, so the UI can show a
+// specific human-readable message and an appropriate action.
+
+export type LiveAssistErrorCode =
+  | 'NO_KEY'              // no provider key configured
+  | 'INVALID_KEY'         // 401/403 from provider
+  | 'RATE_LIMIT'          // 429 from provider
+  | 'QUOTA_EXCEEDED'      // 402 or provider-specific balance error
+  | 'MODEL_UNAVAILABLE'   // 404 on model / model retired
+  | 'NETWORK'             // DNS / ECONNREFUSED / offline
+  | 'TIMEOUT'             // provider took too long
+  | 'CONTENT_POLICY'      // model refused
+  | 'EMPTY_RESPONSE'      // model returned nothing usable
+  | 'CANCELLED'           // client aborted or newer trigger fired
+  | 'AUDIO_DEVICE_LOST'   // mic/loopback disconnected
+  | 'SCREEN_PERM_REVOKED' // macOS Screen Recording perm gone
+  | 'WHISPER_LOAD_FAILED' // local STT model failed to load
+  | 'VAD_LOAD_FAILED'     // Silero VAD model failed to load
+  | 'WS_CLOSED'           // client socket closed unexpectedly
+  | 'INTERNAL';           // unexpected — full stack goes to errorTracker
+
+export interface LiveAssistErrorShape {
+  code: LiveAssistErrorCode;
+  message: string;          // short, user-facing
+  providerId?: string;      // provider the failure came from, when applicable
+  retryAfterMs?: number;    // suggested wait before retrying (rate limit)
+  terminal: boolean;        // true → session must stop; false → degraded, keep going
+  cause?: unknown;          // original error for logs only, never surfaced
+}
+
+export class LiveAssistError extends Error implements LiveAssistErrorShape {
+  code: LiveAssistErrorCode;
+  providerId?: string;
+  retryAfterMs?: number;
+  terminal: boolean;
+  cause?: unknown;
+
+  constructor(shape: LiveAssistErrorShape) {
+    super(shape.message);
+    this.name = 'LiveAssistError';
+    this.code = shape.code;
+    this.providerId = shape.providerId;
+    this.retryAfterMs = shape.retryAfterMs;
+    this.terminal = shape.terminal;
+    this.cause = shape.cause;
+  }
+
+  toJSON(): LiveAssistErrorShape {
+    return {
+      code: this.code,
+      message: this.message,
+      providerId: this.providerId,
+      retryAfterMs: this.retryAfterMs,
+      terminal: this.terminal,
+    };
+  }
+}
+
+const TERMINAL_CODES: ReadonlySet<LiveAssistErrorCode> = new Set([
+  'NO_KEY',
+  'INVALID_KEY',
+  'QUOTA_EXCEEDED',
+  'SCREEN_PERM_REVOKED',
+  'WHISPER_LOAD_FAILED',
+  'VAD_LOAD_FAILED',
+]);
+
+export const isTerminal = (code: LiveAssistErrorCode): boolean => TERMINAL_CODES.has(code);
+
+export const makeError = (
+  code: LiveAssistErrorCode,
+  message: string,
+  extras: Partial<Omit<LiveAssistErrorShape, 'code' | 'message' | 'terminal'>> = {},
+): LiveAssistError => {
+  return new LiveAssistError({
+    code,
+    message,
+    terminal: isTerminal(code),
+    ...extras,
+  });
+};
+
+// HTTP-status-to-error-code for the 4 provider HTTP paths. Keeps the logic in one place.
+export const classifyProviderHttpError = (
+  providerId: string,
+  status: number,
+  body?: unknown,
+): LiveAssistError => {
+  if (status === 401 || status === 403) {
+    return makeError('INVALID_KEY', `Your ${providerId} API key is invalid or expired.`, { providerId, cause: body });
+  }
+  if (status === 429) {
+    return makeError('RATE_LIMIT', `${providerId} is rate-limiting — pausing briefly.`, { providerId, retryAfterMs: 30_000, cause: body });
+  }
+  if (status === 402) {
+    return makeError('QUOTA_EXCEEDED', `Your ${providerId} account is out of credit.`, { providerId, cause: body });
+  }
+  if (status === 404) {
+    return makeError('MODEL_UNAVAILABLE', `The live-assist model is not available on ${providerId}.`, { providerId, cause: body });
+  }
+  if (status >= 500) {
+    return makeError('NETWORK', `${providerId} is temporarily unavailable.`, { providerId, retryAfterMs: 5_000, cause: body });
+  }
+  return makeError('INTERNAL', `Unexpected ${status} from ${providerId}.`, { providerId, cause: body });
+};
+
+export const classifyNetworkError = (providerId: string, err: unknown): LiveAssistError => {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/timeout|ETIMEDOUT|ESOCKETTIMEDOUT/i.test(msg)) {
+    return makeError('TIMEOUT', `${providerId} took too long to respond.`, { providerId, cause: err });
+  }
+  if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|network/i.test(msg)) {
+    return makeError('NETWORK', `Could not reach ${providerId}. Check your connection.`, { providerId, cause: err });
+  }
+  if (/abort|cancel/i.test(msg)) {
+    return makeError('CANCELLED', 'Hint cancelled.', { providerId, cause: err });
+  }
+  return makeError('INTERNAL', `Unexpected error talking to ${providerId}.`, { providerId, cause: err });
+};
