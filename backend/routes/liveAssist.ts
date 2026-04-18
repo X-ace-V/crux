@@ -101,6 +101,22 @@ export const registerLiveAssistRoute = (fastify: FastifyInstance): void => {
           void session.feedPcm(msg.stream, samples);
           break;
         }
+        case 'frame': {
+          // Renderer pushes a screen frame whenever its perceptual hash
+          // changes. Payload: { jpegBase64, hash, width, height, sensitive? }.
+          // No data URL prefix — pure base64. The session caches it; the
+          // dispatcher decides per-turn whether to attach it.
+          if (typeof msg.jpegBase64 !== 'string' || typeof msg.hash !== 'string') return;
+          session.ingestFrame({
+            jpegBase64: msg.jpegBase64,
+            hash: msg.hash,
+            width: typeof msg.width === 'number' ? msg.width : 0,
+            height: typeof msg.height === 'number' ? msg.height : 0,
+            capturedAt: typeof msg.capturedAt === 'number' ? msg.capturedAt : Date.now(),
+            sensitive: msg.sensitive === true,
+          });
+          break;
+        }
         case 'set-context': {
           // Renderer pushes its current main-agent provider so the resolver's
           // rule 3 ("mirror normal-mode provider") has data. Optional — null

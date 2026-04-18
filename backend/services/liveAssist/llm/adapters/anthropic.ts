@@ -44,6 +44,20 @@ export class AnthropicAdapter implements LLMClient {
   readonly providerId: LiveAssistProviderId = 'anthropic';
 
   async *streamHint(req: HintRequest, signal: AbortSignal): AsyncIterable<HintChunk> {
+    // Vision: Claude takes images as content blocks in a multimodal user
+    // message. Order matters — image blocks first, text last is recommended.
+    type AnthropicContentBlock =
+      | { type: 'text'; text: string }
+      | { type: 'image'; source: { type: 'base64'; media_type: string; data: string } };
+    const userContent: AnthropicContentBlock[] = req.frameJpegBase64
+      ? [
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: req.frameJpegBase64 } },
+          { type: 'text', text: buildUserText(req.transcripts, req.triggerReason) },
+        ]
+      : [
+          { type: 'text', text: buildUserText(req.transcripts, req.triggerReason) },
+        ];
+
     const body = {
       model: req.modelId,
       max_tokens: req.maxOutputTokens,
@@ -51,7 +65,7 @@ export class AnthropicAdapter implements LLMClient {
       stream: true,
       temperature: 0.7,
       messages: [
-        { role: 'user', content: buildUserText(req.transcripts, req.triggerReason) },
+        { role: 'user', content: userContent },
       ],
     };
 

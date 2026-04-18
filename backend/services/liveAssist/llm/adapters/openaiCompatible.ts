@@ -69,6 +69,24 @@ export class OpenAICompatibleAdapter implements LLMClient {
 
   async *streamHint(req: HintRequest, signal: AbortSignal): AsyncIterable<HintChunk> {
     const cfg = VARIANTS[this.variant];
+
+    // Vision: OpenAI-compat (incl. xAI Grok and OpenRouter) takes images as
+    // image_url content blocks alongside text. We pass the JPEG as a data URL
+    // since base64 is the most universally accepted form. detail=auto lets
+    // each provider's vision pipeline pick the right downsampling.
+    const userContent: any = req.frameJpegBase64
+      ? [
+          { type: 'text', text: buildUserText(req.transcripts, req.triggerReason) },
+          {
+            type: 'image_url',
+            image_url: {
+              url: `data:image/jpeg;base64,${req.frameJpegBase64}`,
+              detail: 'auto',
+            },
+          },
+        ]
+      : buildUserText(req.transcripts, req.triggerReason);
+
     const body = {
       model: req.modelId,
       stream: true,
@@ -81,7 +99,7 @@ export class OpenAICompatibleAdapter implements LLMClient {
       stream_options: { include_usage: true },
       messages: [
         { role: 'system', content: LIVE_ASSIST_SYSTEM_PROMPT },
-        { role: 'user', content: buildUserText(req.transcripts, req.triggerReason) },
+        { role: 'user', content: userContent },
       ],
     };
 

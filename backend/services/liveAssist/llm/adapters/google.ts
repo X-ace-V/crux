@@ -56,9 +56,20 @@ export class GoogleAdapter implements LLMClient {
 
   async *streamHint(req: HintRequest, signal: AbortSignal): AsyncIterable<HintChunk> {
     const url = `${BASE}/models/${encodeURIComponent(req.modelId)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(req.apiKey)}`;
+
+    // Vision: Gemini takes inline image bytes via inlineData parts. The image
+    // and text live in the SAME parts array (one user turn). ~258 tokens per
+    // image regardless of size, so the cost is fixed.
+    const userParts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [
+      { text: buildUserText(req.transcripts, req.triggerReason) },
+    ];
+    if (req.frameJpegBase64) {
+      userParts.push({ inlineData: { mimeType: 'image/jpeg', data: req.frameJpegBase64 } });
+    }
+
     const body = {
       systemInstruction: { parts: [{ text: LIVE_ASSIST_SYSTEM_PROMPT }] },
-      contents: [{ role: 'user', parts: [{ text: buildUserText(req.transcripts, req.triggerReason) }] }],
+      contents: [{ role: 'user', parts: userParts }],
       generationConfig: {
         maxOutputTokens: req.maxOutputTokens,
         temperature: 0.7,

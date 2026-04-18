@@ -13,6 +13,7 @@ import { warmUpVad } from './vadWorker.js';
 import { warmUpWhisper } from '../localWhisper.js';
 import { getProviderKey } from '../storage/apiKeys.js';
 import { readUserLiveAssistPrefs } from './userPrefs.js';
+import { FrameStore, type CachedFrame } from './frameStore.js';
 import { createLogger } from '../../utils/logger.js';
 import { LiveAssistError, makeError } from './errors.js';
 import {
@@ -23,6 +24,11 @@ import {
 } from './llm/index.js';
 import { isLiveAssistProvider } from './llm/types.js';
 import type { TriggerReason, TranscriptLine } from './llm/types.js';
+
+// "Visual" turn detection: words/phrases that suggest the user is asking
+// about something on their screen. When the current turn matches, we attach
+// the latest cached frame to the LLM call.
+const VISUAL_REFERENCE_PATTERN = /\b(this|that|these|those|here|screen|page|tab|window|see|look|show|shown|displayed|visible|on (?:my|the) (?:screen|display|monitor)|what(?:'s| is) (?:on|in) (?:my|the)|what am i (?:looking at|seeing)|read|reading|open|highlighted|error|exception|stack ?trace|code|button|menu|dialog|popup|image|picture|chart|graph|diagram|table|form|field|video|webpage|document)\b/i;
 
 /**
  * Minimal subset of what we need from any STT engine. Both
@@ -56,7 +62,8 @@ export type LiveAssistOutbound =
   | { type: 'error'; code: string; message: string; terminal: boolean; providerId?: string; retryAfterMs?: number }
   | { type: 'provider-resolved'; providerId: string; modelId: string; source: string }
   | { type: 'stt-engine'; engine: SttEngineKind; reason?: 'pref' | 'auto' | 'fallback' }
-  | { type: 'hint-start'; providerId: string; modelId: string; source: string; triggerReason: TriggerReason }
+  | { type: 'frame-ack'; hash: string; ageMs: number }
+  | { type: 'hint-start'; providerId: string; modelId: string; source: string; triggerReason: TriggerReason; usedFrame: boolean }
   | { type: 'hint-token'; text: string }
   | { type: 'hint-end'; usd: number; inputTokens: number; outputTokens: number; stopReason: string }
   | { type: 'cost'; usdSession: number };
@@ -78,6 +85,10 @@ export class LiveAssistSession {
   private mainAgentProviderHint: string | undefined;
   private lastResolved: ResolvedProvider | null = null;
   private usdSession = 0;
+
+  // Latest screen frame, pushed by the renderer over WS. The dispatcher
+  // attaches it to LLM calls when the current turn references the screen.
+  private frameStore = new FrameStore();
 
   // Turn-based dispatch state machine.
   //   - 'idle'        : no speech accumulated, no LLM call running.
@@ -288,8 +299,28 @@ export class LiveAssistSession {
     this.currentTurn = [];
     this.nextTurnQueue = [];
     this.mode = 'idle';
+    this.frameStore.clear();
     this.mic.reset();
     this.sys.reset();
+  }
+
+  /**
+   * Renderer pushes a fresh screen frame whenever its perceptual hash differs
+   * from the previously sent one. We just cache it; the next dispatch decides
+   * whether to actually attach it to the LLM call.
+   */
+  ingestFrame(frame: CachedFrame): void {
+    if (this.closed) return;
+    const ok = this.frameStore.set(frame);
+    if (!ok) {
+      log.warn(`[frame] rejected — payload too large (${frame.jpegBase64.length} bytes)`);
+      return;
+    }
+    this.deps.send({
+      type: 'frame-ack',
+      hash: frame.hash,
+      ageMs: Date.now() - frame.capturedAt,
+    });
   }
 
   // ── internals ──
@@ -361,7 +392,16 @@ export class LiveAssistSession {
     const resolved = this.lastResolved;
     const triggerReason: TriggerReason = reason === 'quiet-window' ? 'sys-speech-end' : reason;
 
-    log.info(`[dispatch] → ${resolved.providerId}/${resolved.modelId} reason=${reason} turn=${turn.length} lines: ${turn.map(t => `[${t.stream}]${t.text.slice(0, 40)}`).join(' | ')}`);
+    // Visual context: if the current turn references the screen, attach the
+    // latest cached frame. Sensitive frames (flagged by the renderer) are
+    // never attached even if the turn asks about the screen.
+    const turnText = turn.map((t) => t.text).join(' ');
+    const looksVisual = VISUAL_REFERENCE_PATTERN.test(turnText);
+    const cachedFrame = looksVisual ? this.frameStore.get() : null;
+    const usedFrame = !!cachedFrame && !cachedFrame.sensitive;
+    const frameJpegBase64 = usedFrame ? cachedFrame!.jpegBase64 : undefined;
+
+    log.info(`[dispatch] → ${resolved.providerId}/${resolved.modelId} reason=${reason} turn=${turn.length} lines visual=${looksVisual} frame=${usedFrame ? 'attached' : 'no'}: ${turn.map(t => `[${t.stream}]${t.text.slice(0, 40)}`).join(' | ')}`);
 
     this.deps.send({
       type: 'hint-start',
@@ -369,6 +409,7 @@ export class LiveAssistSession {
       modelId: resolved.modelId,
       source: resolved.source,
       triggerReason,
+      usedFrame,
     });
     this.deps.send({ type: 'status', state: 'thinking' });
 
@@ -387,6 +428,7 @@ export class LiveAssistSession {
           transcripts: turn,
           triggerReason,
           maxOutputTokens: MAX_OUTPUT_TOKENS,
+          frameJpegBase64,
         },
         // No abort controller — turns run to completion. New speech queues.
         new AbortController().signal,
