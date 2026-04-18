@@ -84,7 +84,10 @@ const isMcpOauthDrainRoute = (requestUrl: string): boolean => {
 };
 
 const isAnalyticsIngestRoute = (requestUrl: string): boolean => {
-  return requestUrl === '/api/analytics/events' || requestUrl.startsWith('/api/analytics/events?');
+  return requestUrl === '/api/analytics/events'
+    || requestUrl.startsWith('/api/analytics/events?')
+    || requestUrl === '/api/analytics/errors'
+    || requestUrl.startsWith('/api/analytics/errors?');
 };
 
 const isInternalRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/internal/');

@@ -17,7 +17,7 @@ import {
   opencodeOAuthCallbackRoute,
 } from './mcp/mcp.js';
 import { oauthDrainRoute } from './mcp/drain.js';
-import { analyticsEventsRoute } from './analytics.js';
+import { analyticsEventsRoute, analyticsErrorsRoute } from './analytics.js';
 import { registerChannelRoutes } from './channels.js';
 import { registerPairRoutes } from './pair.js';
 import { rl } from '../middleware/rateLimit.js';
@@ -45,6 +45,7 @@ export const registerHostedRoutes = (fastify: FastifyInstance): void => {
   // forwarder. Bearer JWT authenticated, rate-limit disabled (batches can
   // burst after reconnect draining the offline queue). ──
   fastify.post('/api/analytics/events', { config: { rateLimit: false } }, analyticsEventsRoute);
+  fastify.post('/api/analytics/errors', { config: { rateLimit: false } }, analyticsErrorsRoute);
 
   // ── Channels (TG/Discord/WA bot tokens, 24/7 presence, public webhooks) ──
   registerChannelRoutes(fastify);
