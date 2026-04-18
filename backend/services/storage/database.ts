@@ -73,6 +73,14 @@ const active = (): UserDbConnection => {
 };
 
 /**
+ * Public escape hatch for services that need raw SQL access to the active
+ * user's DB (e.g. live-assist sessionStore writes its own custom queries
+ * rather than bloating this file with a dozen one-off prepared statements).
+ * Caller MUST already be inside a runWithUserDb / Fastify hook scope.
+ */
+export const getActiveUserDb = (): Database.Database => active().db;
+
+/**
  * Run `fn` inside a DB context bound to `username`. Ensures the connection
  * exists, then enters an AsyncLocalStorage scope so all subsequent `active()`
  * calls inside `fn` (including across awaits) resolve to this user's database.
@@ -623,9 +631,13 @@ export const getSession = async (id: string): Promise<ChatSession | null> => {
 };
 
 export const getAllSessions = async (): Promise<ChatSession[]> => {
-  const { stmts } = active();
-  const rows = stmts.getAllSessions.all() as any[];
-  // For listing, don't load messages (performance)
+  const { db } = active();
+  // Live-assist sessions are excluded — they have their own dedicated
+  // listing endpoint (/api/live-assist/sessions). Mixing them into the
+  // generic getAll would leak them into normal-agent UIs.
+  const rows = db.prepare(
+    `SELECT * FROM sessions WHERE mode != 'live-assist' ORDER BY created_at DESC`,
+  ).all() as any[];
   return rows.map(row => rowToSession(row, []));
 };
 
@@ -641,7 +653,10 @@ export const getSessionsPaginated = async (
     (SELECT m.content FROM messages m WHERE m.session_id = s.id AND m.role = 'user' ORDER BY m.rowid ASC LIMIT 1) AS first_message
     FROM sessions s`;
 
-  const conditions: string[] = ['s.user_id = ?'];
+  // Live-assist sessions live in the same `sessions` table but are managed
+  // entirely by the live-assist module — they must NEVER appear in the
+  // normal-agent chat history (sidebar, overlay normal-mode search).
+  const conditions: string[] = ["s.user_id = ?", "s.mode != 'live-assist'"];
   const params: any[] = [userId];
 
   if (cursor) {

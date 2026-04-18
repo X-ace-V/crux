@@ -14,6 +14,14 @@ import { warmUpWhisper } from '../localWhisper.js';
 import { getProviderKey } from '../storage/apiKeys.js';
 import { readUserLiveAssistPrefs } from './userPrefs.js';
 import { FrameStore, type CachedFrame } from './frameStore.js';
+import {
+  newSessionId,
+  appendTurn as persistTurn,
+  loadSessionMessages,
+  dropIfEmpty,
+  updateLiveSessionTitle,
+  type LiveAssistMessage,
+} from './sessionStore.js';
 import { createLogger } from '../../utils/logger.js';
 import { LiveAssistError, makeError } from './errors.js';
 import {
@@ -24,6 +32,8 @@ import {
 } from './llm/index.js';
 import { isLiveAssistProvider } from './llm/types.js';
 import type { TriggerReason, TranscriptLine } from './llm/types.js';
+import { runWithUserDb } from '../storage/database.js';
+import { generateTitle } from '../ai/titleGenerator.js';
 
 // "Visual" turn detection: words/phrases that suggest the user is asking
 // about something on their screen. When the current turn matches, we attach
@@ -66,7 +76,11 @@ export type LiveAssistOutbound =
   | { type: 'hint-start'; providerId: string; modelId: string; source: string; triggerReason: TriggerReason; usedFrame: boolean }
   | { type: 'hint-token'; text: string }
   | { type: 'hint-end'; usd: number; inputTokens: number; outputTokens: number; stopReason: string }
-  | { type: 'cost'; usdSession: number };
+  | { type: 'cost'; usdSession: number }
+  // Session lifecycle (added in B4)
+  | { type: 'session-ready'; sessionId: string; title: string | null; messages: LiveAssistMessage[] }
+  | { type: 'title-update'; sessionId: string; title: string }
+  | { type: 'audio-paused'; paused: boolean };
 
 export interface LiveAssistSessionDeps {
   userId: string;
@@ -89,6 +103,16 @@ export class LiveAssistSession {
   // Latest screen frame, pushed by the renderer over WS. The dispatcher
   // attaches it to LLM calls when the current turn references the screen.
   private frameStore = new FrameStore();
+
+  // Persistence + history. currentSessionId is generated immediately so the
+  // renderer has something to display, but the session ROW is lazy-created
+  // on first appendTurn — toggling on/off without speaking leaves no DB row.
+  // loadedHistory carries prior messages on resume so the dispatcher can
+  // include them as context.
+  private currentSessionId: string = newSessionId();
+  private loadedHistory: LiveAssistMessage[] = [];
+  private titleGenerated = false;
+  private audioPaused = false;
 
   // Turn-based dispatch state machine.
   //   - 'idle'        : no speech accumulated, no LLM call running.
@@ -136,12 +160,84 @@ export class LiveAssistSession {
       this.deps.send({ type: 'ready' });
       this.deps.send({ type: 'status', state: 'listening' });
       this.publishResolved();
+      this.publishSessionReady();
     } catch (err) {
       const e = err instanceof LiveAssistError
         ? err
         : makeError('INTERNAL', 'Live Assist failed to publish ready state.', { cause: err });
       this.sendError(e);
       throw e;
+    }
+  }
+
+  /**
+   * End the current session (drop empty rows) and start a fresh in-memory
+   * session id. The renderer hits this from the "new chat" button while live
+   * mode is active. No DB row is created until the first turn dispatches.
+   */
+  async newSession(): Promise<void> {
+    if (this.closed) return;
+    await this.endActiveSession();
+    this.currentSessionId = newSessionId();
+    this.loadedHistory = [];
+    this.titleGenerated = false;
+    this.usdSession = 0;
+    this.deps.send({ type: 'cost', usdSession: 0 });
+    this.publishSessionReady();
+  }
+
+  /**
+   * Resume a past session. Loads its messages from DB (so the renderer can
+   * show the prior chat) and seeds loadedHistory so the next turn's LLM call
+   * gets the conversation context.
+   */
+  async resumeSession(sessionId: string): Promise<void> {
+    if (this.closed) return;
+    await this.endActiveSession();
+    this.currentSessionId = sessionId;
+    try {
+      const messages = await runWithUserDb(this.deps.userId, () =>
+        loadSessionMessages(sessionId, this.deps.userId),
+      );
+      this.loadedHistory = messages;
+      // Skip title generation if title already exists (most resumed sessions).
+      this.titleGenerated = messages.length > 0;
+      this.usdSession = 0;
+      this.deps.send({ type: 'cost', usdSession: 0 });
+      this.publishSessionReady();
+    } catch (err) {
+      log.warn(`resume failed for ${sessionId}`, err);
+      this.sendError(makeError('INTERNAL', 'Could not load that session.', { cause: err }));
+    }
+  }
+
+  /**
+   * Pause audio capture without tearing down the WS. While paused, all
+   * incoming PCM chunks are dropped server-side (renderer also stops sending,
+   * but defense-in-depth). Triggered by the user's mic-toggle button or
+   * Cmd/Ctrl+M hotkey.
+   */
+  setAudioPaused(paused: boolean): void {
+    if (this.audioPaused === paused) return;
+    this.audioPaused = paused;
+    this.deps.send({ type: 'audio-paused', paused });
+  }
+
+  /**
+   * Renderer typed text in the input pill and hit send. Treat it as a USER
+   * turn that bypasses the quiet window — dispatch immediately. If a hint is
+   * already streaming, it queues onto nextTurnQueue like any other transcript.
+   */
+  submitTextInput(text: string): void {
+    if (this.closed) return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    this.handleNewTranscript({ stream: 'mic', text: trimmed, endedAt: Date.now() });
+    // Bypass the quiet window — the user explicitly hit send, no need to wait
+    // 500ms for "more speech".
+    if (this.mode === 'collecting') {
+      this.clearQuietTimer();
+      void this.dispatchCurrentTurn('manual');
     }
   }
 
@@ -241,7 +337,7 @@ export class LiveAssistSession {
   }
 
   async feedPcm(stream: 'mic' | 'sys', samples: Float32Array): Promise<void> {
-    if (this.closed) return;
+    if (this.closed || this.audioPaused) return;
     const target = stream === 'mic' ? this.mic : this.sys;
     try {
       await target.feed(samples);
@@ -302,6 +398,103 @@ export class LiveAssistSession {
     this.frameStore.clear();
     this.mic.reset();
     this.sys.reset();
+    // Best-effort drop of empty session row (fire-and-forget).
+    void this.endActiveSession().catch(() => undefined);
+  }
+
+  /**
+   * If the active session has zero turns persisted, drop it from the DB.
+   * Idempotent — safe to call from newSession(), resumeSession(), close(),
+   * and the WS close handler.
+   */
+  private async endActiveSession(): Promise<void> {
+    const id = this.currentSessionId;
+    const userId = this.deps.userId;
+    try {
+      await runWithUserDb(userId, () => { dropIfEmpty(id, userId); });
+    } catch (err) {
+      log.warn(`endActiveSession dropIfEmpty failed for ${id}`, err);
+    }
+  }
+
+  private publishSessionReady(): void {
+    this.deps.send({
+      type: 'session-ready',
+      sessionId: this.currentSessionId,
+      title: null,
+      messages: this.loadedHistory,
+    });
+  }
+
+  /**
+   * Walk loadedHistory newest-to-oldest accumulating until ~2000 tokens worth
+   * of characters (rough 4-chars-per-token approximation). The result is
+   * returned in chronological order so the LLM reads it naturally.
+   *
+   * Each prior agent message gets the [AGENT] tag so the model can tell its
+   * own past replies apart from the user's prior speech.
+   */
+  private buildPriorContextLines(): TranscriptLine[] {
+    if (this.loadedHistory.length === 0) return [];
+    const CHAR_BUDGET = 8_000; // ~2000 tokens
+    const picked: LiveAssistMessage[] = [];
+    let used = 0;
+    for (let i = this.loadedHistory.length - 1; i >= 0; i--) {
+      const msg = this.loadedHistory[i];
+      const len = (msg.content || '').length + 16; // 16-char overhead for label
+      if (used + len > CHAR_BUDGET) break;
+      picked.unshift(msg);
+      used += len;
+    }
+    return picked.map<TranscriptLine>((m) => ({
+      // We fake the stream so the existing prompt formatter labels these
+      // correctly: agent replies become [AGENT], user/other content uses sys.
+      // Adapter prompts already format [USER] / [OTHER] from the stream tag.
+      stream: m.role === 'agent' ? 'sys' : 'mic',
+      text: m.role === 'agent' ? `[AGENT prior reply]: ${m.content}` : m.content,
+      endedAt: new Date(m.timestamp).getTime(),
+    }));
+  }
+
+  /**
+   * Write the just-completed turn to SQLite and append it to in-memory
+   * history. On the very first turn of a session, also kicks off a title
+   * generation in the background.
+   */
+  private async persistTurnAndMaybeTitle(userText: string, agentText: string): Promise<void> {
+    const sessionId = this.currentSessionId;
+    const userId = this.deps.userId;
+    try {
+      await runWithUserDb(userId, () => persistTurn(sessionId, userId, userText, agentText));
+    } catch (err) {
+      log.warn(`persist turn failed for ${sessionId}`, err);
+      return;
+    }
+    // Update in-memory history so the next dispatch's context builder sees it.
+    const now = new Date().toISOString();
+    this.loadedHistory.push(
+      { id: `mem-${Date.now()}-u`, role: 'user', content: userText, timestamp: now },
+      { id: `mem-${Date.now()}-a`, role: 'agent', content: agentText, timestamp: now },
+    );
+    if (!this.titleGenerated) {
+      this.titleGenerated = true;
+      this.fireTitleGeneration(sessionId, userId, userText).catch((err) => {
+        log.warn(`title gen failed for ${sessionId}`, err);
+      });
+    }
+  }
+
+  private async fireTitleGeneration(sessionId: string, userId: string, userText: string): Promise<void> {
+    // Strip the "[USER]: " / "[OTHER]: " prefixes before handing to the
+    // title generator so it gets the raw conversational gist.
+    const cleaned = userText.replace(/\[(USER|OTHER)\]:\s*/g, '').trim();
+    const provider = this.lastResolved?.providerId;
+    const title = await generateTitle(cleaned, userId, provider);
+    if (!title) return;
+    await runWithUserDb(userId, () => updateLiveSessionTitle(sessionId, title));
+    if (!this.closed) {
+      this.deps.send({ type: 'title-update', sessionId, title });
+    }
   }
 
   /**
@@ -401,7 +594,13 @@ export class LiveAssistSession {
     const usedFrame = !!cachedFrame && !cachedFrame.sensitive;
     const frameJpegBase64 = usedFrame ? cachedFrame!.jpegBase64 : undefined;
 
-    log.info(`[dispatch] → ${resolved.providerId}/${resolved.modelId} reason=${reason} turn=${turn.length} lines visual=${looksVisual} frame=${usedFrame ? 'attached' : 'no'}: ${turn.map(t => `[${t.stream}]${t.text.slice(0, 40)}`).join(' | ')}`);
+    // Conversation memory: prepend the most recent prior turns from this
+    // session so follow-ups like "tell me more" / "what about that" make
+    // sense. Walks newest-to-oldest until a soft 2000-token budget is hit.
+    const priorContext = this.buildPriorContextLines();
+    const transcriptsForLLM: TranscriptLine[] = [...priorContext, ...turn];
+
+    log.info(`[dispatch] → ${resolved.providerId}/${resolved.modelId} reason=${reason} turn=${turn.length} prior=${priorContext.length} visual=${looksVisual} frame=${usedFrame ? 'attached' : 'no'}: ${turn.map(t => `[${t.stream}]${t.text.slice(0, 40)}`).join(' | ')}`);
 
     this.deps.send({
       type: 'hint-start',
@@ -422,10 +621,10 @@ export class LiveAssistSession {
           providerId: resolved.providerId,
           modelId: resolved.modelId,
           apiKey: resolved.apiKey,
-          // KEY FIX: only the current turn's transcripts. The LLM no longer
-          // sees a 30-second rolling window of stale questions, so it can't
-          // answer something other than what was just asked.
-          transcripts: turn,
+          // Prior turns (capped at ~2000 tokens) + the current turn's lines.
+          // The LLM sees the conversation history so "tell me more" works,
+          // but doesn't get a 30-second rolling rolling buffer of stale audio.
+          transcripts: transcriptsForLLM,
           triggerReason,
           maxOutputTokens: MAX_OUTPUT_TOKENS,
           frameJpegBase64,
@@ -467,6 +666,12 @@ export class LiveAssistSession {
           stopReason,
         });
         this.deps.send({ type: 'cost', usdSession: this.usdSession });
+        // Persist the turn (lazy-creates session row on first call) and feed
+        // it back into in-memory history for future context builds.
+        const userText = turn
+          .map((t) => `${t.stream === 'mic' ? '[USER]' : '[OTHER]'}: ${t.text}`)
+          .join('\n');
+        await this.persistTurnAndMaybeTitle(userText, trimmed);
       }
     } catch (err) {
       if (err instanceof LiveAssistError) {

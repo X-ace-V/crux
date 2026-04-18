@@ -80,6 +80,11 @@ import {
   putLiveAssistPrefsRoute,
   deleteLiveAssistPrefsRoute,
 } from './liveAssistPrefs.js';
+import {
+  listLiveSessionsRoute,
+  getLiveSessionRoute,
+  deleteLiveSessionRoute,
+} from './liveAssistSessions.js';
 import { listFilesRoute, readFileRoute } from './files.js';
 import { listAgentsRoute, liveAgentsRoute } from './agents.js';
 import { rl } from '../middleware/rateLimit.js';
@@ -191,6 +196,11 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/live-assist/prefs', { config: { rateLimit: rl('read') } }, getLiveAssistPrefsRoute);
   fastify.put('/api/live-assist/prefs', { config: { rateLimit: rl('write') } }, putLiveAssistPrefsRoute);
   fastify.delete('/api/live-assist/prefs', { config: { rateLimit: rl('write') } }, deleteLiveAssistPrefsRoute);
+
+  // ── Live Assist Sessions (REST) — backs the search modal + resume flow ──
+  fastify.get('/api/live-assist/sessions', { config: { rateLimit: rl('read') } }, listLiveSessionsRoute);
+  fastify.get('/api/live-assist/sessions/:id', { config: { rateLimit: rl('read') } }, getLiveSessionRoute);
+  fastify.delete('/api/live-assist/sessions/:id', { config: { rateLimit: rl('write') } }, deleteLiveSessionRoute);
 
   // ── Project Files ──
   fastify.get('/api/sessions/:sessionId/files', { config: { rateLimit: rl('read') } }, listFilesRoute);

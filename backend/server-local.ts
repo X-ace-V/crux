@@ -37,6 +37,8 @@ import { registerLocalRoutes } from './routes/local.js';
 import { globalState } from './state.js';
 import { warmUpWhisper } from './services/localWhisper.js';
 import { warmUpLiveAssist } from './services/liveAssist/index.js';
+import { cleanupEmptyLiveSessions } from './services/liveAssist/sessionStore.js';
+import { runWithUserDb } from './services/storage/database.js';
 import { ensureCruxRootDir } from './services/storage/storage.js';
 import { initDatabase, runDbContextSync } from './services/storage/database.js';
 import { markUserActive, onUserActivated } from './services/storage/activeUsers.js';
@@ -261,9 +263,13 @@ try {
   log.startup(`Running on http://127.0.0.1:${PORT}`);
   event.record('server.started', { mode: NODE_ENV, version: APP_VERSION, port: PORT, runtime: 'local' });
 
-  onUserActivated((_username) => {
+  onUserActivated((username) => {
     // First-login per-user catch-up runs on demand in the hosted entry too;
     // same hook here so session summaries get drained without a boot scan.
+    // Also: drop any zero-message live-assist sessions left behind by a
+    // previous crash or accidental toggle, so the search modal stays clean.
+    void runWithUserDb(username, () => { cleanupEmptyLiveSessions(); })
+      .catch((err) => log.warn('live-assist startup cleanup failed', err));
   });
 
   startSummarySweeper();

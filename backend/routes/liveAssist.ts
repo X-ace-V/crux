@@ -128,6 +128,27 @@ export const registerLiveAssistRoute = (fastify: FastifyInstance): void => {
         case 'manual-trigger':
           void session.manualTrigger();
           break;
+        case 'new-session':
+          // User clicked the "new chat" button while live mode is active.
+          // Drops the current session if it has no turns, allocates a fresh id.
+          void session.newSession();
+          break;
+        case 'resume-session': {
+          if (typeof msg.sessionId !== 'string' || !msg.sessionId) return;
+          void session.resumeSession(msg.sessionId);
+          break;
+        }
+        case 'text-input': {
+          if (typeof msg.text !== 'string') return;
+          session.submitTextInput(msg.text);
+          break;
+        }
+        case 'pause-audio':
+          session.setAudioPaused(true);
+          break;
+        case 'resume-audio':
+          session.setAudioPaused(false);
+          break;
         case 'set-pref':
         case 'clear-pref':
           // Persistent prefs are written via REST (/api/live-assist/prefs).
