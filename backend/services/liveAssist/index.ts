@@ -80,7 +80,18 @@ export type LiveAssistOutbound =
   // Session lifecycle (added in B4)
   | { type: 'session-ready'; sessionId: string; title: string | null; messages: LiveAssistMessage[] }
   | { type: 'title-update'; sessionId: string; title: string }
-  | { type: 'audio-paused'; paused: boolean };
+  | { type: 'audio-paused'; paused: boolean }
+  // Retry status (added in B5) — emitted before each retry attempt so the UI
+  // can show "Reconnecting… (3/10)" instead of a confusing silent pause.
+  | { type: 'retrying'; attempt: number; maxAttempts: number; nextWaitMs: number };
+
+// Retryable error codes — transient stuff that's likely to clear up if we wait.
+// 4xx (auth / model-not-found / quota) are NOT retried because retrying won't
+// fix a wrong key or a deprecated model.
+const RETRYABLE_CODES = new Set(['NETWORK', 'TIMEOUT', 'RATE_LIMIT', 'INTERNAL']);
+const MAX_RETRY_ATTEMPTS = 10;
+const RETRY_WAIT_MS = 15_000;
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export interface LiveAssistSessionDeps {
   userId: string;
@@ -322,6 +333,22 @@ export class LiveAssistSession {
     this.engine = 'whisper';
     this.deps.send({ type: 'stt-engine', engine: 'whisper', reason });
     log.info(`STT engine: whisper (${reason})`);
+  }
+
+  /**
+   * Called after every successful LLM dispatch. If we're currently on
+   * Whisper but the user has a Deepgram key and hasn't explicitly disabled
+   * it, attempt to swap back. Idempotent — silently no-ops when conditions
+   * aren't met OR Deepgram still can't connect (the swap itself falls back
+   * to Whisper again on failure, no harm done).
+   */
+  private async maybeRestoreDeepgram(): Promise<void> {
+    if (this.closed) return;
+    if (this.engine === 'deepgram') return;
+    const target = this.resolveStt();
+    if (target.engine !== 'deepgram') return;
+    log.info('[stt] restoring Deepgram after successful LLM dispatch (internet is back)');
+    await this.bringUpStt('deepgram', 'auto');
   }
 
   /**
@@ -602,56 +629,123 @@ export class LiveAssistSession {
 
     log.info(`[dispatch] → ${resolved.providerId}/${resolved.modelId} reason=${reason} turn=${turn.length} prior=${priorContext.length} visual=${looksVisual} frame=${usedFrame ? 'attached' : 'no'}: ${turn.map(t => `[${t.stream}]${t.text.slice(0, 40)}`).join(' | ')}`);
 
-    this.deps.send({
-      type: 'hint-start',
-      providerId: resolved.providerId,
-      modelId: resolved.modelId,
-      source: resolved.source,
-      triggerReason,
-      usedFrame,
-    });
+    // hint-start used to fire upfront, but with retries we don't want a
+    // dangling streaming bubble if every attempt fails. Defer it until the
+    // first successful token (or first usage event) actually shows up — by
+    // then we're committed.
     this.deps.send({ type: 'status', state: 'thinking' });
+    let hintStartSent = false;
+    const sendHintStartOnce = () => {
+      if (hintStartSent) return;
+      hintStartSent = true;
+      this.deps.send({
+        type: 'hint-start',
+        providerId: resolved.providerId,
+        modelId: resolved.modelId,
+        source: resolved.source,
+        triggerReason,
+        usedFrame,
+      });
+    };
 
     try {
       let lastUsage: { inputTokens: number; outputTokens: number } | null = null;
       let stopReason = 'unknown';
       let textAccum = '';
-      for await (const chunk of streamHint(
-        {
-          providerId: resolved.providerId,
-          modelId: resolved.modelId,
-          apiKey: resolved.apiKey,
-          // Prior turns (capped at ~2000 tokens) + the current turn's lines.
-          // The LLM sees the conversation history so "tell me more" works,
-          // but doesn't get a 30-second rolling rolling buffer of stale audio.
-          transcripts: transcriptsForLLM,
-          triggerReason,
-          maxOutputTokens: MAX_OUTPUT_TOKENS,
-          frameJpegBase64,
-        },
-        // No abort controller — turns run to completion. New speech queues.
-        new AbortController().signal,
-      )) {
-        if (chunk.type === 'token') {
-          textAccum += chunk.text;
-          this.deps.send({ type: 'hint-token', text: chunk.text });
-        } else if (chunk.type === 'usage') {
-          lastUsage = { inputTokens: chunk.inputTokens, outputTokens: chunk.outputTokens };
-        } else if (chunk.type === 'done') {
-          stopReason = chunk.stopReason;
+      let attempt = 0;
+      // Retry loop wraps the whole stream call. We retry only BEFORE the first
+      // chunk has been delivered — once tokens start streaming the user has
+      // committed visual state to the UI and "retry" would mean duplicating
+      // half the answer. Pre-token failures (the common network case during
+      // connection establishment) retry silently up to MAX_RETRY_ATTEMPTS.
+      // eslint-disable-next-line no-constant-condition
+      while (true) {
+        let streamingStarted = false;
+        try {
+          for await (const chunk of streamHint(
+            {
+              providerId: resolved.providerId,
+              modelId: resolved.modelId,
+              apiKey: resolved.apiKey,
+              // Prior turns (capped at ~2000 tokens) + the current turn's lines.
+              // The LLM sees the conversation history so "tell me more" works,
+              // but doesn't get a 30-second rolling buffer of stale audio.
+              transcripts: transcriptsForLLM,
+              triggerReason,
+              maxOutputTokens: MAX_OUTPUT_TOKENS,
+              frameJpegBase64,
+            },
+            // No abort controller — turns run to completion. New speech queues.
+            new AbortController().signal,
+          )) {
+            if (chunk.type === 'token') {
+              if (chunk.text.length === 0) continue;
+              if (!streamingStarted) {
+                streamingStarted = true;
+                sendHintStartOnce();
+              }
+              textAccum += chunk.text;
+              this.deps.send({ type: 'hint-token', text: chunk.text });
+            } else if (chunk.type === 'usage') {
+              lastUsage = { inputTokens: chunk.inputTokens, outputTokens: chunk.outputTokens };
+            } else if (chunk.type === 'done') {
+              stopReason = chunk.stopReason;
+            }
+          }
+          // Successful completion — break out of the retry loop.
+          break;
+        } catch (innerErr) {
+          // If the response had already started streaming, we can't safely
+          // retry without duplicating output. Re-throw so the outer catch
+          // surfaces a regular error to the user.
+          if (streamingStarted) throw innerErr;
+
+          const code = innerErr instanceof LiveAssistError ? innerErr.code : 'INTERNAL';
+          if (!RETRYABLE_CODES.has(code)) throw innerErr;
+
+          attempt++;
+          if (attempt >= MAX_RETRY_ATTEMPTS) {
+            log.warn(`[dispatch] retry budget exhausted after ${MAX_RETRY_ATTEMPTS} attempts`);
+            // Final terminal failure — drop any queued speech (option A:
+            // user's choice) so they don't pile up turns the LLM can't answer.
+            this.nextTurnQueue = [];
+            throw makeError(
+              'NETWORK',
+              'Connection timed out — please connect to the internet.',
+              { cause: innerErr },
+            );
+          }
+
+          log.info(`[dispatch] retrying ${attempt}/${MAX_RETRY_ATTEMPTS} after ${RETRY_WAIT_MS}ms (last code=${code})`);
+          this.deps.send({
+            type: 'retrying',
+            attempt,
+            maxAttempts: MAX_RETRY_ATTEMPTS,
+            nextWaitMs: RETRY_WAIT_MS,
+          });
+          await sleep(RETRY_WAIT_MS);
+          if (this.closed) throw makeError('CANCELLED', 'Session closed during retry.');
+          // Re-resolve in case the user fixed something (added a key,
+          // switched provider) while we were waiting.
+          this.publishResolved();
         }
       }
 
       const trimmed = textAccum.trim();
       if (trimmed.length === 0 || trimmed === '-') {
         log.info(`[dispatch] empty/sentinel response — suppressed`);
-        this.deps.send({
-          type: 'hint-end',
-          usd: 0,
-          inputTokens: lastUsage?.inputTokens ?? 0,
-          outputTokens: lastUsage?.outputTokens ?? 0,
-          stopReason: 'EMPTY',
-        });
+        // Only emit hint-end if we actually opened a hint (avoids creating
+        // a phantom empty bubble when the model returned nothing without
+        // having streamed anything).
+        if (hintStartSent) {
+          this.deps.send({
+            type: 'hint-end',
+            usd: 0,
+            inputTokens: lastUsage?.inputTokens ?? 0,
+            outputTokens: lastUsage?.outputTokens ?? 0,
+            stopReason: 'EMPTY',
+          });
+        }
       } else {
         const usd = lastUsage
           ? estimateHintCostUsd(resolved.modelId, lastUsage.inputTokens, lastUsage.outputTokens)
@@ -672,6 +766,13 @@ export class LiveAssistSession {
           .map((t) => `${t.stream === 'mic' ? '[USER]' : '[OTHER]'}: ${t.text}`)
           .join('\n');
         await this.persistTurnAndMaybeTitle(userText, trimmed);
+        // Successful dispatch confirms the internet is back. If we'd fallen
+        // back to Whisper earlier (e.g. Deepgram WS dropped during an outage)
+        // and the user still has a Deepgram key + hasn't disabled it, swap
+        // STT back to Deepgram now. Whisper without internet is meaningless
+        // because the LLM call needs internet anyway, so failed retries
+        // wouldn't have reached this branch.
+        void this.maybeRestoreDeepgram();
       }
     } catch (err) {
       if (err instanceof LiveAssistError) {
