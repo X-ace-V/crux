@@ -94,7 +94,22 @@ export function useAgentSSE(
 
     connect();
 
+    // If the backend went away and came back (BackendStatusContext fires this
+    // once per offline→online transition), our 5-retry budget may already be
+    // exhausted. Reset it and reconnect so in-flight sessions recover without
+    // the user needing to start a new chat.
+    const handleBackendOnline = () => {
+      retriesRef.current = 0;
+      if (esRef.current) {
+        try { esRef.current.close(); } catch { /* already closed */ }
+        esRef.current = null;
+      }
+      connect();
+    };
+    window.addEventListener('backend-online', handleBackendOnline);
+
     return () => {
+      window.removeEventListener('backend-online', handleBackendOnline);
       close();
     };
   }, [sessionId, close]);

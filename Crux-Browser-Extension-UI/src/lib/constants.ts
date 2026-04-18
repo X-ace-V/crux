@@ -59,13 +59,22 @@ const persistPort = async (port: number): Promise<void> => {
   await storage.set({ [LOCAL_PORT_CACHE_KEY]: port });
 };
 
+const isPortInRange = (port: number): boolean => {
+  return port >= LOCAL_PORT_RANGE_START && port <= LOCAL_PORT_RANGE_END;
+};
+
 const restorePort = async (): Promise<number | null> => {
   const storage = getChromeStorage();
   if (!storage) return null;
   try {
     const v = await storage.get(LOCAL_PORT_CACHE_KEY);
     const port = v[LOCAL_PORT_CACHE_KEY];
-    return typeof port === 'number' ? port : null;
+    // Pre-split installs cached port 3000 (the old monolith). A value like that
+    // still happens to respond healthy in dev (same box runs both servers),
+    // which hides the mismatch until a packaged install silently talks to the
+    // wrong backend. Only trust restored ports that are in the Electron range.
+    if (typeof port !== 'number' || !isPortInRange(port)) return null;
+    return port;
   } catch {
     return null;
   }
