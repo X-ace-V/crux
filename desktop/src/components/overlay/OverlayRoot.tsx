@@ -4,6 +4,7 @@ import { useCowork } from '../../context/CoworkContext';
 import { useOverlayShortcut } from '../../hooks/useOverlayShortcut';
 import OverlayInputBox from './OverlayInputBox';
 import OverlayResponseBox from './OverlayResponseBox';
+import OverlayLiveHintBubble from './OverlayLiveHintBubble';
 
 /**
  * Root component for the transparent overlay window. Renders a draggable input
@@ -103,6 +104,9 @@ const OverlayRoot = () => {
       <div className="pointer-events-auto" data-overlay-interactive>
         <OverlayResponseBox isVisible={showResponseBox} />
       </div>
+
+      {/* Live Assist transcript/hint bubble (only renders when live mode is active) */}
+      <OverlayLiveHintBubble />
     </div>
   );
 };

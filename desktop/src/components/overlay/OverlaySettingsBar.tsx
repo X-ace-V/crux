@@ -1,5 +1,6 @@
 import { useState, memo} from 'react';
 import { useCowork } from '../../context/CoworkContext';
+import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
 import NewChatWhite from '../../assets/new-chat-white.svg';
 import OpenEyeWhite from '../../assets/open-eye-white.svg';
 import TabIcon from '../../assets/tab.svg';
@@ -8,6 +9,7 @@ import SearchWhite from '../../assets/search-white.svg';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
 import BuildIcon from '../../assets/build.svg';
 import PlanIcon from '../../assets/plan.svg';
+import StreamWhite from '../../assets/stream-white.svg';
 import OverlayConfirmDialog from './OverlayConfirmDialog';
 
 interface OverlaySettingsBarProps {
@@ -36,7 +38,23 @@ const OverlaySettingsBar = ({
   onDialogChange,
 }: OverlaySettingsBarProps) => {
   const { coworkMode, setCoworkMode, isFolderConnected, connectFolder, disconnectFolder, isAgentWorking } = useCowork();
+  const liveAssist = useLiveAssistContextOptional();
   const [showConfirm, setShowConfirm] = useState(false);
+
+  const liveActive = liveAssist?.isLive ?? false;
+  const liveState = liveAssist?.state ?? 'idle';
+
+  const handleLiveAssistToggle = async () => {
+    if (!liveAssist) return;
+    try {
+      await liveAssist.toggle();
+    } catch (err) {
+      // Toggle never throws in practice (errors are captured internally and surfaced
+      // via liveAssist.error), but defensive belt-and-suspenders.
+      // eslint-disable-next-line no-console
+      console.warn('[OverlaySettingsBar] live-assist toggle failed', err);
+    }
+  };
 
   const handleNewChat = () => {
     window.dispatchEvent(new CustomEvent('cowork-new-chat'));
@@ -145,6 +163,35 @@ const OverlaySettingsBar = ({
             }
           />
         </button>
+
+        {/* Live Assist Mode — always-on listener + screen-aware hints */}
+        {liveAssist && (
+          <button
+            onClick={handleLiveAssistToggle}
+            className={`${iconBtnClass} relative`}
+            title={liveActive
+              ? `Stop Live Assist${liveState === 'reconnecting' ? ' (reconnecting…)' : ''}`
+              : 'Start Live Assist'}
+          >
+            <img
+              src={StreamWhite}
+              alt="Live assist"
+              className="w-4 h-4"
+              style={liveActive
+                ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
+                : undefined}
+            />
+            {liveActive && (
+              <span
+                className={`absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full ${
+                  liveState === 'listening' ? 'bg-red-500 animate-pulse'
+                    : liveState === 'reconnecting' ? 'bg-yellow-400 animate-pulse'
+                    : 'bg-blue-500'
+                }`}
+              />
+            )}
+          </button>
+        )}
 
         {/* Workspace / Folder connect */}
         <button onClick={handleWorkspaceClick} className={iconBtnClass} title={isFolderConnected ? 'Disconnect folder' : 'Connect folder'}>

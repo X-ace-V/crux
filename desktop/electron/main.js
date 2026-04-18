@@ -6,6 +6,40 @@ import { readJwt, writeJwt, clearJwt } from './jwt-store.js';
 import { getOrCreateEncryptionKey } from './encryption-key.js';
 import { maybePromptAutoLaunch } from './autolaunch-consent.js';
 
+// Live-assist: system-audio loopback. We don't use the electron-audio-loopback
+// package — it was silently returning empty streams in testing. Instead we
+// install a setDisplayMediaRequestHandler that responds with `audio: 'loopback'`
+// (WASAPI on Windows, PulseAudio monitor on Linux, ScreenCaptureKit on macOS).
+// The renderer calls navigator.mediaDevices.getDisplayMedia({audio:true, video:true})
+// and immediately stops the video track — we only want the loopback audio.
+let liveAssistLoopbackReady = false;
+const initLiveAssistLoopback = () => {
+  if (liveAssistLoopbackReady) return;
+  try {
+    session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
+      desktopCapturer.getSources({ types: ['screen'] })
+        .then((sources) => {
+          if (sources.length === 0) {
+            console.warn('[LiveAssist] no screen sources available for loopback');
+            callback({});
+            return;
+          }
+          // `audio: 'loopback'` pipes system mixer output; video is required by
+          // the getDisplayMedia API but we drop it in the renderer.
+          callback({ video: sources[0], audio: 'loopback' });
+        })
+        .catch((err) => {
+          console.warn('[LiveAssist] desktopCapturer.getSources failed:', err?.message || err);
+          callback({});
+        });
+    }, { useSystemPicker: false });
+    liveAssistLoopbackReady = true;
+    console.log('[LiveAssist] display-media loopback handler installed');
+  } catch (err) {
+    console.warn('[LiveAssist] failed to install loopback handler:', err?.message || err);
+  }
+};
+
 // Hosted base URL for hosted-only endpoints (auth, OAuth callbacks, channel
 // webhooks, analytics ingest). Dev: same machine on 3000. Prod: domain.
 const HOSTED_URL = process.env.CRUX_HOSTED_URL
@@ -258,6 +292,10 @@ app.whenReady().then(() => {
       console.log(`[Mic] macOS microphone access: ${granted ? 'granted' : 'denied'}`);
     });
   }
+
+  // Initialize live-assist loopback early so the first renderer start() call
+  // doesn't have to wait. Safe to fail silently — mic-only live-assist still works.
+  initLiveAssistLoopback();
 });
 
 // Backend discovery — renderer needs the dynamically-chosen local port +
@@ -424,6 +462,47 @@ ipcMain.on('stop-screen-stream', () => {
   if (screenStreamInterval) {
     clearInterval(screenStreamInterval);
     screenStreamInterval = null;
+  }
+});
+
+// --- Live Assist IPC ---
+// start/stop returns WS URL + readiness; capture-frame is used by Milestone B
+// to supply on-demand JPEG frames when a trigger fires.
+ipcMain.handle('live-assist:start', async () => {
+  initLiveAssistLoopback();
+  const port = getBackendPort();
+  if (!port) {
+    return { ok: false, error: 'Backend is not ready yet.' };
+  }
+  return {
+    ok: true,
+    wsUrl: `ws://127.0.0.1:${port}/api/live-assist`,
+    hasLoopback: liveAssistLoopbackReady,
+    platform: process.platform,
+  };
+});
+
+ipcMain.handle('live-assist:stop', async () => {
+  // No main-process state to tear down yet — renderer owns the socket + streams.
+  // Reserved so the renderer has a single place to call if we ever add
+  // main-process resources (e.g., a native audio tap helper).
+  return { ok: true };
+});
+
+ipcMain.handle('live-assist:capture-frame', async () => {
+  try {
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: 1280, height: 720 },
+    });
+    if (sources.length === 0) return null;
+    const thumbnail = sources[0].thumbnail;
+    if (thumbnail.isEmpty()) return null;
+    const jpegBuffer = thumbnail.toJPEG(60);
+    return `data:image/jpeg;base64,${jpegBuffer.toString('base64')}`;
+  } catch (err) {
+    console.error('[LiveAssist] frame capture failed:', err);
+    return null;
   }
 });
 

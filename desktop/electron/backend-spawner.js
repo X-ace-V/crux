@@ -98,6 +98,35 @@ const resolveDevBackendPath = () => {
   );
 };
 
+// Resolve the silero-vad.onnx location so the backend doesn't have to guess
+// across dev (source tree) vs packaged (extraResources) layouts. We pass the
+// absolute path in via CRUX_SILERO_VAD_PATH so the backend has a single,
+// authoritative env var and no filesystem probing.
+// Silero's official filename is `silero_vad.onnx` (underscore). We check both
+// forms so if a dev drops in the hyphenated variant the build still finds it.
+const SILERO_VAD_FILENAMES = ['silero_vad.onnx', 'silero-vad.onnx'];
+
+const resolveSileroVadPath = () => {
+  const roots = app.isPackaged
+    ? [process.resourcesPath]
+    : (() => {
+        try {
+          return [path.join(resolveDevBackendPath(), 'assets')];
+        } catch {
+          return [];
+        }
+      })();
+  for (const root of roots) {
+    for (const name of SILERO_VAD_FILENAMES) {
+      const candidate = path.join(root, name);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  // Return the canonical location even if missing — lets the backend error
+  // point at a meaningful path instead of `undefined`.
+  return roots[0] ? path.join(roots[0], 'silero_vad.onnx') : null;
+};
+
 // Resolve the command + args to spawn the backend. Returns { cmd, args, cwd }.
 const buildSpawnTarget = () => {
   if (app.isPackaged) {
@@ -196,6 +225,14 @@ const launchChild = (port, target) => {
     // Required when we spawn the bundled .mjs via the Electron binary in
     // packaged installs (so we can ship one runtime instead of bundling node).
     ...(target.runAsNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
+    // Live-Assist: absolute path to the bundled Silero VAD model. We resolve
+    // it here because the backend runs as a child process and doesn't share
+    // Electron's resourcesPath convention after bundling. One env var means
+    // zero filesystem guessing inside the backend.
+    ...(function () {
+      const vadPath = resolveSileroVadPath();
+      return vadPath ? { CRUX_SILERO_VAD_PATH: vadPath } : {};
+    })(),
     // Carry the persisted JWT through to the bundle so it boots already
     // authenticated. Renderer's ensureLocalToken() will also POST it to
     // /api/internal/set-token post-boot, but this eliminates the pre-login

@@ -72,6 +72,10 @@
         "from": "../../opencode-cowork/resources/opencode",
         "to": "opencode",
         "filter": ["**/*"]
+      },
+      {
+        "from": "../../opencode-cowork/backend/assets/silero_vad.onnx",
+        "to": "silero_vad.onnx"
       }
     ],
     "mac": {
@@ -105,6 +109,7 @@
     "@tailwindcss/vite": "^4.1.18",
     "axios": "^1.13.6",
     "discord.js": "^14.25.1",
+    "electron-audio-loopback": "^1.0.4",
     "katex": "^0.16.27",
     "pdfjs-dist": "^5.6.205",
     "qrcode.react": "^4.2.0",

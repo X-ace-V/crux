@@ -1,0 +1,337 @@
+// src/lib/liveAssistClient.ts
+// Thin WebSocket client + audio capture pipeline for live-assist.
+// The hook in src/hooks/useLiveAssist.ts is the React adapter on top.
+//
+// Design notes:
+//   - Owns: mic MediaStream, system-audio MediaStream, two AudioContexts,
+//     two AudioWorkletNodes, one WebSocket, and a reconnect timer.
+//   - Does NOT own: UI state — emits events. The hook lifts those into React.
+//   - Never throws across the public API — all failures become 'error' events.
+
+import type { LiveAssistErrorCode } from './liveAssistErrors';
+
+export type LiveAssistEvent =
+  | { type: 'state'; state: 'idle' | 'connecting' | 'listening' | 'reconnecting' | 'stopped' }
+  | { type: 'transcript'; stream: 'mic' | 'sys'; text: string; durationMs: number; endedAt: number }
+  | { type: 'error'; code: LiveAssistErrorCode | string; message: string; terminal: boolean; providerId?: string };
+
+export type LiveAssistListener = (ev: LiveAssistEvent) => void;
+
+interface StartOptions {
+  wsUrl: string;
+  /** JWT token. Passed as a query param because browser WS can't set headers. */
+  token: string;
+  /** Whether to also attempt system-audio loopback capture. */
+  captureSystemAudio: boolean;
+}
+
+// Vite-native asset URL. In dev this resolves to an http://localhost:5173/...
+// asset; in the packaged build it's a relative file:// path inside dist/ so
+// it works under Electron's file:// origin. Both cases: no manual path mgmt.
+const WORKLET_URL = new URL('../workers/liveAssistPcmWorklet.js', import.meta.url).href;
+const RECONNECT_DELAY_MS = 2_000;
+const MAX_RECONNECT_ATTEMPTS = 5;
+
+// Renderer-only helper. Asks Electron for display media — the main process's
+// setDisplayMediaRequestHandler grants us `audio: 'loopback'` (system-mixer
+// audio) plus a video source we drop immediately. We don't want the screen
+// picker, we don't want video — just loopback audio as a MediaStream.
+const getLoopbackStream = async (): Promise<MediaStream | null> => {
+  try {
+    const stream = await (navigator.mediaDevices as any).getDisplayMedia({
+      audio: true,
+      video: true,
+    }) as MediaStream;
+    // Immediately stop and remove the video track — it's just a token the API required.
+    for (const track of stream.getVideoTracks()) {
+      try { track.stop(); stream.removeTrack(track); } catch { /* ignore */ }
+    }
+    const audioTracks = stream.getAudioTracks();
+    if (audioTracks.length === 0) {
+      console.warn('[LiveAssist] loopback: getDisplayMedia returned no audio tracks');
+      return null;
+    }
+    console.log('[LiveAssist] loopback audio track acquired:', audioTracks[0].label || '(unnamed)');
+    return stream;
+  } catch (err: any) {
+    console.warn('[LiveAssist] loopback getDisplayMedia failed:', err?.name, err?.message || err);
+    return null;
+  }
+};
+
+export class LiveAssistClient {
+  private ws: WebSocket | null = null;
+  private listener: LiveAssistListener;
+  private opts: StartOptions | null = null;
+  private micCtx: AudioContext | null = null;
+  private sysCtx: AudioContext | null = null;
+  private micStream: MediaStream | null = null;
+  private sysStream: MediaStream | null = null;
+  private micWorklet: AudioWorkletNode | null = null;
+  private sysWorklet: AudioWorkletNode | null = null;
+  private stopped = true;
+  private reconnectAttempts = 0;
+  private reconnectTimer: number | null = null;
+
+  constructor(listener: LiveAssistListener) {
+    this.listener = listener;
+  }
+
+  async start(opts: StartOptions): Promise<void> {
+    if (!this.stopped) return;
+    this.stopped = false;
+    this.opts = opts;
+    this.emit({ type: 'state', state: 'connecting' });
+
+    // 1. Acquire mic. This is required — without it we can't do anything useful.
+    try {
+      this.micStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        video: false,
+      });
+    } catch (err: any) {
+      const denied = err?.name === 'NotAllowedError' || err?.name === 'SecurityError';
+      this.emit({
+        type: 'error',
+        code: denied ? 'MIC_DENIED' : 'AUDIO_DEVICE_LOST',
+        message: err?.message || 'Microphone unavailable',
+        terminal: denied,
+      });
+      await this.stop();
+      return;
+    }
+
+    // 2. Try system-audio loopback — non-fatal on failure.
+    if (opts.captureSystemAudio) {
+      this.sysStream = await getLoopbackStream();
+      if (!this.sysStream) {
+        this.emit({
+          type: 'error',
+          code: 'LOOPBACK_UNAVAILABLE',
+          message: 'System audio capture is not available on this platform.',
+          terminal: false,
+        });
+      }
+    }
+
+    // 3. Open WebSocket. URL params carry the JWT because browser WS has no headers.
+    const url = new URL(opts.wsUrl);
+    url.searchParams.set('token', opts.token);
+    try {
+      await this.connect(url.toString());
+    } catch (err: any) {
+      this.emit({
+        type: 'error',
+        code: 'BACKEND_UNREACHABLE',
+        message: err?.message || 'Could not reach the live-assist server.',
+        terminal: false,
+      });
+      this.scheduleReconnect();
+      return;
+    }
+
+    // 4. Wire audio pipelines. Must happen after ws so chunks have somewhere to go.
+    try {
+      await this.wireAudioPipelines();
+    } catch (err: any) {
+      this.emit({
+        type: 'error',
+        code: 'INTERNAL',
+        message: err?.message || 'Audio pipeline setup failed.',
+        terminal: true,
+      });
+      await this.stop();
+      return;
+    }
+
+    this.emit({ type: 'state', state: 'listening' });
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    this.clearReconnect();
+    try { this.ws?.close(1000, 'client-stop'); } catch {}
+    this.ws = null;
+    this.teardownAudio();
+    this.emit({ type: 'state', state: 'stopped' });
+  }
+
+  // ── Internals ──
+
+  private emit(ev: LiveAssistEvent): void {
+    try { this.listener(ev); } catch (err) { console.warn('[LiveAssist] listener threw', err); }
+  }
+
+  private connect(url: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(url);
+      let settled = false;
+      ws.binaryType = 'arraybuffer';
+
+      ws.addEventListener('open', () => {
+        this.ws = ws;
+        this.reconnectAttempts = 0;
+        settled = true;
+        resolve();
+      });
+      ws.addEventListener('error', (ev) => {
+        if (settled) return;
+        settled = true;
+        reject(new Error('WebSocket error'));
+        void ev;
+      });
+      ws.addEventListener('close', (ev) => {
+        if (!settled) {
+          settled = true;
+          reject(new Error(`WebSocket closed before open (code ${ev.code})`));
+          return;
+        }
+        this.handleClose(ev.code, ev.reason);
+      });
+      ws.addEventListener('message', (msg) => {
+        if (typeof msg.data !== 'string') return;
+        this.handleInbound(msg.data);
+      });
+    });
+  }
+
+  private handleInbound(data: string): void {
+    let msg: any;
+    try { msg = JSON.parse(data); } catch { return; }
+    if (!msg || typeof msg.type !== 'string') return;
+
+    switch (msg.type) {
+      case 'ready':
+      case 'status':
+        // 'listening' / 'thinking' reserved for Milestone B
+        break;
+      case 'transcript':
+        this.emit({
+          type: 'transcript',
+          stream: msg.stream === 'sys' ? 'sys' : 'mic',
+          text: String(msg.text || ''),
+          durationMs: Number(msg.durationMs || 0),
+          endedAt: Number(msg.endedAt || Date.now()),
+        });
+        break;
+      case 'error':
+        this.emit({
+          type: 'error',
+          code: String(msg.code || 'INTERNAL'),
+          message: String(msg.message || ''),
+          terminal: Boolean(msg.terminal),
+          providerId: msg.providerId,
+        });
+        break;
+    }
+  }
+
+  private handleClose(code: number, _reason: string): void {
+    this.ws = null;
+    if (this.stopped) return;
+    this.emit({ type: 'state', state: 'reconnecting' });
+    if (code === 1008 || code === 4401) {
+      // Auth failure — don't reconnect blindly
+      this.emit({ type: 'error', code: 'INVALID_KEY', message: 'Authentication failed.', terminal: true });
+      void this.stop();
+      return;
+    }
+    this.scheduleReconnect();
+  }
+
+  private scheduleReconnect(): void {
+    if (this.stopped) return;
+    if (this.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+      this.emit({ type: 'error', code: 'BACKEND_UNREACHABLE', message: 'Gave up reconnecting.', terminal: true });
+      void this.stop();
+      return;
+    }
+    this.reconnectAttempts++;
+    this.clearReconnect();
+    const delay = RECONNECT_DELAY_MS * this.reconnectAttempts;
+    this.reconnectTimer = window.setTimeout(() => {
+      if (!this.opts) return;
+      const url = new URL(this.opts.wsUrl);
+      url.searchParams.set('token', this.opts.token);
+      this.connect(url.toString())
+        .then(() => {
+          // Audio pipelines are still running; chunks resume flowing automatically
+          this.emit({ type: 'state', state: 'listening' });
+        })
+        .catch(() => this.scheduleReconnect());
+    }, delay);
+  }
+
+  private clearReconnect(): void {
+    if (this.reconnectTimer != null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private async wireAudioPipelines(): Promise<void> {
+    if (!this.micStream) throw new Error('mic not acquired');
+
+    this.micCtx = new AudioContext();
+    await this.micCtx.audioWorklet.addModule(WORKLET_URL);
+    this.micWorklet = this.buildPipeline(this.micCtx, this.micStream, 'mic');
+
+    if (this.sysStream) {
+      this.sysCtx = new AudioContext();
+      await this.sysCtx.audioWorklet.addModule(WORKLET_URL);
+      this.sysWorklet = this.buildPipeline(this.sysCtx, this.sysStream, 'sys');
+    }
+  }
+
+  private buildPipeline(ctx: AudioContext, stream: MediaStream, label: 'mic' | 'sys'): AudioWorkletNode {
+    const source = ctx.createMediaStreamSource(stream);
+    const node = new AudioWorkletNode(ctx, 'live-assist-pcm');
+    // One-time sanity log so you can see both streams' first chunks arriving
+    // in DevTools. If you only ever see `[LiveAssist] first pcm chunk mic` but
+    // never `sys`, loopback isn't producing audio. If you see both, the
+    // problem is on the server side (VAD / Whisper dropping it).
+    let firstChunkLogged = false;
+    node.port.onmessage = (ev) => {
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+      if (!firstChunkLogged) {
+        firstChunkLogged = true;
+        console.log(`[LiveAssist] first pcm chunk ${label} (${(ev.data as ArrayBuffer).byteLength} bytes)`);
+      }
+      const buf = ev.data as ArrayBuffer;
+      let bin = '';
+      const bytes = new Uint8Array(buf);
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        bin += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + chunk)) as any);
+      }
+      const base64 = btoa(bin);
+      try {
+        this.ws.send(JSON.stringify({ type: 'audio', stream: label, pcm: base64 }));
+      } catch {
+        // socket may have closed mid-flight; ignore — reconnect will re-establish
+      }
+    };
+    source.connect(node);
+    // Don't connect node to destination — we don't want to hear ourselves
+    return node;
+  }
+
+  private teardownAudio(): void {
+    try { this.micWorklet?.disconnect(); } catch {}
+    try { this.sysWorklet?.disconnect(); } catch {}
+    try { this.micCtx?.close(); } catch {}
+    try { this.sysCtx?.close(); } catch {}
+    this.micStream?.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+    this.sysStream?.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+    this.micStream = null;
+    this.sysStream = null;
+    this.micCtx = null;
+    this.sysCtx = null;
+    this.micWorklet = null;
+    this.sysWorklet = null;
+  }
+}

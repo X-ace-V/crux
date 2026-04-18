@@ -68,4 +68,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('overlay-activate', handler);
     return () => ipcRenderer.removeListener('overlay-activate', handler);
   },
+
+  // Live Assist — cost-optimized always-on-listening mode. The renderer owns
+  // the audio streams + WebSocket; the main process only exposes loopback
+  // init + on-demand frame capture.
+  liveAssist: {
+    start: () => ipcRenderer.invoke('live-assist:start'),
+    stop: () => ipcRenderer.invoke('live-assist:stop'),
+    captureFrame: () => ipcRenderer.invoke('live-assist:capture-frame'),
+  },
 });
