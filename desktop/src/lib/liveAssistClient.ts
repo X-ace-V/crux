@@ -30,7 +30,8 @@ export type LiveAssistEvent =
   | { type: 'cost'; usdSession: number }
   | { type: 'session-ready'; sessionId: string; title: string | null; messages: LiveAssistHistoryMessage[] }
   | { type: 'title-update'; sessionId: string; title: string }
-  | { type: 'audio-paused'; paused: boolean };
+  | { type: 'audio-paused'; paused: boolean }
+  | { type: 'retrying'; attempt: number; maxAttempts: number; nextWaitMs: number };
 
 export type LiveAssistListener = (ev: LiveAssistEvent) => void;
 
@@ -350,6 +351,14 @@ export class LiveAssistClient {
         break;
       case 'audio-paused':
         this.emit({ type: 'audio-paused', paused: !!msg.paused });
+        break;
+      case 'retrying':
+        this.emit({
+          type: 'retrying',
+          attempt: Number(msg.attempt || 0),
+          maxAttempts: Number(msg.maxAttempts || 0),
+          nextWaitMs: Number(msg.nextWaitMs || 0),
+        });
         break;
       case 'hint-token':
         this.emit({ type: 'hint-token', text: String(msg.text || '') });

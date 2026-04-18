@@ -24,39 +24,54 @@ export const LIVE_ASSIST_PROVIDER_IDS: readonly LiveAssistProviderId[] = [
 export const isLiveAssistProvider = (id: string): id is LiveAssistProviderId =>
   (LIVE_ASSIST_PROVIDER_IDS as readonly string[]).includes(id);
 
-/** Hardcoded default model the resolver picks when the user hasn't chosen one. */
+/**
+ * Hardcoded default model the resolver picks when the user hasn't chosen one.
+ * MUST mirror the backend modelMap.ts. Each default is also FIRST in its
+ * AVAILABLE_MODELS list so the user can explicitly re-select it from the menu
+ * to revert after picking a custom model.
+ */
 export const LIVE_ASSIST_DEFAULT_MODEL: Record<LiveAssistProviderId, string> = {
-  google:     'gemini-3.1-flash-lite-preview',
-  openai:     'gpt-5',
-  openrouter: 'openai/gpt-5',
+  google:     'gemini-2.5-flash-lite',
+  openai:     'gpt-5-nano-2025-08-07',
+  // Mirror Google direct so cost/latency are identical regardless of which
+  // key the user happens to have configured.
+  openrouter: 'google/gemini-2.5-flash-lite',
   xai:        'grok-4-fast-non-reasoning',
   anthropic:  'claude-haiku-4-5',
 };
 
-/** Full model list shown in the live-assist menu (mirrors normal overlay, minus Groq). */
+/** Full model list shown in the live-assist menu. Each provider's DEFAULT
+ *  is FIRST in the array so the menu surfaces it at the top — picking it
+ *  explicitly re-records the user-pref pointing back at the default. */
 export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly string[]> = {
   // `-pro` variants are Responses-API-only on OpenAI (not Chat Completions),
   // so they're excluded — they'd 400 on dispatch.
   openai: [
+    'gpt-5-nano-2025-08-07',
     'gpt-5.3-codex', 'gpt-5.2', 'gpt-5.2-codex',
     'gpt-5.1', 'gpt-5.1-codex', 'gpt-5.1-codex-max', 'gpt-5.1-codex-mini',
     'gpt-5', 'gpt-5-codex',
   ],
   anthropic: [
+    'claude-haiku-4-5',
     'claude-opus-4-6', 'claude-sonnet-4-6',
-    'claude-opus-4-5', 'claude-sonnet-4-5', 'claude-haiku-4-5',
+    'claude-opus-4-5', 'claude-sonnet-4-5',
     'claude-opus-4-1',
     'claude-sonnet-4-0', 'claude-opus-4-0',
   ],
   google: [
+    'gemini-2.5-flash-lite',
     'gemini-3.1-pro-preview', 'gemini-3-pro-preview', 'gemini-3-flash-preview',
     'gemini-3.1-flash-lite-preview',
   ],
   xai: [
-    'grok-4', 'grok-4-fast-reasoning', 'grok-4-fast-non-reasoning',
+    'grok-4-fast-non-reasoning',
+    'grok-4', 'grok-4-fast-reasoning',
     'grok-code-fast-1', 'grok-3-mini',
   ],
   openrouter: [
+    'google/gemini-2.5-flash-lite',
+    'openai/gpt-5-nano-2025-08-07',
     'openai/gpt-5.4', 'openai/gpt-5.3-chat', 'openai/gpt-5.3-codex',
     'openai/gpt-5.2-codex', 'openai/gpt-5.2-chat', 'openai/gpt-5.2',
     'openai/gpt-5.1-codex-max', 'openai/gpt-5.1-chat', 'openai/gpt-5.1',

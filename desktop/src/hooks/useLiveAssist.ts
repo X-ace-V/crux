@@ -81,6 +81,8 @@ export interface UseLiveAssistReturn {
   bubbleHidden: boolean;
   /** Toggle the live bubble visibility (matches normal-mode tab toggle UX). */
   toggleBubbleHidden: () => void;
+  /** Active retry status when the LLM dispatch is being re-attempted; null otherwise. */
+  retryStatus: { attempt: number; maxAttempts: number } | null;
   /** Start a fresh live session (drops the current if empty). */
   newSession: () => void;
   /** Load a past session and adopt it for further turns. */
@@ -128,6 +130,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const [sessionTitle, setSessionTitle] = useState<string | null>(null);
   const [audioPaused, setAudioPaused] = useState(false);
   const [bubbleHidden, setBubbleHidden] = useState(false);
+  const [retryStatus, setRetryStatus] = useState<{ attempt: number; maxAttempts: number } | null>(null);
 
   const clientRef = useRef<LiveAssistClient | null>(null);
   // Transcript lines accumulate here between hints. They get folded into ONE
@@ -280,9 +283,15 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         setAudioPaused(ev.paused);
         break;
       }
+      case 'retrying': {
+        setRetryStatus({ attempt: ev.attempt, maxAttempts: ev.maxAttempts });
+        break;
+      }
       case 'hint-token': {
         const id = currentAssistantIdRef.current;
         if (!id) return;
+        // First token = retry succeeded (or never needed retry). Clear the banner.
+        setRetryStatus(null);
         setLiveMessages((prev) => prev.map((m) =>
           m.messageId === id ? { ...m, content: (m.content || '') + ev.text } : m,
         ));
@@ -312,6 +321,10 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
       case 'error': {
         const ui = toUiError(ev.code as LiveAssistErrorCode, ev.message, ev.providerId);
         setError(ui);
+        // Clear the retry banner — either retries exhausted (this error IS
+        // the result) or this is an unrelated error and we don't want a
+        // stale "Reconnecting…" banner sticking around.
+        setRetryStatus(null);
         // If the backend tells us NO_KEY mid-session, also flip the pre-flight
         // flag so the toggle blocks future starts until a key is added.
         if (ev.code === 'NO_KEY') setNoKey(true);
@@ -414,6 +427,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     setSessionTitle(null);
     setAudioPaused(false);
     setBubbleHidden(false);
+    setRetryStatus(null);
     setState('idle');
   }, []);
 
@@ -529,6 +543,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     liveMessages, visionMessageIds, watchingScreen, screenError,
     error, resolvedProvider, costUsd,
     currentSessionId, sessionTitle, audioPaused, bubbleHidden,
+    retryStatus,
     start, stop, toggle, manualTrigger, setProviderPref, setUseDeepgram,
     newSession, resumeSession, listSessions, deleteSession,
     sendTypedMessage, toggleAudioPause, toggleBubbleHidden,

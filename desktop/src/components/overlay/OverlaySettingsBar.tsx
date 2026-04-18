@@ -197,11 +197,12 @@ const OverlaySettingsBar = ({
           </button>
         )}
 
-        {/* Live Assist Mode — always-on listener + screen-aware hints */}
+        {/* Live Assist Mode — always-on listener + screen-aware hints.
+            Active state is conveyed by the blue filter alone — no status dot. */}
         {liveAssist && (
           <button
             onClick={handleLiveAssistToggle}
-            className={`${iconBtnClass} relative`}
+            className={iconBtnClass}
             title={liveActive
               ? `Stop Live Assist${liveState === 'reconnecting' ? ' (reconnecting…)' : ''}`
               : 'Start Live Assist'}
@@ -214,15 +215,6 @@ const OverlaySettingsBar = ({
                 ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
                 : undefined}
             />
-            {liveActive && (
-              <span
-                className={`absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full ${
-                  liveState === 'listening' ? 'bg-red-500 animate-pulse'
-                    : liveState === 'reconnecting' ? 'bg-yellow-400 animate-pulse'
-                    : 'bg-blue-500'
-                }`}
-              />
-            )}
           </button>
         )}
 

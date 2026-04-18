@@ -17,6 +17,7 @@ import Claude from '../../assets/claude.svg';
 import Gemini from '../../assets/gemini.svg';
 import GrokWhite from '../../assets/grok-white.svg';
 import OpenRouterWhite from '../../assets/openrouter-white.svg';
+import PlusWhite from '../../assets/plus-white.svg';
 
 const BOX_WIDTH = 560;
 const initialBoxPosition = (): { x: number; y: number } => {
@@ -58,6 +59,7 @@ const OverlayLiveHintBubble = () => {
     costUsd,
     sttEngine,
     bubbleHidden,
+    retryStatus,
     dismissError,
     stop,
   } = useLiveAssistContext();
@@ -75,10 +77,11 @@ const OverlayLiveHintBubble = () => {
     }
   }, [liveMessages]);
 
-  if (!isLive && !error) return null;
+  if (!isLive && !error && !retryStatus) return null;
   // User toggled the bubble off via the tab icon — keep listening, just hide
-  // the panel. Errors still surface so the user knows if something broke.
-  if (bubbleHidden && !error) return null;
+  // the panel. Errors and retry banners still surface so the user knows if
+  // something broke.
+  if (bubbleHidden && !error && !retryStatus) return null;
 
   const providerIcon = resolvedProvider ? PROVIDER_ICON[resolvedProvider.providerId] : null;
   const providerName = resolvedProvider ? PROVIDER_NAMES[resolvedProvider.providerId] : 'No provider';
@@ -109,41 +112,82 @@ const OverlayLiveHintBubble = () => {
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >
-      {error && (
-        <div className={`
-          mb-2 rounded-xl border px-3 py-2 text-sm shadow-xl
-          ${error.severity === 'error'
-            ? 'bg-red-900/85 border-red-500/40 text-white'
-            : error.severity === 'warning'
-              ? 'bg-amber-900/85 border-amber-500/40 text-white'
-              : 'bg-neutral-900/85 border-white/15 text-white'}
-          backdrop-blur-3xl backdrop-saturate-150
-        `}>
-          <div className="flex items-start gap-2">
-            <div className="flex-1 min-w-0">
-              <div className="font-medium truncate">{error.title}</div>
-              {error.body && <div className="text-xs opacity-80 mt-0.5">{error.body}</div>}
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              {error.action && (
-                <button
-                  onClick={handleErrorAction}
-                  className="text-xs px-2 py-1 rounded-md bg-white/15 hover:bg-white/25 transition-colors"
-                >
-                  {error.action.label}
-                </button>
-              )}
-              <button
-                onClick={dismissError}
-                className="text-xs px-1.5 py-1 rounded-md hover:bg-white/15 transition-colors"
-                title="Dismiss"
-              >
-                ×
-              </button>
-            </div>
+      {/* Retry banner — surfaces while the dispatcher is mid-retry-loop so the
+          user knows the silence isn't a hang. Replaced by a real error toast
+          if all attempts exhaust, or vanishes silently when a token streams. */}
+      {retryStatus && !error && (
+        <div
+          className="mb-2 flex items-center gap-2 px-3 py-2 text-sm font-family-satoshi font-medium shadow-xl backdrop-blur-3xl backdrop-saturate-150"
+          style={{
+            backgroundColor: 'rgba(120, 53, 15, 0.50)',
+            border: '1.5px solid rgba(180, 83, 9, 0.60)',
+            borderRadius: 10,
+            color: '#fcd34d',
+          }}
+        >
+          <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+          <div className="flex-1 min-w-0 truncate">
+            Reconnecting… (attempt {retryStatus.attempt}/{retryStatus.maxAttempts})
           </div>
         </div>
       )}
+
+      {error && (() => {
+        // Match the desktop ApiKeyToast/WorkspaceToast palette so users see
+        // the same severity colors everywhere. One-line layout by default;
+        // we only break to a second line when the body is genuinely useful
+        // and the title alone wouldn't tell the user what to do.
+        const palette = error.severity === 'error'
+          ? { bg: 'rgba(127, 29, 29, 0.50)', border: 'rgba(185, 28, 28, 0.60)', text: '#fca5a5' }
+          : error.severity === 'warning'
+            ? { bg: 'rgba(120, 53, 15, 0.50)', border: 'rgba(180, 83, 9, 0.60)', text: '#fcd34d' }
+            : { bg: 'rgba(30, 58, 138, 0.45)', border: 'rgba(59, 130, 246, 0.55)', text: '#bfdbfe' };
+        // Compose the visible message into one line. Body collapses into the
+        // title with an em-dash unless it's so important we let it wrap.
+        const oneLiner = error.body && error.body.length + error.title.length < 110
+          ? `${error.title} — ${error.body}`
+          : error.title;
+        const showBodyOnSecondLine = !!error.body && (error.body.length + error.title.length >= 110);
+        return (
+          <div
+            className="mb-2 flex items-center gap-2 px-3 py-2 text-sm font-family-satoshi font-medium shadow-xl backdrop-blur-3xl backdrop-saturate-150"
+            style={{
+              backgroundColor: palette.bg,
+              border: `1.5px solid ${palette.border}`,
+              borderRadius: 10,
+              color: palette.text,
+            }}
+          >
+            <div className="flex-1 min-w-0">
+              <div className="truncate">{oneLiner}</div>
+              {showBodyOnSecondLine && (
+                <div className="text-xs opacity-85 mt-0.5">{error.body}</div>
+              )}
+            </div>
+            {error.action && (
+              <button
+                onClick={handleErrorAction}
+                className="shrink-0 text-xs px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 transition-colors text-white font-family-satoshi"
+              >
+                {error.action.label}
+              </button>
+            )}
+            <button
+              onClick={dismissError}
+              className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md opacity-70 hover:opacity-100 hover:bg-white/10 transition-all cursor-pointer"
+              title="Dismiss"
+              aria-label="Dismiss"
+            >
+              <img
+                src={PlusWhite}
+                alt=""
+                className="w-3.5 h-3.5 rotate-45"
+                style={{ filter: 'brightness(1.2)' }}
+              />
+            </button>
+          </div>
+        );
+      })()}
 
       {isLive && (
         <div className="rounded-2xl bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150 border border-white/15 shadow-2xl overflow-hidden flex flex-col">
