@@ -309,6 +309,25 @@ ipcMain.handle('jwt-get', () => readJwt());
 ipcMain.handle('jwt-set', (_, token) => writeJwt(token));
 ipcMain.handle('jwt-clear', () => clearJwt());
 
+// Launch-at-login — Settings UI reads/writes this. openAsHidden only matters
+// on macOS (tray-only launch); ignored elsewhere.
+ipcMain.handle('login-item-get', () => {
+  try {
+    return !!app.getLoginItemSettings().openAtLogin;
+  } catch {
+    return false;
+  }
+});
+ipcMain.handle('login-item-set', (_, enabled) => {
+  try {
+    app.setLoginItemSettings({ openAtLogin: !!enabled, openAsHidden: !!enabled });
+    return true;
+  } catch (err) {
+    console.warn('[main] failed to set login item:', err?.message || err);
+    return false;
+  }
+});
+
 // Handle folder selection
 ipcMain.handle('select-folder', async () => {
   const result = await dialog.showOpenDialog({

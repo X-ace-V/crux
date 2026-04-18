@@ -17,6 +17,8 @@ interface ElectronAPI {
   startScreenStream?: () => void;
   stopScreenStream?: () => void;
   onScreenFrame?: (callback: (dataUrl: string) => void) => () => void;
+  getLoginItemEnabled?: () => Promise<boolean>;
+  setLoginItemEnabled?: (enabled: boolean) => Promise<boolean>;
 }
 
 interface Window {

@@ -18,6 +18,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setJwt: (token) => ipcRenderer.invoke('jwt-set', token),
   clearJwt: () => ipcRenderer.invoke('jwt-clear'),
 
+  // Launch-at-login toggle — reads/writes app.getLoginItemSettings(). Bound
+  // in main.js; the first-run consent dialog flips openAtLogin on its own,
+  // this IPC exists for the Settings UI to let users change their mind.
+  getLoginItemEnabled: () => ipcRenderer.invoke('login-item-get'),
+  setLoginItemEnabled: (enabled) => ipcRenderer.invoke('login-item-set', enabled),
+
   // Window controls
   minimizeWindow: () => ipcRenderer.send('window-minimize'),
   maximizeWindow: () => ipcRenderer.send('window-maximize'),

@@ -78,13 +78,25 @@
         "to": "silero_vad.onnx"
       }
     ],
+    "protocols": [
+      {
+        "name": "Crux",
+        "schemes": ["crux"]
+      }
+    ],
     "mac": {
       "target": ["dmg", "zip"],
       "icon": "build/icon.icns",
       "hardenedRuntime": true,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
-      "category": "public.app-category.productivity"
+      "category": "public.app-category.productivity",
+      "protocols": [
+        {
+          "name": "Crux",
+          "schemes": ["crux"]
+        }
+      ]
     },
     "win": {
       "target": "nsis",

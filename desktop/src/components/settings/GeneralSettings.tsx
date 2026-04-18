@@ -153,6 +153,9 @@ const GeneralSettings = () => {
   const [selectedAvatar, setSelectedAvatarState] = useState<AvatarName | null>(() => getStoredAvatar());
   const [isLoadingProfile, setIsLoadingProfile] = useState(true);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
+  // null until main-process IPC resolves, so we don't render a half-toggled
+  // state on first paint. Undefined when the API isn't exposed (dev web build).
+  const [launchAtLogin, setLaunchAtLogin] = useState<boolean | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Fetch both the auth session (for the read-only Full name from signup)
@@ -207,6 +210,24 @@ const GeneralSettings = () => {
     setSelectedAvatarState(name);
     setStoredAvatar(name);
   };
+
+  // Hydrate launch-at-login from the OS on mount; only rendered when the
+  // Electron IPC is actually present (web preview build doesn't expose it).
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api?.getLoginItemEnabled) return;
+    api.getLoginItemEnabled().then((enabled) => setLaunchAtLogin(!!enabled)).catch(() => {});
+  }, []);
+
+  const handleToggleLaunchAtLogin = useCallback(async () => {
+    const api = window.electronAPI;
+    if (!api?.setLoginItemEnabled) return;
+    const next = !(launchAtLogin ?? false);
+    // Optimistic flip so the toggle feels instant; revert if the IPC failed.
+    setLaunchAtLogin(next);
+    const ok = await api.setLoginItemEnabled(next).catch(() => false);
+    if (!ok) setLaunchAtLogin(!next);
+  }, [launchAtLogin]);
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -364,6 +385,37 @@ const GeneralSettings = () => {
         selectedAvatar={selectedAvatar}
         onSelect={handleAvatarSelect}
       />
+
+      {launchAtLogin !== null && (
+        <div className="mt-8 pt-6 border-t border-[#e0e0e0] dark:border-dark-sidebar-stroke">
+          <div className="flex items-center justify-between">
+            <div className="pr-4">
+              <h3 className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi">
+                Launch at startup
+              </h3>
+              <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mt-0.5">
+                Start Crux automatically when you sign in to your computer
+              </p>
+            </div>
+            <button
+              onClick={handleToggleLaunchAtLogin}
+              role="switch"
+              aria-checked={launchAtLogin}
+              className={`relative w-10 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                launchAtLogin
+                  ? 'bg-accent dark:bg-accent-dark'
+                  : 'bg-[#d0d0d0] dark:bg-dark-circle-bg'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                  launchAtLogin ? 'translate-x-4' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="mt-8 pt-6 border-t border-[#e0e0e0] dark:border-dark-sidebar-stroke">
         <div className="flex items-center justify-between">
