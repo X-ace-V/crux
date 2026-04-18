@@ -273,23 +273,41 @@ export const cancelRoute = async (
   const username = (req as any).authUser?.slug;
   if (!username) return reply.code(401).send({ error: 'Authentication required' });
 
+  log.info(`Cancel request: session=${sessionId}, requestId=${requestId}`);
+
   const extensionSession = getSessionForUser(sessionId, username);
   if (!extensionSession?.opencodeState?.client || !extensionSession.opencodeState.opencodeSession) {
+    log.warn(`Cancel: session ${sessionId} not found for user ${username}`);
     return reply.code(404).send({ error: 'Session not found' });
   }
 
   try {
+    // OpenCode's abort is idempotent but sometimes one call isn't enough to
+    // unwind a turn mid-tool — the in-flight tool call completes, then the
+    // loop re-enters and might pick up another. We call abort twice with a
+    // short gap: first abort stops the current turn dispatch, second catches
+    // any new turn the loop might have started in the interim.
     await extensionSession.opencodeState.client.session.abort({
       path: { id: extensionSession.opencodeState.opencodeSession.id },
     });
+    // Give the loop ~150ms to unwind, then abort again for safety.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    try {
+      await extensionSession.opencodeState.client.session.abort({
+        path: { id: extensionSession.opencodeState.opencodeSession.id },
+      });
+    } catch { /* second abort is best-effort */ }
 
     sendExtensionSse(sessionId, 'status', { sessionId, requestId, status: 'cancelled' });
     extensionSession.activeRequestId = null;
     extensionSession.streamBuffer = '';
 
+    log.info(`Cancel complete: session=${sessionId}`);
     return { success: true, message: 'Request cancelled' };
   } catch (error: unknown) {
-    return reply.code(500).send({ error: errMsg(error) });
+    const msg = errMsg(error);
+    log.error(`Cancel failed for session ${sessionId}: ${msg}`);
+    return reply.code(500).send({ error: msg });
   }
 };
 

@@ -104,6 +104,8 @@ Examples:
 
 These are your browser automation tools. They give you full control over the user's Chrome browser.
 
+**Naming note:** The tool names below are shown in their short, readable form (e.g. **chrome_screenshot**). The actual tool identifiers in your tool catalog are MCP-prefixed (e.g. **mcp_chrome-browser_chrome_screenshot**). A separate "[System] Chrome Browser MCP connected" message lists the exact identifiers — those are authoritative. Always call tools by the exact identifier from that list, never by the short form in this article.
+
 ### Navigation and Tab Management
 - **chrome_navigate**: Navigate to a URL in the current tab
 - **get_windows_and_tabs**: List all open browser windows and their tabs (use this to understand the current browser state)

@@ -73,6 +73,10 @@ interface ChatState {
   selectedEngine: { engineId: string; modelId: string } | null;
   messages: Message[];
   isStreaming: boolean;
+  /** True from the moment the user clicks Stop until the backend acknowledges
+   *  (status: cancelled) or a safety timeout elapses. Keeps the Stop button
+   *  visible with a spinner so a second click retries the abort. */
+  cancelling: boolean;
   activeRequestId: string | null;
   error: string | null;
   // Block accumulation tracking
@@ -86,6 +90,7 @@ const initialState: ChatState = {
   selectedEngine: null,
   messages: [],
   isStreaming: false,
+  cancelling: false,
   activeRequestId: null,
   error: null,
   lastBlockType: null,
@@ -105,6 +110,7 @@ type Action =
   | { type: 'SET_STREAMING'; isStreaming: boolean }
   | { type: 'SET_REQUEST_ID'; requestId: string | null }
   | { type: 'SET_ERROR'; error: string | null }
+  | { type: 'START_CANCEL' }
   | { type: 'MARK_COMPLETE' }
   | { type: 'LOAD_SESSION'; sessionId: string; messages: Message[] }
   | { type: 'RESET' };
@@ -283,11 +289,27 @@ function reducer(state: ChatState, action: Action): ChatState {
     case 'SET_REQUEST_ID':
       return { ...state, activeRequestId: action.requestId };
 
+    case 'START_CANCEL':
+      // Don't flip isStreaming yet — we want the Stop button to stay visible
+      // (with a spinner) until the backend acks. If the ack never comes, the
+      // cancellation timeout in cancelGeneration will fire MARK_COMPLETE.
+      return { ...state, cancelling: true };
+
     case 'MARK_COMPLETE': {
       const msgs = updateLastAssistant(state.messages, (m) => ({
         ...m, isStreaming: false, isFinal: true,
       }));
-      return { ...state, messages: msgs, isStreaming: false, activeRequestId: null, lastBlockType: null, frozenTextContents: [] };
+      // Keep activeRequestId around so a second Stop click can retry the
+      // cancel against the same request. It's overwritten on the next
+      // sendMessage via SET_REQUEST_ID, so there's no staleness risk.
+      return {
+        ...state,
+        messages: msgs,
+        isStreaming: false,
+        cancelling: false,
+        lastBlockType: null,
+        frozenTextContents: [],
+      };
     }
 
     case 'LOAD_SESSION':
@@ -296,6 +318,7 @@ function reducer(state: ChatState, action: Action): ChatState {
         sessionId: action.sessionId,
         messages: action.messages,
         isStreaming: false,
+        cancelling: false,
         activeRequestId: null,
         error: null,
         lastBlockType: null,
@@ -560,9 +583,33 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const cancelGeneration = useCallback(async () => {
     if (!state.sessionId || !state.activeRequestId) return;
-    // Immediately update UI — don't wait for the backend abort to resolve
-    dispatch({ type: 'MARK_COMPLETE' });
-    api.cancelRequest(state.sessionId, state.activeRequestId).catch(() => {});
+    const sessionId = state.sessionId;
+    const requestId = state.activeRequestId;
+
+    // Show a spinner on the Stop button until the backend acks (usually <300ms).
+    // Previously this flipped isStreaming to false immediately, which meant
+    // silent cancel failures left the backend running while the UI looked
+    // done — and the user couldn't retry Stop because activeRequestId was
+    // cleared. Await the fetch so failures are visible and retries work.
+    dispatch({ type: 'START_CANCEL' });
+
+    // Safety timeout: if the backend doesn't answer within 5s, fall through
+    // to MARK_COMPLETE so the input doesn't hang. The backend is still
+    // running but at least the UI isn't stuck.
+    const timer = setTimeout(() => {
+      dispatch({ type: 'MARK_COMPLETE' });
+    }, 5000);
+
+    try {
+      await api.cancelRequest(sessionId, requestId);
+    } catch (err) {
+      // Log so diagnosis isn't silent. status: cancelled SSE event would
+      // still fire MARK_COMPLETE if the backend did process the abort.
+      console.warn('[chat] cancel failed:', err);
+    } finally {
+      clearTimeout(timer);
+      dispatch({ type: 'MARK_COMPLETE' });
+    }
   }, [state.sessionId, state.activeRequestId, api]);
 
   // Keep cancelRef in sync so the content script stop button always calls the latest version

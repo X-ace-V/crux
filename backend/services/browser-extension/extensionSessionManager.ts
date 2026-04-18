@@ -429,9 +429,16 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
     }
   }
 
+  // Must point at THIS process's own Fastify port — the chromeBridgeProxy's
+  // screenshotCache is in-memory per-process, so if OpenCode hits a different
+  // backend (e.g. hosted on :3000 when the extension session lives on :47561)
+  // the proxy caches base64 in one process and the event listener fails to
+  // find it in the other. config.PORT is hardcoded 3000 for the hosted entry,
+  // so prefer CRUX_BACKEND_PORT which both entries set at listen time.
+  const selfPort = parseInt(process.env.CRUX_BACKEND_PORT || String(PORT), 10);
   const chromeMcpConfig = {
     type: 'remote' as const,
-    url: `http://127.0.0.1:${PORT}/api/chrome-mcp`,
+    url: `http://127.0.0.1:${selfPort}/api/chrome-mcp`,
     enabled: true,
     oauth: false,
     timeout: EXTENSION_MCP_TIMEOUT_MS,
@@ -446,24 +453,41 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
 
   if (sessionState.opencodeSession) {
     try {
-      let browserToolListText = '';
+      let browserToolListBlock = '';
       try {
         const result = await sessionState.client.tool.ids();
         const allTools: string[] = (result.data as string[]) || [];
         const chromeMcpTools = allTools.filter(toolId => toolId.startsWith('mcp_chrome-browser_') || toolId.startsWith('chrome-browser_'));
         if (chromeMcpTools.length > 0) {
-          browserToolListText = `\nAvailable browser tools:\n${chromeMcpTools.map(toolId => `- ${toolId}`).join('\n')}`;
+          browserToolListBlock = chromeMcpTools.map(toolId => `- ${toolId}`).join('\n');
         }
       } catch {}
+
+      // This message is the **authoritative** source for tool identifiers in
+      // this session. browserPrompt.ts Article IV uses short names like
+      // `chrome_screenshot` for readability, but the real tool registry uses
+      // MCP-prefixed names (`mcp_chrome-browser_chrome_screenshot`). Gemini
+      // especially hallucinates toward the shorter form and we get "Invalid
+      // Tool" loops. Spell the rule out, list the exact names, and call out
+      // the common denied tools so the model stops retrying them.
+      const toolsBlock = browserToolListBlock
+        ? `You MUST use these EXACT tool identifiers (copy the full string, do NOT shorten, strip prefixes, or abbreviate):\n${browserToolListBlock}\n\n`
+        : '';
+
+      const injection =
+        `[System] Chrome Browser MCP connected. You now have full browser control.\n\n` +
+        toolsBlock +
+        `DENIED tools (do NOT attempt to call — every attempt returns "Invalid Tool" and wastes a turn):\n` +
+        `- \`bash\` — shell commands are blocked in browser mode\n` +
+        `- \`screenshot\`, \`take_screenshot\` — use the prefixed Chrome screenshot tool listed above, not these short forms\n` +
+        `- \`read_file\`, \`write_file\`, \`edit\` — filesystem access is blocked in browser mode\n\n` +
+        `Names printed elsewhere in your instructions may appear unprefixed for readability. The list above is authoritative; use those exact identifiers when calling tools.`;
 
       await sessionState.client.session.prompt({
         path: { id: sessionState.opencodeSession.id },
         body: {
           noReply: true,
-          parts: [{
-            type: 'text',
-            text: `[System] Chrome Browser MCP connected. You now have full browser control.${browserToolListText}\nUse these tools to help the user with browser tasks.`,
-          }],
+          parts: [{ type: 'text', text: injection }],
         },
       });
     } catch (err: unknown) {

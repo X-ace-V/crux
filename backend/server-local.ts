@@ -250,6 +250,11 @@ const printStartupBanner = (): void => {
 };
 
 try {
+  // Make the chosen port visible to in-process consumers (e.g. the extension
+  // session manager's chrome-mcp URL builder) — the in-memory screenshot
+  // cache lives per-process, so anything that calls back into us MUST hit
+  // this same port.
+  process.env.CRUX_BACKEND_PORT = String(PORT);
   await fastify.listen({ port: PORT, host: '127.0.0.1' });
   startSSEHeartbeat();
   printStartupBanner();

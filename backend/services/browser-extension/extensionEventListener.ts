@@ -8,11 +8,56 @@ import type { ExtensionSession } from './extensionState.js';
 import { sendExtensionSse } from './extensionSse.js';
 import { touchSession, savePart, nextPartOrder, updateMessageFinalText, saveUploadedImage } from './extensionDb.js';
 import { getUserPaths } from '../../config.js';
-import { popLatestScreenshot } from '../../utils/screenshotCache.js';
+import { popLatestScreenshot, popScreenshotById } from '../../utils/screenshotCache.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { event } from '../../services/analytics/index.js';
 
 const log = createLogger('EXT-EVENTS');
+
+/** Pull the screenshot cache id out of the tool's output payload. The proxy
+ *  (chromeBridgeProxy.ts) embeds `cacheId` in the text half of the MCP
+ *  response because OpenCode strips image content but keeps text. We tolerate
+ *  both shapes OpenCode hands us — a raw JSON string, and a parsed object. */
+function extractScreenshotCacheId(toolOutput: unknown): string | null {
+  if (!toolOutput) return null;
+
+  // Parsed object: { cacheId, ... } directly, or { content: [{ type: 'text', text: JSON }] }.
+  if (typeof toolOutput === 'object') {
+    const direct = (toolOutput as any).cacheId;
+    if (typeof direct === 'string' && direct.length > 0) return direct;
+    const content = (toolOutput as any).content;
+    if (Array.isArray(content)) {
+      for (const item of content) {
+        if (item?.type === 'text' && typeof item.text === 'string') {
+          try {
+            const parsed = JSON.parse(item.text);
+            if (typeof parsed?.cacheId === 'string') return parsed.cacheId;
+          } catch { /* not JSON */ }
+        }
+      }
+    }
+  }
+
+  // Raw string: could be plain JSON, or a stringified content array.
+  if (typeof toolOutput === 'string' && toolOutput.length > 0) {
+    try {
+      const parsed = JSON.parse(toolOutput);
+      if (typeof parsed?.cacheId === 'string') return parsed.cacheId;
+      if (Array.isArray(parsed?.content)) {
+        for (const item of parsed.content) {
+          if (item?.type === 'text' && typeof item.text === 'string') {
+            try {
+              const inner = JSON.parse(item.text);
+              if (typeof inner?.cacheId === 'string') return inner.cacheId;
+            } catch { /* not JSON */ }
+          }
+        }
+      }
+    } catch { /* not JSON */ }
+  }
+
+  return null;
+}
 
 function resolveDatabaseMessageId(sdkMessageId: string, extensionSession: ExtensionSession): string {
   if (sdkMessageId && extensionSession.sdkToDbMessageId.has(sdkMessageId)) {
@@ -40,8 +85,17 @@ export const startExtensionEventListener = async (
 ): Promise<void> => {
   if (!sessionState.client) throw new Error('Client not initialized');
 
-  if (sessionState.eventAbortController) {
-    sessionState.eventAbortController.abort();
+  // If a listener is already active (not aborted), do NOT subscribe again.
+  // Previously we aborted the old controller and started a fresh subscription,
+  // but the old for-await-of loop kept pulling from its stream and only
+  // checked the abort signal on the NEXT event — so for a few events each
+  // new tool-use fired both the old and new handlers. Visible as Session
+  // idle / Message complete / Screenshot completed firing 2–3 times in a
+  // row and tool-output caches being popped by the duplicate handler before
+  // the UI-bound one could read them.
+  if (sessionState.eventAbortController && !sessionState.eventAbortController.signal.aborted) {
+    log.debug(`Listener already active for session ${extensionSession.id}; skipping re-subscribe`);
+    return;
   }
 
   const abortController = new AbortController();
@@ -181,8 +235,28 @@ function handlePartUpdated(eventProperties: Record<string, any>, extensionSessio
       title: toolTitle,
     };
 
-    if ((toolName === 'chrome_screenshot' || toolName === 'chrome-browser_chrome_screenshot' || toolName === 'mcp_chrome-browser_chrome_screenshot') && toolStatus === 'completed') {
-      const cachedScreenshot = popLatestScreenshot();
+    // Match any tool whose id contains `chrome_screenshot` — covers the bare
+    // name, `chrome-browser_chrome_screenshot`, `mcp_chrome-browser_…`, and
+    // any future MCP prefix the bridge/OpenCode happens to use. The proxy
+    // already uses the same substring match when deciding to cache.
+    //
+    // `chrome_computer` with action='screenshot' produces the same image
+    // payload — the modify-web skill bans chrome_screenshot, so this is the
+    // fallback path. Keep in sync with the proxy's isScreenshot gate.
+    const computerAction = typeof toolName === 'string' && toolName.includes('chrome_computer')
+      ? (toolInput as any)?.action
+      : undefined;
+    const isScreenshotTool = typeof toolName === 'string'
+      && (toolName.includes('chrome_screenshot') || computerAction === 'screenshot');
+    if (isScreenshotTool && toolStatus === 'completed') {
+      // Prefer id-based lookup — the proxy embeds `cacheId` in the tool
+      // output's text payload. Fall back to "latest" only when the id is
+      // missing (older proxy build, malformed output) so behavior degrades
+      // gracefully instead of breaking entirely.
+      const cacheId = extractScreenshotCacheId(toolOutput);
+      const cachedScreenshot = cacheId
+        ? popScreenshotById(cacheId) ?? popLatestScreenshot()
+        : popLatestScreenshot();
       if (cachedScreenshot && username) {
         try {
           const { base64, mimeType } = cachedScreenshot;

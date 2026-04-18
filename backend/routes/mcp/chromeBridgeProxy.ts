@@ -21,6 +21,102 @@ import {
 const BRIDGE_MCP_URL = `http://127.0.0.1:${CHROME_BRIDGE_PORT}/mcp`;
 const proxyLog = createLogger('CHROME_PROXY');
 
+// ── Shared bridge initialize cache ──
+// The Chrome MCP bridge at :12306 uses a singleton transport: only one client
+// can hold an initialized MCP session at a time. When a second extension
+// OpenCode instance tries to initialize, the bridge returns 500 with
+// "Already connected to a transport…".
+//
+// We work around this at the proxy level by caching the FIRST successful
+// initialize response (rpc result + the bridge-issued mcp-session-id) and
+// replaying it for subsequent initialize calls with the client's own
+// JSON-RPC id. Every extension session ends up sharing one bridge session —
+// which is fine, because they're all driving the same user's browser.
+//
+// The cache has a long TTL so sessions can share it across a normal dev day;
+// it's invalidated when we see the bridge reject a request with an unknown
+// session id (e.g. after a bridge restart), at which point the next
+// initialize falls through to the bridge and seeds a fresh cache.
+interface SharedInitCache {
+  rpcResult: any;
+  sessionId: string;
+  timestamp: number;
+}
+const SHARED_INIT_TTL_MS = 60 * 60 * 1000;
+let sharedInitCache: SharedInitCache | null = null;
+
+const buildInitReplaySSE = (clientRequestId: any, cache: SharedInitCache): string => {
+  const rpcResponse = { jsonrpc: '2.0', id: clientRequestId, result: cache.rpcResult };
+  return `event: message\ndata: ${JSON.stringify(rpcResponse)}\n\n`;
+};
+
+/** Rewrite the given bridge response body so the screenshot's base64 payload
+ *  is cached + a `cacheId` is embedded in the text half for the event
+ *  listener to look up. Works on both SSE-wrapped and plain-JSON responses —
+ *  returns the (possibly rewritten) body string plus whether a screenshot
+ *  was actually cached. */
+const tryCacheScreenshotInBody = (
+  bodyText: string,
+  isSSE: boolean,
+): { body: string; cached: boolean; shapeLog: string } => {
+  // Extract the JSON-RPC envelope from either format.
+  let jsonStr = bodyText;
+  if (isSSE) {
+    const dataLines = bodyText.split('\n').filter((line) => line.startsWith('data: ')).map((line) => line.slice(6));
+    jsonStr = dataLines.join('');
+    if (!jsonStr) return { body: bodyText, cached: false, shapeLog: 'empty-sse' };
+  }
+
+  let rpcResponse: any;
+  try {
+    rpcResponse = JSON.parse(jsonStr);
+  } catch (err: any) {
+    return { body: bodyText, cached: false, shapeLog: `parse-failed:${err?.message}` };
+  }
+
+  const content = rpcResponse?.result?.content;
+  const extracted = extractScreenshotPayload(content);
+  if (!extracted) {
+    const shapeHint = Array.isArray(content)
+      ? content.map((c: any) => c?.type || 'unknown').join(',')
+      : typeof content;
+    return { body: bodyText, cached: false, shapeLog: `unknown-shape:${shapeHint}` };
+  }
+
+  const { base64, mimeType, meta } = extracted;
+  const screenshotCacheId = cacheScreenshot(base64, mimeType);
+  rpcResponse.result.content = [
+    { type: 'image', data: base64, mimeType },
+    // cacheId rides in the text payload so the event listener can look up
+    // the exact screenshot for this tool call — OpenCode strips the image
+    // half, but the text half survives intact in part.state.output.
+    { type: 'text', text: JSON.stringify({ success: true, cacheId: screenshotCacheId, message: meta?.message || 'Screenshot captured', tabId: meta?.tabId, url: meta?.url, name: meta?.name }) },
+  ];
+  const rewrittenJson = JSON.stringify(rpcResponse);
+  const rewrittenBody = isSSE ? `event: message\ndata: ${rewrittenJson}\n\n` : rewrittenJson;
+  proxyLog.info(`Screenshot captured (${extracted.shape}, ${isSSE ? 'sse' : 'json'}) and cached as ${screenshotCacheId}`);
+  return { body: rewrittenBody, cached: true, shapeLog: extracted.shape };
+};
+
+const extractInitRpcResult = (sseOrJson: string): any | null => {
+  // Bridge can respond to initialize with either SSE (event: message\ndata: {...})
+  // or a plain JSON body. Cover both.
+  if (sseOrJson.startsWith('event:') || sseOrJson.includes('\ndata:')) {
+    const dataLines = sseOrJson.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.replace(/^data:\s?/, ''));
+    for (const line of dataLines) {
+      try {
+        const rpc = JSON.parse(line);
+        if (rpc.jsonrpc && rpc.result) return rpc.result;
+      } catch { /* skip */ }
+    }
+    return null;
+  }
+  try {
+    const rpc = JSON.parse(sseOrJson);
+    return rpc?.result || null;
+  } catch { return null; }
+};
+
 function parseToolsListFromSSE(ssePayload: string): any | null {
   const dataLines = ssePayload.split('\n').filter(line => line.startsWith('data:')).map(line => line.replace(/^data:\s?/, ''));
   for (const line of dataLines) {
@@ -29,6 +125,58 @@ function parseToolsListFromSSE(ssePayload: string): any | null {
       if (rpcMessage.jsonrpc && rpcMessage.result) return rpcMessage.result;
     } catch { /* skip */ }
   }
+  return null;
+}
+
+interface ScreenshotPayload {
+  base64: string;
+  mimeType: string;
+  shape: string;
+  meta?: { message?: string; tabId?: any; url?: string; name?: string };
+}
+
+/** Extract base64 screenshot data from the bridge's MCP content array.
+ *  Handles two shapes the Chrome bridge has shipped across versions:
+ *    (A) text content with a JSON body containing { base64Data, mimeType, ... }
+ *    (B) direct image content { type: 'image', data, mimeType }
+ *  Returns null if neither shape matches so the caller can log + forward. */
+function extractScreenshotPayload(content: any): ScreenshotPayload | null {
+  if (!Array.isArray(content)) return null;
+
+  // Shape (B): direct image item. Common in newer bridges that speak MCP's
+  // native `type: 'image'` content type.
+  const imageItem = content.find((c: any) => c?.type === 'image' && typeof c.data === 'string' && c.data.length > 0);
+  if (imageItem) {
+    const meta = content.find((c: any) => c?.type === 'text' && typeof c.text === 'string');
+    let parsedMeta: ScreenshotPayload['meta'];
+    if (meta) {
+      try { parsedMeta = JSON.parse(meta.text); } catch { /* not JSON */ }
+    }
+    return {
+      base64: imageItem.data,
+      mimeType: imageItem.mimeType || 'image/jpeg',
+      shape: 'image',
+      meta: parsedMeta,
+    };
+  }
+
+  // Shape (A): text wrapping a JSON payload.
+  for (const item of content) {
+    if (item?.type !== 'text' || typeof item.text !== 'string') continue;
+    try {
+      const data = JSON.parse(item.text);
+      // Tolerate alternate field names the bridge has used.
+      const base64 = data.base64Data || data.base64 || data.data;
+      if (typeof base64 !== 'string' || base64.length === 0) continue;
+      return {
+        base64,
+        mimeType: data.mimeType || data.mime_type || 'image/jpeg',
+        shape: 'text+json',
+        meta: { message: data.message, tabId: data.tabId, url: data.url, name: data.name },
+      };
+    } catch { /* not JSON — try next item */ }
+  }
+
   return null;
 }
 
@@ -59,12 +207,20 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
       let isScreenshot = false;
       if (body && body.method === 'tools/call') {
         const toolName = body.params?.name || '';
-        if (toolName.includes('chrome_screenshot')) {
+        const toolArgs = body.params?.arguments || {};
+        // `chrome_computer` is a low-level computer-use tool whose `screenshot`
+        // action returns the same image-content payload as `chrome_screenshot`.
+        // The `modify-web` skill bans chrome_screenshot, so models fall back to
+        // this path — intercept it too or the lightbox never renders.
+        const isComputerScreenshot = toolName.includes('chrome_computer') && toolArgs?.action === 'screenshot';
+        if (toolName.includes('chrome_screenshot') || isComputerScreenshot) {
           isScreenshot = true;
-          body = {
-            ...body,
-            params: { ...body.params, arguments: { ...(body.params?.arguments || {}), storeBase64: true, savePng: false } },
-          };
+          if (!isComputerScreenshot) {
+            body = {
+              ...body,
+              params: { ...body.params, arguments: { ...toolArgs, storeBase64: true, savePng: false } },
+            };
+          }
         }
       }
 
@@ -78,6 +234,27 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
         raw.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'mcp-session-id': sessionId });
         raw.write(ssePayload);
         raw.end();
+        return;
+      }
+
+      // Initialize interception — serve from shared cache when we have one so
+      // the second+ extension OpenCode session gets a working init response
+      // instead of hitting the bridge's "Already connected to a transport"
+      // rejection. Only kicks in when the cache is fresh; otherwise fall
+      // through and the first successful response will seed the cache.
+      if (body?.method === 'initialize' && sharedInitCache
+          && Date.now() - sharedInitCache.timestamp < SHARED_INIT_TTL_MS) {
+        reply.hijack();
+        const raw = reply.raw;
+        raw.writeHead(200, {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          'Connection': 'keep-alive',
+          'mcp-session-id': sharedInitCache.sessionId,
+        });
+        raw.write(buildInitReplaySSE(body?.id, sharedInitCache));
+        raw.end();
+        proxyLog.info(`initialize served from shared cache (session ${sharedInitCache.sessionId.slice(0, 8)}…)`);
         return;
       }
 
@@ -108,31 +285,15 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
           const sseChunks: Buffer[] = [];
           for await (const chunk of bridgeRes.data) sseChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
           const sseText = Buffer.concat(sseChunks).toString();
-          const dataLines = sseText.split('\n').filter(line => line.startsWith('data: ')).map(line => line.slice(6));
-          const jsonStr = dataLines.join('');
-          if (jsonStr) {
-            let responseJson = jsonStr;
-            try {
-              const rpcResponse = JSON.parse(jsonStr);
-              const content = rpcResponse?.result?.content;
-              if (Array.isArray(content) && content.length > 0 && content[0]?.type === 'text') {
-                const screenshotData = JSON.parse(content[0].text);
-                if (screenshotData.base64Data) {
-                  const mimeType = screenshotData.mimeType || 'image/jpeg';
-                  const screenshotCacheId = cacheScreenshot(screenshotData.base64Data, mimeType);
-                  rpcResponse.result.content = [
-                    { type: 'image', data: screenshotData.base64Data, mimeType },
-                    { type: 'text', text: JSON.stringify({ success: true, message: screenshotData.message || 'Screenshot captured', tabId: screenshotData.tabId, url: screenshotData.url, name: screenshotData.name }) },
-                  ];
-                  responseJson = JSON.stringify(rpcResponse);
-                  proxyLog.info(`Screenshot captured and cached as ${screenshotCacheId}`);
-                }
-              }
-            } catch { /* forward original */ }
+          if (sseText.length > 0) {
+            const { body: rewrittenBody, cached, shapeLog } = tryCacheScreenshotInBody(sseText, true);
+            if (!cached) {
+              proxyLog.warn(`Screenshot not cached via SSE path (${shapeLog}). Forwarding unchanged.`);
+            }
             reply.hijack();
             const raw = reply.raw;
             raw.writeHead(bridgeRes.status, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'mcp-session-id': (bridgeRes.headers['mcp-session-id'] as string) || '' });
-            raw.write(`event: message\ndata: ${responseJson}\n\n`);
+            raw.write(rewrittenBody);
             raw.end();
             return;
           }
@@ -145,12 +306,22 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
         const raw = reply.raw;
         raw.writeHead(bridgeRes.status, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'mcp-session-id': warmSessionId });
         const cacheChunks: Buffer[] = [];
-        bridgeRes.data.on('data', (chunk: Buffer) => { raw.write(chunk); if (isToolsList) cacheChunks.push(chunk); });
+        // Buffer chunks for both tools/list and initialize so we can cache
+        // each response after the stream ends.
+        const shouldBuffer = isToolsList || isInitialize;
+        bridgeRes.data.on('data', (chunk: Buffer) => { raw.write(chunk); if (shouldBuffer) cacheChunks.push(chunk); });
         bridgeRes.data.on('end', () => {
           raw.end();
           if (isToolsList && cacheChunks.length > 0) {
             const result = parseToolsListFromSSE(Buffer.concat(cacheChunks).toString());
             if (result) { setToolsListCache({ result, timestamp: Date.now() }); proxyLog.info('tools/list response cached'); }
+          }
+          if (isInitialize && bridgeRes.status < 400 && cacheChunks.length > 0 && warmSessionId) {
+            const initResult = extractInitRpcResult(Buffer.concat(cacheChunks).toString());
+            if (initResult) {
+              sharedInitCache = { rpcResult: initResult, sessionId: warmSessionId, timestamp: Date.now() };
+              proxyLog.info(`initialize cached (session ${warmSessionId.slice(0, 8)}…)`);
+            }
           }
           // Pre-warm cache so the next tools/list gets an instant response
           if (isInitialize && warmSessionId) {
@@ -172,14 +343,70 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
 
       const chunks: Buffer[] = [];
       for await (const chunk of bridgeRes.data) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-      const bodyText = Buffer.concat(chunks).toString();
-      // The bridge at :12306 sometimes responds 5xx during startup (extension
-      // not yet attached, stale session). We forward it transparently — but
-      // without a log line the only visible trace is the HTTP line with no
-      // reason. Capture a short body preview so diagnosis is possible.
+      let bodyText = Buffer.concat(chunks).toString();
+      const method = (req.body as any)?.method || 'unknown';
+
+      // Newer Chrome bridge versions return screenshots as plain JSON with
+      // Content-Type: application/json instead of SSE. The SSE branch above
+      // won't fire for those, so we handle screenshot caching here too — this
+      // is why the log was showing "Screenshot completed but no cached base64
+      // found" without any preceding proxy screenshot log: the response was
+      // bypassing the SSE-only caching path entirely.
+      if (isScreenshot && bridgeRes.status < 400 && bodyText.length > 0) {
+        const { body: rewrittenBody, cached, shapeLog } = tryCacheScreenshotInBody(bodyText, false);
+        if (cached) {
+          bodyText = rewrittenBody;
+          proxyLog.info(`Screenshot handled via buffered path (content-type: ${contentType || 'none'})`);
+        } else {
+          proxyLog.warn(`Screenshot not cached via buffered path (${shapeLog}, content-type: ${contentType || 'none'}). Forwarding unchanged.`);
+        }
+      }
+
+      // The bridge at :12306 uses a singleton transport. A second extension
+      // OpenCode session calling initialize gets 500 with "Already connected
+      // to a transport…". Fall back to the shared init cache so the new
+      // session can still get a working init response (same mcp-session-id
+      // as the first client — they end up sharing one bridge transport).
+      if (bridgeRes.status === 500 && method === 'initialize'
+          && bodyText.includes('Already connected to a transport')
+          && sharedInitCache
+          && Date.now() - sharedInitCache.timestamp < SHARED_INIT_TTL_MS) {
+        reply.hijack();
+        const raw = reply.raw;
+        raw.writeHead(200, {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          'Connection': 'keep-alive',
+          'mcp-session-id': sharedInitCache.sessionId,
+        });
+        raw.write(buildInitReplaySSE((req.body as any)?.id, sharedInitCache));
+        raw.end();
+        proxyLog.info(`initialize served from shared cache after bridge "Already connected" rejection (session ${sharedInitCache.sessionId.slice(0, 8)}…)`);
+        return;
+      }
+
+      // If the bridge tells us the session id is unknown (bridge restart,
+      // session expired), invalidate our cache so the next initialize
+      // actually hits the bridge and seeds a fresh one.
+      if (bridgeRes.status >= 400 && sharedInitCache
+          && (bodyText.includes('Session not found') || bodyText.includes('Unknown session') || bodyText.includes('invalid session'))) {
+        proxyLog.warn(`Invalidating shared init cache — bridge reported session unknown (${bridgeRes.status})`);
+        sharedInitCache = null;
+      }
+
+      // Cache the first init response even in non-SSE form so the fallback
+      // above has something to replay.
+      if (bridgeRes.status < 400 && method === 'initialize' && !sharedInitCache) {
+        const initResult = extractInitRpcResult(bodyText);
+        const initSessionId = (bridgeRes.headers['mcp-session-id'] as string) || '';
+        if (initResult && initSessionId) {
+          sharedInitCache = { rpcResult: initResult, sessionId: initSessionId, timestamp: Date.now() };
+          proxyLog.info(`initialize cached from non-SSE response (session ${initSessionId.slice(0, 8)}…)`);
+        }
+      }
+
       if (bridgeRes.status >= 500) {
         const preview = bodyText.slice(0, 200).replace(/\s+/g, ' ');
-        const method = (req.body as any)?.method || 'unknown';
         proxyLog.warn(`bridge responded ${bridgeRes.status} for ${method}: ${preview}`);
       }
       return reply.send(bodyText);

@@ -440,6 +440,9 @@ const printStartupBanner = (): void => {
 };
 
 try {
+  // See server-local.ts for why we expose the listening port on env — same
+  // rationale (in-process chrome-mcp cache needs in-process URL).
+  process.env.CRUX_BACKEND_PORT = String(PORT);
   await fastify.listen({ port: PORT });
   startSSEHeartbeat();
   printStartupBanner();

@@ -101,9 +101,12 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
  * Caller owns the AbortController so they can wire a Cancel button.
  */
 export const runPairing = async (signal: AbortSignal): Promise<PairingResult> => {
+  // Fastify's default JSON parser rejects empty bodies when Content-Type is
+  // application/json, so we send `{}` even though the route doesn't read it.
   const startRes = await fetch(`${HOSTED_URL}/api/pair/start`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    body: '{}',
   });
   if (!startRes.ok) {
     throw new Error(`Could not start pairing (HTTP ${startRes.status})`);

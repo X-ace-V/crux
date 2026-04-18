@@ -13,7 +13,7 @@ interface Props {
 }
 
 export default function ChatInput({ externalFiles, onExternalFilesProcessed }: Props) {
-  const { sendMessage, cancelGeneration, isStreaming } = useChat();
+  const { sendMessage, cancelGeneration, isStreaming, cancelling } = useChat();
   const { theme } = useTheme();
   const [text, setText] = useState('');
   const [images, setImages] = useState<File[]>([]);
@@ -207,15 +207,23 @@ export default function ChatInput({ externalFiles, onExternalFilesProcessed }: P
             {isStreaming ? (
               <button
                 onClick={cancelGeneration}
-                className="w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer"
+                disabled={cancelling}
+                className="w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer disabled:cursor-wait"
                 style={{
                   backgroundColor: isDark ? '#FFFFFF' : '#b9e0a6',
                 }}
-                title="Stop"
+                title={cancelling ? 'Stopping…' : 'Stop'}
               >
-                <svg className="w-5 h-5" viewBox="0 0 24 24" fill={isDark ? '#141414' : '#3D3D3A'}>
-                  <rect x="6" y="6" width="12" height="12" rx="2" />
-                </svg>
+                {cancelling ? (
+                  <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                    <circle cx="12" cy="12" r="10" stroke={isDark ? '#141414' : '#3D3D3A'} strokeWidth="3" strokeOpacity="0.25" />
+                    <path d="M12 2a10 10 0 0 1 10 10" stroke={isDark ? '#141414' : '#3D3D3A'} strokeWidth="3" strokeLinecap="round" />
+                  </svg>
+                ) : (
+                  <svg className="w-5 h-5" viewBox="0 0 24 24" fill={isDark ? '#141414' : '#3D3D3A'}>
+                    <rect x="6" y="6" width="12" height="12" rx="2" />
+                  </svg>
+                )}
               </button>
             ) : (
               <button
