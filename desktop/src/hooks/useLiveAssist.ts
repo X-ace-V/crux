@@ -18,7 +18,13 @@ import { toUiError, type UiError, type LiveAssistErrorCode } from '../lib/liveAs
 import { isLiveAssistProvider, type LiveAssistProviderId } from '../lib/liveAssistProviders';
 import { ScreenCaptureLoop } from '../lib/screenCaptureLoop';
 import { fetchProviders } from '../api/coworkApi';
-import { saveLiveAssistPrefs, fetchLiveAssistPrefs } from '../api/liveAssistApi';
+import {
+  saveLiveAssistPrefs,
+  fetchLiveAssistPrefs,
+  listLiveAssistSessions,
+  deleteLiveAssistSession,
+  type LiveAssistSessionListing,
+} from '../api/liveAssistApi';
 import { useCowork } from '../context/CoworkContext';
 import type { Message } from '../types/chat';
 
@@ -63,6 +69,30 @@ export interface UseLiveAssistReturn {
   error: UiError | null;
   resolvedProvider: ResolvedProviderInfo | null;
   costUsd: number;
+
+  // Session lifecycle (B4)
+  /** ID of the current live session — undefined before session-ready arrives. */
+  currentSessionId: string | null;
+  /** Title generated post-first-turn. Null until generated. */
+  sessionTitle: string | null;
+  /** True when the user has muted both mic + system audio capture. */
+  audioPaused: boolean;
+  /** True when the user has hidden the live response bubble (tab toggle). */
+  bubbleHidden: boolean;
+  /** Toggle the live bubble visibility (matches normal-mode tab toggle UX). */
+  toggleBubbleHidden: () => void;
+  /** Start a fresh live session (drops the current if empty). */
+  newSession: () => void;
+  /** Load a past session and adopt it for further turns. */
+  resumeSession: (sessionId: string) => void;
+  /** REST: list past live sessions for the search modal. */
+  listSessions: () => Promise<LiveAssistSessionListing[]>;
+  /** REST: hard delete a past session. */
+  deleteSession: (sessionId: string) => Promise<void>;
+  /** Send a typed message — bypasses speech detection, dispatches now. */
+  sendTypedMessage: (text: string) => void;
+  /** Toggle mic+system-audio capture on/off without tearing down the WS. */
+  toggleAudioPause: () => void;
   start: () => Promise<void>;
   stop: () => Promise<void>;
   toggle: () => Promise<void>;
@@ -94,6 +124,10 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const [hasDeepgramKey, setHasDeepgramKey] = useState(false);
   const [sttEngine, setSttEngine] = useState<SttEngine | null>(null);
   const [useDeepgramPref, setUseDeepgramPref] = useState<UseDeepgramPref>(undefined);
+  const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
+  const [sessionTitle, setSessionTitle] = useState<string | null>(null);
+  const [audioPaused, setAudioPaused] = useState(false);
+  const [bubbleHidden, setBubbleHidden] = useState(false);
 
   const clientRef = useRef<LiveAssistClient | null>(null);
   // Transcript lines accumulate here between hints. They get folded into ONE
@@ -217,6 +251,33 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         // Backend confirmed it received and cached the frame. We could surface
         // ageMs to the UI but for now this just unblocks the watching state.
         if (!watchingScreen) setWatchingScreen(true);
+        break;
+      }
+      case 'session-ready': {
+        setCurrentSessionId(ev.sessionId);
+        setSessionTitle(ev.title);
+        // Replay prior history into liveMessages so resume shows the chat.
+        // Each backend message becomes a Message — same shape as live turns.
+        const replay: Message[] = ev.messages.map((m) => ({
+          messageId: m.id,
+          role: m.role,
+          content: m.content,
+        }));
+        // On resume there's history; on new session this is empty.
+        setLiveMessages(replay);
+        // Drop any in-progress local state from the previous session.
+        pendingTranscriptsRef.current = [];
+        currentAssistantIdRef.current = null;
+        setVisionMessageIds(new Set());
+        setCostUsd(0);
+        break;
+      }
+      case 'title-update': {
+        if (ev.sessionId === currentSessionId) setSessionTitle(ev.title);
+        break;
+      }
+      case 'audio-paused': {
+        setAudioPaused(ev.paused);
         break;
       }
       case 'hint-token': {
@@ -349,6 +410,10 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     setResolvedProvider(null);
     setSttEngine(null);
     setCostUsd(0);
+    setCurrentSessionId(null);
+    setSessionTitle(null);
+    setAudioPaused(false);
+    setBubbleHidden(false);
     setState('idle');
   }, []);
 
@@ -392,6 +457,55 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     }
   }, []);
 
+  // ── Session lifecycle (B4) ──
+
+  const newSession = useCallback((): void => {
+    clientRef.current?.newSession();
+  }, []);
+
+  const resumeSession = useCallback((sessionId: string): void => {
+    clientRef.current?.resumeSession(sessionId);
+  }, []);
+
+  const listSessions = useCallback(async (): Promise<LiveAssistSessionListing[]> => {
+    try {
+      return await listLiveAssistSessions();
+    } catch (err: any) {
+      setError(toUiError('INTERNAL', err?.message || 'Could not load past sessions.'));
+      return [];
+    }
+  }, []);
+
+  const deleteSession = useCallback(async (sessionId: string): Promise<void> => {
+    try {
+      await deleteLiveAssistSession(sessionId);
+    } catch (err: any) {
+      setError(toUiError('INTERNAL', err?.message || 'Could not delete that session.'));
+    }
+  }, []);
+
+  const sendTypedMessage = useCallback((text: string): void => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    clientRef.current?.sendTextInput(trimmed);
+    // Also stage it locally as a pending transcript so the user message
+    // bubble lights up immediately (the backend will dispatch and the
+    // hint-start flushes it into a real message right after).
+    pendingTranscriptsRef.current.push({ stream: 'mic', text: trimmed });
+  }, []);
+
+  const toggleAudioPause = useCallback((): void => {
+    const next = !audioPaused;
+    // Optimistically flip locally so the icon updates instantly; backend
+    // confirms via the audio-paused event.
+    setAudioPaused(next);
+    clientRef.current?.setAudioPaused(next);
+  }, [audioPaused]);
+
+  const toggleBubbleHidden = useCallback((): void => {
+    setBubbleHidden((prev) => !prev);
+  }, []);
+
   const dismissError = useCallback(() => setError(null), []);
 
   // Push main-agent provider changes to a running session
@@ -414,7 +528,10 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     state, isLive, keyCheckDone, noKey, hasDeepgramKey, sttEngine, useDeepgramPref,
     liveMessages, visionMessageIds, watchingScreen, screenError,
     error, resolvedProvider, costUsd,
+    currentSessionId, sessionTitle, audioPaused, bubbleHidden,
     start, stop, toggle, manualTrigger, setProviderPref, setUseDeepgram,
+    newSession, resumeSession, listSessions, deleteSession,
+    sendTypedMessage, toggleAudioPause, toggleBubbleHidden,
     dismissError, refreshKeyAvailability,
   };
 };

@@ -13,17 +13,34 @@ const isManualTriggerCombo = (e: KeyboardEvent): boolean => {
   return mod && e.code === 'Backslash';
 };
 
+// Cmd/Ctrl + M to toggle audio capture pause without leaving live mode.
+// Matches the convention used by Zoom, Teams, etc. for "mute".
+const isMuteCombo = (e: KeyboardEvent): boolean => {
+  const mod = e.ctrlKey || e.metaKey;
+  // KeyM (physical key) is preferable to e.key === 'm' so it works regardless
+  // of keyboard layout. Avoids triggering on Cmd+Shift+M etc.
+  return mod && !e.shiftKey && !e.altKey && e.code === 'KeyM';
+};
+
 export const useLiveAssistHotkey = (): void => {
   const liveAssist = useLiveAssistContextOptional();
 
   useEffect(() => {
     if (!liveAssist) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!isManualTriggerCombo(e)) return;
       if (!liveAssist.isLive) return;
-      e.preventDefault();
-      e.stopPropagation();
-      liveAssist.manualTrigger();
+      if (isManualTriggerCombo(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        liveAssist.manualTrigger();
+        return;
+      }
+      if (isMuteCombo(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        liveAssist.toggleAudioPause();
+        return;
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

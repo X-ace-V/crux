@@ -40,7 +40,7 @@ const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
         maxHeight: 400,
       }}
       className="
-        overlay-animate-in cursor-grab active:cursor-grabbing
+        overlay-animate-in cursor-grab active:cursor-grabbing font-family-satoshi
         bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150
         border border-white/15
         rounded-2xl

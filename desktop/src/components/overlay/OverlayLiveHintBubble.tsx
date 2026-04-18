@@ -57,6 +57,7 @@ const OverlayLiveHintBubble = () => {
     resolvedProvider,
     costUsd,
     sttEngine,
+    bubbleHidden,
     dismissError,
     stop,
   } = useLiveAssistContext();
@@ -75,6 +76,9 @@ const OverlayLiveHintBubble = () => {
   }, [liveMessages]);
 
   if (!isLive && !error) return null;
+  // User toggled the bubble off via the tab icon — keep listening, just hide
+  // the panel. Errors still surface so the user knows if something broke.
+  if (bubbleHidden && !error) return null;
 
   const providerIcon = resolvedProvider ? PROVIDER_ICON[resolvedProvider.providerId] : null;
   const providerName = resolvedProvider ? PROVIDER_NAMES[resolvedProvider.providerId] : 'No provider';
@@ -99,7 +103,7 @@ const OverlayLiveHintBubble = () => {
     <div
       ref={elementRef}
       data-overlay-interactive
-      className="pointer-events-auto fixed z-[10000] cursor-grab active:cursor-grabbing"
+      className="pointer-events-auto fixed z-[10000] cursor-grab active:cursor-grabbing font-family-satoshi"
       style={{ left: position.x, top: position.y, width: BOX_WIDTH, maxWidth: 'calc(100vw - 32px)' }}
       onMouseDown={onMouseDown}
       onMouseEnter={() => setHover(true)}

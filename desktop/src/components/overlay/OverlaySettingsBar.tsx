@@ -11,6 +11,7 @@ import BuildIcon from '../../assets/build.svg';
 import PlanIcon from '../../assets/plan.svg';
 import StreamWhite from '../../assets/stream-white.svg';
 import OverlayConfirmDialog from './OverlayConfirmDialog';
+import OverlaySearchModal from './OverlaySearchModal';
 
 interface OverlaySettingsBarProps {
   isVisible: boolean;
@@ -62,8 +63,17 @@ const OverlaySettingsBar = ({
   };
 
   const handleNewChat = () => {
+    if (liveActive && liveAssist) {
+      // Live mode: end the current live session (drop if empty) and start fresh.
+      liveAssist.newSession();
+      return;
+    }
     window.dispatchEvent(new CustomEvent('cowork-new-chat'));
   };
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const handleSearchClick = () => setSearchOpen(true);
+  const handleSearchClose = () => setSearchOpen(false);
 
   const handleDesktopClick = () => {
     if (isAgentWorking) return;
@@ -114,6 +124,7 @@ const OverlaySettingsBar = ({
         w-fit flex items-center gap-1.5 px-1.5 py-0.5
         bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150
         border border-white/15
+        font-family-satoshi
         ${position === 'below' ? 'border-t-0' : 'border-b-0'}
         ${rounding}
       `}>
@@ -122,14 +133,23 @@ const OverlaySettingsBar = ({
           <img src={NewChatWhite} alt="New chat" className="w-4 h-4" />
         </button>
 
-        {/* Tab Toggle (response box) — only visible when messages exist */}
-        {hasMessages && (
-          <button onClick={onToggleResponseBox} className={iconBtnClass} title="Toggle response">
+        {/* Tab Toggle — in live mode it hides/shows the live bubble; in
+            normal mode it hides/shows the response box. Visible whenever
+            there's something to toggle. */}
+        {(liveActive ? liveAssist?.isLive : hasMessages) && (
+          <button
+            onClick={() => {
+              if (liveActive && liveAssist) liveAssist.toggleBubbleHidden();
+              else onToggleResponseBox();
+            }}
+            className={iconBtnClass}
+            title={liveActive ? 'Toggle Live Assist bubble' : 'Toggle response'}
+          >
             <img
               src={TabIcon}
-              alt="Toggle response"
+              alt="Toggle"
               className="w-4 h-4"
-              style={showResponseBox
+              style={(liveActive ? !liveAssist?.bubbleHidden : showResponseBox)
                 ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
                 : undefined
               }
@@ -137,37 +157,45 @@ const OverlaySettingsBar = ({
           </button>
         )}
 
-        {/* Desktop Switch — disabled while agent works */}
-        <button
-          onClick={handleDesktopClick}
-          disabled={isAgentWorking}
-          className={`${iconBtnClass} ${isAgentWorking ? 'opacity-30 cursor-not-allowed hover:bg-transparent' : ''}`}
-          title={isAgentWorking ? 'Wait for the agent to finish before switching modes' : 'Desktop mode'}
-        >
-          <img src={DesktopWhite} alt="Desktop" className="w-4 h-4" />
-        </button>
+        {/* Desktop Switch — hidden while live mode is on (overlay-only feature) */}
+        {!liveActive && (
+          <button
+            onClick={handleDesktopClick}
+            disabled={isAgentWorking}
+            className={`${iconBtnClass} ${isAgentWorking ? 'opacity-30 cursor-not-allowed hover:bg-transparent' : ''}`}
+            title={isAgentWorking ? 'Wait for the agent to finish before switching modes' : 'Desktop mode'}
+          >
+            <img src={DesktopWhite} alt="Desktop" className="w-4 h-4" />
+          </button>
+        )}
 
-        {/* Search (placeholder) */}
-        <button className={`${iconBtnClass} opacity-40`} title="Search">
+        {/* Search — opens session list in correct mode */}
+        <button
+          onClick={handleSearchClick}
+          className={iconBtnClass}
+          title={liveActive ? 'Search live sessions' : 'Search conversations'}
+        >
           <img src={SearchWhite} alt="Search" className="w-4 h-4" />
         </button>
 
-        {/* Screen View Mode */}
-        <button
-          onClick={onToggleScreenViewing}
-          className={iconBtnClass}
-          title={isScreenViewing ? 'Stop screen viewing' : 'Start screen viewing'}
-        >
-          <img
-            src={OpenEyeWhite}
-            alt="Screen viewing"
-            className="w-4 h-4"
-            style={isScreenViewing
-              ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
-              : undefined
-            }
-          />
-        </button>
+        {/* Screen View Mode — hidden while live mode is on (live already watches screen) */}
+        {!liveActive && (
+          <button
+            onClick={onToggleScreenViewing}
+            className={iconBtnClass}
+            title={isScreenViewing ? 'Stop screen viewing' : 'Start screen viewing'}
+          >
+            <img
+              src={OpenEyeWhite}
+              alt="Screen viewing"
+              className="w-4 h-4"
+              style={isScreenViewing
+                ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
+                : undefined
+              }
+            />
+          </button>
+        )}
 
         {/* Live Assist Mode — always-on listener + screen-aware hints */}
         {liveAssist && (
@@ -198,49 +226,60 @@ const OverlaySettingsBar = ({
           </button>
         )}
 
-        {/* Workspace / Folder connect */}
-        <button onClick={handleWorkspaceClick} className={iconBtnClass} title={isFolderConnected ? 'Disconnect folder' : 'Connect folder'}>
-          <img
-            src={WorkspaceWhite}
-            alt="Workspace"
-            className="w-4 h-4"
-            style={isFolderConnected ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : undefined}
-          />
-        </button>
+        {/* Workspace / Folder connect — hidden in live mode */}
+        {!liveActive && (
+          <button onClick={handleWorkspaceClick} className={iconBtnClass} title={isFolderConnected ? 'Disconnect folder' : 'Connect folder'}>
+            <img
+              src={WorkspaceWhite}
+              alt="Workspace"
+              className="w-4 h-4"
+              style={isFolderConnected ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : undefined}
+            />
+          </button>
+        )}
 
-        {/* Build Mode */}
-        <button
-          onClick={() => setCoworkMode('build')}
-          className={iconBtnClass}
-          title="Build mode"
-        >
-          <img
-            src={BuildIcon}
-            alt="Build"
-            className="w-4 h-4"
-            style={coworkMode === 'build' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
-          />
-        </button>
+        {/* Build / Plan modes — hidden in live mode (live has its own model picker) */}
+        {!liveActive && (
+          <>
+            <button
+              onClick={() => setCoworkMode('build')}
+              className={iconBtnClass}
+              title="Build mode"
+            >
+              <img
+                src={BuildIcon}
+                alt="Build"
+                className="w-4 h-4"
+                style={coworkMode === 'build' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
+              />
+            </button>
 
-        {/* Plan Mode */}
-        <button
-          onClick={() => setCoworkMode('plan')}
-          className={iconBtnClass}
-          title="Plan mode"
-        >
-          <img
-            src={PlanIcon}
-            alt="Plan"
-            className="w-4 h-4"
-            style={coworkMode === 'plan' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
-          />
-        </button>
+            <button
+              onClick={() => setCoworkMode('plan')}
+              className={iconBtnClass}
+              title="Plan mode"
+            >
+              <img
+                src={PlanIcon}
+                alt="Plan"
+                className="w-4 h-4"
+                style={coworkMode === 'plan' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
+              />
+            </button>
+          </>
+        )}
       </div>
 
       <OverlayConfirmDialog
         isOpen={showConfirm}
         onConfirm={handleConfirmDesktop}
         onCancel={() => { setShowConfirm(false); onDialogChange?.(false); }}
+      />
+
+      <OverlaySearchModal
+        open={searchOpen}
+        mode={liveActive ? 'live-assist' : 'normal'}
+        onClose={handleSearchClose}
       />
     </>
   );

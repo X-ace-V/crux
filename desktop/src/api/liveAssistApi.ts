@@ -33,3 +33,35 @@ export const saveLiveAssistPrefs = async (prefs: Partial<LiveAssistPrefs> & {
 export const clearLiveAssistPrefs = async (): Promise<void> => {
   await api.delete('/live-assist/prefs');
 };
+
+// ── Sessions (search modal + resume) ──
+
+export interface LiveAssistSessionListing {
+  id: string;
+  title: string | null;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+  firstUserPreview: string | null;
+}
+
+export interface LiveAssistMessageRow {
+  id: string;
+  role: 'user' | 'agent';
+  content: string;
+  timestamp: string;
+}
+
+export const listLiveAssistSessions = async (): Promise<LiveAssistSessionListing[]> => {
+  const { data } = await api.get('/live-assist/sessions');
+  return data.sessions ?? [];
+};
+
+export const fetchLiveAssistSession = async (id: string): Promise<LiveAssistMessageRow[]> => {
+  const { data } = await api.get(`/live-assist/sessions/${encodeURIComponent(id)}`);
+  return data.messages ?? [];
+};
+
+export const deleteLiveAssistSession = async (id: string): Promise<void> => {
+  await api.delete(`/live-assist/sessions/${encodeURIComponent(id)}`);
+};

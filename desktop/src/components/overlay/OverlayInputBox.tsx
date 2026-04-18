@@ -332,6 +332,17 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const handleSend = useCallback(async () => {
     if (!canSend) return;
 
+    // Live Assist mode: typed text goes to the live-assist WS as a typed
+    // message, NOT through the normal-agent chat pipeline. This keeps the two
+    // modes cleanly separated.
+    if (liveActive && liveAssist) {
+      const text = inputText.trim();
+      if (!text) return;
+      liveAssist.sendTypedMessage(text);
+      setInputText('');
+      return;
+    }
+
     const images: ChatImage[] = selectedFiles
       .filter(att => att.uploadedId && !att.uploading && !att.error)
       .map(att => ({ id: att.uploadedId!, name: att.file?.name || att.name || att.id }));
@@ -645,10 +656,30 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               <div className="flex-1 text-xs font-family-satoshi text-white/70 truncate px-1 leading-7">
                 {folderStatus}
               </div>
+            ) : (liveActive && liveAssist?.state === 'thinking') ? (
+              // Live Assist is mid-dispatch — surface it inline (mirrors how the
+              // normal agent shows reasoning/tool-call status). Eye if vision
+              // attached to the in-flight reply, brain emoji otherwise.
+              (() => {
+                const lastMsg = liveAssist.liveMessages[liveAssist.liveMessages.length - 1];
+                const usingVision = !!(lastMsg?.messageId && liveAssist.visionMessageIds.has(lastMsg.messageId));
+                return (
+                  <div className="flex-1 flex items-center gap-2 text-xs font-family-satoshi text-white/70 px-1 leading-7">
+                    <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse" />
+                    <span className="truncate">
+                      {usingVision ? '👁 Looking at your screen…' : '💭 Thinking…'}
+                    </span>
+                  </div>
+                );
+              })()
             ) : isIdle ? (
               <textarea
                 ref={textareaRef}
-                placeholder={isMicActive ? (interimText || transcript.slice(-60) || '🎙 Listening...') : 'Ask anything'}
+                placeholder={
+                  liveActive
+                    ? (liveAssist?.audioPaused ? '🎙 Paused — click mic to resume, or type a message' : 'Speak or type… (Cmd/Ctrl+M to mute)')
+                    : isMicActive ? (interimText || transcript.slice(-60) || '🎙 Listening...') : 'Ask anything'
+                }
                 value={inputText}
                 onChange={(e) => {
                   setInputText(e.target.value);
@@ -727,8 +758,35 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
             {/* Send / Mic / Stop button */}
             {isIdle ? (
-              // Show mic button when: Vw is on, input is empty, provider supports STT
-              isScreenViewing && !inputText.trim() ? (
+              // Live Assist mode: empty input → pause-toggle mic; typed text →
+              // send-as-typed-message. Wins over the Vw-mode mic UI below.
+              liveActive && liveAssist && !inputText.trim() ? (
+                <button
+                  onClick={() => liveAssist.toggleAudioPause()}
+                  className={`
+                    w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start relative
+                    transition-colors duration-200 cursor-pointer
+                    ${liveAssist.audioPaused ? 'bg-white/10 hover:bg-white/20' : 'bg-red-500/20 animate-pulse hover:bg-red-500/30'}
+                  `}
+                  title={liveAssist.audioPaused ? 'Resume listening (Cmd/Ctrl+M)' : 'Pause listening (Cmd/Ctrl+M)'}
+                >
+                  <img
+                    src={MicWhite}
+                    alt={liveAssist.audioPaused ? 'Mic muted' : 'Mic listening'}
+                    className="w-4 h-4"
+                    style={liveAssist.audioPaused ? { opacity: 0.5 } : undefined}
+                  />
+                  {liveAssist.audioPaused && (
+                    // Diagonal slash to indicate the mic is muted.
+                    <span
+                      aria-hidden
+                      className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                    >
+                      <span className="block w-5 h-px bg-white/80 rotate-45" />
+                    </span>
+                  )}
+                </button>
+              ) : isScreenViewing && !inputText.trim() && !liveActive ? (
                 <button
                   onClick={handleToggleMic}
                   className={`

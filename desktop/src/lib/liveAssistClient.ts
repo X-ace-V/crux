@@ -10,6 +10,13 @@
 
 import type { LiveAssistErrorCode } from './liveAssistErrors';
 
+export interface LiveAssistHistoryMessage {
+  id: string;
+  role: 'user' | 'agent';
+  content: string;
+  timestamp: string;
+}
+
 export type LiveAssistEvent =
   | { type: 'state'; state: 'idle' | 'connecting' | 'listening' | 'reconnecting' | 'stopped' | 'thinking' }
   | { type: 'transcript'; stream: 'mic' | 'sys'; text: string; durationMs: number; endedAt: number }
@@ -20,7 +27,10 @@ export type LiveAssistEvent =
   | { type: 'hint-start'; providerId: string; modelId: string; source: string; triggerReason: string; usedFrame: boolean }
   | { type: 'hint-token'; text: string }
   | { type: 'hint-end'; usd: number; inputTokens: number; outputTokens: number; stopReason: string }
-  | { type: 'cost'; usdSession: number };
+  | { type: 'cost'; usdSession: number }
+  | { type: 'session-ready'; sessionId: string; title: string | null; messages: LiveAssistHistoryMessage[] }
+  | { type: 'title-update'; sessionId: string; title: string }
+  | { type: 'audio-paused'; paused: boolean };
 
 export type LiveAssistListener = (ev: LiveAssistEvent) => void;
 
@@ -189,6 +199,30 @@ export class LiveAssistClient {
     } catch { /* socket closed mid-flight; capture loop will retry next tick */ }
   }
 
+  /** End the current live session (drop if empty) and start a fresh one. */
+  newSession(): void {
+    this.sendJson({ type: 'new-session' });
+  }
+
+  /** Load a past session's messages and adopt its id for further turns. */
+  resumeSession(sessionId: string): void {
+    this.sendJson({ type: 'resume-session', sessionId });
+  }
+
+  /** Push a typed message — bypasses the quiet window, dispatches immediately. */
+  sendTextInput(text: string): void {
+    this.sendJson({ type: 'text-input', text });
+  }
+
+  setAudioPaused(paused: boolean): void {
+    this.sendJson({ type: paused ? 'pause-audio' : 'resume-audio' });
+  }
+
+  private sendJson(obj: unknown): void {
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    try { this.ws.send(JSON.stringify(obj)); } catch { /* ignore */ }
+  }
+
   /** Tell the backend to re-resolve the active provider (after a pref change). */
   refreshResolved(): void {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
@@ -293,6 +327,29 @@ export class LiveAssistClient {
           hash: String(msg.hash || ''),
           ageMs: Number(msg.ageMs || 0),
         });
+        break;
+      case 'session-ready':
+        this.emit({
+          type: 'session-ready',
+          sessionId: String(msg.sessionId || ''),
+          title: msg.title ?? null,
+          messages: Array.isArray(msg.messages) ? msg.messages.map((m: any) => ({
+            id: String(m.id || ''),
+            role: m.role === 'agent' ? 'agent' : 'user',
+            content: String(m.content || ''),
+            timestamp: String(m.timestamp || ''),
+          })) : [],
+        });
+        break;
+      case 'title-update':
+        this.emit({
+          type: 'title-update',
+          sessionId: String(msg.sessionId || ''),
+          title: String(msg.title || ''),
+        });
+        break;
+      case 'audio-paused':
+        this.emit({ type: 'audio-paused', paused: !!msg.paused });
         break;
       case 'hint-token':
         this.emit({ type: 'hint-token', text: String(msg.text || '') });

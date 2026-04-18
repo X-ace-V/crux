@@ -94,7 +94,7 @@ const OverlayRoot = () => {
   const handleToggleResponseBox = useCallback(() => setShowResponseBox(prev => !prev), []);
 
   return (
-    <div id="overlay-root" className="fixed inset-0 z-9999 pointer-events-none" style={{ background: 'transparent' }}>
+    <div id="overlay-root" className="fixed inset-0 z-9999 pointer-events-none font-family-satoshi" style={{ background: 'transparent' }}>
       {/* Input box + settings bar (attached together) */}
       <div className="pointer-events-auto" data-overlay-interactive>
         <OverlayInputBox
