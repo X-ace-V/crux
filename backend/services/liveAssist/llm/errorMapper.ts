@@ -1,0 +1,53 @@
+// services/liveAssist/llm/errorMapper.ts
+// Wraps the shared classifyProviderHttpError / classifyNetworkError from
+// services/liveAssist/errors.ts with provider-specific fallbacks. Each adapter
+// catches its own errors and routes them through these so the UI sees one
+// consistent error shape regardless of which API actually failed.
+
+import {
+  LiveAssistError,
+  classifyProviderHttpError,
+  classifyNetworkError,
+  makeError,
+} from '../errors.js';
+import type { LiveAssistProviderId } from './types.js';
+
+/**
+ * Convert any error thrown during a provider HTTP/SSE call into a
+ * LiveAssistError. The adapter passes the raw response status (if any)
+ * and the underlying error.
+ *
+ * We special-case OpenRouter's quota signal — it returns 200 with an
+ * `error` body for some failure modes — so the adapter can tell us
+ * `httpStatus === 200` plus a parsed body and we still classify correctly.
+ */
+export const mapProviderError = (
+  providerId: LiveAssistProviderId,
+  err: unknown,
+  httpStatus?: number,
+  responseBody?: unknown,
+): LiveAssistError => {
+  if (err instanceof LiveAssistError) return err;
+
+  if (typeof httpStatus === 'number' && httpStatus >= 400) {
+    return classifyProviderHttpError(providerId, httpStatus, responseBody);
+  }
+
+  // OpenRouter sometimes signals errors in 200 bodies. Detect a few common shapes.
+  if (httpStatus === 200 && responseBody && typeof responseBody === 'object') {
+    const body = responseBody as Record<string, any>;
+    if (body.error) {
+      const code = body.error.code || body.error.type;
+      const msg = body.error.message || 'Provider returned an error.';
+      if (code === 'insufficient_quota' || /quota|credit|balance/i.test(String(msg))) {
+        return makeError('QUOTA_EXCEEDED', msg, { providerId, cause: body });
+      }
+      if (code === 'rate_limit_exceeded' || /rate.?limit/i.test(String(msg))) {
+        return makeError('RATE_LIMIT', msg, { providerId, retryAfterMs: 30_000, cause: body });
+      }
+      return makeError('INTERNAL', msg, { providerId, cause: body });
+    }
+  }
+
+  return classifyNetworkError(providerId, err);
+};

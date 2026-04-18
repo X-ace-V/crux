@@ -79,5 +79,6 @@ export const getUserPaths = (username: string) => {
     telegramSessionPath: path.join(userDir, 'channels', 'telegram-session'),
     discordConfigPath: path.join(userDir, 'channels', 'discord-config.json'),
     browserAgentDir: path.join(userDir, 'browser-agent'),
+    liveAssistPrefsPath: path.join(userDir, 'live-assist.json'),
   };
 };

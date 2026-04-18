@@ -75,6 +75,11 @@ import {
 } from './models.js';
 import { transcribeRoute } from './audio.js';
 import { registerLiveAssistRoute } from './liveAssist.js';
+import {
+  getLiveAssistPrefsRoute,
+  putLiveAssistPrefsRoute,
+  deleteLiveAssistPrefsRoute,
+} from './liveAssistPrefs.js';
 import { listFilesRoute, readFileRoute } from './files.js';
 import { listAgentsRoute, liveAgentsRoute } from './agents.js';
 import { rl } from '../middleware/rateLimit.js';
@@ -181,6 +186,11 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   // @fastify/websocket is registered in server-local.ts before listen();
   // here we only attach the route handler.
   registerLiveAssistRoute(fastify);
+
+  // ── Live Assist Prefs (REST) ──
+  fastify.get('/api/live-assist/prefs', { config: { rateLimit: rl('read') } }, getLiveAssistPrefsRoute);
+  fastify.put('/api/live-assist/prefs', { config: { rateLimit: rl('write') } }, putLiveAssistPrefsRoute);
+  fastify.delete('/api/live-assist/prefs', { config: { rateLimit: rl('write') } }, deleteLiveAssistPrefsRoute);
 
   // ── Project Files ──
   fastify.get('/api/sessions/:sessionId/files', { config: { rateLimit: rl('read') } }, listFilesRoute);

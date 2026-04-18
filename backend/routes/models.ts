@@ -25,6 +25,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   groq: 'Groq',
   openrouter: 'OpenRouter',
   tavily: 'Tavily',
+  deepgram: 'Deepgram',
 };
 
 // Provider validation endpoints — lightweight "list models" calls that cost nothing
@@ -66,6 +67,11 @@ const PROVIDER_VALIDATION: Record<string, {
     headers: (key) => ({ 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' }),
     method: 'POST',
     body: () => JSON.stringify({ query: 'test', max_results: 1 }),
+  },
+  deepgram: {
+    // /v1/projects requires only the key — cheapest "is this key valid" probe.
+    url: () => 'https://api.deepgram.com/v1/projects',
+    headers: (key) => ({ 'Authorization': `Token ${key}` }),
   },
 };
 

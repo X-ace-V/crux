@@ -1,0 +1,186 @@
+// services/liveAssist/llm/adapters/openaiCompatible.ts
+// One adapter, three providers — they all speak the OpenAI Chat Completions
+// dialect. Only the base URL and (for OpenRouter) extra headers differ.
+//
+//   openai     → https://api.openai.com/v1/chat/completions
+//   xai        → https://api.x.ai/v1/chat/completions
+//   openrouter → https://openrouter.ai/api/v1/chat/completions
+//
+// Streaming format (SSE):
+//   data: {"choices":[{"delta":{"content":"hi"}}]}
+//   data: {"choices":[{"delta":{"content":" there"}}]}
+//   data: {"choices":[{"delta":{},"finish_reason":"stop"}], "usage":{...}}
+//   data: [DONE]
+
+import axios from 'axios';
+import type { AxiosResponse } from 'axios';
+import {
+  LIVE_ASSIST_SYSTEM_PROMPT,
+  type HintChunk,
+  type HintRequest,
+  type LLMClient,
+  type LiveAssistProviderId,
+  type TranscriptLine,
+} from '../types.js';
+import { mapProviderError } from '../errorMapper.js';
+import { LiveAssistError } from '../../errors.js';
+import { createLogger } from '../../../../utils/logger.js';
+
+type OpenAICompatVariant = 'openai' | 'xai' | 'openrouter';
+
+interface VariantConfig {
+  url: string;
+  extraHeaders?: (apiKey: string) => Record<string, string>;
+}
+
+const VARIANTS: Record<OpenAICompatVariant, VariantConfig> = {
+  openai: {
+    url: 'https://api.openai.com/v1/chat/completions',
+  },
+  xai: {
+    url: 'https://api.x.ai/v1/chat/completions',
+  },
+  openrouter: {
+    url: 'https://openrouter.ai/api/v1/chat/completions',
+    // OpenRouter recommends these for free-tier ranking + analytics; harmless
+    // on paid tier. URL is a public marker, not a secret.
+    extraHeaders: () => ({
+      'HTTP-Referer': 'https://crux.org.in',
+      'X-Title': 'Crux Live Assist',
+    }),
+  },
+};
+
+const REQUEST_TIMEOUT_MS = 30_000;
+
+const buildUserText = (lines: TranscriptLine[], reason: string): string =>
+  lines.map((l) => `[${l.stream === 'mic' ? 'USER' : 'OTHER'}]: ${l.text}`).join('\n')
+  + `\n\n(Trigger: ${reason})`;
+
+export class OpenAICompatibleAdapter implements LLMClient {
+  readonly providerId: LiveAssistProviderId;
+  private variant: OpenAICompatVariant;
+  private log = createLogger('LLM-OAI-COMPAT');
+
+  constructor(variant: OpenAICompatVariant) {
+    this.variant = variant;
+    this.providerId = variant;
+  }
+
+  async *streamHint(req: HintRequest, signal: AbortSignal): AsyncIterable<HintChunk> {
+    const cfg = VARIANTS[this.variant];
+    const body = {
+      model: req.modelId,
+      stream: true,
+      temperature: 0.7,
+      max_tokens: req.maxOutputTokens,
+      // Some OpenAI-family models reject `max_tokens` and want `max_completion_tokens`.
+      // We send both — the server ignores the unknown one (verified across
+      // openai/xai/openrouter as of early 2026).
+      max_completion_tokens: req.maxOutputTokens,
+      stream_options: { include_usage: true },
+      messages: [
+        { role: 'system', content: LIVE_ASSIST_SYSTEM_PROMPT },
+        { role: 'user', content: buildUserText(req.transcripts, req.triggerReason) },
+      ],
+    };
+
+    let res: AxiosResponse<NodeJS.ReadableStream>;
+    try {
+      res = await axios.post(cfg.url, body, {
+        responseType: 'stream',
+        timeout: REQUEST_TIMEOUT_MS,
+        signal,
+        validateStatus: () => true,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${req.apiKey}`,
+          ...(cfg.extraHeaders?.(req.apiKey) ?? {}),
+        },
+      });
+    } catch (err) {
+      throw mapProviderError(this.providerId, err);
+    }
+
+    if (res.status < 200 || res.status >= 300) {
+      const bodyText = await readAll(res.data).catch(() => '');
+      let parsed: unknown = bodyText;
+      try { parsed = JSON.parse(bodyText); } catch { /* keep raw */ }
+      throw mapProviderError(this.providerId, new Error(`HTTP ${res.status}`), res.status, parsed);
+    }
+
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let stopReason = 'stop';
+
+    try {
+      for await (const json of parseDataLines(res.data, signal)) {
+        if (signal.aborted) break;
+        if (json === '[DONE]') break;
+        let parsed: any;
+        try { parsed = JSON.parse(json); } catch { continue; }
+
+        // OpenRouter occasionally returns 200 with an error envelope mid-stream.
+        if (parsed?.error) {
+          throw mapProviderError(this.providerId, new Error(parsed.error.message || 'stream error'), 200, parsed);
+        }
+
+        const choice = parsed?.choices?.[0];
+        const delta = choice?.delta;
+        if (delta?.content && typeof delta.content === 'string' && delta.content.length > 0) {
+          yield { type: 'token', text: delta.content };
+        }
+        if (choice?.finish_reason) stopReason = choice.finish_reason;
+        if (parsed?.usage) {
+          inputTokens = parsed.usage.prompt_tokens ?? inputTokens;
+          outputTokens = parsed.usage.completion_tokens ?? outputTokens;
+        }
+      }
+    } catch (err) {
+      if (signal.aborted) {
+        yield { type: 'done', stopReason: 'CANCELLED' };
+        return;
+      }
+      if (err instanceof LiveAssistError) throw err;
+      this.log.warn(`[${this.variant}] SSE stream error`, err);
+      throw mapProviderError(this.providerId, err);
+    }
+
+    yield { type: 'usage', inputTokens, outputTokens };
+    yield { type: 'done', stopReason };
+  }
+}
+
+const readAll = async (stream: NodeJS.ReadableStream): Promise<string> => {
+  let acc = '';
+  for await (const chunk of stream) acc += chunk.toString('utf8');
+  return acc;
+};
+
+/**
+ * OpenAI-style SSE: each event is a single `data: <json>` line followed by a
+ * blank line. We yield the JSON string (or `[DONE]`) for the caller to parse.
+ */
+async function* parseDataLines(
+  stream: NodeJS.ReadableStream,
+  signal: AbortSignal,
+): AsyncIterable<string> {
+  let buffer = '';
+  for await (const chunk of stream) {
+    if (signal.aborted) return;
+    // Normalize CRLF → LF so a single \n splitter handles both line-ending styles.
+    buffer += chunk.toString('utf8').replace(/\r\n/g, '\n');
+    let idx = buffer.indexOf('\n');
+    while (idx !== -1) {
+      const line = buffer.slice(0, idx).trim();
+      buffer = buffer.slice(idx + 1);
+      if (line.startsWith('data:')) {
+        yield line.slice(5).trim();
+      }
+      idx = buffer.indexOf('\n');
+    }
+  }
+  if (buffer.startsWith('data:')) {
+    yield buffer.slice(5).trim();
+  }
+}

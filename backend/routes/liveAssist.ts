@@ -101,12 +101,33 @@ export const registerLiveAssistRoute = (fastify: FastifyInstance): void => {
           void session.feedPcm(msg.stream, samples);
           break;
         }
+        case 'set-context': {
+          // Renderer pushes its current main-agent provider so the resolver's
+          // rule 3 ("mirror normal-mode provider") has data. Optional — null
+          // clears the hint.
+          const id = typeof msg.mainAgentProviderId === 'string' ? msg.mainAgentProviderId : undefined;
+          session.setMainAgentProvider(id);
+          break;
+        }
+        case 'manual-trigger':
+          void session.manualTrigger();
+          break;
+        case 'set-pref':
+        case 'clear-pref':
+          // Persistent prefs are written via REST (/api/live-assist/prefs).
+          // After the REST call returns, the renderer sends `refresh-resolved`
+          // so the session re-reads the prefs file. Pure WS messages here
+          // would race the file cache.
+          break;
+        case 'refresh-resolved':
+          // Re-read prefs and push provider + STT updates. The renderer calls
+          // this after PUT /api/live-assist/prefs so the running session
+          // picks up the new explicit provider/model AND the new useDeepgram.
+          session.publishResolved();
+          void session.setSttPreference(undefined);
+          break;
         case 'ping':
           send({ type: 'status', state: 'listening' });
-          break;
-        case 'config':
-        case 'manual-trigger':
-          // Milestone B
           break;
         default:
           break;
