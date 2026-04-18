@@ -675,6 +675,13 @@ export class LiveAssistSession {
       }
     } catch (err) {
       if (err instanceof LiveAssistError) {
+        // Surface the provider-side failure in logs so e.g. a 400/404 from
+        // OpenAI shows up instead of silently being sent to the UI where
+        // the renderer may suppress it.
+        const causeSnippet = typeof err.cause === 'string'
+          ? err.cause.slice(0, 500)
+          : (() => { try { return JSON.stringify(err.cause).slice(0, 500); } catch { return String(err.cause); } })();
+        log.warn(`hint dispatch ${resolved.providerId}/${resolved.modelId} → ${err.code}: ${err.message} | cause=${causeSnippet}`);
         this.sendError(err);
       } else {
         log.warn('hint stream errored', err);

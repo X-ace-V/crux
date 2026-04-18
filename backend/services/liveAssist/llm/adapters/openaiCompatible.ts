@@ -87,21 +87,31 @@ export class OpenAICompatibleAdapter implements LLMClient {
         ]
       : buildUserText(req.transcripts, req.triggerReason);
 
-    const body = {
+    // GPT-5 family (and other OpenAI reasoning models) reject any temperature
+    // that isn't 1 AND strictly reject `max_tokens` — they require
+    // `max_completion_tokens`. They also consume output-token budget on
+    // reasoning before emitting content, so we pin reasoning_effort to
+    // 'minimal' to keep live-assist responses snappy and non-empty.
+    // xAI / OpenRouter still accept the legacy `max_tokens` + custom
+    // temperature, so we only special-case the direct OpenAI variant.
+    const isOpenAI = this.variant === 'openai';
+    const body: Record<string, unknown> = {
       model: req.modelId,
       stream: true,
-      temperature: 0.7,
-      max_tokens: req.maxOutputTokens,
-      // Some OpenAI-family models reject `max_tokens` and want `max_completion_tokens`.
-      // We send both — the server ignores the unknown one (verified across
-      // openai/xai/openrouter as of early 2026).
-      max_completion_tokens: req.maxOutputTokens,
       stream_options: { include_usage: true },
       messages: [
         { role: 'system', content: LIVE_ASSIST_SYSTEM_PROMPT },
         { role: 'user', content: userContent },
       ],
     };
+    if (isOpenAI) {
+      body.max_completion_tokens = req.maxOutputTokens;
+      body.reasoning_effort = 'minimal';
+    } else {
+      body.max_tokens = req.maxOutputTokens;
+      body.max_completion_tokens = req.maxOutputTokens;
+      body.temperature = 0.7;
+    }
 
     let res: AxiosResponse<NodeJS.ReadableStream>;
     try {
