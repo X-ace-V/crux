@@ -193,12 +193,36 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         if (ev.state === 'listening') setError(null);
         break;
       case 'transcript': {
-        // Buffer the line; we flush it as a user message when the next hint starts.
+        // Buffer the line; we flush it as a user message when the next hint
+        // starts. The "Listening…" / glow signal is now driven by the
+        // dedicated `vad` event (real-time, server-side VAD), not by
+        // transcript arrival — transcripts are post-utterance and would only
+        // flash for a moment after the user already stopped.
         pendingTranscriptsRef.current.push({ stream: ev.stream, text: ev.text });
-        // Glow the input pill for ~400ms after the latest partial transcript.
-        // The debounce is long enough to ride out pauses between words but
-        // short enough that the glow goes dark the moment the user stops.
-        markCapture('voice', 400);
+        break;
+      }
+      case 'vad': {
+        // Real-time voice activity from the backend's energy VAD. Drives the
+        // listening text + halo glow on the input pill. We bypass the
+        // markCapture timer entirely — VAD already debounces internally
+        // (700ms speech-end threshold), so the active flag is the truth.
+        if (ev.active) {
+          setIsCapturing(true);
+          setCaptureKind('voice');
+          if (captureOffTimerRef.current) {
+            clearTimeout(captureOffTimerRef.current);
+            captureOffTimerRef.current = null;
+          }
+        } else {
+          // Hold a short tail so a frame-ack pulse mid-speech doesn't
+          // immediately flip kind back to 'voice' on the next utterance.
+          if (captureOffTimerRef.current) clearTimeout(captureOffTimerRef.current);
+          captureOffTimerRef.current = setTimeout(() => {
+            setIsCapturing(false);
+            setCaptureKind(null);
+            captureOffTimerRef.current = null;
+          }, 150);
+        }
         break;
       }
       case 'provider-resolved': {

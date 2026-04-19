@@ -30,7 +30,8 @@ export type LiveAssistEvent =
   | { type: 'session-ready'; sessionId: string; title: string | null; messages: LiveAssistHistoryMessage[] }
   | { type: 'title-update'; sessionId: string; title: string }
   | { type: 'audio-paused'; paused: boolean }
-  | { type: 'retrying'; attempt: number; maxAttempts: number; nextWaitMs: number };
+  | { type: 'retrying'; attempt: number; maxAttempts: number; nextWaitMs: number }
+  | { type: 'vad'; active: boolean };
 
 export type LiveAssistListener = (ev: LiveAssistEvent) => void;
 

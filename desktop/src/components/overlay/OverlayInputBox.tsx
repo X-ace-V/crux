@@ -209,18 +209,19 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     return () => clearInterval(id);
   }, [liveActive, liveCapturing]);
 
-  // True when the agent is actively looking at the screen — either because
-  // frames are flowing through capture (frame-ack pulses), or because the
-  // in-flight "thinking" reply is backed by a cached vision frame. Both
-  // paths surface the same "Looking at your screen…" text + watch icon so
-  // the signal is consistent no matter which one triggers.
+  // True when the agent is actively looking at the screen. Three triggers:
+  //   1. Live frame capture is pulsing (frame-ack within debounce window)
+  //   2. State is 'thinking' AND the in-flight reply is vision-backed
+  //   3. The last agent reply is still streaming AND uses vision — keeps the
+  //      watch icon visible for the full reply duration, not just the
+  //      sub-second 'thinking' phase
   const liveSeeingScreen = (() => {
     if (!liveActive || !liveAssist) return false;
     if (liveCapturing && liveCaptureKind === 'frame') return true;
-    if (liveAssist.state === 'thinking') {
-      const last = liveAssist.liveMessages[liveAssist.liveMessages.length - 1];
-      return !!(last?.messageId && liveAssist.visionMessageIds.has(last.messageId));
-    }
+    const last = liveAssist.liveMessages[liveAssist.liveMessages.length - 1];
+    const lastUsesVision = !!(last?.messageId && liveAssist.visionMessageIds.has(last.messageId));
+    if (liveAssist.state === 'thinking' && lastUsesVision) return true;
+    if (last?.role === 'agent' && last.isStreaming && lastUsesVision) return true;
     return false;
   })();
 
