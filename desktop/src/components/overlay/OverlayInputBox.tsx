@@ -75,6 +75,14 @@ function getArcBackground(providerId: string | undefined): string {
   return `conic-gradient(from var(--arc-angle), transparent 0deg, transparent 260deg, ${colors}00 280deg, ${colors}B3 310deg, ${colors}E6 330deg, ${colors}B3 350deg, transparent 360deg)`;
 }
 
+// Live Assist uses a fixed amber arc — same pale amber the old halo glow
+// used (hsl(40 80% 80%)). Stays consistent regardless of which LLM the
+// resolver picks, so the visual signature "this is Live Assist listening"
+// doesn't shift mid-session. Same opacity fade pattern as the provider
+// single-color arcs for visual consistency.
+const LIVE_ASSIST_ARC_BACKGROUND =
+  `conic-gradient(from var(--arc-angle), transparent 0deg, transparent 260deg, hsl(40 80% 80% / 0) 280deg, hsl(40 80% 80% / 0.7) 310deg, hsl(40 80% 80% / 0.95) 330deg, hsl(40 80% 80% / 0.7) 350deg, transparent 360deg)`;
+
 /**
  * Floating draggable input pill for overlay mode. Supports text input, file
  * attachments, and screen viewing with continuous capture. Position-aware:
@@ -557,14 +565,18 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       {/* Input pill wrapper */}
       <div className="relative z-10 w-full">
         {/* Revolving arc track — fires during normal-agent work AND Live
-            Assist audio/frame capture. Colors follow the effective provider
-            so Live Assist shows whichever LLM the resolver picked. */}
-        {showArc && (
-          <div
-            className={`absolute -inset-[1.5px] rounded-[27.5px] overlay-arc-track ${effectiveProviderId === 'google' ? 'google' : ''}`}
-            style={{ background: getArcBackground(effectiveProviderId) }}
-          />
-        )}
+            Assist audio/frame capture. Normal mode uses provider brand
+            colors; Live Assist uses its own fixed palette so the visual
+            identity doesn't flip between sessions. */}
+        {showArc && (() => {
+          const useLiveArc = liveActive && liveCapturing;
+          return (
+            <div
+              className={`absolute -inset-[1.5px] rounded-[27.5px] overlay-arc-track ${!useLiveArc && effectiveProviderId === 'google' ? 'google' : ''}`}
+              style={{ background: useLiveArc ? LIVE_ASSIST_ARC_BACKGROUND : getArcBackground(effectiveProviderId) }}
+            />
+          );
+        })()}
 
         <div
           style={{ height: isIdle ? boxHeight : MIN_BOX_H }}
