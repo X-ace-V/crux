@@ -66,6 +66,12 @@ export interface UseLiveAssistReturn {
   watchingScreen: boolean;
   /** Latest screen-capture error (typically permission denied), null if all is well. */
   screenError: string | null;
+  /** True when audio (voice or system) or a screen frame is being captured *right now*.
+   *  Driven by transcript and frame-ack events with a short off-debounce so the
+   *  UI can show a continuous "I hear you" signal without flickering between words. */
+  isCapturing: boolean;
+  /** What's being captured. 'voice' covers mic and system audio; 'frame' is screen. */
+  captureKind: 'voice' | 'frame' | null;
   error: UiError | null;
   resolvedProvider: ResolvedProviderInfo | null;
   costUsd: number;
@@ -148,6 +154,23 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const [watchingScreen, setWatchingScreen] = useState(false);
   const [screenError, setScreenError] = useState<string | null>(null);
 
+  // Capture activity signal — glows the input pill while audio/frames are
+  // actually flowing. A single shared off-timer resets on every event so the
+  // latest activity wins (e.g. a frame-ack mid-speech keeps the glow on).
+  const [isCapturing, setIsCapturing] = useState(false);
+  const [captureKind, setCaptureKind] = useState<'voice' | 'frame' | null>(null);
+  const captureOffTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const markCapture = useCallback((kind: 'voice' | 'frame', holdMs: number) => {
+    if (captureOffTimerRef.current) clearTimeout(captureOffTimerRef.current);
+    setIsCapturing(true);
+    setCaptureKind(kind);
+    captureOffTimerRef.current = setTimeout(() => {
+      setIsCapturing(false);
+      setCaptureKind(null);
+      captureOffTimerRef.current = null;
+    }, holdMs);
+  }, []);
+
   const nextMessageId = useCallback((): string => {
     messageCounterRef.current += 1;
     return `live-${Date.now()}-${messageCounterRef.current}`;
@@ -196,6 +219,10 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
       case 'transcript': {
         // Buffer the line; we flush it as a user message when the next hint starts.
         pendingTranscriptsRef.current.push({ stream: ev.stream, text: ev.text });
+        // Glow the input pill for ~400ms after the latest partial transcript.
+        // The debounce is long enough to ride out pauses between words but
+        // short enough that the glow goes dark the moment the user stops.
+        markCapture('voice', 400);
         break;
       }
       case 'provider-resolved': {
@@ -253,6 +280,9 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         // Backend confirmed it received and cached the frame. We could surface
         // ageMs to the UI but for now this just unblocks the watching state.
         if (!watchingScreen) setWatchingScreen(true);
+        // Frames are 1fps — per-ack pulses would strobe. Hold the glow on for
+        // 1.5s past each ack so continuous capture reads as a steady state.
+        markCapture('frame', 1500);
         break;
       }
       case 'session-ready': {
@@ -419,6 +449,12 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     setVisionMessageIds(new Set());
     setWatchingScreen(false);
     setScreenError(null);
+    if (captureOffTimerRef.current) {
+      clearTimeout(captureOffTimerRef.current);
+      captureOffTimerRef.current = null;
+    }
+    setIsCapturing(false);
+    setCaptureKind(null);
     setResolvedProvider(null);
     setSttEngine(null);
     setCostUsd(0);
@@ -540,6 +576,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   return {
     state, isLive, keyCheckDone, noKey, hasDeepgramKey, sttEngine, useDeepgramPref,
     liveMessages, visionMessageIds, watchingScreen, screenError,
+    isCapturing, captureKind,
     error, resolvedProvider, costUsd,
     currentSessionId, sessionTitle, audioPaused, bubbleHidden,
     retryStatus,

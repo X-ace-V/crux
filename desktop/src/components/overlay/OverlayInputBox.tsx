@@ -29,6 +29,7 @@ import MicWhite from '../../assets/mic-white.svg';
 import OverlayPlusMenu from './OverlayPlusMenu';
 import OverlayModelMenu from './OverlayModelMenu';
 import OverlayFileMenu from './OverlayFileMenu';
+import OverlayLiveGlow from './OverlayLiveGlow';
 import OverlaySettingsBar from './OverlaySettingsBar';
 import AvatarBuddy from '../chat/AvatarBuddy';
 import { getStoredAvatar, AVATAR_CHANGE_EVENT } from '../../utils/avatarRegistry';
@@ -240,27 +241,38 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const liveActive = !!liveAssist?.isLive;
   const liveResolved = liveAssist?.resolvedProvider ?? null;
 
-  // Rotating placeholder index for live-assist listening state. Only ticks
-  // while live mode is on; resets when mode turns off so the next session
-  // starts from phrase 0.
+  // Capture activity — true while a partial transcript or frame-ack is flowing.
+  // Freezes the rotating copy and drives the pill halo.
+  const liveCapturing = !!(liveAssist && liveAssist.isCapturing);
+  const liveCaptureKind = liveAssist?.captureKind ?? null;
+
+  // Rotating placeholder index for live-assist listening state. Ticks while
+  // live is on and nothing is being captured. Resets when mode turns off so
+  // the next session starts from phrase 0. Pauses during active capture so
+  // the user sees a stable "Listening…" / "Looking at your screen…" instead
+  // of copy cycling mid-sentence.
   const [liveRotationIndex, setLiveRotationIndex] = useState(0);
   useEffect(() => {
     if (!liveActive) {
       setLiveRotationIndex(0);
       return;
     }
+    if (liveCapturing) return;
     const id = setInterval(() => {
       setLiveRotationIndex((i) => (i + 1) % LIVE_ROTATION.length);
     }, LIVE_ROTATION_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [liveActive]);
+  }, [liveActive, liveCapturing]);
 
-  // Live-mode status copy shown in the input pill. Transient states (muted,
-  // thinking, vision) pre-empt the rotating idle copy so the message stays
-  // accurate without the user having to decode mixed signals.
+  // Live-mode status copy shown in the input pill. Capture-active wins over
+  // state-based messaging so the "I hear you / I see you" signal is
+  // uninterrupted while the user speaks or the agent looks at the screen.
   const liveStatusText = (() => {
     if (!liveActive || !liveAssist) return '';
     if (liveAssist.audioPaused) return 'Muted — press Cmd/Ctrl+M to resume';
+    if (liveCapturing) {
+      return liveCaptureKind === 'frame' ? 'Looking at your screen…' : 'Listening…';
+    }
     if (liveAssist.state === 'reconnecting') return 'Reconnecting…';
     if (liveAssist.state === 'connecting') return 'Connecting…';
     if (liveAssist.state === 'thinking') {
@@ -270,8 +282,14 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     }
     return LIVE_ROTATION[liveRotationIndex];
   })();
+  // Shimmer text whenever something transient is happening — matches the
+  // desktop normal-mode pattern where tool-calls and reasoning shimmer.
+  const liveShimmer = liveCapturing || liveAssist?.state === 'thinking';
   const liveDotMuted = !!(liveAssist && liveAssist.audioPaused);
   const liveDotThinking = !!(liveAssist && liveAssist.state === 'thinking');
+  // Hide the status dot while the halo is active — two "I'm listening"
+  // signals competing for attention is noise.
+  const liveHideDot = liveCapturing;
 
   // The arc + provider icon switch to whatever live-assist resolved to.
   const effectiveProviderId: string | undefined = liveActive && liveResolved
@@ -623,7 +641,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
           />
         )}
 
-        {/* Main input pill */}
+        {/* Main input pill — wrapped in OverlayLiveGlow so the halo can pulse
+            around the pill whenever Live Assist is actively capturing audio
+            or screen frames. Glow stays fully invisible in normal chat mode
+            (active=false). */}
+        <OverlayLiveGlow active={liveActive && liveCapturing}>
         <div
           style={{ height: isIdle ? boxHeight : MIN_BOX_H }}
           className={`
@@ -710,19 +732,24 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               </div>
             ) : liveActive ? (
               // Live Assist owns the whole content row — no typing, no
-              // placeholder. Red pulsing dot + rotating/transient status
-              // text conveys what the mic is doing right now.
+              // placeholder. Dot conveys idle state; the pill's outer halo
+              // takes over as the "I hear you" signal during capture, which
+              // is why we hide the dot in that moment and shimmer the text.
               <div className="flex-1 flex items-center gap-2 text-xs font-family-satoshi text-white/70 px-1 leading-7 min-w-0">
-                <span
-                  className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${
-                    liveDotMuted
-                      ? 'bg-white/40'
-                      : liveDotThinking
-                        ? 'bg-blue-400 animate-pulse'
-                        : 'bg-red-500 animate-pulse'
-                  }`}
-                />
-                <span className="truncate">{liveStatusText}</span>
+                {!liveHideDot && (
+                  <span
+                    className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${
+                      liveDotMuted
+                        ? 'bg-white/40'
+                        : liveDotThinking
+                          ? 'bg-blue-400 animate-pulse'
+                          : 'bg-red-500 animate-pulse'
+                    }`}
+                  />
+                )}
+                <span className={`truncate ${liveShimmer ? 'animate-text-shimmer' : ''}`}>
+                  {liveStatusText}
+                </span>
               </div>
             ) : isIdle ? (
               <textarea
@@ -899,6 +926,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
           </div>
 
         </div>
+        </OverlayLiveGlow>
       </div>
 
       {/* Settings bar — always rendered below the pill, regardless of overlay position */}

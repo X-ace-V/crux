@@ -15,6 +15,7 @@ import { useDraggable } from '../../hooks/useDraggable';
 import { PROVIDER_NAMES } from '../../lib/liveAssistProviders';
 import OverlayMessageBubble from './OverlayMessageBubble';
 import CruxLogoLoader from '../chat/CruxLogoLoader';
+import KeyboardIcon from '../../assets/keyboard.svg';
 import OpenAIWhite from '../../assets/openai-white.svg';
 import Claude from '../../assets/claude.svg';
 import Gemini from '../../assets/gemini.svg';
@@ -206,6 +207,18 @@ const OverlayLiveHintBubble = () => {
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              {/* Type-instead-of-speak trigger. Fires a window event that the
+                  OverlayTypingPill listens for; the same event is dispatched
+                  by the Cmd/Ctrl+K hotkey. Only shown in Live Assist — the
+                  bubble itself only renders in live mode, so no extra gate. */}
+              <button
+                onClick={() => window.dispatchEvent(new CustomEvent('crux-toggle-live-type'))}
+                className="w-5 h-5 flex items-center justify-center rounded cursor-pointer hover:bg-white/10 transition-colors"
+                title="Type instead of speaking (Cmd/Ctrl+K)"
+                aria-label="Open typing input"
+              >
+                <img src={KeyboardIcon} alt="" className="w-3.5 h-3.5 opacity-70" />
+              </button>
               <span className="text-[10px] text-white/40 tabular-nums" title="Cost this session">
                 {formatUsd(costUsd)}
               </span>

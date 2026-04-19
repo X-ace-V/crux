@@ -6,6 +6,7 @@ import { useLiveAssistHotkey } from '../../hooks/useLiveAssistHotkey';
 import OverlayInputBox from './OverlayInputBox';
 import OverlayResponseBox from './OverlayResponseBox';
 import OverlayLiveHintBubble from './OverlayLiveHintBubble';
+import OverlayTypingPill from './OverlayTypingPill';
 
 /**
  * Root component for the transparent overlay window. Renders a draggable input
@@ -111,6 +112,10 @@ const OverlayRoot = () => {
 
       {/* Live Assist transcript/hint bubble (only renders when live mode is active) */}
       <OverlayLiveHintBubble />
+
+      {/* Text-only typing pill (Cmd/Ctrl+K or keyboard icon in the bubble header).
+          Self-gates on liveActive + open state. */}
+      <OverlayTypingPill />
     </div>
   );
 };
