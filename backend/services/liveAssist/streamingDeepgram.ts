@@ -59,7 +59,12 @@ const DEFAULT_PARAMS = (): Record<string, string> => ({
   punctuate: 'true',
   smart_format: 'true',
   interim_results: 'false',
-  endpointing: '300',
+  // Endpointing is the silence gap after which Deepgram finalizes a transcript.
+  // 300ms was too aggressive — natural mid-sentence breaths/pauses were getting
+  // chopped into separate finals and triggering premature dispatch. 1000ms
+  // matches the cadence VAD uses for "speech really ended" so the two stay in
+  // sync, and the dispatcher's grace window catches any lingering finalizations.
+  endpointing: '1000',
 });
 
 const buildUrl = (extra?: Record<string, string>): string => {

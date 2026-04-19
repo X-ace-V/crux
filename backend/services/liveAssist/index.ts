@@ -8,7 +8,7 @@
 //   - cumulative cost meter
 
 import { StreamingDeepgramSession, type TranscriptEvent, type OnTranscript } from './streamingDeepgram.js';
-import { warmUpVad } from './vadWorker.js';
+import { warmUpVad, VadSession } from './vadWorker.js';
 import { getProviderKey } from '../storage/apiKeys.js';
 import { FrameStore, type CachedFrame } from './frameStore.js';
 import {
@@ -40,14 +40,13 @@ const VISUAL_REFERENCE_PATTERN = /\b(this|that|these|those|here|screen|page|tab|
 const log = createLogger('LIVE-ASSIST');
 
 const MAX_OUTPUT_TOKENS = 4096;
-// Quiet window across BOTH streams that defines a "turn" boundary. After this
-// many ms of no new speech-end events, the accumulated transcripts get
-// dispatched as one turn to the LLM. 800ms keeps responses snappy (~900ms
-// total to first token) while still grouping most sentence-internal pauses.
-// If a turn occasionally splits across a long "um..." pause, the queue
-// catches the second half and dispatches it immediately as the next turn —
-// no harm done, just one extra LLM call.
-const QUIET_WINDOW_MS = 800;
+// Grace window after VAD reports BOTH streams silent. Catches late Deepgram
+// finalizations (which can lag the actual silence by a few hundred ms) so
+// they land in the same turn instead of triggering a second one. Combined
+// with VAD's 700ms speech-end threshold and Deepgram's 1000ms endpointing,
+// the user has to be silent for ~1.2s before the LLM is asked anything —
+// matches Siri/push-to-talk feel, prevents mid-breath cuts.
+const DISPATCH_GRACE_MS = 500;
 
 export type LiveAssistOutbound =
   | { type: 'ready' }
@@ -66,7 +65,13 @@ export type LiveAssistOutbound =
   | { type: 'audio-paused'; paused: boolean }
   // Retry status (added in B5) — emitted before each retry attempt so the UI
   // can show "Reconnecting… (3/10)" instead of a confusing silent pause.
-  | { type: 'retrying'; attempt: number; maxAttempts: number; nextWaitMs: number };
+  | { type: 'retrying'; attempt: number; maxAttempts: number; nextWaitMs: number }
+  // Real-time voice activity. `active` flips true on speech-start (either
+  // mic or system audio), false when ALL streams have been silent for at
+  // least VAD's MIN_SILENCE_TO_END_MS. Drives the input pill's "Listening…"
+  // text + halo glow on the frontend — Deepgram transcripts are too late
+  // (post-utterance) to use for a real-time signal.
+  | { type: 'vad'; active: boolean };
 
 // Retryable error codes — transient stuff that's likely to clear up if we wait.
 // 4xx (auth / model-not-found / quota) are NOT retried because retrying won't
@@ -110,7 +115,7 @@ export class LiveAssistSession {
   // Turn-based dispatch state machine.
   //   - 'idle'        : no speech accumulated, no LLM call running.
   //   - 'collecting'  : at least one transcript in currentTurn, waiting for
-  //                     the quiet window to elapse before dispatching.
+  //                     the grace window after both streams go silent.
   //   - 'dispatching' : LLM call in flight. New transcripts go into
   //                     nextTurnQueue and are dispatched the moment the
   //                     current call finishes.
@@ -120,7 +125,16 @@ export class LiveAssistSession {
   private mode: 'idle' | 'collecting' | 'dispatching' = 'idle';
   private currentTurn: TranscriptLine[] = [];
   private nextTurnQueue: TranscriptLine[] = [];
-  private quietTimer: NodeJS.Timeout | null = null;
+  private graceTimer: NodeJS.Timeout | null = null;
+
+  // Per-stream VAD — drives both the live `vad` event sent to the UI and
+  // the dispatch trigger. We need per-stream so a sys-audio voiceover doesn't
+  // make the mic-VAD think the user is talking, and vice versa.
+  private micVad = new VadSession();
+  private sysVad = new VadSession();
+  private micSpeaking = false;
+  private sysSpeaking = false;
+  private vadActive = false;
 
   constructor(deps: LiveAssistSessionDeps) {
     this.deps = deps;
@@ -220,10 +234,10 @@ export class LiveAssistSession {
     const trimmed = text.trim();
     if (!trimmed) return;
     this.handleNewTranscript({ stream: 'mic', text: trimmed, endedAt: Date.now() });
-    // Bypass the quiet window — the user explicitly hit send, no need to wait
-    // 500ms for "more speech".
+    // Bypass the grace window — the user explicitly hit send, no need to
+    // wait for VAD silence.
     if (this.mode === 'collecting') {
-      this.clearQuietTimer();
+      this.clearGraceTimer();
       void this.dispatchCurrentTurn('manual');
     }
   }
@@ -296,6 +310,66 @@ export class LiveAssistSession {
     } catch (err) {
       log.warn(`feedPcm(${stream}) failed`, err);
     }
+    // Run VAD in parallel with STT — Deepgram tells us *what* was said, VAD
+    // tells us *when* sound is happening. The frontend needs the latter for
+    // the listening glow, and the dispatcher uses it as the turn boundary.
+    try {
+      const vad = stream === 'mic' ? this.micVad : this.sysVad;
+      const events = await vad.process(samples);
+      for (const ev of events) {
+        if (ev.kind === 'speech-start') this.handleVadStart(stream);
+        else if (ev.kind === 'speech-end') this.handleVadEnd(stream);
+      }
+    } catch (err) {
+      log.warn(`vad(${stream}) failed`, err);
+    }
+  }
+
+  /** Per-stream speaking transitions; updates the aggregated vadActive flag
+   *  and (re)arms the dispatch grace timer. */
+  private handleVadStart(stream: 'mic' | 'sys'): void {
+    if (stream === 'mic') this.micSpeaking = true;
+    else this.sysSpeaking = true;
+    // Any speech cancels a pending grace — the user (or system audio) is
+    // still talking, so a turn isn't over yet.
+    this.clearGraceTimer();
+    this.publishVad();
+  }
+
+  private handleVadEnd(stream: 'mic' | 'sys'): void {
+    if (stream === 'mic') this.micSpeaking = false;
+    else this.sysSpeaking = false;
+    this.publishVad();
+    // Only consider the turn done when BOTH streams are silent. Otherwise a
+    // sys-audio voiceover could trip dispatch while the user is still
+    // answering them.
+    if (!this.micSpeaking && !this.sysSpeaking) this.armGraceTimer();
+  }
+
+  private publishVad(): void {
+    const next = this.micSpeaking || this.sysSpeaking;
+    if (next === this.vadActive) return;
+    this.vadActive = next;
+    this.deps.send({ type: 'vad', active: next });
+  }
+
+  private armGraceTimer(): void {
+    if (this.closed) return;
+    this.clearGraceTimer();
+    this.graceTimer = setTimeout(() => {
+      this.graceTimer = null;
+      // Recheck — speech may have restarted between scheduling and firing.
+      if (this.micSpeaking || this.sysSpeaking) return;
+      if (this.mode !== 'collecting' || this.currentTurn.length === 0) return;
+      void this.dispatchCurrentTurn('quiet-window');
+    }, DISPATCH_GRACE_MS);
+  }
+
+  private clearGraceTimer(): void {
+    if (this.graceTimer) {
+      clearTimeout(this.graceTimer);
+      this.graceTimer = null;
+    }
   }
 
   /**
@@ -317,7 +391,7 @@ export class LiveAssistSession {
   manualTrigger(): void {
     if (this.closed || this.mode === 'dispatching') return;
     if (this.currentTurn.length === 0) return;
-    this.clearQuietTimer();
+    this.clearGraceTimer();
     void this.dispatchCurrentTurn('manual');
   }
 
@@ -343,11 +417,16 @@ export class LiveAssistSession {
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.clearQuietTimer();
+    this.clearGraceTimer();
     this.currentTurn = [];
     this.nextTurnQueue = [];
     this.mode = 'idle';
     this.frameStore.clear();
+    try { this.micVad.reset(); } catch { /* ignore */ }
+    try { this.sysVad.reset(); } catch { /* ignore */ }
+    this.micSpeaking = false;
+    this.sysSpeaking = false;
+    this.vadActive = false;
     this.mic?.reset();
     this.sys?.reset();
     // Best-effort drop of empty session row (fire-and-forget).
@@ -470,17 +549,13 @@ export class LiveAssistSession {
 
   // ── internals ──
 
-  private clearQuietTimer(): void {
-    if (this.quietTimer) {
-      clearTimeout(this.quietTimer);
-      this.quietTimer = null;
-    }
-  }
-
   /**
    * Called on every transcript event. Routes the line into the right bucket
-   * based on the state machine, then either starts/restarts the quiet timer
-   * (collecting) or just appends to the queue (dispatching).
+   * based on the state machine. Dispatch is no longer driven from here — VAD
+   * speech-end + grace fires it (see armGraceTimer). This handler just
+   * accumulates; if a late Deepgram finalization arrives during the grace
+   * window it lands in the right turn without resetting the timer (because
+   * VAD already saw silence).
    */
   private handleNewTranscript(line: TranscriptLine): void {
     if (this.closed) return;
@@ -495,14 +570,13 @@ export class LiveAssistSession {
     // Idle or collecting → it joins the current turn.
     this.currentTurn.push(line);
     this.mode = 'collecting';
-    // Reset the quiet window — every new utterance pushes the dispatch out
-    // by another QUIET_WINDOW_MS so adjacent thoughts merge into one turn.
-    this.clearQuietTimer();
-    this.quietTimer = setTimeout(() => {
-      this.quietTimer = null;
-      if (this.mode !== 'collecting' || this.currentTurn.length === 0) return;
-      void this.dispatchCurrentTurn('quiet-window');
-    }, QUIET_WINDOW_MS);
+    // Edge case: VAD missed the speech (very quiet audio) but Deepgram still
+    // produced a transcript. Arm the grace timer here so the turn doesn't
+    // sit in 'collecting' forever waiting for a VAD speech-end that won't
+    // come.
+    if (!this.micSpeaking && !this.sysSpeaking && !this.graceTimer) {
+      this.armGraceTimer();
+    }
   }
 
   /**
