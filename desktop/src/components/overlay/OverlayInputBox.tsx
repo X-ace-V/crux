@@ -28,7 +28,6 @@ import WatchIcon from '../../assets/watch.svg';
 import OverlayPlusMenu from './OverlayPlusMenu';
 import OverlayModelMenu from './OverlayModelMenu';
 import OverlayFileMenu from './OverlayFileMenu';
-import OverlayLiveGlow from './OverlayLiveGlow';
 import OverlaySettingsBar from './OverlaySettingsBar';
 import AvatarBuddy from '../chat/AvatarBuddy';
 import { getStoredAvatar, AVATAR_CHANGE_EVENT } from '../../utils/avatarRegistry';
@@ -477,7 +476,12 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     });
   }, [startStream, stopStream]);
 
-  const showArc = isSending || isWaiting || isActive;
+  // Show the revolving arc whenever the pill is actively doing work:
+  //   - Normal agent: sending / waiting for first token / streaming a reply
+  //   - Live Assist: audio or a screen frame is currently being captured
+  // The arc uses the effective provider's brand colors, so in Live Assist
+  // mode it reflects whichever LLM the live resolver picked.
+  const showArc = isSending || isWaiting || isActive || (liveActive && liveCapturing);
 
   const plusIcon = PlusWhite;
 
@@ -552,19 +556,16 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
       {/* Input pill wrapper */}
       <div className="relative z-10 w-full">
-        {/* Revolving arc track (waiting + active states) */}
+        {/* Revolving arc track — fires during normal-agent work AND Live
+            Assist audio/frame capture. Colors follow the effective provider
+            so Live Assist shows whichever LLM the resolver picked. */}
         {showArc && (
           <div
-            className={`absolute -inset-[1.5px] rounded-[27.5px] overlay-arc-track ${selectedModel?.providerId === 'google' ? 'google' : ''}`}
-            style={{ background: getArcBackground(selectedModel?.providerId) }}
+            className={`absolute -inset-[1.5px] rounded-[27.5px] overlay-arc-track ${effectiveProviderId === 'google' ? 'google' : ''}`}
+            style={{ background: getArcBackground(effectiveProviderId) }}
           />
         )}
 
-        {/* Main input pill — wrapped in OverlayLiveGlow so the halo can pulse
-            around the pill whenever Live Assist is actively capturing audio
-            or screen frames. Glow stays fully invisible in normal chat mode
-            (active=false). */}
-        <OverlayLiveGlow active={liveActive && liveCapturing}>
         <div
           style={{ height: isIdle ? boxHeight : MIN_BOX_H }}
           className={`
@@ -835,7 +836,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
           </div>
 
         </div>
-        </OverlayLiveGlow>
       </div>
 
       {/* Settings bar — always rendered below the pill, regardless of overlay position */}
