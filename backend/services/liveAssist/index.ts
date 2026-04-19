@@ -611,12 +611,18 @@ export class LiveAssistSession {
     const resolved = this.lastResolved;
     const triggerReason: TriggerReason = reason === 'quiet-window' ? 'sys-speech-end' : reason;
 
-    // Visual context: if the current turn references the screen, attach the
-    // latest cached frame. Sensitive frames (flagged by the renderer) are
-    // never attached even if the turn asks about the screen.
+    // Visual context: Live Assist always attaches the latest cached frame
+    // when one's available and not sensitive. The old regex gate
+    // (VISUAL_REFERENCE_PATTERN) was too brittle — users phrase questions
+    // without the magic keywords ("what about this part" with no "this" →
+    // frame dropped), so the agent silently lost screen context. Letting
+    // the LLM decide whether to use the frame is cheaper and more accurate
+    // than guessing from keywords here. `looksVisual` is still computed so
+    // the dispatch log keeps reporting whether the turn text *looked*
+    // visual, purely for diagnostics.
     const turnText = turn.map((t) => t.text).join(' ');
     const looksVisual = VISUAL_REFERENCE_PATTERN.test(turnText);
-    const cachedFrame = looksVisual ? this.frameStore.get() : null;
+    const cachedFrame = this.frameStore.get();
     const usedFrame = !!cachedFrame && !cachedFrame.sensitive;
     const frameJpegBase64 = usedFrame ? cachedFrame!.jpegBase64 : undefined;
 

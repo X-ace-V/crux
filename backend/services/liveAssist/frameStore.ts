@@ -4,7 +4,12 @@
 // hash differs from the last sent). We hold ONE current frame per session
 // and hand it to the LLM dispatcher when a turn references the screen.
 
-const MAX_FRAME_AGE_MS = 60_000; // discard frames older than 1 minute
+// Frames expire after 5 minutes. 60s was too aggressive — if the user stared
+// at a static screen for a minute and then asked about it, the cached frame
+// was already gone and vision silently degraded to audio-only. 5 min gives
+// natural conversation time without letting stale frames dominate; the 1fps
+// capture loop refreshes the cache any time the screen actually changes.
+const MAX_FRAME_AGE_MS = 300_000;
 const MAX_FRAME_BYTES = 2_000_000; // sanity cap (~2MB) so a runaway client can't OOM us
 
 export interface CachedFrame {
