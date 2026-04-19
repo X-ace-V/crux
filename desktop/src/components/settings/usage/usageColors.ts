@@ -69,7 +69,6 @@ export const PROVIDER_COLORS: Record<string, string> = {
   anthropic: "#D4A08C",  // warm terracotta
   google: "#A2B9D0",     // dusty periwinkle
   xai: "#92A4B6",        // muted slate (Grok)
-  groq: "#C9A88A",       // tobacco sand
   openrouter: "#9CBFA9", // soft forest sage
   deepseek: "#B5A4B8",   // dusty mauve
   moonshot: "#C9B694",   // warm oatmeal
@@ -91,7 +90,6 @@ export const PROVIDER_SHADES: Record<string, string[]> = {
   anthropic: ["#B37C68", "#C48E78", "#D4A08C", "#E0B6A5", "#EACCBE"],
   google: ["#7892AC", "#8CA6C0", "#A2B9D0", "#B8CADE", "#CCD8E8"],
   xai: ["#6E8496", "#808EA6", "#92A4B6", "#A8B8C8", "#BCC8D4"],
-  groq: ["#A8876A", "#B8977A", "#C9A88A", "#D8BA9E", "#E4CCB4"],
   openrouter: ["#6E9A7E", "#84AD92", "#9CBFA9", "#B4D0BE", "#CCDED2"],
   deepseek: ["#907890", "#A08CA4", "#B5A4B8", "#C6B8C9", "#D4C8D8"],
   moonshot: ["#A68F6A", "#B8A17C", "#C9B694", "#D8C8A8", "#E2D6BC"],

@@ -14,8 +14,6 @@ import Claude from "../../assets/claude.svg";
 import Gemini from "../../assets/gemini.svg";
 import GrokWhite from "../../assets/grok-white.svg";
 import GrokBlack from "../../assets/grok-black.svg";
-import GroqWhite from '../../assets/groq-white.svg';
-import GroqBlack from '../../assets/groq-black.svg';
 import OpenRouterWhite from "../../assets/openrouter-white.svg";
 import OpenRouterBlack from "../../assets/openrouter-black.svg";
 import TavilyWhite from "../../assets/tavily-white.svg";
@@ -38,7 +36,6 @@ const MODEL_PROVIDERS: ModelProvider[] = [
   { id: "anthropic", name: "Anthropic", darkIcon: Claude, lightIcon: Claude },
   { id: "google", name: "Google", darkIcon: Gemini, lightIcon: Gemini },
   { id: "xai", name: "Grok", darkIcon: GrokWhite, lightIcon: GrokBlack },
-  { id: "groq", name: "Groq", darkIcon: GroqWhite, lightIcon: GroqBlack },
   { id: "openrouter", name: "OpenRouter", darkIcon: OpenRouterWhite, lightIcon: OpenRouterBlack },
 ];
 

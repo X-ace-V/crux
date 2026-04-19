@@ -9,8 +9,6 @@ import Claude from '../../assets/claude.svg';
 import Gemini from '../../assets/gemini.svg';
 import GrokWhite from '../../assets/grok-white.svg';
 import GrokBlack from '../../assets/grok-black.svg';
-import GroqWhite from '../../assets/groq-white.svg';
-import GroqBlack from '../../assets/groq-black.svg';
 import OpenRouterWhite from '../../assets/openrouter-white.svg';
 import OpenRouterBlack from '../../assets/openrouter-black.svg';
 import ImageGenWhite from '../../assets/image-gen-white.svg';
@@ -57,16 +55,6 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
     models: [
       'grok-4', 'grok-4-fast-reasoning', 'grok-4-fast-non-reasoning',
       'grok-code-fast-1', 'grok-3-mini',
-    ],
-  },
-  {
-    id: 'groq', name: 'Groq', darkIcon: GroqWhite, lightIcon: GroqBlack,
-    models: [
-      'meta-llama/llama-4-maverick-17b-128e-instruct',
-      'meta-llama/llama-4-scout-17b-16e-instruct',
-      'llama-3.3-70b-versatile', 'llama-3.1-8b-instant',
-      'deepseek-r1-distill-llama-70b', 'gemma2-9b-it',
-      'qwen-qwq-32b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b',
     ],
   },
   {
@@ -205,11 +193,6 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'grok-4-fast-reasoning': { reasoning: true, vision: true },
   'grok-4-fast-non-reasoning': { vision: true },
   'grok-3-mini': { reasoning: true },
-  // Groq-hosted — Llama 4 is natively multimodal; R1/QwQ are reasoning text-only
-  'meta-llama/llama-4-maverick-17b-128e-instruct': { vision: true },
-  'meta-llama/llama-4-scout-17b-16e-instruct': { vision: true },
-  'deepseek-r1-distill-llama-70b': { reasoning: true },
-  'qwen-qwq-32b': { reasoning: true },
   // OpenRouter — OpenAI
   'openai/gpt-5.4-pro': { reasoning: true, vision: true },
   'openai/gpt-5.4': { reasoning: true, vision: true },

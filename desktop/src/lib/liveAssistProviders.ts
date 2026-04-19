@@ -2,9 +2,8 @@
 // Renderer-side mirror of the backend's live-assist provider/model map.
 // Single source of truth on the frontend for which 5 providers we support
 // and which models a user can pick from the live-assist-filtered menu.
-// The model lists mirror the normal overlay's MODEL_PROVIDERS (minus Groq,
-// which isn't a live-assist provider) so the picker looks the same as the
-// rest of the app.
+// The model lists mirror the normal overlay's MODEL_PROVIDERS so the picker
+// looks the same as the rest of the app.
 
 export type LiveAssistProviderId =
   | 'google'
