@@ -22,7 +22,6 @@ export type LiveAssistEvent =
   | { type: 'transcript'; stream: 'mic' | 'sys'; text: string; durationMs: number; endedAt: number }
   | { type: 'error'; code: LiveAssistErrorCode | string; message: string; terminal: boolean; providerId?: string }
   | { type: 'provider-resolved'; providerId: string; modelId: string; source: string }
-  | { type: 'stt-engine'; engine: 'whisper' | 'deepgram'; reason?: 'pref' | 'auto' | 'fallback' }
   | { type: 'frame-ack'; hash: string; ageMs: number }
   | { type: 'hint-start'; providerId: string; modelId: string; source: string; triggerReason: string; usedFrame: boolean }
   | { type: 'hint-token'; text: string }
@@ -305,13 +304,6 @@ export class LiveAssistClient {
           source: String(msg.source || 'auto-cheapest'),
         });
         break;
-      case 'stt-engine':
-        this.emit({
-          type: 'stt-engine',
-          engine: msg.engine === 'deepgram' ? 'deepgram' : 'whisper',
-          reason: msg.reason,
-        });
-        break;
       case 'hint-start':
         this.emit({
           type: 'hint-start',
@@ -449,8 +441,7 @@ export class LiveAssistClient {
     const node = new AudioWorkletNode(ctx, 'live-assist-pcm');
     // One-time sanity log so you can see both streams' first chunks arriving
     // in DevTools. If you only ever see `[LiveAssist] first pcm chunk mic` but
-    // never `sys`, loopback isn't producing audio. If you see both, the
-    // problem is on the server side (VAD / Whisper dropping it).
+    // never `sys`, loopback isn't producing audio.
     let firstChunkLogged = false;
     node.port.onmessage = (ev) => {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;

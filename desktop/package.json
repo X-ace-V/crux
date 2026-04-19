@@ -14,8 +14,8 @@
     "electron:build": "npm run prebuild:backend && npm run build && electron-builder && npm run rebuild:dev",
     "electron:preview": "npm run build && electron .",
     "prebuild:backend": "cd ../../opencode-cowork/backend && npm run build:local",
-    "rebuild:native": "electron-rebuild -f -m ../../opencode-cowork/backend -w better-sqlite3,onnxruntime-node",
-    "rebuild:dev": "cd ../../opencode-cowork/backend && npm rebuild better-sqlite3 onnxruntime-node"
+    "rebuild:native": "electron-rebuild -f -m ../../opencode-cowork/backend -w better-sqlite3",
+    "rebuild:dev": "cd ../../opencode-cowork/backend && npm rebuild better-sqlite3"
   },
   "build": {
     "appId": "com.crux.desktop",
@@ -55,10 +55,6 @@
       {
         "from": "../../opencode-cowork/backend/node_modules/better-sqlite3",
         "to": "backend/node_modules/better-sqlite3"
-      },
-      {
-        "from": "../../opencode-cowork/backend/node_modules/onnxruntime-node",
-        "to": "backend/node_modules/onnxruntime-node"
       },
       {
         "from": "../../opencode-cowork/backend/node_modules/@huggingface/transformers",

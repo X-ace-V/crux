@@ -6,12 +6,6 @@ import api from './axiosClient';
 export interface LiveAssistPrefs {
   explicitProvider?: string;
   explicitModel?: string;
-  /**
-   * Tri-state: undefined = "auto" (use Deepgram if key present),
-   *            true     = force on (still falls back to Whisper if no key),
-   *            false    = force off (always Whisper).
-   */
-  useDeepgram?: boolean;
 }
 
 export const fetchLiveAssistPrefs = async (): Promise<LiveAssistPrefs> => {
@@ -21,12 +15,9 @@ export const fetchLiveAssistPrefs = async (): Promise<LiveAssistPrefs> => {
 
 /**
  * Partial update — only fields you pass are persisted; others stay as-is on
- * the server. Pass `useDeepgram: null` to clear the explicit choice and go
- * back to auto.
+ * the server.
  */
-export const saveLiveAssistPrefs = async (prefs: Partial<LiveAssistPrefs> & {
-  useDeepgram?: boolean | null;
-}): Promise<void> => {
+export const saveLiveAssistPrefs = async (prefs: Partial<LiveAssistPrefs>): Promise<void> => {
   await api.put('/live-assist/prefs', prefs);
 };
 

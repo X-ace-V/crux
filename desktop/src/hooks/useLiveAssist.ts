@@ -20,7 +20,6 @@ import { ScreenCaptureLoop } from '../lib/screenCaptureLoop';
 import { fetchProviders } from '../api/coworkApi';
 import {
   saveLiveAssistPrefs,
-  fetchLiveAssistPrefs,
   listLiveAssistSessions,
   deleteLiveAssistSession,
   type LiveAssistSessionListing,
@@ -42,22 +41,15 @@ const MAX_LIVE_MESSAGES = 60; // pairs, so ~30 exchanges before we trim
 const hasElectron = (): boolean =>
   typeof window !== 'undefined' && !!(window as any).electronAPI?.liveAssist;
 
-export type SttEngine = 'whisper' | 'deepgram';
-export type UseDeepgramPref = boolean | undefined;
-
 export interface UseLiveAssistReturn {
   state: LiveAssistState;
   isLive: boolean;
   /** True once we've checked keys at least once. */
   keyCheckDone: boolean;
-  /** True if no live-assist provider has a key. Toggling is blocked when true. */
+  /** True if no LLM provider key OR no Deepgram key — both are required to start. */
   noKey: boolean;
   /** True if the user has a Deepgram API key configured. */
   hasDeepgramKey: boolean;
-  /** STT engine the backend is currently using for transcription. */
-  sttEngine: SttEngine | null;
-  /** Persisted user preference; undefined = "auto" (use Deepgram if key present). */
-  useDeepgramPref: UseDeepgramPref;
   /** Chat-style list of {user transcript, agent hint} message pairs. */
   liveMessages: Message[];
   /** Agent message IDs that included a screen frame in their LLM call. */
@@ -111,11 +103,6 @@ export interface UseLiveAssistReturn {
    * the pref entirely (back to auto-resolve).
    */
   setProviderPref: (providerId?: LiveAssistProviderId, modelId?: string) => Promise<void>;
-  /**
-   * Persist the Deepgram on/off preference and live-switch the engine if a
-   * session is currently running. Pass undefined to revert to auto.
-   */
-  setUseDeepgram: (value: UseDeepgramPref) => Promise<void>;
   dismissError: () => void;
   /** Pull the latest list of supported provider keys from the backend. */
   refreshKeyAvailability: () => Promise<void>;
@@ -130,8 +117,6 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const [keyCheckDone, setKeyCheckDone] = useState(false);
   const [noKey, setNoKey] = useState(false);
   const [hasDeepgramKey, setHasDeepgramKey] = useState(false);
-  const [sttEngine, setSttEngine] = useState<SttEngine | null>(null);
-  const [useDeepgramPref, setUseDeepgramPref] = useState<UseDeepgramPref>(undefined);
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   const [sessionTitle, setSessionTitle] = useState<string | null>(null);
   const [audioPaused, setAudioPaused] = useState(false);
@@ -184,9 +169,10 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const refreshKeyAvailability = useCallback(async (): Promise<void> => {
     try {
       const providers = await fetchProviders();
-      const hasAny = providers.some((p) => p.hasKey && isLiveAssistProvider(p.id));
-      setNoKey(!hasAny);
-      setHasDeepgramKey(providers.some((p) => p.id === 'deepgram' && p.hasKey));
+      const hasLlmKey = providers.some((p) => p.hasKey && isLiveAssistProvider(p.id));
+      const hasDgKey = providers.some((p) => p.id === 'deepgram' && p.hasKey);
+      setHasDeepgramKey(hasDgKey);
+      setNoKey(!hasLlmKey || !hasDgKey);
     } catch {
       // If we can't reach the backend, don't block — let start() fail naturally.
       setNoKey(false);
@@ -195,20 +181,10 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     }
   }, []);
 
-  const refreshPrefs = useCallback(async (): Promise<void> => {
-    try {
-      const prefs = await fetchLiveAssistPrefs();
-      setUseDeepgramPref(prefs.useDeepgram);
-    } catch {
-      // Non-fatal — defaults are fine.
-    }
-  }, []);
-
   // Initial pre-flight check on mount
   useEffect(() => {
     void refreshKeyAvailability();
-    void refreshPrefs();
-  }, [refreshKeyAvailability, refreshPrefs]);
+  }, [refreshKeyAvailability]);
 
   const handleEvent = useCallback((ev: LiveAssistEvent) => {
     switch (ev.type) {
@@ -232,10 +208,6 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
           modelId: ev.modelId,
           source: ev.source as ResolvedSource,
         });
-        break;
-      }
-      case 'stt-engine': {
-        setSttEngine(ev.engine);
         break;
       }
       case 'hint-start': {
@@ -365,15 +337,18 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const start = useCallback(async (): Promise<void> => {
     if (clientRef.current) return;
 
-    // Pre-flight check: block before doing anything if no supported key.
+    // Pre-flight check: block before doing anything if either an LLM or the
+    // Deepgram key is missing — both are required.
     await refreshKeyAvailability();
-    // Note: noKey state may not be updated synchronously; check from the
-    // freshly-fetched providers via a re-read.
     const providers = await fetchProviders().catch(() => []);
-    const hasAny = providers.some((p) => p.hasKey && isLiveAssistProvider(p.id));
-    if (!hasAny) {
+    const hasLlmKey = providers.some((p) => p.hasKey && isLiveAssistProvider(p.id));
+    const hasDgKey = providers.some((p) => p.id === 'deepgram' && p.hasKey);
+    if (!hasLlmKey || !hasDgKey) {
       setNoKey(true);
-      setError(toUiError('NO_KEY', 'No API key configured for any Live Assist provider.'));
+      const reason = !hasDgKey
+        ? 'Add a Deepgram API key in Settings to use Live Assist.'
+        : 'No API key configured for any Live Assist provider.';
+      setError(toUiError('NO_KEY', reason));
       return;
     }
     setNoKey(false);
@@ -456,7 +431,6 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     setIsCapturing(false);
     setCaptureKind(null);
     setResolvedProvider(null);
-    setSttEngine(null);
     setCostUsd(0);
     setCurrentSessionId(null);
     setSessionTitle(null);
@@ -481,8 +455,6 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   ): Promise<void> => {
     try {
       if (!providerId) {
-        // Clearing the LLM provider pref shouldn't wipe useDeepgram — re-save
-        // it so the merge on the server keeps it intact.
         await saveLiveAssistPrefs({ explicitProvider: undefined, explicitModel: undefined });
       } else {
         await saveLiveAssistPrefs({ explicitProvider: providerId, explicitModel: modelId });
@@ -490,19 +462,6 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
       clientRef.current?.refreshResolved();
     } catch (err: any) {
       setError(toUiError('INTERNAL', err?.message || 'Could not save model preference.'));
-    }
-  }, []);
-
-  const setUseDeepgram = useCallback(async (value: UseDeepgramPref): Promise<void> => {
-    try {
-      // null tells the server to clear the field (revert to "auto").
-      await saveLiveAssistPrefs({ useDeepgram: value === undefined ? null : value });
-      setUseDeepgramPref(value);
-      // Live-switch any running session. Backend will emit a new stt-engine
-      // message once it's swapped, which updates sttEngine state.
-      clientRef.current?.refreshResolved();
-    } catch (err: any) {
-      setError(toUiError('INTERNAL', err?.message || 'Could not save STT preference.'));
     }
   }, []);
 
@@ -574,13 +533,13 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   );
 
   return {
-    state, isLive, keyCheckDone, noKey, hasDeepgramKey, sttEngine, useDeepgramPref,
+    state, isLive, keyCheckDone, noKey, hasDeepgramKey,
     liveMessages, visionMessageIds, watchingScreen, screenError,
     isCapturing, captureKind,
     error, resolvedProvider, costUsd,
     currentSessionId, sessionTitle, audioPaused, bubbleHidden,
     retryStatus,
-    start, stop, toggle, manualTrigger, setProviderPref, setUseDeepgram,
+    start, stop, toggle, manualTrigger, setProviderPref,
     newSession, resumeSession, listSessions, deleteSession,
     sendTypedMessage, toggleAudioPause, toggleBubbleHidden,
     dismissError, refreshKeyAvailability,

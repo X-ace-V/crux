@@ -399,20 +399,6 @@ export const deleteProviderKeyApi = async (providerId: string): Promise<void> =>
   await api.delete(`/models/providers/${providerId}/key`);
 };
 
-// Audio transcription
-
-/**
- * Uses the local backend transcription pipeline, so this path does not depend
- * on provider credentials or cloud speech services.
- */
-export const transcribeAudio = async (audioBlob: Blob): Promise<{ text: string }> => {
-  const formData = new FormData();
-  formData.append('file', audioBlob, 'recording.wav');
-
-  const { data } = await api.post('/audio/transcribe', formData);
-  return data;
-};
-
 // Project files
 
 import type { FileEntry } from '../types/chat';

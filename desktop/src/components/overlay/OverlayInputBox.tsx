@@ -3,7 +3,6 @@ import { useCowork } from '../../context/CoworkContext';
 import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useScreenStream } from '../../hooks/useScreenStream';
-import { useSpeechToText } from '../../hooks/useSpeechToText';
 import { MODEL_PROVIDERS, getReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from '../chat/ModelSelectMenu';
 import {
   LIVE_ASSIST_AVAILABLE_MODELS,
@@ -25,7 +24,6 @@ import UpArrowBlack from '../../assets/uparrow-black.svg';
 import SquareIcon from '../../assets/square.svg';
 import EnterIcon from '../../assets/enter.svg';
 import MicWhite from '../../assets/mic-white.svg';
-
 import OverlayPlusMenu from './OverlayPlusMenu';
 import OverlayModelMenu from './OverlayModelMenu';
 import OverlayFileMenu from './OverlayFileMenu';
@@ -80,9 +78,9 @@ function getArcBackground(providerId: string | undefined): string {
 
 /**
  * Floating draggable input pill for overlay mode. Supports text input, file
- * attachments, screen viewing with continuous capture, and voice input via
- * local Whisper STT. Position-aware: menus and settings bar render above or
- * below the pill depending on which screen half it occupies.
+ * attachments, and screen viewing with continuous capture. Position-aware:
+ * menus and settings bar render above or below the pill depending on which
+ * screen half it occupies.
  */
 const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop }: OverlayInputBoxProps) => {
   // `isLoading` from useCowork() is intentionally NOT destructured: it
@@ -127,8 +125,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const [isSending, setIsSending] = useState(false);
   const [folderStatus, setFolderStatus] = useState<string | null>(null);
   const [isScreenViewing, setIsScreenViewing] = useState(false);
-  const [isMicActive, setIsMicActive] = useState(false);
-  const isMicActiveRef = useRef(false); // sync guard for async voice callbacks
 
   const [selectedAvatar, setSelectedAvatar] = useState<AvatarName | null>(() => getStoredAvatar());
   const [isTyping, setIsTypingState] = useState(false);
@@ -172,57 +168,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const isActive = isBusy && (hasThinkingSteps || hasRunningToolEvents);
 
   const effortConfig = selectedModel ? getReasoningEfforts(selectedModel.modelName) : null;
-
-  // Voice auto-send: when user stops speaking for ~1.5s, fire this
-  const handleVoiceSend = useCallback(async (voiceText: string) => {
-    // Ref check: if mic was stopped before this callback fires, discard
-    if (!isMicActiveRef.current) return;
-    if (isBusy || !voiceText.trim()) return;
-
-    const images: ChatImage[] = [];
-
-    if (isScreenViewing) {
-      try {
-        const dataUrl = latestFrameRef.current || await window.electronAPI?.captureScreen?.();
-        if (dataUrl && dataUrl.startsWith('data:image')) {
-          const base64 = dataUrl.split(',')[1];
-          const byteString = atob(base64);
-          const bytes = new Uint8Array(byteString.length);
-          for (let i = 0; i < byteString.length; i++) {
-            bytes[i] = byteString.charCodeAt(i);
-          }
-          const blob = new Blob([bytes], { type: 'image/jpeg' });
-          if (blob.size > 0) {
-            const file = new File([blob], `screen-${Date.now()}.jpg`, { type: 'image/jpeg' });
-            const currentSessionId = sessionId || crypto.randomUUID();
-            const uploadResult = await uploadImage(file, currentSessionId);
-            if (uploadResult?.id) {
-              images.push({ id: uploadResult.id, name: file.name });
-            }
-          }
-        }
-      } catch (err) {
-        console.error('[ScreenView] Capture failed:', err);
-      }
-    }
-
-    setIsSending(true);
-    sendMessage(
-      voiceText.trim(),
-      images.length > 0 ? images : undefined,
-      undefined,
-      selectedMcp || undefined,
-      effortConfig ? reasoningEffort : undefined
-    );
-    setInputText('');
-    setBoxHeight(MIN_BOX_H);
-  }, [isBusy, isScreenViewing, latestFrameRef, sessionId, sendMessage, effortConfig, reasoningEffort]);
-
-  // Speech-to-text hook — auto-sends after silence (local Whisper, no provider dependency)
-  const { transcript, interimText, clearTranscript, startListening, stopListening } = useSpeechToText({
-    onUtteranceEnd: handleVoiceSend,
-    silenceTimeout: 800,
-  });
 
   let statusText = '';
   if (isActive) {
@@ -361,8 +306,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const handleCloseEffortMenu = useCallback(() => setIsEffortMenuOpen(false), []);
   const handleCloseFileMenu = useCallback(() => setIsFileMenuOpen(false), []);
 
-  const hasVoiceContent = isMicActive && transcript.trim().length > 0;
-  const canSend = (inputText.trim().length > 0 || hasVoiceContent) && !isBusy;
+  const canSend = inputText.trim().length > 0 && !isBusy;
 
   // --- Auto-focus textarea on mount and when agent finishes ---
   useEffect(() => {
@@ -442,20 +386,9 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       }
     }
 
-    // Build final message text — use voice transcript if no typed text
-    let finalText = inputText;
-    if (isMicActive && transcript.trim()) {
-      if (inputText.trim()) {
-        finalText = `[Voice context]: ${transcript.trim()}\n\n${inputText}`;
-      } else {
-        finalText = transcript.trim();
-      }
-      clearTranscript();
-    }
-
     setIsSending(true);
     sendMessage(
-      finalText,
+      inputText,
       images.length > 0 ? images : undefined,
       attachments.length > 0 ? attachments : undefined,
       selectedMcp || undefined,
@@ -467,16 +400,10 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     setBoxHeight(MIN_BOX_H);
     textareaRef.current?.focus();
-  }, [canSend, inputText, selectedFiles, sendMessage, isScreenViewing, sessionId, isMicActive, transcript, clearTranscript, latestFrameRef]);
+  }, [canSend, inputText, selectedFiles, sendMessage, isScreenViewing, sessionId, latestFrameRef]);
 
   const handleStop = () => {
     cancelGeneration();
-    // Halt mic and arc so everything stops cleanly
-    if (isMicActive) {
-      isMicActiveRef.current = false; // sync ref immediately — blocks pending voice sends
-      stopListening();
-      setIsMicActive(false);
-    }
     setIsSending(false);
   };
 
@@ -528,35 +455,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const handleToggleScreenViewing = useCallback(() => {
     setIsScreenViewing(prev => {
       const next = !prev;
-      if (next) {
-        startStream();
-      } else {
-        stopStream();
-        // Also stop mic when Vw is turned off
-        if (isMicActive) {
-          isMicActiveRef.current = false; // sync ref immediately
-          stopListening();
-          setIsMicActive(false);
-          setIsSending(false);
-        }
-      }
+      if (next) startStream();
+      else stopStream();
       return next;
     });
-  }, [startStream, stopStream, isMicActive, stopListening]);
-
-  const handleToggleMic = useCallback(() => {
-    setIsMicActive(prev => {
-      const next = !prev;
-      isMicActiveRef.current = next; // sync ref immediately
-      if (next) {
-        startListening();
-      } else {
-        stopListening();
-        setIsSending(false);
-      }
-      return next;
-    });
-  }, [startListening, stopListening]);
+  }, [startStream, stopStream]);
 
   const showArc = isSending || isWaiting || isActive;
 
@@ -754,9 +657,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             ) : isIdle ? (
               <textarea
                 ref={textareaRef}
-                placeholder={
-                  isMicActive ? (interimText || transcript.slice(-60) || '🎙 Listening...') : 'Ask anything'
-                }
+                placeholder="Ask anything"
                 value={inputText}
                 onChange={(e) => {
                   setInputText(e.target.value);
@@ -840,7 +741,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             {/* Send / Mic / Stop button */}
             {isIdle ? (
               // Live Assist mode: empty input → pause-toggle mic; typed text →
-              // send-as-typed-message. Wins over the Vw-mode mic UI below.
+              // send-as-typed-message.
               liveActive && liveAssist && !inputText.trim() ? (
                 <button
                   onClick={() => liveAssist.toggleAudioPause()}
@@ -866,29 +767,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                       <span className="block w-5 h-px bg-white/80 rotate-45" />
                     </span>
                   )}
-                </button>
-              ) : isScreenViewing && !inputText.trim() && !liveActive ? (
-                <button
-                  onClick={handleToggleMic}
-                  className={`
-                    w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start
-                    transition-colors duration-200 cursor-pointer
-                    ${isMicActive
-                      ? 'bg-[#4dd0e1]/20 animate-pulse'
-                      : 'bg-white/10 hover:bg-white/20'
-                    }
-                  `}
-                  title={isMicActive ? 'Stop listening' : 'Start listening'}
-                >
-                  <img
-                    src={MicWhite}
-                    alt="Mic"
-                    className="w-4 h-4"
-                    style={isMicActive
-                      ? { filter: 'brightness(0) saturate(100%) invert(73%) sepia(30%) saturate(1000%) hue-rotate(150deg) brightness(105%) drop-shadow(0 0 4px #4dd0e1)' }
-                      : { opacity: 0.6 }
-                    }
-                  />
                 </button>
               ) : (
                 <button
@@ -981,10 +859,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         customProviders={liveCustomProviders}
         defaultModelByProvider={liveActive ? LIVE_ASSIST_DEFAULT_MODEL : undefined}
         onClearSelection={liveActive && liveAssist ? () => void liveAssist.setProviderPref(undefined) : undefined}
-        // STT toggle — only meaningful in live mode AND when a Deepgram key exists.
-        showSttToggle={liveActive && !!liveAssist?.hasDeepgramKey}
-        currentSttEngine={liveAssist?.sttEngine ?? null}
-        onToggleStt={liveAssist ? (useDeepgram) => void liveAssist.setUseDeepgram(useDeepgram) : undefined}
         anchorRect={modelBtnRef.current?.getBoundingClientRect() ?? null}
         direction={menuDirection}
         selectedImageModel={selectedImageModel}

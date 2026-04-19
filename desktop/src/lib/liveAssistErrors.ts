@@ -17,7 +17,6 @@ export type LiveAssistErrorCode =
   | 'CANCELLED'
   | 'AUDIO_DEVICE_LOST'
   | 'SCREEN_PERM_REVOKED'
-  | 'WHISPER_LOAD_FAILED'
   | 'VAD_LOAD_FAILED'
   | 'WS_CLOSED'
   | 'MIC_DENIED'
@@ -155,7 +154,6 @@ export const toUiError = (
         terminal: false,
         severity: 'info',
       };
-    case 'WHISPER_LOAD_FAILED':
     case 'VAD_LOAD_FAILED':
       return {
         title: 'Speech engine failed',
