@@ -345,6 +345,12 @@ export class LiveAssistClient {
       case 'audio-paused':
         this.emit({ type: 'audio-paused', paused: !!msg.paused });
         break;
+      case 'vad':
+        // Real-time voice activity from the backend's energy VAD. Drives
+        // the input pill's listening glow + "Listening..." text. Without
+        // this case the message is silently dropped, glow never shows.
+        this.emit({ type: 'vad', active: !!msg.active });
+        break;
       case 'retrying':
         this.emit({
           type: 'retrying',
