@@ -213,6 +213,11 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
             clearTimeout(captureOffTimerRef.current);
             captureOffTimerRef.current = null;
           }
+          // User just started speaking — force the capture loop to ship a
+          // fresh frame on its next tick so the backend's frame cache is
+          // guaranteed current by the time dispatch runs. Static screens
+          // would otherwise get dedup'd away and the turn would miss vision.
+          try { captureLoopRef.current?.forceNextSend(); } catch { /* ignore */ }
         } else {
           // Hold a short tail so a frame-ack pulse mid-speech doesn't
           // immediately flip kind back to 'voice' on the next utterance.

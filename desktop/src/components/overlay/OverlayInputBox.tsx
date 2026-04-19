@@ -673,7 +673,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                     src={WatchIcon}
                     alt=""
                     aria-hidden
-                    className="w-3.5 h-3.5 shrink-0 opacity-80"
+                    className="w-5 h-5 shrink-0 opacity-90"
                   />
                 ) : (
                   !liveHideDot && (

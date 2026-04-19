@@ -96,6 +96,14 @@ export class ScreenCaptureLoop {
     this.busy = false;
   }
 
+  /** Force the next tick to send a frame regardless of pHash similarity.
+   *  Called from the hook when the user starts speaking so the backend's
+   *  frame cache is guaranteed fresh at dispatch time, even on static
+   *  screens where pHash would normally dedup the tick away. */
+  forceNextSend(): void {
+    this.lastHash = null;
+  }
+
   private async tick(): Promise<void> {
     if (this.busy) return; // skip if previous tick still running
     this.busy = true;
