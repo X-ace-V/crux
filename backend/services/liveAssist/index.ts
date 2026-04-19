@@ -58,12 +58,12 @@ const log = createLogger('LIVE-ASSIST');
 const MAX_OUTPUT_TOKENS = 4096;
 // Quiet window across BOTH streams that defines a "turn" boundary. After this
 // many ms of no new speech-end events, the accumulated transcripts get
-// dispatched as one turn to the LLM. 500ms keeps responses snappy (~900ms
+// dispatched as one turn to the LLM. 800ms keeps responses snappy (~900ms
 // total to first token) while still grouping most sentence-internal pauses.
 // If a turn occasionally splits across a long "um..." pause, the queue
 // catches the second half and dispatches it immediately as the next turn —
 // no harm done, just one extra LLM call.
-const QUIET_WINDOW_MS = 500;
+const QUIET_WINDOW_MS = 800;
 
 export type LiveAssistOutbound =
   | { type: 'ready' }
