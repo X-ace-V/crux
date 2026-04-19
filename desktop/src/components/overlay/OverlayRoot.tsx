@@ -1,8 +1,10 @@
 import { useState, useCallback, useEffect, useRef, memo} from 'react';
 import { useEnvironment } from '../../context/EnvironmentContext';
 import { useCowork } from '../../context/CoworkContext';
+import { useLiveAssistContext } from '../../context/LiveAssistContext';
 import { useOverlayShortcut } from '../../hooks/useOverlayShortcut';
 import { useLiveAssistHotkey } from '../../hooks/useLiveAssistHotkey';
+import { endSessionApi } from '../../api/coworkApi';
 import OverlayInputBox from './OverlayInputBox';
 import OverlayResponseBox from './OverlayResponseBox';
 import OverlayLiveHintBubble from './OverlayLiveHintBubble';
@@ -16,17 +18,77 @@ import OverlayTypingPill from './OverlayTypingPill';
  */
 const OverlayRoot = () => {
   const { setOverlayMode } = useEnvironment();
-  const { sessionId, messages } = useCowork();
+  const { sessionId, messages, isAgentWorking } = useCowork();
+  const { isLive: liveActive } = useLiveAssistContext();
   const [showResponseBox, setShowResponseBox] = useState(false);
   const prevMsgCountRef = useRef(messages.length);
 
-  // Auto-open response box when new messages arrive (not on initial load with existing messages)
+  // Auto-open response box when new messages arrive — suppressed while Live
+  // Assist is on so the response box stays hidden and only one mode's chat
+  // is ever visible at a time.
   useEffect(() => {
+    if (liveActive) {
+      prevMsgCountRef.current = messages.length;
+      return;
+    }
     if (messages.length > prevMsgCountRef.current) {
       setShowResponseBox(true);
     }
     prevMsgCountRef.current = messages.length;
-  }, [messages.length]);
+  }, [messages.length, liveActive]);
+
+  // Mode switch plumbing. Two things happen separately:
+  //   1. Backend session termination (silent, mid-LA). When the user switches
+  //      to Live Assist, we end the normal-agent session on the backend via
+  //      endSessionApi. If a stream is mid-flight, we defer the call until
+  //      the stream finishes (isAgentWorking true→false) so the response is
+  //      written to history first. No UI changes during this — the user is
+  //      in LA and the response box is already hidden.
+  //   2. Frontend UI reset (on LA exit only). cowork-new-chat dispatches
+  //      when the user leaves Live Assist, at which point local state
+  //      (sessionId, messages) clears and the response box shows a fresh
+  //      empty new-chat page. Previous conversations are still in the DB
+  //      and resumable via the search icon.
+  const prevLiveActiveRef = useRef(false);
+  const prevIsWorkingRef = useRef(false);
+  const pendingEndSessionIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const wasActive = prevLiveActiveRef.current;
+    const wasWorking = prevIsWorkingRef.current;
+    prevLiveActiveRef.current = liveActive;
+    prevIsWorkingRef.current = isAgentWorking;
+
+    // Live Assist just turned ON
+    if (!wasActive && liveActive) {
+      const idAtSwitch = sessionId;
+      if (!idAtSwitch) return;
+      if (isAgentWorking) {
+        // Mid-flight: end after the stream completes so the response makes
+        // it into the session's history.
+        pendingEndSessionIdRef.current = idAtSwitch;
+      } else {
+        // Idle: end immediately — no reason to keep the session open.
+        void endSessionApi(idAtSwitch);
+      }
+      return;
+    }
+
+    // Live Assist just turned OFF — reset the normal-chat UI to new chat.
+    if (wasActive && !liveActive) {
+      pendingEndSessionIdRef.current = null;
+      window.dispatchEvent(new CustomEvent('cowork-new-chat'));
+      setShowResponseBox(false);
+      return;
+    }
+
+    // Still in LA: stream just finished (working → idle) — end the deferred
+    // session now that the response is saved.
+    if (liveActive && wasWorking && !isAgentWorking && pendingEndSessionIdRef.current) {
+      const id = pendingEndSessionIdRef.current;
+      pendingEndSessionIdRef.current = null;
+      void endSessionApi(id);
+    }
+  }, [liveActive, isAgentWorking, sessionId]);
 
   // Make the document body transparent so the Electron window shows through
   useEffect(() => {
@@ -86,8 +148,14 @@ const OverlayRoot = () => {
     setOverlayMode(false, { sessionId });
   }, [setOverlayMode, sessionId]);
 
-  // Ctrl+Shift+Space (Cmd+Shift+Space on macOS) to close overlay
-  useOverlayShortcut(handleSwitchToDesktop);
+  // Ctrl+Shift+Space (Cmd+Shift+Space on macOS) to close overlay. Disabled
+  // while Live Assist is on — matches the desktop icon being hidden in the
+  // settings bar in LA mode. User must exit LA before switching windows.
+  const handleShortcutSwitch = useCallback(() => {
+    if (liveActive) return;
+    handleSwitchToDesktop();
+  }, [liveActive, handleSwitchToDesktop]);
+  useOverlayShortcut(handleShortcutSwitch);
 
   // Ctrl/Cmd + \ to fire a manual Live Assist hint while live mode is active.
   useLiveAssistHotkey();
@@ -105,10 +173,14 @@ const OverlayRoot = () => {
         />
       </div>
 
-      {/* Response box */}
-      <div className="pointer-events-auto" data-overlay-interactive>
-        <OverlayResponseBox isVisible={showResponseBox} />
-      </div>
+      {/* Response box — hidden while Live Assist is on so only one mode's
+          chat ever shows. cowork-new-chat fires on LA exit, so when this
+          re-renders the normal-chat state is already fresh. */}
+      {!liveActive && (
+        <div className="pointer-events-auto" data-overlay-interactive>
+          <OverlayResponseBox isVisible={showResponseBox} />
+        </div>
+      )}
 
       {/* Live Assist transcript/hint bubble (only renders when live mode is active) */}
       <OverlayLiveHintBubble />
