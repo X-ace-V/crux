@@ -35,7 +35,6 @@ import { CRUX_DATA_DIR } from './config.js';
 import { healthRoute } from './routes/health.js';
 import { registerLocalRoutes } from './routes/local.js';
 import { globalState } from './state.js';
-import { warmUpWhisper } from './services/localWhisper.js';
 import { warmUpLiveAssist } from './services/liveAssist/index.js';
 import { cleanupEmptyLiveSessions } from './services/liveAssist/sessionStore.js';
 import { runWithUserDb } from './services/storage/database.js';
@@ -187,7 +186,6 @@ fastify.setErrorHandler((err, req, reply) => {
 fastify.get('/api/health', { config: { rateLimit: false } }, healthRoute);
 registerLocalRoutes(fastify);
 
-warmUpWhisper();
 warmUpLiveAssist();
 
 // ── Startup ──

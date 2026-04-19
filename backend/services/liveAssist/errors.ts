@@ -16,7 +16,6 @@ export type LiveAssistErrorCode =
   | 'CANCELLED'           // client aborted or newer trigger fired
   | 'AUDIO_DEVICE_LOST'   // mic/loopback disconnected
   | 'SCREEN_PERM_REVOKED' // macOS Screen Recording perm gone
-  | 'WHISPER_LOAD_FAILED' // local STT model failed to load
   | 'VAD_LOAD_FAILED'     // Silero VAD model failed to load
   | 'WS_CLOSED'           // client socket closed unexpectedly
   | 'INTERNAL';           // unexpected — full stack goes to errorTracker
@@ -63,7 +62,6 @@ const TERMINAL_CODES: ReadonlySet<LiveAssistErrorCode> = new Set([
   'INVALID_KEY',
   'QUOTA_EXCEEDED',
   'SCREEN_PERM_REVOKED',
-  'WHISPER_LOAD_FAILED',
   'VAD_LOAD_FAILED',
 ]);
 

@@ -73,7 +73,6 @@ import {
   saveProviderKeyRoute,
   deleteProviderKeyRoute,
 } from './models.js';
-import { transcribeRoute } from './audio.js';
 import { registerLiveAssistRoute } from './liveAssist.js';
 import {
   getLiveAssistPrefsRoute,
@@ -183,9 +182,6 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/models/providers', { config: { rateLimit: rl('read') } }, getProvidersRoute);
   fastify.post('/api/models/providers/:id/key', { config: { rateLimit: rl('write') } }, saveProviderKeyRoute);
   fastify.delete('/api/models/providers/:id/key', { config: { rateLimit: rl('write') } }, deleteProviderKeyRoute);
-
-  // ── Audio ──
-  fastify.post('/api/audio/transcribe', { config: { rateLimit: rl('upload') } }, transcribeRoute);
 
   // ── Live Assist (WebSocket) ──
   // @fastify/websocket is registered in server-local.ts before listen();

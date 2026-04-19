@@ -157,11 +157,10 @@ export const registerLiveAssistRoute = (fastify: FastifyInstance): void => {
           // would race the file cache.
           break;
         case 'refresh-resolved':
-          // Re-read prefs and push provider + STT updates. The renderer calls
-          // this after PUT /api/live-assist/prefs so the running session
-          // picks up the new explicit provider/model AND the new useDeepgram.
+          // Re-read prefs and push provider updates. The renderer calls this
+          // after PUT /api/live-assist/prefs so the running session picks up
+          // the new explicit provider/model.
           session.publishResolved();
-          void session.setSttPreference(undefined);
           break;
         case 'ping':
           send({ type: 'status', state: 'listening' });

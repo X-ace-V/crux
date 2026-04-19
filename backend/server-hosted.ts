@@ -34,7 +34,6 @@ import { registerRoutes } from './routes/index.js';
 import { registerAdminRoutes } from './routes/admin/index.js';
 import { initAnalytics, event, errorTracker, recordHttp, flushAnalyticsNow, startAnalyticsMaintenance, stopAnalyticsMaintenance } from './services/analytics/index.js';
 import { globalState } from './state.js';
-import { warmUpWhisper } from './services/localWhisper.js';
 import { ensureCruxRootDir } from './services/storage/storage.js';
 import { requireAuth } from './auth/authMiddleware.js';
 import { initDatabase, runDbContextSync } from './services/storage/database.js';
@@ -364,8 +363,6 @@ fastify.setErrorHandler((err, req, reply) => {
 
 registerRoutes(fastify);
 registerAdminRoutes(fastify);
-
-warmUpWhisper();
 
 // ── Startup ──
 ensureEncryptionKey();

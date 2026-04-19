@@ -18,13 +18,6 @@ export interface LiveAssistUserPrefs {
   explicitProvider?: string;
   /** Model id within that provider; undefined falls back to LIVE_ASSIST_DEFAULT_MODEL. */
   explicitModel?: string;
-  /**
-   * Tri-state STT preference:
-   *   undefined → "auto" — use Deepgram if its key is present, else Whisper
-   *   true      → use Deepgram (will still fall back to Whisper if key missing)
-   *   false     → user explicitly disabled Deepgram, force Whisper
-   */
-  useDeepgram?: boolean;
   savedAt?: string;
 }
 
@@ -60,7 +53,7 @@ export const writeUserLiveAssistPrefs = (
   };
   safeWriteJSON(pathFor(userId), next);
   cache.delete(userId);
-  log.info(`Saved live-assist prefs for ${userId}: provider=${next.explicitProvider ?? '(auto)'} model=${next.explicitModel ?? '(default)'} useDeepgram=${next.useDeepgram ?? '(auto)'}`);
+  log.info(`Saved live-assist prefs for ${userId}: provider=${next.explicitProvider ?? '(auto)'} model=${next.explicitModel ?? '(default)'}`);
 };
 
 export const clearUserLiveAssistPrefs = (userId: string): void => {

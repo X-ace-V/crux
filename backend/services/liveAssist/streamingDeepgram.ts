@@ -17,9 +17,20 @@
 
 import { WebSocket } from 'ws';
 import { createLogger } from '../../utils/logger.js';
-import type { OnTranscript } from './streamingWhisper.js';
 
 const log = createLogger('LIVE-DEEPGRAM');
+
+export interface TranscriptEvent {
+  /** Which stream produced this — 'mic' is USER, 'sys' is OTHER (system audio). */
+  stream: 'mic' | 'sys';
+  text: string;
+  /** Milliseconds of audio that produced this transcript. */
+  durationMs: number;
+  /** Monotonic timestamp when segment ended, for ordering across streams. */
+  endedAt: number;
+}
+
+export type OnTranscript = (ev: TranscriptEvent) => void;
 
 const SAMPLE_RATE = 16_000;
 const ENDPOINT = 'wss://api.deepgram.com/v1/listen';
@@ -197,7 +208,8 @@ export class StreamingDeepgramSession {
         const r = reason?.toString?.('utf8') || '';
         log.info(`[${this.stream}] closed (code=${code} reason="${r}")`);
         if (this.closed) return;
-        // Treat unexpected close as fatal so the session can fall back to Whisper.
+        // Surface unexpected close so the session can decide what to do (today
+        // it just emits a NETWORK error; Deepgram is the only STT engine).
         if (code !== 1000 && code !== 1005) {
           this.onFatal?.(new Error(`Deepgram WS closed unexpectedly (${code} ${r})`));
         }

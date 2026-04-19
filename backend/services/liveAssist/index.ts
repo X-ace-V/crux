@@ -1,18 +1,15 @@
 // services/liveAssist/index.ts
 // Per-connection session manager. Owns:
-//   - dual StreamingWhisperSessions (mic + sys)
+//   - dual StreamingDeepgramSessions (mic + sys)
 //   - rolling transcript buffer (last 30s)
 //   - main-agent provider hint (set by renderer at session start)
 //   - active hint AbortController (newer trigger cancels older one)
 //   - pause-based trigger logic with cooldown + mic-side question gate
 //   - cumulative cost meter
 
-import { StreamingWhisperSession, type TranscriptEvent, type OnTranscript } from './streamingWhisper.js';
-import { StreamingDeepgramSession } from './streamingDeepgram.js';
+import { StreamingDeepgramSession, type TranscriptEvent, type OnTranscript } from './streamingDeepgram.js';
 import { warmUpVad } from './vadWorker.js';
-import { warmUpWhisper } from '../localWhisper.js';
 import { getProviderKey } from '../storage/apiKeys.js';
-import { readUserLiveAssistPrefs } from './userPrefs.js';
 import { FrameStore, type CachedFrame } from './frameStore.js';
 import {
   newSessionId,
@@ -40,19 +37,6 @@ import { generateTitle } from '../ai/titleGenerator.js';
 // the latest cached frame to the LLM call.
 const VISUAL_REFERENCE_PATTERN = /\b(this|that|these|those|here|screen|page|tab|window|see|look|show|shown|displayed|visible|on (?:my|the) (?:screen|display|monitor)|what(?:'s| is) (?:on|in) (?:my|the)|what am i (?:looking at|seeing)|read|reading|open|highlighted|error|exception|stack ?trace|code|button|menu|dialog|popup|image|picture|chart|graph|diagram|table|form|field|video|webpage|document)\b/i;
 
-/**
- * Minimal subset of what we need from any STT engine. Both
- * StreamingWhisperSession and StreamingDeepgramSession satisfy this so the
- * session manager can pick one or the other and swap mid-session on failure.
- */
-interface SttEngine {
-  waitReady(): Promise<void>;
-  feed(samples: Float32Array): Promise<void>;
-  reset(): void;
-}
-
-type SttEngineKind = 'whisper' | 'deepgram';
-
 const log = createLogger('LIVE-ASSIST');
 
 const MAX_OUTPUT_TOKENS = 4096;
@@ -71,7 +55,6 @@ export type LiveAssistOutbound =
   | { type: 'status'; state: 'listening' | 'thinking' | 'idle' }
   | { type: 'error'; code: string; message: string; terminal: boolean; providerId?: string; retryAfterMs?: number }
   | { type: 'provider-resolved'; providerId: string; modelId: string; source: string }
-  | { type: 'stt-engine'; engine: SttEngineKind; reason?: 'pref' | 'auto' | 'fallback' }
   | { type: 'frame-ack'; hash: string; ageMs: number }
   | { type: 'hint-start'; providerId: string; modelId: string; source: string; triggerReason: TriggerReason; usedFrame: boolean }
   | { type: 'hint-token'; text: string }
@@ -99,9 +82,8 @@ export interface LiveAssistSessionDeps {
 }
 
 export class LiveAssistSession {
-  private mic: SttEngine;
-  private sys: SttEngine;
-  private engine: SttEngineKind = 'whisper';
+  private mic: StreamingDeepgramSession | null = null;
+  private sys: StreamingDeepgramSession | null = null;
   private deps: LiveAssistSessionDeps;
   private closed = false;
   private onTranscript: OnTranscript;
@@ -157,16 +139,10 @@ export class LiveAssistSession {
       });
       this.handleNewTranscript({ stream: ev.stream, text: ev.text, endedAt: ev.endedAt });
     };
-
-    // Initial pair will be replaced in start() based on resolved STT engine.
-    this.mic = new StreamingWhisperSession('mic', this.onTranscript);
-    this.sys = new StreamingWhisperSession('sys', this.onTranscript);
   }
 
   async start(): Promise<void> {
-    // Resolve which STT engine to use BEFORE creating the per-stream sessions.
-    const { engine, reason } = this.resolveStt();
-    await this.bringUpStt(engine, reason);
+    await this.bringUpStt();
     try {
       this.deps.send({ type: 'ready' });
       this.deps.send({ type: 'status', state: 'listening' });
@@ -252,120 +228,69 @@ export class LiveAssistSession {
     }
   }
 
-  /**
-   * Decides which STT to use based on (deepgram key present) AND the user's
-   * useDeepgram pref tri-state.
-   *   pref true   + key → deepgram
-   *   pref undef  + key → deepgram (auto)
-   *   pref false        → whisper
-   *   no key            → whisper
-   */
-  private resolveStt(): { engine: SttEngineKind; reason: 'pref' | 'auto' | 'fallback' } {
-    const prefs = readUserLiveAssistPrefs(this.deps.userId) ?? {};
-    const dgKey = getProviderKey('deepgram', this.deps.userId);
-    if (!dgKey) return { engine: 'whisper', reason: 'auto' };
-    if (prefs.useDeepgram === false) return { engine: 'whisper', reason: 'pref' };
-    return { engine: 'deepgram', reason: prefs.useDeepgram === true ? 'pref' : 'auto' };
-  }
-
-  /** Tear down the current STT pair (if any) and bring up a fresh one. */
-  private async bringUpStt(
-    engine: SttEngineKind,
-    reason: 'pref' | 'auto' | 'fallback',
-  ): Promise<void> {
-    // Tear down whatever's running.
+  /** Tear down the current STT pair (if any) and bring up a fresh Deepgram pair. */
+  private async bringUpStt(): Promise<void> {
     try { this.mic?.reset(); } catch { /* ignore */ }
     try { this.sys?.reset(); } catch { /* ignore */ }
 
-    if (engine === 'deepgram') {
-      const apiKey = getProviderKey('deepgram', this.deps.userId);
-      if (!apiKey) {
-        log.warn('Deepgram requested but no key present — falling back to Whisper');
-        return this.bringUpStt('whisper', 'fallback');
-      }
-      const onFatal = (err: Error) => {
-        if (this.closed) return;
-        if (this.engine !== 'deepgram') return; // already switched
-        // Map HTTP-401/403 (revoked/wrong key) → INVALID_KEY so the toast
-        // points the user at Settings instead of saying "unavailable".
-        const status = (err as any)?.httpStatus as number | undefined;
-        if (status === 401 || status === 403) {
-          log.warn(`Deepgram key rejected (HTTP ${status}) — falling back to Whisper`);
-          this.sendError(makeError('INVALID_KEY', 'Your Deepgram key was rejected. Switched to Whisper — update the key in Settings.', { providerId: 'deepgram' }));
-        } else {
-          log.warn(`Deepgram fatal — falling back to Whisper: ${err.message}`);
-          this.sendError(makeError('NETWORK', 'Deepgram unavailable, switched to Whisper.', { providerId: 'deepgram' }));
-        }
-        void this.bringUpStt('whisper', 'fallback');
-      };
-      const mic = new StreamingDeepgramSession('mic', this.onTranscript, { apiKey, onFatal });
-      const sys = new StreamingDeepgramSession('sys', this.onTranscript, { apiKey, onFatal });
-      try {
-        await Promise.all([mic.waitReady(), sys.waitReady()]);
-      } catch (err) {
-        log.warn(`Deepgram could not connect, falling back to Whisper: ${(err as Error).message}`);
-        try { mic.reset(); sys.reset(); } catch { /* ignore */ }
-        this.sendError(makeError('NETWORK', 'Deepgram unavailable, switched to Whisper.', { providerId: 'deepgram' }));
-        return this.bringUpStt('whisper', 'fallback');
-      }
-      this.mic = mic;
-      this.sys = sys;
-      this.engine = 'deepgram';
-      this.deps.send({ type: 'stt-engine', engine: 'deepgram', reason });
-      log.info(`STT engine: deepgram (${reason})`);
-      return;
+    const apiKey = getProviderKey('deepgram', this.deps.userId);
+    if (!apiKey) {
+      throw makeError(
+        'NO_KEY',
+        'Add a Deepgram API key in Settings to use Live Assist.',
+        { providerId: 'deepgram' },
+      );
     }
 
-    // Whisper
-    const mic = new StreamingWhisperSession('mic', this.onTranscript);
-    const sys = new StreamingWhisperSession('sys', this.onTranscript);
+    const onFatal = (err: Error) => {
+      if (this.closed) return;
+      const status = (err as any)?.httpStatus as number | undefined;
+      if (status === 401 || status === 403) {
+        log.warn(`Deepgram key rejected (HTTP ${status})`);
+        this.sendError(makeError(
+          'INVALID_KEY',
+          'Your Deepgram key was rejected. Update it in Settings.',
+          { providerId: 'deepgram' },
+        ));
+      } else {
+        log.warn(`Deepgram fatal: ${err.message}`);
+        this.sendError(makeError(
+          'NETWORK',
+          'Lost connection to Deepgram. Live Assist is paused.',
+          { providerId: 'deepgram' },
+        ));
+      }
+    };
+
+    const mic = new StreamingDeepgramSession('mic', this.onTranscript, { apiKey, onFatal });
+    const sys = new StreamingDeepgramSession('sys', this.onTranscript, { apiKey, onFatal });
     try {
       await Promise.all([mic.waitReady(), sys.waitReady()]);
     } catch (err) {
-      const e = err instanceof LiveAssistError
-        ? err
-        : makeError('WHISPER_LOAD_FAILED', 'Speech engine failed to start.', { cause: err });
-      this.sendError(e);
-      throw e;
+      try { mic.reset(); sys.reset(); } catch { /* ignore */ }
+      const status = (err as any)?.httpStatus as number | undefined;
+      if (status === 401 || status === 403) {
+        throw makeError(
+          'INVALID_KEY',
+          'Your Deepgram key was rejected. Update it in Settings.',
+          { providerId: 'deepgram', cause: err },
+        );
+      }
+      throw makeError(
+        'NETWORK',
+        'Could not reach Deepgram. Check your connection and try again.',
+        { providerId: 'deepgram', cause: err },
+      );
     }
     this.mic = mic;
     this.sys = sys;
-    this.engine = 'whisper';
-    this.deps.send({ type: 'stt-engine', engine: 'whisper', reason });
-    log.info(`STT engine: whisper (${reason})`);
-  }
-
-  /**
-   * Called after every successful LLM dispatch. If we're currently on
-   * Whisper but the user has a Deepgram key and hasn't explicitly disabled
-   * it, attempt to swap back. Idempotent — silently no-ops when conditions
-   * aren't met OR Deepgram still can't connect (the swap itself falls back
-   * to Whisper again on failure, no harm done).
-   */
-  private async maybeRestoreDeepgram(): Promise<void> {
-    if (this.closed) return;
-    if (this.engine === 'deepgram') return;
-    const target = this.resolveStt();
-    if (target.engine !== 'deepgram') return;
-    log.info('[stt] restoring Deepgram after successful LLM dispatch (internet is back)');
-    await this.bringUpStt('deepgram', 'auto');
-  }
-
-  /**
-   * Live-switch the STT engine without restarting the session. Called by the
-   * WS handler when the user toggles useDeepgram in the live-assist menu.
-   */
-  async setSttPreference(useDeepgram: boolean | undefined): Promise<void> {
-    if (this.closed) return;
-    const target = this.resolveStt();
-    if (target.engine === this.engine) return; // already on the right one
-    log.info(`STT switching ${this.engine} → ${target.engine} (pref change)`);
-    await this.bringUpStt(target.engine, target.reason);
+    log.info('STT engine: deepgram');
   }
 
   async feedPcm(stream: 'mic' | 'sys', samples: Float32Array): Promise<void> {
     if (this.closed || this.audioPaused) return;
     const target = stream === 'mic' ? this.mic : this.sys;
+    if (!target) return;
     try {
       await target.feed(samples);
     } catch (err) {
@@ -423,8 +348,8 @@ export class LiveAssistSession {
     this.nextTurnQueue = [];
     this.mode = 'idle';
     this.frameStore.clear();
-    this.mic.reset();
-    this.sys.reset();
+    this.mic?.reset();
+    this.sys?.reset();
     // Best-effort drop of empty session row (fire-and-forget).
     void this.endActiveSession().catch(() => undefined);
   }
@@ -766,13 +691,6 @@ export class LiveAssistSession {
           .map((t) => `${t.stream === 'mic' ? '[USER]' : '[OTHER]'}: ${t.text}`)
           .join('\n');
         await this.persistTurnAndMaybeTitle(userText, trimmed);
-        // Successful dispatch confirms the internet is back. If we'd fallen
-        // back to Whisper earlier (e.g. Deepgram WS dropped during an outage)
-        // and the user still has a Deepgram key + hasn't disabled it, swap
-        // STT back to Deepgram now. Whisper without internet is meaningless
-        // because the LLM call needs internet anyway, so failed retries
-        // wouldn't have reached this branch.
-        void this.maybeRestoreDeepgram();
       }
     } catch (err) {
       if (err instanceof LiveAssistError) {
@@ -829,5 +747,4 @@ export class LiveAssistSession {
 
 export const warmUpLiveAssist = (): void => {
   warmUpVad();
-  warmUpWhisper();
 };

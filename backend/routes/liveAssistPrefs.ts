@@ -30,7 +30,6 @@ export const getLiveAssistPrefsRoute = async (req: FastifyRequest, reply: Fastif
 interface PutBody {
   explicitProvider?: string;
   explicitModel?: string;
-  useDeepgram?: boolean | null;
 }
 
 export const putLiveAssistPrefsRoute = async (
@@ -43,7 +42,6 @@ export const putLiveAssistPrefsRoute = async (
   const body = req.body ?? {};
   const hasProviderField = 'explicitProvider' in body;
   const hasModelField = 'explicitModel' in body;
-  const hasDeepgramField = 'useDeepgram' in body;
 
   const provider = typeof body.explicitProvider === 'string' ? body.explicitProvider : undefined;
   const model = typeof body.explicitModel === 'string' ? body.explicitModel : undefined;
@@ -55,14 +53,9 @@ export const putLiveAssistPrefsRoute = async (
     return reply.code(400).send({ error: `Model "${model}" is not supported for ${provider} in Live Assist` });
   }
 
-  // Build only the fields the caller actually sent. The store merges with
-  // existing so e.g. PUT { useDeepgram: false } leaves provider/model alone.
   const patch: Parameters<typeof writeUserLiveAssistPrefs>[1] = {};
   if (hasProviderField) patch.explicitProvider = provider;
   if (hasModelField) patch.explicitModel = model;
-  if (hasDeepgramField) {
-    patch.useDeepgram = body.useDeepgram === null ? undefined : Boolean(body.useDeepgram);
-  }
 
   writeUserLiveAssistPrefs(userId, patch);
   return reply.send({ ok: true });
