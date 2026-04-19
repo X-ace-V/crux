@@ -34,6 +34,11 @@ export type OnTranscript = (ev: TranscriptEvent) => void;
 
 const SAMPLE_RATE = 16_000;
 const ENDPOINT = 'wss://api.deepgram.com/v1/listen';
+// Deepgram closes the socket with code 1011 after ~10s of no audio or text
+// frames. Send a KeepAlive well under that so paused sessions (Cmd+M) don't
+// drop the connection. Keepalives are documented as the supported way to
+// hold an idle stream open.
+const KEEPALIVE_INTERVAL_MS = 7_000;
 
 // Tuned for live-assist conversation. nova-3 = newest general model, best
 // accuracy/latency tradeoff. endpointing=300 + utterance_end_ms=1000 ≈
@@ -98,6 +103,7 @@ export class StreamingDeepgramSession {
   private pending: Buffer[] = [];
   private startedAtMs = 0;
   private closed = false;
+  private keepaliveTimer: NodeJS.Timeout | null = null;
 
   constructor(stream: 'mic' | 'sys', onTranscript: OnTranscript, opts: DeepgramSessionOpts) {
     this.stream = stream;
@@ -136,6 +142,7 @@ export class StreamingDeepgramSession {
 
   reset(): void {
     this.closed = true;
+    this.stopKeepalive();
     try {
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
         try { this.ws.send(JSON.stringify({ type: 'CloseStream' })); } catch { /* ignore */ }
@@ -144,6 +151,25 @@ export class StreamingDeepgramSession {
     } catch { /* ignore */ }
     this.ws = null;
     this.pending = [];
+  }
+
+  private startKeepalive(): void {
+    this.stopKeepalive();
+    this.keepaliveTimer = setInterval(() => {
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+      try {
+        this.ws.send(JSON.stringify({ type: 'KeepAlive' }));
+      } catch (err) {
+        log.warn(`[${this.stream}] keepalive send failed`, err);
+      }
+    }, KEEPALIVE_INTERVAL_MS);
+  }
+
+  private stopKeepalive(): void {
+    if (this.keepaliveTimer) {
+      clearInterval(this.keepaliveTimer);
+      this.keepaliveTimer = null;
+    }
   }
 
   // ── internals ──
@@ -167,6 +193,7 @@ export class StreamingDeepgramSession {
           try { ws.send(buf); } catch { /* ignore */ }
         }
         this.pending = [];
+        this.startKeepalive();
         resolve();
       });
 
@@ -207,6 +234,7 @@ export class StreamingDeepgramSession {
       ws.on('close', (code: number, reason: Buffer) => {
         const r = reason?.toString?.('utf8') || '';
         log.info(`[${this.stream}] closed (code=${code} reason="${r}")`);
+        this.stopKeepalive();
         if (this.closed) return;
         // Surface unexpected close so the session can decide what to do (today
         // it just emits a NETWORK error; Deepgram is the only STT engine).
