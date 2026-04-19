@@ -43,6 +43,17 @@ interface OverlayInputBoxProps {
 const MIN_BOX_H = 48;
 const MAX_BOX_H = 200;
 
+// Rotating status copy shown in the input pill while Live Assist is listening
+// idle — each phrase answers "what's happening right now" in plain language
+// so the user doesn't have to guess whether the mic is really live.
+const LIVE_ROTATION = [
+  'Listening — just speak',
+  'Mic is live',
+  'Answers appear as you talk',
+  'Ready when you are',
+] as const;
+const LIVE_ROTATION_INTERVAL_MS = 5000;
+
 // Provider brand colors for the revolving arc
 const PROVIDER_ARC_COLORS: Record<string, string | string[]> = {
   openai: '#FFFFFF',
@@ -228,6 +239,39 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const liveAssist = useLiveAssistContextOptional();
   const liveActive = !!liveAssist?.isLive;
   const liveResolved = liveAssist?.resolvedProvider ?? null;
+
+  // Rotating placeholder index for live-assist listening state. Only ticks
+  // while live mode is on; resets when mode turns off so the next session
+  // starts from phrase 0.
+  const [liveRotationIndex, setLiveRotationIndex] = useState(0);
+  useEffect(() => {
+    if (!liveActive) {
+      setLiveRotationIndex(0);
+      return;
+    }
+    const id = setInterval(() => {
+      setLiveRotationIndex((i) => (i + 1) % LIVE_ROTATION.length);
+    }, LIVE_ROTATION_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [liveActive]);
+
+  // Live-mode status copy shown in the input pill. Transient states (muted,
+  // thinking, vision) pre-empt the rotating idle copy so the message stays
+  // accurate without the user having to decode mixed signals.
+  const liveStatusText = (() => {
+    if (!liveActive || !liveAssist) return '';
+    if (liveAssist.audioPaused) return 'Muted — press Cmd/Ctrl+M to resume';
+    if (liveAssist.state === 'reconnecting') return 'Reconnecting…';
+    if (liveAssist.state === 'connecting') return 'Connecting…';
+    if (liveAssist.state === 'thinking') {
+      const last = liveAssist.liveMessages[liveAssist.liveMessages.length - 1];
+      const usingVision = !!(last?.messageId && liveAssist.visionMessageIds.has(last.messageId));
+      return usingVision ? 'Looking at your screen…' : 'Got it — thinking…';
+    }
+    return LIVE_ROTATION[liveRotationIndex];
+  })();
+  const liveDotMuted = !!(liveAssist && liveAssist.audioPaused);
+  const liveDotThinking = !!(liveAssist && liveAssist.state === 'thinking');
 
   // The arc + provider icon switch to whatever live-assist resolved to.
   const effectiveProviderId: string | undefined = liveActive && liveResolved
@@ -594,8 +638,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             {/* Unified capsule: [+ | MCP icon (hover→X)].
                 Stays visible in idle AND waiting-for-first-token states.
                 Only hidden once a real tool-call or reasoning step arrives —
-                at which point the status chip takes over its space. */}
-            {!isActive && (() => {
+                at which point the status chip takes over its space.
+                Hidden entirely in Live Assist — file upload and MCP are not
+                applicable while listening, and the space is reclaimed for
+                the red pulsing dot + status text. */}
+            {!isActive && !liveActive && (() => {
               const mcpConfig = selectedMcp ? MCP_ICONS[selectedMcp] : null;
               const mcpIcon = mcpConfig ? mcpConfig.dark : null;
               const hasBg = !!mcpConfig?.bg;
@@ -661,29 +708,27 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               <div className="flex-1 text-xs font-family-satoshi text-white/70 truncate px-1 leading-7">
                 {folderStatus}
               </div>
-            ) : (liveActive && liveAssist?.state === 'thinking') ? (
-              // Live Assist is mid-dispatch — surface it inline (mirrors how the
-              // normal agent shows reasoning/tool-call status). Eye if vision
-              // attached to the in-flight reply, brain emoji otherwise.
-              (() => {
-                const lastMsg = liveAssist.liveMessages[liveAssist.liveMessages.length - 1];
-                const usingVision = !!(lastMsg?.messageId && liveAssist.visionMessageIds.has(lastMsg.messageId));
-                return (
-                  <div className="flex-1 flex items-center gap-2 text-xs font-family-satoshi text-white/70 px-1 leading-7">
-                    <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse" />
-                    <span className="truncate">
-                      {usingVision ? '👁 Looking at your screen…' : '💭 Thinking…'}
-                    </span>
-                  </div>
-                );
-              })()
+            ) : liveActive ? (
+              // Live Assist owns the whole content row — no typing, no
+              // placeholder. Red pulsing dot + rotating/transient status
+              // text conveys what the mic is doing right now.
+              <div className="flex-1 flex items-center gap-2 text-xs font-family-satoshi text-white/70 px-1 leading-7 min-w-0">
+                <span
+                  className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${
+                    liveDotMuted
+                      ? 'bg-white/40'
+                      : liveDotThinking
+                        ? 'bg-blue-400 animate-pulse'
+                        : 'bg-red-500 animate-pulse'
+                  }`}
+                />
+                <span className="truncate">{liveStatusText}</span>
+              </div>
             ) : isIdle ? (
               <textarea
                 ref={textareaRef}
                 placeholder={
-                  liveActive
-                    ? (liveAssist?.audioPaused ? '🎙 Paused — click mic to resume, or type a message' : 'Speak or type… (Cmd/Ctrl+M to mute)')
-                    : isMicActive ? (interimText || transcript.slice(-60) || '🎙 Listening...') : 'Ask anything'
+                  isMicActive ? (interimText || transcript.slice(-60) || '🎙 Listening...') : 'Ask anything'
                 }
                 value={inputText}
                 onChange={(e) => {
@@ -716,8 +761,9 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               </div>
             )}
 
-            {/* Reasoning effort icon */}
-            {isIdle && effortConfig && (
+            {/* Reasoning effort icon — hidden in Live Assist (reasoning depth
+                isn't user-controllable for the live pipeline). */}
+            {isIdle && !liveActive && effortConfig && (
               <button
                 ref={effortBtnRef}
                 onClick={() => setIsEffortMenuOpen(!isEffortMenuOpen)}
@@ -740,8 +786,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                 ? effectiveProviderData.darkIcon
                 : providerIcon;
               if (!iconSrc) return null;
+              // In Live Assist the model id IS the tooltip — we stripped the
+              // inline model-name text from the floating bubble's header,
+              // so hover is the only place users see what's actually running.
               const title = liveActive
-                ? `Live Assist: ${effectiveProviderData?.name ?? ''}${liveDim ? ' (auto)' : ' (chosen)'}`
+                ? (liveResolved?.modelId ?? effectiveProviderData?.name ?? 'Model')
                 : 'Select model';
               return (
                 <button

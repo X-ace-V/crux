@@ -4,14 +4,17 @@
 // normal back-and-forth: the spoken transcript appears as the user message,
 // the LLM hint streams in as the agent message with full markdown support.
 //
-// Header carries the live-mode metadata: status dot, active provider icon
-// + model name, STT engine badge, session cost, stop button.
+// Header is intentionally minimal in live mode — provider icon (hover
+// shows the model id), a short shortcut hint, running cost, stop-on-hover.
+// The bubble only appears once real messages land; live state itself is
+// surfaced in the input pill.
 
 import { memo, useEffect, useRef, useState } from 'react';
 import { useLiveAssistContext } from '../../context/LiveAssistContext';
 import { useDraggable } from '../../hooks/useDraggable';
 import { PROVIDER_NAMES } from '../../lib/liveAssistProviders';
 import OverlayMessageBubble from './OverlayMessageBubble';
+import CruxLogoLoader from '../chat/CruxLogoLoader';
 import OpenAIWhite from '../../assets/openai-white.svg';
 import Claude from '../../assets/claude.svg';
 import Gemini from '../../assets/gemini.svg';
@@ -35,11 +38,6 @@ const PROVIDER_ICON: Record<string, string> = {
   openrouter: OpenRouterWhite,
 };
 
-const formatModel = (modelId: string): string => {
-  const last = modelId.includes('/') ? modelId.split('/').pop()! : modelId;
-  return last.length > 28 ? last.slice(0, 26) + '…' : last;
-};
-
 const formatUsd = (usd: number): string => {
   if (usd === 0) return '$0.00';
   if (usd < 0.001) return '<$0.001';
@@ -50,14 +48,10 @@ const formatUsd = (usd: number): string => {
 const OverlayLiveHintBubble = () => {
   const {
     isLive,
-    state,
     liveMessages,
-    visionMessageIds,
-    watchingScreen,
     error,
     resolvedProvider,
     costUsd,
-    sttEngine,
     bubbleHidden,
     retryStatus,
     dismissError,
@@ -82,6 +76,10 @@ const OverlayLiveHintBubble = () => {
   // the panel. Errors and retry banners still surface so the user knows if
   // something broke.
   if (bubbleHidden && !error && !retryStatus) return null;
+  // No messages yet → suppress the floating bubble entirely. Live state is
+  // already visible in the input pill; a pre-conversation placeholder here
+  // just adds noise.
+  if (isLive && liveMessages.length === 0 && !error && !retryStatus) return null;
 
   const providerIcon = resolvedProvider ? PROVIDER_ICON[resolvedProvider.providerId] : null;
   const providerName = resolvedProvider ? PROVIDER_NAMES[resolvedProvider.providerId] : 'No provider';
@@ -189,58 +187,25 @@ const OverlayLiveHintBubble = () => {
         );
       })()}
 
-      {isLive && (
+      {isLive && liveMessages.length > 0 && (
         <div className="rounded-2xl bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150 border border-white/15 shadow-2xl overflow-hidden flex flex-col">
-          {/* Header: status • provider icon + model • STT badge • cost • stop */}
+          {/* Header: provider icon (hover → model id) • shortcut hint • cost • stop */}
           <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                state === 'thinking' ? 'bg-blue-500 animate-pulse'
-                  : state === 'reconnecting' ? 'bg-yellow-400 animate-pulse'
-                  : state === 'listening' ? 'bg-red-500 animate-pulse' : 'bg-white/40'
-              }`} />
-              <span className="text-xs text-white/70 tracking-wide shrink-0">
-                {state === 'thinking' ? 'Thinking' : state === 'reconnecting' ? 'Reconnecting' : 'Listening'}
-              </span>
               {providerIcon && (
-                <>
-                  <span className="text-white/30 text-xs">•</span>
-                  <img
-                    src={providerIcon}
-                    alt={providerName}
-                    className="w-3.5 h-3.5 shrink-0"
-                    style={{ opacity: providerDim ? 0.5 : 1 }}
-                    title={`${providerName}${providerDim ? ' (auto)' : ' (chosen)'}`}
-                  />
-                  {resolvedProvider && (
-                    <span className="text-xs text-white/60 truncate" title={resolvedProvider.modelId}>
-                      {formatModel(resolvedProvider.modelId)}
-                    </span>
-                  )}
-                </>
+                <img
+                  src={providerIcon}
+                  alt={providerName}
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={{ opacity: providerDim ? 0.5 : 1 }}
+                  title={resolvedProvider ? resolvedProvider.modelId : providerName}
+                />
               )}
+              <span className="text-xs text-white/50 tracking-wide shrink-0">
+                Cmd/Ctrl+M to mute
+              </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              {sttEngine && (
-                <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded-full tracking-wide ${
-                    sttEngine === 'deepgram'
-                      ? 'bg-blue-500/20 text-blue-200'
-                      : 'bg-white/10 text-white/50'
-                  }`}
-                  title={`Speech engine: ${sttEngine === 'deepgram' ? 'Deepgram (cloud)' : 'Whisper (local)'}`}
-                >
-                  🎙 {sttEngine === 'deepgram' ? 'Deepgram' : 'Whisper'}
-                </span>
-              )}
-              {watchingScreen && (
-                <span
-                  className="text-[10px] px-1.5 py-0.5 rounded-full bg-purple-500/20 text-purple-200 tracking-wide"
-                  title="Live Assist is watching your screen — frames are sent to the model only when you ask about what's on screen."
-                >
-                  👁 Watching
-                </span>
-              )}
               <span className="text-[10px] text-white/40 tabular-nums" title="Cost this session">
                 {formatUsd(costUsd)}
               </span>
@@ -263,23 +228,11 @@ const OverlayLiveHintBubble = () => {
             className="overflow-y-auto px-3 py-2 custom-scrollbar"
             style={{ maxHeight: 420, minHeight: 80 }}
           >
-            {liveMessages.length === 0 ? (
-              <div className="py-3 text-xs text-white/50 italic flex items-center gap-2">
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                Listening… start talking or playing audio. Hints will stream in here.
-              </div>
-            ) : (
-              liveMessages.map((msg) => (
-                <div key={msg.messageId} className="relative">
-                  {msg.role === 'agent' && msg.messageId && visionMessageIds.has(msg.messageId) && (
-                    <div className="text-[10px] text-purple-300/80 mb-0.5 flex items-center gap-1">
-                      <span>👁</span>
-                      <span>used your screen to answer</span>
-                    </div>
-                  )}
-                  <OverlayMessageBubble message={msg} />
-                </div>
-              ))
+            {liveMessages.map((msg) => (
+              <OverlayMessageBubble key={msg.messageId} message={msg} />
+            ))}
+            {liveMessages.length > 0 && liveMessages[liveMessages.length - 1].role === 'user' && (
+              <CruxLogoLoader />
             )}
           </div>
         </div>

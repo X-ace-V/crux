@@ -212,16 +212,15 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         break;
       }
       case 'hint-start': {
-        // Flush any pending transcripts as a single user message. Speaker
-        // labels are baked in so the chat shows "🎙 You: ..." and
-        // "🔊 Audio: ..." prefixes inside the user bubble.
+        // Flush any pending transcripts as a single user message. The raw
+        // spoken text goes straight into the bubble — no "You:" / "Audio:"
+        // prefixes, no emoji badges; the bubble's right-aligned styling
+        // already says who spoke.
         const pending = pendingTranscriptsRef.current;
         pendingTranscriptsRef.current = [];
         const additions: Message[] = [];
         if (pending.length > 0) {
-          const userText = pending
-            .map((t) => `${t.stream === 'mic' ? '🎙 You' : '🔊 Audio'}: ${t.text}`)
-            .join('\n');
+          const userText = pending.map((t) => t.text).join('\n');
           additions.push({ role: 'user', content: userText, messageId: nextMessageId() });
         }
         // Spawn the streaming agent message.
