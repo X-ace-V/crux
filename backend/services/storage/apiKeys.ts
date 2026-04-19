@@ -8,8 +8,8 @@ const log = createLogger('API_KEYS');
 
 const VALID_PROVIDERS = [
   'openai', 'anthropic', 'google', 'xai',
-  'groq', 'openrouter', 'tavily',
-  'deepgram', // STT-only — used by Live Assist as an alternative to local Whisper
+  'openrouter', 'tavily',
+  'deepgram', // STT-only — Live Assist requires this key
 ] as const;
 
 type ProviderId = typeof VALID_PROVIDERS[number];

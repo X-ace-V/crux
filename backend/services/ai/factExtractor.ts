@@ -72,7 +72,7 @@ const MIN_INLINE_MESSAGE_CHARS = 12;
 const MAX_FACTS_PER_CALL = 10;
 const MAX_VALUE_CHARS = 300;
 
-const FACT_PROVIDER_PRIORITY = ['google', 'openai', 'anthropic', 'xai', 'groq', 'openrouter'] as const;
+const FACT_PROVIDER_PRIORITY = ['google', 'openai', 'anthropic', 'xai', 'openrouter'] as const;
 
 // ── Schemas ──
 

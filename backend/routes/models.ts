@@ -22,7 +22,6 @@ const PROVIDER_NAMES: Record<string, string> = {
   anthropic: 'Anthropic',
   google: 'Google',
   xai: 'Grok',
-  groq: 'Groq',
   openrouter: 'OpenRouter',
   tavily: 'Tavily',
   deepgram: 'Deepgram',
@@ -52,10 +51,6 @@ const PROVIDER_VALIDATION: Record<string, {
   },
   xai: {
     url: () => 'https://api.x.ai/v1/models',
-    headers: (key) => ({ 'Authorization': `Bearer ${key}` }),
-  },
-  groq: {
-    url: () => 'https://api.groq.com/openai/v1/models',
     headers: (key) => ({ 'Authorization': `Bearer ${key}` }),
   },
   openrouter: {

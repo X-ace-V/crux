@@ -84,13 +84,6 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'grok-4', 'grok-4-fast-reasoning', 'grok-4-fast-non-reasoning',
     'grok-code-fast-1', 'grok-3-mini',
   ],
-  groq: [
-    'meta-llama/llama-4-maverick-17b-128e-instruct',
-    'meta-llama/llama-4-scout-17b-16e-instruct',
-    'llama-3.3-70b-versatile', 'llama-3.1-8b-instant',
-    'deepseek-r1-distill-llama-70b', 'gemma2-9b-it',
-    'qwen-qwq-32b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b',
-  ],
   openrouter: [
     'openai/gpt-5.4-pro', 'openai/gpt-5.4', 'openai/gpt-5.3-chat', 'openai/gpt-5.3-codex',
     'openai/gpt-5.2-codex', 'openai/gpt-5.2-chat', 'openai/gpt-5.2-pro', 'openai/gpt-5.2',

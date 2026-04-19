@@ -69,7 +69,6 @@ const TITLE_MODELS: Record<string, string> = {
   openai: 'gpt-5-nano',
   anthropic: 'claude-haiku-4-5-20251001',
   xai: 'grok-code-fast-1',
-  groq: 'gemma2-9b-it',
   openrouter: 'google/gemini-2.5-flash-lite',
 };
 

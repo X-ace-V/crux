@@ -2,8 +2,8 @@
 // The hardcoded "default" model per provider — these get used unless the user
 // explicitly picks a different one in the live-assist-filtered model menu.
 // Also: the full list of models shown in that menu — mirrors the normal
-// overlay's MODEL_PROVIDERS list (minus Groq, which isn't a live-assist
-// provider) so users can pick any model they already see elsewhere.
+// overlay's MODEL_PROVIDERS list so users can pick any model they already
+// see elsewhere.
 
 import type { LiveAssistProviderId } from './types.js';
 
@@ -25,8 +25,8 @@ export const LIVE_ASSIST_DEFAULT_MODEL: Record<LiveAssistProviderId, string> = {
 /**
  * The full list of models a user can pick in live-assist mode. This mirrors
  * the normal overlay's MODEL_PROVIDERS (see frontend ModelSelectMenu.tsx)
- * minus Groq, so the live-assist picker shows the same options as the rest
- * of the app. Vision-capable models produce the best experience because the
+ * so the live-assist picker shows the same options as the rest of the app.
+ * Vision-capable models produce the best experience because the
  * dispatcher attaches screen frames on visual turns, but text-only models are
  * allowed — the adapter simply omits the frame payload when the request is
  * text-only.
