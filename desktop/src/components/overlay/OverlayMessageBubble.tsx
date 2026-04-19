@@ -9,9 +9,13 @@ import EnterIcon from '../../assets/enter.svg';
 
 interface OverlayMessageBubbleProps {
   message: Message;
+  /** When true (default), apply overlay-markdown-compact — smaller font,
+   *  tighter margins, capped image/card sizes — suitable for the floating
+   *  response box. Live Assist passes false so its chat matches desktop. */
+  compact?: boolean;
 }
 
-const OverlayMessageBubble = ({ message }: OverlayMessageBubbleProps) => {
+const OverlayMessageBubble = ({ message, compact = true }: OverlayMessageBubbleProps) => {
   const isUser = message.role === 'user';
   const content = message.content || (message.isStreaming ? '...' : '');
   const attachmentCount = message.attachments?.length || 0;
@@ -71,7 +75,7 @@ const OverlayMessageBubble = ({ message }: OverlayMessageBubbleProps) => {
 
   return (
     <div className={`mb-2 text-sm font-family-satoshi text-white/90 ${message.isStreaming ? 'opacity-80' : ''}`}>
-      <div className="overlay-markdown">
+      <div className={`overlay-markdown ${compact ? 'overlay-markdown-compact' : ''}`}>
         {hasInlineBlocks ? (
           <>
             <InlineSteps

@@ -242,7 +242,7 @@ const OverlayLiveHintBubble = () => {
             style={{ maxHeight: 420, minHeight: 80 }}
           >
             {liveMessages.map((msg) => (
-              <OverlayMessageBubble key={msg.messageId} message={msg} />
+              <OverlayMessageBubble key={msg.messageId} message={msg} compact={false} />
             ))}
             {liveMessages.length > 0 && liveMessages[liveMessages.length - 1].role === 'user' && (
               <CruxLogoLoader />

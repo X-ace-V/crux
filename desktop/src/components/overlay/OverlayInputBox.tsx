@@ -24,6 +24,7 @@ import UpArrowBlack from '../../assets/uparrow-black.svg';
 import SquareIcon from '../../assets/square.svg';
 import EnterIcon from '../../assets/enter.svg';
 import MicWhite from '../../assets/mic-white.svg';
+import WatchIcon from '../../assets/watch.svg';
 import OverlayPlusMenu from './OverlayPlusMenu';
 import OverlayModelMenu from './OverlayModelMenu';
 import OverlayFileMenu from './OverlayFileMenu';
@@ -208,32 +209,47 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     return () => clearInterval(id);
   }, [liveActive, liveCapturing]);
 
+  // True when the agent is actively looking at the screen — either because
+  // frames are flowing through capture (frame-ack pulses), or because the
+  // in-flight "thinking" reply is backed by a cached vision frame. Both
+  // paths surface the same "Looking at your screen…" text + watch icon so
+  // the signal is consistent no matter which one triggers.
+  const liveSeeingScreen = (() => {
+    if (!liveActive || !liveAssist) return false;
+    if (liveCapturing && liveCaptureKind === 'frame') return true;
+    if (liveAssist.state === 'thinking') {
+      const last = liveAssist.liveMessages[liveAssist.liveMessages.length - 1];
+      return !!(last?.messageId && liveAssist.visionMessageIds.has(last.messageId));
+    }
+    return false;
+  })();
+
   // Live-mode status copy shown in the input pill. Capture-active wins over
   // state-based messaging so the "I hear you / I see you" signal is
   // uninterrupted while the user speaks or the agent looks at the screen.
   const liveStatusText = (() => {
     if (!liveActive || !liveAssist) return '';
     if (liveAssist.audioPaused) return 'Muted — press Cmd/Ctrl+M to resume';
-    if (liveCapturing) {
-      return liveCaptureKind === 'frame' ? 'Looking at your screen…' : 'Listening…';
-    }
+    if (liveSeeingScreen) return 'Looking at your screen…';
+    if (liveCapturing) return 'Listening…';
     if (liveAssist.state === 'reconnecting') return 'Reconnecting…';
     if (liveAssist.state === 'connecting') return 'Connecting…';
-    if (liveAssist.state === 'thinking') {
-      const last = liveAssist.liveMessages[liveAssist.liveMessages.length - 1];
-      const usingVision = !!(last?.messageId && liveAssist.visionMessageIds.has(last.messageId));
-      return usingVision ? 'Looking at your screen…' : 'Got it — thinking…';
-    }
+    if (liveAssist.state === 'thinking') return 'Got it — thinking…';
     return LIVE_ROTATION[liveRotationIndex];
   })();
-  // Shimmer text whenever something transient is happening — matches the
-  // desktop normal-mode pattern where tool-calls and reasoning shimmer.
-  const liveShimmer = liveCapturing || liveAssist?.state === 'thinking';
+  // Shimmer whenever something transient is happening — captures, thinking,
+  // vision, and connection wrestling all get the same sweep as desktop
+  // tool-calls/reasoning. Only the rotating idle copy stays static.
+  const liveShimmer = liveCapturing
+    || liveSeeingScreen
+    || liveAssist?.state === 'thinking'
+    || liveAssist?.state === 'connecting'
+    || liveAssist?.state === 'reconnecting';
   const liveDotMuted = !!(liveAssist && liveAssist.audioPaused);
   const liveDotThinking = !!(liveAssist && liveAssist.state === 'thinking');
-  // Hide the status dot while the halo is active — two "I'm listening"
-  // signals competing for attention is noise.
-  const liveHideDot = liveCapturing;
+  // Hide the status dot whenever the halo or the watch icon is carrying the
+  // signal — two indicators for the same thing is noise.
+  const liveHideDot = liveCapturing || liveSeeingScreen;
 
   // The arc + provider icon switch to whatever live-assist resolved to.
   const effectiveProviderId: string | undefined = liveActive && liveResolved
@@ -638,16 +654,25 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               // takes over as the "I hear you" signal during capture, which
               // is why we hide the dot in that moment and shimmer the text.
               <div className="flex-1 flex items-center gap-2 text-xs font-family-satoshi text-white/70 px-1 leading-7 min-w-0">
-                {!liveHideDot && (
-                  <span
-                    className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${
-                      liveDotMuted
-                        ? 'bg-white/40'
-                        : liveDotThinking
-                          ? 'bg-blue-400 animate-pulse'
-                          : 'bg-red-500 animate-pulse'
-                    }`}
+                {liveSeeingScreen ? (
+                  <img
+                    src={WatchIcon}
+                    alt=""
+                    aria-hidden
+                    className="w-3.5 h-3.5 shrink-0 opacity-80"
                   />
+                ) : (
+                  !liveHideDot && (
+                    <span
+                      className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${
+                        liveDotMuted
+                          ? 'bg-white/40'
+                          : liveDotThinking
+                            ? 'bg-blue-400 animate-pulse'
+                            : 'bg-red-500 animate-pulse'
+                      }`}
+                    />
+                  )
                 )}
                 <span className={`truncate ${liveShimmer ? 'animate-text-shimmer' : ''}`}>
                   {liveStatusText}
@@ -683,8 +708,14 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             ) : isWaiting ? (
               <div className="flex-1 h-7" />
             ) : (
+              // Normal-agent status ("Using Tool : X" / "Reasoning : Y").
+              // Shimmer it the same way desktop ThinkingProcess/InlineSteps
+              // shimmer — it's the overlay equivalent of the same "actively
+              // producing" signal.
               <div className="flex-1 text-xs font-family-satoshi text-white/70 truncate px-1 leading-7">
-                {statusText}
+                <span className={statusText ? 'animate-text-shimmer' : ''}>
+                  {statusText}
+                </span>
               </div>
             )}
 

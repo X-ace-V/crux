@@ -453,32 +453,34 @@ html.overlay ::selection {
   animation: overlay-fade-in 0.2s ease-out;
 }
 
-/* Compact markdown inside overlay response bubbles — force white text
-   since the overlay backdrop is always dark regardless of theme */
+/* Freeze the accent-color palette back to its default values for any
+   descendant. Used inside MarkdownRenderer so code-block chrome (and any
+   future accent-touching utility inside rendered markdown) stays stable
+   regardless of which palette the user picked in Appearance settings.
+   CSS variables cascade via var() lookup, so scoping the overrides here
+   beats the inline :root overrides ThemeContext applies. */
+.md-default-accent {
+  --color-accent: #b9e0a6;
+  --color-accent-surface: #CAE8BD;
+  --color-accent-hover: #ddf6d2;
+  --color-accent-tint: #E6FADE;
+  --color-accent-dark: #3B3B3B;
+  --color-accent-dark-surface: #3B3B3B;
+  --color-accent-dark-hover: #262626;
+  --color-accent-dark-tint: #1E1E1E;
+}
+
+/* Base overlay markdown: force white text since the overlay backdrop is
+   always dark regardless of the user's theme choice. The sizing overrides
+   live in .overlay-markdown-compact so callers that want desktop-like
+   spacing (e.g. Live Assist) can drop the compact class and keep just the
+   color forcing. */
 .overlay-markdown .prose {
-  font-size: 0.875rem;
-  line-height: 1.6;
   color: rgba(255, 255, 255, 0.9) !important;
-}
-.overlay-markdown .prose p {
-  margin-top: 0.35em;
-  margin-bottom: 0.35em;
-}
-.overlay-markdown .prose ul,
-.overlay-markdown .prose ol {
-  margin-top: 0.25em;
-  margin-bottom: 0.25em;
-  padding-left: 1.25em;
-}
-.overlay-markdown .prose li {
-  margin-top: 0.1em;
-  margin-bottom: 0.1em;
 }
 .overlay-markdown .prose h1,
 .overlay-markdown .prose h2,
 .overlay-markdown .prose h3 {
-  margin-top: 0.5em;
-  margin-bottom: 0.25em;
   color: rgba(255, 255, 255, 0.9) !important;
 }
 .overlay-markdown .prose p,
@@ -492,35 +494,6 @@ html.overlay ::selection {
 .overlay-markdown .prose code {
   color: inherit !important;
 }
-.overlay-markdown .prose pre {
-  margin-top: 0.5em;
-  margin-bottom: 0.5em;
-}
-
-/* Compact MCP cards, image grids, and interactive cards inside overlay */
-.overlay-markdown img {
-  max-height: 100px !important;
-  object-fit: cover;
-}
-/* Excalidraw, Canva, Stitch card containers — reduce collapsed height */
-.overlay-markdown [style*="height: 350px"],
-.overlay-markdown [style*="height: 320px"] {
-  height: 160px !important;
-}
-/* Web search image grid — keep readable width, reduce height */
-.overlay-markdown [style*="grid"] {
-  max-height: 130px !important;
-  overflow: hidden;
-}
-/* Image gen card */
-.overlay-markdown .max-w-md {
-  max-width: 220px !important;
-}
-/* Card wrappers — scale down overall */
-.overlay-markdown .rounded-xl {
-  transform: scale(0.85);
-  transform-origin: top left;
-}
 /* Force list markers white in overlay */
 .overlay-markdown .prose ::marker {
   color: rgba(255, 255, 255, 0.9) !important;
@@ -528,6 +501,62 @@ html.overlay ::selection {
 /* Force Crux loader white in overlay (always dark backdrop) */
 .overlay-markdown svg circle {
   fill: #ffffff !important;
+}
+
+/* Compact add-on — used for the floating response box where vertical space
+   is precious. Live Assist chat skips this so markdown renders full-size
+   and matches the desktop chat look. */
+.overlay-markdown-compact .prose {
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+.overlay-markdown-compact .prose p {
+  margin-top: 0.35em;
+  margin-bottom: 0.35em;
+}
+.overlay-markdown-compact .prose ul,
+.overlay-markdown-compact .prose ol {
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+  padding-left: 1.25em;
+}
+.overlay-markdown-compact .prose li {
+  margin-top: 0.1em;
+  margin-bottom: 0.1em;
+}
+.overlay-markdown-compact .prose h1,
+.overlay-markdown-compact .prose h2,
+.overlay-markdown-compact .prose h3 {
+  margin-top: 0.5em;
+  margin-bottom: 0.25em;
+}
+.overlay-markdown-compact .prose pre {
+  margin-top: 0.5em;
+  margin-bottom: 0.5em;
+}
+/* Compact MCP cards, image grids, and interactive cards */
+.overlay-markdown-compact img {
+  max-height: 100px !important;
+  object-fit: cover;
+}
+/* Excalidraw, Canva, Stitch card containers — reduce collapsed height */
+.overlay-markdown-compact [style*="height: 350px"],
+.overlay-markdown-compact [style*="height: 320px"] {
+  height: 160px !important;
+}
+/* Web search image grid — keep readable width, reduce height */
+.overlay-markdown-compact [style*="grid"] {
+  max-height: 130px !important;
+  overflow: hidden;
+}
+/* Image gen card */
+.overlay-markdown-compact .max-w-md {
+  max-width: 220px !important;
+}
+/* Card wrappers — scale down overall */
+.overlay-markdown-compact .rounded-xl {
+  transform: scale(0.85);
+  transform-origin: top left;
 }
 /* Force copy button icon white in overlay */
 .overlay-copy-btn img {
