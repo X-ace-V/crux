@@ -216,8 +216,27 @@ const gracefulShutdown = async (signal: string) => {
   // Forwarder's onFlush dumps the in-memory buffer to the JSONL queue file
   // so nothing is lost between runs.
   await flushAnalyticsNow();
-  const activeSessionIds = Array.from(globalState.sessions.keys());
-  await markAllSessionsDirty(activeSessionIds);
+
+  // markAllSessionsDirty touches the per-user SQLite, which requires a
+  // runWithUserDb scope — shutdown runs outside any request context, so we
+  // group sessions by their owner and wrap each group in its own scope.
+  // Unadopted boot sessions (username === null) are skipped: they have no
+  // persisted rows to mark.
+  const sessionIdsByUser = new Map<string, string[]>();
+  for (const [sessionId, state] of globalState.sessions) {
+    if (!state.username) continue;
+    const list = sessionIdsByUser.get(state.username);
+    if (list) list.push(sessionId);
+    else sessionIdsByUser.set(state.username, [sessionId]);
+  }
+  for (const [username, sessionIds] of sessionIdsByUser) {
+    try {
+      await runWithUserDb(username, () => markAllSessionsDirty(sessionIds));
+    } catch (err) {
+      log.warn(`markAllSessionsDirty failed for ${username}: ${(err as Error)?.message || err}`);
+    }
+  }
+
   await stopAllSessions();
   stopSSEHeartbeat();
   await fastify.close();
@@ -227,12 +246,23 @@ const gracefulShutdown = async (signal: string) => {
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
+// Electron closing the parent pipe makes every stdio write EPIPE. Logging
+// EPIPE via log.error then writes to the same dead pipe, which throws EPIPE
+// again, and the whole process becomes a self-feeding error loop capped only
+// by the analytics dedupe. Short-circuit on EPIPE so we exit cleanly.
+const isBrokenPipe = (err: unknown): boolean => {
+  const code = (err as { code?: string })?.code;
+  return code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED';
+};
+
 process.on('uncaughtException', (err) => {
+  if (isBrokenPipe(err)) { process.exit(0); return; }
   log.error('Uncaught Exception:', err);
   errorTracker.capture(err, { route: 'uncaughtException' });
   gracefulShutdown('uncaughtException').catch(() => process.exit(1));
 });
 process.on('unhandledRejection', (reason) => {
+  if (isBrokenPipe(reason)) return;
   log.error('Unhandled Rejection:', reason);
   errorTracker.capture(reason, { route: 'unhandledRejection' });
 });

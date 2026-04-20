@@ -37,12 +37,76 @@ const fingerprintError = (err: Error): string => {
 const stringifyUnknown = (value: unknown): string => {
   if (value === null || value === undefined) return String(value);
   if (typeof value === 'string') return value;
+  // Prisma errors & many library errors cross async boundaries as plain objects
+  // whose `.message` is still set. Prefer that over JSON.stringify — otherwise
+  // enumerable-only serialization drops the real message and we get payloads
+  // like `{"clientVersion":"7.4.2"}` which are useless in analytics.
+  if (typeof value === 'object') {
+    const maybeMsg = (value as { message?: unknown }).message;
+    if (typeof maybeMsg === 'string' && maybeMsg) return maybeMsg;
+    const maybeErr = (value as { error?: unknown }).error;
+    if (typeof maybeErr === 'string' && maybeErr) return maybeErr;
+  }
   try { return JSON.stringify(value); } catch { return String(value); }
+};
+
+// Errors that are expected / user-facing / external-dependency noise, not
+// system bugs. Filtering at capture-time stops them from flooding the errors
+// table and firing Discord alerts on first-occurrence. Treat this list as
+// "warn, not error" — if you add a pattern, it becomes invisible in analytics.
+const CAPACITY_PATTERNS = [
+  /no available ports/i,                         // OpenCode port pool
+  /max(?:imum)? concurrent sessions? reached/i,  // startSession.ts session cap
+  /max(?:imum)? sessions?/i,                     // generic session cap variants
+  /session limit/i,                              // front-end-surfaced session cap
+  /too many (?:pending|concurrent|open|active|sse)/i, // pair/SSE capacity guards
+];
+
+const TRANSIENT_PATTERNS = [
+  /rate limit/i,                  // any rate-limit-ish message even outside 429
+  /retry limit|max(?:imum)? retries|retries exhausted|too many retries/i,
+  /\baborted\b|operation was cancel(?:l)?ed|request aborted/i, // user aborts, AbortController
+];
+
+const PIPE_PATTERNS = [
+  /\bEPIPE\b|broken pipe/i, // Electron closed the stdio; our log writes fail
+];
+
+const isNonSystemError = (err: unknown): boolean => {
+  // ── 4xx HTTP responses (rate limits, validation, auth) — normal client-facing behavior ──
+  const statusCode = (err as { statusCode?: number })?.statusCode;
+  if (typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500) return true;
+
+  // Some backend throws use `httpCode` (e.g., startSession) instead of Fastify's `statusCode`.
+  const httpCode = (err as { httpCode?: number })?.httpCode;
+  if (typeof httpCode === 'number' && httpCode >= 400 && httpCode < 500) return true;
+
+  const code = (err as { code?: string })?.code;
+  const name = (err as { name?: string })?.name;
+
+  // Fastify rate-limit plugin — belt-and-suspenders alongside the statusCode check above.
+  if (code === 'FST_ERR_RATE_LIMIT') return true;
+
+  // ── Electron closed the parent stdio pipe — every subsequent log write throws ──
+  if (code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED') return true;
+
+  // ── AbortController / user cancellation — not a server bug ──
+  if (code === 'ABORT_ERR' || code === 'ERR_ABORTED' || name === 'AbortError') return true;
+
+  const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  if (!message) return false;
+
+  for (const re of PIPE_PATTERNS) if (re.test(message)) return true;
+  for (const re of CAPACITY_PATTERNS) if (re.test(message)) return true;
+  for (const re of TRANSIENT_PATTERNS) if (re.test(message)) return true;
+
+  return false;
 };
 
 const capture = (err: Error | unknown, context: ErrorContext = {}): string => {
   const error = err instanceof Error ? err : new Error(stringifyUnknown(err));
   const fingerprint = fingerprintError(error);
+  if (isNonSystemError(err)) return fingerprint;  // filter benign noise before dispatch
   void dispatchError(fingerprint, error, context);
   return fingerprint;
 };

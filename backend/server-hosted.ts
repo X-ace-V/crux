@@ -403,12 +403,21 @@ const gracefulShutdown = async (signal: string) => {
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
+// EPIPE from a dead parent stdio pipe would otherwise cause log.error below
+// to throw EPIPE again — runaway self-feeding loop. Exit silently on pipe loss.
+const isBrokenPipe = (err: unknown): boolean => {
+  const code = (err as { code?: string })?.code;
+  return code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED';
+};
+
 process.on('uncaughtException', (err) => {
+  if (isBrokenPipe(err)) { process.exit(0); return; }
   log.error('Uncaught Exception:', err);
   errorTracker.capture(err, { route: 'uncaughtException' });
   gracefulShutdown('uncaughtException').catch(() => process.exit(1));
 });
 process.on('unhandledRejection', (reason) => {
+  if (isBrokenPipe(reason)) return;
   log.error('Unhandled Rejection:', reason);
   errorTracker.capture(reason, { route: 'unhandledRejection' });
 });

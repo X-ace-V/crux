@@ -276,29 +276,47 @@ export class LiveAssistSession {
       }
     };
 
-    const mic = new StreamingDeepgramSession('mic', this.onTranscript, { apiKey, onFatal });
-    const sys = new StreamingDeepgramSession('sys', this.onTranscript, { apiKey, onFatal });
-    try {
-      await Promise.all([mic.waitReady(), sys.waitReady()]);
-    } catch (err) {
-      try { mic.reset(); sys.reset(); } catch { /* ignore */ }
-      const status = (err as any)?.httpStatus as number | undefined;
-      if (status === 401 || status === 403) {
-        throw makeError(
-          'INVALID_KEY',
-          'Your Deepgram key was rejected. Update it in Settings.',
-          { providerId: 'deepgram', cause: err },
-        );
+    // Deepgram's edge occasionally refuses the first WS handshake on cold
+    // routes — retry a couple of times before surfacing the network error to
+    // the user. Auth failures (401/403) bail immediately since retrying a
+    // rejected key never recovers.
+    const MAX_ATTEMPTS = 3;
+    const BACKOFF_MS = [500, 1500];
+    let lastErr: unknown = null;
+
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      const mic = new StreamingDeepgramSession('mic', this.onTranscript, { apiKey, onFatal });
+      const sys = new StreamingDeepgramSession('sys', this.onTranscript, { apiKey, onFatal });
+      try {
+        await Promise.all([mic.waitReady(), sys.waitReady()]);
+        this.mic = mic;
+        this.sys = sys;
+        if (attempt > 1) log.info(`STT engine: deepgram (connected on attempt ${attempt})`);
+        else log.info('STT engine: deepgram');
+        return;
+      } catch (err) {
+        lastErr = err;
+        try { mic.reset(); sys.reset(); } catch { /* ignore */ }
+        const status = (err as { httpStatus?: number })?.httpStatus;
+        if (status === 401 || status === 403) {
+          throw makeError(
+            'INVALID_KEY',
+            'Your Deepgram key was rejected. Update it in Settings.',
+            { providerId: 'deepgram', cause: err },
+          );
+        }
+        if (attempt < MAX_ATTEMPTS) {
+          log.warn(`Deepgram connect attempt ${attempt}/${MAX_ATTEMPTS} failed, retrying...`);
+          await new Promise((resolve) => setTimeout(resolve, BACKOFF_MS[attempt - 1] ?? 1500));
+        }
       }
-      throw makeError(
-        'NETWORK',
-        'Could not reach Deepgram. Check your connection and try again.',
-        { providerId: 'deepgram', cause: err },
-      );
     }
-    this.mic = mic;
-    this.sys = sys;
-    log.info('STT engine: deepgram');
+
+    throw makeError(
+      'NETWORK',
+      'Could not reach Deepgram. Check your connection and try again.',
+      { providerId: 'deepgram', cause: lastErr },
+    );
   }
 
   async feedPcm(stream: 'mic' | 'sys', samples: Float32Array): Promise<void> {
