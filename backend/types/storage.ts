@@ -75,6 +75,8 @@ export interface FileDiff {
   timestamp: number;
 }
 
+export type MessageStatus = 'complete' | 'interrupted';
+
 export interface Message {
   id: string;
   role: 'user' | 'assistant';
@@ -86,6 +88,10 @@ export interface Message {
   parts?: StoredMessagePart[];
   toolCalls?: ToolCall[];
   fileDiffs?: FileDiff[];
+  // Assistant messages whose OpenCode server crashed mid-stream are marked
+  // 'interrupted' so the UI renders a "response interrupted" footer instead
+  // of showing an empty/half bubble that looks like a live typing indicator.
+  status?: MessageStatus;
 }
 
 export interface ChatSession {

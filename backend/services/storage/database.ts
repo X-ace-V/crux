@@ -275,6 +275,16 @@ const createTablesOn = (database: Database.Database) => {
     // Column already exists — ignore
   }
 
+  // Migration: add status column so assistant messages can be marked as
+  // 'interrupted' when the OpenCode server crashes mid-stream. Defaults to
+  // 'complete' so every pre-existing row reads cleanly.
+  try {
+    database.exec(`ALTER TABLE messages ADD COLUMN status TEXT NOT NULL DEFAULT 'complete'`);
+    log.info('Added status column to messages table');
+  } catch {
+    // Column already exists — ignore
+  }
+
   // Index on user_id (must come after ALTER in case column was just added)
   database.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);`);
 
@@ -445,6 +455,7 @@ const rowToMessage = (
   if (row.images) msg.images = JSON.parse(row.images);
   if (row.final_text !== null && row.final_text !== undefined) msg.finalText = row.final_text;
   if (row.final_reasoning) msg.finalReasoning = row.final_reasoning;
+  if (row.status === 'interrupted') msg.status = 'interrupted';
 
   if (partRows.length > 0) {
     msg.parts = partRows.map(p => JSON.parse(p.data) as StoredMessagePart);
@@ -921,6 +932,38 @@ export const updateMessageFinals = async (
 
   db.prepare(`UPDATE sessions SET updated_at = ? WHERE id = ?`).run(new Date().toISOString(), sessionId);
   return true;
+};
+
+/**
+ * Mark the most recent in-flight assistant message for a session as
+ * 'interrupted'. "In-flight" = assistant row with no finalText yet. Called
+ * from the OpenCode close-handler when the child crashes mid-stream so the
+ * chat history shows an explicit crashed bubble instead of a half-rendered
+ * ghost that disappears on reload.
+ *
+ * Returns the message ID that was updated, or null if there was no in-flight
+ * message to mark (clean-exit case, or the crash happened between messages).
+ */
+export const markInFlightAssistantInterrupted = async (
+  sessionId: string,
+): Promise<string | null> => {
+  const { db } = active();
+  const row = db.prepare(`
+    SELECT id FROM messages
+    WHERE session_id = ? AND role = 'assistant'
+      AND (final_text IS NULL OR final_text = '')
+      AND status = 'complete'
+    ORDER BY rowid DESC LIMIT 1
+  `).get(sessionId) as { id: string } | undefined;
+
+  if (!row) return null;
+
+  db.prepare(
+    `UPDATE messages SET status = 'interrupted' WHERE session_id = ? AND id = ?`
+  ).run(sessionId, row.id);
+  db.prepare(`UPDATE sessions SET updated_at = ? WHERE id = ?`).run(new Date().toISOString(), sessionId);
+
+  return row.id;
 };
 
 export const getLastEmptyAssistantMessageId = async (

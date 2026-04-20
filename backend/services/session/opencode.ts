@@ -14,6 +14,7 @@ import { getAllProviderKeys } from '../storage/apiKeys.js';
 import { buildAgentConfig } from '../../config/agentRegistry.js';
 import { createLogger } from '../../utils/logger.js';
 import { PROJECT_ROOT, isDev } from '../../config/env.js';
+import { runWithUserDb, markInFlightAssistantInterrupted } from '../storage/database.js';
 import { Agent as UndiciAgent } from 'undici';
 
 const log = createLogger('OPENCODE');
@@ -166,6 +167,38 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
     serverProcess.on('close', (code: number | null) => {
       log.warn(`OpenCode server exited (code ${code}) for session ${sessionState.sessionId}`);
       sendSSE('system', { message: `OpenCode process exited (code: ${code})`, sessionId: sessionState.sessionId });
+
+      // If the child died *after* the session was serving requests (i.e. the
+      // URL had already resolved), it's a mid-session crash — emit a typed
+      // error event so the frontend can render a specific "OpenCode crashed"
+      // message instead of treating this as a generic disconnect. Skip for
+      // clean exits (code === 0) and for never-started sessions (the rejected
+      // startOpencodeServer promise already surfaces those as creation errors).
+      if (hasResolvedServerUrl && code !== 0) {
+        sendSSE('error', {
+          code: 'OPENCODE_CRASHED',
+          sessionId: sessionState.sessionId,
+          message: `OpenCode server exited unexpectedly (code ${code}). The session has been terminated.`,
+          exitCode: code,
+        });
+
+        // Persist the in-flight assistant message as 'interrupted' so the chat
+        // history doesn't resurface a ghost bubble on refresh. Close handlers
+        // run outside a request context, so we need an explicit DB scope.
+        if (sessionState.username) {
+          const username = sessionState.username;
+          void runWithUserDb(username, async () => {
+            try {
+              const markedId = await markInFlightAssistantInterrupted(sessionState.sessionId);
+              if (markedId) {
+                log.info(`Marked assistant ${markedId} as interrupted for session ${sessionState.sessionId}`);
+              }
+            } catch (err) {
+              log.warn(`markInFlightAssistantInterrupted failed for ${sessionState.sessionId}: ${(err as Error)?.message || err}`);
+            }
+          }).catch(() => { /* scope error already logged */ });
+        }
+      }
 
       sessionState.serverProcess = null;
       sessionState.client = null;

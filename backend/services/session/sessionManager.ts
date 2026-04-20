@@ -4,6 +4,7 @@ import net from 'net';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { execSync } from 'child_process';
 import {
   OPENCODE_BASE_PORT,
   MAX_CONCURRENT_SESSIONS,
@@ -162,40 +163,63 @@ export const createSession = async (options: CreateSessionOptions): Promise<Sess
 
   const port = await allocatePort();
 
+  // Every step after allocatePort can throw (spawn, authenticate, opencode handshake)
+  // and without rollback the port sits reserved forever, the child keeps running, and
+  // the empty sandbox stays on disk. With MAX_CONCURRENT_SESSIONS=5 a handful of
+  // failed creates silently drains the pool — guard every resource we acquire.
   let sandboxPath: string | null = null;
-  if (sandboxMode) {
-    sandboxPath = getSandboxPath(username, explicitSandboxPath);
-    fs.mkdirSync(sandboxPath, { recursive: true });
+  let sessionState: SessionState | null = null;
+
+  try {
+    if (sandboxMode) {
+      sandboxPath = getSandboxPath(username, explicitSandboxPath);
+      fs.mkdirSync(sandboxPath, { recursive: true });
+    }
+
+    sessionState = createSessionState(
+      sessionId,
+      port,
+      sandboxMode,
+      folderPath,
+      sandboxPath,
+    );
+    sessionState.userId = userId;
+    sessionState.username = username;
+    if (model) sessionState.currentModel = model;
+    if (provider) sessionState.currentProvider = provider;
+
+    const workingDirectory = getSessionWorkingDirectory(sandboxMode, folderPath, sandboxPath);
+
+    const serverUrl = await startOpencodeServer(sessionState, workingDirectory, sandboxMode);
+    log.info(`OpenCode server for ${sessionId} at ${serverUrl} (port ${port})`);
+
+    createClient(sessionState, serverUrl);
+    await authenticateSessionProviders(sessionState, username, provider);
+
+    const opencodeSession = await retryWithBackoff(async () => {
+      return await createOpencodeSession(sessionState!, 'Session');
+    }, DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_DELAY_MS);
+    log.info(`OpenCode session created: ${opencodeSession.id} for ${sessionId}`);
+
+    globalState.sessions.set(sessionId, sessionState);
+
+    return sessionState;
+  } catch (err) {
+    log.error(`createSession failed for ${sessionId}, rolling back: ${(err as Error)?.message || err}`);
+    // Kill the spawned child first so its close handler also releases the
+    // port; our explicit releasePort below is idempotent belt-and-suspenders
+    // for the case where the spawn never completed.
+    if (sessionState?.serverProcess) {
+      try { await killSessionServer(sessionState); } catch { /* best effort */ }
+    }
+    releasePort(port);
+    if (sandboxMode && sandboxPath) {
+      try { fs.rmSync(sandboxPath, { recursive: true, force: true }); } catch { /* best effort */ }
+    }
+    // Don't leave a half-created session in the map.
+    globalState.sessions.delete(sessionId);
+    throw err;
   }
-
-  const sessionState = createSessionState(
-    sessionId,
-    port,
-    sandboxMode,
-    folderPath,
-    sandboxPath,
-  );
-  sessionState.userId = userId;
-  sessionState.username = username;
-  if (model) sessionState.currentModel = model;
-  if (provider) sessionState.currentProvider = provider;
-
-  const workingDirectory = getSessionWorkingDirectory(sandboxMode, folderPath, sandboxPath);
-
-  const serverUrl = await startOpencodeServer(sessionState, workingDirectory, sandboxMode);
-  log.info(`OpenCode server for ${sessionId} at ${serverUrl} (port ${port})`);
-
-  createClient(sessionState, serverUrl);
-  await authenticateSessionProviders(sessionState, username, provider);
-
-  const opencodeSession = await retryWithBackoff(async () => {
-    return await createOpencodeSession(sessionState, 'Session');
-  }, DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_DELAY_MS);
-  log.info(`OpenCode session created: ${opencodeSession.id} for ${sessionId}`);
-
-  globalState.sessions.set(sessionId, sessionState);
-
-  return sessionState;
 };
 
 export const getSession = (sessionId: string): SessionState | undefined => {
@@ -298,6 +322,110 @@ export const stopUserSessions = async (userId: string): Promise<number> => {
 
 export const canCreateNewSession = (): boolean => {
   return globalState.sessions.size < MAX_CONCURRENT_SESSIONS;
+};
+
+// ── Port reconciliation loop ─────────────────────────────────────────────
+// Catches leaks that slipped past the explicit release paths — e.g., an
+// exception thrown between allocatePort and the close-handler attaching, or
+// a sessionState getting GC'd without its close-handler ever firing. Without
+// this sweep, such a leak sits in usedPorts forever and slowly drains the
+// pool until restart.
+const PORT_RECONCILE_INTERVAL_MS = 60_000;
+let reconcileTimer: NodeJS.Timeout | null = null;
+
+const isProcessAlive = (pid: number | undefined): boolean => {
+  if (!pid) return false;
+  try {
+    // Signal 0 doesn't send anything, just checks if the pid exists + is
+    // reachable by our process. Throws ESRCH if dead, EPERM if alive but
+    // not ours (still alive for our purposes).
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === 'EPERM';
+  }
+};
+
+const reconcilePorts = (): void => {
+  const orphaned: number[] = [];
+
+  outer: for (const port of globalState.usedPorts) {
+    for (const [, state] of globalState.sessions) {
+      if (state.port === port && isProcessAlive(state.serverProcess?.pid)) {
+        continue outer;
+      }
+    }
+    orphaned.push(port);
+  }
+
+  for (const port of orphaned) {
+    log.warn(`Reconciler: port ${port} has no live session — releasing`);
+    globalState.usedPorts.delete(port);
+  }
+};
+
+export const startPortReconciler = (): void => {
+  if (reconcileTimer) return;
+  reconcileTimer = setInterval(reconcilePorts, PORT_RECONCILE_INTERVAL_MS);
+};
+
+export const stopPortReconciler = (): void => {
+  if (reconcileTimer) {
+    clearInterval(reconcileTimer);
+    reconcileTimer = null;
+  }
+};
+
+/**
+ * On startup, reclaim any ports in the OpenCode pool that are still held by
+ * zombie children from a prior crashed run (SIGKILL / power loss / OOM skip
+ * all cleanup). Only kills processes whose command name looks like opencode
+ * — an unrelated dev server on the same port is left alone with a warning.
+ *
+ * Safe to call every boot; a clean environment just returns immediately.
+ */
+export const sweepStaleOpencodePorts = async (): Promise<void> => {
+  const isWindows = process.platform === 'win32';
+
+  for (let offset = 0; offset < MAX_CONCURRENT_SESSIONS; offset++) {
+    const port = OPENCODE_BASE_PORT + offset;
+    if (await isPortAvailable(port)) continue;
+
+    log.warn(`Port ${port} busy at startup — checking for zombie opencode`);
+    try {
+      if (isWindows) {
+        // Windows: netstat → pid → tasklist → taskkill
+        const netstat = execSync(`netstat -ano | findstr :${port}`, { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] });
+        const pidMatch = netstat.match(/LISTENING\s+(\d+)/);
+        if (!pidMatch) continue;
+        const pid = pidMatch[1];
+        const task = execSync(`tasklist /FI "PID eq ${pid}" /NH`, { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] });
+        if (!/opencode/i.test(task)) {
+          log.warn(`Port ${port} held by non-opencode process (pid ${pid}) — leaving alone`);
+          continue;
+        }
+        execSync(`taskkill /F /PID ${pid}`, { stdio: 'ignore' });
+        log.info(`Port ${port}: killed zombie opencode (pid ${pid})`);
+      } else {
+        // macOS/Linux: lsof → pid → ps → kill
+        const pidsRaw = execSync(`lsof -ti:${port}`, { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+        if (!pidsRaw) continue;
+        for (const pid of pidsRaw.split('\n').filter(Boolean)) {
+          try {
+            const comm = execSync(`ps -p ${pid} -o comm=`, { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+            if (/opencode/i.test(comm)) {
+              execSync(`kill -9 ${pid}`, { stdio: 'ignore' });
+              log.info(`Port ${port}: killed zombie opencode (pid ${pid})`);
+            } else {
+              log.warn(`Port ${port} held by non-opencode process (${comm}, pid ${pid}) — leaving alone`);
+            }
+          } catch { /* process already gone */ }
+        }
+      }
+    } catch (err) {
+      log.debug(`Port ${port} sweep: ${(err as Error)?.message || err}`);
+    }
+  }
 };
 
 const retryWithBackoff = async <T>(

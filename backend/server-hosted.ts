@@ -40,6 +40,9 @@ import { initDatabase, runDbContextSync } from './services/storage/database.js';
 import { markUserActive, getActiveUsers, onUserActivated } from './services/storage/activeUsers.js';
 import {
   stopAllSessions,
+  sweepStaleOpencodePorts,
+  startPortReconciler,
+  stopPortReconciler,
 } from './services/session/sessionManager.js';
 import { markAllSessionsDirty } from './services/ai/dailySummary.js';
 import { startSummarySweeper, stopSummarySweeper } from './services/ai/summarySweeper.js';
@@ -368,6 +371,12 @@ registerAdminRoutes(fastify);
 ensureEncryptionKey();
 ensureCruxRootDir();
 loadMCPAuthConfigs();
+// Reclaim ports held by zombie opencode children from a prior crashed run
+// before any new session tries to allocate.
+await sweepStaleOpencodePorts();
+// Keep reconciling usedPorts vs live processes every minute — catches leaks
+// that slipped past the explicit cleanup paths.
+startPortReconciler();
 await initAnalytics();
 startAnalyticsMaintenance();
 
@@ -383,9 +392,20 @@ setLoggerErrorHandler((err, ctx) => {
 
 // ── Shutdown ──
 
+// A second uncaughtException / SIGINT during an in-flight shutdown would
+// re-enter this function and race with itself — half the resources get
+// cleaned up twice, the other half not at all. The flag collapses repeat
+// calls into a no-op after the first wins.
+let shuttingDown = false;
 const gracefulShutdown = async (signal: string) => {
+  if (shuttingDown) {
+    log.warn(`gracefulShutdown already in progress (ignoring ${signal})`);
+    return;
+  }
+  shuttingDown = true;
   log.startup(`Received ${signal}, shutting down...`);
   event.record('server.stopped', { signal });
+  stopPortReconciler();
   stopSummarySweeper();
   stopAnalyticsMaintenance();
   await flushAnalyticsNow();
