@@ -239,7 +239,7 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
         onClick={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="rounded-2xl bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150 border border-white/15 shadow-2xl overflow-hidden flex flex-col">
+        <div className="rounded-2xl overlay-frost border border-white/15 shadow-2xl overflow-hidden flex flex-col">
           {/* HEADER — the only drag handle. Mousedown anywhere else (rows,
               input, buttons) does NOT initiate a drag, so the modal feels
               like a normal popover with a draggable title bar. */}

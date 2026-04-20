@@ -9,6 +9,8 @@ import OverlayInputBox from './OverlayInputBox';
 import OverlayResponseBox from './OverlayResponseBox';
 import OverlayLiveHintBubble from './OverlayLiveHintBubble';
 import OverlayTypingPill from './OverlayTypingPill';
+import OverlayAppearancePopover from './OverlayAppearancePopover';
+import { useOverlayBlur } from '../../hooks/useOverlayBlur';
 
 /**
  * Root component for the transparent overlay window. Renders a draggable input
@@ -22,6 +24,12 @@ const OverlayRoot = () => {
   const { isLive: liveActive } = useLiveAssistContext();
   const [showResponseBox, setShowResponseBox] = useState(false);
   const prevMsgCountRef = useRef(messages.length);
+
+  // Initialize the --overlay-blur CSS variable from persisted user setting
+  // on overlay mount so every frost-glass surface paints with the right
+  // blur on first render. The appearance popover mounts its own instance
+  // of the hook to drive the slider.
+  useOverlayBlur();
 
   // Auto-open response box when new messages arrive — suppressed while Live
   // Assist is on so the response box stays hidden and only one mode's chat
@@ -188,6 +196,10 @@ const OverlayRoot = () => {
       {/* Text-only typing pill (Cmd/Ctrl+K or keyboard icon in the bubble header).
           Self-gates on liveActive + open state. */}
       <OverlayTypingPill />
+
+      {/* Appearance slider popover — opens from the appearance icon in the
+          settings bar. Self-gates on its own open state. */}
+      <OverlayAppearancePopover />
     </div>
   );
 };

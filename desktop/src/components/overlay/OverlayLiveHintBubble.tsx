@@ -189,7 +189,7 @@ const OverlayLiveHintBubble = () => {
       })()}
 
       {isLive && liveMessages.length > 0 && (
-        <div className="rounded-2xl bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150 border border-white/15 shadow-2xl overflow-hidden flex flex-col">
+        <div className="rounded-2xl overlay-frost border border-white/15 shadow-2xl overflow-hidden flex flex-col">
           {/* Header: provider icon (hover → model id) • shortcut hint • cost • stop */}
           <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 shrink-0">
             <div className="flex items-center gap-2 min-w-0">

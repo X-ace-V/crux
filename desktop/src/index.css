@@ -393,6 +393,104 @@ html.overlay ::selection {
 
 /* --- Overlay Mode Animations --- */
 
+/* === Overlay frost-glass surfaces ===
+   Single recipe applied to every overlay surface (input pill, settings
+   bar, menus, modals, bubbles). Driven by CSS variables so the user can
+   live-tune the blur from the appearance popover. Vars are rewritten
+   onto :root by useOverlayBlur — surfaces just read them.
+
+   On Windows Electron's transparent BrowserWindow, CSS backdrop-filter
+   cannot blur the actual desktop (Chromium only sees inside its own
+   composition layer, which is empty behind each surface). We fake the
+   frost by layering: a base tint, a top-to-bottom refraction gradient,
+   a diagonal specular highlight, an inner top-edge glow, and a bottom
+   inner shadow. The --overlay-blur slider drives both the harmless
+   backdrop-filter (kept for platforms that DO honor it) and a paired
+   gradient-intensity variable that strengthens the fake-frost layers
+   proportionally — so the slider still *feels* like a blur knob even
+   when no real blur is applied. */
+:root {
+  --overlay-blur: 28px;
+  --overlay-tint: 16, 16, 18;
+  --overlay-tint-alpha: 0.62;
+  --overlay-saturate: 180%;
+  /* Frost intensity 0..1, mirrors --overlay-blur range so the slider
+     drives the fake-frost layers. Set by useOverlayBlur. */
+  --overlay-frost-strength: 0.55;
+}
+
+.overlay-frost {
+  position: relative;
+  isolation: isolate;
+  background-color: rgba(var(--overlay-tint), var(--overlay-tint-alpha));
+  /* Layered backgrounds — top-to-bottom light refraction + diagonal
+     specular streak. Opacity on each layer scales with frost-strength
+     so the slider meaningfully changes the look even without real blur. */
+  background-image:
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, calc(0.10 * var(--overlay-frost-strength))) 0%,
+      rgba(255, 255, 255, 0) 45%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    linear-gradient(
+      to bottom,
+      rgba(255, 255, 255, calc(0.09 * var(--overlay-frost-strength))) 0%,
+      rgba(255, 255, 255, calc(0.02 * var(--overlay-frost-strength))) 35%,
+      rgba(255, 255, 255, 0) 65%,
+      rgba(0, 0, 0, calc(0.10 * var(--overlay-frost-strength))) 100%
+    );
+  backdrop-filter: blur(var(--overlay-blur)) saturate(var(--overlay-saturate));
+  -webkit-backdrop-filter: blur(var(--overlay-blur)) saturate(var(--overlay-saturate));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, calc(0.16 * var(--overlay-frost-strength) + 0.04)),
+    inset 0 -1px 0 rgba(0, 0, 0, calc(0.18 * var(--overlay-frost-strength))),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+}
+
+/* Appearance slider — styled native range so we don't pull in a
+   component lib. Track + thumb both tuned to sit well on the frost. */
+.overlay-blur-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: linear-gradient(
+    to right,
+    rgba(255, 255, 255, 0.85) 0%,
+    rgba(255, 255, 255, 0.85) var(--slider-fill, 0%),
+    rgba(255, 255, 255, 0.15) var(--slider-fill, 0%),
+    rgba(255, 255, 255, 0.15) 100%
+  );
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+}
+.overlay-blur-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: #ffffff;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s ease;
+}
+.overlay-blur-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+.overlay-blur-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: #ffffff;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
 /* --- Revolving arc track (waiting + active states) --- */
 
 @property --arc-angle {

@@ -6,6 +6,7 @@ import OpenEyeWhite from '../../assets/open-eye-white.svg';
 import TabIcon from '../../assets/tab.svg';
 import DesktopWhite from '../../assets/desktop-white.svg';
 import SearchWhite from '../../assets/search-white.svg';
+import AppearanceWhite from '../../assets/appearance-white.svg';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
 import BuildIcon from '../../assets/build.svg';
 import PlanIcon from '../../assets/plan.svg';
@@ -122,7 +123,7 @@ const OverlaySettingsBar = ({
     <>
       <div className={`
         w-fit flex items-center gap-1.5 px-1.5 py-0.5
-        bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150
+        overlay-frost
         border border-white/15
         font-family-satoshi
         ${position === 'below' ? 'border-t-0' : 'border-b-0'}
@@ -176,6 +177,17 @@ const OverlaySettingsBar = ({
           title={liveActive ? 'Search live sessions' : 'Search conversations'}
         >
           <img src={SearchWhite} alt="Search" className="w-4 h-4" />
+        </button>
+
+        {/* Appearance — toggles the bottom-centered blur slider popover.
+            Available in both normal and live modes since it's a UI-level
+            setting, not a workflow action. */}
+        <button
+          onClick={() => window.dispatchEvent(new CustomEvent('crux-toggle-overlay-appearance'))}
+          className={iconBtnClass}
+          title="Appearance"
+        >
+          <img src={AppearanceWhite} alt="Appearance" className="w-4 h-4" />
         </button>
 
         {/* Screen View Mode — hidden while live mode is on (live already watches screen) */}

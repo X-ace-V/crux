@@ -143,7 +143,7 @@ const OverlayModelMenu = ({
       <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
       <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
         w-52 rounded-xl overflow-visible overlay-animate-in pointer-events-auto
-        bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150
+        overlay-frost
         border border-white/20 shadow-2xl p-4
       ">
         <p className="text-xs font-family-satoshi text-center text-white opacity-60">
@@ -162,7 +162,7 @@ const OverlayModelMenu = ({
       <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
       <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
         w-48 rounded-xl overlay-animate-in pointer-events-auto
-        bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150
+        overlay-frost
         border border-white/20 shadow-2xl
         flex flex-col py-1.5 px-1.5 max-h-72 overflow-y-auto custom-scrollbar
       ">
@@ -219,7 +219,7 @@ const OverlayModelMenu = ({
       style={subMenuStyle}
       className="
         rounded-xl flex flex-col py-1.5 px-1.5 shadow-2xl pointer-events-auto
-        bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150
+        overlay-frost
         border border-white/20 overflow-y-auto custom-scrollbar
       "
       onMouseEnter={() => keepHover(isHoveringImageGen ? '__image_gen__' : hoveredProviderData!.id)}
@@ -290,7 +290,7 @@ const OverlayModelMenu = ({
     <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
     <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
       w-44 rounded-xl overflow-y-auto max-h-72 custom-scrollbar overlay-animate-in pointer-events-auto
-      bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150
+      overlay-frost
       border border-white/20 shadow-2xl
       flex flex-col py-1.5 px-1.5
     ">

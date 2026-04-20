@@ -130,7 +130,7 @@ const OverlayTypingPill = () => {
       <div
         style={{ height }}
         className="relative w-full rounded-[22px] flex flex-col overflow-hidden
-                   bg-neutral-900/95 backdrop-blur-3xl backdrop-saturate-150
+                   overlay-frost
                    border border-white/15 shadow-2xl
                    transition-[height] duration-100 ease-out"
       >
