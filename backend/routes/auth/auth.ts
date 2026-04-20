@@ -8,9 +8,9 @@ import { stopUserSessions } from '../../services/session/sessionManager.js';
 import { globalState } from '../../state.js';
 import { createLogger } from '../../utils/logger.js';
 import { event } from '../../services/analytics/index.js';
-import { validatePasswordStrength } from './passwordValidation.js';
 import { registerForgotPasswordRoutes } from './forgotPassword.js';
-import { registerEmailVerificationRoutes, sendEmailVerification } from './emailVerification.js';
+import { registerEmailVerificationRoutes, startPendingSignup } from './emailVerification.js';
+import { registerCompleteSignupRoute } from './completeSignup.js';
 import { prisma } from '../../lib/prisma.js';
 import { warmMostRecentSessionForUser } from '../../services/browser-extension/extensionSessionManager.js';
 
@@ -19,24 +19,62 @@ const log = createLogger('AUTH');
 export const registerAuthRoutes = (fastify: FastifyInstance): void => {
   registerForgotPasswordRoutes(fastify);
   registerEmailVerificationRoutes(fastify);
+  registerCompleteSignupRoute(fastify);
+
+  // ── Signup (phase 1) — capture {name, email} and email a verification link ──
+  // Password is collected later via /api/auth/complete-signup, so no User row
+  // is created here. Any stale unverified User from the old flow is wiped so
+  // the email can be re-used cleanly.
+  fastify.post<{ Body: { name?: string; email?: string } }>(
+    '/api/auth/sign-up/email',
+    { config: { rateLimit: rl('auth') } },
+    async (request, reply) => {
+      const { name, email } = request.body || {};
+
+      if (!name || typeof name !== 'string' || !name.trim()) {
+        return reply.status(400).send({ message: 'Name is required' });
+      }
+      // Structural check — same shape the frontend enforces. Defense in depth for non-web clients.
+      const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+      if (!email || typeof email !== 'string' || !EMAIL_RE.test(email.trim())) {
+        return reply.status(400).send({ message: 'A valid email is required' });
+      }
+
+      const normalizedEmail = email.toLowerCase().trim();
+      const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+
+      if (existingUser?.emailVerified) {
+        return reply.status(409).send({ code: 'USER_ALREADY_EXISTS', message: 'An account with this email already exists' });
+      }
+
+      // Existing but unverified — remnant of the old "password-at-signup" flow.
+      // deleteMany is idempotent, so two parallel signups for the same email
+      // don't race into P2025 on the second delete. Cascades to Session + Account.
+      if (existingUser) {
+        const cleared = await prisma.user.deleteMany({ where: { id: existingUser.id } });
+        if (cleared.count > 0) log.info(`Cleared stale unverified user ${normalizedEmail} to allow re-signup`);
+      }
+
+      try {
+        await startPendingSignup(normalizedEmail, name.trim());
+      } catch (err: any) {
+        log.error(`Failed to start pending signup for ${normalizedEmail}:`, err.message);
+        return reply.status(500).send({ message: 'Failed to send verification email' });
+      }
+
+      return reply.status(200).send({
+        email: normalizedEmail,
+        verificationRequired: true,
+      });
+    }
+  );
+
   fastify.route({
     method: ["GET", "POST"],
     url: "/api/auth/*",
     config: { rateLimit: rl('auth') },
     async handler(request, reply) {
-      const isSignup = request.url.includes('/sign-up/email') && request.method === 'POST';
       const isSignin = request.url.includes('/sign-in/email') && request.method === 'POST';
-
-      // ── Pre-check: validate password strength on signup ──
-      if (isSignup) {
-        const body = request.body as any;
-        if (body?.password) {
-          const error = validatePasswordStrength(body.password);
-          if (error) {
-            return reply.status(400).send({ message: error });
-          }
-        }
-      }
 
       // ── Pre-check: block unverified email users on sign-in ──
       if (isSignin) {
@@ -72,31 +110,6 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
 
       const response = await auth.handler(req);
       const responseText = response.body ? await response.text() : null;
-
-      // ── Post-signup: send verification email, suppress session ──
-      if (isSignup && response.status < 400 && responseText) {
-        try {
-          const json = JSON.parse(responseText);
-          if (json.user?.id && json.user?.email) {
-            sendEmailVerification(json.user.email).catch((err) => {
-              log.error('Failed to send verification email:', err.message);
-            });
-
-            // Unverified users must not hold a session — delete what Better-Auth just created
-            await prisma.session.deleteMany({ where: { userId: json.user.id } });
-
-            event.record('user.signed_up', { method: 'email' }, { user_id: json.user.id });
-
-            // Return WITHOUT Better-Auth's Set-Cookie headers
-            return reply.status(200).send({
-              user: sanitizeUser(json.user),
-              verificationRequired: true,
-            });
-          }
-        } catch {
-          // JSON parse failed — fall through to normal handling
-        }
-      }
 
       // ── Normal response ──
       reply.status(response.status);
