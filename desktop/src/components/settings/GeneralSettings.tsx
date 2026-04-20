@@ -9,6 +9,7 @@ import CatAvatar from "../../assets/cat-avatar.svg";
 import useIsMobile from "../../hooks/useIsMobile";
 import { AVATAR_OPTIONS, getAvatarGif, getStoredAvatar, setStoredAvatar } from "../../utils/avatarRegistry";
 import type { AvatarName } from "../../utils/avatarRegistry";
+import ActivityHeatmap from "./ActivityHeatmap";
 
 const WORK_FUNCTION_PLACEHOLDER = "Select your work function";
 type SaveStatus = "idle" | "saving" | "saved" | "error";
@@ -416,6 +417,8 @@ const GeneralSettings = () => {
           </div>
         </div>
       )}
+
+      <ActivityHeatmap />
 
       <div className="mt-8 pt-6 border-t border-[#e0e0e0] dark:border-dark-sidebar-stroke">
         <div className="flex items-center justify-between">
