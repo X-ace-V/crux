@@ -8,7 +8,12 @@ import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('BROWSER_SKILLS');
 
-const BROWSER_SKILL_NAMES = ['excalidraw', 'content-to-diagram', 'modify-web'] as const;
+const BROWSER_SKILL_NAMES = [
+  'browser-skills',
+  'excalidraw',
+  'content-to-diagram',
+  'modify-web',
+] as const;
 
 export const browserSkillsTools = {
   find_skills: {

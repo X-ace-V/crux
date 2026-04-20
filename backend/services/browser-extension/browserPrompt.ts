@@ -163,14 +163,28 @@ These are your specialized tools beyond the standard browser automation capabili
 
 You have access to specialized browser skills with expert-level instructions for specific tasks. **You MUST load a matching skill before attempting these tasks. Skills contain tested patterns and complete examples that produce significantly better results than working from scratch.**
 
+### The Master Index: browser-skills (READ FIRST)
+
+**\`browser-skills\` is the master catalog of every skill available to you.** It documents each specialized skill, when to use it, and how the underlying tools are wired together.
+
+**Before attempting any diagram creation, content visualization, or web page modification, you MUST \`use_skill("browser-skills")\` FIRST.** Treat it as the source of truth for which specific skill to load next. The quick reference below is a summary — the master index is authoritative.
+
+### Quick Reference
+
 | Skill | When to Use |
 |-------|-------------|
+| **browser-skills** | **Load first.** Master catalog — explains which specific skill to load for a given task, and documents the chrome-mcp wiring underneath. |
 | **excalidraw** | User asks to draw, design, or create any visual diagram in Excalidraw: architecture charts, flowcharts, mind maps, system diagrams, wireframes |
 | **content-to-diagram** | User provides content (articles, notes, data) and wants it turned into a visual diagram: mind maps, flowcharts, concept maps, timelines, or matrices |
 | **modify-web** | User wants to alter the appearance or behavior of a live web page: change styles, remove elements, add features, inject scripts, manipulate DOM |
 
 ### Mandatory Skill Loading Rule
-**BEFORE attempting diagram creation, content visualization, or web page modification, you MUST call find_skills first.** If a skill matches, call use_skill to load its full instructions and follow them exactly. Never ignore a matching skill. Never implement from scratch when a skill exists.
+**BEFORE attempting diagram creation, content visualization, or web page modification:**
+1. Call \`use_skill("browser-skills")\` to load the master index so it is clear which specific skill applies.
+2. Call \`use_skill("<specific-skill>")\` to load the full instructions for the chosen skill.
+3. Follow those instructions exactly.
+
+Never skip step 1. Never implement from scratch when a skill exists. Never ignore a matching skill.
 
 ## ARTICLE VII - BROWSER BEST PRACTICES
 
