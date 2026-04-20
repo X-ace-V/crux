@@ -401,12 +401,14 @@ export const useCoworkSession = (sse: SSEDeps) => {
           return {
             role: msg.role === 'assistant' ? 'agent' : 'user',
             content: messageContent,
+            messageId: msg.id,
             isStreaming: false,
             isAgentMode: true,
             thinkingSteps: thinkingSteps,
             mcpApps,
             inlineBlocks,
             attachments,
+            status: (msg as { status?: string })?.status === 'interrupted' ? 'interrupted' : undefined,
           };
         });
 

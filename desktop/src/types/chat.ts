@@ -131,6 +131,9 @@ export interface Message {
   mcpApps?: McpAppData[];
   activeToolCalls?: ActiveToolCall[];
   inlineBlocks?: InlineBlock[];
+  // 'interrupted' means the OpenCode server crashed mid-response — the UI
+  // renders a muted footer on the bubble so the user knows to retry.
+  status?: 'complete' | 'interrupted';
 }
 
 export interface ArtifactFile {

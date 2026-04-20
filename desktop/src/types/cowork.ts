@@ -215,6 +215,7 @@ export interface StoredMessage {
   parts?: StoredMessagePart[];
   toolCalls?: ToolCall[];
   fileDiffs?: FileDiff[];
+  status?: 'complete' | 'interrupted';
 }
 
 export interface StoredMessagePart {
