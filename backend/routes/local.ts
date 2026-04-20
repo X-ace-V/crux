@@ -100,6 +100,7 @@ import {
   getSettingsProfileRoute,
   putSettingsProfileRoute,
 } from './settingsProfile.js';
+import { getDailyActivityRoute } from './activity.js';
 
 export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   // SSE — rate limiting handled inside the handler (connection-based, not request-based)
@@ -214,6 +215,9 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   // ── Settings profile (General settings page — names + user-declared signals) ──
   fastify.get('/api/settings/profile', { config: { rateLimit: rl('read') } }, getSettingsProfileRoute);
   fastify.put('/api/settings/profile', { config: { rateLimit: rl('write') } }, putSettingsProfileRoute);
+
+  // ── Activity heatmap (General settings page — per-day user message counts) ──
+  fastify.get('/api/activity/daily', { config: { rateLimit: rl('read') } }, getDailyActivityRoute);
 
   // ── Internal (consumed by the opencode plugin subprocess + Electron main, not frontend) ──
   fastify.post('/api/internal/embed-query', { config: { rateLimit: rl('heavy') } }, embedQueryRoute);
