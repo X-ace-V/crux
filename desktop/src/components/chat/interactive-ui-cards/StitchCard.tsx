@@ -4,6 +4,7 @@ import api, { API_BASE_URL } from '../../../api/axiosClient';
 import StitchIcon from '../../../assets/stitch.svg';
 import ExpandWhite from '../../../assets/expand-white.svg';
 import { openExternalUrl } from '../../../utils/openExternal';
+import { extractErrorMessage } from '../../../utils/errors';
 import { ExpandedOverlay, useZoom, ZoomControls } from './shared';
 import type { McpAppCardProps } from './shared';
 
@@ -86,7 +87,7 @@ const StitchCard = ({ app }: McpAppCardProps) => {
         })
         .catch((err) => {
           console.error('[STITCH] Code fetch failed:', err);
-          setCodeError(err.message || 'Failed to load code');
+          setCodeError(extractErrorMessage(err, 'Failed to load code'));
           setCodeLoading(false);
         });
     }

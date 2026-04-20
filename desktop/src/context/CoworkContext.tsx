@@ -451,7 +451,12 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           console.log('[Cowork] Folder connected:', name, 'New session:', response.sessionId);
           showWorkspaceToast('connected', `Connected to ${name}`, 2500);
         } else {
-          throw new Error(response.error || 'Failed to initialize session');
+          // response.error may be a non-string payload — guard so Error()
+          // can't swallow an object as "[object Object]".
+          const errMsg = typeof response.error === 'string' && response.error
+            ? response.error
+            : 'Failed to initialize session';
+          throw new Error(errMsg);
         }
       } catch (err: unknown) {
         const message = classifyError(extractErrorMessage(err, 'Failed to connect folder')).message;

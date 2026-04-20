@@ -330,6 +330,11 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     eventSource.addEventListener('channel_error', (e) => {
       trackSeq(e as MessageEvent);
       const data: ChannelErrorPayload = JSON.parse(e.data);
+      // Types say `message: string`, but SSE payloads are untrusted — a non-string
+      // message would render as "[object Object]" once it reached the banner.
+      if (typeof data.message !== 'string') {
+        (data as { message: string }).message = 'Channel error';
+      }
       console.warn('[SSE] Channel error:', data.channel, data.code, data.message);
       setChannelError(data);
       // Auto-clear after 5 seconds

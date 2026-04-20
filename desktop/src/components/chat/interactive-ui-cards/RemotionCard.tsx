@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, memo} from 'react';
 import { useTheme } from '../../../context/ThemeContext';
 import api from '../../../api/axiosClient';
+import { extractErrorMessage } from '../../../utils/errors';
 import RemotionIcon from '../../../assets/remotion.png';
 import ExpandWhite from '../../../assets/expand-white.svg';
 import { ExpandedOverlay } from './shared';
@@ -63,7 +64,7 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
         // Ignore requests canceled by effect cleanup when inputs change mid-compile.
         if (err.name === 'AbortError' || err.code === 'ERR_CANCELED') return;
         console.error('[Remotion] Compile failed:', err);
-        setCompileError(err.response?.data?.error || err.message || 'Compilation failed');
+        setCompileError(extractErrorMessage(err, 'Compilation failed'));
         setCompileLoading(false);
       });
 

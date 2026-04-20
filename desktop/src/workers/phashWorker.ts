@@ -84,8 +84,17 @@ self.onmessage = async (ev: MessageEvent<IncomingMessage>) => {
     const { hash, width, height } = await computeHash(jpegBase64);
     const out: OutgoingMessage = { id, ok: true, hash, width, height };
     (self as any).postMessage(out);
-  } catch (err: any) {
-    const out: OutgoingMessage = { id, ok: false, error: err?.message || String(err) };
+  } catch (err: unknown) {
+    // Worker scope — can't import from utils/errors (side-effect imports blow up
+    // the worker bundle). Inline a safe stringifier so {} never leaks as
+    // "[object Object]" back to the main thread.
+    let errorMsg = 'phash failed';
+    if (err instanceof Error && err.message) errorMsg = err.message;
+    else if (typeof err === 'string' && err) errorMsg = err;
+    else if (err && typeof err === 'object' && typeof (err as { message?: unknown }).message === 'string') {
+      errorMsg = (err as { message: string }).message;
+    }
+    const out: OutgoingMessage = { id, ok: false, error: errorMsg };
     (self as any).postMessage(out);
   }
 };

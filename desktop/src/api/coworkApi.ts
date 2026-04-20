@@ -246,9 +246,17 @@ export const connectMCP = async (mcpId: string, apiKey?: string, mcpUrl?: string
       return { apiKeyRequired: true };
     }
     if (error.error === 'mcp_url_required' || error.error === 'invalid_mcp_url') {
-      return { mcpUrlRequired: true, errorMessage: error.message };
+      const safeMsg = typeof error.message === 'string' ? error.message : undefined;
+      return { mcpUrlRequired: true, errorMessage: safeMsg };
     }
-    throw new Error(error.error || `Failed to connect ${mcpId}`);
+    // Guard against backend sending an object-shaped error payload — Error()
+    // would stringify it as "[object Object]".
+    const errMsg = typeof error.error === 'string' && error.error
+      ? error.error
+      : typeof error.message === 'string' && error.message
+        ? error.message
+        : `Failed to connect ${mcpId}`;
+    throw new Error(errMsg);
   }
 };
 

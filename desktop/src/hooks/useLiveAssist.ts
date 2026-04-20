@@ -18,6 +18,7 @@ import { toUiError, type UiError, type LiveAssistErrorCode } from '../lib/liveAs
 import { isLiveAssistProvider, type LiveAssistProviderId } from '../lib/liveAssistProviders';
 import { ScreenCaptureLoop } from '../lib/screenCaptureLoop';
 import { fetchProviders } from '../api/coworkApi';
+import { extractErrorMessage } from '../utils/errors';
 import {
   saveLiveAssistPrefs,
   listLiveAssistSessions,
@@ -421,7 +422,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
           captureFrame: () => (window as any).electronAPI.liveAssist.captureFrame(),
           sendFrame: (payload) => clientRef.current?.sendFrame(payload),
           onError: (err) => {
-            const msg = err?.message || String(err);
+            const msg = extractErrorMessage(err, 'Screen capture failed');
             setScreenError(msg);
             // Permission denied is the most common hard-fail on macOS.
             if (/permission|denied/i.test(msg)) {
@@ -432,8 +433,8 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         captureLoopRef.current = loop;
         loop.start();
         setScreenError(null);
-      } catch (err: any) {
-        setScreenError(err?.message || 'Screen capture unavailable');
+      } catch (err: unknown) {
+        setScreenError(extractErrorMessage(err, 'Screen capture unavailable'));
       }
     }
   }, [handleEvent, mainAgentProviderId, refreshKeyAvailability, watchingScreen]);
@@ -489,8 +490,8 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         await saveLiveAssistPrefs({ explicitProvider: providerId, explicitModel: modelId });
       }
       clientRef.current?.refreshResolved();
-    } catch (err: any) {
-      setError(toUiError('INTERNAL', err?.message || 'Could not save model preference.'));
+    } catch (err: unknown) {
+      setError(toUiError('INTERNAL', extractErrorMessage(err, 'Could not save model preference.')));
     }
   }, []);
 
@@ -507,8 +508,8 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const listSessions = useCallback(async (): Promise<LiveAssistSessionListing[]> => {
     try {
       return await listLiveAssistSessions();
-    } catch (err: any) {
-      setError(toUiError('INTERNAL', err?.message || 'Could not load past sessions.'));
+    } catch (err: unknown) {
+      setError(toUiError('INTERNAL', extractErrorMessage(err, 'Could not load past sessions.')));
       return [];
     }
   }, []);
@@ -516,8 +517,8 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const deleteSession = useCallback(async (sessionId: string): Promise<void> => {
     try {
       await deleteLiveAssistSession(sessionId);
-    } catch (err: any) {
-      setError(toUiError('INTERNAL', err?.message || 'Could not delete that session.'));
+    } catch (err: unknown) {
+      setError(toUiError('INTERNAL', extractErrorMessage(err, 'Could not delete that session.')));
     }
   }, []);
 

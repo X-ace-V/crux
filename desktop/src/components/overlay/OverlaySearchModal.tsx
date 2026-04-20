@@ -17,6 +17,7 @@ import { useLiveAssistContext } from '../../context/LiveAssistContext';
 import { useCowork } from '../../context/CoworkContext';
 import { fetchSessions, fetchSession, deleteSessionApi } from '../../api/coworkApi';
 import { fetchLiveAssistSession, type LiveAssistSessionListing } from '../../api/liveAssistApi';
+import { extractErrorMessage } from '../../utils/errors';
 import type { ChatSessionSummary } from '../../types/cowork';
 import SearchWhite from '../../assets/search-white.svg';
 import deleteIcon from '../../assets/delete.svg';
@@ -119,8 +120,8 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
           timestamp: s.updatedAt || s.createdAt,
         })));
       }
-    } catch (err: any) {
-      setError(err?.message || 'Could not load sessions.');
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'Could not load sessions.'));
     } finally {
       setLoading(false);
     }
@@ -205,8 +206,8 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
       else await deleteSessionApi(deleteTarget.id);
       setItems((prev) => prev.filter((it) => it.id !== deleteTarget.id));
       setDeleteTarget(null);
-    } catch (err: any) {
-      setError(err?.message || 'Could not delete that session.');
+    } catch (err: unknown) {
+      setError(extractErrorMessage(err, 'Could not delete that session.'));
     } finally {
       setIsDeleting(false);
     }

@@ -50,8 +50,12 @@ export interface AuthError {
  */
 const parseAuthError = (responseData: any, fallback: string): AuthError => {
   try {
-    const code = responseData?.code || responseData?.error?.code || '';
-    const message = responseData?.message || responseData?.error?.message || '';
+    const rawCode = responseData?.code ?? responseData?.error?.code;
+    const rawMessage = responseData?.message ?? responseData?.error?.message;
+    // Coerce both to strings — an object payload would otherwise blow up the
+    // downstream toLowerCase() checks and surface "[object Object]" upstream.
+    const code = typeof rawCode === 'string' ? rawCode : '';
+    const message = typeof rawMessage === 'string' ? rawMessage : '';
 
     if (code === 'INVALID_EMAIL_OR_PASSWORD' || message.toLowerCase().includes('invalid email or password')) {
       return { code: 'INVALID_EMAIL_OR_PASSWORD', message: 'Invalid email or password' };
@@ -245,13 +249,23 @@ export const clearLocalToken = async (): Promise<void> => {
 
 // ── Email Verification ──
 
+// Safely picks a string message off an axios-style error without letting
+// object payloads leak through as "[object Object]".
+const pickStringMessage = (err: unknown, fallback: string): string => {
+  const data = (err as { response?: { data?: unknown } })?.response?.data;
+  if (data && typeof data === 'object') {
+    const msg = (data as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg) return msg;
+  }
+  return fallback;
+};
+
 export const resendVerification = async (email: string): Promise<{ message: string }> => {
   try {
     const { data } = await authClient.post('/resend-verification', { email });
     return data;
-  } catch (err: any) {
-    const message = err.response?.data?.message || 'Failed to resend verification email';
-    throw new Error(message);
+  } catch (err: unknown) {
+    throw new Error(pickStringMessage(err, 'Failed to resend verification email'));
   }
 };
 
@@ -261,9 +275,8 @@ export const requestPasswordReset = async (email: string): Promise<{ message: st
   try {
     const { data } = await authClient.post('/forgot-password', { email });
     return data;
-  } catch (err: any) {
-    const message = err.response?.data?.message || 'Failed to send reset code';
-    throw new Error(message);
+  } catch (err: unknown) {
+    throw new Error(pickStringMessage(err, 'Failed to send reset code'));
   }
 };
 
@@ -271,9 +284,8 @@ export const verifyOtp = async (email: string, otp: string): Promise<{ resetToke
   try {
     const { data } = await authClient.post('/verify-otp', { email, otp });
     return data;
-  } catch (err: any) {
-    const message = err.response?.data?.message || 'Invalid or expired code';
-    throw new Error(message);
+  } catch (err: unknown) {
+    throw new Error(pickStringMessage(err, 'Invalid or expired code'));
   }
 };
 

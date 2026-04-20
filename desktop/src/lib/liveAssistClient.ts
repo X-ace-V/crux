@@ -118,7 +118,7 @@ export class LiveAssistClient {
       this.emit({
         type: 'error',
         code: denied ? 'MIC_DENIED' : 'AUDIO_DEVICE_LOST',
-        message: err?.message || 'Microphone unavailable',
+        message: typeof err?.message === 'string' ? err.message : 'Microphone unavailable',
         terminal: denied,
       });
       await this.stop();
@@ -147,7 +147,7 @@ export class LiveAssistClient {
       this.emit({
         type: 'error',
         code: 'BACKEND_UNREACHABLE',
-        message: err?.message || 'Could not reach the live-assist server.',
+        message: typeof err?.message === 'string' ? err.message : 'Could not reach the live-assist server.',
         terminal: false,
       });
       this.scheduleReconnect();
@@ -161,7 +161,7 @@ export class LiveAssistClient {
       this.emit({
         type: 'error',
         code: 'INTERNAL',
-        message: err?.message || 'Audio pipeline setup failed.',
+        message: typeof err?.message === 'string' ? err.message : 'Audio pipeline setup failed.',
         terminal: true,
       });
       await this.stop();
@@ -375,10 +375,12 @@ export class LiveAssistClient {
         this.emit({ type: 'cost', usdSession: Number(msg.usdSession || 0) });
         break;
       case 'error':
+        // String() on a plain object yields "[object Object]" — guard against
+        // mis-typed server payloads before propagating to the UI.
         this.emit({
           type: 'error',
-          code: String(msg.code || 'INTERNAL'),
-          message: String(msg.message || ''),
+          code: typeof msg.code === 'string' ? msg.code : 'INTERNAL',
+          message: typeof msg.message === 'string' ? msg.message : '',
           terminal: Boolean(msg.terminal),
           providerId: msg.providerId,
         });

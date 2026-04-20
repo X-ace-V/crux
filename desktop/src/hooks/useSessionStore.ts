@@ -371,8 +371,10 @@ function toMcpApp(e: ToolEvent) {
     imageMimeType: e.data.mimeType || '',
     imageAspectRatio: e.data.aspectRatio || '1:1',
     imageResponseText: e.data.responseText || '',
-    imageError: e.data.error || '',
-    imageWarning: e.data.warning || '',
+    // SSE payloads are untrusted — coerce non-string error/warning to '' so
+    // ImageGenCard doesn't render an object as "[object Object]".
+    imageError: typeof e.data.error === 'string' ? e.data.error : '',
+    imageWarning: typeof e.data.warning === 'string' ? e.data.warning : '',
     imageSuccess: e.data.success ?? undefined,
     toolStatus: e.status || '',
   };

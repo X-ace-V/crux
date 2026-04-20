@@ -20,6 +20,7 @@ import DiscordIcon from '../../assets/discord.svg';
 import { useCowork } from '../../context/CoworkContext';
 import { useUser } from '../../context/UserContext';
 import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP } from '../../api/coworkApi';
+import { extractErrorMessage } from '../../utils/errors';
 import type { ChatImage, MCPInfo } from '../../types/cowork';
 import useIsMobile from '../../hooks/useIsMobile';
 import AvatarBuddy from './AvatarBuddy';
@@ -295,12 +296,9 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             : att
         ));
         console.log('[Upload] Success:', file.name, '→', result.id);
-      } catch (err: any) {
-        const serverMsg = err?.response?.data?.error;
-        const errorMsg = serverMsg || 'Upload failed';
-
+      } catch (err: unknown) {
+        const errorMsg = extractErrorMessage(err, 'Upload failed');
         showToast(errorMsg, 'error');
-
         setSelectedFiles(prev => prev.filter(att => att.id !== attachmentId));
         console.error('[Upload] Failed:', file.name, errorMsg);
       }

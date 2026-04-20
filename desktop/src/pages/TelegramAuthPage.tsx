@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, memo} from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getSession } from '../api/authApi';
 import { channelsApi } from '../api/channelsClient';
+import { extractErrorMessage } from '../utils/errors';
 import logoBlack from '../assets/logo-black.svg';
 
 type AuthState = 'checking' | 'linking' | 'success' | 'error';
@@ -46,8 +47,8 @@ const TelegramAuthPage = () => {
         setDisplayName(data.telegramDisplayName || '');
         setBotUsername(data.botUsername || '');
         setState('success');
-      } catch (err: any) {
-        setErrorMessage(err.response?.data?.error || 'Failed to link account.');
+      } catch (err: unknown) {
+        setErrorMessage(extractErrorMessage(err, 'Failed to link account.'));
         setState('error');
       }
     };
