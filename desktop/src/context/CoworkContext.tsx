@@ -501,6 +501,15 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         return;
       }
 
+      // Pre-send gate: block if the chosen provider has no API key configured.
+      // Surfaces the banner locally instead of making a round trip to the backend
+      // only to get a generic "Something was wrong with the request" back.
+      const providerStatus = availableProviders?.find((p) => p.id === selectedModel.providerId);
+      if (providerStatus && !providerStatus.hasKey) {
+        showApiKeyError(`API key not found for ${providerStatus.name}. Add one in Settings to send messages.`);
+        return;
+      }
+
       let currentSessionId = session.sessionId;
       let isNewSession = false;
       if (!currentSessionId) {
@@ -627,7 +636,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         }
       }
     },
-    [session.sessionId, coworkMode, selectedModel, selectedImageModel, session.navigate, isOverlayMode, store]
+    [session.sessionId, coworkMode, selectedModel, selectedImageModel, session.navigate, isOverlayMode, store, availableProviders, showApiKeyError]
   );
 
   const cancelGeneration = useCallback(async () => {
@@ -729,6 +738,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     cancelGeneration,
     clearToolEvents: sse.clearToolEvents,
     clearFileDiffs: sse.clearFileDiffs,
+    showApiKeyError,
     error: combinedError,
     clearError,
   }), [
@@ -742,7 +752,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     selectedMcpState, setSelectedMcp,
     selectedModel, setSelectedModel, availableProviders, refreshProviders,
     selectedImageModel, setSelectedImageModel, connectFolder, disconnectFolder,
-    sendMessage, cancelGeneration, combinedError, clearError,
+    sendMessage, cancelGeneration, showApiKeyError, combinedError, clearError,
   ]);
 
   const { theme } = useTheme();

@@ -56,6 +56,10 @@ export interface CoworkContextType {
   selectedImageModel: string | null;
   setSelectedImageModel: (imageModelId: string) => void;
 
+  // Raises the red "API key is not set" banner. Exposed so pre-send checks
+  // (e.g., WelcomeInput) can surface it before the request hits the backend.
+  showApiKeyError: (message: string) => void;
+
   error: string | null;
   clearError: () => void;
 }

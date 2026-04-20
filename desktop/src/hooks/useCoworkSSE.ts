@@ -15,6 +15,7 @@ import type {
 import type { ThinkingStep } from '../types/chat';
 import type { SessionStore } from './useSessionStore';
 import { getApiBaseUrl } from '../api/axiosClient';
+import { ensureLocalToken } from '../api/authApi';
 
 // Built per-call (not at module top) so the live binding from initApiClient()
 // is read after Electron tells us the backend port. With a const at module
@@ -116,7 +117,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
   const isReplayingRef = useRef(false);
 
   // Ref-based cross-references to avoid stale closures between connect ↔ scheduleReconnect
-  const connectRef = useRef<(isRetry?: boolean) => void>(() => {});
+  const connectRef = useRef<(isRetry?: boolean) => Promise<void>>(async () => {});
   const scheduleReconnectRef = useRef<() => void>(() => {});
 
   // Stable ref for the store so event listeners don't go stale
@@ -139,10 +140,22 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
 
   // --- SSE Connection ---
 
-  const connect = useCallback((isRetry = false) => {
+  const connect = useCallback(async (isRetry = false) => {
     // Close any previous EventSource (covers StrictMode double-mount + reconnects)
     if (eventSourceRef.current) {
       eventSourceRef.current.close();
+    }
+
+    // Re-bridge the local JWT before opening the stream. The local backend
+    // gates /events on its cached bootstrap token; if the token was never
+    // pushed (race at boot, cache flushed, etc.) every reconnect would 401
+    // forever. ensureLocalToken is idempotent, so calling it on every attempt
+    // lets the retry loop actually self-heal. Awaited so the EventSource
+    // open can't race ahead of the bootstrap token push.
+    try {
+      await ensureLocalToken();
+    } catch (err) {
+      console.warn('[SSE] ensureLocalToken failed pre-connect:', (err as Error)?.message || err);
     }
 
     const sseUrl = buildSseUrl();
@@ -392,7 +405,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     reconnectTimeoutRef.current = setTimeout(() => {
       if (enabled) {
         isReplayingRef.current = lastReceivedSeqRef.current > 0;
-        connectRef.current(true);
+        void connectRef.current(true);
       }
     }, delay);
   }, [enabled]);
@@ -404,7 +417,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     setReconnectState('reconnecting');
     setReconnectAttempt(1);
     isReplayingRef.current = lastReceivedSeqRef.current > 0;
-    connectRef.current(true);
+    void connectRef.current(true);
   }, []);
 
   // --- Online/offline listener ---
@@ -418,7 +431,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
         setReconnectAttempt(1);
         setReconnectState('reconnecting');
         isReplayingRef.current = lastReceivedSeqRef.current > 0;
-        connectRef.current(true);
+        void connectRef.current(true);
       }
     };
 
@@ -440,7 +453,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
 
   useEffect(() => {
     if (enabled) {
-      connect();
+      void connect();
     }
 
     return () => {

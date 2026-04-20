@@ -1,47 +1,31 @@
 import { useState, useEffect, useCallback, memo } from 'react';
 import { signUp, resendVerification } from '../../api/authApi';
 import { extractErrorMessage } from '../../utils/errors';
+import { validateEmail } from '../../utils/validateEmail';
 import profileIcon from '../../assets/profile-black.svg';
 import emailIcon from '../../assets/email.svg';
-import passwordIcon from '../../assets/password.svg';
-import openEye from '../../assets/open-eye.svg';
-import closedEye from '../../assets/closed-eye.svg';
 
 interface SignupFormProps {
   onSuccess: () => void;
   onFail?: () => void;
 }
 
-type ErrorField = 'name' | 'email' | 'password' | null;
-
-interface PasswordRule {
-  label: string;
-  test: (p: string) => boolean;
-}
-
-// Used for pre-submit feedback; backend validation remains the source of truth.
-const passwordRules: PasswordRule[] = [
-  { label: 'At least 8 characters', test: (p) => p.length >= 8 },
-  { label: 'One uppercase letter', test: (p) => /[A-Z]/.test(p) },
-  { label: 'One lowercase letter', test: (p) => /[a-z]/.test(p) },
-  { label: 'One number', test: (p) => /[0-9]/.test(p) },
-  { label: 'One special character', test: (p) => /[!@#$%^&*()_+\-=\[\]{}|;:',.<>?/`~"\\]/.test(p) },
-];
+type ErrorField = 'name' | 'email' | null;
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
 const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [showRules, setShowRules] = useState(false);
+  const [emailSuggestion, setEmailSuggestion] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [errorField, setErrorField] = useState<ErrorField>(null);
   const [loading, setLoading] = useState(false);
   const [verificationSent, setVerificationSent] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendLoading, setResendLoading] = useState(false);
+  const [resendStatus, setResendStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [resendMessage, setResendMessage] = useState('');
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -52,18 +36,28 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
   const clearError = () => {
     setError('');
     setErrorField(null);
+    setEmailSuggestion(null);
   };
 
-  const allRulesPass = passwordRules.every((r) => r.test(password));
+  const applySuggestion = () => {
+    if (!emailSuggestion) return;
+    setEmail(emailSuggestion);
+    clearError();
+  };
 
   const handleResend = useCallback(async () => {
     if (resendCooldown > 0 || resendLoading) return;
     setResendLoading(true);
+    setResendStatus('idle');
+    setResendMessage('');
     try {
       await resendVerification(email);
       setResendCooldown(RESEND_COOLDOWN_SECONDS);
-    } catch {
-      // Silently fail — generic backend response prevents enumeration
+      setResendStatus('success');
+      setResendMessage('Verification email sent');
+    } catch (err: unknown) {
+      setResendStatus('error');
+      setResendMessage(extractErrorMessage(err, 'Could not resend the verification email'));
     } finally {
       setResendLoading(false);
     }
@@ -73,10 +67,11 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
     e.preventDefault();
     clearError();
 
-    // Keep weak passwords on the client side so the user can correct them before an API round trip.
-    if (!allRulesPass) {
-      setErrorField('password');
-      setShowRules(true);
+    const emailCheck = validateEmail(email);
+    if (!emailCheck.ok) {
+      setError(emailCheck.message || 'Please enter a valid email address');
+      setErrorField('email');
+      setEmailSuggestion(emailCheck.suggestion ?? null);
       onFail?.();
       return;
     }
@@ -84,7 +79,7 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
     setLoading(true);
 
     try {
-      const result = await signUp(name, email, password);
+      const result = await signUp(name, email);
       if (result.verificationRequired) {
         setVerificationSent(true);
         setResendCooldown(RESEND_COOLDOWN_SECONDS);
@@ -97,10 +92,6 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
       if (code === 'USER_ALREADY_EXISTS') {
         setError('An account with this email already exists');
         setErrorField('email');
-      } else if (code === 'WEAK_PASSWORD') {
-        setError(message);
-        setErrorField('password');
-        setShowRules(true);
       } else {
         setError(message);
         setErrorField('email');
@@ -133,7 +124,7 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
           {email}
         </p>
         <p className="text-xs text-[#8A8A8A] font-family-satoshi mb-6">
-          Click the link in the email to verify your account, then sign in.
+          Click the link in the email, then choose a password to finish setting up your account.
         </p>
         <button
           type="button"
@@ -147,6 +138,15 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
               ? `Resend in ${resendCooldown}s`
               : 'Resend verification email'}
         </button>
+        {resendStatus !== 'idle' && resendMessage && (
+          <p
+            className={`text-xs font-family-satoshi mt-3 ${
+              resendStatus === 'success' ? 'text-green-600' : 'text-red-500'
+            }`}
+          >
+            {resendMessage}
+          </p>
+        )}
       </div>
     );
   }
@@ -192,81 +192,21 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
           />
         </div>
         {errorField === 'email' && (
-          <p className="text-red-500 text-xs font-family-satoshi mt-1.5">{error}</p>
-        )}
-      </div>
-
-      <div className="mb-4">
-        <div className="relative">
-          <img
-            src={passwordIcon}
-            alt=""
-            className="absolute left-4 top-1/2 -translate-y-1/2 w-5.5 h-5.5 opacity-40"
-          />
-          <input
-            type={showPassword ? 'text' : 'password'}
-            placeholder="••••••••••••••"
-            value={password}
-            onChange={(e) => {
-              setPassword(e.target.value);
-              clearError();
-              setShowRules(true);
-            }}
-            required
-            className={`${inputBase} pr-11 ${errorField === 'password' ? borderError : borderNormal}`}
-          />
-          {password.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer opacity-40 hover:opacity-70 transition-opacity"
-            >
-              <img
-                src={showPassword ? openEye : closedEye}
-                alt="Toggle password"
-                className="w-5 h-5"
-              />
-            </button>
-          )}
-        </div>
-
-        {showRules && password.length > 0 && (
-          <div className="flex flex-col gap-1 mt-2">
-            {passwordRules.map((rule) => {
-              const passes = rule.test(password);
-              return (
-                <div key={rule.label} className="flex items-center gap-1.5">
-                  {passes ? (
-                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                      <circle cx="6" cy="6" r="6" fill="#22c55e" />
-                      <path
-                        d="M3.5 6L5.5 8L8.5 4.5"
-                        stroke="white"
-                        strokeWidth="1.2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  ) : (
-                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                      <circle cx="6" cy="6" r="6" fill="#ef4444" />
-                      <path
-                        d="M4 4L8 8M8 4L4 8"
-                        stroke="white"
-                        strokeWidth="1.2"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                  )}
-                  <span
-                    className={`text-xs font-family-satoshi ${passes ? 'text-green-600' : 'text-red-500'}`}
-                  >
-                    {rule.label}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+          <p className="text-red-500 text-xs font-family-satoshi mt-1.5">
+            {error}
+            {emailSuggestion && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  onClick={applySuggestion}
+                  className="underline font-semibold text-black cursor-pointer hover:opacity-70"
+                >
+                  Use it
+                </button>
+              </>
+            )}
+          </p>
         )}
       </div>
 
@@ -275,7 +215,7 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
         disabled={loading}
         className="w-full py-3.5 rounded-xl bg-black text-white text-sm font-semibold font-family-satoshi cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-50"
       >
-        {loading ? 'Signing up...' : 'Sign Up'}
+        {loading ? 'Sending verification...' : 'Sign Up'}
       </button>
     </form>
   );

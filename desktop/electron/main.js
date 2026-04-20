@@ -90,11 +90,28 @@ const focusMainWindow = () => {
   mainWindow.focus();
 };
 
+// Holds a set-password token that arrived via deep link before the renderer
+// was ready to receive it (cold-start case). Replayed on did-finish-load.
+let pendingSetPasswordToken = null;
+
+const sendSetPasswordToken = (token) => {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    pendingSetPasswordToken = token;
+    return;
+  }
+  const deliver = () => mainWindow.webContents.send('deep-link-set-password', token);
+  if (mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.once('did-finish-load', deliver);
+  } else {
+    deliver();
+  }
+};
+
 const handleDeepLink = (url) => {
   // For crux://open the action is just "foreground the app". crux://pair?id=…
   // forwards the extension's pairing request into the consent + token-mint
-  // flow. Future variants (crux://session/<id>, crux://settings) can parse
-  // url here and forward to the renderer via webContents.send.
+  // flow. crux://set-password?token=… completes email signup by routing the
+  // renderer to the set-password screen.
   if (!url || !url.startsWith(`${CRUX_PROTOCOL}://`)) return;
   focusMainWindow();
 
@@ -117,6 +134,12 @@ const handleDeepLink = (url) => {
         console.warn('[pair] unhandled pairing error:', err?.message || err);
       });
     }
+    return;
+  }
+
+  if (action === 'set-password') {
+    const token = parsed.searchParams.get('token');
+    if (token) sendSetPasswordToken(token);
   }
 };
 
@@ -247,6 +270,16 @@ function createWindow() {
     mainWindow.show();
     // Pre-create overlay in background after main window is visible
     createOverlayWindow();
+  });
+
+  // Cold-start deep-link replay — OS-launched `crux://set-password?token=…`
+  // arrives before the renderer has mounted, so we queue it and flush once the
+  // first load finishes.
+  mainWindow.webContents.once('did-finish-load', () => {
+    if (pendingSetPasswordToken) {
+      mainWindow.webContents.send('deep-link-set-password', pendingSetPasswordToken);
+      pendingSetPasswordToken = null;
+    }
   });
 
   // When main window closes, destroy overlay and quit

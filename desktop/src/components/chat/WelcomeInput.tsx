@@ -155,6 +155,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     [coworkContext?.availableProviders]
   );
 
+  // A persisted selectedModel from a prior session can point at a provider
+  // whose key isn't configured on this account (fresh user). When that happens,
+  // the toolbar icon + send path should behave as if no model were selected.
+  const selectedModelHasKey = !!(
+    selectedModel && availableProviderIds?.includes(selectedModel.providerId)
+  );
+
   const selectedFolder = coworkContext?.folderPath
     ? { path: coworkContext.folderPath, name: coworkContext.folderName || 'Workspace' }
     : localSelectedFolder;
@@ -408,6 +415,15 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const handleSend = () => {
     if (!canSend) return;
 
+    // Block the send locally when the chosen provider has no key — otherwise the
+    // backend returns a generic "Something was wrong with the request" and the
+    // user sees no hint that they need to configure a key in Settings.
+    if (selectedModel && availableProviderIds && !availableProviderIds.includes(selectedModel.providerId)) {
+      const providerName = coworkContext?.availableProviders?.find((p) => p.id === selectedModel.providerId)?.name || selectedModel.providerId;
+      coworkContext?.showApiKeyError?.(`API key not found for ${providerName}. Add one in Settings to send messages.`);
+      return;
+    }
+
     if (coworkContext) {
       // Split the payload into backend image ids and UI attachment metadata.
       const images: ChatImage[] = selectedFiles
@@ -617,7 +633,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                 </div>
               )}
 
-              {selectedModel ? (
+              {selectedModel && selectedModelHasKey ? (
                 <div className="relative group">
                   <button
                     onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
@@ -641,6 +657,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   w-10 h-10 rounded-full flex items-center justify-center
                   transition-colors duration-200 cursor-pointer
                   hover:bg-accent-tint dark:hover:bg-accent-dark-tint"
+                  title={selectedModel ? `No API key for ${selectedModel.providerId} — pick another model` : 'Select a model'}
                 >
                   <img src={modelIcon} alt="Model" className="w-5 h-5" />
                 </button>

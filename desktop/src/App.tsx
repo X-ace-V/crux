@@ -13,6 +13,7 @@ import TelegramAuthPage from './pages/TelegramAuthPage';
 import DiscordAuthPage from './pages/DiscordAuthPage';
 import AuthCallbackPage from './pages/AuthCallbackPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
+import SetPasswordPage from './pages/SetPasswordPage';
 import VerifyEmailPage from './pages/VerifyEmailPage';
 import { CoworkProvider } from './context/CoworkContext';
 import { UserProvider } from './context/UserContext';
@@ -40,6 +41,23 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   if (checking) return null;
   if (!authenticated) return <Navigate to="/auth/login" replace />;
   return <>{children}</>;
+}
+
+// Routes `crux://set-password?token=…` clicks into the renderer. Must be
+// mounted inside <BrowserRouter> and outside any auth gate so it works from
+// any screen (including the pre-auth signup flow).
+function DeepLinkRouter() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const cleanup = window.electronAPI?.onDeepLinkSetPassword?.((token) => {
+      if (!token) return;
+      navigate(`/auth/set-password?token=${encodeURIComponent(token)}`, { replace: true });
+    });
+    return () => cleanup?.();
+  }, [navigate]);
+
+  return null;
 }
 
 function AppShell() {
@@ -78,6 +96,7 @@ function App() {
     <ThemeProvider>
       <EnvironmentProvider>
         <BrowserRouter>
+          <DeepLinkRouter />
           <Routes>
             {/* Public routes — no layout, no auth guard */}
             <Route path="/auth/login" element={<AuthPage mode="login" />} />
@@ -85,6 +104,7 @@ function App() {
             <Route path="/telegram-auth/:token" element={<TelegramAuthPage />} />
             <Route path="/discord-auth/:token" element={<DiscordAuthPage />} />
             <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/auth/set-password" element={<SetPasswordPage />} />
             <Route path="/auth/verify-email" element={<VerifyEmailPage />} />
             <Route path="/auth/callback" element={<AuthCallbackPage />} />
 

@@ -74,21 +74,35 @@ const parseAuthError = (responseData: any, fallback: string): AuthError => {
 };
 
 export interface SignupResponse {
-  user: AuthUser;
-  verificationRequired?: boolean;
-  session?: AuthSession;
+  email: string;
+  verificationRequired: boolean;
 }
 
 export const signUp = async (
   name: string,
-  email: string,
-  password: string
+  email: string
 ): Promise<SignupResponse> => {
   try {
-    const { data } = await authClient.post('/sign-up/email', { name, email, password });
+    const { data } = await authClient.post('/sign-up/email', { name, email });
     return data;
   } catch (err: any) {
     const authError = parseAuthError(err.response?.data, 'Sign up failed');
+    const error = new Error(authError.message);
+    (error as any).code = authError.code;
+    throw error;
+  }
+};
+
+export const completeSignup = async (
+  token: string,
+  password: string,
+  confirmPassword: string
+): Promise<SessionResponse> => {
+  try {
+    const { data } = await authClient.post('/complete-signup', { token, password, confirmPassword });
+    return data;
+  } catch (err: any) {
+    const authError = parseAuthError(err.response?.data, 'Failed to set password');
     const error = new Error(authError.message);
     (error as any).code = authError.code;
     throw error;

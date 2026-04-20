@@ -83,4 +83,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     stop: () => ipcRenderer.invoke('live-assist:stop'),
     captureFrame: () => ipcRenderer.invoke('live-assist:capture-frame'),
   },
+
+  // Deep-link handoff — `crux://set-password?token=…` fires once the renderer
+  // has mounted (or immediately if the deep link arrived mid-session).
+  onDeepLinkSetPassword: (callback) => {
+    const handler = (_, token) => callback(token);
+    ipcRenderer.on('deep-link-set-password', handler);
+    return () => ipcRenderer.removeListener('deep-link-set-password', handler);
+  },
 });

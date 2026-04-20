@@ -19,6 +19,7 @@ interface ElectronAPI {
   onScreenFrame?: (callback: (dataUrl: string) => void) => () => void;
   getLoginItemEnabled?: () => Promise<boolean>;
   setLoginItemEnabled?: (enabled: boolean) => Promise<boolean>;
+  onDeepLinkSetPassword?: (callback: (token: string) => void) => () => void;
 }
 
 interface Window {
