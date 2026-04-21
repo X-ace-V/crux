@@ -81,6 +81,7 @@ import {
 } from './liveAssistPrefs.js';
 import {
   listLiveSessionsRoute,
+  putLiveSessionPersonaRoute,
   getLiveSessionRoute,
   deleteLiveSessionRoute,
 } from './liveAssistSessions.js';
@@ -198,6 +199,7 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/live-assist/sessions', { config: { rateLimit: rl('read') } }, listLiveSessionsRoute);
   fastify.get('/api/live-assist/sessions/:id', { config: { rateLimit: rl('read') } }, getLiveSessionRoute);
   fastify.delete('/api/live-assist/sessions/:id', { config: { rateLimit: rl('write') } }, deleteLiveSessionRoute);
+  fastify.put('/api/live-assist/sessions/:id/persona', { config: { rateLimit: rl('write') } }, putLiveSessionPersonaRoute);
 
   // ── Project Files ──
   fastify.get('/api/sessions/:sessionId/files', { config: { rateLimit: rl('read') } }, listFilesRoute);

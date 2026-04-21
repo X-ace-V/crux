@@ -15,7 +15,7 @@
 import axios from 'axios';
 import type { AxiosResponse } from 'axios';
 import {
-  LIVE_ASSIST_SYSTEM_PROMPT,
+  buildSystemPrompt,
   type HintChunk,
   type HintRequest,
   type LLMClient,
@@ -68,7 +68,7 @@ export class GoogleAdapter implements LLMClient {
     }
 
     const body = {
-      systemInstruction: { parts: [{ text: LIVE_ASSIST_SYSTEM_PROMPT }] },
+      systemInstruction: { parts: [{ text: buildSystemPrompt(req.customPersona) }] },
       contents: [{ role: 'user', parts: userParts }],
       generationConfig: {
         maxOutputTokens: req.maxOutputTokens,

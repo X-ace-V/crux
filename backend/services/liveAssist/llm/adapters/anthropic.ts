@@ -20,7 +20,7 @@
 import axios from 'axios';
 import type { AxiosResponse } from 'axios';
 import {
-  LIVE_ASSIST_SYSTEM_PROMPT,
+  buildSystemPrompt,
   type HintChunk,
   type HintRequest,
   type LLMClient,
@@ -61,7 +61,7 @@ export class AnthropicAdapter implements LLMClient {
     const body = {
       model: req.modelId,
       max_tokens: req.maxOutputTokens,
-      system: LIVE_ASSIST_SYSTEM_PROMPT,
+      system: buildSystemPrompt(req.customPersona),
       stream: true,
       temperature: 0.7,
       messages: [

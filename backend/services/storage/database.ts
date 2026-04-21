@@ -265,6 +265,19 @@ const createTablesOn = (database: Database.Database) => {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+
+    -- ── Live Assist: per-session agent personas (overlay-only feature) ──
+    -- Isolated from the general sessions table so the persona concept stays
+    -- scoped to live-assist. One row per session; deleting the session
+    -- cascades (a session without turns is already meaningless, and we drop
+    -- it in cleanupEmptyLiveSessions). Persona body is already sanitized at
+    -- the REST layer; 3000-char cap is enforced there, not in the schema.
+    CREATE TABLE IF NOT EXISTS live_assist_session_personas (
+      session_id TEXT PRIMARY KEY,
+      persona TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+    );
   `);
 
   // Migration: add user_id column if missing (for existing databases)

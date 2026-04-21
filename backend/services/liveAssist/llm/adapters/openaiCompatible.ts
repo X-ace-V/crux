@@ -15,7 +15,7 @@
 import axios from 'axios';
 import type { AxiosResponse } from 'axios';
 import {
-  LIVE_ASSIST_SYSTEM_PROMPT,
+  buildSystemPrompt,
   type HintChunk,
   type HintRequest,
   type LLMClient,
@@ -100,7 +100,7 @@ export class OpenAICompatibleAdapter implements LLMClient {
       stream: true,
       stream_options: { include_usage: true },
       messages: [
-        { role: 'system', content: LIVE_ASSIST_SYSTEM_PROMPT },
+        { role: 'system', content: buildSystemPrompt(req.customPersona) },
         { role: 'user', content: userContent },
       ],
     };

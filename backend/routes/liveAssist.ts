@@ -149,6 +149,22 @@ export const registerLiveAssistRoute = (fastify: FastifyInstance): void => {
         case 'resume-audio':
           session.setAudioPaused(false);
           break;
+        case 'persona-edit-start':
+          // User opened the persona editor inside the input pill. Suppress
+          // hint dispatch until `persona-edit-end` arrives.
+          session.setPersonaEditing(true);
+          break;
+        case 'persona-edit-end':
+          session.setPersonaEditing(false);
+          break;
+        case 'persona-update': {
+          // Renderer saved a new persona via REST; re-read from the DB rather
+          // than trust the WS payload (the WS handler doesn't run the REST
+          // sanitizer — a crafted payload could otherwise bypass the 3k cap,
+          // control-char strip, or override fencing).
+          void session.refreshPersonaFromDb();
+          break;
+        }
         case 'set-pref':
         case 'clear-pref':
           // Persistent prefs are written via REST (/api/live-assist/prefs).

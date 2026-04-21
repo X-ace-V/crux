@@ -199,8 +199,66 @@ export const isLiveSessionEmpty = (sessionId: string): boolean => {
 /**
  * If the session exists but has no messages, delete it. Called when the
  * renderer ends a live session that produced no turns. No-op otherwise.
+ *
+ * Keep-persona rule: a session that has zero turns but a non-empty persona
+ * is NOT dropped. The user explicitly authored content for this session by
+ * setting the persona — deleting it on close would silently discard their work.
  */
 export const dropIfEmpty = (sessionId: string, userId: string): boolean => {
   if (!isLiveSessionEmpty(sessionId)) return false;
+  if (hasPersona(sessionId)) return false;
   return deleteLiveSession(sessionId, userId);
+};
+
+/**
+ * Read the persona for a live-assist session. Returns null if none set or
+ * if the session isn't ours. Ownership is enforced via the sessions join.
+ */
+export const getLiveSessionPersona = (sessionId: string, userId: string): string | null => {
+  const db = getActiveUserDb();
+  const row = db.prepare(`
+    SELECT p.persona FROM live_assist_session_personas p
+    INNER JOIN sessions s ON s.id = p.session_id
+    WHERE p.session_id = ? AND s.user_id = ? AND s.mode = ?
+  `).get(sessionId, userId, LIVE_ASSIST_MODE) as { persona: string } | undefined;
+  return row?.persona ?? null;
+};
+
+/**
+ * Set (or clear) the persona for a live-assist session. Passing null or an
+ * empty string deletes the row — "saved blank = erase". Lazy-creates the
+ * session row if the user sets a persona before any turn has dispatched,
+ * so the FK target always exists.
+ *
+ * Ownership check: we only write if the session exists and belongs to this
+ * user under live-assist mode. Non-existent sessions get the row created
+ * on the caller's behalf (via ensureLiveSessionRow) — safe because id is
+ * an unguessable ULID.
+ */
+export const setLiveSessionPersona = (
+  sessionId: string,
+  userId: string,
+  persona: string | null,
+): void => {
+  const db = getActiveUserDb();
+  ensureLiveSessionRow(sessionId, userId);
+  const owner = db.prepare(`SELECT user_id, mode FROM sessions WHERE id = ?`).get(sessionId) as { user_id: string; mode: string } | undefined;
+  if (!owner || owner.user_id !== userId || owner.mode !== LIVE_ASSIST_MODE) return;
+  const now = new Date().toISOString();
+  if (!persona || persona.length === 0) {
+    db.prepare(`DELETE FROM live_assist_session_personas WHERE session_id = ?`).run(sessionId);
+    return;
+  }
+  db.prepare(`
+    INSERT INTO live_assist_session_personas (session_id, persona, updated_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(session_id) DO UPDATE SET persona = excluded.persona, updated_at = excluded.updated_at
+  `).run(sessionId, persona, now);
+};
+
+/** Returns true if the session has a non-empty persona stored. */
+export const hasPersona = (sessionId: string): boolean => {
+  const db = getActiveUserDb();
+  const row = db.prepare(`SELECT 1 FROM live_assist_session_personas WHERE session_id = ? LIMIT 1`).get(sessionId);
+  return !!row;
 };

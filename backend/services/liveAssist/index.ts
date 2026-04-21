@@ -17,6 +17,7 @@ import {
   loadSessionMessages,
   dropIfEmpty,
   updateLiveSessionTitle,
+  getLiveSessionPersona,
   type LiveAssistMessage,
 } from './sessionStore.js';
 import { createLogger } from '../../utils/logger.js';
@@ -60,9 +61,15 @@ export type LiveAssistOutbound =
   | { type: 'hint-end'; usd: number; inputTokens: number; outputTokens: number; stopReason: string }
   | { type: 'cost'; usdSession: number }
   // Session lifecycle (added in B4)
-  | { type: 'session-ready'; sessionId: string; title: string | null; messages: LiveAssistMessage[] }
+  | { type: 'session-ready'; sessionId: string; title: string | null; messages: LiveAssistMessage[]; persona: string | null }
   | { type: 'title-update'; sessionId: string; title: string }
   | { type: 'audio-paused'; paused: boolean }
+  // Persona editor (overlay-only). `editing` flips true/false as the user
+  // opens/closes the in-pill persona editor; hint dispatch is short-circuited
+  // while editing is true. `persona-updated` carries the canonical sanitized
+  // value after a successful save so the frontend and backend agree.
+  | { type: 'persona-editing'; editing: boolean }
+  | { type: 'persona-updated'; sessionId: string; persona: string | null }
   // Retry status (added in B5) — emitted before each retry attempt so the UI
   // can show "Reconnecting… (3/10)" instead of a confusing silent pause.
   | { type: 'retrying'; attempt: number; maxAttempts: number; nextWaitMs: number }
@@ -111,6 +118,13 @@ export class LiveAssistSession {
   private loadedHistory: LiveAssistMessage[] = [];
   private titleGenerated = false;
   private audioPaused = false;
+  // Per-session persona, session-scoped. Loaded from DB on resume, cleared
+  // on new session. Injected into the system prompt at dispatch time.
+  private currentPersona: string | null = null;
+  // True while the user is typing in the persona editor. Hint dispatch is
+  // short-circuited so the agent doesn't answer while the user is composing
+  // instructions to shape its future voice. Flips back to false on save/cancel.
+  private personaEditing = false;
 
   // Turn-based dispatch state machine.
   //   - 'idle'        : no speech accumulated, no LLM call running.
@@ -140,6 +154,12 @@ export class LiveAssistSession {
     this.deps = deps;
     this.onTranscript = (ev: TranscriptEvent) => {
       if (this.closed) return;
+      // Persona editor is open → "agent cannot hear/see" per spec. Drop the
+      // transcript entirely: don't forward to the UI (no user bubble appears
+      // for speech-during-edit) and don't feed the turn buffer (no hint will
+      // ever fire for it). Matches the user's mental model: while composing
+      // the persona, this slice of time is off the record.
+      if (this.personaEditing) return;
       // Forward raw transcript to the UI so the frontend's pendingTranscripts
       // buffer can paint the user message at the next hint-start. Transcripts
       // arrive over WS in the same order as they accumulate here, so the
@@ -183,6 +203,8 @@ export class LiveAssistSession {
     this.loadedHistory = [];
     this.titleGenerated = false;
     this.usdSession = 0;
+    this.currentPersona = null;
+    this.personaEditing = false;
     this.deps.send({ type: 'cost', usdSession: 0 });
     this.publishSessionReady();
   }
@@ -197,10 +219,13 @@ export class LiveAssistSession {
     await this.endActiveSession();
     this.currentSessionId = sessionId;
     try {
-      const messages = await runWithUserDb(this.deps.userId, () =>
-        loadSessionMessages(sessionId, this.deps.userId),
-      );
+      const { messages, persona } = await runWithUserDb(this.deps.userId, () => ({
+        messages: loadSessionMessages(sessionId, this.deps.userId),
+        persona: getLiveSessionPersona(sessionId, this.deps.userId),
+      }));
       this.loadedHistory = messages;
+      this.currentPersona = persona;
+      this.personaEditing = false;
       // Skip title generation if title already exists (most resumed sessions).
       this.titleGenerated = messages.length > 0;
       this.usdSession = 0;
@@ -209,6 +234,52 @@ export class LiveAssistSession {
     } catch (err) {
       log.warn(`resume failed for ${sessionId}`, err);
       this.sendError(makeError('INTERNAL', 'Could not load that session.', { cause: err }));
+    }
+  }
+
+  /**
+   * Persona editor open/close signal from the renderer. While editing is true
+   * we still transcribe audio (so history remains contiguous for the user's
+   * prior turns) but suppress hint dispatch — the agent shouldn't answer
+   * while the user is composing instructions to change its behavior.
+   */
+  setPersonaEditing(editing: boolean): void {
+    if (this.closed) return;
+    if (this.personaEditing === editing) return;
+    this.personaEditing = editing;
+    this.deps.send({ type: 'persona-editing', editing });
+    if (editing) {
+      // Announce "paused" to the UI so the listening halo clears. Also drop
+      // any buffered turn — speech before the edit started shouldn't trigger
+      // a hint post-save, because the user explicitly paused the agent.
+      this.deps.send({ type: 'vad', active: false });
+      this.currentTurn = [];
+      this.clearGraceTimer();
+    }
+  }
+
+  /**
+   * Pull the current persona from the DB into the in-memory session state.
+   * Called after the renderer has persisted a new value via REST; we don't
+   * trust any string the WS client sends because the WS endpoint doesn't
+   * re-run the REST sanitizer. Re-reading from the DB means only the
+   * canonical (REST-sanitized) value can ever flow into the LLM prompt.
+   */
+  async refreshPersonaFromDb(): Promise<void> {
+    if (this.closed) return;
+    const sessionId = this.currentSessionId;
+    try {
+      const value = await runWithUserDb(this.deps.userId, () =>
+        getLiveSessionPersona(sessionId, this.deps.userId),
+      );
+      this.currentPersona = value && value.length > 0 ? value : null;
+      this.deps.send({
+        type: 'persona-updated',
+        sessionId,
+        persona: this.currentPersona,
+      });
+    } catch (err) {
+      log.warn(`refreshPersonaFromDb failed for ${sessionId}`, err);
     }
   }
 
@@ -365,9 +436,14 @@ export class LiveAssistSession {
   }
 
   private publishVad(): void {
+    // During persona editing, the UI should read "paused" regardless of
+    // actual mic activity — the agent isn't supposed to be hearing/seeing.
+    // We still track vadActive internally so the state is correct when the
+    // editor closes, but we don't publish speech signals to the renderer.
     const next = this.micSpeaking || this.sysSpeaking;
     if (next === this.vadActive) return;
     this.vadActive = next;
+    if (this.personaEditing) return;
     this.deps.send({ type: 'vad', active: next });
   }
 
@@ -472,6 +548,7 @@ export class LiveAssistSession {
       sessionId: this.currentSessionId,
       title: null,
       messages: this.loadedHistory,
+      persona: this.currentPersona,
     });
   }
 
@@ -553,11 +630,15 @@ export class LiveAssistSession {
    */
   ingestFrame(frame: CachedFrame): void {
     if (this.closed) return;
+    // Persona editing: "cannot hear/see" — accept the frame so the cache
+    // stays warm but don't ack it back to the UI (no "looking at screen"
+    // pulse while composing a persona).
     const ok = this.frameStore.set(frame);
     if (!ok) {
       log.warn(`[frame] rejected — payload too large (${frame.jpegBase64.length} bytes)`);
       return;
     }
+    if (this.personaEditing) return;
     this.deps.send({
       type: 'frame-ack',
       hash: frame.hash,
@@ -604,6 +685,14 @@ export class LiveAssistSession {
    */
   private async dispatchCurrentTurn(reason: TriggerReason | 'quiet-window'): Promise<void> {
     if (this.closed) return;
+    // Persona-editor pause: keep the turn buffered but don't call the LLM.
+    // When the user closes the editor (save or cancel), normal flow resumes
+    // — any speech they made while editing still lands on their next turn.
+    if (this.personaEditing) {
+      log.info(`[dispatch] suppressed — persona editor is open`);
+      this.mode = 'collecting';
+      return;
+    }
     const turn = this.currentTurn;
     this.currentTurn = [];
     this.mode = 'dispatching';
@@ -697,6 +786,7 @@ export class LiveAssistSession {
               triggerReason,
               maxOutputTokens: MAX_OUTPUT_TOKENS,
               frameJpegBase64,
+              customPersona: this.currentPersona ?? undefined,
             },
             // No abort controller — turns run to completion. New speech queues.
             new AbortController().signal,
