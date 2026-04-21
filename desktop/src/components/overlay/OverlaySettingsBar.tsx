@@ -12,6 +12,7 @@ import BuildIcon from '../../assets/build.svg';
 import PlanIcon from '../../assets/plan.svg';
 import StreamWhite from '../../assets/stream-white.svg';
 import PersonaIcon from '../../assets/persona.svg';
+import CursorIcon from '../../assets/cursor.svg';
 import OverlayConfirmDialog from './OverlayConfirmDialog';
 import OverlaySearchModal from './OverlaySearchModal';
 
@@ -225,6 +226,29 @@ const OverlaySettingsBar = ({
               alt="Live assist"
               className="w-4 h-4"
               style={liveActive
+                ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
+                : undefined}
+            />
+          </button>
+        )}
+
+        {/* Cursor lock — live-assist only. Forces the OS default cursor
+            across the whole overlay so screen-shared viewers don't see
+            grab / pointer / I-beam shape changes revealing overlay
+            interactions. Blue filter when active. */}
+        {liveActive && liveAssist && (
+          <button
+            onClick={() => liveAssist.toggleCursorLock()}
+            className={iconBtnClass}
+            title={liveAssist.isCursorLocked
+              ? 'Unlock cursor'
+              : 'Lock cursor (screen-share safe)'}
+          >
+            <img
+              src={CursorIcon}
+              alt="Cursor lock"
+              className="w-4 h-4"
+              style={liveAssist.isCursorLocked
                 ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
                 : undefined}
             />

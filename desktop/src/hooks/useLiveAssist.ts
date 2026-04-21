@@ -27,7 +27,10 @@ import {
   type LiveAssistSessionListing,
 } from '../api/liveAssistApi';
 import { useCowork } from '../context/CoworkContext';
+import { getItem as getUserStorage, setItem as setUserStorage } from '../utils/userStorage';
 import type { Message } from '../types/chat';
+
+const CURSOR_LOCK_STORAGE_KEY = 'la_cursor_locked';
 
 export type LiveAssistState = 'idle' | 'connecting' | 'listening' | 'thinking' | 'reconnecting' | 'stopped';
 export type ResolvedSource = 'user-pref' | 'main-agent-mirror' | 'auto-cheapest' | 'only-key';
@@ -87,6 +90,10 @@ export interface UseLiveAssistReturn {
   currentPersona: string | null;
   /** True while the persona editor is open inside the input pill. Pauses hints. */
   isEditingPersona: boolean;
+  /** True while the cursor lock is active (forces OS default cursor in-overlay). */
+  isCursorLocked: boolean;
+  /** Flip the cursor lock on/off. Persisted per user in userStorage. */
+  toggleCursorLock: () => void;
   /** Open the persona editor — signals backend to suppress dispatch. */
   startEditingPersona: () => void;
   /** Close the editor WITHOUT saving. The typed draft is discarded by the UI. */
@@ -140,6 +147,17 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const [retryStatus, setRetryStatus] = useState<{ attempt: number; maxAttempts: number } | null>(null);
   const [currentPersona, setCurrentPersona] = useState<string | null>(null);
   const [isEditingPersona, setIsEditingPersona] = useState(false);
+  // Cursor lock — persisted per user in userStorage. Seeded from storage on
+  // mount and re-read on user-storage-ready so a cold overlay launch picks up
+  // whatever the user toggled in their last session.
+  const [isCursorLocked, setIsCursorLocked] = useState<boolean>(() => {
+    return getUserStorage(CURSOR_LOCK_STORAGE_KEY) === '1';
+  });
+  useEffect(() => {
+    const refresh = () => setIsCursorLocked(getUserStorage(CURSOR_LOCK_STORAGE_KEY) === '1');
+    window.addEventListener('user-storage-ready', refresh);
+    return () => window.removeEventListener('user-storage-ready', refresh);
+  }, []);
 
   const clientRef = useRef<LiveAssistClient | null>(null);
   // Transcript lines accumulate here between hints. They get folded into ONE
@@ -572,6 +590,14 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     setBubbleHidden((prev) => !prev);
   }, []);
 
+  const toggleCursorLock = useCallback((): void => {
+    setIsCursorLocked((prev) => {
+      const next = !prev;
+      setUserStorage(CURSOR_LOCK_STORAGE_KEY, next ? '1' : '0');
+      return next;
+    });
+  }, []);
+
   // ── Persona editor ──
   // `start` and `cancel` only flip a state flag + send a WS signal so the
   // backend pauses dispatch; no persistence. The editor textarea draft lives
@@ -647,6 +673,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     retryStatus,
     currentPersona, isEditingPersona,
     startEditingPersona, cancelEditingPersona, savePersona,
+    isCursorLocked, toggleCursorLock,
     start, stop, toggle, manualTrigger, setProviderPref,
     newSession, resumeSession, listSessions, deleteSession,
     sendTypedMessage, toggleAudioPause, toggleBubbleHidden,

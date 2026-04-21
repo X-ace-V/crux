@@ -551,6 +551,15 @@ html.overlay ::selection {
   animation: overlay-fade-in 0.2s ease-out;
 }
 
+/* Live Assist cursor lock — neutralizes every cursor shape inside the overlay
+   tree so a user screen-sharing can't be "seen" interacting with the
+   otherwise-invisible overlay via cursor changes (grab / pointer / I-beam).
+   Flipped on/off via the cursor icon in the Live Assist settings bar. */
+.overlay-cursor-locked,
+.overlay-cursor-locked * {
+  cursor: default !important;
+}
+
 /* Freeze the accent-color palette back to its default values for any
    descendant. Used inside MarkdownRenderer so code-block chrome (and any
    future accent-touching utility inside rendered markdown) stays stable
