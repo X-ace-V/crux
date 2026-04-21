@@ -28,7 +28,13 @@ import ShrinkWhite from '../../assets/shrink-white.svg';
 const BOX_WIDTH = 560;
 const EXPANDED_BOX_WIDTH = 700;
 const COLLAPSED_INNER_MAX_HEIGHT = 420;
-const EXPANDED_INNER_MAX_HEIGHT = 850;
+// Upper cap on the expanded chat area. Actual height is clamped against the
+// viewport at render time so the bubble never exceeds the screen no matter
+// how tall this target is.
+const EXPANDED_INNER_TARGET_HEIGHT = 640;
+// Vertical chrome we reserve around the bubble (header + pill above + margins)
+// when clamping against viewport height.
+const VIEWPORT_CHROME_RESERVE = 180;
 const initialBoxPosition = (): { x: number; y: number } => {
   const x = typeof window !== 'undefined'
     ? Math.max(8, Math.round((window.innerWidth - BOX_WIDTH) / 2))
@@ -66,6 +72,21 @@ const OverlayLiveHintBubble = () => {
   const [hover, setHover] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // Viewport-clamped expanded height — responds to window resize so opening
+  // the bubble on a short laptop screen doesn't overflow past the bottom.
+  // Floors at 240 so on a tiny window the bubble is at least usable.
+  const computeExpandedHeight = (): number => {
+    if (typeof window === 'undefined') return EXPANDED_INNER_TARGET_HEIGHT;
+    const available = window.innerHeight - VIEWPORT_CHROME_RESERVE;
+    return Math.max(240, Math.min(EXPANDED_INNER_TARGET_HEIGHT, available));
+  };
+  const [expandedHeight, setExpandedHeight] = useState<number>(computeExpandedHeight);
+  useEffect(() => {
+    const onResize = () => setExpandedHeight(computeExpandedHeight());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const { position, onMouseDown, elementRef } = useDraggable({
     initialPosition: initialBoxPosition(),
     padding: 8,
@@ -244,22 +265,29 @@ const OverlayLiveHintBubble = () => {
               <button
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={() => setIsExpanded((prev) => !prev)}
-                className="w-5 h-5 flex items-center justify-center rounded cursor-pointer hover:bg-white/10 transition-colors"
+                className="w-4 h-4 flex items-center justify-center rounded cursor-pointer hover:bg-white/10 transition-colors"
                 title={isExpanded ? 'Collapse' : 'Expand'}
                 aria-label={isExpanded ? 'Collapse chat' : 'Expand chat'}
               >
-                <img src={isExpanded ? ShrinkWhite : ExpandWhite} alt="" className="w-3.5 h-3.5 opacity-70" draggable={false} />
+                <img src={isExpanded ? ShrinkWhite : ExpandWhite} alt="" className="w-2.5 h-2.5 opacity-70" draggable={false} />
               </button>
             </div>
           </div>
 
           {/* Chat-style message list — uses the same OverlayMessageBubble as the
               normal agent chat so user messages appear right-aligned and agent
-              responses get full markdown rendering. */}
+              responses get full markdown rendering.
+              Expanded: locked to a fixed height so the bubble never escapes
+              its frame no matter how long the conversation runs — content
+              scrolls inside. Collapsed: content-fit up to the cap. */}
           <div
             ref={scrollRef}
             className="overflow-y-auto px-3 py-2 custom-scrollbar"
-            style={{ maxHeight: isExpanded ? EXPANDED_INNER_MAX_HEIGHT : COLLAPSED_INNER_MAX_HEIGHT, minHeight: 80 }}
+            style={
+              isExpanded
+                ? { height: expandedHeight }
+                : { maxHeight: COLLAPSED_INNER_MAX_HEIGHT, minHeight: 80 }
+            }
           >
             {liveMessages.map((msg) => (
               <OverlayMessageBubble key={msg.messageId} message={msg} compact={false} />
