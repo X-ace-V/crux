@@ -18,8 +18,12 @@ const COLLAPSED_WIDTH = 520;
 const COLLAPSED_MAX_HEIGHT = 400;
 const COLLAPSED_INNER_MAX_HEIGHT = 350;
 const EXPANDED_WIDTH = 700;
-const EXPANDED_MAX_HEIGHT = 720;
-const EXPANDED_INNER_MAX_HEIGHT = 670;
+// Expanded inner is fixed at this target; actual height is clamped against
+// the viewport at render time so the box never exceeds the screen.
+const EXPANDED_INNER_TARGET_HEIGHT = 580;
+// Vertical chrome reserved around the bubble (header + input pill above +
+// margins) when clamping against window height.
+const VIEWPORT_CHROME_RESERVE = 180;
 
 const PROVIDER_ICON: Record<string, string> = {
   openai: OpenAIWhite,
@@ -33,6 +37,21 @@ const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
   const { messages, selectedModel } = useCowork();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [isExpanded, setIsExpanded] = useState(false);
+
+  // Viewport-clamped expanded height — responds to window resize so opening
+  // the box on a short laptop screen doesn't overflow past the bottom.
+  // Floors at 240 so on a tiny window the box is at least usable.
+  const computeExpandedInnerHeight = (): number => {
+    if (typeof window === 'undefined') return EXPANDED_INNER_TARGET_HEIGHT;
+    const available = window.innerHeight - VIEWPORT_CHROME_RESERVE;
+    return Math.max(240, Math.min(EXPANDED_INNER_TARGET_HEIGHT, available));
+  };
+  const [expandedInnerHeight, setExpandedInnerHeight] = useState<number>(computeExpandedInnerHeight);
+  useEffect(() => {
+    const onResize = () => setExpandedInnerHeight(computeExpandedInnerHeight());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const { position, onMouseDown, elementRef } = useDraggable({
     initialPosition: {
@@ -51,8 +70,9 @@ const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
   if (!isVisible || messages.length === 0) return null;
 
   const width = isExpanded ? EXPANDED_WIDTH : COLLAPSED_WIDTH;
-  const maxHeight = isExpanded ? EXPANDED_MAX_HEIGHT : COLLAPSED_MAX_HEIGHT;
-  const innerMaxHeight = isExpanded ? EXPANDED_INNER_MAX_HEIGHT : COLLAPSED_INNER_MAX_HEIGHT;
+  // Collapsed uses soft maxHeight (content-fit, grows up to cap); expanded
+  // locks to a fixed height so the box can't escape the viewport.
+  const outerMaxHeight = isExpanded ? undefined : COLLAPSED_MAX_HEIGHT;
   const providerIcon = selectedModel ? PROVIDER_ICON[selectedModel.providerId] : null;
 
   return (
@@ -65,7 +85,7 @@ const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
         top: position.y,
         zIndex: 9999,
         width,
-        maxHeight,
+        maxHeight: outerMaxHeight,
       }}
       className="
         overlay-animate-in cursor-grab active:cursor-grabbing font-family-satoshi
@@ -95,12 +115,12 @@ const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
           onClick={() => setIsExpanded((prev) => !prev)}
           aria-label={isExpanded ? 'Collapse chat' : 'Expand chat'}
           title={isExpanded ? 'Collapse' : 'Expand'}
-          className="w-5 h-5 flex items-center justify-center rounded cursor-pointer hover:bg-white/10 transition-colors"
+          className="w-4 h-4 flex items-center justify-center rounded cursor-pointer hover:bg-white/10 transition-colors"
         >
           <img
             src={isExpanded ? shrinkIcon : expandIcon}
             alt=""
-            className="w-3.5 h-3.5 opacity-70 hover:opacity-100"
+            className="w-2.5 h-2.5 opacity-70 hover:opacity-100"
             draggable={false}
           />
         </button>
@@ -108,7 +128,11 @@ const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
       <div
         ref={scrollRef}
         className="flex-1 overflow-y-auto px-3 py-2 custom-scrollbar"
-        style={{ maxHeight: innerMaxHeight }}
+        style={
+          isExpanded
+            ? { height: expandedInnerHeight }
+            : { maxHeight: COLLAPSED_INNER_MAX_HEIGHT }
+        }
       >
         {messages.map((msg, i) => (
           <OverlayMessageBubble key={i} message={msg} />

@@ -31,7 +31,7 @@ const COLLAPSED_INNER_MAX_HEIGHT = 420;
 // Upper cap on the expanded chat area. Actual height is clamped against the
 // viewport at render time so the bubble never exceeds the screen no matter
 // how tall this target is.
-const EXPANDED_INNER_TARGET_HEIGHT = 640;
+const EXPANDED_INNER_TARGET_HEIGHT = 580;
 // Vertical chrome we reserve around the bubble (header + pill above + margins)
 // when clamping against viewport height.
 const VIEWPORT_CHROME_RESERVE = 180;
