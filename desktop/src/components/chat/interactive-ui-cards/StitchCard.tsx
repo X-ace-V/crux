@@ -3,6 +3,7 @@ import { useTheme } from '../../../context/ThemeContext';
 import api, { API_BASE_URL } from '../../../api/axiosClient';
 import StitchIcon from '../../../assets/stitch.svg';
 import ExpandWhite from '../../../assets/expand-white.svg';
+import ShrinkWhite from '../../../assets/shrink-white.svg';
 import { openExternalUrl } from '../../../utils/openExternal';
 import { extractErrorMessage } from '../../../utils/errors';
 import { ExpandedOverlay, useZoom, ZoomControls } from './shared';
@@ -247,7 +248,7 @@ const StitchCard = ({ app }: McpAppCardProps) => {
         className={`absolute top-2.5 ${activeTab === 'image' ? 'right-[125px]' : 'right-2.5'} w-8 h-8 flex items-center justify-center rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:bg-black/70 z-30`}
         title={expanded ? 'Collapse' : 'Expand'}
       >
-        <img src={ExpandWhite} alt="" className="w-3.5 h-3.5 select-none" draggable={false} />
+        <img src={expanded ? ShrinkWhite : ExpandWhite} alt="" className="w-3.5 h-3.5 select-none" draggable={false} />
       </button>
       <div
         className={`flex ${isDark ? 'bg-[#1a1a1a]' : 'bg-[#f5f5f5]'}`}

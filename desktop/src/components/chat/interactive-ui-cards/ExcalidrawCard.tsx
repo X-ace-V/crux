@@ -2,6 +2,7 @@ import '@excalidraw/excalidraw/index.css';
 import { useState, useEffect, useMemo, lazy, Suspense, memo} from 'react';
 import { useTheme } from '../../../context/ThemeContext';
 import ExpandWhite from '../../../assets/expand-white.svg';
+import ShrinkWhite from '../../../assets/shrink-white.svg';
 import { ExpandedOverlay } from './shared';
 import type { McpAppCardProps } from './shared';
 
@@ -154,7 +155,7 @@ const ExcalidrawCard = ({ app }: McpAppCardProps) => {
         className="absolute top-2.5 right-2.5 w-8 h-8 flex items-center justify-center rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:bg-black/70 z-10"
         title={expanded ? 'Collapse' : 'Expand'}
       >
-        <img src={ExpandWhite} alt="" className="w-3.5 h-3.5 select-none" draggable={false} />
+        <img src={expanded ? ShrinkWhite : ExpandWhite} alt="" className="w-3.5 h-3.5 select-none" draggable={false} />
       </button>
     </div>
   );

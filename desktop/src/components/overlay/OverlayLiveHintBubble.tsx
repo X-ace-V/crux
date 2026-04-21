@@ -22,8 +22,13 @@ import Gemini from '../../assets/gemini.svg';
 import GrokWhite from '../../assets/grok-white.svg';
 import OpenRouterWhite from '../../assets/openrouter-white.svg';
 import PlusWhite from '../../assets/plus-white.svg';
+import ExpandWhite from '../../assets/expand-white.svg';
+import ShrinkWhite from '../../assets/shrink-white.svg';
 
 const BOX_WIDTH = 560;
+const EXPANDED_BOX_WIDTH = 700;
+const COLLAPSED_INNER_MAX_HEIGHT = 420;
+const EXPANDED_INNER_MAX_HEIGHT = 850;
 const initialBoxPosition = (): { x: number; y: number } => {
   const x = typeof window !== 'undefined'
     ? Math.max(8, Math.round((window.innerWidth - BOX_WIDTH) / 2))
@@ -59,6 +64,7 @@ const OverlayLiveHintBubble = () => {
     stop,
   } = useLiveAssistContext();
   const [hover, setHover] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const { position, onMouseDown, elementRef } = useDraggable({
     initialPosition: initialBoxPosition(),
@@ -106,7 +112,12 @@ const OverlayLiveHintBubble = () => {
       ref={elementRef}
       data-overlay-interactive
       className="pointer-events-auto fixed z-[10000] cursor-grab active:cursor-grabbing font-family-satoshi"
-      style={{ left: position.x, top: position.y, width: BOX_WIDTH, maxWidth: 'calc(100vw - 32px)' }}
+      style={{
+        left: position.x,
+        top: position.y,
+        width: isExpanded ? EXPANDED_BOX_WIDTH : BOX_WIDTH,
+        maxWidth: 'calc(100vw - 32px)',
+      }}
       onMouseDown={onMouseDown}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
@@ -230,6 +241,15 @@ const OverlayLiveHintBubble = () => {
                   Stop
                 </button>
               )}
+              <button
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={() => setIsExpanded((prev) => !prev)}
+                className="w-5 h-5 flex items-center justify-center rounded cursor-pointer hover:bg-white/10 transition-colors"
+                title={isExpanded ? 'Collapse' : 'Expand'}
+                aria-label={isExpanded ? 'Collapse chat' : 'Expand chat'}
+              >
+                <img src={isExpanded ? ShrinkWhite : ExpandWhite} alt="" className="w-3.5 h-3.5 opacity-70" draggable={false} />
+              </button>
             </div>
           </div>
 
@@ -239,7 +259,7 @@ const OverlayLiveHintBubble = () => {
           <div
             ref={scrollRef}
             className="overflow-y-auto px-3 py-2 custom-scrollbar"
-            style={{ maxHeight: 420, minHeight: 80 }}
+            style={{ maxHeight: isExpanded ? EXPANDED_INNER_MAX_HEIGHT : COLLAPSED_INNER_MAX_HEIGHT, minHeight: 80 }}
           >
             {liveMessages.map((msg) => (
               <OverlayMessageBubble key={msg.messageId} message={msg} compact={false} />

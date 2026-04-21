@@ -4,6 +4,7 @@ import api from '../../../api/axiosClient';
 import { extractErrorMessage } from '../../../utils/errors';
 import RemotionIcon from '../../../assets/remotion.png';
 import ExpandWhite from '../../../assets/expand-white.svg';
+import ShrinkWhite from '../../../assets/shrink-white.svg';
 import { ExpandedOverlay } from './shared';
 import type { McpAppCardProps } from './shared';
 
@@ -151,7 +152,7 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
                 className="w-8 h-8 flex items-center justify-center rounded-full bg-black/50 cursor-pointer hover:bg-black/70"
                 title={expanded ? 'Collapse' : 'Expand'}
               >
-                <img src={ExpandWhite} alt="" className="w-3.5 h-3.5 select-none" draggable={false} />
+                <img src={expanded ? ShrinkWhite : ExpandWhite} alt="" className="w-3.5 h-3.5 select-none" draggable={false} />
               </button>
             </div>
           )}
