@@ -127,7 +127,7 @@ const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
       </div>
       <div
         ref={scrollRef}
-        className="flex-1 overflow-y-auto px-3 py-2 custom-scrollbar"
+        className="overflow-y-auto px-3 py-2 custom-scrollbar"
         style={
           isExpanded
             ? { height: expandedInnerHeight }
