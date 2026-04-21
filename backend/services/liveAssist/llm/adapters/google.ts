@@ -68,7 +68,7 @@ export class GoogleAdapter implements LLMClient {
     }
 
     const body = {
-      systemInstruction: { parts: [{ text: buildSystemPrompt(req.customPersona) }] },
+      systemInstruction: { parts: [{ text: buildSystemPrompt(req.customPersona, req.userAbout) }] },
       contents: [{ role: 'user', parts: userParts }],
       generationConfig: {
         maxOutputTokens: req.maxOutputTokens,

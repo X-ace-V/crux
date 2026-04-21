@@ -20,6 +20,10 @@ import {
   getLiveSessionPersona,
   type LiveAssistMessage,
 } from './sessionStore.js';
+import {
+  buildLiveAssistAboutBlock,
+  extractAndCommitProfile,
+} from './userProfile.js';
 import { createLogger } from '../../utils/logger.js';
 import { LiveAssistError, makeError } from './errors.js';
 import {
@@ -125,6 +129,15 @@ export class LiveAssistSession {
   // short-circuited so the agent doesn't answer while the user is composing
   // instructions to shape its future voice. Flips back to false on save/cancel.
   private personaEditing = false;
+  // Pre-assembled "About the user" block for this user (merged from global
+  // user_facts + live_assist_user_profile). Rebuilt on start / new / resume.
+  // Null when the user has no relevant facts — caller skips injection.
+  private userAbout: string | null = null;
+  // Tracks where "this session's new turns" start within loadedHistory so the
+  // extractor only sees what actually happened during THIS connection. For
+  // a resumed session, this is the length of the resumed history; for a
+  // fresh session, zero. Reset on newSession / resumeSession.
+  private turnsBaseline = 0;
 
   // Turn-based dispatch state machine.
   //   - 'idle'        : no speech accumulated, no LLM call running.
@@ -178,6 +191,9 @@ export class LiveAssistSession {
   async start(): Promise<void> {
     await this.bringUpStt();
     try {
+      // Fresh session → turnsBaseline is 0 (nothing accumulated yet).
+      this.turnsBaseline = 0;
+      await this.reloadUserAbout();
       this.deps.send({ type: 'ready' });
       this.deps.send({ type: 'status', state: 'listening' });
       this.publishResolved();
@@ -192,19 +208,40 @@ export class LiveAssistSession {
   }
 
   /**
+   * Merge global user_facts (filtered) + live_assist_user_profile into the
+   * About-the-user block and cache it on the session. Called on start,
+   * newSession, and resumeSession — facts don't change mid-session.
+   */
+  private async reloadUserAbout(): Promise<void> {
+    try {
+      const block = await runWithUserDb(this.deps.userId, () => buildLiveAssistAboutBlock());
+      this.userAbout = block && block.trim().length > 0 ? block : null;
+    } catch (err) {
+      log.warn(`reloadUserAbout failed`, err);
+      this.userAbout = null;
+    }
+  }
+
+  /**
    * End the current session (drop empty rows) and start a fresh in-memory
    * session id. The renderer hits this from the "new chat" button while live
    * mode is active. No DB row is created until the first turn dispatches.
    */
   async newSession(): Promise<void> {
     if (this.closed) return;
+    // Before switching ids, run the extractor on the session being closed so
+    // we capture anything worth remembering from it. Fire-and-forget so the
+    // user's "new chat" tap feels instant.
+    this.fireProfileExtraction();
     await this.endActiveSession();
     this.currentSessionId = newSessionId();
     this.loadedHistory = [];
+    this.turnsBaseline = 0;
     this.titleGenerated = false;
     this.usdSession = 0;
     this.currentPersona = null;
     this.personaEditing = false;
+    await this.reloadUserAbout();
     this.deps.send({ type: 'cost', usdSession: 0 });
     this.publishSessionReady();
   }
@@ -216,6 +253,8 @@ export class LiveAssistSession {
    */
   async resumeSession(sessionId: string): Promise<void> {
     if (this.closed) return;
+    // Extract from the session we're leaving BEFORE switching ids.
+    this.fireProfileExtraction();
     await this.endActiveSession();
     this.currentSessionId = sessionId;
     try {
@@ -226,15 +265,44 @@ export class LiveAssistSession {
       this.loadedHistory = messages;
       this.currentPersona = persona;
       this.personaEditing = false;
+      // Resuming: new turns accumulate AFTER this point, not over the replayed history.
+      this.turnsBaseline = messages.length;
       // Skip title generation if title already exists (most resumed sessions).
       this.titleGenerated = messages.length > 0;
       this.usdSession = 0;
+      await this.reloadUserAbout();
       this.deps.send({ type: 'cost', usdSession: 0 });
       this.publishSessionReady();
     } catch (err) {
       log.warn(`resume failed for ${sessionId}`, err);
       this.sendError(makeError('INTERNAL', 'Could not load that session.', { cause: err }));
     }
+  }
+
+  /**
+   * Fire-and-forget extraction of the current session's NEW turns into the
+   * live_assist_user_profile store. Called at every session-boundary event:
+   * newSession, resumeSession, and close. Silent on failure — extraction is
+   * best-effort personalization, never blocking the user flow.
+   */
+  private fireProfileExtraction(): void {
+    if (!this.lastResolved) return;
+    const providerId = this.lastResolved.providerId;
+    const userId = this.deps.userId;
+    const sessionId = this.currentSessionId;
+    const newTurns = this.loadedHistory.slice(this.turnsBaseline).map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
+    if (newTurns.length === 0) return;
+    // Don't await — extraction runs in the background. Errors are logged
+    // inside the helper.
+    void extractAndCommitProfile({
+      userId,
+      sessionId,
+      providerId,
+      newTurns,
+    }).catch((err) => log.warn(`profile extraction failed for ${sessionId}`, err));
   }
 
   /**
@@ -510,6 +578,9 @@ export class LiveAssistSession {
 
   close(): void {
     if (this.closed) return;
+    // Kick off profile extraction BEFORE flipping the closed flag so
+    // lastResolved + history are still valid when we snapshot them.
+    this.fireProfileExtraction();
     this.closed = true;
     this.clearGraceTimer();
     this.currentTurn = [];
@@ -787,6 +858,7 @@ export class LiveAssistSession {
               maxOutputTokens: MAX_OUTPUT_TOKENS,
               frameJpegBase64,
               customPersona: this.currentPersona ?? undefined,
+              userAbout: this.userAbout ?? undefined,
             },
             // No abort controller — turns run to completion. New speech queues.
             new AbortController().signal,

@@ -278,6 +278,26 @@ const createTablesOn = (database: Database.Database) => {
       updated_at TEXT NOT NULL,
       FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
     );
+
+    -- ── Live Assist: user personalization profile ──
+    -- Per-user, live-assist-ONLY fact store. The normal agent's user_facts
+    -- table is still read (filtered to relevant categories) to seed the
+    -- About-the-user block, but writes from live-assist sessions land here
+    -- so workstyle / coding / normal-agent contexts stay unpolluted.
+    -- Supersede-on-conflict keyed on fact_key; status='active' rows are
+    -- what the retrieval merges. Hard deletes are forbidden — the
+    -- "forget X" intent writes 'user_deleted' instead.
+    CREATE TABLE IF NOT EXISTS live_assist_user_profile (
+      id TEXT PRIMARY KEY,
+      fact_key TEXT NOT NULL,
+      value TEXT NOT NULL,
+      confidence REAL NOT NULL DEFAULT 0.7,
+      status TEXT NOT NULL DEFAULT 'active',
+      first_seen TEXT NOT NULL,
+      last_confirmed TEXT NOT NULL,
+      source_session TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_live_assist_profile_active ON live_assist_user_profile(status, fact_key);
   `);
 
   // Migration: add user_id column if missing (for existing databases)
