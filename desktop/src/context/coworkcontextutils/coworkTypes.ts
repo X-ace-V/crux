@@ -48,6 +48,11 @@ export interface CoworkContextType {
   clearToolEvents: () => void;
   clearFileDiffs: () => void;
 
+  // Fetches a session's messages/tools/diffs and swaps the active session.
+  // Used in overlay mode — no URL to navigate to, so the URL-sync effect
+  // (which bails in overlay) can't drive session changes from the search modal.
+  loadSession: (id: string) => Promise<void>;
+
   selectedModel: SelectedModel | null;
   setSelectedModel: (model: SelectedModel | null) => void;
   availableProviders: ProviderStatus[] | null;

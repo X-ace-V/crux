@@ -188,7 +188,11 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
     if (mode === 'live-assist') {
       liveAssist.resumeSession(id);
     } else {
-      try { (cowork as any).session?.loadSession?.(id); } catch { /* ignore */ }
+      // Previously tried (cowork as any).session?.loadSession — that path
+      // never existed on the context value, so the click was a silent no-op.
+      // loadSession is now a first-class context method; await so errors
+      // surface instead of being swallowed by the old try/catch.
+      void cowork.loadSession(id);
     }
     onClose();
   }, [mode, liveAssist, cowork, onClose]);
