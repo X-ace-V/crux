@@ -258,7 +258,15 @@ function createWindow() {
     transparent: false,
     backgroundColor: '#141414',
     show: false,
-    icon: path.join(__dirname, '../build/icon-24.png'),
+    icon: path.join(
+      __dirname,
+      '../build/',
+      process.platform === 'win32'
+        ? 'icon.ico'
+        : process.platform === 'darwin'
+          ? 'icon.icns'
+          : 'icon.png'
+    ),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
