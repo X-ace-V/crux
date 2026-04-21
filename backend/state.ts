@@ -105,6 +105,10 @@ export interface SessionState {
   wasCancelled: boolean;
   // Set after fetch failed so handleSessionIdle can cancel it if OpenCode recovers naturally
   fetchFailedWatchdog: ReturnType<typeof setTimeout> | null;
+  // Flipped by destroyExtensionSession before killing the opencode process — lets in-flight
+  // callers (firePrompt retry loop, the 'close' handler) distinguish intentional shutdown
+  // from a real crash and stop retrying against a dead port.
+  isShuttingDown: boolean;
 }
 
 // ── Event Buffer (network resilience) ──
@@ -166,6 +170,7 @@ export const createSessionState = (
   lastTokenBreakdown: null,
   wasCancelled: false,
   fetchFailedWatchdog: null,
+  isShuttingDown: false,
 });
 
 export const globalState: GlobalState = {

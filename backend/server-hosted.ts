@@ -131,6 +131,9 @@ const getRateLimitRetryAfterSeconds = (ttlMs?: number): number => {
 const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: number, elapsedMs: number): void => {
   // SSE 401s are expected when the frontend hasn't authenticated yet — suppress to avoid log spam
   if (statusCode === 401 && requestUrl === '/api/events') return;
+  // MCP clients probe the chrome-mcp endpoint with GET before falling back to POST;
+  // the route returns 405 by design. Suppress so access logs aren't noisy with expected probes.
+  if (statusCode === 405 && requestMethod === 'GET' && requestUrl === '/api/chrome-mcp') return;
 
   const logLine = `${requestMethod} ${requestUrl} ${statusCode} ${elapsedMs}ms`;
   // Production stdout stays clean: only failures (4xx/5xx) print at info+ levels.

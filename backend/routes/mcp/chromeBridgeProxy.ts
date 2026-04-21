@@ -385,6 +385,72 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
         return;
       }
 
+      // Cold-start orphan: backend restarted but the bridge still holds a
+      // transport from the previous process, and we have no cache to replay.
+      // Send DELETE to reset the bridge's singleton, then retry the initialize
+      // once. Without this, every extension session after a backend restart
+      // fails MCP registration → chrome-browser tools never load on the
+      // OpenCode side → the model hallucinates tool names trying to use them.
+      if (bridgeRes.status === 500 && method === 'initialize'
+          && bodyText.includes('Already connected to a transport')
+          && !sharedInitCache) {
+        proxyLog.warn('Bridge rejected initialize and no cache exists — resetting bridge singleton and retrying');
+        try {
+          await axios.delete(BRIDGE_MCP_URL, { timeout: BRIDGE_DELETE_TIMEOUT_MS, validateStatus: () => true });
+        } catch (err: any) {
+          proxyLog.warn(`Bridge reset DELETE failed (continuing anyway): ${err?.message}`);
+        }
+
+        const retryHeaders: Record<string, string> = {
+          'Content-Type': 'application/json',
+          'Accept': req.headers.accept as string || 'application/json, text/event-stream',
+        };
+        if (req.headers['mcp-protocol-version']) retryHeaders['mcp-protocol-version'] = req.headers['mcp-protocol-version'] as string;
+
+        const retryRes = await axios.post(BRIDGE_MCP_URL, body, {
+          headers: retryHeaders,
+          timeout: BRIDGE_REQUEST_TIMEOUT_MS,
+          responseType: 'stream',
+          validateStatus: () => true,
+        });
+
+        const retryChunks: Buffer[] = [];
+        for await (const chunk of retryRes.data) retryChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        const retryBodyText = Buffer.concat(retryChunks).toString();
+        const retryContentType = (retryRes.headers['content-type'] as string) || '';
+        const retrySessionId = (retryRes.headers['mcp-session-id'] as string) || '';
+
+        if (retryRes.status < 400) {
+          const initResult = extractInitRpcResult(retryBodyText);
+          if (initResult && retrySessionId) {
+            sharedInitCache = { rpcResult: initResult, sessionId: retrySessionId, timestamp: Date.now() };
+            proxyLog.info(`Bridge reset recovered — initialize succeeded and cached (session ${retrySessionId.slice(0, 8)}…)`);
+          }
+        } else {
+          proxyLog.warn(`Bridge reset retry still failed with ${retryRes.status}: ${retryBodyText.slice(0, 200).replace(/\s+/g, ' ')}`);
+        }
+
+        reply.code(retryRes.status);
+        for (const [key, value] of Object.entries(retryRes.headers)) {
+          if (key.toLowerCase() === 'transfer-encoding') continue;
+          if (value) reply.header(key, value as string);
+        }
+        if (retryContentType.includes('text/event-stream')) {
+          reply.hijack();
+          const raw = reply.raw;
+          raw.writeHead(retryRes.status, {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            'Connection': 'keep-alive',
+            'mcp-session-id': retrySessionId,
+          });
+          raw.write(retryBodyText);
+          raw.end();
+          return;
+        }
+        return reply.send(retryBodyText);
+      }
+
       // If the bridge tells us the session id is unknown (bridge restart,
       // session expired), invalidate our cache so the next initialize
       // actually hits the bridge and seeds a fresh one.

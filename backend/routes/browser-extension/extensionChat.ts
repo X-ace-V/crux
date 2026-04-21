@@ -202,9 +202,16 @@ export const actRoute = async (
     }
     promptParts.push({ type: 'text', text: instruction });
 
-    // Fire prompt (non-blocking) with retry for transient fetch failures
+    // Fire prompt (non-blocking) with retry for transient fetch failures.
+    // Retries are only worthwhile while the session is still alive — if the opencode
+    // process was intentionally killed (session rotation in extensionSessionManager),
+    // the port stays dead and more retries just delay the error surfacing.
     const firePrompt = async (retries = 2) => {
       for (let attempt = 0; attempt <= retries; attempt++) {
+        if (sessionState.isShuttingDown || !sessionState.serverProcess) {
+          log.info(`Skipping prompt dispatch — session ${sessionId} was torn down before request could start`);
+          return;
+        }
         try {
           await sessionState.client!.session.prompt({
             path: { id: sessionState.opencodeSession!.id },
@@ -215,6 +222,10 @@ export const actRoute = async (
           });
           return;
         } catch (err: any) {
+          if (sessionState.isShuttingDown || !sessionState.serverProcess) {
+            log.info(`Prompt aborted — session ${sessionId} shut down mid-request`);
+            return;
+          }
           const isTransient = err?.message?.includes('fetch failed') || err?.cause?.code === 'ECONNREFUSED';
           if (isTransient && attempt < retries) {
             log.warn(`Prompt fetch failed (attempt ${attempt + 1}/${retries + 1}), retrying in ${(attempt + 1) * 500}ms...`);

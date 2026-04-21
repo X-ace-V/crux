@@ -32,8 +32,15 @@ import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 const log = createLogger('EXT-SESSION-MGR');
 const BROWSER_PLUGIN_URL = new URL('../../custom-plugin/browser-tools.ts', import.meta.url).href;
 const OPENCODE_MCP_TIMEOUT_MS = 120000;
-const OPENCODE_STARTUP_GRACE_MS = 10000;
+// Fallback resolve window if opencode's stdout never prints "http://". Healthy cold starts
+// emit the URL within ~2s on dev machines; 4s covers the slow path without blocking first-
+// message latency when stdout detection silently misses the match.
+const OPENCODE_STARTUP_GRACE_MS = 4000;
 const BRIDGE_INITIAL_RESPAWN_TIMEOUT_MS = 15000;
+// Grace window for destroyExtensionSession to let an in-flight prompt unwind via abort()
+// before we kill the opencode process. Without it the fetch dies mid-request and surfaces
+// as "TypeError: fetch failed" in the chat handler.
+const DESTROY_IN_FLIGHT_ABORT_GRACE_MS = 300;
 const BRIDGE_READY_POLL_INTERVAL_MS = 500;
 const EXTENSION_MCP_TIMEOUT_MS = 30000;
 
@@ -157,7 +164,14 @@ const startExtensionOpencodeServer = (
     });
 
     serverProcess.on('close', (exitCode: number | null) => {
-      log.warn(`Agent OpenCode exited (code ${exitCode}) for session ${sessionState.sessionId}`);
+      // Intentional shutdown (destroyExtensionSession flipped isShuttingDown before signalling)
+      // produces exitCode=null from the signal. Log at info so the access logs aren't littered
+      // with warn-level lines for expected session rotation.
+      if (sessionState.isShuttingDown) {
+        log.info(`Agent OpenCode shut down cleanly for session ${sessionState.sessionId}`);
+      } else {
+        log.warn(`Agent OpenCode exited (code ${exitCode}) for session ${sessionState.sessionId}`);
+      }
       sessionState.serverProcess = null;
       sessionState.client = null;
       extensionState.usedPorts.delete(sessionState.port);
@@ -448,21 +462,41 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
     body: { name: 'chrome-browser', config: chromeMcpConfig as any },
   }).catch(() => {});
 
-  await sessionState.client.mcp.connect({ path: { name: 'chrome-browser' } });
+  // mcp.connect() on OpenCode's side returns 200 even when the bridge's initialize
+  // failed with 500 — the tool registry just ends up empty. We verify via tool.ids()
+  // below, and if zero chrome-browser tools appear, retry once. Without this retry,
+  // the session silently starts up without any browser tools and the model flails
+  // on invented tool names (chrome_navigate, mcp_chrome-browser_chrome_navigate, etc.).
+  const connectAndVerify = async (): Promise<string[]> => {
+    await sessionState.client!.mcp.connect({ path: { name: 'chrome-browser' } });
+    try {
+      const result = await sessionState.client!.tool.ids();
+      const allTools: string[] = (result.data as string[]) || [];
+      return allTools.filter(toolId => toolId.startsWith('mcp_chrome-browser_') || toolId.startsWith('chrome-browser_'));
+    } catch {
+      return [];
+    }
+  };
+
+  let chromeMcpTools = await connectAndVerify();
+  if (chromeMcpTools.length === 0) {
+    log.warn('Chrome MCP connect returned zero chrome-browser tools — retrying once');
+    await new Promise(resolve => setTimeout(resolve, 500));
+    chromeMcpTools = await connectAndVerify();
+  }
+
+  if (chromeMcpTools.length === 0) {
+    log.error('Chrome MCP registration failed — no chrome-browser tools visible to OpenCode. Browser tasks will not work this session.');
+    // Deliberately do NOT add to connectedMcpIds — downstream analytics + teardown
+    // should treat this session as having no MCP.
+    return;
+  }
+
   sessionState.connectedMcpIds.add('chrome-browser');
+  log.info(`Chrome MCP registered ${chromeMcpTools.length} tools for session ${sessionState.sessionId}`);
 
   if (sessionState.opencodeSession) {
     try {
-      let browserToolListBlock = '';
-      try {
-        const result = await sessionState.client.tool.ids();
-        const allTools: string[] = (result.data as string[]) || [];
-        const chromeMcpTools = allTools.filter(toolId => toolId.startsWith('mcp_chrome-browser_') || toolId.startsWith('chrome-browser_'));
-        if (chromeMcpTools.length > 0) {
-          browserToolListBlock = chromeMcpTools.map(toolId => `- ${toolId}`).join('\n');
-        }
-      } catch {}
-
       // This message is the **authoritative** source for tool identifiers in
       // this session. browserPrompt.ts Article IV uses short names like
       // `chrome_screenshot` for readability, but the real tool registry uses
@@ -470,9 +504,8 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
       // especially hallucinates toward the shorter form and we get "Invalid
       // Tool" loops. Spell the rule out, list the exact names, and call out
       // the common denied tools so the model stops retrying them.
-      const toolsBlock = browserToolListBlock
-        ? `You MUST use these EXACT tool identifiers (copy the full string, do NOT shorten, strip prefixes, or abbreviate):\n${browserToolListBlock}\n\n`
-        : '';
+      const browserToolListBlock = chromeMcpTools.map(toolId => `- ${toolId}`).join('\n');
+      const toolsBlock = `You MUST use these EXACT tool identifiers (copy the full string, do NOT shorten, strip prefixes, or abbreviate):\n${browserToolListBlock}\n\n`;
 
       const injection =
         `[System] Chrome Browser MCP connected. You now have full browser control.\n\n` +
@@ -575,6 +608,24 @@ export const destroyExtensionSession = async (sessionId: string): Promise<void> 
       user_id: extensionSession.userId,
       session_id: sessionId,
     });
+  }
+
+  // Flag shutdown BEFORE any teardown so concurrent callers (firePrompt retries,
+  // the 'close' handler) can short-circuit instead of logging crashes.
+  if (extensionSession.opencodeState) {
+    extensionSession.opencodeState.isShuttingDown = true;
+  }
+
+  // If a chat turn is in flight, ask opencode to abort before we kill the server.
+  // Without this, the in-flight fetch in extensionChat.firePrompt dies mid-request
+  // and surfaces as "TypeError: fetch failed" — a spurious error for an action
+  // that was actually an intentional shutdown.
+  const sessionState = extensionSession.opencodeState;
+  if (sessionState?.client && sessionState.opencodeSession && extensionSession.activeRequestId) {
+    try {
+      await sessionState.client.session.abort({ path: { id: sessionState.opencodeSession.id } });
+    } catch { /* abort is best-effort on teardown */ }
+    await new Promise((resolve) => setTimeout(resolve, DESTROY_IN_FLIGHT_ABORT_GRACE_MS));
   }
 
   if (extensionSession.opencodeState?.eventAbortController) {
