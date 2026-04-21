@@ -41,6 +41,15 @@ interface OverlayInputBoxProps {
 
 const MIN_BOX_H = 48;
 const MAX_BOX_H = 200;
+// Persona editor needs more vertical room — a 3000-char body can easily run
+// 30+ lines. Capped separately from the normal input so we don't make every
+// chat message box huge.
+const PERSONA_MAX_BOX_H = 340;
+// Textarea-specific minimum so the editor opens at a usable size even with
+// empty content (the pill's total height = this + chrome).
+const PERSONA_TEXTAREA_MIN_H = 80;
+const PERSONA_MAX_CHARS = 3000;
+const PERSONA_WARN_CHARS = 2800;
 
 // Rotating status copy shown in the input pill while Live Assist is listening
 // idle — each phrase answers "what's happening right now" in plain language
@@ -114,6 +123,13 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   } = useCowork();
 
   const [inputText, setInputText] = useState('');
+  // Persona editor draft — separate from inputText so the chat draft isn't
+  // clobbered while the user is defining the agent's persona. Seeded from
+  // currentPersona when the editor opens; discarded on cancel (per spec:
+  // nothing is saved unless the user clicks Save).
+  const [personaDraft, setPersonaDraft] = useState('');
+  const [isPersonaSaving, setIsPersonaSaving] = useState(false);
+  const personaTextareaRef = useRef<HTMLTextAreaElement>(null);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isEffortMenuOpen, setIsEffortMenuOpen] = useState(false);
@@ -192,6 +208,27 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const liveAssist = useLiveAssistContextOptional();
   const liveActive = !!liveAssist?.isLive;
   const liveResolved = liveAssist?.resolvedProvider ?? null;
+  const isEditingPersona = !!(liveAssist && liveAssist.isEditingPersona);
+
+  // Seed the draft when the editor opens; focus the textarea so the user can
+  // type immediately. On close we clear the draft AND reset boxHeight so the
+  // pill snaps back to its compact form — otherwise the auto-resize effect's
+  // "normal path" can't measure (textarea is unmounted in live mode) and the
+  // pill stays enlarged.
+  const editorOpenRef = useRef(false);
+  useEffect(() => {
+    if (isEditingPersona && !editorOpenRef.current) {
+      editorOpenRef.current = true;
+      setPersonaDraft(liveAssist?.currentPersona ?? '');
+      // Focus after the DOM has rendered the textarea in the next frame.
+      queueMicrotask(() => personaTextareaRef.current?.focus());
+    } else if (!isEditingPersona && editorOpenRef.current) {
+      editorOpenRef.current = false;
+      setPersonaDraft('');
+      setIsPersonaSaving(false);
+      setBoxHeight(MIN_BOX_H);
+    }
+  }, [isEditingPersona, liveAssist?.currentPersona]);
 
   // Capture activity — true while a partial transcript or frame-ack is flowing.
   // Freezes the rotating copy and drives the pill halo.
@@ -346,6 +383,27 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
   // --- Auto-resize textarea ---
   useEffect(() => {
+    // Persona mode: mirror the normal-input trick — set the textarea's
+    // height to 'auto' to force it to its content height, read scrollHeight,
+    // then write the clamped value back as an explicit inline height. This
+    // avoids the flex-1 trap where the textarea's stretched height masks
+    // the real content size. Pill height is derived from the textarea
+    // height + a fixed chrome budget (header + footer + paddings).
+    if (isEditingPersona) {
+      const pta = personaTextareaRef.current;
+      if (!pta) return;
+      pta.style.height = 'auto';
+      const contentH = pta.scrollHeight;
+      const CHROME = 80;
+      const textareaH = Math.max(
+        PERSONA_TEXTAREA_MIN_H,
+        Math.min(contentH, PERSONA_MAX_BOX_H - CHROME),
+      );
+      pta.style.height = `${textareaH}px`;
+      setBoxHeight(textareaH + CHROME);
+      return;
+    }
+
     const textarea = textareaRef.current;
     if (!textarea) return;
 
@@ -361,7 +419,44 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
     const needed = Math.max(MIN_BOX_H, Math.min(scrollH + 20, MAX_BOX_H));
     setBoxHeight(needed);
-  }, [inputText]);
+  }, [inputText, personaDraft, isEditingPersona]);
+
+  // Persona editor handlers. Save trims + sends to the hook; Cancel discards.
+  // Enter inserts a newline by default (no interception) per spec.
+  const handlePersonaCancel = useCallback(() => {
+    liveAssist?.cancelEditingPersona();
+  }, [liveAssist]);
+
+  const handlePersonaSave = useCallback(async () => {
+    if (!liveAssist || isPersonaSaving) return;
+    setIsPersonaSaving(true);
+    try {
+      await liveAssist.savePersona(personaDraft);
+    } finally {
+      setIsPersonaSaving(false);
+    }
+  }, [liveAssist, personaDraft, isPersonaSaving]);
+
+  const handlePersonaKeyDown = useCallback((e: React.KeyboardEvent) => {
+    // Esc closes the editor without saving — matches the spec.
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      handlePersonaCancel();
+    }
+    // Enter intentionally NOT intercepted: default behavior inserts a newline.
+  }, [handlePersonaCancel]);
+
+  const handlePersonaChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const next = e.target.value;
+    // Hard-cap in the UI as a belt-and-braces measure — the backend
+    // enforces the real 3000-char limit. Slice (not reject) so paste of a
+    // long block still populates up to the cap.
+    if (next.length > PERSONA_MAX_CHARS) {
+      setPersonaDraft(next.slice(0, PERSONA_MAX_CHARS));
+    } else {
+      setPersonaDraft(next);
+    }
+  }, []);
 
   const handleSend = useCallback(async () => {
     if (!canSend) return;
@@ -579,7 +674,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         })()}
 
         <div
-          style={{ height: isIdle ? boxHeight : MIN_BOX_H }}
+          style={{ height: (isIdle || isEditingPersona) ? boxHeight : MIN_BOX_H }}
           className={`
             relative z-10 w-full rounded-[26px] flex flex-col overflow-hidden
             overlay-frost
@@ -587,7 +682,74 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             transition-[height] duration-100 ease-out
           `}
         >
-          {/* Input row */}
+          {isEditingPersona ? (
+            // Persona editor: column layout — header · textarea · footer.
+            // The textarea drives the pill's height (scrollHeight → inline
+            // height in the effect), so typing grows the box line-by-line
+            // exactly like the normal input pill. Internal scroll kicks in
+            // once we hit PERSONA_MAX_BOX_H.
+            <div className="flex flex-col w-full px-3 pt-2 pb-2 gap-1.5">
+              <div className="flex items-center justify-between text-[10px] font-family-satoshi text-white/50 shrink-0">
+                <span>Editing persona · Esc to cancel</span>
+                <span
+                  style={{
+                    color: personaDraft.length >= PERSONA_WARN_CHARS ? '#f87171' : undefined,
+                  }}
+                >
+                  {personaDraft.length} / {PERSONA_MAX_CHARS}
+                </span>
+              </div>
+              <textarea
+                ref={personaTextareaRef}
+                placeholder="Describe how the assistant should talk, what to focus on, what to avoid…"
+                value={personaDraft}
+                onChange={handlePersonaChange}
+                onKeyDown={handlePersonaKeyDown}
+                maxLength={PERSONA_MAX_CHARS}
+                rows={1}
+                className="
+                  w-full bg-transparent resize-none outline-none
+                  text-sm font-family-satoshi
+                  placeholder-white/40
+                  text-white
+                  no-scrollbar
+                "
+                style={{
+                  lineHeight: '20px',
+                  overflowY: boxHeight >= PERSONA_MAX_BOX_H ? 'auto' : 'hidden',
+                }}
+              />
+              <div className="flex items-center justify-end gap-1.5 shrink-0">
+                <button
+                  onClick={handlePersonaCancel}
+                  disabled={isPersonaSaving}
+                  className={`
+                    px-3 py-1.5 rounded-lg
+                    text-xs font-family-satoshi text-white
+                    bg-white/10 hover:bg-white/15 transition-colors
+                    ${isPersonaSaving ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+                  `}
+                  title="Discard changes"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handlePersonaSave}
+                  disabled={isPersonaSaving}
+                  className={`
+                    px-3 py-1.5 rounded-lg
+                    text-xs font-family-satoshi text-white
+                    bg-white/20 hover:bg-white/25 transition-colors
+                    ${isPersonaSaving ? 'opacity-60 cursor-wait' : 'cursor-pointer'}
+                  `}
+                  title="Save persona (empty saves erase)"
+                >
+                  {isPersonaSaving ? 'Saving…' : 'Save'}
+                </button>
+              </div>
+            </div>
+          ) : (
+          // Input row
           <div className="flex items-stretch gap-2 px-2 py-2 flex-1 min-h-0">
             {/* Unified capsule: [+ | MCP icon (hover→X)].
                 Stays visible in idle AND waiting-for-first-token states.
@@ -846,6 +1008,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               </button>
             )}
           </div>
+          )}
 
         </div>
       </div>

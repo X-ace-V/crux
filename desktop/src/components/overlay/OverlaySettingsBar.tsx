@@ -11,6 +11,7 @@ import WorkspaceWhite from '../../assets/workspace-white.svg';
 import BuildIcon from '../../assets/build.svg';
 import PlanIcon from '../../assets/plan.svg';
 import StreamWhite from '../../assets/stream-white.svg';
+import PersonaIcon from '../../assets/persona.svg';
 import OverlayConfirmDialog from './OverlayConfirmDialog';
 import OverlaySearchModal from './OverlaySearchModal';
 
@@ -224,6 +225,33 @@ const OverlaySettingsBar = ({
               alt="Live assist"
               className="w-4 h-4"
               style={liveActive
+                ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
+                : undefined}
+            />
+          </button>
+        )}
+
+        {/* Persona editor — overlay + live-assist only. Click toggles an
+            in-pill editor where the user defines the agent's voice/style
+            for this session. Blue filter signals that a persona is active.
+            Gated on currentSessionId so users can't open it during the brief
+            "connecting" window before the backend has assigned a session. */}
+        {liveActive && liveAssist && liveAssist.currentSessionId && (
+          <button
+            onClick={() => {
+              if (liveAssist.isEditingPersona) liveAssist.cancelEditingPersona();
+              else liveAssist.startEditingPersona();
+            }}
+            className={iconBtnClass}
+            title={liveAssist.currentPersona
+              ? 'Edit session persona (active)'
+              : 'Set session persona'}
+          >
+            <img
+              src={PersonaIcon}
+              alt="Persona"
+              className="w-4 h-4"
+              style={(liveAssist.currentPersona || liveAssist.isEditingPersona)
                 ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
                 : undefined}
             />

@@ -27,9 +27,11 @@ export type LiveAssistEvent =
   | { type: 'hint-token'; text: string }
   | { type: 'hint-end'; usd: number; inputTokens: number; outputTokens: number; stopReason: string }
   | { type: 'cost'; usdSession: number }
-  | { type: 'session-ready'; sessionId: string; title: string | null; messages: LiveAssistHistoryMessage[] }
+  | { type: 'session-ready'; sessionId: string; title: string | null; messages: LiveAssistHistoryMessage[]; persona: string | null }
   | { type: 'title-update'; sessionId: string; title: string }
   | { type: 'audio-paused'; paused: boolean }
+  | { type: 'persona-editing'; editing: boolean }
+  | { type: 'persona-updated'; sessionId: string; persona: string | null }
   | { type: 'retrying'; attempt: number; maxAttempts: number; nextWaitMs: number }
   | { type: 'vad'; active: boolean };
 
@@ -219,6 +221,18 @@ export class LiveAssistClient {
     this.sendJson({ type: paused ? 'pause-audio' : 'resume-audio' });
   }
 
+  /** Tell the backend the persona editor is open/closed. Pauses hint dispatch while open. */
+  setPersonaEditing(editing: boolean): void {
+    this.sendJson({ type: editing ? 'persona-edit-start' : 'persona-edit-end' });
+  }
+
+  /** Signal the running session to re-read the persona from the DB after a
+   *  REST PUT. The payload intentionally carries no body — the backend does
+   *  not trust values arriving over WS for persona content. */
+  updatePersona(): void {
+    this.sendJson({ type: 'persona-update' });
+  }
+
   private sendJson(obj: unknown): void {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
     try { this.ws.send(JSON.stringify(obj)); } catch { /* ignore */ }
@@ -333,6 +347,17 @@ export class LiveAssistClient {
             content: String(m.content || ''),
             timestamp: String(m.timestamp || ''),
           })) : [],
+          persona: typeof msg.persona === 'string' && msg.persona.length > 0 ? msg.persona : null,
+        });
+        break;
+      case 'persona-editing':
+        this.emit({ type: 'persona-editing', editing: !!msg.editing });
+        break;
+      case 'persona-updated':
+        this.emit({
+          type: 'persona-updated',
+          sessionId: String(msg.sessionId || ''),
+          persona: typeof msg.persona === 'string' && msg.persona.length > 0 ? msg.persona : null,
         });
         break;
       case 'title-update':

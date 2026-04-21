@@ -23,6 +23,7 @@ import {
   saveLiveAssistPrefs,
   listLiveAssistSessions,
   deleteLiveAssistSession,
+  saveLiveAssistSessionPersona,
   type LiveAssistSessionListing,
 } from '../api/liveAssistApi';
 import { useCowork } from '../context/CoworkContext';
@@ -82,6 +83,20 @@ export interface UseLiveAssistReturn {
   toggleBubbleHidden: () => void;
   /** Active retry status when the LLM dispatch is being re-attempted; null otherwise. */
   retryStatus: { attempt: number; maxAttempts: number } | null;
+  /** Per-session persona (null if none set). Loaded on resume, cleared on new. */
+  currentPersona: string | null;
+  /** True while the persona editor is open inside the input pill. Pauses hints. */
+  isEditingPersona: boolean;
+  /** Open the persona editor — signals backend to suppress dispatch. */
+  startEditingPersona: () => void;
+  /** Close the editor WITHOUT saving. The typed draft is discarded by the UI. */
+  cancelEditingPersona: () => void;
+  /**
+   * Save a persona. Empty/whitespace input erases the persona. Persists via
+   * REST, pushes the canonical value to the running session over WS, closes
+   * the editor. Returns the canonical value (null if erased).
+   */
+  savePersona: (text: string) => Promise<string | null>;
   /** Start a fresh live session (drops the current if empty). */
   newSession: () => void;
   /** Load a past session and adopt it for further turns. */
@@ -123,6 +138,8 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const [audioPaused, setAudioPaused] = useState(false);
   const [bubbleHidden, setBubbleHidden] = useState(false);
   const [retryStatus, setRetryStatus] = useState<{ attempt: number; maxAttempts: number } | null>(null);
+  const [currentPersona, setCurrentPersona] = useState<string | null>(null);
+  const [isEditingPersona, setIsEditingPersona] = useState(false);
 
   const clientRef = useRef<LiveAssistClient | null>(null);
   // Transcript lines accumulate here between hints. They get folded into ONE
@@ -304,8 +321,17 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         currentAssistantIdRef.current = null;
         setVisionMessageIds(new Set());
         setCostUsd(0);
+        // Adopt the persona that belongs to this session (null on new session).
+        setCurrentPersona(ev.persona);
+        setIsEditingPersona(false);
         break;
       }
+      case 'persona-editing':
+        setIsEditingPersona(ev.editing);
+        break;
+      case 'persona-updated':
+        setCurrentPersona(ev.persona);
+        break;
       case 'title-update': {
         if (ev.sessionId === currentSessionId) setSessionTitle(ev.title);
         break;
@@ -467,6 +493,8 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     setAudioPaused(false);
     setBubbleHidden(false);
     setRetryStatus(null);
+    setCurrentPersona(null);
+    setIsEditingPersona(false);
     setState('idle');
   }, []);
 
@@ -544,6 +572,54 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     setBubbleHidden((prev) => !prev);
   }, []);
 
+  // ── Persona editor ──
+  // `start` and `cancel` only flip a state flag + send a WS signal so the
+  // backend pauses dispatch; no persistence. The editor textarea draft lives
+  // in the input pill component and is discarded on cancel by design.
+
+  const startEditingPersona = useCallback((): void => {
+    setIsEditingPersona(true);
+    clientRef.current?.setPersonaEditing(true);
+  }, []);
+
+  const cancelEditingPersona = useCallback((): void => {
+    setIsEditingPersona(false);
+    clientRef.current?.setPersonaEditing(false);
+  }, []);
+
+  const savePersona = useCallback(async (text: string): Promise<string | null> => {
+    const sessionId = currentSessionId;
+    if (!sessionId) {
+      // No active session id yet — shouldn't happen since the editor is only
+      // reachable after session-ready. Close the editor defensively.
+      setIsEditingPersona(false);
+      clientRef.current?.setPersonaEditing(false);
+      return null;
+    }
+    const raw = text ?? '';
+    // "Saved blank = erase" semantics — we send null for empty/whitespace.
+    const trimmed = raw.trim();
+    const payload = trimmed.length === 0 ? null : trimmed;
+    try {
+      const res = await saveLiveAssistSessionPersona(sessionId, payload);
+      const canonical = res.persona;
+      setCurrentPersona(canonical);
+      // Tell the running session to refresh its in-memory persona AND close
+      // the editor pause. Order matters: persona-update first so the next
+      // dispatch uses the new value; persona-edit-end second so dispatch can
+      // resume with the fresh value already loaded.
+      clientRef.current?.updatePersona();
+      clientRef.current?.setPersonaEditing(false);
+      setIsEditingPersona(false);
+      return canonical;
+    } catch (err: unknown) {
+      setError(toUiError('INTERNAL', extractErrorMessage(err, 'Could not save persona.')));
+      // Keep the editor open so the user can retry or cancel — don't silently
+      // lose their text on a failed save.
+      return currentPersona;
+    }
+  }, [currentSessionId, currentPersona]);
+
   const dismissError = useCallback(() => setError(null), []);
 
   // Push main-agent provider changes to a running session
@@ -569,6 +645,8 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     error, resolvedProvider, costUsd,
     currentSessionId, sessionTitle, audioPaused, bubbleHidden,
     retryStatus,
+    currentPersona, isEditingPersona,
+    startEditingPersona, cancelEditingPersona, savePersona,
     start, stop, toggle, manualTrigger, setProviderPref,
     newSession, resumeSession, listSessions, deleteSession,
     sendTypedMessage, toggleAudioPause, toggleBubbleHidden,

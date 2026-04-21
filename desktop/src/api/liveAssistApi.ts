@@ -56,3 +56,18 @@ export const fetchLiveAssistSession = async (id: string): Promise<LiveAssistMess
 export const deleteLiveAssistSession = async (id: string): Promise<void> => {
   await api.delete(`/live-assist/sessions/${encodeURIComponent(id)}`);
 };
+
+/**
+ * Save or erase the per-session persona. Pass null or an empty string to
+ * erase. Backend sanitizes and hard-caps at 3000 chars — responds 400 if the
+ * sanitized value still exceeds the cap. Returns the canonical value.
+ */
+export const saveLiveAssistSessionPersona = async (
+  id: string,
+  persona: string | null,
+): Promise<{ persona: string | null }> => {
+  const { data } = await api.put(`/live-assist/sessions/${encodeURIComponent(id)}/persona`, {
+    persona,
+  });
+  return { persona: data?.persona ?? null };
+};
