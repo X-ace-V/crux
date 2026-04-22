@@ -83,7 +83,7 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
   {
     id: 'remotion',
     name: 'Remotion Video',
-    url: process.env.REMOTION_MCP_URL || 'https://still-feather-l5mwy.run.mcp-use.com/mcp',
+    url: 'https://still-feather-l5mwy.run.mcp-use.com/mcp',
     authType: 'none',
   },
   {

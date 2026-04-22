@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom'
+import { NavLink, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard,
   AlertTriangle,
@@ -6,8 +6,10 @@ import {
   Activity as ActivityIcon,
   Gauge,
   DollarSign,
+  LogOut,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { clearAdminKey } from '../lib/api'
 
 interface NavItem {
   to: string
@@ -29,6 +31,12 @@ const items: NavItem[] = [
  * Hidden entirely on mobile (< md), where the BottomNav takes over.
  */
 export const Sidebar = () => {
+  const navigate = useNavigate()
+  const handleSignOut = () => {
+    clearAdminKey()
+    navigate('/login', { replace: true })
+  }
+
   return (
     <aside className="hidden md:flex w-16 lg:w-60 shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-bg-elev)]">
       {/* Brand */}
@@ -82,6 +90,19 @@ export const Sidebar = () => {
           )
         })}
       </nav>
+
+      {/* Sign out */}
+      <div className="px-2 lg:px-3 py-2 border-t border-[var(--color-border)]">
+        <button
+          type="button"
+          onClick={handleSignOut}
+          title="Sign out"
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-[13px] text-[var(--color-text-dim)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface)] transition-colors cursor-pointer"
+        >
+          <LogOut size={17} strokeWidth={1.75} className="shrink-0 text-[var(--color-text-faint)]" />
+          <span className="hidden lg:inline">Sign out</span>
+        </button>
+      </div>
 
       {/* Live indicator */}
       <div className="px-3 lg:px-5 py-4 border-t border-[var(--color-border)]">

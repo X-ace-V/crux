@@ -11,9 +11,10 @@ cd analytics
 npm install
 cp .env.example .env.development
 # Edit .env.development:
-#   VITE_BACKEND_URL    = http://localhost:3000  (or your hosted backend URL)
-#   VITE_ADMIN_API_KEY  = must match ADMIN_API_KEY in backend/.env
+#   VITE_BACKEND_URL = http://localhost:3000  (or your hosted backend URL)
 ```
+
+The admin key is entered at runtime on the login screen — not stored in env.
 
 ## Run
 
@@ -39,9 +40,19 @@ issues. Just point `VITE_BACKEND_URL` at wherever the backend is running.
 
 ## Auth
 
-Single shared API key in `Authorization: Bearer ${VITE_ADMIN_API_KEY}`. The
-backend's `/admin/*` routes reject anything without the matching key. The key
-lives in `.env.development` (gitignored) and the backend's `.env`.
+On first load you land on `/login`. Enter the admin key (matches `ADMIN_API_KEY`
+in the backend's `.env`) and it's verified against `/admin/overview`. On
+success the key is stored in `sessionStorage` and attached as
+`Authorization: Bearer …` on every subsequent `/admin/*` request.
+
+- Wrong key → "Incorrect key".
+- `sessionStorage` clears when the tab closes, so reopening the dashboard
+  requires re-entering the key. There is also a Sign out button in the sidebar.
+- Any 401 from the backend (e.g., you rotated `ADMIN_API_KEY` server-side)
+  auto-kicks back to `/login`.
+
+The key is never read from environment variables and never baked into the
+build.
 
 ## Architecture
 
