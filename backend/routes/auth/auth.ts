@@ -12,6 +12,7 @@ import { registerForgotPasswordRoutes } from './forgotPassword.js';
 import { registerEmailVerificationRoutes, startPendingSignup } from './emailVerification.js';
 import { registerCompleteSignupRoute } from './completeSignup.js';
 import { prisma } from '../../lib/prisma.js';
+import { primeUserSlugCache } from '../../lib/userSlug.js';
 import { warmMostRecentSessionForUser } from '../../services/browser-extension/extensionSessionManager.js';
 
 const log = createLogger('AUTH');
@@ -75,6 +76,14 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
     config: { rateLimit: rl('auth') },
     async handler(request, reply) {
       const isSignin = request.url.includes('/sign-in/email') && request.method === 'POST';
+      const perfStart = isSignin ? performance.now() : 0;
+      let perfCheckpoint = perfStart;
+      const perfLog = (label: string) => {
+        if (!isSignin) return;
+        const now = performance.now();
+        log.info(`[PERF] ${label}: +${(now - perfCheckpoint).toFixed(1)}ms  (total ${(now - perfStart).toFixed(1)}ms)`);
+        perfCheckpoint = now;
+      };
 
       // ── Pre-check: block unverified email users on sign-in ──
       if (isSignin) {
@@ -82,7 +91,9 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
         if (body?.email) {
           const user = await prisma.user.findUnique({
             where: { email: body.email.toLowerCase().trim() },
+            select: { emailVerified: true },
           });
+          perfLog('email-verified pre-check query');
           if (user && !user.emailVerified) {
             return reply.status(403).send({
               code: 'EMAIL_NOT_VERIFIED',
@@ -109,6 +120,7 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
       });
 
       const response = await auth.handler(req);
+      perfLog('better-auth handler (incl. scrypt + DB lookups)');
       const responseText = response.body ? await response.text() : null;
 
       // ── Normal response ──
@@ -131,10 +143,14 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
               event.record('user.signed_up', { method: request.url.split('/sign-up/')[1]?.split('?')[0] }, { user_id: json.user.id });
             } else if (request.url.includes('/sign-in/')) {
               event.record('user.signed_in', { method: request.url.split('/sign-in/')[1]?.split('?')[0] }, { user_id: json.user.id });
-              // Pre-spawn OpenCode for the user's most-recent extension session so
-              // the first message after login lands on a warm server.
               if (json.user.slug) {
-                warmMostRecentSessionForUser(json.user.slug, json.user.id).catch(() => {});
+                const { id: userId, slug } = json.user;
+                // Cache prime — next call (/api/local-token/issue) hits requireAuth → resolveUserSlug; without this it would pay a Neon round-trip
+                primeUserSlugCache(userId, slug);
+                // Pre-spawn OpenCode so the first message after login lands on a warm server — deferred so its sync prelude never runs before response flush
+                setImmediate(() => {
+                  warmMostRecentSessionForUser(slug, userId).catch(() => {});
+                });
               }
             }
           } else if (response.status >= 400 && request.url.includes('/sign-in/')) {
@@ -142,6 +158,7 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
           }
 
           reply.send(JSON.stringify(json));
+          perfLog('response serialized + sent');
         } catch {
           // Not JSON (e.g. HTML redirect) — send as-is
           reply.send(responseText);
