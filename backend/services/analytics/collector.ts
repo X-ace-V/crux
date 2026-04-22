@@ -12,7 +12,13 @@
 // Before any sink is registered, dispatch is a no-op. This matches the
 // current "graceful degradation when ANALYTICS_DATABASE_URL is unset"
 // behavior — the backend keeps running, writes just vanish.
+//
+// Dev mode short-circuits everything: when NODE_ENV=development, dispatches
+// and lifecycle hooks are no-ops so nothing touches the analytics DB. Keeps
+// the dashboard clean of local-development churn. Any kind of event, error,
+// or HTTP record — regardless of level — is dropped in dev.
 
+import { isDev } from '../../config/env.js';
 import type { PendingEvent } from './event.js';
 import type { ErrorContext } from './errorTracker.js';
 import type { HttpRecord } from './httpTracker.js';
@@ -55,6 +61,7 @@ export const registerCollector = (reg: CollectorRegistration): void => {
 
 // ── Dispatch proxies (called by public-API files) ──
 export const dispatchEvent = (event: PendingEvent): void => {
+  if (isDev) return;
   eventSink?.(event);
 };
 
@@ -63,26 +70,32 @@ export const dispatchError = async (
   err: Error,
   ctx: ErrorContext,
 ): Promise<void> => {
+  if (isDev) return;
   if (errorSink) await errorSink(fingerprint, err, ctx);
 };
 
 export const dispatchHttp = async (req: HttpRecord): Promise<void> => {
+  if (isDev) return;
   if (httpSink) await httpSink(req);
 };
 
 // ── Lifecycle proxies (called by server.ts startup/shutdown) ──
 export const initAnalytics = async (): Promise<void> => {
+  if (isDev) return;
   if (onInit) await onInit();
 };
 
 export const flushAnalyticsNow = async (): Promise<void> => {
+  if (isDev) return;
   if (onFlush) await onFlush();
 };
 
 export const startAnalyticsMaintenance = (): void => {
+  if (isDev) return;
   onStartMaintenance?.();
 };
 
 export const stopAnalyticsMaintenance = (): void => {
+  if (isDev) return;
   onStopMaintenance?.();
 };
