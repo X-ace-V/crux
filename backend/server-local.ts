@@ -271,8 +271,16 @@ process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 // again, and the whole process becomes a self-feeding error loop capped only
 // by the analytics dedupe. Short-circuit on EPIPE so we exit cleanly.
 const isBrokenPipe = (err: unknown): boolean => {
-  const code = (err as { code?: string })?.code;
-  return code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED';
+  // Check message/string form too — upstream loggers sometimes re-wrap the
+  // Error and drop the `code` field, letting EPIPE through the net (this
+  // caused a 221k-error crash loop on 2026-04-19).
+  const e = err as { code?: string; message?: string } | string | null | undefined;
+  const code = (typeof e === 'object' && e) ? e.code ?? '' : '';
+  const msg  = (typeof e === 'object' && e) ? e.message ?? '' : (typeof e === 'string' ? e : '');
+  return code === 'EPIPE'
+      || code === 'ERR_STREAM_DESTROYED'
+      || /\bEPIPE\b/.test(msg)
+      || /broken pipe/i.test(msg);
 };
 
 process.on('uncaughtException', (err) => {

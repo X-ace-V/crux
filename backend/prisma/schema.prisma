@@ -18,8 +18,6 @@ model User {
   updatedAt       DateTime             @updatedAt
   sessions        Session[]
   accounts        Account[]
-  // MCP connector tokens moved to per-user SQLite on each install — see
-  // services/storage/database.ts mcp_connections and services/mcp/localOauthDrain.ts.
 }
 
 model Session {
@@ -64,10 +62,9 @@ model Verification {
   updatedAt  DateTime @updatedAt
 }
 
-// Note: UserMcpConnection was removed here as part of C20 — MCP connector
-// tokens now live in each user's local SQLite (mcp_connections table) so
-// secrets never touch the hosted Postgres. Drop the table on deploy via:
-//   DROP TABLE user_mcp_connections;
+// MCP connector tokens live in each user's local SQLite (mcp_connections table)
+// so secrets never touch the hosted Postgres — see services/storage/database.ts
+// and services/mcp/localOauthDrain.ts.
 
 model ChannelLink {
   id              String    @id @default(cuid())

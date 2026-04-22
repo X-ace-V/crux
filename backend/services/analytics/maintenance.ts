@@ -15,7 +15,7 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('ANALYTICS');
 
-const RETENTION_DAYS = 90;
+const RETENTION_DAYS = 7;
 const DAILY_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const STARTUP_DELAY_MS = 5 * 60 * 1000;  // wait 5 minutes after boot before first run
 

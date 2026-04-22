@@ -48,6 +48,7 @@ import { markAllSessionsDirty } from './services/ai/dailySummary.js';
 import { startSummarySweeper, stopSummarySweeper } from './services/ai/summarySweeper.js';
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
+import { startAuthGc, stopAuthGc } from './lib/authGc.js';
 import { createLogger, setLoggerErrorHandler } from './utils/logger.js';
 import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
 
@@ -382,6 +383,7 @@ await sweepStaleOpencodePorts();
 startPortReconciler();
 await initAnalytics();
 startAnalyticsMaintenance();
+startAuthGc();
 
 // Wire the logger to forward Errors to the analytics errorTracker. Every
 // log.error('msg', err) call now automatically: (1) prints a one-liner to
@@ -411,6 +413,7 @@ const gracefulShutdown = async (signal: string) => {
   stopPortReconciler();
   stopSummarySweeper();
   stopAnalyticsMaintenance();
+  stopAuthGc();
   await flushAnalyticsNow();
   const activeSessionIds = Array.from(globalState.sessions.keys());
   await markAllSessionsDirty(activeSessionIds);
@@ -429,8 +432,16 @@ process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 // EPIPE from a dead parent stdio pipe would otherwise cause log.error below
 // to throw EPIPE again — runaway self-feeding loop. Exit silently on pipe loss.
 const isBrokenPipe = (err: unknown): boolean => {
-  const code = (err as { code?: string })?.code;
-  return code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED';
+  // Check message/string form too — upstream loggers sometimes re-wrap the
+  // Error and drop the `code` field, letting EPIPE through the net (this
+  // caused a 221k-error crash loop on 2026-04-19).
+  const e = err as { code?: string; message?: string } | string | null | undefined;
+  const code = (typeof e === 'object' && e) ? e.code ?? '' : '';
+  const msg  = (typeof e === 'object' && e) ? e.message ?? '' : (typeof e === 'string' ? e : '');
+  return code === 'EPIPE'
+      || code === 'ERR_STREAM_DESTROYED'
+      || /\bEPIPE\b/.test(msg)
+      || /broken pipe/i.test(msg);
 };
 
 process.on('uncaughtException', (err) => {
