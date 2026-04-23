@@ -22,9 +22,23 @@ export interface CheckoutResponse {
   paidAt?: string;
 }
 
+export interface PaymentRow {
+  id: string;
+  amount: number;          // minor units (cents)
+  currency: string;        // ISO 4217
+  status: string;          // 'paid' | 'refunded' | 'disputed'
+  invoiceUrl: string | null;
+  createdAt: string;       // ISO timestamp
+}
+
 export const getBillingStatus = async (): Promise<BillingStatus> => {
   const { data } = await hostedApi.get<BillingStatus>('/api/billing/status');
   return data;
+};
+
+export const getPayments = async (): Promise<PaymentRow[]> => {
+  const { data } = await hostedApi.get<{ payments: PaymentRow[] }>('/api/billing/payments');
+  return data.payments;
 };
 
 export const createCheckout = async (): Promise<CheckoutResponse> => {

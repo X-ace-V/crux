@@ -1,18 +1,54 @@
 /**
- * Top-anchored toast that surfaces "Upgrade to Crux Pro" prompts. Visual
- * language matches WorkspaceToast — pill-shaped, blurred background, accent
- * border — so users recognise it as a lightweight system hint rather than
- * an error.
+ * Top-anchored toast for billing events. Three kinds:
+ *   - info    → upgrade prompts ("Upgrade to Crux Pro to send messages")
+ *   - success → payment confirmed
+ *   - error   → payment didn't confirm, checkout couldn't open, etc.
  *
- * Mounted once in App.tsx / OverlayApp.tsx (via BillingProvider), reads its
- * message from useBilling(). Dismissing on click gives the user a quick
- * escape hatch; the provider also auto-dismisses after 4s.
+ * Colors match the app-wide success/error toast pattern already used in
+ * ConnectorsSettings — green for success, red for error — so billing
+ * doesn't introduce a new visual language. Click-to-dismiss; auto-dismiss
+ * handled in BillingContext.
  */
 
 import { memo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useBilling } from '../context/BillingContext';
+import { useBilling, type BillingToastKind } from '../context/BillingContext';
 import { useTheme } from '../context/ThemeContext';
+
+interface ToastStyle {
+  backgroundColor: string;
+  border: string;
+  color: string;
+}
+
+const toastStyle = (kind: BillingToastKind, isDark: boolean): ToastStyle => {
+  if (kind === 'success') {
+    return {
+      backgroundColor: isDark ? 'rgba(22, 101, 52, 0.50)' : 'rgba(187, 247, 208, 0.45)',
+      border: `1.5px solid ${isDark ? 'rgba(34, 197, 94, 0.50)' : 'rgba(74, 222, 128, 0.60)'}`,
+      color: isDark ? '#86efac' : '#15803d',
+    };
+  }
+  if (kind === 'error') {
+    return {
+      backgroundColor: isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)',
+      border: `1.5px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
+      color: isDark ? '#fca5a5' : '#e07070',
+    };
+  }
+  // info — neutral, mirrors the rest of the app's muted-info surface
+  return {
+    backgroundColor: isDark ? 'rgba(30, 41, 59, 0.75)' : 'rgba(255, 255, 255, 0.85)',
+    border: `1.5px solid ${isDark ? 'rgba(148, 163, 184, 0.30)' : 'rgba(203, 213, 225, 0.80)'}`,
+    color: isDark ? '#e5e5e5' : '#3D3D3A',
+  };
+};
+
+const iconPath = (kind: BillingToastKind): string => {
+  if (kind === 'success') return 'M5 13l4 4L19 7';
+  if (kind === 'error')   return 'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z';
+  return 'M12 8v4m0 4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z';
+};
 
 const BillingToast = () => {
   const { toast, dismissToast } = useBilling();
@@ -24,8 +60,13 @@ const BillingToast = () => {
 
   const handleClick = () => {
     dismissToast();
-    navigate('/settings/billing');
+    // Only the info (upgrade-prompt) kind navigates — success/error are
+    // already contextualised, we don't want to yank the user to Billing
+    // after they pay.
+    if (toast.kind === 'info') navigate('/settings/billing');
   };
+
+  const style = toastStyle(toast.kind, isDark);
 
   return (
     <div className="fixed top-0 left-0 right-0 z-9999 pointer-events-none flex flex-col items-center pt-14 px-4 animate-fade-in">
@@ -33,19 +74,13 @@ const BillingToast = () => {
         type="button"
         onClick={handleClick}
         className="pointer-events-auto flex items-center gap-2.5 py-3 px-5 font-family-satoshi text-sm font-medium max-w-2xl cursor-pointer"
-        style={{
-          backgroundColor: isDark ? 'rgba(30, 41, 59, 0.85)' : 'rgba(255, 255, 255, 0.92)',
-          border: `1.5px solid ${isDark ? 'rgba(148, 163, 184, 0.40)' : 'rgba(203, 213, 225, 0.90)'}`,
-          borderRadius: 10,
-          color: '#016fd6',
-          backdropFilter: 'blur(12px)',
-        }}
+        style={{ ...style, borderRadius: 10, backdropFilter: 'blur(12px)' }}
       >
         <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+          <path strokeLinecap="round" strokeLinejoin="round" d={iconPath(toast.kind)} />
         </svg>
-        <span>{toast}</span>
-        <span className="opacity-60 ml-1">→ Open Billing</span>
+        <span>{toast.message}</span>
+        {toast.kind === 'info' && <span className="opacity-60 ml-1">→ Open Billing</span>}
       </button>
     </div>
   );

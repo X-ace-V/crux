@@ -1,17 +1,20 @@
 /**
  * Crux Pro billing state. One-time $15 purchase, tied to the authenticated
  * user. The backend Dodo webhook is the only thing that flips User.paidAt;
- * this context mirrors that state for the UI and drives three behaviors:
+ * this context mirrors that state for the UI and drives these behaviors:
  *
- *   1. BillingSettings tab reads { paid, price } to render paywall vs active.
- *   2. Any 402 PAYMENT_REQUIRED from the local backend triggers a toast +
- *      navigation to /settings/billing (wired via setOnPaymentRequired).
+ *   1. BillingSettings tab reads { paid, price, payments } to render
+ *      paywall / active / invoice-table states.
+ *   2. Any 402 PAYMENT_REQUIRED from the local backend triggers an upgrade
+ *      toast + navigation to /settings/billing.
  *   3. After checkout completes (dev-stub or Dodo webhook), refreshStatus
  *      re-fetches billing state AND forces a fresh JWT so the local
  *      backend's `paid` claim flips without a restart.
- *
- * The UI is expected to gate message-send actions at the source too (see
- * ChatInput) — the axios interceptor is the safety net, not the only gate.
+ *   4. Toasts carry a `kind` — 'info' / 'success' / 'error' — so the
+ *      renderer can color them consistently with the rest of the app.
+ *   5. When the Electron checkout window closes with "success" (return URL
+ *      hit) but the webhook never lands within 45s, we surface a clear
+ *      failure toast and reset the UI instead of spinning forever.
  */
 
 import {
@@ -24,58 +27,127 @@ import {
   type ReactNode,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getBillingStatus, createCheckout, type BillingStatus } from '../api/billingApi';
+import {
+  getBillingStatus,
+  createCheckout,
+  getPayments,
+  type BillingStatus,
+  type PaymentRow,
+} from '../api/billingApi';
 import { ensureLocalToken } from '../api/authApi';
 import { setOnPaymentRequired } from '../api/axiosClient';
 import { useUser } from './UserContext';
+
+export type BillingToastKind = 'info' | 'success' | 'error';
+
+export interface BillingToast {
+  kind: BillingToastKind;
+  message: string;
+}
 
 interface BillingContextValue {
   status: BillingStatus | null;
   isPaid: boolean;
   isLoading: boolean;
-  /** Toast state — null when nothing is showing. */
-  toast: string | null;
+  payments: PaymentRow[];
+  toast: BillingToast | null;
+  /** True between checkout-window-success and webhook arrival (max 45s). */
+  awaitingConfirmation: boolean;
   /** Fetch /api/billing/status and update state. Call after payment returns. */
   refreshStatus: () => Promise<void>;
+  /** Fetch /api/billing/payments for the Invoice table. */
+  refreshPayments: () => Promise<void>;
   /** POST /api/billing/checkout and either (dev) flip paid OR return URL for external browser. */
   startCheckout: () => Promise<{ checkoutUrl?: string; devPaid?: boolean }>;
-  /** Show the Billing toast + navigate to /settings/billing. */
+  /** Called by BillingSettings after the Electron checkout window closes with a known outcome. */
+  onCheckoutClosed: (outcome: 'success' | 'cancelled' | 'external' | 'error') => void;
+  /** Show the upgrade toast + navigate to /settings/billing. */
   promptUpgrade: (message?: string) => void;
+  /** Show a transient toast without navigating. */
+  showToast: (kind: BillingToastKind, message: string, autoDismissMs?: number) => void;
   /** Hide the current toast. */
   dismissToast: () => void;
 }
 
-// Default context used when no BillingProvider is mounted (e.g. the overlay
-// window, which has no Router so can't host useNavigate). Calls become
-// no-ops; the backend 402 gate still protects everything, users just
-// won't see the toast/navigation UX in that window.
+// Default context used when no BillingProvider is mounted (e.g. a stray
+// render outside the provider tree). Calls become no-ops; the backend 402
+// gate still protects everything, the user just won't see toast UX there.
 const defaultBillingContext: BillingContextValue = {
   status: null,
   isPaid: false,
   isLoading: false,
+  payments: [],
   toast: null,
+  awaitingConfirmation: false,
   refreshStatus: async () => { /* no-op */ },
+  refreshPayments: async () => { /* no-op */ },
   startCheckout: async () => { throw new Error('BillingProvider not mounted'); },
+  onCheckoutClosed: () => { /* no-op */ },
   promptUpgrade: () => { /* no-op */ },
+  showToast: () => { /* no-op */ },
   dismissToast: () => { /* no-op */ },
 };
 
 const BillingContext = createContext<BillingContextValue>(defaultBillingContext);
 
-const TOAST_AUTO_DISMISS_MS = 4000;
-// While unpaid users sit on the Billing tab after clicking Upgrade, the
-// webhook may still be in flight. Poll every few seconds so the UI flips
-// from "Upgrade" to "Active" without a manual refresh.
+const DEFAULT_TOAST_MS = 4000;
 const POLL_INTERVAL_MS = 3000;
+// Webhook round-trip headroom from "payment confirmed on Dodo" through
+// Svix dispatch → ngrok tunnel → backend HMAC verify → DB txn → frontend
+// poll. Real-world p95 is ~3-5s; 45s is a generous ceiling so only genuine
+// webhook-never-landing cases hit the failure toast.
+const CONFIRMATION_TIMEOUT_MS = 45000;
 
 export function BillingProvider({ children }: { children: ReactNode }) {
   const { user } = useUser();
   const navigate = useNavigate();
   const [status, setStatus] = useState<BillingStatus | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [payments, setPayments] = useState<PaymentRow[]>([]);
+  const [toast, setToast] = useState<BillingToast | null>(null);
+  const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const confirmationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isPaidRef = useRef(false);
+
+  const clearToastTimer = () => {
+    if (toastTimer.current) {
+      clearTimeout(toastTimer.current);
+      toastTimer.current = null;
+    }
+  };
+  const clearConfirmationTimer = () => {
+    if (confirmationTimer.current) {
+      clearTimeout(confirmationTimer.current);
+      confirmationTimer.current = null;
+    }
+  };
+
+  const showToast = useCallback(
+    (kind: BillingToastKind, message: string, autoDismissMs: number = DEFAULT_TOAST_MS) => {
+      setToast({ kind, message });
+      clearToastTimer();
+      if (autoDismissMs > 0) {
+        toastTimer.current = setTimeout(() => setToast(null), autoDismissMs);
+      }
+    },
+    [],
+  );
+
+  const dismissToast = useCallback(() => {
+    clearToastTimer();
+    setToast(null);
+  }, []);
+
+  const refreshPayments = useCallback(async () => {
+    if (!user) return;
+    try {
+      const rows = await getPayments();
+      setPayments(rows);
+    } catch (err) {
+      console.warn('[billing] payments fetch failed', err);
+    }
+  }, [user]);
 
   const refreshStatus = useCallback(async () => {
     if (!user) return;
@@ -83,42 +155,37 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       const next = await getBillingStatus();
       setStatus(next);
       const paidNow = next.paid;
-      // If paid flipped false → true, mint a fresh JWT so the local backend
-      // sees the new `paid: true` claim without the user restarting the app.
+      // Paid flipped false → true: this is the successful-payment moment.
+      // Force a fresh JWT so the local backend's `paid` claim flips,
+      // clear the "awaiting" spinner, fetch the invoice, and celebrate.
       if (paidNow && !isPaidRef.current) {
+        clearConfirmationTimer();
+        setAwaitingConfirmation(false);
         void ensureLocalToken({ force: true });
+        void refreshPayments();
+        showToast('success', 'Payment successful — Crux Pro unlocked');
       }
       isPaidRef.current = paidNow;
     } catch (err) {
-      // Failing silently is correct here — no billing info is a valid
-      // transient state (network blip, hosted backend cold-start) and the
-      // rest of the UI continues to work.
       console.warn('[billing] status fetch failed', err);
     }
-  }, [user]);
+  }, [user, showToast, refreshPayments]);
 
   // Initial fetch once the user is known.
   useEffect(() => {
-    if (!user) { setStatus(null); return; }
+    if (!user) { setStatus(null); setPayments([]); return; }
     void refreshStatus();
   }, [user, refreshStatus]);
 
-  const dismissToast = useCallback(() => {
-    if (toastTimer.current) {
-      clearTimeout(toastTimer.current);
-      toastTimer.current = null;
-    }
-    setToast(null);
-  }, []);
+  // When a user is already paid on first load, populate their invoice list.
+  useEffect(() => {
+    if (status?.paid) void refreshPayments();
+  }, [status?.paid, refreshPayments]);
 
   const promptUpgrade = useCallback((message?: string) => {
-    setToast(message ?? 'Upgrade to Crux Pro to continue');
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), TOAST_AUTO_DISMISS_MS);
-    // Send them straight to the upgrade screen so they don't have to hunt
-    // for it. Replace: true to avoid littering back-button history.
+    showToast('info', message ?? 'Upgrade to Crux Pro to continue');
     navigate('/settings/billing', { replace: false });
-  }, [navigate]);
+  }, [navigate, showToast]);
 
   // Wire the axios 402 handler for the whole app's lifetime of this provider.
   useEffect(() => {
@@ -132,7 +199,6 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     try {
       const res = await createCheckout();
       if (res.devPaid) {
-        // Dev stub: user is already paid server-side. Refresh + reissue token.
         await refreshStatus();
       }
       return res;
@@ -140,6 +206,47 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       setIsLoading(false);
     }
   }, [user, refreshStatus]);
+
+  /**
+   * Called by BillingSettings right after the Electron checkout window
+   * closes (or browser fallback returns). Drives the awaiting-confirmation
+   * state + the safety-net timeout that prevents the spinner from hanging.
+   */
+  const onCheckoutClosed = useCallback(
+    (outcome: 'success' | 'cancelled' | 'external' | 'error') => {
+      clearConfirmationTimer();
+
+      if (outcome === 'success' || outcome === 'external') {
+        // Return URL was hit OR we fell back to external browser. Either
+        // way, we now wait for the webhook. Start the 45s safety timer.
+        setAwaitingConfirmation(true);
+        confirmationTimer.current = setTimeout(() => {
+          // Re-read latest paid state via ref so we don't racing-close on
+          // a paid-just-landed webhook.
+          if (!isPaidRef.current) {
+            setAwaitingConfirmation(false);
+            showToast(
+              'error',
+              "Payment didn't confirm — if you were charged, refresh in a few seconds, otherwise please try again.",
+              8000,
+            );
+          }
+        }, CONFIRMATION_TIMEOUT_MS);
+        return;
+      }
+
+      if (outcome === 'cancelled') {
+        setAwaitingConfirmation(false);
+        showToast('info', 'Checkout cancelled — you can try again any time', 3000);
+        return;
+      }
+
+      // error
+      setAwaitingConfirmation(false);
+      showToast('error', 'Could not open checkout — please try again');
+    },
+    [showToast],
+  );
 
   // Background poll while the user is unpaid — so the UI flips automatically
   // the moment the real Dodo webhook lands on hosted, or the dev stub does.
@@ -150,14 +257,27 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(id);
   }, [user, status?.paid, refreshStatus]);
 
+  // Cleanup on unmount — unlikely but keeps linters + React strict-mode happy.
+  useEffect(() => {
+    return () => {
+      clearToastTimer();
+      clearConfirmationTimer();
+    };
+  }, []);
+
   const value: BillingContextValue = {
     status,
     isPaid: status?.paid ?? false,
     isLoading,
+    payments,
     toast,
+    awaitingConfirmation,
     refreshStatus,
+    refreshPayments,
     startCheckout,
+    onCheckoutClosed,
     promptUpgrade,
+    showToast,
     dismissToast,
   };
 

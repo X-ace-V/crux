@@ -1,207 +1,261 @@
 /**
- * Crux Pro billing panel. One-time $15 purchase, gated server-side by the
- * 402 PAYMENT_REQUIRED middleware on /api/chat and friends. See
- * backend/payments/ for the payments module and BillingContext.tsx for the
- * state this component reads from.
+ * Crux Pro billing panel. Minimal, sectional layout — mirrors the other
+ * Settings tabs in typography and spacing:
  *
- * States:
- *   loading    → spinner (first render, status unknown)
- *   unpaid     → paywall card + Upgrade button
- *   processing → "Confirming your payment..." (between click and webhook)
- *   paid       → confirmation card with purchase date
+ *   Unpaid:
+ *     ┌──────────────────────────────────────────────────────┐
+ *     │ Get the app                             [ Pay $15 ]  │
+ *     │ Unlock the full app on desktop...                    │
+ *     ├──────────────────────────────────────────────────────┤
+ *
+ *   Paid:
+ *     ┌──────────────────────────────────────────────────────┐
+ *     │ Owned                                        $15.00  │
+ *     │ Purchased on April 23, 2026                          │
+ *     ├──────────────────────────────────────────────────────┤
+ *     │ Invoice                                              │
+ *     │ DATE          TOTAL    STATUS    ACTIONS             │
+ *     │ Apr 23, 2026  $15.00   Paid        View              │
+ *
+ * Confirming state ("awaiting webhook") is a subtle inline notice above
+ * the product row so the user isn't yanked into a full-screen spinner.
+ * The 45-second failure safety net lives in BillingContext.
  */
 
-import { memo, useState } from 'react';
+import { memo, useCallback } from 'react';
 import { useBilling } from '../../context/BillingContext';
 import { useTheme } from '../../context/ThemeContext';
 import { openExternalUrl } from '../../utils/openExternal';
 
+const dateLong = (iso: string): string =>
+  new Date(iso).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+
+const dateShort = (iso: string): string =>
+  new Date(iso).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+
+const formatMoney = (amount: number, currency: string): string => {
+  // amount is minor units (cents); format in locale default
+  try {
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount / 100);
+  } catch {
+    return `$${(amount / 100).toFixed(2)}`;
+  }
+};
+
+const statusLabel = (status: string): string => {
+  if (status === 'paid') return 'Paid';
+  if (status === 'refunded') return 'Refunded';
+  if (status === 'disputed') return 'Disputed';
+  return status;
+};
+
+/** Open the Dodo-hosted invoice in the user's native browser (it's a PDF). */
+const openInvoice = (url: string | null) => {
+  if (!url) return;
+  openExternalUrl(url);
+};
+
 /**
- * Prefer Electron's in-app checkout window (keeps the user inside the
- * desktop app) and fall back to external browser only when running the
- * plain-Vite dev build that has no Electron bridge. Returns true if the
- * checkout window reached the success redirect, false otherwise. The
- * billing status poll is the authoritative source regardless — this just
- * drives UX state (hide the "confirming..." spinner on cancel).
+ * Drive the checkout flow: try Electron's in-app window first, fall back
+ * to external browser in plain-Vite dev. The outcome is forwarded to the
+ * BillingContext which handles the confirmation timeout + toasts.
  */
-const openCheckout = async (url: string): Promise<'success' | 'cancelled' | 'external'> => {
+const openCheckout = async (url: string): Promise<'success' | 'cancelled' | 'external' | 'error'> => {
   const electron = (window as any).electronAPI as Window['electronAPI'];
   if (electron?.openCheckoutWindow) {
     const result = await electron.openCheckoutWindow(url);
     if (result.status === 'success') return 'success';
     if (result.status === 'cancelled') return 'cancelled';
-    return 'cancelled';
+    return 'error';
   }
   openExternalUrl(url);
   return 'external';
 };
 
 const BillingSettings = () => {
-  const { status, isPaid, isLoading, startCheckout } = useBilling();
+  const {
+    status,
+    isPaid,
+    isLoading,
+    payments,
+    awaitingConfirmation,
+    startCheckout,
+    onCheckoutClosed,
+    showToast,
+  } = useBilling();
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  // Awaiting webhook confirmation — after user returns from Dodo's hosted
-  // checkout, BillingContext polls every 3s until paid flips true.
-  const [awaitingWebhook, setAwaitingWebhook] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  const handleUpgrade = async () => {
-    setErrorMessage(null);
+  const handleUpgrade = useCallback(async () => {
     try {
       const res = await startCheckout();
       if (res.checkoutUrl) {
-        // Real Dodo flow — open the hosted checkout inside an Electron
-        // BrowserWindow so the user stays in-app. Flip to the "confirming"
-        // state immediately; the Electron window + BillingContext's poll
-        // handle the rest.
-        setAwaitingWebhook(true);
         const outcome = await openCheckout(res.checkoutUrl);
-        // User closed the window before paying → reset UI so they can retry.
-        // The poll is still running in the background; if the payment did
-        // in fact land later, it'll flip the tab to Active anyway.
-        if (outcome === 'cancelled') {
-          setAwaitingWebhook(false);
-        }
+        onCheckoutClosed(outcome);
       }
-      // devPaid branch: BillingContext already refreshed + reissued JWT.
+      // devPaid branch: BillingContext already refreshed + reissued JWT +
+      // surfaced the success toast. Nothing else to do here.
     } catch (err) {
       const axiosErr = err as { response?: { data?: { error?: string } } };
-      setErrorMessage(axiosErr?.response?.data?.error ?? 'Could not start checkout');
+      showToast('error', axiosErr?.response?.data?.error ?? 'Could not start checkout');
     }
-  };
+  }, [startCheckout, onCheckoutClosed, showToast]);
 
-  // ── Initial load ──
+  // ── Initial load (status unknown) — keep the layout stable with a faint
+  //    placeholder so the tab doesn't flash ──
   if (!status) {
     return (
-      <div className="flex items-center justify-center h-full">
-        <div className="w-5 h-5 border-2 border-light-text-secondary dark:border-dark-text-secondary border-t-transparent rounded-full animate-spin" />
+      <div>
+        <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
+          Loading billing...
+        </p>
       </div>
     );
   }
 
-  // ── Paid state ──
-  if (isPaid) {
-    const paidOn = status.paidAt
-      ? new Date(status.paidAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
-      : '';
-    return (
-      <div className="max-w-lg mx-auto p-6 space-y-6">
-        <div
-          className="p-6 rounded-xl"
-          style={{
-            backgroundColor: isDark ? 'rgba(22, 163, 74, 0.10)' : 'rgba(22, 163, 74, 0.06)',
-            border: `1.5px solid ${isDark ? 'rgba(74, 222, 128, 0.35)' : 'rgba(22, 163, 74, 0.25)'}`,
-          }}
-        >
-          <div className="flex items-center gap-2 mb-2">
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="#16a34a" strokeWidth={2.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="m5 13 4 4L19 7" />
-            </svg>
-            <h3 className="font-family-satoshi font-semibold text-lg text-light-text-primary dark:text-dark-text-primary">
-              Crux Pro — Active
+  // ── Shared row — title + description on the left, action on the right ──
+  const ProductRow = () => {
+    if (isPaid) {
+      return (
+        <div className="flex items-start justify-between gap-6">
+          <div>
+            <h3 className="text-base font-semibold text-light-text-primary dark:text-white font-family-satoshi">
+              Owned
             </h3>
-          </div>
-          {paidOn && (
-            <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary">
-              Purchased on {paidOn}
+            <p className="mt-1 text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
+              {status.paidAt ? `Purchased on ${dateLong(status.paidAt)}` : 'Crux Pro active'}
             </p>
-          )}
-          <p className="mt-3 text-sm text-light-text-secondary dark:text-dark-text-secondary">
-            You have full access to Crux. Thanks for supporting indie dev.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Awaiting webhook (post-checkout, pre-confirmation) ──
-  if (awaitingWebhook) {
-    return (
-      <div className="max-w-lg mx-auto p-6">
-        <div
-          className="p-6 rounded-xl text-center"
-          style={{
-            backgroundColor: isDark ? 'rgba(2, 111, 214, 0.10)' : 'rgba(2, 111, 214, 0.06)',
-            border: `1.5px solid ${isDark ? 'rgba(96, 165, 250, 0.35)' : 'rgba(2, 111, 214, 0.25)'}`,
-          }}
-        >
-          <div className="inline-block w-6 h-6 border-2 border-[#016fd6] border-t-transparent rounded-full animate-spin mb-3" />
-          <h3 className="font-family-satoshi font-semibold text-lg text-light-text-primary dark:text-dark-text-primary mb-1">
-            Confirming your payment...
-          </h3>
-          <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary">
-            This usually takes a few seconds. You can close this tab — we'll unlock the app as soon as it lands.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Unpaid (paywall) ──
-  return (
-    <div className="max-w-lg mx-auto p-6 space-y-4">
-      <div
-        className="p-6 rounded-xl"
-        style={{
-          backgroundColor: isDark ? 'rgba(15, 23, 42, 0.40)' : 'rgba(255, 255, 255, 0.70)',
-          border: `1.5px solid ${isDark ? 'rgba(148, 163, 184, 0.25)' : 'rgba(203, 213, 225, 0.80)'}`,
-        }}
-      >
-        <h2 className="font-family-satoshi font-semibold text-2xl text-light-text-primary dark:text-dark-text-primary">
-          Crux Pro
-        </h2>
-        <div className="mt-1 flex items-baseline gap-2">
-          <span className="font-family-satoshi font-bold text-4xl text-light-text-primary dark:text-dark-text-primary">
+          </div>
+          <div className="text-base font-semibold text-light-text-primary dark:text-white font-family-satoshi whitespace-nowrap">
             {status.price.display}
-          </span>
-          <span className="text-sm text-light-text-secondary dark:text-dark-text-secondary">
-            one-time · yours forever
-          </span>
+          </div>
         </div>
+      );
+    }
 
-        <ul className="mt-5 space-y-2 text-sm text-light-text-primary dark:text-dark-text-primary">
-          <li className="flex gap-2">
-            <span className="text-[#016fd6]">✓</span>
-            <span>Unlimited chat sessions with any agent</span>
-          </li>
-          <li className="flex gap-2">
-            <span className="text-[#016fd6]">✓</span>
-            <span>Bring your own API keys — you only pay Crux once</span>
-          </li>
-          <li className="flex gap-2">
-            <span className="text-[#016fd6]">✓</span>
-            <span>All MCP connectors and skills unlocked</span>
-          </li>
-          <li className="flex gap-2">
-            <span className="text-[#016fd6]">✓</span>
-            <span>Pay once — no subscription, no renewals</span>
-          </li>
-        </ul>
-
+    return (
+      <div className="flex items-start justify-between gap-6">
+        <div>
+          <h3 className="text-base font-semibold text-light-text-primary dark:text-white font-family-satoshi">
+            Get the app
+          </h3>
+          <p className="mt-1 text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi max-w-md">
+            Unlock the full app to use on desktop, Discord, WhatsApp and Telegram.
+          </p>
+        </div>
         <button
           type="button"
           onClick={handleUpgrade}
-          disabled={isLoading}
-          className="mt-6 w-full py-3 font-family-satoshi font-semibold text-sm rounded-lg transition-all disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+          disabled={isLoading || awaitingConfirmation}
           style={{
-            backgroundColor: '#016fd6',
-            color: '#ffffff',
+            backgroundColor: isDark ? '#faf9f5' : '#141414',
+            color: isDark ? '#141414' : '#faf9f5',
           }}
+          className="shrink-0 px-5 py-2 rounded-lg text-sm font-semibold font-family-satoshi transition-opacity cursor-pointer hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          {isLoading ? 'Starting checkout…' : `Upgrade to Crux Pro — ${status.price.display}`}
+          {isLoading
+            ? 'Processing...'
+            : awaitingConfirmation
+              ? 'Confirming...'
+              : `Pay ${status.price.display}`}
         </button>
-
-        {errorMessage && (
-          <p className="mt-3 text-sm text-red-500 text-center">{errorMessage}</p>
-        )}
-
-        <p className="mt-4 text-xs text-center text-light-text-secondary dark:text-dark-text-secondary">
-          {status.devStub
-            ? 'Dev stub active — clicking Upgrade unlocks instantly without payment.'
-            : 'Secure checkout by DodoPayments. Cards, UPI, Apple Pay, Google Pay accepted.'}
-        </p>
       </div>
+    );
+  };
+
+  // ── Confirming notice (only while waiting for webhook) ──
+  const ConfirmingNotice = () =>
+    !isPaid && awaitingConfirmation ? (
+      <div className="mb-4 flex items-center gap-2 text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
+        <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
+        <span>Confirming your payment… this usually takes a few seconds.</span>
+      </div>
+    ) : null;
+
+  return (
+    <div className="max-w-3xl">
+      <h2 className="text-xl font-semibold text-light-text-primary dark:text-white font-family-satoshi mb-6">
+        Billing
+      </h2>
+
+      <ConfirmingNotice />
+
+      <ProductRow />
+
+      <hr className="my-6 border-t border-light-text-secondary/20 dark:border-dark-text-secondary/20" />
+
+      {/* Invoice table — only meaningful once the user has at least one payment */}
+      {isPaid && (
+        <section>
+          <h3 className="text-base font-semibold text-light-text-primary dark:text-white font-family-satoshi mb-4">
+            Invoice
+          </h3>
+
+          {payments.length === 0 ? (
+            <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
+              No invoices yet.
+            </p>
+          ) : (
+            <div role="table" className="font-family-satoshi text-sm">
+              {/* Header row */}
+              <div
+                role="row"
+                className="grid grid-cols-[1.5fr_1fr_1fr_0.7fr] gap-4 pb-2 text-xs uppercase tracking-wider text-light-text-secondary dark:text-dark-text-secondary"
+              >
+                <div role="columnheader">Date</div>
+                <div role="columnheader">Total</div>
+                <div role="columnheader">Status</div>
+                <div role="columnheader" className="text-right">Actions</div>
+              </div>
+
+              {/* Body rows */}
+              {payments.map((p) => (
+                <div
+                  key={p.id}
+                  role="row"
+                  className="grid grid-cols-[1.5fr_1fr_1fr_0.7fr] gap-4 py-3 border-t border-light-text-secondary/15 dark:border-dark-text-secondary/15 text-light-text-primary dark:text-white"
+                >
+                  <div role="cell">{dateShort(p.createdAt)}</div>
+                  <div role="cell">{formatMoney(p.amount, p.currency)}</div>
+                  <div
+                    role="cell"
+                    className={
+                      p.status === 'refunded'
+                        ? 'text-light-text-secondary dark:text-dark-text-secondary'
+                        : p.status === 'disputed'
+                          ? 'text-red-500 dark:text-red-400'
+                          : 'text-light-text-primary dark:text-white'
+                    }
+                  >
+                    {statusLabel(p.status)}
+                  </div>
+                  <div role="cell" className="text-right">
+                    {p.invoiceUrl ? (
+                      <button
+                        type="button"
+                        onClick={() => openInvoice(p.invoiceUrl)}
+                        className="underline underline-offset-2 text-light-text-primary dark:text-white hover:opacity-70 cursor-pointer"
+                      >
+                        View
+                      </button>
+                    ) : (
+                      <span className="text-light-text-secondary/60 dark:text-dark-text-secondary/60">—</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 };
