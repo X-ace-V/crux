@@ -6,13 +6,14 @@
 //   POST /api/billing/webhooks/dodo         — Dodo fires events here (unauth, HMAC)
 
 import type { FastifyInstance } from 'fastify';
-import { billingStatusRoute } from '../payments/status.js';
+import { billingStatusRoute, billingPaymentsRoute } from '../payments/status.js';
 import { billingCheckoutRoute } from '../payments/checkout.js';
 import { billingWebhookRoute } from '../payments/webhook.js';
 import { rl } from '../middleware/rateLimit.js';
 
 export const registerBillingRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/billing/status', { config: { rateLimit: rl('read') } }, billingStatusRoute);
+  fastify.get('/api/billing/payments', { config: { rateLimit: rl('read') } }, billingPaymentsRoute);
   fastify.post('/api/billing/checkout', { config: { rateLimit: rl('write') } }, billingCheckoutRoute);
 
   // Webhook bypasses the global auth hook (see server-hosted.ts) — the HMAC

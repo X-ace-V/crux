@@ -41,6 +41,7 @@ interface DodoEventEnvelope {
     status?: string;
     total_amount?: number;
     currency?: string;
+    invoice_url?: string;
     metadata?: Record<string, string>;
     customer?: { email?: string };
   };
@@ -134,10 +135,12 @@ export const billingWebhookRoute = async (
             amount: data.total_amount ?? 0,
             currency: data.currency ?? 'USD',
             status: 'paid',
+            invoiceUrl: data.invoice_url ?? null,
             rawEvent: event as any,
           },
           update: {
             status: 'paid',
+            invoiceUrl: data.invoice_url ?? undefined,
             rawEvent: event as any,
           },
         });

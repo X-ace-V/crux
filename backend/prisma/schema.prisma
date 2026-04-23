@@ -79,6 +79,7 @@ model Payment {
   amount       Int                              // minor units (cents)
   currency     String                           // ISO 4217, e.g. 'USD'
   status       String                           // 'paid' | 'refunded' | 'disputed'
+  invoiceUrl   String?  @map("invoice_url")     // Dodo-hosted invoice PDF page; surfaced in BillingSettings
   rawEvent     Json?    @map("raw_event")       // whole Dodo payload for debugging
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
