@@ -108,6 +108,10 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/events', { config: { rateLimit: false } }, eventsRoute);
 
   // ── Heavy Tier ──
+  // Crux Pro gate for these routes (start-session, init, chat, resume) runs
+  // as an onRequest hook in server-local.ts — see isPaidGatedRoute(). That
+  // avoids the Fastify TS quirk where adding per-route preHandler collapses
+  // RouteGenericInterface back to `unknown`.
   fastify.post('/api/start-session', { config: { rateLimit: rl('heavy') } }, startSessionRoute);
   fastify.post('/api/init', { config: { rateLimit: rl('heavy') } }, initRoute);
 

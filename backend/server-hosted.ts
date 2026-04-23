@@ -95,6 +95,14 @@ const isAnalyticsIngestRoute = (requestUrl: string): boolean => {
 
 const isInternalRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/internal/');
 
+const isBillingWebhookRoute = (requestUrl: string): boolean => {
+  // Dodo signs its requests with HMAC (see payments/dodoClient.ts); there is
+  // no session cookie or bearer token to authenticate. The signature check
+  // inside the handler IS the auth.
+  return requestUrl === '/api/billing/webhooks/dodo'
+    || requestUrl.startsWith('/api/billing/webhooks/dodo?');
+};
+
 const isPairBootstrapRoute = (requestUrl: string): boolean => {
   // /api/pair/start creates a pending pairing (no user context — the pairingId
   // IS the capability); /api/pair/poll is the extension's long-poll, keyed by
@@ -116,6 +124,7 @@ const shouldRequireApiAuth = (requestUrl: string): boolean => {
   if (isInternalRoute(requestUrl)) return false;     // localhost-only, called by opencode plugin subprocess
   if (isHealthRoute(requestUrl)) return false;       // liveness probe (Electron spawner + hosted uptime)
   if (isPairBootstrapRoute(requestUrl)) return false; // pairing start/poll — gated by pairingId, not auth
+  if (isBillingWebhookRoute(requestUrl)) return false; // Dodo webhook — HMAC-authenticated inside handler
   return true;
 };
 

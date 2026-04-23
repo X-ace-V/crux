@@ -16,8 +16,13 @@ model User {
   image           String?
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
+  // Crux Pro one-time purchase. null = unpaid, set = paid forever (v1 policy).
+  // Flipped only by the Dodo webhook handler inside a transaction — the
+  // frontend never writes this field directly.
+  paidAt          DateTime?
   sessions        Session[]
   accounts        Account[]
+  payments        Payment[]
 }
 
 model Session {
@@ -60,6 +65,39 @@ model Verification {
   expiresAt  DateTime
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+}
+
+// Crux Pro purchase record. One row per Dodo order, audit trail of money in.
+// Inserted only by the webhook handler inside the same transaction that sets
+// User.paidAt — so DB invariant: every paidAt has at least one Payment row,
+// and every 'paid' Payment row has a non-null User.paidAt.
+model Payment {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dodoOrderId  String   @unique @map("dodo_order_id")
+  amount       Int                              // minor units (cents)
+  currency     String                           // ISO 4217, e.g. 'USD'
+  status       String                           // 'paid' | 'refunded' | 'disputed'
+  rawEvent     Json?    @map("raw_event")       // whole Dodo payload for debugging
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([userId])
+  @@map("payments")
+}
+
+// Webhook idempotency guard. Dodo retries events up to 72h; this table's
+// UNIQUE constraint on eventId is what prevents double-processing. The
+// webhook handler's first action inside its transaction is to INSERT here;
+// a duplicate key violation means "already processed, return 200 and bail".
+model WebhookEvent {
+  id          String   @id @default(cuid())
+  eventId     String   @unique @map("event_id")
+  eventType   String   @map("event_type")
+  processedAt DateTime @default(now()) @map("processed_at")
+
+  @@map("webhook_events")
 }
 
 // MCP connector tokens live in each user's local SQLite (mcp_connections table)

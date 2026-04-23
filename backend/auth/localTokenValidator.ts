@@ -89,6 +89,6 @@ export const validateLocalToken = async (
     return;
   }
 
-  (req as any).authUser = { id: claims.userId, slug: claims.slug };
+  (req as any).authUser = { id: claims.userId, slug: claims.slug, paid: claims.paid };
   (req as any).authSession = null;
 };

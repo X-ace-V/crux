@@ -21,9 +21,11 @@ const DEFAULT_EXPIRY: SignOptions['expiresIn'] = '90d';
 export interface LocalTokenClaims {
   userId: string;
   slug: string;
-  // Reserved for future expansion:
-  //   tier?: 'free' | 'paid';             // C26 license gate
-  //   licenseExpiry?: number;             // Unix timestamp
+  // Crux Pro entitlement — set from User.paidAt at issue time. The local
+  // Electron-bundled backend reads this to gate /api/chat etc. without
+  // needing a DB round-trip on every request. When a user pays, the
+  // frontend re-issues the JWT so this flips from false → true.
+  paid: boolean;
 }
 
 const getSecret = (): string => {
@@ -58,9 +60,11 @@ export const verifyLocalToken = (token: string): LocalTokenClaims | null => {
   try {
     const decoded = jwt.verify(token, getSecret(), { algorithms: ['HS256'] });
     if (typeof decoded !== 'object' || decoded === null) return null;
-    const { userId, slug } = decoded as Record<string, unknown>;
+    const { userId, slug, paid } = decoded as Record<string, unknown>;
     if (typeof userId !== 'string' || typeof slug !== 'string') return null;
-    return { userId, slug };
+    // Older tokens (issued before the paid claim existed) default to false —
+    // users must re-login or re-issue to unlock. Safe default: deny.
+    return { userId, slug, paid: paid === true };
   } catch {
     return null;
   }
