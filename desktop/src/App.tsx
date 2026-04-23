@@ -17,6 +17,8 @@ import SetPasswordPage from './pages/SetPasswordPage';
 import VerifyEmailPage from './pages/VerifyEmailPage';
 import { CoworkProvider } from './context/CoworkContext';
 import { UserProvider } from './context/UserContext';
+import { BillingProvider } from './context/BillingContext';
+import BillingToast from './components/BillingToast';
 import RouteSync from './components/RouteSync';
 import TabSessionBridge from './components/TabSessionBridge';
 import { useEnvironment } from './context/EnvironmentContext';
@@ -112,11 +114,14 @@ function App() {
             <Route path="/" element={
               <AuthGuard>
                 <UserProvider>
-                  <TabProvider>
-                    <CoworkProvider>
-                      <AppShell />
-                    </CoworkProvider>
-                  </TabProvider>
+                  <BillingProvider>
+                    <TabProvider>
+                      <CoworkProvider>
+                        <BillingToast />
+                        <AppShell />
+                      </CoworkProvider>
+                    </TabProvider>
+                  </BillingProvider>
                 </UserProvider>
               </AuthGuard>
             }>

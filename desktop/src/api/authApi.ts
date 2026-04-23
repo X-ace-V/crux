@@ -193,21 +193,31 @@ export const issueLocalToken = async (): Promise<string | null> => {
  * refresh — it is idempotent and cheap.
  *
  *   1. Read cached JWT from Electron safeStorage.
- *   2. If missing, request one from hosted /api/local-token/issue (requires
- *      a valid better-auth cookie — getSession() just ran so we should have it).
+ *   2. If missing (or force=true), request one from hosted /api/local-token/issue
+ *      (requires a valid better-auth cookie — getSession() just ran so we
+ *      should have it).
  *   3. Push the JWT into the running local backend via /api/internal/set-token
  *      so subsequent local calls carry authorization via cachedBootstrapToken
  *      without every consumer needing to attach the header (C14 wires a
  *      belt-and-suspenders axios interceptor too).
  *
+ * Pass { force: true } to bypass the safeStorage cache and mint a fresh
+ * token — used after Crux Pro purchase so the new JWT carries `paid: true`
+ * and the local backend's chat gate unlocks without restart.
+ *
  * Silently no-ops in a plain-browser dev context where window.electronAPI
  * isn't present.
  */
-export const ensureLocalToken = async (): Promise<string | null> => {
+export const ensureLocalToken = async (
+  opts: { force?: boolean } = {},
+): Promise<string | null> => {
   const electron = electronApi();
   if (!electron?.getJwt || !electron?.setJwt) return null;
 
-  let token = await electron.getJwt();
+  let token: string | null = null;
+  if (!opts.force) {
+    token = await electron.getJwt();
+  }
   if (!token) {
     token = await issueLocalToken();
     if (!token) return null;

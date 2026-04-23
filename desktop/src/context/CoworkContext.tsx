@@ -29,6 +29,7 @@ import { useCoworkSession } from './coworkcontextutils/useCoworkSession';
 import { useEnvironment } from './EnvironmentContext';
 import { useTheme } from './ThemeContext';
 import { useUser } from './UserContext';
+import { useBilling } from './BillingContext';
 import type { CoworkContextType } from './coworkcontextutils/coworkTypes';
 import type { ChatImage, SelectedModel, ProviderStatus } from '../types/cowork';
 import type { Message, Attachment } from '../types/chat';
@@ -74,6 +75,7 @@ const noopNavigate = (_path: string, _options?: { replace?: boolean }) => {};
 export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   const { isOverlayMode } = useEnvironment();
   const { user } = useUser();
+  const { isPaid, promptUpgrade } = useBilling();
 
   const routeInfoRef = useRef<RouteInfo>({
     urlSessionId: undefined,
@@ -494,6 +496,15 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     async (text: string, images?: ChatImage[], attachments?: Attachment[], mcpId?: string, variant?: string) => {
       if (!text.trim() && (!images || images.length === 0)) return;
 
+      // Pre-send Crux Pro gate. Backend enforces this too (/api/chat returns
+      // 402 for unpaid users), but checking here avoids the pointless round
+      // trip and lets us surface the upgrade toast instantly. promptUpgrade
+      // also navigates the user to /settings/billing.
+      if (!isPaid) {
+        promptUpgrade('Upgrade to Crux Pro to send messages');
+        return;
+      }
+
       // If SSE is disconnected (network down), show network error immediately
       // instead of sending — avoids false "API key not set" from the backend.
       if (sse.isConnected === false) {
@@ -641,7 +652,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         }
       }
     },
-    [session.sessionId, coworkMode, selectedModel, selectedImageModel, session.navigate, isOverlayMode, store, availableProviders, showApiKeyError]
+    [session.sessionId, coworkMode, selectedModel, selectedImageModel, session.navigate, isOverlayMode, store, availableProviders, showApiKeyError, isPaid, promptUpgrade]
   );
 
   const cancelGeneration = useCallback(async () => {

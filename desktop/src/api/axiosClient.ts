@@ -42,6 +42,30 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// ── 402 PAYMENT_REQUIRED handler ──
+// Registered by BillingProvider on mount — see context/BillingContext.tsx.
+// The local backend returns 402 from /api/chat etc. for unpaid users, and
+// this hook lets the UI surface that as a toast + navigate without every
+// call site having to catch it manually.
+type Payment402Handler = () => void;
+let onPaymentRequired: Payment402Handler | null = null;
+
+export const setOnPaymentRequired = (handler: Payment402Handler | null): void => {
+  onPaymentRequired = handler;
+};
+
+api.interceptors.response.use(
+  (res) => res,
+  (err) => {
+    const status = err?.response?.status;
+    const code = err?.response?.data?.error;
+    if (status === 402 || code === 'PAYMENT_REQUIRED') {
+      try { onPaymentRequired?.(); } catch { /* ignore handler errors */ }
+    }
+    return Promise.reject(err);
+  },
+);
+
 /**
  * Resolves the runtime backend URL. In Electron, asks the main process for the
  * dynamically-chosen port (47561-47570). In a plain browser dev, falls back to

@@ -32,6 +32,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // OAuth - open in Electron popup window
   openOAuthWindow: (url) => ipcRenderer.invoke('open-oauth-window', url),
 
+  // Crux Pro checkout — opens Dodo's hosted checkout in an in-app popup so
+  // the user never leaves the desktop app. Resolves with
+  // { status: 'success' | 'cancelled' | 'error' } when the window closes.
+  openCheckoutWindow: (url) => ipcRenderer.invoke('open-checkout-window', url),
+
   // Open external URLs in native browser
   openExternalUrl: (url) => ipcRenderer.send('open-external-url', url),
 
