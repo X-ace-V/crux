@@ -115,7 +115,7 @@ const ChatPage = () => {
   const panelWidthClass = isCompact
     ? ''
     : isSplitScreen
-      ? 'w-[50%] opacity-100'
+      ? 'w-[70%] opacity-100'
       : 'w-0 opacity-0';
 
   // Auto-open the file panel the first time diffs appear (only for sessions without a saved preference)
