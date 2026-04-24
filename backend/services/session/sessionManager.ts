@@ -285,6 +285,11 @@ export const stopSession = async (sessionId: string): Promise<void> => {
     sessionState.eventAbortController = null;
   }
 
+  // Signal the close handler in opencode.ts that this exit is intentional, so
+  // it doesn't emit OPENCODE_CRASHED or mark assistant messages as interrupted
+  // for a user-initiated tab close.
+  sessionState.isShuttingDown = true;
+
   await killSessionServer(sessionState);
   releasePort(sessionState.port);
   globalState.sessions.delete(sessionId);

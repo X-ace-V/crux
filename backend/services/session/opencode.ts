@@ -169,16 +169,27 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
     });
 
     serverProcess.on('close', (code: number | null) => {
-      log.warn(`OpenCode server exited (code ${code}) for session ${sessionState.sessionId}`);
+      // Intentional shutdown flipped isShuttingDown before sending the kill
+      // signal (see sessionManager.stopSession). Windows' taskkill /F always
+      // yields a non-zero exit code, so without this gate every user-initiated
+      // tab close would masquerade as a crash and fire OPENCODE_CRASHED.
+      const intentional = sessionState.isShuttingDown;
+
+      if (intentional) {
+        log.info(`OpenCode server shut down cleanly for session ${sessionState.sessionId}`);
+      } else {
+        log.warn(`OpenCode server exited (code ${code}) for session ${sessionState.sessionId}`);
+      }
       sendSSE('system', { message: `OpenCode process exited (code: ${code})`, sessionId: sessionState.sessionId });
 
       // If the child died *after* the session was serving requests (i.e. the
       // URL had already resolved), it's a mid-session crash — emit a typed
       // error event so the frontend can render a specific "OpenCode crashed"
       // message instead of treating this as a generic disconnect. Skip for
-      // clean exits (code === 0) and for never-started sessions (the rejected
-      // startOpencodeServer promise already surfaces those as creation errors).
-      if (hasResolvedServerUrl && code !== 0) {
+      // clean exits (code === 0), intentional shutdowns, and for never-started
+      // sessions (the rejected startOpencodeServer promise already surfaces
+      // those as creation errors).
+      if (hasResolvedServerUrl && code !== 0 && !intentional) {
         sendSSE('error', {
           code: 'OPENCODE_CRASHED',
           sessionId: sessionState.sessionId,
