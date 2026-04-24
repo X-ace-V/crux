@@ -24,10 +24,11 @@ Default to **native**. Only switch to **image** if the user explicitly asks for 
 ## Non-negotiables (read before writing any slide)
 
 1. **Every title is a complete sentence stating the takeaway.** "Q3 revenue grew 25%" — not "Q3 Revenue". This is the single biggest quality lever. See `references/content.md`.
-2. **Every slide has a visual element** — chart, stat block, icon row, image, colored shape. No text-only slides except the title and maybe one section break.
+2. **Every slide has a visual element** — chart, stat block, icon row, colored shape, typography as graphic. *Visual element ≠ photo.* See rule 6.
 3. **Pick a palette and commit.** One dominant color (60–70% weight), 1–2 supporting tones, one accent. Never blue-by-default. See `references/design.md`.
 4. **Pick archetypes from the catalog** in `references/layouts.md`. Do not invent layouts from scratch. Adapt an example from `assets/examples/`.
 5. **QA is mandatory and uses fresh eyes.** After rendering, dispatch a subagent to inspect — you will miss your own bugs. See `references/qa.md`.
+6. **Do NOT generate AI images** (`generate_image`, DALL-E, Gemini image gen, etc.) for slides. The built-in visuals — charts, stat blocks, icon circles, colored shapes, oversized type, gradient backgrounds — fulfill rule 2 for 95% of decks. AI photos look generic, inflate file size, and scream "AI deck." Only use real images when the user explicitly provides them (a logo, a product screenshot, a photo they asked you to include). If you catch yourself typing `generate_image`, stop and reach for a `chart`, `stat-callout`, or `grid` archetype instead.
 
 ## Workflow
 
@@ -54,7 +55,7 @@ node {{SKILL_DIR}}/scripts/native-pptx.cjs deck.json output.pptx
 2. Render: `node {{SKILL_DIR}}/scripts/html-to-image.cjs slide-NN.html slide-NN.png`
 3. After all slides render, assemble: `python3 {{SKILL_DIR}}/scripts/assemble-pptx.py output.pptx slide-*.png`
 
-### Phase 3 — QA (mandatory, don't skip)
+### Phase 3 — QA (mandatory, don't skip — and don't narrate)
 
 1. **Content grep** for placeholder leftovers:
    ```bash
@@ -62,6 +63,8 @@ node {{SKILL_DIR}}/scripts/native-pptx.cjs deck.json output.pptx
    ```
 2. **Visual QA.** Render thumbnails and dispatch a subagent with the prompt in `references/qa.md`. Subagent is non-optional for decks ≥3 slides — you have seen the HTML and will miss obvious issues a fresh reader catches.
 3. **Fix and re-verify.** Do not declare done until you've completed at least one fix-and-verify cycle, even if you think the first pass is clean. It isn't.
+
+**QA output is internal.** Do not paste the subagent's verdict, per-slide checklist, "FIX-AND-RESHIP" label, or "Should Fix / Nice to Have" bullets into your reply to the user. Between drafts show at most one short status line; after SHIP, show only the finished deck and a one-sentence summary. See `references/qa.md` § "What to show the user".
 
 ## Reference files (read on demand)
 

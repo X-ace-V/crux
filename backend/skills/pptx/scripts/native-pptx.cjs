@@ -32,8 +32,8 @@ const PALETTES = {
   },
   teal: {
     primary: '028090', secondary: '00A896', accent: 'F08A4B',
-    background: 'F5FAFA', text: '0A2B30', muted: '5B7075',
-    onPrimary: 'FFFFFF', onPrimaryMuted: '9FD4D4',
+    background: 'F5FAFA', text: '0A2B30', muted: '1A2B30',
+    onPrimary: 'FFFFFF', onPrimaryMuted: 'B2E1E1',
   },
   berry: {
     primary: '6D2E46', secondary: 'A26769', accent: 'E4B363',
@@ -55,11 +55,11 @@ const FONT_DEFAULTS = {
 // ── Slide geometry (16:9 at 13.33 × 7.5 in) ──
 const SLIDE_W = 13.333;
 const SLIDE_H = 7.5;
-const MARGIN = 0.5;
+const MARGIN = 1.0;
 const CONTENT_W = SLIDE_W - 2 * MARGIN;
-const TITLE_Y = 0.55;
-const TITLE_H = 0.9;
-const BODY_Y = 1.7;
+const TITLE_Y = 0.8;
+const TITLE_H = 1.0;
+const BODY_Y = 2.2;
 const BODY_H = SLIDE_H - BODY_Y - MARGIN;
 
 function loadDeck(jsonPath) {
@@ -197,7 +197,7 @@ function renderChart(slide, visual, palette, fonts, box) {
     valAxisLabelFontFace: fonts.body, valAxisLabelFontSize: 11, valAxisLabelColor: palette.muted,
     catAxisLineShow: false, valAxisLineShow: false, valGridLine: { style: 'none' },
     showLegend: series.length > 1, legendFontFace: fonts.body, legendFontSize: 11,
-    showValue: chartType !== 'pie',
+    showValue: chartType === 'bar' || chartType === 'pie',
     dataLabelFontFace: fonts.body, dataLabelFontSize: 10, dataLabelColor: palette.text,
     dataLabelPosition: chartType === 'bar' ? 'outEnd' : 'ctr',
     barGapWidthPct: 50,
@@ -255,7 +255,7 @@ function renderStatCallout(slide, spec, palette, fonts) {
       }
     }
     slide.addText(stat.label || '', {
-      x, y: valueY + valueH + 0.65, w: colW - 0.3, h: 0.8,
+      x, y: valueY + valueH + 0.85, w: colW - 0.3, h: 0.8,
       fontFace: fonts.body, fontSize: 13, color: palette.muted, valign: 'top',
     });
   });
@@ -264,10 +264,19 @@ function renderStatCallout(slide, spec, palette, fonts) {
 
 function renderQuote(slide, spec, palette, fonts) {
   addFullBleed(slide, palette.primary);
+  // Add a subtle motif to the bottom right to avoid "text-only" look
+  slide.addShape('ellipse', {
+    x: SLIDE_W - 1.5, y: SLIDE_H - 1.5, w: 3, h: 3,
+    fill: { color: palette.accent, transparency: 80 }, line: { type: 'none' },
+  });
   slide.addText('“', {
     x: 0.6, y: 0.5, w: 2, h: 2,
     fontFace: fonts.display, fontSize: 180, bold: true, color: palette.accent,
     transparency: 30, valign: 'top',
+  });
+  // Add a small icon block to anchor the quote
+  slide.addShape('rect', {
+    x: 1.5, y: 1.5, w: 0.5, h: 0.05, fill: { color: palette.accent }, line: { type: 'none' }
   });
   slide.addText(spec.quote || '', {
     x: 1.5, y: 2, w: SLIDE_W - 3, h: 3.5,

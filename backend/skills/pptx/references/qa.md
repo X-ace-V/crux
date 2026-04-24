@@ -80,6 +80,17 @@ End with an overall verdict: SHIP / FIX-AND-RESHIP / REBUILD.
 
 **Do not declare the deck done until a subagent returns SHIP.** One pass is rarely enough. Two to three cycles is normal.
 
+### Step 4: What to show the user
+
+QA is internal machinery. The user wants a finished deck, not a tour of every draft. Keep user-facing output minimal:
+
+- **While iterating**: at most one short line between drafts, e.g. *"Found 3 layout issues on first pass — fixing and re-rendering."* Not the full verdict, not the per-slide checklist, not the Should-Fix / Nice-to-Have bullets.
+- **After SHIP**: present the final `.pptx` with a one-sentence summary of what's in it. Nothing about the QA loop, the intermediate drafts, or the subagent's earlier findings.
+- **Do not paste the subagent's response into your message to the user.** The verdict, per-slide PASS/FAIL table, and "FIX-AND-RESHIP" label are for you to act on — they are not deliverables.
+- **If QA fails after 3 cycles**, say so plainly in one or two sentences and surface the *final-draft* blockers only. Don't list everything that got fixed along the way.
+
+Rule of thumb: if the user scrolled past the deck without reading your message, they should still have everything they need. If your message would waste their time on post-hoc process detail, trim it.
+
 ## Common failure modes (for self-check before dispatch)
 
 These appear in roughly 80% of first renders. Scan for them before wasting a subagent cycle:
