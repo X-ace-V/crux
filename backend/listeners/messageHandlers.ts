@@ -180,6 +180,10 @@ function persistGeneratedImage(parsed: any, sessionState: SessionState): void {
   const username = sessionState.username;
   const tempPath = parsed.data.tempPath;
 
+  // Idempotent — a duplicate handler invocation finds imageId already set and
+  // the temp file gone because we consumed+deleted it on the first call.
+  if (parsed.data.imageId) return;
+
   if (!username || !fs.existsSync(tempPath)) {
     if (username) log.warn(`Image gen temp file not found: ${tempPath}`);
     return;
