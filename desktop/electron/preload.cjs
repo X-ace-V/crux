@@ -45,8 +45,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // app is available or the OS rejects the open.
   openFileNative: (absolutePath) => ipcRenderer.invoke('files:open-native', absolutePath),
 
-  // Reveal a local file in Finder/Explorer. Used as a fallback when openFileNative fails.
-  revealFileNative: (absolutePath) => ipcRenderer.send('files:reveal-native', absolutePath),
+  // Reveal a local file in Finder/Explorer. Returns { ok, error? } so the UI can
+  // distinguish success from silent failure.
+  revealFileNative: (absolutePath) => ipcRenderer.invoke('files:reveal-native', absolutePath),
 
   // Overlay mode - two-window architecture
   setOverlayMode: (enabled, payload) => ipcRenderer.send('set-overlay-mode', enabled, payload),

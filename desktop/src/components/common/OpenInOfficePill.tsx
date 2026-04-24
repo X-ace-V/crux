@@ -95,11 +95,19 @@ const OpenInOfficePill = ({ absolutePath, variant, size = 'md', onBeforeOpen }: 
       const result = await api.openFileNative(resolvedPath);
       if (result?.ok) {
         setStatus('idle');
-      } else {
-        setStatus('error');
-        setErrorMsg(result?.error || 'Failed to open file');
-        setTimeout(() => setStatus('idle'), 5000);
+        return;
       }
+      // Open failed (no app association, sandbox entitlement, etc.). Auto-fall
+      // back to Reveal so the user lands in Finder instead of a dead error.
+      const revealResult = await api.revealFileNative?.(resolvedPath);
+      if (revealResult?.ok) {
+        setStatus('idle');
+        setErrorMsg(null);
+        return;
+      }
+      setStatus('error');
+      setErrorMsg(result?.error || revealResult?.error || 'Failed to open file');
+      setTimeout(() => setStatus('idle'), 5000);
     } catch (e) {
       setStatus('error');
       setErrorMsg(e instanceof Error ? e.message : 'Failed to open file');
@@ -107,9 +115,14 @@ const OpenInOfficePill = ({ absolutePath, variant, size = 'md', onBeforeOpen }: 
     }
   }, [absolutePath, onBeforeOpen, status]);
 
-  const handleReveal = useCallback(() => {
+  const handleReveal = useCallback(async () => {
     if (!absolutePath) return;
-    window.electronAPI?.revealFileNative?.(absolutePath);
+    const result = await window.electronAPI?.revealFileNative?.(absolutePath);
+    if (result && !result.ok) {
+      setStatus('error');
+      setErrorMsg(result.error || 'Failed to reveal file');
+      setTimeout(() => setStatus('idle'), 5000);
+    }
   }, [absolutePath]);
 
   const sizeClasses = size === 'sm'

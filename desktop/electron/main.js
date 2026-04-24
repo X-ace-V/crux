@@ -568,16 +568,33 @@ ipcMain.handle('files:open-native', async (_, absolutePath) => {
   }
   try {
     const err = await shell.openPath(absolutePath);
-    if (err) return { ok: false, error: err };
+    if (err) {
+      console.warn('[files:open-native] shell.openPath error:', err, 'path=', absolutePath);
+      return { ok: false, error: err };
+    }
     return { ok: true };
   } catch (e) {
+    console.warn('[files:open-native] exception:', e, 'path=', absolutePath);
     return { ok: false, error: e?.message || String(e) };
   }
 });
 
-ipcMain.on('files:reveal-native', (_, absolutePath) => {
-  if (typeof absolutePath === 'string' && absolutePath && path.isAbsolute(absolutePath)) {
+// Promoted to ipcMain.handle so callers get a pass/fail signal. shell.showItemInFolder
+// has no return; we treat a thrown exception or non-existent path as failure.
+ipcMain.handle('files:reveal-native', async (_, absolutePath) => {
+  if (typeof absolutePath !== 'string' || !absolutePath || !path.isAbsolute(absolutePath)) {
+    return { ok: false, error: 'Invalid path' };
+  }
+  try {
+    const fs = require('fs');
+    if (!fs.existsSync(absolutePath)) {
+      return { ok: false, error: 'File not found on disk' };
+    }
     shell.showItemInFolder(absolutePath);
+    return { ok: true };
+  } catch (e) {
+    console.warn('[files:reveal-native] exception:', e, 'path=', absolutePath);
+    return { ok: false, error: e?.message || String(e) };
   }
 });
 

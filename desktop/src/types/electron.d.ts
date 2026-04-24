@@ -9,7 +9,7 @@ interface ElectronAPI {
   openCheckoutWindow?: (url: string) => Promise<{ status: 'success' | 'cancelled' | 'error'; finalUrl?: string; reason?: string }>;
   openExternalUrl: (url: string) => void;
   openFileNative?: (absolutePath: string) => Promise<{ ok: boolean; error?: string }>;
-  revealFileNative?: (absolutePath: string) => void;
+  revealFileNative?: (absolutePath: string) => Promise<{ ok: boolean; error?: string }>;
   setOverlayMode?: (enabled: boolean, payload?: { sessionId?: string | null }) => void;
   onOverlayModeChanged?: (callback: (enabled: boolean) => void) => () => void;
   setIgnoreMouseEvents?: (ignore: boolean, opts?: { forward?: boolean }) => void;
