@@ -32,10 +32,11 @@ const buildSseUrl = () => `${getApiBaseUrl()}/events`;
 // @microsoft/fetch-event-source which DOES support headers.
 
 // ── Reconnect Config ──
-// Exponential backoff: 1s, 2s, 4s, 8s, 15s, 15s, 15s, 15s, 15s, 15s ≈ 105s total
+// Flat 15s between every attempt (10 tries × 15s = 2.5 min total). A short
+// network blip doesn't warrant hammering the backend every second, and the
+// debounced banner already hides latency from the user.
 const MAX_RECONNECT_ATTEMPTS = 10;
-const INITIAL_BACKOFF_MS = 1000;
-const MAX_BACKOFF_MS = 15_000;
+const RECONNECT_INTERVAL_MS = 15_000;
 
 // Only show the disconnect banner after this debounce — suppresses boot/HMR flicker.
 // 1.5s is long enough to ignore HMR reconnects but short enough that real outages
@@ -133,11 +134,8 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     }
   };
 
-  /** Calculate backoff delay for a given attempt (1-indexed). */
-  const getBackoffMs = (attempt: number): number => {
-    const delay = INITIAL_BACKOFF_MS * Math.pow(2, attempt - 1);
-    return Math.min(delay, MAX_BACKOFF_MS);
-  };
+  /** Flat reconnect interval — see RECONNECT_INTERVAL_MS. */
+  const getBackoffMs = (_attempt: number): number => RECONNECT_INTERVAL_MS;
 
   // --- SSE Connection ---
 

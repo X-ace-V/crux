@@ -109,6 +109,12 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const confirmationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isPaidRef = useRef(false);
+  // Before the first status response, isPaidRef is a placeholder — not a
+  // real prior state. Without this flag a paid user landing on app-open
+  // triggered the "Payment successful" celebration every single session,
+  // and we had no way to distinguish "first time seeing this user" from
+  // "actual unpaid→paid transition".
+  const hasSeenInitialStatus = useRef(false);
 
   const clearToastTimer = () => {
     if (toastTimer.current) {
@@ -155,25 +161,49 @@ export function BillingProvider({ children }: { children: ReactNode }) {
       const next = await getBillingStatus();
       setStatus(next);
       const paidNow = next.paid;
-      // Paid flipped false → true: this is the successful-payment moment.
-      // Force a fresh JWT so the local backend's `paid` claim flips,
-      // clear the "awaiting" spinner, fetch the invoice, and celebrate.
-      if (paidNow && !isPaidRef.current) {
+
+      if (!hasSeenInitialStatus.current) {
+        // First status response of this session. Skip the celebration for
+        // paid users — they already know they're subscribed. For unpaid
+        // users, surface the upgrade prompt ONCE per machine (localStorage
+        // gated); the 402 interceptor still nudges again when they try to
+        // send a message.
+        if (!paidNow) {
+          try {
+            const storageKey = `crux:billing-upgrade-seen:${user.id ?? user.email ?? ''}`;
+            if (!localStorage.getItem(storageKey)) {
+              localStorage.setItem(storageKey, '1');
+              showToast('info', 'Upgrade to Crux Pro to unlock messaging', 6000);
+            }
+          } catch {
+            // localStorage unavailable (private mode, etc.) — silently skip.
+          }
+        }
+      } else if (paidNow && !isPaidRef.current) {
+        // Genuine unpaid→paid transition during this session — real
+        // post-checkout celebration.
         clearConfirmationTimer();
         setAwaitingConfirmation(false);
         void ensureLocalToken({ force: true });
         void refreshPayments();
         showToast('success', 'Payment successful — Crux Pro unlocked');
       }
+
       isPaidRef.current = paidNow;
+      hasSeenInitialStatus.current = true;
     } catch (err) {
       console.warn('[billing] status fetch failed', err);
     }
   }, [user, showToast, refreshPayments]);
 
-  // Initial fetch once the user is known.
+  // Initial fetch once the user is known. Reset both the "initial status
+  // seen" flag and the paid tracker when the active user changes, so a
+  // different sign-in on the same machine gets its own first-time prompt
+  // rather than inheriting the prior user's state.
   useEffect(() => {
     if (!user) { setStatus(null); setPayments([]); return; }
+    hasSeenInitialStatus.current = false;
+    isPaidRef.current = false;
     void refreshStatus();
   }, [user, refreshStatus]);
 

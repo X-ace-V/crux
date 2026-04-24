@@ -375,7 +375,7 @@ const GeneralSettings = () => {
           <button
             onClick={handleSaveProfile}
             disabled={isLoadingProfile || saveStatus === "saving"}
-            className="px-5 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed bg-accent text-white hover:bg-accent-hover dark:bg-accent-dark dark:hover:bg-accent-dark-hover"
+            className="px-5 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
           >
             {saveStatus === "saving" ? "Saving..." : "Save"}
           </button>

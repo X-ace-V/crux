@@ -36,11 +36,13 @@ const toastStyle = (kind: BillingToastKind, isDark: boolean): ToastStyle => {
       color: isDark ? '#fca5a5' : '#e07070',
     };
   }
-  // info — neutral, mirrors the rest of the app's muted-info surface
+  // info — amber warning, matches the app-wide warning palette so upgrade
+  // prompts don't look like a different product from the rest of the
+  // warning/error banners.
   return {
-    backgroundColor: isDark ? 'rgba(30, 41, 59, 0.75)' : 'rgba(255, 255, 255, 0.85)',
-    border: `1.5px solid ${isDark ? 'rgba(148, 163, 184, 0.30)' : 'rgba(203, 213, 225, 0.80)'}`,
-    color: isDark ? '#e5e5e5' : '#3D3D3A',
+    backgroundColor: isDark ? 'rgba(133, 100, 4, 0.50)' : 'rgba(254, 243, 199, 0.75)',
+    border: `1.5px solid ${isDark ? 'rgba(202, 138, 4, 0.60)' : 'rgba(234, 179, 8, 0.55)'}`,
+    color: isDark ? '#fde047' : '#8a6510',
   };
 };
 
