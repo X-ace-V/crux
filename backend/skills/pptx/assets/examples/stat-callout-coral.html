@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Stat callout — Coral Energy</title>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --primary: #F96167;
+    --secondary: #F9E795;
+    --accent: #2F3C7E;
+    --bg: #FFF8F3;
+    --text: #1A1A1A;
+    --muted: #7A6F6A;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; }
+  body {
+    background: var(--bg);
+    font-family: 'Inter', system-ui, sans-serif;
+    color: var(--text);
+  }
+  .motif {
+    position: absolute;
+    top: 0; right: 0;
+    width: 520px; height: 520px;
+    background: var(--secondary);
+    border-radius: 0 0 0 520px;
+    opacity: 0.7;
+  }
+  .frame {
+    position: relative;
+    padding: 88px 120px 80px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .eyebrow {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--primary);
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    margin-bottom: 20px;
+  }
+  h1 {
+    font-family: 'Archivo Black', sans-serif;
+    font-weight: 900;
+    font-size: 68px;
+    line-height: 1.05;
+    letter-spacing: -0.015em;
+    max-width: 1400px;
+    margin-bottom: 72px;
+  }
+  h1 em { font-style: normal; color: var(--primary); }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 48px;
+    flex: 1;
+  }
+  .stat {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 40px 36px;
+    border-radius: 24px;
+    background: #fff;
+    box-shadow: 0 14px 40px rgba(249, 97, 103, 0.08);
+    border: 1px solid rgba(47, 60, 126, 0.05);
+  }
+  .stat.hero {
+    background: var(--primary);
+    color: #fff;
+    box-shadow: 0 20px 60px rgba(249, 97, 103, 0.35);
+  }
+  .stat .label {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .stat.hero .label { color: rgba(255, 255, 255, 0.85); }
+  .stat .value {
+    font-family: 'Archivo Black', sans-serif;
+    font-size: 148px;
+    line-height: 0.95;
+    letter-spacing: -0.03em;
+    color: var(--accent);
+  }
+  .stat.hero .value { color: #fff; }
+  .stat .sub {
+    font-size: 18px;
+    line-height: 1.4;
+    color: var(--muted);
+  }
+  .stat.hero .sub { color: rgba(255, 255, 255, 0.85); }
+  .stat .delta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--primary);
+    margin-top: 12px;
+  }
+  .stat.hero .delta { color: var(--secondary); }
+  .source {
+    margin-top: 56px;
+    font-size: 13px;
+    color: var(--muted);
+    font-style: italic;
+  }
+</style>
+</head>
+<body>
+<div class="motif"></div>
+<div class="frame">
+  <div class="eyebrow">Q3 2026 Highlights</div>
+  <h1>Three numbers explain the quarter — and <em>they all point the same way.</em></h1>
+  <div class="stats">
+    <div class="stat hero">
+      <div class="label">Revenue growth</div>
+      <div>
+        <div class="value">47%</div>
+        <div class="delta">▲ +16 pts vs Q2</div>
+      </div>
+      <div class="sub">Strongest growth since the 2023 platform launch.</div>
+    </div>
+    <div class="stat">
+      <div class="label">New ARR</div>
+      <div>
+        <div class="value">$12.4M</div>
+        <div class="delta">▲ +38% YoY</div>
+      </div>
+      <div class="sub">Enterprise tier contributed 58% of total new ARR.</div>
+    </div>
+    <div class="stat">
+      <div class="label">Net Promoter Score</div>
+      <div>
+        <div class="value">71</div>
+        <div class="delta">▲ +9 pts since Jan</div>
+      </div>
+      <div class="sub">Onboarding redesign cited by 42% of promoters.</div>
+    </div>
+  </div>
+  <div class="source">Source: Finance &amp; Customer Insights, preliminary unaudited, October 2026.</div>
+</div>
+</body>
+</html>

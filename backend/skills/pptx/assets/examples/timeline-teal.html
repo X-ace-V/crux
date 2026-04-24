@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Timeline — Teal Trust</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:wght@400&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --primary: #028090;
+    --secondary: #00A896;
+    --accent: #F08A4B;
+    --bg: #F5FAFA;
+    --text: #0A2B30;
+    --muted: #5B7075;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; }
+  body {
+    background: var(--bg);
+    font-family: 'DM Sans', system-ui, sans-serif;
+    color: var(--text);
+  }
+  .frame {
+    padding: 80px 100px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .eyebrow {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--primary);
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    margin-bottom: 16px;
+  }
+  h1 {
+    font-family: 'DM Serif Display', Georgia, serif;
+    font-weight: 400;
+    font-size: 62px;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+    max-width: 1500px;
+    margin-bottom: 64px;
+  }
+  h1 em {
+    font-style: italic;
+    color: var(--primary);
+  }
+  .timeline {
+    position: relative;
+    flex: 1;
+    margin-top: 24px;
+  }
+  .track {
+    position: absolute;
+    top: 130px;
+    left: 40px;
+    right: 40px;
+    height: 6px;
+    background: linear-gradient(90deg, var(--primary) 0%, var(--secondary) 60%, var(--accent) 100%);
+    border-radius: 3px;
+  }
+  .steps {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 20px;
+    padding: 0 20px;
+  }
+  .step {
+    text-align: center;
+    padding: 0 10px;
+    position: relative;
+  }
+  .quarter {
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 20px;
+  }
+  .bubble {
+    width: 96px;
+    height: 96px;
+    border-radius: 50%;
+    background: var(--primary);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'DM Serif Display', Georgia, serif;
+    font-size: 40px;
+    font-weight: 400;
+    position: relative;
+    z-index: 2;
+    border: 6px solid var(--bg);
+    box-shadow: 0 8px 24px rgba(2, 128, 144, 0.25);
+  }
+  .step.active .bubble {
+    background: var(--accent);
+    box-shadow: 0 12px 40px rgba(240, 138, 75, 0.4);
+  }
+  .step.done .bubble {
+    background: var(--secondary);
+  }
+  .badge {
+    display: inline-block;
+    margin-top: 28px;
+    padding: 4px 14px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    border-radius: 999px;
+    background: rgba(2, 128, 144, 0.12);
+    color: var(--primary);
+  }
+  .step.active .badge {
+    background: rgba(240, 138, 75, 0.18);
+    color: var(--accent);
+  }
+  .label {
+    margin-top: 16px;
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--text);
+    font-family: 'DM Serif Display', Georgia, serif;
+  }
+  .copy {
+    margin-top: 12px;
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  .footer {
+    margin-top: auto;
+    padding-top: 40px;
+    font-size: 14px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+  }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="eyebrow">2026 Product Roadmap</div>
+  <h1>We ship the usage-based tier in Q2, then <em>double down on enterprise</em> for the back half.</h1>
+  <div class="timeline">
+    <div class="track"></div>
+    <div class="steps">
+      <div class="step done">
+        <div class="quarter">Q4 2025</div>
+        <div class="bubble">1</div>
+        <div class="badge">Shipped</div>
+        <div class="label">Foundations</div>
+        <div class="copy">Platform rebuild, SSO/SCIM, audit logs — compliance unlocked.</div>
+      </div>
+      <div class="step done">
+        <div class="quarter">Q1 2026</div>
+        <div class="bubble">2</div>
+        <div class="badge">Shipped</div>
+        <div class="label">Onboarding v2</div>
+        <div class="copy">Setup time cut from 34 min to 8. Drove the NPS lift this quarter.</div>
+      </div>
+      <div class="step active">
+        <div class="quarter">Q2 2026</div>
+        <div class="bubble">3</div>
+        <div class="badge">In flight</div>
+        <div class="label">Usage-based tier</div>
+        <div class="copy">Beta with 14 design partners, GA June 15. Projected $2M new ARR in H2.</div>
+      </div>
+      <div class="step">
+        <div class="quarter">Q3 2026</div>
+        <div class="bubble">4</div>
+        <div class="badge">Planned</div>
+        <div class="label">Enterprise governance</div>
+        <div class="copy">Role hierarchy, approval workflows, DLP — unblocks three F500 opportunities.</div>
+      </div>
+      <div class="step">
+        <div class="quarter">Q4 2026</div>
+        <div class="bubble">5</div>
+        <div class="badge">Planned</div>
+        <div class="label">AI co-pilot</div>
+        <div class="copy">In-product assistant trained on account workspace. Retention lever.</div>
+      </div>
+    </div>
+  </div>
+  <div class="footer">
+    <span>Source: Product &amp; Engineering roadmap, sign-off Oct 12, 2026.</span>
+    <span>Confidence: Q2 high · Q3–Q4 medium</span>
+  </div>
+</div>
+</body>
+</html>

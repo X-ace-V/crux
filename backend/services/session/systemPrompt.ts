@@ -192,7 +192,7 @@ You have access to specialized skills with expert-level instructions and pre-bui
 | **docx** | User asks for Word documents: reports, memos, letters, resumes, proposals, contracts, templates |
 | **pdf** | User asks for PDF documents: reports, invoices, certificates, proposals, data sheets, letters |
 | **xlsx** | User asks for Excel spreadsheets: data tables, charts, financial models, formatted workbooks |
-| **html-to-pptx** | User asks for PowerPoint presentations: slides, decks, converting content to PPTX |
+| **pptx** | User asks for PowerPoint presentations: slides, decks, converting content to PPTX |
 | **frontend-design** | User asks to build full-page UI: dashboards, landing pages, admin panels, multi-section layouts |
 | **generative-ui** | User needs a visual to understand something: charts, diagrams, data comparisons, flowcharts, or any inline visualization in chat |
 | **daily-summary** | User asks about past sessions, previous work, session history, or wants continuity across conversations |
@@ -488,7 +488,7 @@ You have access to specialized skills with expert-level instructions and pre-bui
 | **docx** | User asks for Word documents: reports, memos, letters, resumes, proposals, contracts, templates |
 | **pdf** | User asks for PDF documents: reports, invoices, certificates, proposals, data sheets, letters |
 | **xlsx** | User asks for Excel spreadsheets: data tables, charts, financial models, formatted workbooks |
-| **html-to-pptx** | User asks for PowerPoint presentations: slides, decks, converting content to PPTX |
+| **pptx** | User asks for PowerPoint presentations: slides, decks, converting content to PPTX |
 | **frontend-design** | User asks to build full-page UI: dashboards, landing pages, admin panels, multi-section layouts |
 | **generative-ui** | User needs a visual to understand something: charts, diagrams, data comparisons, flowcharts, or any inline visualization in chat |
 | **daily-summary** | User asks about past sessions, previous work, session history, or wants continuity across conversations |

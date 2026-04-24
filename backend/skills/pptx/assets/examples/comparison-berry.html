@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Comparison — Berry & Cream</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Lato:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --primary: #6D2E46;
+    --secondary: #A26769;
+    --accent: #E4B363;
+    --bg: #FAF5EE;
+    --text: #2A1520;
+    --muted: #7A5F65;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; }
+  body {
+    background: var(--bg);
+    font-family: 'Lato', system-ui, sans-serif;
+    color: var(--text);
+  }
+  .frame {
+    padding: 80px 100px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .eyebrow {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--primary);
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    margin-bottom: 16px;
+  }
+  h1 {
+    font-family: 'Playfair Display', Georgia, serif;
+    font-weight: 700;
+    font-size: 60px;
+    line-height: 1.08;
+    letter-spacing: -0.01em;
+    max-width: 1500px;
+    margin-bottom: 56px;
+  }
+  h1 em {
+    font-style: italic;
+    color: var(--primary);
+    font-weight: 400;
+  }
+  .versus {
+    display: grid;
+    grid-template-columns: 1fr 120px 1fr;
+    flex: 1;
+    gap: 0;
+    align-items: stretch;
+  }
+  .side {
+    padding: 40px 44px;
+    display: flex;
+    flex-direction: column;
+  }
+  .side.winner {
+    background: var(--primary);
+    color: var(--bg);
+    border-radius: 24px;
+  }
+  .side.loser {
+    color: var(--muted);
+  }
+  .side .tag {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+  .side.winner .tag { color: var(--accent); }
+  .side.loser .tag { color: var(--secondary); }
+  .side h2 {
+    font-family: 'Playfair Display', Georgia, serif;
+    font-weight: 700;
+    font-size: 42px;
+    line-height: 1.05;
+    letter-spacing: -0.01em;
+    margin-bottom: 32px;
+  }
+  .side h2 em { font-style: italic; font-weight: 400; }
+  .row {
+    display: flex;
+    gap: 18px;
+    padding: 16px 0;
+    border-top: 1px solid rgba(122, 95, 101, 0.18);
+    font-size: 18px;
+    line-height: 1.45;
+  }
+  .side.winner .row { border-top-color: rgba(228, 179, 99, 0.35); }
+  .row:first-of-type { border-top: none; }
+  .row .mark {
+    flex: 0 0 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 16px;
+  }
+  .side.winner .mark { background: var(--accent); color: var(--primary); }
+  .side.loser .mark { background: rgba(162, 103, 105, 0.18); color: var(--secondary); }
+  .row .body b { color: inherit; font-weight: 700; }
+  .divider {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .divider .vs {
+    width: 88px;
+    height: 88px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Playfair Display', Georgia, serif;
+    font-style: italic;
+    font-weight: 700;
+    font-size: 36px;
+    box-shadow: 0 10px 30px rgba(228, 179, 99, 0.4);
+  }
+  .divider::before {
+    content: '';
+    position: absolute;
+    top: 0; bottom: 0; left: 50%;
+    width: 2px;
+    background: linear-gradient(180deg, transparent, rgba(109, 46, 70, 0.25), transparent);
+  }
+  .source {
+    margin-top: 36px;
+    font-size: 13px;
+    color: var(--muted);
+    font-style: italic;
+    text-align: right;
+  }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="eyebrow">Pricing model decision</div>
+  <h1>A usage-based tier <em>wins on every customer dimension</em> that matters to the accounts we lost.</h1>
+  <div class="versus">
+    <div class="side winner">
+      <div class="tag">Proposed · Usage-based</div>
+      <h2>Usage-based, with a <em>floor &amp; cap</em>.</h2>
+      <div class="row">
+        <div class="mark">✓</div>
+        <div class="body">Aligns <b>price to value</b> — customers pay as they grow, not up front.</div>
+      </div>
+      <div class="row">
+        <div class="mark">✓</div>
+        <div class="body">Captured <b>22% of new pipeline</b> in the first month of beta availability.</div>
+      </div>
+      <div class="row">
+        <div class="mark">✓</div>
+        <div class="body">Floor protects ARR; <b>cap protects customers</b> against surprise bills.</div>
+      </div>
+      <div class="row">
+        <div class="mark">✓</div>
+        <div class="body">Two lost enterprise deals already returned to evaluate the new tier.</div>
+      </div>
+    </div>
+    <div class="divider">
+      <div class="vs">vs</div>
+    </div>
+    <div class="side loser">
+      <div class="tag">Current · Flat seats</div>
+      <h2>Flat per-seat, negotiated annually.</h2>
+      <div class="row">
+        <div class="mark">–</div>
+        <div class="body">Incentivizes customers to <b>limit access</b> — the opposite of land-and-expand.</div>
+      </div>
+      <div class="row">
+        <div class="mark">–</div>
+        <div class="body">Cited as blocker in <b>5 of the 7 deals</b> we lost to competitors this year.</div>
+      </div>
+      <div class="row">
+        <div class="mark">–</div>
+        <div class="body">Revenue tied to headcount, not product usage — no growth lever for heavy users.</div>
+      </div>
+      <div class="row">
+        <div class="mark">–</div>
+        <div class="body">Expansion requires a legal cycle; usage expansion is self-serve.</div>
+      </div>
+    </div>
+  </div>
+  <div class="source">Source: Deal Desk post-mortems &amp; beta program telemetry, Q2–Q3 2026.</div>
+</div>
+</body>
+</html>

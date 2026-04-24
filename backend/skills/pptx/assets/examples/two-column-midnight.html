@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Two-column — Midnight Executive</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --primary: #1E2761;
+    --secondary: #CADCFC;
+    --accent: #F5B700;
+    --bg: #FFFFFF;
+    --text: #0B1030;
+    --muted: #6B7299;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; }
+  body {
+    background: var(--bg);
+    font-family: 'Inter', system-ui, sans-serif;
+    color: var(--text);
+  }
+  .frame {
+    position: absolute;
+    inset: 80px 100px 80px 100px;
+    display: flex;
+    flex-direction: column;
+  }
+  .header { margin-bottom: 48px; }
+  .eyebrow {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--accent);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    margin-bottom: 16px;
+  }
+  h1 {
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 700;
+    font-size: 62px;
+    line-height: 1.08;
+    letter-spacing: -0.015em;
+    max-width: 1500px;
+  }
+  .body {
+    display: grid;
+    grid-template-columns: 5fr 7fr;
+    gap: 80px;
+    flex: 1;
+  }
+  .bullets { padding-top: 12px; }
+  .bullet {
+    display: flex;
+    gap: 20px;
+    padding: 24px 0;
+    border-top: 1px solid rgba(11, 16, 48, 0.08);
+  }
+  .bullet:first-child { border-top: 2px solid var(--primary); }
+  .bullet .num {
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 700;
+    font-size: 28px;
+    color: var(--primary);
+    min-width: 44px;
+  }
+  .bullet .copy {
+    font-size: 20px;
+    line-height: 1.45;
+    color: var(--text);
+  }
+  .bullet .copy b { font-weight: 600; }
+  .chart {
+    position: relative;
+    background: var(--primary);
+    border-radius: 24px;
+    padding: 56px 56px 40px;
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+  }
+  .chart .label {
+    font-size: 14px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--secondary);
+    margin-bottom: 8px;
+  }
+  .chart .metric {
+    font-family: 'Fraunces', Georgia, serif;
+    font-weight: 700;
+    font-size: 96px;
+    line-height: 1;
+    letter-spacing: -0.02em;
+  }
+  .chart .metric em { font-style: normal; color: var(--accent); }
+  .chart .metric-sub {
+    margin-top: 16px;
+    font-size: 18px;
+    color: var(--secondary);
+    max-width: 600px;
+  }
+  .bars {
+    margin-top: auto;
+    display: flex;
+    gap: 18px;
+    align-items: flex-end;
+    height: 220px;
+  }
+  .bar {
+    flex: 1;
+    background: rgba(202, 220, 252, 0.25);
+    border-radius: 8px 8px 0 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    padding-bottom: 12px;
+  }
+  .bar.active { background: var(--accent); }
+  .bar span {
+    position: absolute;
+    top: -36px;
+    font-size: 16px;
+    font-weight: 600;
+    color: #fff;
+  }
+  .bar small {
+    font-size: 13px;
+    color: var(--secondary);
+    letter-spacing: 0.08em;
+  }
+  .bar.active small { color: var(--primary); font-weight: 600; }
+  .source {
+    margin-top: 24px;
+    font-size: 12px;
+    color: var(--muted);
+    font-style: italic;
+  }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="header">
+    <div class="eyebrow">Growth vs. Category</div>
+    <h1>Subscription revenue grew 47% YoY, outpacing the category by 3×.</h1>
+  </div>
+  <div class="body">
+    <div class="bullets">
+      <div class="bullet">
+        <div class="num">01</div>
+        <div class="copy"><b>Pricing realignment</b> lifted ARPU by 22% without measurable churn impact.</div>
+      </div>
+      <div class="bullet">
+        <div class="num">02</div>
+        <div class="copy"><b>Annual plan mix</b> rose to 64% of new subscribers, up from 41% last year.</div>
+      </div>
+      <div class="bullet">
+        <div class="num">03</div>
+        <div class="copy"><b>Enterprise tier</b> closed 18 new logos — 3× our H1 pace.</div>
+      </div>
+      <div class="bullet">
+        <div class="num">04</div>
+        <div class="copy"><b>Category benchmark</b> grew 15% over the same window per Gartner.</div>
+      </div>
+    </div>
+    <div class="chart">
+      <div class="label">Year-over-year revenue growth</div>
+      <div class="metric"><em>47%</em></div>
+      <div class="metric-sub">Strongest quarterly growth since the 2023 platform launch.</div>
+      <div class="bars">
+        <div class="bar" style="height: 28%;"><span>12%</span><small>Q4'25</small></div>
+        <div class="bar" style="height: 45%;"><span>19%</span><small>Q1'26</small></div>
+        <div class="bar" style="height: 72%;"><span>31%</span><small>Q2'26</small></div>
+        <div class="bar active" style="height: 100%;"><span>47%</span><small>Q3'26</small></div>
+      </div>
+      <div class="source">Source: Finance, preliminary unaudited, Oct 2026.</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

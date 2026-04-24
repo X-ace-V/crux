@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>2×3 grid — Charcoal Minimal</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --primary: #36454F;
+    --secondary: #F2F2F2;
+    --accent: #E63946;
+    --bg: #FFFFFF;
+    --text: #151A1D;
+    --muted: #6B7580;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; }
+  body {
+    background: var(--bg);
+    font-family: 'Inter', system-ui, sans-serif;
+    color: var(--text);
+  }
+  .frame {
+    padding: 80px 100px 72px;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    margin-bottom: 56px;
+    padding-bottom: 24px;
+    border-bottom: 2px solid var(--text);
+  }
+  .eyebrow {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--accent);
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    margin-bottom: 16px;
+  }
+  h1 {
+    font-family: 'Inter Tight', system-ui, sans-serif;
+    font-weight: 900;
+    font-size: 60px;
+    line-height: 1.02;
+    letter-spacing: -0.02em;
+    max-width: 1300px;
+  }
+  .count {
+    font-family: 'Inter Tight', system-ui, sans-serif;
+    font-weight: 700;
+    font-size: 88px;
+    letter-spacing: -0.04em;
+    color: var(--muted);
+  }
+  .count em { font-style: normal; color: var(--accent); }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    gap: 32px;
+    flex: 1;
+  }
+  .card {
+    position: relative;
+    background: var(--secondary);
+    border-radius: 20px;
+    padding: 32px 36px 36px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    border-top: 6px solid var(--text);
+  }
+  .card.accent { border-top-color: var(--accent); }
+  .card .num {
+    font-family: 'Inter Tight', system-ui, sans-serif;
+    font-weight: 900;
+    font-size: 16px;
+    letter-spacing: 0.2em;
+    color: var(--muted);
+  }
+  .card h3 {
+    font-family: 'Inter Tight', system-ui, sans-serif;
+    font-weight: 900;
+    font-size: 30px;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+  }
+  .card p {
+    font-size: 16px;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+  .icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 14px;
+    background: var(--text);
+    color: var(--bg);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Inter Tight', system-ui, sans-serif;
+    font-weight: 900;
+    font-size: 26px;
+  }
+  .card.accent .icon { background: var(--accent); }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="header">
+    <div>
+      <div class="eyebrow">What shipped this quarter</div>
+      <h1>Six platform changes drove the numbers — three of them new, three long-requested.</h1>
+    </div>
+    <div class="count"><em>06</em> shipped</div>
+  </div>
+  <div class="grid">
+    <div class="card accent">
+      <div class="icon">↻</div>
+      <div class="num">01 · NEW</div>
+      <h3>Onboarding flow rebuild</h3>
+      <p>Reduced setup time from 34 minutes to 8. Cited by 42% of recent promoters.</p>
+    </div>
+    <div class="card accent">
+      <div class="icon">$</div>
+      <div class="num">02 · NEW</div>
+      <h3>Usage-based pricing tier</h3>
+      <p>Captured 22% of new enterprise pipeline in its first month of availability.</p>
+    </div>
+    <div class="card accent">
+      <div class="icon">⎇</div>
+      <div class="num">03 · NEW</div>
+      <h3>Workspace branching</h3>
+      <p>Unblocked a top-10 account and generated 3 competitive takeaways in field interviews.</p>
+    </div>
+    <div class="card">
+      <div class="icon">◎</div>
+      <div class="num">04 · DELIVERED</div>
+      <h3>SSO / SCIM for mid-market</h3>
+      <p>Removed the top blocker from six deals stuck in security review since Q1.</p>
+    </div>
+    <div class="card">
+      <div class="icon">⇆</div>
+      <div class="num">05 · DELIVERED</div>
+      <h3>Bulk data import v2</h3>
+      <p>Migration time cut 6× — the single most-requested feature in the Oct 2025 survey.</p>
+    </div>
+    <div class="card">
+      <div class="icon">⚑</div>
+      <div class="num">06 · DELIVERED</div>
+      <h3>Audit log export</h3>
+      <p>Compliance checkbox for healthcare accounts; already referenced in two closed deals.</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>
