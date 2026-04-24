@@ -6,11 +6,14 @@ import ignore from 'ignore';
 import { getSession } from '../services/session/sessionManager.js';
 import { getSession as getDbSession } from '../services/storage/database.js';
 
-// Directories always excluded from listing
+// Directories always excluded from listing — harness-owned dirs (.crux-*) are
+// kept here as a belt-and-braces guard in case legacy copies still exist in a
+// user's project from before skills moved to the bundled path.
 const ALWAYS_EXCLUDE = new Set([
   '.git', 'node_modules', '__pycache__', '.DS_Store',
   '.next', 'dist', 'build', '.venv', 'venv', '.env',
   '.turbo', '.cache', '.parcel-cache',
+  '.crux-skills',
 ]);
 
 const MAX_DEPTH = 15;

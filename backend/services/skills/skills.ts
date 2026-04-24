@@ -13,7 +13,6 @@ const log = createLogger('SKILLS');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const SKILL_MARKDOWN_FILE = 'SKILL.md';
-const SESSION_SKILLS_DIRECTORY = '.crux-skills';
 const BUNDLED_SKILLS_DIRECTORY = path.join(PROJECT_ROOT, 'skills');
 
 import type { Skill } from '../../types/skills.js';
@@ -89,30 +88,6 @@ const resolveBundledSkillDirectory = (skillName: string): string | null => {
   return bundledSkillDirectory;
 };
 
-const copySkillAssets = (sourceDirectory: string, destinationDirectory: string): void => {
-  if (!fs.existsSync(sourceDirectory)) return;
-
-  const directoryEntries = fs.readdirSync(sourceDirectory, { withFileTypes: true });
-
-  for (const directoryEntry of directoryEntries) {
-    if (directoryEntry.name.toUpperCase() === SKILL_MARKDOWN_FILE) {
-      continue;
-    }
-
-    const sourcePath = path.join(sourceDirectory, directoryEntry.name);
-    const destinationPath = path.join(destinationDirectory, directoryEntry.name);
-
-    if (directoryEntry.isDirectory()) {
-      fs.mkdirSync(destinationPath, { recursive: true });
-      copySkillAssets(sourcePath, destinationPath);
-      continue;
-    }
-
-    fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
-    fs.copyFileSync(sourcePath, destinationPath);
-  }
-};
-
 // ── Public API ──
 
 export const loadSkill = (skillName: string): Skill | null => {
@@ -126,7 +101,10 @@ export const loadSkill = (skillName: string): Skill | null => {
   return readSkillFromDirectory(bundledSkillDirectory, skillName);
 };
 
-export const loadSkillForSession = (skillName: string, sessionCwd: string): Skill | null => {
+// Skills are read-only templates shipped with the backend — they don't need a
+// per-session copy inside the user's project. The agent invokes scripts via the
+// absolute bundled path, which stays out of the user's file tree entirely.
+export const loadSkillForSession = (skillName: string, _sessionCwd: string): Skill | null => {
   const sourceSkillDirectory = resolveBundledSkillDirectory(skillName);
 
   if (!sourceSkillDirectory) {
@@ -139,13 +117,10 @@ export const loadSkillForSession = (skillName: string, sessionCwd: string): Skil
     const skillMarkdownContent = fs.readFileSync(skillMarkdownPath, 'utf-8');
     const { name, description, body } = parseFrontmatter(skillMarkdownContent);
 
-    const sessionSkillDirectory = path.join(sessionCwd, SESSION_SKILLS_DIRECTORY, skillName);
-    copySkillAssets(sourceSkillDirectory, sessionSkillDirectory);
-
     return {
       name: name || skillName,
       description,
-      content: body.replaceAll('{{SKILL_DIR}}', `./${SESSION_SKILLS_DIRECTORY}/${skillName}`),
+      content: body.replaceAll('{{SKILL_DIR}}', toPortablePath(sourceSkillDirectory)),
     };
   } catch (error) {
     log.error(`Failed to load skill for session ${skillName}:`, error);
