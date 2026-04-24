@@ -55,16 +55,15 @@ function extractImageReferences(text: string): string[] {
 
 async function readLocalImage(filePath: string, directory: string): Promise<{ url: string; mime: string; name: string } | null> {
   try {
-    if (path.isAbsolute(filePath)) {
-      log.warn(`Absolute path rejected: ${filePath}`);
-      return null;
-    }
-
-    const resolved = path.resolve(directory, filePath);
+    // Absolute paths inside the session directory are allowed — tools like pdftoppm
+    // emit absolute paths. The traversal check below is the actual security gate.
+    const resolved = path.isAbsolute(filePath)
+      ? path.resolve(filePath)
+      : path.resolve(directory, filePath);
     const normalizedCwd = path.resolve(directory);
 
     if (!resolved.startsWith(normalizedCwd + path.sep) && resolved !== normalizedCwd) {
-      log.warn(`Path traversal rejected: ${filePath}`);
+      log.warn(`Path outside session rejected: ${filePath}`);
       return null;
     }
 
