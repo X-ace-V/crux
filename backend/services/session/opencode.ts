@@ -135,6 +135,10 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
         // back to a global path and leak data across users.
         CRUX_USERNAME: sessionState.username || '',
         CRUX_BACKEND_PORT: String(process.env.PORT || 3000),
+        // Agent skills shell out to Python (docx/xlsx/pdf builders). Without
+        // this, every invocation scatters __pycache__ directories next to our
+        // skill scripts and dirties the worktree.
+        PYTHONDONTWRITEBYTECODE: '1',
       },
     });
 

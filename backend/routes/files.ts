@@ -226,3 +226,46 @@ export const readFileRoute = async (
     mimeType: 'text/plain',
   });
 };
+
+// ── GET /api/sessions/:sessionId/file/native-path ──
+// Returns the absolute on-disk path for a file in the session root so the
+// renderer can hand it to Electron's shell.openPath(). No content transfer,
+// no size cap — this is path resolution only.
+
+export const fileNativePathRoute = async (
+  request: FastifyRequest<{ Params: { sessionId: string }; Querystring: { path?: string } }>,
+  reply: FastifyReply,
+) => {
+  const { sessionId } = request.params;
+  const filePath = (request.query as { path?: string }).path;
+
+  if (!filePath) {
+    return reply.status(400).send({ error: 'Missing "path" query parameter' });
+  }
+
+  const dbSession = await getDbSession(sessionId);
+  const userSlug = (request as any).authUser?.slug;
+  const userCuid = (request as any).authUser?.id;
+  const fileOwnerMissing = !dbSession?.userId;
+  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
+  if (fileOwnerMissing || fileUserMismatch) {
+    return reply.status(403).send({ error: 'Access denied' });
+  }
+
+  const rootDir = await resolveSessionRoot(sessionId);
+  if (!rootDir) {
+    return reply.status(404).send({ error: 'Session not found or no directory set' });
+  }
+
+  const resolved = path.resolve(rootDir, filePath);
+  const normalizedRoot = path.resolve(rootDir);
+  if (!resolved.startsWith(normalizedRoot + path.sep) && resolved !== normalizedRoot) {
+    return reply.status(403).send({ error: 'Path traversal not allowed' });
+  }
+
+  if (!fs.existsSync(resolved)) {
+    return reply.status(404).send({ error: 'File not found' });
+  }
+
+  return reply.send({ absolutePath: resolved });
+};

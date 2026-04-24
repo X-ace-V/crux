@@ -6,6 +6,7 @@ import { prisma } from './prisma.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('AUTH');
+const PERF_LOGS = process.env.AUTH_PERF_LOGS === '1';
 
 // Slugs are immutable once assigned, so an in-process cache is safe.
 // Eliminates a Neon round-trip on every authenticated request.
@@ -21,7 +22,7 @@ const slugify = (name: string): string =>
 export const resolveUserSlug = async (userId: string): Promise<string> => {
   const cached = slugCache.get(userId);
   if (cached) {
-    log.info(`[PERF] resolveUserSlug HIT (in-memory)`);
+    if (PERF_LOGS) log.info(`[PERF] resolveUserSlug HIT (in-memory)`);
     return cached;
   }
 
@@ -30,7 +31,7 @@ export const resolveUserSlug = async (userId: string): Promise<string> => {
     where: { id: userId },
     select: { slug: true, name: true, email: true },
   });
-  log.info(`[PERF] resolveUserSlug MISS — Neon query: ${(performance.now() - t0).toFixed(1)}ms`);
+  if (PERF_LOGS) log.info(`[PERF] resolveUserSlug MISS — Neon query: ${(performance.now() - t0).toFixed(1)}ms`);
   if (!user) throw new Error(`User not found: ${userId}`);
 
   if (user.slug) {

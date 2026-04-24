@@ -7,3 +7,8 @@ data/
 dist/
 dist-local/
 dist-hosted/
+
+# Python bytecode from skill scripts (docx/xlsx/pdf builders)
+__pycache__/
+*.pyc
+*.pyo
