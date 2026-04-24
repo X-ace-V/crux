@@ -5,6 +5,7 @@
   "main": "dist/server-hosted.js",
   "type": "module",
   "scripts": {
+    "postinstall": "prisma generate",
     "dev": "cross-env NODE_ENV=development tsx watch server-hosted.ts",
     "dev:local": "cross-env NODE_ENV=development CRUX_RUNTIME=local tsx watch server-local.ts",
     "dev:prod": "cross-env NODE_ENV=production tsx watch server-hosted.ts",
