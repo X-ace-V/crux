@@ -548,6 +548,39 @@ ipcMain.on('open-external-url', (_, url) => {
   }
 });
 
+// --- Open local Office file in native app (Word/Excel/PowerPoint) ---
+// shell.openPath picks up the OS default association, so users without Microsoft
+// Office (Mac users on Pages/Numbers/Keynote, Linux users on LibreOffice) still
+// get a working open. Returns the error string verbatim when no app is associated
+// so the renderer can surface it to the user.
+const OFFICE_EXTENSIONS = new Set(['docx', 'xlsx', 'pptx', 'doc', 'xls', 'ppt']);
+
+ipcMain.handle('files:open-native', async (_, absolutePath) => {
+  if (typeof absolutePath !== 'string' || !absolutePath) {
+    return { ok: false, error: 'Invalid path' };
+  }
+  if (!path.isAbsolute(absolutePath)) {
+    return { ok: false, error: 'Path must be absolute' };
+  }
+  const ext = path.extname(absolutePath).slice(1).toLowerCase();
+  if (!OFFICE_EXTENSIONS.has(ext)) {
+    return { ok: false, error: `Unsupported extension: .${ext}` };
+  }
+  try {
+    const err = await shell.openPath(absolutePath);
+    if (err) return { ok: false, error: err };
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e) };
+  }
+});
+
+ipcMain.on('files:reveal-native', (_, absolutePath) => {
+  if (typeof absolutePath === 'string' && absolutePath && path.isAbsolute(absolutePath)) {
+    shell.showItemInFolder(absolutePath);
+  }
+});
+
 // --- DodoPayments checkout popup ----------------------------------------
 // Opens Dodo's hosted checkout in a child BrowserWindow so the user stays
 // "inside" the Crux desktop app instead of bouncing out to Chrome/Safari.

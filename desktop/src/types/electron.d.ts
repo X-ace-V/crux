@@ -8,6 +8,8 @@ interface ElectronAPI {
   openOAuthWindow: (url: string) => Promise<{ success: boolean; url?: string; reason?: string }>;
   openCheckoutWindow?: (url: string) => Promise<{ status: 'success' | 'cancelled' | 'error'; finalUrl?: string; reason?: string }>;
   openExternalUrl: (url: string) => void;
+  openFileNative?: (absolutePath: string) => Promise<{ ok: boolean; error?: string }>;
+  revealFileNative?: (absolutePath: string) => void;
   setOverlayMode?: (enabled: boolean, payload?: { sessionId?: string | null }) => void;
   onOverlayModeChanged?: (callback: (enabled: boolean) => void) => () => void;
   setIgnoreMouseEvents?: (ignore: boolean, opts?: { forward?: boolean }) => void;

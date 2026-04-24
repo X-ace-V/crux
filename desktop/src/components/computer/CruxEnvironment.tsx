@@ -18,6 +18,8 @@ import ClosedEyeWhite from '../../assets/closed-eye-white.svg';
 import OpenEyeBlack from '../../assets/open-eye.svg';
 import ClosedEyeBlack from '../../assets/closed-eye.svg';
 import useIsMobile from '../../hooks/useIsMobile';
+import OpenInOfficePill, { detectOfficeVariant } from '../common/OpenInOfficePill';
+import { fetchFileNativePath } from '../../api/coworkApi';
 
 const getLanguageFromFilename = (filename: string) => {
   const ext = filename.split('.').pop()?.toLowerCase();
@@ -49,6 +51,7 @@ const determineFileType = (filename: string): FileSystemNode['fileType'] => {
   const ext = filename.split('.').pop()?.toLowerCase() || '';
   if (['png', 'jpg', 'jpeg', 'svg', 'gif', 'webp'].includes(ext)) return 'image';
   if (['pdf'].includes(ext)) return 'pdf';
+  if (['docx', 'doc', 'xlsx', 'xls', 'pptx', 'ppt'].includes(ext)) return 'office';
   if (['md'].includes(ext)) return 'code';
   if (['py', 'js', 'jsx', 'ts', 'tsx', 'json', 'html', 'css', 'sql', 'sh', 'yaml', 'yml'].includes(ext)) return 'code';
   return 'text';
@@ -62,7 +65,7 @@ const determineFileType = (filename: string): FileSystemNode['fileType'] => {
  */
 const CruxEnvironment = () => {
   const { theme } = useTheme();
-  const { folderPath, folderName } = useCowork();
+  const { sessionId, folderPath, folderName } = useCowork();
   const {
     files,
     activeFile,
@@ -213,6 +216,25 @@ const CruxEnvironment = () => {
             language={getLanguageFromFilename(activeFile.name)}
           />
         )}
+        {activeFile.fileType === 'office' && (() => {
+          const variant = detectOfficeVariant(activeFile.name);
+          if (!variant) return null;
+          const relPath = activeFile.id.startsWith('file-') ? activeFile.id.slice(5) : null;
+          return (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6">
+              <span className={`text-[#808080] text-xs font-family-satoshi`}>No in-app preview</span>
+              <OpenInOfficePill
+                absolutePath={null}
+                variant={variant}
+                onBeforeOpen={async () => {
+                  if (!sessionId || !relPath) return null;
+                  const { absolutePath } = await fetchFileNativePath(sessionId, relPath);
+                  return absolutePath;
+                }}
+              />
+            </div>
+          );
+        })()}
         {activeFile.fileType === 'unknown' && (
           <div className="flex flex-col items-center justify-center h-full opacity-50">
             <span className={`${colors.textColor}`}>Preview not available</span>

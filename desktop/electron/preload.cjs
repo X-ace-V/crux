@@ -40,6 +40,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Open external URLs in native browser
   openExternalUrl: (url) => ipcRenderer.send('open-external-url', url),
 
+  // Open a local file in its OS-default native app (e.g. .docx → Word, .xlsx → Excel).
+  // Returns { ok: boolean, error?: string } — error populated when no associated
+  // app is available or the OS rejects the open.
+  openFileNative: (absolutePath) => ipcRenderer.invoke('files:open-native', absolutePath),
+
+  // Reveal a local file in Finder/Explorer. Used as a fallback when openFileNative fails.
+  revealFileNative: (absolutePath) => ipcRenderer.send('files:reveal-native', absolutePath),
+
   // Overlay mode - two-window architecture
   setOverlayMode: (enabled, payload) => ipcRenderer.send('set-overlay-mode', enabled, payload),
   onOverlayModeChanged: (callback) => {

@@ -141,7 +141,7 @@ export interface ArtifactFile {
   planId: string;
 }
 
-export type FileType = 'code' | 'image' | 'pdf' | 'text' | 'unknown';
+export type FileType = 'code' | 'image' | 'pdf' | 'text' | 'office' | 'unknown';
 
 export interface FileSystemNode {
   id: string;

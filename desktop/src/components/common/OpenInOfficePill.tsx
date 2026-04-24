@@ -1,0 +1,155 @@
+import { useState, useCallback, memo } from 'react';
+import ExcelIcon from '../../assets/Excel.svg';
+import WordIcon from '../../assets/word.png';
+import PowerPointIcon from '../../assets/powerpoint.png';
+
+export type OfficeVariant = 'word' | 'excel' | 'powerpoint';
+
+interface OpenInOfficePillProps {
+  absolutePath: string | null;
+  variant: OfficeVariant;
+  /** Compact sizing for message-bubble action rows; default for centered file-viewer placement. */
+  size?: 'sm' | 'md';
+  /** Called before the open attempt — use to resolve an absolutePath lazily. */
+  onBeforeOpen?: () => Promise<string | null> | string | null;
+}
+
+const VARIANT_STYLES: Record<OfficeVariant, {
+  icon: string;
+  label: string;
+  border: string;
+  text: string;
+  bgHover: string;
+}> = {
+  excel: {
+    icon: ExcelIcon,
+    label: 'Open in Excel',
+    border: 'border-[#107C41]',
+    text: 'text-[#107C41]',
+    bgHover: 'hover:bg-[#107C41]/5',
+  },
+  powerpoint: {
+    icon: PowerPointIcon,
+    label: 'Open in PowerPoint',
+    border: 'border-[#C43E1C]',
+    text: 'text-[#C43E1C]',
+    bgHover: 'hover:bg-[#C43E1C]/5',
+  },
+  word: {
+    icon: WordIcon,
+    label: 'Open in Word',
+    border: 'border-[#1F4E79]',
+    text: 'text-[#1F4E79]',
+    bgHover: 'hover:bg-[#1F4E79]/5',
+  },
+};
+
+export const detectOfficeVariant = (filename: string): OfficeVariant | null => {
+  const ext = filename.split('.').pop()?.toLowerCase();
+  if (ext === 'xlsx' || ext === 'xls') return 'excel';
+  if (ext === 'pptx' || ext === 'ppt') return 'powerpoint';
+  if (ext === 'docx' || ext === 'doc') return 'word';
+  return null;
+};
+
+const OpenInOfficePill = ({ absolutePath, variant, size = 'md', onBeforeOpen }: OpenInOfficePillProps) => {
+  const [status, setStatus] = useState<'idle' | 'opening' | 'error'>('idle');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const style = VARIANT_STYLES[variant];
+
+  const handleClick = useCallback(async () => {
+    if (status === 'opening') return;
+    setStatus('opening');
+    setErrorMsg(null);
+
+    let resolvedPath = absolutePath;
+    if (!resolvedPath && onBeforeOpen) {
+      try {
+        const maybe = await onBeforeOpen();
+        resolvedPath = maybe || null;
+      } catch (e) {
+        setStatus('error');
+        setErrorMsg(e instanceof Error ? e.message : 'Could not resolve file path');
+        setTimeout(() => setStatus('idle'), 4000);
+        return;
+      }
+    }
+
+    if (!resolvedPath) {
+      setStatus('error');
+      setErrorMsg('File path unavailable');
+      setTimeout(() => setStatus('idle'), 4000);
+      return;
+    }
+
+    const api = window.electronAPI;
+    if (!api?.openFileNative) {
+      setStatus('error');
+      setErrorMsg('Native open not available');
+      setTimeout(() => setStatus('idle'), 4000);
+      return;
+    }
+
+    try {
+      const result = await api.openFileNative(resolvedPath);
+      if (result?.ok) {
+        setStatus('idle');
+      } else {
+        setStatus('error');
+        setErrorMsg(result?.error || 'Failed to open file');
+        setTimeout(() => setStatus('idle'), 5000);
+      }
+    } catch (e) {
+      setStatus('error');
+      setErrorMsg(e instanceof Error ? e.message : 'Failed to open file');
+      setTimeout(() => setStatus('idle'), 5000);
+    }
+  }, [absolutePath, onBeforeOpen, status]);
+
+  const handleReveal = useCallback(() => {
+    if (!absolutePath) return;
+    window.electronAPI?.revealFileNative?.(absolutePath);
+  }, [absolutePath]);
+
+  const sizeClasses = size === 'sm'
+    ? 'px-2.5 py-1 text-xs gap-1.5'
+    : 'px-4 py-2 text-sm gap-2';
+  const iconSize = size === 'sm' ? 'w-3.5 h-3.5' : 'w-4.5 h-4.5';
+
+  return (
+    <div className="inline-flex flex-col items-start gap-1">
+      <button
+        onClick={handleClick}
+        disabled={status === 'opening'}
+        className={`
+          inline-flex items-center rounded-lg border
+          font-family-satoshi font-medium cursor-pointer
+          transition-colors duration-150
+          ${sizeClasses}
+          ${style.border} ${style.text} ${style.bgHover}
+          ${status === 'opening' ? 'opacity-60 cursor-wait' : ''}
+        `}
+        title={absolutePath || undefined}
+      >
+        <img src={style.icon} alt="" className={`${iconSize} shrink-0`} />
+        <span>{style.label}</span>
+      </button>
+      {status === 'error' && errorMsg && (
+        <div className="flex items-center gap-2 text-[11px] text-light-text-tertiary dark:text-dark-text-tertiary font-family-satoshi">
+          <span className="opacity-80">{errorMsg}</span>
+          {absolutePath && (
+            <button
+              onClick={handleReveal}
+              className="underline underline-offset-2 opacity-80 hover:opacity-100 cursor-pointer"
+            >
+              Reveal in folder
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default memo(OpenInOfficePill);

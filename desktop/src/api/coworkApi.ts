@@ -428,6 +428,16 @@ export const fetchFileContent = async (
   return data;
 };
 
+export const fetchFileNativePath = async (
+  sessionId: string,
+  filePath: string
+): Promise<{ absolutePath: string }> => {
+  const { data } = await api.get(`/sessions/${sessionId}/file/native-path`, {
+    params: { path: filePath },
+  });
+  return data;
+};
+
 // Usage
 
 export interface InputBreakdown {

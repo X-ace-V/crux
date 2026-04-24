@@ -8,6 +8,7 @@ const determineFileType = (filename: string): FileType => {
   const ext = filename.split('.').pop()?.toLowerCase() || '';
   if (['png', 'jpg', 'jpeg', 'svg', 'gif', 'webp', 'bmp', 'ico'].includes(ext)) return 'image';
   if (['pdf'].includes(ext)) return 'pdf';
+  if (['docx', 'doc', 'xlsx', 'xls', 'pptx', 'ppt'].includes(ext)) return 'office';
   if (['md'].includes(ext)) return 'code';
   if (['py', 'js', 'jsx', 'ts', 'tsx', 'json', 'html', 'css', 'sql', 'sh', 'yaml', 'yml', 'toml', 'xml', 'env', 'lock', 'cfg', 'ini', 'rs', 'go', 'c', 'cpp', 'h', 'java', 'rb', 'php', 'swift', 'kt', 'dart', 'lua', 'r', 'scss', 'less', 'vue', 'svelte'].includes(ext)) return 'code';
   return 'text';
@@ -54,10 +55,25 @@ export const useProjectFiles = () => {
 
   const loadFileContent = useCallback(async (filePath: string) => {
     if (!sessionId) return;
+    const fileName = filePath.split('/').pop() || filePath;
+    const earlyType = determineFileType(fileName);
+
+    // Office files have no in-app viewer — skip the content fetch (they can
+    // exceed the 5MB backend cap and we only need the path for native open).
+    if (earlyType === 'office') {
+      setActiveFile({
+        id: `file-${filePath}`,
+        name: fileName,
+        type: 'file',
+        fileType: 'office',
+        content: '',
+      });
+      return;
+    }
+
     setIsLoadingFile(true);
     try {
       const result = await fetchFileContent(sessionId, filePath);
-      const fileName = filePath.split('/').pop() || filePath;
       const fileType = determineFileType(fileName);
 
       let content = result.content;
@@ -76,7 +92,6 @@ export const useProjectFiles = () => {
       setActiveFile(fileNode);
     } catch (err) {
       console.error('[useProjectFiles] Failed to load file:', err);
-      const fileName = filePath.split('/').pop() || filePath;
       setActiveFile({
         id: 'error',
         name: fileName,
