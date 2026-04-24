@@ -72,6 +72,7 @@ interface UseCoworkSSEReturn {
   clearFileDiffs: () => void;
   clearThinkingSteps: () => void;
   clearSessionUpdates: () => void;
+  clearError: () => void;
   resetState: () => void;
   setToolEventsState: (events: ToolEvent[]) => void;
   setFileDiffsState: (diffs: FileDiff[]) => void;
@@ -186,7 +187,19 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       setError(null);
     };
 
-    eventSource.onerror = () => {
+    eventSource.onerror = (e) => {
+      // Chromium dispatches server-sent `event: error\ndata: {...}` messages
+      // (e.g. the backend's OPENCODE_CRASHED event when a user-initiated
+      // session close kills OpenCode with exit code 1) as a MessageEvent of
+      // type 'error'. That fires BOTH the named 'error' listener AND this
+      // onerror handler. Treating it as a connection failure and forcing a
+      // reconnect here is what made the banner flash on every tab close —
+      // the connection was never actually broken, but connect()'s internal
+      // eventSource.close() then truly broke it. Real connection errors have
+      // no `.data` payload, so filter those through while handing server
+      // events off to the named listener that knows how to parse them.
+      if ((e as MessageEvent).data !== undefined) return;
+
       console.error('[SSE] Connection error');
 
       // DON'T reset isAgentWorking during reconnection — the agent is still
@@ -520,6 +533,10 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     setChannelError(null);
   }, []);
 
+  const clearError = useCallback(() => {
+    setError(null);
+  }, []);
+
   const setToolEventsState = useCallback((events: ToolEvent[]) => {
     setToolEvents(events);
   }, []);
@@ -554,6 +571,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     clearFileDiffs,
     clearThinkingSteps,
     clearSessionUpdates,
+    clearError,
     resetState,
     setToolEventsState,
     setFileDiffsState,

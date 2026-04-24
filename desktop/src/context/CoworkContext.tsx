@@ -689,7 +689,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
   const clearError = useCallback(() => {
     session.setError(null);
-  }, []);
+    sse.clearError();
+  }, [sse.clearError]);
 
   // --- Response timeout: if loading for 45s with no SSE connection, show error ---
   useEffect(() => {
