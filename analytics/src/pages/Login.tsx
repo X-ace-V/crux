@@ -52,9 +52,7 @@ export const Login = () => {
       <div className="w-full max-w-sm">
         {/* Brand */}
         <div className="flex items-center gap-2.5 justify-center mb-10 rise-in rise-in-1">
-          <div className="w-8 h-8 rounded-md bg-[var(--color-accent)] flex items-center justify-center shrink-0">
-            <CruxLogo className="w-5 h-5" fill="var(--color-bg)" />
-          </div>
+          <CruxLogo className="w-8 h-8 shrink-0" fill="var(--color-accent)" />
           <div>
             <div className="font-display text-[19px] italic text-[var(--color-text)] leading-tight">
               Crux

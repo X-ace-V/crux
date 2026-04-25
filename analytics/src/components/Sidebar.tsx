@@ -43,9 +43,7 @@ export const Sidebar = () => {
       {/* Brand */}
       <div className="px-4 lg:px-6 py-6 border-b border-[var(--color-border)]">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-md bg-[var(--color-accent)] flex items-center justify-center shrink-0">
-            <CruxLogo className="w-4 h-4" fill="var(--color-bg)" />
-          </div>
+          <CruxLogo className="w-7 h-7 shrink-0" fill="var(--color-accent)" />
           <div className="hidden lg:block min-w-0">
             <div className="font-display text-[17px] text-[var(--color-text)] leading-tight italic">
               Crux
