@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import { getCruxDataDir as resolveCruxDataDir } from './utils/cruxDataDir.js';
 
-export const PORT = 3000;
+export const PORT = Number(process.env.PORT) || 3000;
 export const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
 export const PLATFORM = os.platform();
 export const IS_WINDOWS = PLATFORM === 'win32';

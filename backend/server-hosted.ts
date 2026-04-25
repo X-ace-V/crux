@@ -495,7 +495,7 @@ try {
   // See server-local.ts for why we expose the listening port on env — same
   // rationale (in-process chrome-mcp cache needs in-process URL).
   process.env.CRUX_BACKEND_PORT = String(PORT);
-  await fastify.listen({ port: PORT });
+  await fastify.listen({ port: PORT, host: '0.0.0.0' });
   startSSEHeartbeat();
   printStartupBanner();
   log.startup(`Running on http://localhost:${PORT}`);
