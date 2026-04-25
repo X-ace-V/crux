@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate, useLocation, Navigate } from 'react-router-dom'
 import { KeyRound } from 'lucide-react'
 import { getAdminToken, setAdminToken, loginAdmin } from '../lib/api'
+import { CruxLogo } from '../components/CruxLogo'
 
 type LocationState = { from?: { pathname?: string } } | null
 
@@ -52,7 +53,7 @@ export const Login = () => {
         {/* Brand */}
         <div className="flex items-center gap-2.5 justify-center mb-10 rise-in rise-in-1">
           <div className="w-8 h-8 rounded-md bg-[var(--color-accent)] flex items-center justify-center shrink-0">
-            <span className="font-display text-[var(--color-bg)] text-lg leading-none">C</span>
+            <CruxLogo className="w-5 h-5" fill="var(--color-bg)" />
           </div>
           <div>
             <div className="font-display text-[19px] italic text-[var(--color-text)] leading-tight">

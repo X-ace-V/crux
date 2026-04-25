@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { clearAdminToken } from '../lib/api'
+import { CruxLogo } from './CruxLogo'
 
 interface NavItem {
   to: string
@@ -43,7 +44,7 @@ export const Sidebar = () => {
       <div className="px-4 lg:px-6 py-6 border-b border-[var(--color-border)]">
         <div className="flex items-center gap-2.5">
           <div className="w-7 h-7 rounded-md bg-[var(--color-accent)] flex items-center justify-center shrink-0">
-            <span className="font-display text-[var(--color-bg)] text-base leading-none">C</span>
+            <CruxLogo className="w-4 h-4" fill="var(--color-bg)" />
           </div>
           <div className="hidden lg:block min-w-0">
             <div className="font-display text-[17px] text-[var(--color-text)] leading-tight italic">
