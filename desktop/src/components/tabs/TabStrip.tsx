@@ -59,18 +59,18 @@ const TabStrip = () => {
         })}
       </div>
 
-      <div className="w-px h-3.5 bg-white/12 shrink-0" />
+      <div className="w-px h-3.5 bg-black/10 dark:bg-white/12 shrink-0" />
 
       <button
         onClick={handleNewTab}
-        className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-dark-input transition-colors shrink-0 cursor-pointer"
+        className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-dark-input transition-colors shrink-0 cursor-pointer"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         title="New tab"
       >
         <img
           src={plusWhite}
           alt="New Tab"
-          className="w-3.5 h-3.5 opacity-50"
+          className="w-3.5 h-3.5 opacity-50 invert dark:invert-0"
         />
       </button>
     </div>

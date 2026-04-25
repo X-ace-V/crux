@@ -7,16 +7,37 @@ import useIsMobile from '../hooks/useIsMobile';
 
 const isMac = window.electronAPI?.platform === 'darwin';
 
-const TitleBar = ({ showTabs = true }: { showTabs?: boolean }) => {
+const TitleBar = ({ showTabs = true, forceLight = false }: { showTabs?: boolean; forceLight?: boolean }) => {
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   const handleMinimize = () => window.electronAPI?.minimizeWindow();
   const handleMaximize = () => window.electronAPI?.maximizeWindow();
   const handleClose = () => window.electronAPI?.closeWindow();
 
+  // When forceLight is set, lock every theme-driven token to its light variant so
+  // the bar matches a page that hardcodes a light bg (e.g. AuthPage) regardless
+  // of the user's selected theme.
+  const c = forceLight
+    ? {
+        bar: 'bg-light-bg border-b border-black/6',
+        wordmark: 'text-light-text-primary/80',
+        navHover: 'hover:bg-black/5',
+        iconInvert: 'invert',
+        winControls: 'text-light-text-primary',
+        winHover: 'hover:bg-black/5',
+      }
+    : {
+        bar: 'bg-light-bg dark:bg-dark-bg border-b border-black/6 dark:border-white/6',
+        wordmark: 'text-light-text-primary/80 dark:text-white/80',
+        navHover: 'hover:bg-black/5 dark:hover:bg-white/10',
+        iconInvert: 'invert dark:invert-0',
+        winControls: 'text-light-text-primary dark:text-white',
+        winHover: 'hover:bg-black/5 dark:hover:bg-white/10',
+      };
+
   return (
     <div
-      className="h-9 flex items-center select-none relative backdrop-blur-xl bg-[#1a1a1a]/80 border-b border-white/6"
+      className={`h-9 flex items-center select-none relative ${c.bar}`}
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
       {/* Left: navigation buttons (always) + Crux wordmark (desktop only) */}
@@ -29,7 +50,7 @@ const TitleBar = ({ showTabs = true }: { showTabs?: boolean }) => {
       >
         {!isMac && !isMobile && (
           <span
-            className="text-white/80 text-sm font-medium mr-1.5 select-none"
+            className={`${c.wordmark} text-sm font-medium mr-1.5 select-none`}
             style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
           >
             Crux
@@ -37,17 +58,17 @@ const TitleBar = ({ showTabs = true }: { showTabs?: boolean }) => {
         )}
         <button
           onClick={() => navigate(-1)}
-          className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-50 hover:opacity-100"
+          className={`w-6 h-6 flex items-center justify-center rounded ${c.navHover} transition-colors opacity-50 hover:opacity-100`}
           title="Back"
         >
-          <img src={backwardIcon} alt="Back" className="w-3.5 h-3.5" />
+          <img src={backwardIcon} alt="Back" className={`w-3.5 h-3.5 ${c.iconInvert}`} />
         </button>
         <button
           onClick={() => navigate(1)}
-          className="w-6 h-6 flex items-center justify-center rounded hover:bg-white/10 transition-colors opacity-50 hover:opacity-100"
+          className={`w-6 h-6 flex items-center justify-center rounded ${c.navHover} transition-colors opacity-50 hover:opacity-100`}
           title="Forward"
         >
-          <img src={forwardIcon} alt="Forward" className="w-3.5 h-3.5" />
+          <img src={forwardIcon} alt="Forward" className={`w-3.5 h-3.5 ${c.iconInvert}`} />
         </button>
       </div>
 
@@ -62,40 +83,40 @@ const TitleBar = ({ showTabs = true }: { showTabs?: boolean }) => {
       <div className="flex-1" />
 
       {isMac ? (
-        <div className="pr-4 flex items-center text-white/80 text-sm shrink-0">
+        <div className={`pr-4 flex items-center ${c.wordmark} text-sm shrink-0`}>
           Crux
         </div>
       ) : (
         /* Windows/Linux: custom window controls */
         <div
-          className="flex h-full shrink-0"
+          className={`flex h-full shrink-0 ${c.winControls}`}
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         >
           <button
             onClick={handleMinimize}
-            className="w-12 h-full flex items-center justify-center hover:bg-white/10 transition-colors"
+            className={`w-12 h-full flex items-center justify-center ${c.winHover} transition-colors`}
           >
             <svg width="12" height="12" viewBox="0 0 12 12">
-              <rect fill="#ffffff" y="5" width="12" height="1" />
+              <rect fill="currentColor" y="5" width="12" height="1" />
             </svg>
           </button>
 
           <button
             onClick={handleMaximize}
-            className="w-12 h-full flex items-center justify-center hover:bg-white/10 transition-colors"
+            className={`w-12 h-full flex items-center justify-center ${c.winHover} transition-colors`}
           >
             <svg width="12" height="12" viewBox="0 0 12 12">
-              <rect fill="none" stroke="#ffffff" x="0.5" y="0.5" width="11" height="11" />
+              <rect fill="none" stroke="currentColor" x="0.5" y="0.5" width="11" height="11" />
             </svg>
           </button>
 
           <button
             onClick={handleClose}
-            className="w-12 h-full flex items-center justify-center hover:bg-red-500 transition-colors"
+            className="w-12 h-full flex items-center justify-center hover:bg-red-500 hover:text-white transition-colors"
           >
             <svg width="12" height="12" viewBox="0 0 12 12">
-              <line stroke="#ffffff" x1="0" y1="0" x2="12" y2="12" />
-              <line stroke="#ffffff" x1="12" y1="0" x2="0" y2="12" />
+              <line stroke="currentColor" x1="0" y1="0" x2="12" y2="12" />
+              <line stroke="currentColor" x1="12" y1="0" x2="0" y2="12" />
             </svg>
           </button>
         </div>

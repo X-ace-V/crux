@@ -109,7 +109,7 @@ const AuthPage = ({ mode }: AuthPageProps) => {
 
   return (
     <div className="flex flex-col h-screen w-screen font-family-satoshi bg-[#FAF9F5]">
-      <TitleBar showTabs={false} />
+      <TitleBar showTabs={false} forceLight />
       <div className="flex flex-1 overflow-hidden">
         {!isMobile && (
           <div className="p-4 shrink-0 w-[42%]">

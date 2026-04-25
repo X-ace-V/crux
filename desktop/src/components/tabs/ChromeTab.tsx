@@ -27,7 +27,7 @@ const ChromeTab = ({ title, isActive, showLeftSeparator, onClick, onClose }: Chr
       onMouseLeave={() => setIsHovered(false)}
     >
       {showLeftSeparator && !isHovered && (
-        <div className="absolute left-0 top-1.75 bottom-1.75 w-px bg-white/12" />
+        <div className="absolute left-0 top-1.75 bottom-1.75 w-px bg-black/10 dark:bg-white/12" />
       )}
 
       <button
@@ -35,21 +35,20 @@ const ChromeTab = ({ title, isActive, showLeftSeparator, onClick, onClose }: Chr
         className={`
           h-7 w-full pl-3 pr-0.5 flex items-center gap-1.5 min-w-0
           rounded-lg transition-colors duration-150 cursor-pointer
-          ${showBg ? '' : 'bg-transparent'}
-        `}
-        style={{
-          ...(isActive
-            ? { backgroundColor: '#3b3b3b' }
+          ${isActive
+            ? 'bg-[#e5e0d2] dark:bg-[#3b3b3b]'
             : isHovered
-              ? { backgroundColor: '#212121' }
-              : {}),
-          WebkitAppRegion: 'no-drag',
-        } as unknown as React.CSSProperties}
+              ? 'bg-[#f0ebe0] dark:bg-[#212121]'
+              : 'bg-transparent'}
+        `}
+        style={{ WebkitAppRegion: 'no-drag' } as unknown as React.CSSProperties}
       >
         <span
           className={`
             text-[13px] truncate select-none text-left
-            ${isActive ? 'text-white/90' : 'text-white/50'}
+            ${isActive
+              ? 'text-light-text-primary/90 dark:text-white/90'
+              : 'text-light-text-primary/50 dark:text-white/50'}
           `}
         >
           {title}
@@ -63,7 +62,7 @@ const ChromeTab = ({ title, isActive, showLeftSeparator, onClick, onClose }: Chr
             w-5 h-5 flex items-center justify-center rounded-full
             shrink-0 transition-all duration-100
             ${showClose
-              ? 'opacity-100 hover:bg-white/15 cursor-pointer'
+              ? 'opacity-100 hover:bg-black/10 dark:hover:bg-white/15 cursor-pointer'
               : 'opacity-0 pointer-events-none w-0'
             }
           `}
@@ -72,7 +71,7 @@ const ChromeTab = ({ title, isActive, showLeftSeparator, onClick, onClose }: Chr
           <img
             src={plusWhite}
             alt="Close"
-            className="w-2.75 h-2.75 opacity-60"
+            className="w-2.75 h-2.75 opacity-60 invert dark:invert-0"
             style={{ transform: 'rotate(45deg)' }}
           />
         </div>
