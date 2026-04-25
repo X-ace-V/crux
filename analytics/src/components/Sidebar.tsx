@@ -9,7 +9,7 @@ import {
   LogOut,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { clearAdminKey } from '../lib/api'
+import { clearAdminToken } from '../lib/api'
 
 interface NavItem {
   to: string
@@ -33,7 +33,7 @@ const items: NavItem[] = [
 export const Sidebar = () => {
   const navigate = useNavigate()
   const handleSignOut = () => {
-    clearAdminKey()
+    clearAdminToken()
     navigate('/login', { replace: true })
   }
 

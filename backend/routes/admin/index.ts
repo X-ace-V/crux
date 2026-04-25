@@ -5,6 +5,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { requireAdmin } from './adminAuth.js';
+import { registerAdminLoginRoutes } from './login.js';
 import { overviewRoute } from './overview.js';
 import { listErrorsRoute, getErrorDetailRoute, resolveErrorRoute } from './errors.js';
 import { userStatsRoute, topUsersRoute, userActivityRoute } from './users.js';
@@ -20,6 +21,9 @@ const adminOpts = {
 };
 
 export const registerAdminRoutes = (fastify: FastifyInstance): void => {
+  // Login + session check (login itself is unauthenticated; /admin/me uses requireAdmin internally)
+  registerAdminLoginRoutes(fastify);
+
   // Overview — at-a-glance numbers for the dashboard home
   fastify.get('/admin/overview', adminOpts, overviewRoute);
 

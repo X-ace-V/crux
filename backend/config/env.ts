@@ -97,15 +97,16 @@ export const APP_VERSION = process.env.npm_package_version || '0.0.0';
 // secrets here as the app grows. ENCRYPTION_KEY is validated separately by
 // ensureEncryptionKey() in server.ts because it has its own format requirements.
 //
-// ADMIN_API_KEY is the bearer token for /admin/* routes (the local-only analytics dashboard).
-// Required so admin routes can never accidentally serve public traffic.
+// Admin auth no longer needs an env key. The /admin/* routes verify a JWT issued
+// by /admin/login, which compares the submitted password to a bcrypt hash stored
+// in the analytics DB. Set/reset it with `npm run admin:set-password`.
 //
 // ANALYTICS_DATABASE_URL is the connection string for the second Neon project that
-// stores events/errors/http_requests. Required in prod; optional in dev (analytics
-// degrades gracefully — writes become no-ops, backend still runs).
+// stores events/errors/http_requests + the admins row. Required in prod; optional
+// in dev (analytics degrades gracefully — writes become no-ops, backend still runs).
 //
 // DISCORD_ERROR_WEBHOOK is optional everywhere. If unset, error alerts are no-ops.
-const REQUIRED_SECRETS = ['BETTER_AUTH_SECRET', 'ADMIN_API_KEY'] as const;
+const REQUIRED_SECRETS = ['BETTER_AUTH_SECRET'] as const;
 if (isProd) {
   // ANALYTICS_DATABASE_URL is only required in prod — local dev can run without analytics
   (REQUIRED_SECRETS as readonly string[]).concat(['ANALYTICS_DATABASE_URL']);
@@ -121,6 +122,5 @@ if (missingSecrets.length > 0) {
   );
 }
 
-export const ADMIN_API_KEY        = process.env.ADMIN_API_KEY!;
 export const ANALYTICS_DATABASE_URL = process.env.ANALYTICS_DATABASE_URL || '';
 export const DISCORD_ERROR_WEBHOOK = process.env.DISCORD_ERROR_WEBHOOK || '';

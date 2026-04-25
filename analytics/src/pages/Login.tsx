@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useLocation, Navigate } from 'react-router-dom'
 import { KeyRound } from 'lucide-react'
-import { getAdminKey, setAdminKey, verifyAdminKey } from '../lib/api'
+import { getAdminToken, setAdminToken, loginAdmin } from '../lib/api'
 
 type LocationState = { from?: { pathname?: string } } | null
 
@@ -12,7 +12,7 @@ export const Login = () => {
   const navigate = useNavigate()
   const location = useLocation()
 
-  if (getAdminKey()) {
+  if (getAdminToken()) {
     return <Navigate to="/" replace />
   }
 
@@ -32,13 +32,13 @@ export const Login = () => {
     setErrorMessage(null)
 
     try {
-      const isValid = await verifyAdminKey(trimmed)
-      if (!isValid) {
-        setErrorMessage('Incorrect key')
+      const token = await loginAdmin(trimmed)
+      if (!token) {
+        setErrorMessage('Incorrect password')
         setSubmitting(false)
         return
       }
-      setAdminKey(trimmed)
+      setAdminToken(token)
       navigate(redirectAfterLogin(), { replace: true })
     } catch {
       setErrorMessage('Could not reach the server. Try again.')

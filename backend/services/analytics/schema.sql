@@ -75,3 +75,13 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
   total_requests    INTEGER NOT NULL DEFAULT 0,
   computed_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- ── admins ────────────────────────────────────────────────────────────────
+-- Single-admin auth for the analytics dashboard. Single row enforced by the
+-- id = 1 CHECK constraint. Password is bcrypt-hashed; set/reset via the
+-- `npm run admin:set-password` CLI which connects to this DB directly.
+CREATE TABLE IF NOT EXISTS admins (
+  id            INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  password_hash TEXT NOT NULL,
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

@@ -13,7 +13,8 @@
     "build:hosted": "tsc",
     "build:local": "node esbuild.local.cjs",
     "start": "cross-env NODE_ENV=production node dist/server-hosted.js",
-    "start:dev-local": "cross-env NODE_ENV=development node dist/server-hosted.js"
+    "start:dev-local": "cross-env NODE_ENV=development node dist/server-hosted.js",
+    "admin:set-password": "tsx scripts/setAdminPassword.ts"
   },
   "keywords": [],
   "author": "",
@@ -34,9 +35,11 @@
     "@prisma/adapter-neon": "^7.4.2",
     "@prisma/client": "^7.4.2",
     "@tavily/core": "^0.7.1",
+    "@types/bcryptjs": "^2.4.6",
     "adm-zip": "^0.5.16",
     "axios": "^1.13.6",
     "baileys": "^7.0.0-rc.9",
+    "bcryptjs": "^3.0.3",
     "better-auth": "^1.4.19",
     "better-sqlite3": "^12.8.0",
     "cheerio": "^1.2.0",
