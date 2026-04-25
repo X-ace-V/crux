@@ -1,7 +1,6 @@
 import { useParams, Link } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { useApi } from '../hooks/useApi'
-import { PageHeader } from '../components/PageHeader'
 import { Card } from '../components/Card'
 import { Loading, ErrorMessage, Empty } from '../components/Empty'
 import { UserAvatar } from '../components/UserAvatar'
