@@ -11,11 +11,21 @@ const PRICES_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
 
   // OpenAI
   'gpt-5-nano-2025-08-07': { input: 0.15, output: 0.60 },
+  'gpt-5-nano':            { input: 0.15, output: 0.60 },
+  'gpt-5-mini':            { input: 0.40, output: 1.60 },
   'gpt-5':                 { input: 5.00, output: 15.00 },
+  'gpt-5.3-codex':         { input: 5.00, output: 15.00 },
+  'gpt-5.4-nano':          { input: 0.15, output: 0.60 },
+  'gpt-5.4-mini':          { input: 0.40, output: 1.60 },
+  'gpt-5.4':               { input: 5.00, output: 15.00 },
+  'gpt-5.4-pro':           { input: 12.50, output: 50.00 },
+  'gpt-5.5':               { input: 6.25, output: 18.75 },
+  'gpt-5.5-pro':           { input: 18.75, output: 56.25 },
 
   // Anthropic
   'claude-haiku-4-5':   { input: 1.00, output: 5.00 },
   'claude-sonnet-4-5':  { input: 3.00, output: 15.00 },
+  'claude-opus-4-7':    { input: 5.00, output: 25.00 },
 
   // xAI Grok
   'grok-4-fast-non-reasoning': { input: 0.20, output: 0.50 },
@@ -24,12 +34,26 @@ const PRICES_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
 
   // OpenRouter (passthrough + ~5.5% margin baked in for safety)
   'openai/gpt-5-nano-2025-08-07':    { input: 0.16, output: 0.63 },
+  'openai/gpt-5-nano':               { input: 0.16, output: 0.63 },
+  'openai/gpt-5-mini':               { input: 0.42, output: 1.69 },
   'openai/gpt-5':                    { input: 5.30, output: 15.90 },
+  'openai/gpt-5.3-codex':            { input: 5.30, output: 15.90 },
+  'openai/gpt-5.4-nano':             { input: 0.16, output: 0.63 },
+  'openai/gpt-5.4-mini':             { input: 0.42, output: 1.69 },
+  'openai/gpt-5.4':                  { input: 5.30, output: 15.90 },
+  'openai/gpt-5.4-pro':              { input: 13.20, output: 52.80 },
+  'openai/gpt-5.5':                  { input: 6.60, output: 19.80 },
+  'openai/gpt-5.5-pro':              { input: 19.80, output: 59.40 },
   'google/gemini-2.5-flash-lite':    { input: 0.11, output: 0.42 },
   'google/gemini-2.5-flash':         { input: 0.32, output: 2.65 },
   'anthropic/claude-haiku-4.5':      { input: 1.06, output: 5.30 },
   'anthropic/claude-sonnet-4.5':     { input: 3.18, output: 15.90 },
+  'anthropic/claude-opus-4.7':       { input: 5.30, output: 26.50 },
+  'moonshotai/kimi-k2.6':            { input: 0.79, output: 4.92 },
   'x-ai/grok-4-fast':                { input: 0.21, output: 0.53 },
+  'deepseek/deepseek-v4-pro':        { input: 0.46, output: 0.92 },
+  'deepseek/deepseek-v4-flash':      { input: 0.15, output: 0.30 },
+  'deepseek/deepseek-v3.2':          { input: 0.30, output: 0.45 },
 };
 
 const FALLBACK_PRICE = { input: 1.0, output: 5.0 }; // pessimistic — over-estimate is the safer wrong direction

@@ -480,8 +480,11 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     activeState.currentProvider = provider;
     if (imageModel) {
       activeState.currentImageModel = imageModel;
-      // Write to temp file so the child process (custom plugin) can read it mid-session
-      const imageModelPath = path.join(os.tmpdir(), `crux-imagemodel-${sessionId}.txt`);
+      // Key the temp file on spawnSessionId — the child reads it via CRUX_SESSION_ID
+      // env var which is frozen at spawn time. After boot-server adoption, the live
+      // `sessionId` no longer matches the env, so writing to `${sessionId}.txt` would
+      // land at a path the child never looks at, silently falling back to 'gemini'.
+      const imageModelPath = path.join(os.tmpdir(), `crux-imagemodel-${activeState.spawnSessionId}.txt`);
       fs.writeFileSync(imageModelPath, imageModel, 'utf-8');
     }
 

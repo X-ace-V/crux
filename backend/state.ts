@@ -77,6 +77,11 @@ export interface MessageState {
 
 export interface SessionState {
   sessionId: string;
+  // The sessionId at the moment the OpenCode child process was spawned. CRUX_SESSION_ID
+  // env in the child is frozen at that value, so any temp-file path the child reads
+  // (e.g. crux-imagemodel-<id>.txt) must be keyed on this — not the live `sessionId`,
+  // which gets rewritten by reassignSessionId during boot-server adoption.
+  spawnSessionId: string;
   userId: string | null;
   username: string | null;
   client: OpencodeClient | null;
@@ -144,6 +149,7 @@ export const createSessionState = (
   sandboxPath: string | null = null,
 ): SessionState => ({
   sessionId,
+  spawnSessionId: sessionId,
   userId: null,
   username: null,
   client: null,

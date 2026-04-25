@@ -1,5 +1,5 @@
 // custom-plugin/image-gen-tools.ts
-// Image generation tool using Gemini 3.1 Flash Image Preview or OpenAI gpt-image-1.5
+// Image generation tool using Gemini 3.1 Flash Image Preview or OpenAI gpt-image-2
 // Available when GEMINI_API_KEY, OPENAI_API_KEY, or OPENROUTER_API_KEY is configured (gated in custom-tools.ts)
 // Saves generated image to a temp file and returns the path
 // (avoids sending large base64 data through the SDK event stream)
@@ -69,6 +69,7 @@ function getPreferredImageModel(): string {
 
 async function generateViaGoogle(apiKey: string, prompt: string): Promise<{ base64: string; mimeType: string; text: string } | string> {
   const url = `${GEMINI_API_BASE}/${GEMINI_IMAGE_MODEL}:generateContent?key=${apiKey}`;
+  log.info(`→ Google direct API: model=${GEMINI_IMAGE_MODEL} endpoint=${GEMINI_API_BASE}/${GEMINI_IMAGE_MODEL}:generateContent`);
 
   const response = await fetch(url, {
     method: 'POST',
@@ -115,6 +116,7 @@ async function generateViaGoogle(apiKey: string, prompt: string): Promise<{ base
 
 async function generateViaOpenRouter(apiKey: string, prompt: string, model: string = OPENROUTER_IMAGE_MODEL): Promise<{ base64: string; mimeType: string; text: string } | string> {
   const modalities = IMAGE_ONLY_MODELS.has(model) ? ['image'] : ['image', 'text'];
+  log.info(`→ OpenRouter API: requested_model=${model} endpoint=${OPENROUTER_ENDPOINT} modalities=${JSON.stringify(modalities)}`);
   const response = await fetch(OPENROUTER_ENDPOINT, {
     method: 'POST',
     headers: {
@@ -128,6 +130,11 @@ async function generateViaOpenRouter(apiKey: string, prompt: string, model: stri
     }),
   });
 
+  // OpenRouter echoes the upstream provider in response headers — capture for trace logs
+  const orProviderHeader = response.headers.get('x-or-provider') || response.headers.get('openrouter-provider') || 'unknown';
+  const orModelHeader = response.headers.get('x-or-model') || 'unknown';
+  log.info(`← OpenRouter response: status=${response.status} or_provider_header=${orProviderHeader} or_model_header=${orModelHeader}`);
+
   if (!response.ok) {
     const errText = await response.text();
     log.error(`OpenRouter Image API error (${response.status}):`, errText);
@@ -138,6 +145,8 @@ async function generateViaOpenRouter(apiKey: string, prompt: string, model: stri
   }
 
   const data = await response.json() as Record<string, any>;
+  // OpenRouter response body fields that confirm which upstream actually ran
+  log.info(`← OpenRouter body: response_model=${data?.model ?? 'n/a'} response_provider=${data?.provider ?? 'n/a'} response_id=${data?.id ?? 'n/a'}`);
   const message = data?.choices?.[0]?.message;
   if (!message) return 'No response from OpenRouter image generation.';
 
@@ -160,6 +169,7 @@ async function generateViaOpenAI(
   aspectRatio: string,
 ): Promise<{ base64: string; mimeType: string; text: string } | string> {
   const size = ASPECT_RATIO_TO_OPENAI_SIZE[aspectRatio] || '1024x1024';
+  log.info(`→ OpenAI direct API: model=${OPENAI_IMAGE_MODEL} endpoint=${OPENAI_IMAGES_ENDPOINT} size=${size}`);
 
   const response = await fetch(OPENAI_IMAGES_ENDPOINT, {
     method: 'POST',
@@ -243,41 +253,41 @@ IMPORTANT: The generated image is automatically displayed as a visual card in th
           if (!result || typeof result === 'string') {
             log.warn(`${preferredModel} failed or unavailable → falling back to default chain`);
             // Fall back to default gemini chain
-            if (geminiKey) { result = await generateViaGoogle(geminiKey, prompt); usedProvider = 'google'; }
-            if ((!result || typeof result === 'string') && openrouterKey) { result = await generateViaOpenRouter(openrouterKey, prompt); usedProvider = 'openrouter'; }
-            if ((!result || typeof result === 'string') && openaiKey) { result = await generateViaOpenAI(openaiKey, prompt, aspect_ratio); usedProvider = 'openai'; }
+            if (geminiKey) { result = await generateViaGoogle(geminiKey, prompt); usedProvider = `google-direct(${GEMINI_IMAGE_MODEL})`; }
+            if ((!result || typeof result === 'string') && openrouterKey) { result = await generateViaOpenRouter(openrouterKey, prompt); usedProvider = `openrouter(${OPENROUTER_IMAGE_MODEL})`; }
+            if ((!result || typeof result === 'string') && openaiKey) { result = await generateViaOpenAI(openaiKey, prompt, aspect_ratio); usedProvider = `openai-direct(${OPENAI_IMAGE_MODEL})`; }
           }
         } else if (preferredModel === 'openai') {
-          // OpenAI preference: try OpenAI direct → OpenRouter → Google fallback
+          // OpenAI preference: try OpenAI direct → OpenRouter (Gemini default!) → Google direct fallback
           if (openaiKey) {
             result = await generateViaOpenAI(openaiKey, prompt, aspect_ratio);
-            usedProvider = 'openai';
+            usedProvider = `openai-direct(${OPENAI_IMAGE_MODEL})`;
           }
           if ((!result || typeof result === 'string') && openrouterKey) {
-            if (openaiKey) log.info('OpenAI image gen failed → falling back to OpenRouter');
+            if (openaiKey) log.info(`OpenAI direct (${OPENAI_IMAGE_MODEL}) failed → falling back to OpenRouter w/ default model ${OPENROUTER_IMAGE_MODEL}`);
             result = await generateViaOpenRouter(openrouterKey, prompt);
-            usedProvider = 'openrouter';
+            usedProvider = `openrouter(${OPENROUTER_IMAGE_MODEL})`;
           }
           if ((!result || typeof result === 'string') && geminiKey) {
-            log.info(`${usedProvider} image gen failed → falling back to Google`);
+            log.info(`${usedProvider} failed → falling back to Google direct`);
             result = await generateViaGoogle(geminiKey, prompt);
-            usedProvider = 'google';
+            usedProvider = `google-direct(${GEMINI_IMAGE_MODEL})`;
           }
         } else {
           // Gemini preference (default): try Google direct → OpenRouter → OpenAI fallback
           if (geminiKey) {
             result = await generateViaGoogle(geminiKey, prompt);
-            usedProvider = 'google';
+            usedProvider = `google-direct(${GEMINI_IMAGE_MODEL})`;
           }
           if ((!result || typeof result === 'string') && openrouterKey) {
-            if (geminiKey) log.info('Google image gen failed → falling back to OpenRouter');
+            if (geminiKey) log.info(`Google direct (${GEMINI_IMAGE_MODEL}) failed → falling back to OpenRouter w/ default model ${OPENROUTER_IMAGE_MODEL}`);
             result = await generateViaOpenRouter(openrouterKey, prompt);
-            usedProvider = 'openrouter';
+            usedProvider = `openrouter(${OPENROUTER_IMAGE_MODEL})`;
           }
           if ((!result || typeof result === 'string') && openaiKey) {
-            log.info(`${usedProvider} image gen failed → falling back to OpenAI`);
+            log.info(`${usedProvider} failed → falling back to OpenAI direct`);
             result = await generateViaOpenAI(openaiKey, prompt, aspect_ratio);
-            usedProvider = 'openai';
+            usedProvider = `openai-direct(${OPENAI_IMAGE_MODEL})`;
           }
         }
 
