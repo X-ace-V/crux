@@ -375,6 +375,241 @@ html.overlay ::selection {
   color: black;
 }
 
+/* ===== Chrome-style tab strip =====
+   Direct port of a standalone reference (Chrome tabs playground), themed
+   to the app's existing palette (active #e5e0d2/#3b3b3b, hover #f0ebe0/
+   #212121). Lives inside the title bar via TabStrip.tsx. Tabs are anchored
+   to the bottom of the strip, the active tab has a flat-bottomed rounded
+   top with outward radial-gradient "ears" at the bottom corners, and
+   inactive tabs share a thin vertical separator between them. */
+:root {
+  --crx-active-bg: #e5e0d2;
+  --crx-inactive-hover-bg: #f0ebe0;
+  --crx-text: rgba(61, 61, 58, 0.9);
+  --crx-text-muted: rgba(61, 61, 58, 0.5);
+  --crx-separator: rgba(0, 0, 0, 0.10);
+  --crx-close-hover: rgba(0, 0, 0, 0.10);
+  --crx-newtab-hover: rgba(0, 0, 0, 0.05);
+  --crx-tab-radius: 10px;
+  --crx-tab-height: 30px;
+  --crx-corner: 14px;
+}
+.dark {
+  --crx-active-bg: #3b3b3b;
+  --crx-inactive-hover-bg: #212121;
+  --crx-text: rgba(255, 255, 255, 0.9);
+  --crx-text-muted: rgba(255, 255, 255, 0.5);
+  --crx-separator: rgba(255, 255, 255, 0.12);
+  --crx-close-hover: rgba(255, 255, 255, 0.15);
+  --crx-newtab-hover: rgba(255, 255, 255, 0.10);
+}
+
+.crx-strip {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow: visible;
+}
+
+.crx-tabs {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  flex: 1 1 auto;
+  height: var(--crx-tab-height);
+  overflow: visible;
+  /* Inner padding so the leftmost/rightmost tab's outward "ears" have room
+     to render inside the scroll viewport instead of getting clipped at x<0
+     or x>scrollWidth. Width matches --crx-corner. */
+  padding: 0 var(--crx-corner);
+}
+
+.crx-tab {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22px;
+  align-items: center;
+  flex: 0 1 220px;
+  min-width: 80px;
+  max-width: 220px;
+  height: var(--crx-tab-height);
+  margin-right: -1px;
+  padding: 0 6px 0 14px;
+  border: 0;
+  outline: 0;
+  overflow: visible;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+  font: inherit;
+  -webkit-app-region: no-drag;
+  transition:
+    flex-basis 180ms ease,
+    max-width 180ms ease,
+    min-width 180ms ease,
+    transform 160ms cubic-bezier(.2, .8, .2, 1),
+    opacity 120ms ease;
+}
+
+.crx-tab:not(.is-active) {
+  padding-left: 18px;
+  padding-right: 14px;
+  padding-bottom: 4px;
+}
+
+.crx-tab::before {
+  content: "";
+  position: absolute;
+  inset: 0 6px 4px 6px;
+  z-index: -1;
+  border-radius: var(--crx-tab-radius);
+  background: transparent;
+  transition: background 140ms ease, border-radius 140ms ease, inset 140ms ease;
+}
+
+.crx-tab::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 8px;
+  width: 1px;
+  height: 14px;
+  background: var(--crx-separator);
+  opacity: .85;
+  transition: opacity 120ms ease;
+}
+
+.crx-tab:hover::before {
+  background: var(--crx-inactive-hover-bg);
+}
+
+.crx-tab.is-active {
+  z-index: 5;
+  padding: 0 6px 0 14px;
+}
+
+.crx-tab.is-active::before {
+  inset: 0 0 -1px 0;
+  background: var(--crx-active-bg);
+  border-radius: var(--crx-tab-radius) var(--crx-tab-radius) 0 0;
+}
+
+.crx-tab.is-active:hover::before {
+  background: var(--crx-active-bg);
+}
+
+.crx-tab.is-active::after,
+.crx-tab:has(+ .crx-tab.is-active)::after {
+  opacity: 0;
+}
+
+.crx-tab-corner {
+  position: absolute;
+  bottom: -1px;
+  width: var(--crx-corner);
+  height: var(--crx-corner);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.crx-tab.is-active .crx-tab-corner {
+  opacity: 1;
+}
+
+.crx-tab-corner.left {
+  left: calc(var(--crx-corner) * -1 + 1px);
+  background: radial-gradient(
+    circle at 0 0,
+    transparent calc(var(--crx-corner) - 1px),
+    var(--crx-active-bg) calc(var(--crx-corner) - 0.5px)
+  );
+}
+
+.crx-tab-corner.right {
+  right: calc(var(--crx-corner) * -1 + 1px);
+  background: radial-gradient(
+    circle at 100% 0,
+    transparent calc(var(--crx-corner) - 1px),
+    var(--crx-active-bg) calc(var(--crx-corner) - 0.5px)
+  );
+}
+
+.crx-tab-title {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 6px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0;
+  font-size: 13px;
+  color: var(--crx-text-muted);
+  user-select: none;
+}
+
+.crx-tab.is-active .crx-tab-title {
+  color: var(--crx-text);
+}
+
+.crx-tab-close {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  opacity: .95;
+  padding: 0;
+  transition: background 120ms ease, opacity 120ms ease, transform 120ms ease;
+}
+
+.crx-tab:not(.is-active):not(:hover) .crx-tab-close {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.crx-tab-close:hover {
+  background: var(--crx-close-hover);
+}
+
+.crx-tab-close:active {
+  transform: scale(.92);
+}
+
+.crx-newtab {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  margin: 0 2px 1px 4px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  border-radius: 50%;
+  padding: 0;
+  -webkit-app-region: no-drag;
+  transition: background 120ms ease, transform 120ms ease;
+}
+
+.crx-newtab:hover {
+  background: var(--crx-newtab-hover);
+}
+
+.crx-newtab:active {
+  transform: scale(.92);
+}
+
 /* Toast fade-in animation */
 @keyframes fade-in {
   from {

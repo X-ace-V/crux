@@ -74,7 +74,7 @@ const TitleBar = ({ showTabs = true, forceLight = false }: { showTabs?: boolean;
 
       {/* Tab Strip — hidden on mobile and when outside TabProvider */}
       {showTabs && !isMobile && (
-        <div className="flex items-center ml-2 min-w-0 overflow-hidden" style={{ maxWidth: 'calc(100% - 280px)' }}>
+        <div className="flex self-stretch h-full ml-2 min-w-0 overflow-hidden" style={{ maxWidth: 'calc(100% - 280px)' }}>
           <TabStrip />
         </div>
       )}
