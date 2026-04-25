@@ -29,14 +29,16 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
   {
     id: 'openai', name: 'Open AI', darkIcon: OpenAIWhite, lightIcon: OpenAIBlack,
     models: [
-      'gpt-5.3-codex', 'gpt-5.2', 'gpt-5.2-pro', 'gpt-5.2-codex',
-      'gpt-5.1', 'gpt-5.1-codex', 'gpt-5.1-codex-max', 'gpt-5.1-codex-mini',
-      'gpt-5', 'gpt-5-codex', 'gpt-5-pro',
+      'gpt-5.5', 'gpt-5.5-pro',
+      'gpt-5.4', 'gpt-5.4-pro', 'gpt-5.4-mini', 'gpt-5.4-nano',
+      'gpt-5.3-codex',
+      'gpt-5', 'gpt-5-mini', 'gpt-5-nano',
     ],
   },
   {
     id: 'anthropic', name: 'Anthropic', darkIcon: Claude, lightIcon: Claude,
     models: [
+      'claude-opus-4-7',
       'claude-opus-4-6', 'claude-sonnet-4-6',
       'claude-opus-4-5', 'claude-sonnet-4-5', 'claude-haiku-4-5',
       'claude-opus-4-1',
@@ -60,17 +62,19 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
   {
     id: 'openrouter', name: 'OpenRouter', darkIcon: OpenRouterWhite, lightIcon: OpenRouterBlack,
     models: [
-      'openai/gpt-5.4-pro', 'openai/gpt-5.4', 'openai/gpt-5.3-chat', 'openai/gpt-5.3-codex',
-      'openai/gpt-5.2-codex', 'openai/gpt-5.2-chat', 'openai/gpt-5.2-pro', 'openai/gpt-5.2',
-      'openai/gpt-5.1-codex-max', 'openai/gpt-5.1-chat', 'openai/gpt-5.1',
-      'openai/gpt-5-chat', 'openai/gpt-5', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b',
+      'openai/gpt-5.5-pro', 'openai/gpt-5.5',
+      'openai/gpt-5.4-pro', 'openai/gpt-5.4', 'openai/gpt-5.4-mini', 'openai/gpt-5.4-nano',
+      'openai/gpt-5.3-codex', 'openai/gpt-5.3-chat',
+      'openai/gpt-5.2-chat',
+      'openai/gpt-5', 'openai/gpt-5-mini', 'openai/gpt-5-nano',
       'google/gemini-3.1-flash-lite-preview', 'google/gemini-3.1-pro-preview', 'google/gemini-3-flash-preview', 'google/gemini-3-pro-preview',
+      'anthropic/claude-opus-4.7',
       'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.6', 'anthropic/claude-opus-4.5',
       'anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5',
       'x-ai/grok-4.1-fast', 'x-ai/grok-4-fast', 'x-ai/grok-code-fast-1', 'x-ai/grok-4',
-      'deepseek/deepseek-v3.2',
+      'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v3.2',
       'z-ai/glm-5.1', 'z-ai/glm-5v-turbo', 'z-ai/glm-5-turbo', 'z-ai/glm-5', 'z-ai/glm-4.7',
-      'moonshotai/kimi-k2.5',
+      'moonshotai/kimi-k2.6', 'moonshotai/kimi-k2.5',
       'qwen/qwen3.5-9b', 'qwen/qwen3.5-35b-a3b', 'qwen/qwen3.5-27b',
       'qwen/qwen3.5-122b-a10b', 'qwen/qwen3.5-plus-02-15', 'qwen/qwen3.5-397b-a17b',
       'minimax/minimax-m2.7', 'minimax/minimax-m2.5',
@@ -162,18 +166,18 @@ export const getModelGroup = (model: string): string | null =>
 /** Per-model capability flags based on official model documentation. */
 export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: true }> = {
   // OpenAI — GPT-5.x: adaptive reasoning + vision across the whole family
+  'gpt-5.5': { reasoning: true, vision: true },
+  'gpt-5.5-pro': { reasoning: true, vision: true },
+  'gpt-5.4': { reasoning: true, vision: true },
+  'gpt-5.4-pro': { reasoning: true, vision: true },
+  'gpt-5.4-mini': { reasoning: true, vision: true },
+  'gpt-5.4-nano': { reasoning: true, vision: true },
   'gpt-5.3-codex': { reasoning: true, vision: true },
-  'gpt-5.2': { reasoning: true, vision: true },
-  'gpt-5.2-pro': { reasoning: true, vision: true },
-  'gpt-5.2-codex': { reasoning: true, vision: true },
-  'gpt-5.1': { reasoning: true, vision: true },
-  'gpt-5.1-codex': { reasoning: true, vision: true },
-  'gpt-5.1-codex-max': { reasoning: true, vision: true },
-  'gpt-5.1-codex-mini': { reasoning: true, vision: true },
   'gpt-5': { reasoning: true, vision: true },
-  'gpt-5-codex': { reasoning: true, vision: true },
-  'gpt-5-pro': { reasoning: true, vision: true },
-  // Anthropic — all Claude 4.x support extended thinking + vision
+  'gpt-5-mini': { reasoning: true, vision: true },
+  'gpt-5-nano': { reasoning: true, vision: true },
+  // Anthropic — all Claude 4.x support extended thinking + vision (4.7 uses adaptive thinking only)
+  'claude-opus-4-7': { reasoning: true, vision: true },
   'claude-opus-4-6': { reasoning: true, vision: true },
   'claude-sonnet-4-6': { reasoning: true, vision: true },
   'claude-opus-4-5': { reasoning: true, vision: true },
@@ -194,27 +198,25 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'grok-4-fast-non-reasoning': { vision: true },
   'grok-3-mini': { reasoning: true },
   // OpenRouter — OpenAI
+  'openai/gpt-5.5-pro': { reasoning: true, vision: true },
+  'openai/gpt-5.5': { reasoning: true, vision: true },
   'openai/gpt-5.4-pro': { reasoning: true, vision: true },
   'openai/gpt-5.4': { reasoning: true, vision: true },
-  'openai/gpt-5.3-chat': { reasoning: true, vision: true },
+  'openai/gpt-5.4-mini': { reasoning: true, vision: true },
+  'openai/gpt-5.4-nano': { reasoning: true, vision: true },
   'openai/gpt-5.3-codex': { reasoning: true, vision: true },
-  'openai/gpt-5.2-codex': { reasoning: true, vision: true },
+  'openai/gpt-5.3-chat': { reasoning: true, vision: true },
   'openai/gpt-5.2-chat': { reasoning: true, vision: true },
-  'openai/gpt-5.2-pro': { reasoning: true, vision: true },
-  'openai/gpt-5.2': { reasoning: true, vision: true },
-  'openai/gpt-5.1-codex-max': { reasoning: true, vision: true },
-  'openai/gpt-5.1-chat': { reasoning: true, vision: true },
-  'openai/gpt-5.1': { reasoning: true, vision: true },
-  'openai/gpt-5-chat': { reasoning: true, vision: true },
   'openai/gpt-5': { reasoning: true, vision: true },
-  'openai/gpt-oss-120b': { reasoning: true },
-  'openai/gpt-oss-20b': { reasoning: true },
+  'openai/gpt-5-mini': { reasoning: true, vision: true },
+  'openai/gpt-5-nano': { reasoning: true, vision: true },
   // OpenRouter — Google
   'google/gemini-3.1-pro-preview': { reasoning: true, vision: true },
   'google/gemini-3.1-flash-lite-preview': { reasoning: true, vision: true },
   'google/gemini-3-pro-preview': { reasoning: true, vision: true },
   'google/gemini-3-flash-preview': { reasoning: true, vision: true },
   // OpenRouter — Anthropic
+  'anthropic/claude-opus-4.7': { reasoning: true, vision: true },
   'anthropic/claude-sonnet-4.6': { reasoning: true, vision: true },
   'anthropic/claude-opus-4.6': { reasoning: true, vision: true },
   'anthropic/claude-opus-4.5': { reasoning: true, vision: true },
@@ -225,7 +227,9 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'x-ai/grok-4-fast': { reasoning: true, vision: true },
   'x-ai/grok-code-fast-1': { reasoning: true },
   'x-ai/grok-4': { reasoning: true, vision: true },
-  // OpenRouter — DeepSeek (V3.2 supports thinking mode; text-only)
+  // OpenRouter — DeepSeek (V4 + V3.2 support thinking mode; text-only)
+  'deepseek/deepseek-v4-pro': { reasoning: true },
+  'deepseek/deepseek-v4-flash': { reasoning: true },
   'deepseek/deepseek-v3.2': { reasoning: true },
   // OpenRouter — ZhipuAI / Z.ai
   'z-ai/glm-5.1': { reasoning: true },
@@ -233,7 +237,8 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'z-ai/glm-5-turbo': { reasoning: true },
   'z-ai/glm-5': { reasoning: true },
   'z-ai/glm-4.7': { reasoning: true },
-  // OpenRouter — Moonshot (Kimi K2.5: natively multimodal with MoonViT vision encoder)
+  // OpenRouter — Moonshot (Kimi K2.6 + K2.5: natively multimodal with MoonViT vision encoder)
+  'moonshotai/kimi-k2.6': { reasoning: true, vision: true },
   'moonshotai/kimi-k2.5': { reasoning: true, vision: true },
   // OpenRouter — MiniMax
   'minimax/minimax-m2.7': { reasoning: true },
@@ -272,20 +277,20 @@ interface ReasoningEffortConfig {
 /** Per-model reasoning effort / variant support across all providers. */
 export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
   // ── OpenAI (direct) ──
+  'gpt-5.5':             { levels: ['minimal', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'gpt-5.5-pro':         { levels: ['high', 'xhigh', 'max'], default: 'high' },
+  'gpt-5.4':             { levels: ['minimal', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'gpt-5.4-pro':         { levels: ['high', 'xhigh'], default: 'high' },
+  'gpt-5.4-mini':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
+  'gpt-5.4-nano':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
   'gpt-5.3-codex':       { levels: ['low', 'medium', 'high', 'xhigh'], default: 'medium' },
-  'gpt-5.2':             { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'none' },
-  'gpt-5.2-pro':         { levels: ['medium', 'high', 'xhigh'], default: 'high' },
-  'gpt-5.2-codex':       { levels: ['low', 'medium', 'high', 'xhigh'], default: 'medium' },
-  'gpt-5.1':             { levels: ['none', 'low', 'medium', 'high'], default: 'none' },
-  'gpt-5.1-codex':       { levels: ['none', 'low', 'medium', 'high'], default: 'medium' },
-  'gpt-5.1-codex-max':   { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'high' },
-  'gpt-5.1-codex-mini':  { levels: ['none', 'low', 'medium', 'high'], default: 'medium' },
   'gpt-5':               { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
-  'gpt-5-codex':         { levels: ['low', 'medium', 'high'], default: 'medium' },
-  'gpt-5-pro':           { levels: ['high'], default: 'high' },
+  'gpt-5-mini':          { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
+  'gpt-5-nano':          { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
 
   // ── Anthropic (direct) ──
-  // Claude 4.6 — adaptive thinking with effort levels
+  // Claude 4.7 / 4.6 — adaptive thinking with effort levels
+  'claude-opus-4-7':     { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
   'claude-opus-4-6':     { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
   'claude-sonnet-4-6':   { levels: ['low', 'medium', 'high'], default: 'high' },
   // Older Claude — manual budget_tokens, only high/max variants in OpenCode
@@ -303,24 +308,21 @@ export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
   'gemini-3.1-flash-lite-preview': { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
 
   // ── OpenRouter — OpenAI ──
-  'openai/gpt-5.4-pro':       { levels: ['medium', 'high', 'xhigh'], default: 'high' },
-  'openai/gpt-5.4':           { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'none' },
-  'openai/gpt-5.3-chat':      { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'none' },
+  'openai/gpt-5.5-pro':       { levels: ['high', 'xhigh', 'max'], default: 'high' },
+  'openai/gpt-5.5':           { levels: ['minimal', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'openai/gpt-5.4-pro':       { levels: ['high', 'xhigh'], default: 'high' },
+  'openai/gpt-5.4':           { levels: ['minimal', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'openai/gpt-5.4-mini':      { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
+  'openai/gpt-5.4-nano':      { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
   'openai/gpt-5.3-codex':     { levels: ['low', 'medium', 'high', 'xhigh'], default: 'medium' },
-  'openai/gpt-5.2-codex':     { levels: ['low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'openai/gpt-5.3-chat':      { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'none' },
   'openai/gpt-5.2-chat':      { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'none' },
-  'openai/gpt-5.2-pro':       { levels: ['medium', 'high', 'xhigh'], default: 'high' },
-  'openai/gpt-5.2':           { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'none' },
-  'openai/gpt-5.1-codex-max': { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'high' },
-  'openai/gpt-5.1-chat':      { levels: ['none', 'low', 'medium', 'high'], default: 'none' },
-  'openai/gpt-5.1':           { levels: ['none', 'low', 'medium', 'high'], default: 'none' },
-  'openai/gpt-5-chat':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
   'openai/gpt-5':             { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
-  // OpenRouter — GPT-OSS (reasoning always-on, 3 levels)
-  'openai/gpt-oss-120b':      { levels: ['low', 'medium', 'high'], default: 'medium' },
-  'openai/gpt-oss-20b':       { levels: ['low', 'medium', 'high'], default: 'medium' },
+  'openai/gpt-5-mini':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
+  'openai/gpt-5-nano':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
 
   // ── OpenRouter — Anthropic ──
+  'anthropic/claude-opus-4.7':   { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
   'anthropic/claude-sonnet-4.6': { levels: ['low', 'medium', 'high'], default: 'high' },
   'anthropic/claude-opus-4.6':   { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
   'anthropic/claude-opus-4.5':   { levels: ['high', 'max'], default: 'high' },
