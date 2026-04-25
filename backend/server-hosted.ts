@@ -129,9 +129,15 @@ const shouldRequireApiAuth = (requestUrl: string): boolean => {
 };
 
 // ── Helpers ──
+// CORS_ORIGIN accepts a single origin or a comma-separated list, so the same
+// backend can serve a local dev dashboard and a deployed dashboard simultaneously
+// (e.g. "http://localhost:5174,https://analytics.crux.org.in").
 const isAllowedCorsOrigin = (origin?: string): boolean => {
-  const configuredOrigin = process.env.CORS_ORIGIN || DEFAULT_CORS_ORIGIN;
-  return !origin || origin === configuredOrigin || origin.startsWith('chrome-extension://');
+  if (!origin) return true;
+  if (origin.startsWith('chrome-extension://')) return true;
+  const configured = process.env.CORS_ORIGIN || DEFAULT_CORS_ORIGIN;
+  const allowed = configured.split(',').map((s) => s.trim()).filter(Boolean);
+  return allowed.includes(origin);
 };
 
 const getRateLimitRetryAfterSeconds = (ttlMs?: number): number => {
