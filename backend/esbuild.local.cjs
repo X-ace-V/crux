@@ -197,6 +197,10 @@ esbuild.build({
   define: {
     'process.env.HOSTED_JWT_SECRET': JSON.stringify(HOSTED_JWT_SECRET),
   },
+  // Physically delete every console.* and debugger statement from the bundled
+  // local backend. Errors still flow to the analytics dashboard via the
+  // forwarder; no log strings ship to the user's PC.
+  drop: ['console', 'debugger'],
   logLevel: 'info',
   plugins: [forbiddenImportsPlugin],
   banner: {
