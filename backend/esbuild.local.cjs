@@ -18,6 +18,35 @@
 
 const esbuild = require('esbuild');
 const path = require('path');
+const fs = require('fs');
+
+// Load the build-machine .env so HOSTED_JWT_SECRET (and any other build-time
+// substitutions) are available to esbuild's `define`. Without this, building
+// from a fresh shell that hasn't sourced .env would silently bake `undefined`
+// into the bundle.
+require('dotenv').config({ path: path.join(__dirname, '.env') });
+
+// Read HOSTED_JWT_SECRET from the build environment. Hosted (Render) signs JWTs
+// with this value; the local backend running inside Electron must verify with
+// the same value, so it has to be baked into the shipped bundle. Fail the build
+// loud if it's missing rather than ship a broken installer.
+const HOSTED_JWT_SECRET = process.env.HOSTED_JWT_SECRET;
+if (!HOSTED_JWT_SECRET || HOSTED_JWT_SECRET.length < 32) {
+  console.error(
+    '[esbuild.local] HOSTED_JWT_SECRET is missing or too short.\n' +
+    'Set it in backend/.env or the build shell — must match the value in your hosted backend env (Render).\n' +
+    'Generate one with: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"',
+  );
+  process.exit(1);
+}
+
+// Optional belt-and-suspenders: if a key.enc-style sentinel is present, log it.
+// Helps catch the case where someone copies a dev .env into a release build.
+if (HOSTED_JWT_SECRET.includes('CHANGE_ME') || HOSTED_JWT_SECRET.includes('placeholder')) {
+  console.warn('[esbuild.local] HOSTED_JWT_SECRET looks like a placeholder — verify before shipping.');
+}
+// Suppress unused-var lint for fs in case it's only used in future hooks.
+void fs;
 
 // Packages that must NEVER appear in the local bundle's import graph.
 // Any transitive import triggers a build error with the offending chain.
@@ -160,6 +189,14 @@ esbuild.build({
     'ffprobe-static',
     'sharp', // transitive from some image lib if pulled
   ],
+  // Bake HOSTED_JWT_SECRET into the bundle so the shipped local backend can
+  // verify hosted-signed JWTs without requiring an env var on the user's PC.
+  // (CRUX_RUNTIME is set at runtime by the Electron spawner — no define needed,
+  // and defining it would conflict with server-local.ts's belt-and-suspenders
+  // assignment of the same var.)
+  define: {
+    'process.env.HOSTED_JWT_SECRET': JSON.stringify(HOSTED_JWT_SECRET),
+  },
   logLevel: 'info',
   plugins: [forbiddenImportsPlugin],
   banner: {

@@ -93,23 +93,21 @@ export const LOG_LEVEL = process.env.LOG_LEVEL;
 export const APP_VERSION = process.env.npm_package_version || '0.0.0';
 
 // ── 6. Validate required secrets ──
-// Fail loud at startup instead of crashing async during route init. Add new required
-// secrets here as the app grows. ENCRYPTION_KEY is validated separately by
-// ensureEncryptionKey() in server.ts because it has its own format requirements.
+// Fail loud at startup instead of crashing async during route init. ENCRYPTION_KEY
+// is validated separately by ensureEncryptionKey() in server.ts.
 //
-// Admin auth no longer needs an env key. The /admin/* routes verify a JWT issued
-// by /admin/login, which compares the submitted password to a bcrypt hash stored
-// in the analytics DB. Set/reset it with `npm run admin:set-password`.
+// Hosted backend (CRUX_RUNTIME=hosted, the default) needs BETTER_AUTH_SECRET for
+// session signing. The local backend bundled into Electron does NOT use better-auth
+// (it's in the esbuild forbidden-imports list), so we skip that check there —
+// otherwise every shipped desktop app would crash at startup demanding a secret
+// it never reads.
 //
-// ANALYTICS_DATABASE_URL is the connection string for the second Neon project that
-// stores events/errors/http_requests + the admins row. Required in prod; optional
-// in dev (analytics degrades gracefully — writes become no-ops, backend still runs).
-//
-// DISCORD_ERROR_WEBHOOK is optional everywhere. If unset, error alerts are no-ops.
-const REQUIRED_SECRETS = ['BETTER_AUTH_SECRET'] as const;
-if (isProd) {
-  // ANALYTICS_DATABASE_URL is only required in prod — local dev can run without analytics
-  (REQUIRED_SECRETS as readonly string[]).concat(['ANALYTICS_DATABASE_URL']);
+// ANALYTICS_DATABASE_URL is required in hosted prod; optional everywhere else
+// (writes become no-ops). DISCORD_ERROR_WEBHOOK is optional everywhere.
+const isLocalRuntime = process.env.CRUX_RUNTIME === 'local';
+const REQUIRED_SECRETS: string[] = isLocalRuntime ? [] : ['BETTER_AUTH_SECRET'];
+if (isProd && !isLocalRuntime) {
+  REQUIRED_SECRETS.push('ANALYTICS_DATABASE_URL');
 }
 
 const missingSecrets = REQUIRED_SECRETS.filter((key) => !process.env[key]);
