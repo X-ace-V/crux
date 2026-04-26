@@ -44,7 +44,7 @@ const base64ToBlob = (b64: string): Blob => {
 const computeHash = async (jpegBase64: string): Promise<{ hash: string; width: number; height: number }> => {
   const blob = base64ToBlob(jpegBase64);
   const bitmap = await createImageBitmap(blob);
-  const { canvas, ctx } = getCanvas();
+  const { ctx } = getCanvas();
   // Draw scaled to 8x8 — built-in bilinear interpolation does the downsample.
   ctx.clearRect(0, 0, HASH_SIZE, HASH_SIZE);
   ctx.drawImage(bitmap, 0, 0, HASH_SIZE, HASH_SIZE);

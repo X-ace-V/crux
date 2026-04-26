@@ -38,8 +38,6 @@ const OverlayModelMenu = ({
   selectedImageModel,
   onSelectImageModel,
   customProviders,
-  defaultModelByProvider,
-  onClearSelection,
 }: OverlayModelMenuProps) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [hoveredProvider, setHoveredProvider] = useState<string | null>(null);

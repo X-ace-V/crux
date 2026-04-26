@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { startBackend, stopBackend, getBackendPort } from './backend-spawner.js';
 import { readJwt, writeJwt, clearJwt } from './jwt-store.js';
 import { getOrCreateEncryptionKey } from './encryption-key.js';
+import { getOrCreateOpencodeServerPassword } from './opencode-password.js';
 import { maybePromptAutoLaunch } from './autolaunch-consent.js';
 
 // Live-assist: system-audio loopback. We don't use the electron-audio-loopback
@@ -853,10 +854,16 @@ const bootApp = async () => {
   // as the JWT, but never leaves the main process.
   const encryptionKey = getOrCreateEncryptionKey();
 
+  // Per-install opencode server password — protects the spawned opencode
+  // HTTP server (localhost:4000+) from other processes on the same machine.
+  // Generated on first launch, same safeStorage pattern as the encryption key.
+  const opencodeServerPassword = getOrCreateOpencodeServerPassword();
+
   try {
     backendPort = await startBackend({
       initialJwt,
       encryptionKey,
+      opencodeServerPassword,
       onCrashFatal: (err) => {
         dialog.showErrorBox(
           'Crux backend stopped responding',

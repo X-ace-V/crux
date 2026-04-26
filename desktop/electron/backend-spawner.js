@@ -244,9 +244,16 @@ const launchChild = (port, target) => {
     // ensureEncryptionKey() falls back to whatever .env / process.env had
     // — fine in dev, blows up loud in packaged builds without C17.
     ...(startupEncryptionKey ? { ENCRYPTION_KEY: startupEncryptionKey } : {}),
-    // ENCRYPTION_KEY: lands in C17 via safeStorage. For now the backend's
-    // .env file (loaded by config/env.ts) supplies it in dev. Packaged
-    // installs without C17 wired up will fail loud at ensureEncryptionKey.
+    // Per-install random password for the spawned opencode HTTP server.
+    // Both the local backend (which calls opencode) and the opencode child
+    // (which validates Authorization headers) inherit the same value via
+    // process.env, so they agree without coordination. Default username is
+    // 'opencode' — backend's services/session/opencode.ts already handles that.
+    ...(startupOpencodeServerPassword ? { OPENCODE_SERVER_PASSWORD: startupOpencodeServerPassword } : {}),
+    // Enable opencode's EXA-powered web search tools. Opencode reads this
+    // when it boots — the local backend forwards process.env when spawning
+    // the opencode child, so setting it here is enough.
+    OPENCODE_ENABLE_EXA: '1',
   };
 
   // On Windows, child_process.spawn cannot execute `.cmd`/`.bat` files
@@ -307,26 +314,31 @@ const attachSupervisor = (proc, port, target, onCrashFatal) => {
 
 let startupInitialJwt = null;
 let startupEncryptionKey = null;
+let startupOpencodeServerPassword = null;
 
 /**
  * Spawn the backend, wait until /api/health is 200, and start supervising.
  * Returns the chosen port. Throws if the backend never becomes healthy.
  *
  * Options:
- *   - initialJwt    : persisted hosted-issued JWT (CRUX_INITIAL_JWT).
- *                     Backend boots already-authenticated so first paint's
- *                     API calls don't 401 before /api/internal/set-token.
- *   - encryptionKey : per-install AES key (ENCRYPTION_KEY, 32-byte hex).
- *                     Replaces the global env var pattern; rotation invalidates
- *                     all previously-encrypted MCP tokens.
- *   - onCrashFatal  : called when restart budget is exhausted.
+ *   - initialJwt              : persisted hosted-issued JWT (CRUX_INITIAL_JWT).
+ *                               Backend boots already-authenticated so first paint's
+ *                               API calls don't 401 before /api/internal/set-token.
+ *   - encryptionKey           : per-install AES key (ENCRYPTION_KEY, 32-byte hex).
+ *                               Replaces the global env var pattern; rotation invalidates
+ *                               all previously-encrypted MCP tokens.
+ *   - opencodeServerPassword  : per-install password for the spawned opencode
+ *                               HTTP server. Both the local backend and opencode
+ *                               child inherit the same value via process.env.
+ *   - onCrashFatal            : called when restart budget is exhausted.
  */
-export const startBackend = async ({ onCrashFatal, initialJwt, encryptionKey } = {}) => {
+export const startBackend = async ({ onCrashFatal, initialJwt, encryptionKey, opencodeServerPassword } = {}) => {
   ensureLogDir();
   chosenPort = await findFreePort();
   startupInitialJwt = initialJwt || null;
   startupEncryptionKey = encryptionKey || null;
-  log(`chosen port: ${chosenPort}${initialJwt ? ' (with initial JWT)' : ' (no initial JWT)'}${encryptionKey ? ' (with per-install ENCRYPTION_KEY)' : ' (no ENCRYPTION_KEY override)'}`);
+  startupOpencodeServerPassword = opencodeServerPassword || null;
+  log(`chosen port: ${chosenPort}${initialJwt ? ' (with initial JWT)' : ' (no initial JWT)'}${encryptionKey ? ' (with per-install ENCRYPTION_KEY)' : ' (no ENCRYPTION_KEY override)'}${opencodeServerPassword ? ' (with opencode pw)' : ''}`);
 
   const target = buildSpawnTarget();
   child = launchChild(chosenPort, target);
