@@ -1,6 +1,6 @@
 /** Root component — sets up routing, auth guard, context providers, and the overlay shortcut. */
 
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { EnvironmentProvider } from './context/EnvironmentContext';
 import { TabProvider } from './context/TabContext';
@@ -69,12 +69,19 @@ function AppShell() {
   const { sessionId, isAgentWorking } = useCowork();
   const { openSettingsTab } = useTabs();
   const navigate = useNavigate();
+  const location = useLocation();
 
-  // Ctrl+Shift+Space (Cmd on macOS) enters overlay mode — blocked while agent works
+  // Ctrl+Shift+Space (Cmd on macOS) enters overlay mode — only allowed from
+  // the chat page (`/` or `/c/:sessionId`); ignored on Settings, Search, etc.
+  // Also blocked while the agent is working so a stray hotkey doesn't yank
+  // the user out of an in-flight response.
   const enterOverlay = useCallback(() => {
     if (isAgentWorking) return;
+    const path = location.pathname;
+    const onChatPage = path === '/' || path.startsWith('/c/');
+    if (!onChatPage) return;
     setOverlayMode(true, { sessionId });
-  }, [sessionId, setOverlayMode, isAgentWorking]);
+  }, [sessionId, setOverlayMode, isAgentWorking, location.pathname]);
   useOverlayShortcut(enterOverlay);
 
   // When the overlay closes, force-reload the session from DB (overlay may have added messages)
