@@ -1,4 +1,4 @@
-/** GitHub-style messaging activity heatmap for Settings → General.
+/** GitHub-style messaging activity heatmap for Settings → Activity.
  *  Counts the user's own messages per day over the last 53 weeks and
  *  tints each cell with an opacity ramp of the active accent color. */
 
@@ -100,7 +100,7 @@ const ActivityHeatmap = () => {
   // Build the 53×7 grid. When a specific year is selected we anchor on that
   // year's Dec 31; otherwise we show the rolling 53 weeks ending today.
   // The column start is always the Sunday on/before the anchor - 52 weeks.
-  const { columns, totalInWindow } = useMemo(() => {
+  const columns = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
@@ -119,7 +119,6 @@ const ActivityHeatmap = () => {
     const gridStart = addDays(endSunday, -(WEEKS - 1) * DAYS_PER_WEEK);
 
     const grid: { date: Date; count: number; inRange: boolean }[][] = [];
-    let total = 0;
 
     for (let w = 0; w < WEEKS; w++) {
       const col: { date: Date; count: number; inRange: boolean }[] = [];
@@ -132,12 +131,11 @@ const ActivityHeatmap = () => {
         const futureCut = date.getTime() > today.getTime();
         const yearCut = !isRolling && date.getFullYear() !== effectiveYear;
         const inRange = !futureCut && !yearCut;
-        if (inRange && count > 0) total += count;
         col.push({ date, count, inRange });
       }
       grid.push(col);
     }
-    return { columns: grid, totalInWindow: total };
+    return grid;
   }, [countByDay, selectedYear, effectiveYear]);
 
   // Month labels positioned above the first column where the month begins.
@@ -174,29 +172,16 @@ const ActivityHeatmap = () => {
   const emptyCellFill = theme === "dark" ? "#2a2a2a" : "#ebebeb";
   const labelColor = theme === "dark" ? "#8a8a8a" : "#808080";
 
-  const headlineText = activity === null
+  const subtitleText = activity === null
     ? "Loading your messaging activity…"
-    : error
-      ? error
-      : `${totalInWindow.toLocaleString()} message${totalInWindow === 1 ? "" : "s"} ${selectedYear === null ? "in the last year" : `in ${effectiveYear}`}`;
+    : error || (selectedYear === null ? "Daily activity over the last year" : `Daily activity in ${effectiveYear}`);
 
   return (
-    <div className="mt-8 pt-6 border-t border-[#e0e0e0] dark:border-dark-sidebar-stroke">
+    <div>
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-        <h3 className="text-lg font-semibold text-light-text-primary dark:text-white font-family-satoshi">
-          {activity === null || error ? (
-            <span className="text-sm font-medium text-light-text-secondary dark:text-dark-text-secondary">
-              {headlineText}
-            </span>
-          ) : (
-            <>
-              <span className="font-bold">{totalInWindow.toLocaleString()}</span>
-              <span className="text-sm font-normal text-light-text-secondary dark:text-dark-text-secondary ml-2">
-                message{totalInWindow === 1 ? "" : "s"} {selectedYear === null ? "in the last year" : `in ${effectiveYear}`}
-              </span>
-            </>
-          )}
-        </h3>
+        <p className="text-sm font-medium text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
+          {subtitleText}
+        </p>
         {showYearPicker && (
           <div className="flex items-center gap-1">
             <button
@@ -226,7 +211,7 @@ const ActivityHeatmap = () => {
         )}
       </div>
 
-      <div className="rounded-xl bg-white dark:bg-dark-input p-4">
+      <div>
         <div className="relative w-full" onMouseLeave={() => setHover(null)}>
           <svg
             viewBox={`0 0 ${svgWidth} ${svgHeight}`}

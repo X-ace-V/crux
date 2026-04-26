@@ -7,6 +7,7 @@ import GeneralSettings from "../components/settings/GeneralSettings";
 import AppearanceSettings from "../components/settings/AppearanceSettings";
 import BillingSettings from "../components/settings/BillingSettings";
 import UsageSettings from "../components/settings/UsageSettings";
+import ActivitySettings from "../components/settings/ActivitySettings";
 import ModelsSettings from "../components/settings/ModelsSettings";
 import ConnectorsSettings from "../components/settings/ConnectorsSettings";
 import SkillsSettings from "../components/settings/skills/SkillsSettings";
@@ -24,14 +25,16 @@ import FinanceBlack from "../assets/finance-black.svg";
 import FinanceWhite from "../assets/finance-white.svg";
 import UsageBlack from "../assets/usage-black.svg";
 import UsageWhite from "../assets/usage-white.svg";
-import BrainBlack from "../assets/brain-black.svg";
-import BrainWhite from "../assets/brain-white.svg";
+import ActivityBlack from "../assets/Activity-black.svg";
+import ActivityWhite from "../assets/Activity-white.svg";
+import KeyBlack from "../assets/key-black.svg";
+import KeyWhite from "../assets/key-white.svg";
 import ConnectorBlack from "../assets/connector-black.svg";
 import ConnectorWhite from "../assets/connector-white.svg";
 import SkillsBlack from "../assets/skills-black.svg";
 import SkillsWhite from "../assets/skills-white.svg";
 
-type TabKey = "general" | "appearance" | "billing" | "usage" | "models" | "connectors" | "skills";
+type TabKey = "general" | "appearance" | "billing" | "usage" | "activity" | "keys" | "connectors" | "skills";
 
 interface Tab {
   key: TabKey;
@@ -46,7 +49,8 @@ const tabs: Tab[] = [
   { key: "appearance", label: "Appearance", component: AppearanceSettings, lightIcon: AppearanceBlack, darkIcon: AppearanceWhite },
   { key: "billing", label: "Billing", component: BillingSettings, lightIcon: FinanceBlack, darkIcon: FinanceWhite },
   { key: "usage", label: "Usage", component: UsageSettings, lightIcon: UsageBlack, darkIcon: UsageWhite },
-  { key: "models", label: "Models", component: ModelsSettings, lightIcon: BrainBlack, darkIcon: BrainWhite },
+  { key: "activity", label: "Activity", component: ActivitySettings, lightIcon: ActivityBlack, darkIcon: ActivityWhite },
+  { key: "keys", label: "Keys", component: ModelsSettings, lightIcon: KeyBlack, darkIcon: KeyWhite },
   { key: "connectors", label: "Connectors", component: ConnectorsSettings, lightIcon: ConnectorBlack, darkIcon: ConnectorWhite },
   { key: "skills", label: "Skills", component: SkillsSettings, lightIcon: SkillsBlack, darkIcon: SkillsWhite },
 ];

@@ -120,9 +120,9 @@ const OverlayLiveHintBubble = () => {
       case 'open-settings':
         // Hand off the target tab to the main window via localStorage, then
         // ask the main process to disable overlay mode — AppShell consumes
-        // the flag on overlay-mode-changed and opens the Models settings
-        // tab where API keys (incl. Deepgram) are configured.
-        setPendingOverlaySettings('models');
+        // the flag on overlay-mode-changed and opens the Keys settings tab
+        // where API keys (incl. Deepgram) are configured.
+        setPendingOverlaySettings('keys');
         window.electronAPI?.setOverlayMode?.(false);
         dismissError();
         break;
