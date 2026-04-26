@@ -69,6 +69,7 @@ export const getUserPaths = (username: string) => {
     imageGeneratedPath: path.join(userDir, 'image_generated'),
     usagePath: path.join(userDir, 'usage.json'),
     totalUsagePath: path.join(userDir, 'total-usage.json'),
+    liveAssistTotalUsagePath: path.join(userDir, 'total-usage-live-assist.json'),
     registeredProjectsPath: path.join(userDir, 'registered-projects.json'),
     dailySummariesDir: path.join(userDir, 'daily-summaries'),
     sandboxesDir: path.join(userDir, 'sandboxes'),

@@ -36,6 +36,7 @@ import { isLiveAssistProvider } from './llm/types.js';
 import type { TriggerReason, TranscriptLine } from './llm/types.js';
 import { runWithUserDb } from '../storage/database.js';
 import { generateTitle } from '../ai/titleGenerator.js';
+import { recordLiveAssistHint } from '../usage/liveAssistUsage.js';
 
 // "Visual" turn detection: words/phrases that suggest the user is asking
 // about something on their screen. When the current turn matches, we attach
@@ -945,6 +946,22 @@ export class LiveAssistSession {
           stopReason,
         });
         this.deps.send({ type: 'cost', usdSession: this.usdSession });
+        // Lifetime totals for the Live Assist Usage tab. Best-effort — a write
+        // failure here must not break the user-visible hint flow.
+        try {
+          recordLiveAssistHint(
+            {
+              modelId: resolved.modelId,
+              providerId: resolved.providerId,
+              costUsd: usd,
+              inputTokens: lastUsage?.inputTokens ?? 0,
+              outputTokens: lastUsage?.outputTokens ?? 0,
+            },
+            this.deps.userId,
+          );
+        } catch (recordErr) {
+          log.warn('failed to record live-assist usage', recordErr);
+        }
         // Persist the turn (lazy-creates session row on first call) and feed
         // it back into in-memory history for future context builds.
         const userText = turn

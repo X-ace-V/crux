@@ -7,6 +7,10 @@ import {
   getModelUsage,
 } from '../../services/usage/usage.js';
 import { clearUsageRecords } from '../../services/usage/usageDatabase.js';
+import {
+  loadLiveAssistTotalUsage,
+  clearLiveAssistUsageRecords,
+} from '../../services/usage/liveAssistUsage.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('USAGE');
@@ -75,5 +79,35 @@ export const clearUsageRoute = async (
   } catch (error) {
     log.error('Clear error:', error);
     return reply.code(500).send({ error: 'Failed to clear usage data' });
+  }
+};
+
+// GET /api/usage/live-assist/total — lifetime live-assist totals
+export const getLiveAssistTotalUsageRoute = async (
+  req: FastifyRequest,
+  reply: FastifyReply
+) => {
+  try {
+    const username = (req as any).authUser?.slug;
+    const totals = loadLiveAssistTotalUsage(username);
+    return { usage: totals };
+  } catch (error) {
+    log.error('Live-assist total usage error:', error);
+    return reply.code(500).send({ error: 'Failed to get live-assist usage' });
+  }
+};
+
+// DELETE /api/usage/live-assist — clear live-assist usage records
+export const clearLiveAssistUsageRoute = async (
+  req: FastifyRequest,
+  reply: FastifyReply
+) => {
+  try {
+    const username = (req as any).authUser?.slug;
+    clearLiveAssistUsageRecords(username);
+    return { success: true };
+  } catch (error) {
+    log.error('Clear live-assist usage error:', error);
+    return reply.code(500).send({ error: 'Failed to clear live-assist usage' });
   }
 };

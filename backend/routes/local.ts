@@ -67,6 +67,8 @@ import {
   getModelUsageRoute,
   getTotalUsageRoute,
   clearUsageRoute,
+  getLiveAssistTotalUsageRoute,
+  clearLiveAssistUsageRoute,
 } from './usage/usage.js';
 import {
   getProvidersRoute,
@@ -181,8 +183,10 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   // ── Usage ──
   fastify.get('/api/usage', { config: { rateLimit: rl('read') } }, getUsageSummaryRoute);
   fastify.get('/api/usage/total', { config: { rateLimit: rl('read') } }, getTotalUsageRoute);
+  fastify.get('/api/usage/live-assist/total', { config: { rateLimit: rl('read') } }, getLiveAssistTotalUsageRoute);
   fastify.get('/api/usage/models/:model', { config: { rateLimit: rl('read') } }, getModelUsageRoute);
   fastify.delete('/api/usage', { config: { rateLimit: rl('write') } }, clearUsageRoute);
+  fastify.delete('/api/usage/live-assist', { config: { rateLimit: rl('write') } }, clearLiveAssistUsageRoute);
 
   // ── Model Providers ──
   fastify.get('/api/models/providers', { config: { rateLimit: rl('read') } }, getProvidersRoute);
