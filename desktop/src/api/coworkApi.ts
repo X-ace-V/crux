@@ -511,3 +511,14 @@ export const fetchTotalUsage = async (): Promise<TotalUsageData> => {
   const { data } = await api.get('/usage/total');
   return data.usage;
 };
+
+/**
+ * Lifetime Live Assist usage totals — separate from the regular agent's
+ * usage so the tab in Settings can show hint cost / model breakdown
+ * independently. Hint records only carry input + output tokens, so the
+ * cache/reasoning/inputBreakdown fields stay at zero.
+ */
+export const fetchLiveAssistTotalUsage = async (): Promise<TotalUsageData> => {
+  const { data } = await api.get('/usage/live-assist/total');
+  return data.usage;
+};

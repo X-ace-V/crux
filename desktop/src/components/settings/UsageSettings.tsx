@@ -1,10 +1,19 @@
-/** Usage settings tab with sub-navigation between total and per-provider token views. */
+/** Usage settings tab with sub-navigation between total, per-provider, and live-assist views. */
 
 import { useState, memo} from "react";
 import UsageTotal from "./usage/UsageTotal";
 import UsagePerModel from "./usage/UsagePerModel";
+import UsageLiveAssist from "./usage/UsageLiveAssist";
 
-type UsageTab = "total" | "per-provider";
+type UsageTab = "total" | "per-provider" | "live-assist";
+
+const TAB_LABELS: Record<UsageTab, string> = {
+  "total": "Total",
+  "per-provider": "Per Provider",
+  "live-assist": "Live Assist",
+};
+
+const TABS: UsageTab[] = ["total", "per-provider", "live-assist"];
 
 const UsageSettings = () => {
   const [activeTab, setActiveTab] = useState<UsageTab>("total");
@@ -12,32 +21,22 @@ const UsageSettings = () => {
   return (
     <div>
       <div className="flex gap-6 mb-3">
-        <button
-          onClick={() => setActiveTab("total")}
-          className={`
-            text-sm font-semibold font-family-satoshi pb-1 cursor-pointer transition-colors
-            ${
-              activeTab === "total"
-                ? "text-light-text-primary dark:text-white border-b-2 border-light-text-primary dark:border-white"
-                : "text-light-text-secondary dark:text-dark-text-secondary hover:text-light-text-primary dark:hover:text-white"
-            }
-          `}
-        >
-          Total
-        </button>
-        <button
-          onClick={() => setActiveTab("per-provider")}
-          className={`
-            text-sm font-semibold font-family-satoshi pb-1 cursor-pointer transition-colors
-            ${
-              activeTab === "per-provider"
-                ? "text-light-text-primary dark:text-white border-b-2 border-light-text-primary dark:border-white"
-                : "text-light-text-secondary dark:text-dark-text-secondary hover:text-light-text-primary dark:hover:text-white"
-            }
-          `}
-        >
-          Per Provider
-        </button>
+        {TABS.map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`
+              text-sm font-semibold font-family-satoshi pb-1 cursor-pointer transition-colors
+              ${
+                activeTab === tab
+                  ? "text-light-text-primary dark:text-white border-b-2 border-light-text-primary dark:border-white"
+                  : "text-light-text-secondary dark:text-dark-text-secondary hover:text-light-text-primary dark:hover:text-white"
+              }
+            `}
+          >
+            {TAB_LABELS[tab]}
+          </button>
+        ))}
       </div>
 
       <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mb-6">
@@ -46,6 +45,7 @@ const UsageSettings = () => {
 
       {activeTab === "total" && <UsageTotal />}
       {activeTab === "per-provider" && <UsagePerModel />}
+      {activeTab === "live-assist" && <UsageLiveAssist />}
     </div>
   );
 };
