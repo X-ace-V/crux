@@ -1,0 +1,6 @@
+# Opencode platform binaries — fetched at build time by
+# backend/scripts/download-opencode.cjs. Each is 100+ MB which exceeds
+# GitHub's 100 MB single-file limit and would bloat clones.
+# Run `npm run download:opencode` from backend/ to populate these.
+*/opencode
+*/opencode.exe

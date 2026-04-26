@@ -14,7 +14,8 @@
     "build:local": "node esbuild.local.cjs",
     "start": "cross-env NODE_ENV=production node dist/server-hosted.js",
     "start:dev-local": "cross-env NODE_ENV=development node dist/server-hosted.js",
-    "admin:set-password": "tsx scripts/setAdminPassword.ts"
+    "admin:set-password": "tsx scripts/setAdminPassword.ts",
+    "download:opencode": "node scripts/download-opencode.cjs"
   },
   "keywords": [],
   "author": "",
