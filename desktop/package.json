@@ -14,7 +14,7 @@
     "electron:build": "npm run prebuild:backend && npm run build && npm run rebuild:native && electron-builder && npm run rebuild:dev",
     "electron:preview": "npm run build && electron .",
     "prebuild:backend": "cd ../../opencode-cowork/backend && npm run download:opencode && npm run build:local",
-    "rebuild:native": "electron-rebuild -f -m ../../opencode-cowork/backend -w better-sqlite3",
+    "rebuild:native": "node scripts/rebuild-native.cjs",
     "rebuild:dev": "cd ../../opencode-cowork/backend && npm rebuild better-sqlite3",
     "release:patch": "npm version patch && git push --follow-tags",
     "release:minor": "npm version minor && git push --follow-tags",
