@@ -7,10 +7,12 @@ import { fileURLToPath, pathToFileURL } from 'url';
 // console.log/info/debug become no-ops the moment this module loads, before
 // any other module gets a chance to print at import time.
 //
-// Escape hatch: launching with `CRUX_DEBUG_LOG=1` keeps logs flowing in
-// packaged builds too. Used to diagnose failed installs without shipping a
-// dedicated debug build.
-if (app.isPackaged && process.env.CRUX_DEBUG_LOG !== '1') {
+// TEMPORARY: flipped to false during the post-launch backend-stability phase
+// so user-side diagnostic logs flow in packaged builds. Flip back to true
+// once the backend is stable and we don't need install-failure diagnostics.
+const SILENCE_PACKAGED_LOGS = false;
+
+if (app.isPackaged && SILENCE_PACKAGED_LOGS) {
   console.log = () => {};
   console.info = () => {};
   console.debug = () => {};

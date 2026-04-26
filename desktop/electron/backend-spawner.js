@@ -45,17 +45,15 @@ const probeBackendPaths = () => {
 
 const isWindows = process.platform === 'win32';
 
-// In packaged builds we never write to stdout or to a log file. Errors that
-// matter still flow to the analytics dashboard via the local backend's
-// errorTracker → forwarder → /api/analytics/errors. Anything the spawner
-// logs in dev mode is purely for the developer's terminal.
+// In packaged builds we normally never write to stdout or to a log file.
+// Errors that matter flow to the analytics dashboard via the local backend's
+// errorTracker → forwarder → /api/analytics/errors.
 //
-// Escape hatch for diagnosing failed installs: when the user launches with
-// `CRUX_DEBUG_LOG=1` set in their environment, packaged builds also write to
-// the log file. Lets us hand a customer one-liner instructions instead of
-// shipping a debug build.
-const debugLogEnabled = () => process.env.CRUX_DEBUG_LOG === '1';
-const isPackaged = () => app.isPackaged && !debugLogEnabled();
+// TEMPORARY: flipped to false during the post-launch backend-stability phase
+// so the spawner writes to <userData>/logs/backend.log in packaged builds
+// too. Flip back to true once the backend is stable.
+const SILENCE_PACKAGED_LOGS = false;
+const isPackaged = () => app.isPackaged && SILENCE_PACKAGED_LOGS;
 
 let child = null;
 let restartTimestamps = [];
