@@ -13,6 +13,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { useLiveAssistContext } from '../../context/LiveAssistContext';
 import { useDraggable } from '../../hooks/useDraggable';
 import { PROVIDER_NAMES } from '../../lib/liveAssistProviders';
+import { setPendingOverlaySettings } from '../../lib/pendingOverlaySettings';
 import OverlayMessageBubble from './OverlayMessageBubble';
 import CruxLogoLoader from '../chat/CruxLogoLoader';
 import KeyboardIcon from '../../assets/keyboard.svg';
@@ -117,7 +118,12 @@ const OverlayLiveHintBubble = () => {
     if (!error?.action) return;
     switch (error.action.kind) {
       case 'open-settings':
-        window.dispatchEvent(new CustomEvent('crux-open-settings', { detail: { section: 'providers' } }));
+        // Hand off the target tab to the main window via localStorage, then
+        // ask the main process to disable overlay mode — AppShell consumes
+        // the flag on overlay-mode-changed and opens the Models settings
+        // tab where API keys (incl. Deepgram) are configured.
+        setPendingOverlaySettings('models');
+        window.electronAPI?.setOverlayMode?.(false);
         dismissError();
         break;
       case 'retry':

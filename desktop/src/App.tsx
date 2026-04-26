@@ -26,6 +26,8 @@ import { useCowork } from './context/CoworkContext';
 import { useCallback, useEffect, useState } from 'react';
 import { getSession, ensureLocalToken } from './api/authApi';
 import { useOverlayShortcut } from './hooks/useOverlayShortcut';
+import { useTabs } from './context/TabContext';
+import { consumePendingOverlaySettings } from './lib/pendingOverlaySettings';
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
   const [checking, setChecking] = useState(true);
@@ -65,6 +67,7 @@ function DeepLinkRouter() {
 function AppShell() {
   const { setOverlayMode } = useEnvironment();
   const { sessionId, isAgentWorking } = useCowork();
+  const { openSettingsTab } = useTabs();
   const navigate = useNavigate();
 
   // Ctrl+Shift+Space (Cmd on macOS) enters overlay mode — blocked while agent works
@@ -84,6 +87,21 @@ function AppShell() {
     });
     return () => cleanup?.();
   }, [navigate]);
+
+  // Overlay→main handoff: when the overlay disables itself after a click on
+  // the "Open Settings" action of an error toast (e.g. missing Deepgram key),
+  // it leaves a pending-section flag in localStorage. Consume it and route.
+  useEffect(() => {
+    const consumeAndRoute = () => {
+      const section = consumePendingOverlaySettings();
+      if (section) openSettingsTab(section);
+    };
+    consumeAndRoute();
+    const cleanup = window.electronAPI?.onOverlayModeChanged?.((enabled) => {
+      if (!enabled) consumeAndRoute();
+    });
+    return () => cleanup?.();
+  }, [openSettingsTab]);
 
   return (
     <>
