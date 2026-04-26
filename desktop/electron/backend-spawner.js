@@ -49,7 +49,13 @@ const isWindows = process.platform === 'win32';
 // matter still flow to the analytics dashboard via the local backend's
 // errorTracker → forwarder → /api/analytics/errors. Anything the spawner
 // logs in dev mode is purely for the developer's terminal.
-const isPackaged = () => app.isPackaged;
+//
+// Escape hatch for diagnosing failed installs: when the user launches with
+// `CRUX_DEBUG_LOG=1` set in their environment, packaged builds also write to
+// the log file. Lets us hand a customer one-liner instructions instead of
+// shipping a debug build.
+const debugLogEnabled = () => process.env.CRUX_DEBUG_LOG === '1';
+const isPackaged = () => app.isPackaged && !debugLogEnabled();
 
 let child = null;
 let restartTimestamps = [];

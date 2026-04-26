@@ -6,7 +6,11 @@ import { fileURLToPath, pathToFileURL } from 'url';
 // crash output still reaches whoever launched the app from a terminal — but
 // console.log/info/debug become no-ops the moment this module loads, before
 // any other module gets a chance to print at import time.
-if (app.isPackaged) {
+//
+// Escape hatch: launching with `CRUX_DEBUG_LOG=1` keeps logs flowing in
+// packaged builds too. Used to diagnose failed installs without shipping a
+// dedicated debug build.
+if (app.isPackaged && process.env.CRUX_DEBUG_LOG !== '1') {
   console.log = () => {};
   console.info = () => {};
   console.debug = () => {};
