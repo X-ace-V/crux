@@ -64,6 +64,22 @@
         "to": "backend/node_modules/@huggingface/transformers"
       },
       {
+        "from": "../../opencode-cowork/backend/node_modules/@huggingface/jinja",
+        "to": "backend/node_modules/@huggingface/jinja"
+      },
+      {
+        "from": "../../opencode-cowork/backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-common",
+        "to": "backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-common"
+      },
+      {
+        "from": "../../opencode-cowork/backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node",
+        "to": "backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node"
+      },
+      {
+        "from": "../../opencode-cowork/backend/node_modules/sharp",
+        "to": "backend/node_modules/sharp"
+      },
+      {
         "from": "../../opencode-cowork/backend/node_modules/ffprobe-static",
         "to": "backend/node_modules/ffprobe-static"
       },
