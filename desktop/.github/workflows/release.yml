@@ -49,6 +49,12 @@ jobs:
       - name: Install backend dependencies
         working-directory: opencode-cowork/backend
         run: npm ci
+        env:
+          # Backend's postinstall runs `prisma generate`, which now requires
+          # DATABASE_URL to even parse its config. The local Electron bundle
+          # uses sqlite (not Prisma) at runtime, so the value is irrelevant —
+          # it just needs to exist so the generator doesn't bail.
+          DATABASE_URL: 'postgres://stub:stub@localhost:5432/stub'
 
       - name: Install frontend dependencies
         working-directory: crux-frontend-rebrand/frontend
