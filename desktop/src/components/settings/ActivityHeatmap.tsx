@@ -7,11 +7,19 @@ import { createPortal } from "react-dom";
 import { getDailyActivity, type DailyActivity } from "../../api/activityApi";
 import { useTheme, PALETTES, DARK_PALETTES } from "../../context/ThemeContext";
 
-const WEEKS = 53;
+// Calendar half-year window (Jan–Jun or Jul–Dec). 27 weeks is the upper
+// bound needed to fit any Sunday-aligned half — out-of-half cells render
+// blank so the visualisation snaps cleanly to the calendar half.
+const WEEKS = 27;
 const DAYS_PER_WEEK = 7;
-const CELL_SIZE = 11;
-const CELL_GAP = 3;
+const CELL_SIZE = 15;
+const CELL_GAP = 4;
+const LEGEND_CELL_SIZE = 11;
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+type Half = 1 | 2;
+const HALF_RANGE_LABEL: Record<Half, string> = { 1: "Jan–Jun", 2: "Jul–Dec" };
+const halfFor = (month: number): Half => (month <= 5 ? 1 : 2);
 
 // Absolute thresholds tuned for AI-chat intensity, not GitHub commits.
 // A single exchange can easily be 5-10 messages, so the top bucket starts
@@ -95,28 +103,36 @@ const ActivityHeatmap = () => {
     return Array.from(years).sort((a, b) => b - a);
   }, [activity]);
 
-  const effectiveYear = selectedYear ?? availableYears[0] ?? new Date().getFullYear();
+  // Pick which calendar half to show. Rolling = today's half. A picked
+  // past year shows that year's H2 (Jul–Dec); the current year shows
+  // whichever half today sits in.
+  const { activeYear, activeHalf } = useMemo(() => {
+    const today = new Date();
+    const currentYear = today.getFullYear();
+    if (selectedYear === null) {
+      return { activeYear: currentYear, activeHalf: halfFor(today.getMonth()) };
+    }
+    return {
+      activeYear: selectedYear,
+      activeHalf: selectedYear === currentYear ? halfFor(today.getMonth()) : 2 as Half,
+    };
+  }, [selectedYear]);
 
-  // Build the 53×7 grid. When a specific year is selected we anchor on that
-  // year's Dec 31; otherwise we show the rolling 53 weeks ending today.
-  // The column start is always the Sunday on/before the anchor - 52 weeks.
+  // Build the WEEKS×7 grid for the active half. Cells outside the half
+  // (or in the future) render blank, so the chart visually snaps to the
+  // exact six-month bucket.
   const columns = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const isRolling = selectedYear === null;
-    const anchor = isRolling
-      ? today
-      : (() => {
-          const isCurrentYear = effectiveYear === today.getFullYear();
-          const d = isCurrentYear ? today : new Date(effectiveYear, 11, 31);
-          d.setHours(0, 0, 0, 0);
-          return d;
-        })();
+    const halfStart = new Date(activeYear, activeHalf === 1 ? 0 : 6, 1);
+    halfStart.setHours(0, 0, 0, 0);
+    const halfEnd = new Date(activeYear, activeHalf === 1 ? 5 : 11, activeHalf === 1 ? 30 : 31);
+    halfEnd.setHours(0, 0, 0, 0);
 
-    // Sunday of the anchor's week, then walk back 52 more weeks.
-    const endSunday = addDays(anchor, -anchor.getDay());
-    const gridStart = addDays(endSunday, -(WEEKS - 1) * DAYS_PER_WEEK);
+    // Start exactly at the half's first day (no Sunday-snap) so the chart
+    // begins at Jan 1 / Jul 1 with no leading "Dec" / "Jun" column.
+    const gridStart = halfStart;
 
     const grid: { date: Date; count: number; inRange: boolean }[][] = [];
 
@@ -126,17 +142,15 @@ const ActivityHeatmap = () => {
         const date = addDays(gridStart, w * DAYS_PER_WEEK + d);
         const key = toLocalDateKey(date);
         const count = countByDay.get(key) ?? 0;
-        // Cells past today (future) render blank; cells outside the selected
-        // year render blank when a specific year is picked.
         const futureCut = date.getTime() > today.getTime();
-        const yearCut = !isRolling && date.getFullYear() !== effectiveYear;
-        const inRange = !futureCut && !yearCut;
+        const afterHalf = date.getTime() > halfEnd.getTime();
+        const inRange = !futureCut && !afterHalf;
         col.push({ date, count, inRange });
       }
       grid.push(col);
     }
     return grid;
-  }, [countByDay, selectedYear, effectiveYear]);
+  }, [countByDay, activeYear, activeHalf]);
 
   // Month labels positioned above the first column where the month begins.
   const monthMarkers = useMemo(() => {
@@ -162,7 +176,7 @@ const ActivityHeatmap = () => {
   // SVG coordinate space. The viewBox never changes, so the browser scales
   // the grid to whatever width the container gives us — no horizontal scroll.
   const cellStride = CELL_SIZE + CELL_GAP;
-  const LABEL_COL_WIDTH = 24; // left gutter for Mon/Wed/Fri labels
+  const LABEL_COL_WIDTH = 0; // weekday labels removed — no left gutter needed
   const MONTH_ROW_HEIGHT = 14; // top gutter for Jan/Feb/… labels
   const gridWidth = WEEKS * cellStride - CELL_GAP;
   const gridHeight = DAYS_PER_WEEK * cellStride - CELL_GAP;
@@ -174,7 +188,7 @@ const ActivityHeatmap = () => {
 
   const subtitleText = activity === null
     ? "Loading your messaging activity…"
-    : error || (selectedYear === null ? "Daily activity over the last year" : `Daily activity in ${effectiveYear}`);
+    : error || `Daily activity, ${HALF_RANGE_LABEL[activeHalf]} ${activeYear}`;
 
   return (
     <div>
@@ -192,7 +206,7 @@ const ActivityHeatmap = () => {
                   : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-tint"
               }`}
             >
-              Last year
+              Current
             </button>
             {availableYears.map((y) => (
               <button
@@ -229,19 +243,6 @@ const ActivityHeatmap = () => {
                 fill={labelColor}
               >
                 {m.label}
-              </text>
-            ))}
-
-            {/* Weekday labels (Mon, Wed, Fri) */}
-            {[1, 3, 5].map((d) => (
-              <text
-                key={d}
-                x={0}
-                y={MONTH_ROW_HEIGHT + d * cellStride + CELL_SIZE - 2}
-                fontSize={9}
-                fill={labelColor}
-              >
-                {d === 1 ? "Mon" : d === 3 ? "Wed" : "Fri"}
               </text>
             ))}
 
@@ -303,8 +304,8 @@ const ActivityHeatmap = () => {
                 key={i}
                 className="rounded-sm"
                 style={{
-                  width: CELL_SIZE,
-                  height: CELL_SIZE,
+                  width: LEGEND_CELL_SIZE,
+                  height: LEGEND_CELL_SIZE,
                   backgroundColor: i === 0 ? emptyCellFill : accentHex,
                   opacity: i === 0 ? 1 : op,
                 }}
