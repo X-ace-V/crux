@@ -15,7 +15,10 @@
     "electron:preview": "npm run build && electron .",
     "prebuild:backend": "cd ../../opencode-cowork/backend && npm run download:opencode && npm run build:local",
     "rebuild:native": "electron-rebuild -f -m ../../opencode-cowork/backend -w better-sqlite3",
-    "rebuild:dev": "cd ../../opencode-cowork/backend && npm rebuild better-sqlite3"
+    "rebuild:dev": "cd ../../opencode-cowork/backend && npm rebuild better-sqlite3",
+    "release:patch": "npm version patch && git push --follow-tags",
+    "release:minor": "npm version minor && git push --follow-tags",
+    "release:major": "npm version major && git push --follow-tags"
   },
   "build": {
     "appId": "com.crux.desktop",
@@ -67,7 +70,9 @@
       {
         "from": "../../opencode-cowork/resources/opencode",
         "to": "opencode",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       },
       {
         "from": "../../opencode-cowork/backend/assets/silero_vad.onnx",
@@ -77,11 +82,16 @@
     "protocols": [
       {
         "name": "Crux",
-        "schemes": ["crux"]
+        "schemes": [
+          "crux"
+        ]
       }
     ],
     "mac": {
-      "target": ["dmg", "zip"],
+      "target": [
+        "dmg",
+        "zip"
+      ],
       "icon": "build/icon.icns",
       "hardenedRuntime": true,
       "entitlements": "build/entitlements.mac.plist",
@@ -90,7 +100,9 @@
       "protocols": [
         {
           "name": "Crux",
-          "schemes": ["crux"]
+          "schemes": [
+            "crux"
+          ]
         }
       ]
     },
@@ -105,10 +117,11 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
     },
-    "linux": {
-      "target": "AppImage",
-      "icon": "build/icon.png",
-      "category": "Utility"
+    "publish": {
+      "provider": "github",
+      "owner": "X-ace-V",
+      "repo": "crux-frontend-rebrand",
+      "releaseType": "release"
     }
   },
   "dependencies": {
@@ -118,6 +131,7 @@
     "axios": "^1.13.6",
     "discord.js": "^14.25.1",
     "electron-audio-loopback": "^1.0.4",
+    "electron-updater": "^6.8.3",
     "katex": "^0.16.27",
     "pdfjs-dist": "^5.6.205",
     "qrcode.react": "^4.2.0",
@@ -133,13 +147,13 @@
     "tailwindcss": "^4.1.18"
   },
   "devDependencies": {
+    "@electron/rebuild": "^3.7.0",
     "@eslint/js": "^9.39.1",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.5",
     "@types/react-dom": "^19.2.3",
     "@types/react-syntax-highlighter": "^15.5.13",
     "@vitejs/plugin-react": "^5.1.1",
-    "@electron/rebuild": "^3.7.0",
     "concurrently": "^9.2.1",
     "electron": "^40.1.0",
     "electron-builder": "^26.7.0",

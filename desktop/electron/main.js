@@ -15,6 +15,7 @@ import { startBackend, stopBackend, getBackendPort } from './backend-spawner.js'
 import { readJwt, writeJwt, clearJwt } from './jwt-store.js';
 import { getOrCreateEncryptionKey } from './encryption-key.js';
 import { getOrCreateOpencodeServerPassword } from './opencode-password.js';
+import { startAutoUpdater, stopAutoUpdater } from './auto-updater.js';
 import { maybePromptAutoLaunch } from './autolaunch-consent.js';
 
 // Live-assist: system-audio loopback. We don't use the electron-audio-loopback
@@ -921,7 +922,16 @@ const bootApp = async () => {
   maybePromptAutoLaunch({ parentWindow: mainWindow }).catch((err) => {
     console.warn('[main] auto-launch consent failed:', err?.message || err);
   });
+
+  // Silent auto-update — checks GitHub Releases in the background. New version
+  // downloads while the user works; installs when they quit the app naturally.
+  // No-op in dev mode.
+  startAutoUpdater();
 };
+
+app.on('before-quit', () => {
+  stopAutoUpdater();
+});
 
 app.whenReady().then(bootApp);
 

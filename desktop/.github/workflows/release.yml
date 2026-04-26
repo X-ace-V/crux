@@ -1,0 +1,65 @@
+# .github/workflows/release.yml
+# Builds and publishes the Crux desktop app on tag push (v*).
+#
+# Trigger: push a tag like v0.0.1 — `git tag v0.0.1 && git push --follow-tags`.
+# Outputs: .exe (Windows) and .dmg / .zip (macOS) uploaded to GitHub Releases
+#          on the same repo. electron-updater on installed apps polls Releases
+#          and silently downloads the new version.
+#
+# Required repo secrets (Settings → Secrets and variables → Actions):
+#   GH_TOKEN           — Personal Access Token with `repo` scope. Used to
+#                        upload release artifacts AND to clone the private
+#                        backend repo. Generate at github.com/settings/tokens.
+#   HOSTED_JWT_SECRET  — Same value that's set in your Render env. Baked into
+#                        the local backend bundle by esbuild's `define`.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  release:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout frontend
+        uses: actions/checkout@v4
+        with:
+          path: crux-frontend-rebrand/frontend
+
+      - name: Checkout backend
+        uses: actions/checkout@v4
+        with:
+          repository: X-ace-V/opencode-cowork
+          path: opencode-cowork
+          token: ${{ secrets.GH_TOKEN }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install backend dependencies
+        working-directory: opencode-cowork/backend
+        run: npm ci
+
+      - name: Install frontend dependencies
+        working-directory: crux-frontend-rebrand/frontend
+        run: npm ci
+
+      - name: Build and publish to GitHub Releases
+        working-directory: crux-frontend-rebrand/frontend
+        run: npm run electron:build
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          HOSTED_JWT_SECRET: ${{ secrets.HOSTED_JWT_SECRET }}
+          # Skip Mac code signing for now — pay Apple Dev fee later, then
+          # add APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
