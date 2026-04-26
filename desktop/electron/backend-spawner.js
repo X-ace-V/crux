@@ -45,6 +45,12 @@ const probeBackendPaths = () => {
 
 const isWindows = process.platform === 'win32';
 
+// In packaged builds we never write to stdout or to a log file. Errors that
+// matter still flow to the analytics dashboard via the local backend's
+// errorTracker → forwarder → /api/analytics/errors. Anything the spawner
+// logs in dev mode is purely for the developer's terminal.
+const isPackaged = () => app.isPackaged;
+
 let child = null;
 let restartTimestamps = [];
 let supervising = true;
@@ -52,6 +58,7 @@ let chosenPort = null;
 let logStream = null;
 
 const log = (...args) => {
+  if (isPackaged()) return;
   const line = `[backend-spawner ${new Date().toISOString()}] ${args.join(' ')}\n`;
   process.stdout.write(line);
   if (logStream) logStream.write(line);
@@ -73,6 +80,13 @@ const findFreePort = async () => {
 };
 
 const ensureLogDir = () => {
+  // No log file in packaged builds — keeps user disks clean and prevents
+  // diagnostic data from sitting in <userData>/logs/backend.log where it
+  // could be read by other processes or accidentally uploaded.
+  if (isPackaged()) {
+    logStream = null;
+    return null;
+  }
   const userData = app.getPath('userData');
   const logsDir = path.join(userData, 'logs');
   if (!fs.existsSync(logsDir)) fs.mkdirSync(logsDir, { recursive: true });
@@ -275,10 +289,12 @@ const launchChild = (port, target) => {
   });
 
   proc.stdout.on('data', (chunk) => {
+    if (isPackaged()) return;
     process.stdout.write(chunk);
     if (logStream) logStream.write(chunk);
   });
   proc.stderr.on('data', (chunk) => {
+    if (isPackaged()) return;
     process.stderr.write(chunk);
     if (logStream) logStream.write(chunk);
   });

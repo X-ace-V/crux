@@ -1,6 +1,16 @@
 import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen, desktopCapturer, session, systemPreferences } from 'electron';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
+
+// Silence chatty logging in shipped builds. console.error stays so legitimate
+// crash output still reaches whoever launched the app from a terminal — but
+// console.log/info/debug become no-ops the moment this module loads, before
+// any other module gets a chance to print at import time.
+if (app.isPackaged) {
+  console.log = () => {};
+  console.info = () => {};
+  console.debug = () => {};
+}
 import { startBackend, stopBackend, getBackendPort } from './backend-spawner.js';
 import { readJwt, writeJwt, clearJwt } from './jwt-store.js';
 import { getOrCreateEncryptionKey } from './encryption-key.js';
@@ -272,6 +282,11 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      // DevTools are useful during development and a security risk in shipped
+      // builds (JWT visibility, source inspection, network sniffing). Enabled
+      // only when running unpackaged — F12 / Ctrl+Shift+I do nothing in the
+      // installed app because the WebContents has no DevTools subsystem.
+      devTools: !app.isPackaged,
     },
   });
 
@@ -335,6 +350,7 @@ function createOverlayWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      devTools: !app.isPackaged,
     },
   });
 
@@ -508,6 +524,7 @@ ipcMain.handle('open-oauth-window', async (_, url) => {
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
+        devTools: !app.isPackaged,
       },
     });
 
@@ -630,6 +647,7 @@ ipcMain.handle('open-checkout-window', async (_, url) => {
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
+        devTools: !app.isPackaged,
       },
     });
 
@@ -865,17 +883,32 @@ const bootApp = async () => {
       encryptionKey,
       opencodeServerPassword,
       onCrashFatal: (err) => {
+        // In packaged builds we don't write a log file (privacy), so don't
+        // point the user at one that doesn't exist. The error has already
+        // been forwarded to the analytics dashboard via errorTracker, so
+        // we have what we need on our side.
+        const logPath = app.isPackaged
+          ? null
+          : path.join(app.getPath('userData'), 'logs', 'backend.log');
+        const detail = err?.message || String(err);
         dialog.showErrorBox(
           'Crux backend stopped responding',
-          `The local backend keeps crashing. Logs are at:\n${path.join(app.getPath('userData'), 'logs', 'backend.log')}\n\nDetails: ${err?.message || err}`,
+          logPath
+            ? `The local backend keeps crashing.\nLogs: ${logPath}\n\nDetails: ${detail}`
+            : `The local backend keeps crashing. Please contact support.\n\nDetails: ${detail}`,
         );
       },
     });
   } catch (err) {
     backendStartError = err;
+    const logPath = app.isPackaged
+      ? null
+      : path.join(app.getPath('userData'), 'logs', 'backend.log');
     dialog.showErrorBox(
       'Could not start Crux backend',
-      `${err?.message || err}\n\nLogs: ${path.join(app.getPath('userData'), 'logs', 'backend.log')}`,
+      logPath
+        ? `${err?.message || err}\n\nLogs: ${logPath}`
+        : `${err?.message || err}\n\nPlease contact support.`,
     );
     app.exit(1);
     return;
