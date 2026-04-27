@@ -10,7 +10,18 @@ const SESSION_REFRESH_INTERVAL_SECONDS = 60 * 60 * 24;
 const COOKIE_CACHE_MAX_AGE_SECONDS = 5 * 60;
 const DEFAULT_AUTH_BASE_URL = "http://localhost:3000";
 const AUTH_BASE_PATH = "/api/auth";
-const TRUSTED_ORIGINS = ["http://localhost:5173", "chrome-extension://*"];
+// localhost:5173 — Vite dev server.
+// chrome-extension://* — the browser extension.
+// https://api.crux.org.in — synthetic same-origin value forged by the
+// packaged Electron app's main process (electron/main.js webRequest handler)
+// so better-auth stops rejecting renderer requests as "Missing or null
+// Origin". The renderer loads via file:// (origin: null) and we rewrite
+// outgoing hosted-API Origin headers to match the API's own host.
+const TRUSTED_ORIGINS = [
+  "http://localhost:5173",
+  "chrome-extension://*",
+  "https://api.crux.org.in",
+];
 
 const authOptions: BetterAuthOptions = {
   baseURL: process.env.BETTER_AUTH_URL || DEFAULT_AUTH_BASE_URL,
