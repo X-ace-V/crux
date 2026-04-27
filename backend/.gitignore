@@ -12,3 +12,4 @@ dist-hosted/
 __pycache__/
 *.pyc
 *.pyo
+custom-plugin/custom-tools.bundle.mjs

@@ -39,7 +39,16 @@ const WINDOWS_KILL_TIMEOUT_MS = 2000;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const CUSTOM_PLUGIN_URL = `file://${path.resolve(PROJECT_ROOT, 'custom-plugin/custom-tools.ts')}`;
+// Dev loads the plain .ts source so `tsx` / Bun pick up edits without a
+// rebuild. Packaged installs ship a pre-bundled .mjs (esbuild.plugin.cjs)
+// because the plugin's transitive imports (`../utils/logger.js`,
+// `../services/skills/`, etc.) aren't present as source files on disk in
+// the installer — they're inlined into server.mjs. Without the bundle the
+// plugin import throws and every custom tool (generate_image, recall, etc)
+// silently disappears from opencode's tool catalog.
+const CUSTOM_PLUGIN_URL = isDev
+  ? `file://${path.resolve(PROJECT_ROOT, 'custom-plugin/custom-tools.ts')}`
+  : `file://${path.resolve(PROJECT_ROOT, 'custom-plugin/custom-tools.bundle.mjs')}`;
 const BACKEND_SOURCE_DIRECTORY = PROJECT_ROOT;
 const BACKEND_SOURCE_DIRECTORY_PATTERN = new RegExp(
   BACKEND_SOURCE_DIRECTORY.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
