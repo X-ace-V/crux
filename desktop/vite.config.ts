@@ -7,6 +7,11 @@ import tailwindcss from '@tailwindcss/vite'
 // JS can't be cross-referenced back to the TypeScript source via DevTools
 // (defense in depth — DevTools is also disabled in the packaged Electron app).
 export default defineConfig(({ mode }) => ({
+  // Relative base so the packaged Electron renderer (loaded via file:// from
+  // inside app.asar) resolves /assets/* against index.html's directory rather
+  // than the filesystem root. Without this, packaged builds boot to a blank
+  // window because the JS bundle 404s.
+  base: './',
   plugins: [tailwindcss()],
   define: {
     'process.env.IS_PREACT': JSON.stringify('false'),
