@@ -27,7 +27,7 @@ import WhatsAppQRModal from "./WhatsAppQRModal";
 import TelegramQRModal from "./TelegramQRModal";
 import DiscordLinkModal from "./DiscordLinkModal";
 import { fetchAllMCPs, connectMCP, disconnectMCP, getMCPStatus } from "../../api/coworkApi";
-import { API_ORIGIN } from "../../api/axiosClient";
+import { getHostedBaseUrl } from "../../api/hostedClient";
 import { channelsApi } from '../../api/channelsClient';
 import { openExternalUrl } from "../../utils/openExternal";
 import type { MCPFullInfo, MCPStatusItem } from "../../types/cowork";
@@ -154,7 +154,7 @@ const ConnectorsSettings = () => {
           mcp.authType === 'mcp_url' ? apiKey : undefined
         );
         if (result.authUrl) {
-          const authTarget = result.authUrl.startsWith('http') ? result.authUrl : `${API_ORIGIN}${result.authUrl}`;
+          const authTarget = result.authUrl.startsWith('http') ? result.authUrl : `${getHostedBaseUrl()}${result.authUrl}`;
           openExternalUrl(authTarget);
           // Poll connectMCP until the auth flow completes (browser redirect)
           let attempts = 0;
@@ -247,7 +247,7 @@ const ConnectorsSettings = () => {
         return;
       }
       if (result.authUrl) {
-        const authTarget = result.authUrl.startsWith('http') ? result.authUrl : `${API_ORIGIN}${result.authUrl}`;
+        const authTarget = result.authUrl.startsWith('http') ? result.authUrl : `${getHostedBaseUrl()}${result.authUrl}`;
         openExternalUrl(authTarget);
         setApiKeyMcp(null);
         setApiKeyInput("");
