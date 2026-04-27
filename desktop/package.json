@@ -83,6 +83,18 @@
       {
         "from": "../../opencode-cowork/backend/node_modules/sharp",
         "to": "backend/node_modules/sharp"
+      },
+      {
+        "from": "../../opencode-cowork/backend/node_modules/detect-libc",
+        "to": "backend/node_modules/detect-libc"
+      },
+      {
+        "from": "../../opencode-cowork/backend/node_modules/semver",
+        "to": "backend/node_modules/semver"
+      },
+      {
+        "from": "../../opencode-cowork/backend/node_modules/@img/colour",
+        "to": "backend/node_modules/@img/colour"
       }
     ],
     "protocols": [
@@ -138,6 +150,14 @@
             "!linux-x64/**",
             "!win32-x64/**"
           ]
+        },
+        {
+          "from": "../../opencode-cowork/backend/node_modules/@img/sharp-darwin-arm64",
+          "to": "backend/node_modules/@img/sharp-darwin-arm64"
+        },
+        {
+          "from": "../../opencode-cowork/backend/node_modules/@img/sharp-libvips-darwin-arm64",
+          "to": "backend/node_modules/@img/sharp-libvips-darwin-arm64"
         }
       ]
     },
@@ -172,6 +192,10 @@
             "!darwin-x64/**",
             "!linux-x64/**"
           ]
+        },
+        {
+          "from": "../../opencode-cowork/backend/node_modules/@img/sharp-win32-x64",
+          "to": "backend/node_modules/@img/sharp-win32-x64"
         }
       ]
     },
