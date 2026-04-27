@@ -38,29 +38,45 @@ const buildAssetUrl = (assetName) => {
   return `https://github.com/${REPO}/releases/download/${RELEASE_TAG}/${assetName}`;
 };
 
-// Download a URL to a local file, following redirects.
-const downloadFile = (url, destPath, redirects = 5) => new Promise((resolve, reject) => {
-  if (redirects < 0) return reject(new Error(`Too many redirects: ${url}`));
-
-  const file = fs.createWriteStream(destPath);
-  https.get(url, (res) => {
-    if (res.statusCode === 301 || res.statusCode === 302 || res.statusCode === 307 || res.statusCode === 308) {
-      file.close();
-      try { fs.unlinkSync(destPath); } catch { /* */ }
-      const next = res.headers.location;
-      if (!next) return reject(new Error(`Redirect without location: ${url}`));
-      return downloadFile(next, destPath, redirects - 1).then(resolve).catch(reject);
+// Walk redirects WITHOUT opening the destination file. GitHub Releases serves
+// asset downloads via 302 → S3 redirects; the original implementation opened
+// destPath up front, then closed-and-reopened it on each redirect hop. POSIX
+// is forgiving about overlapping open/unlink/reopen on the same path; Windows
+// is not — the runner failed every Windows release with EPERM as the freshly-
+// closed handle (still being scanned by Defender) collided with the recursive
+// re-open. We resolve to the final 200 URL first, then write to disk exactly
+// once.
+const resolveFinalUrl = (url, hops = 5) => new Promise((resolve, reject) => {
+  if (hops < 0) return reject(new Error(`Too many redirects: ${url}`));
+  const req = https.get(url, (res) => {
+    res.resume(); // drain body, release socket
+    if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+      return resolveFinalUrl(res.headers.location, hops - 1).then(resolve, reject);
     }
-    if (res.statusCode !== 200) {
-      file.close();
-      try { fs.unlinkSync(destPath); } catch { /* */ }
-      return reject(new Error(`HTTP ${res.statusCode} for ${url}`));
-    }
-    res.pipe(file);
-    file.on('finish', () => file.close(resolve));
-    file.on('error', reject);
-  }).on('error', reject);
+    if (res.statusCode !== 200) return reject(new Error(`HTTP ${res.statusCode} for ${url}`));
+    resolve(url);
+  });
+  req.on('error', reject);
 });
+
+const downloadFile = async (url, destPath) => {
+  const finalUrl = await resolveFinalUrl(url);
+  await new Promise((resolve, reject) => {
+    const file = fs.createWriteStream(destPath);
+    https.get(finalUrl, (res) => {
+      if (res.statusCode !== 200) {
+        file.close(() => {
+          try { fs.unlinkSync(destPath); } catch { /* */ }
+          reject(new Error(`HTTP ${res.statusCode} for ${finalUrl}`));
+        });
+        return;
+      }
+      res.pipe(file);
+      file.on('finish', () => file.close(resolve));
+      file.on('error', reject);
+    }).on('error', reject);
+  });
+};
 
 // Extract the binary out of the zip. Binaries may be at the root of the archive
 // or nested in a single subfolder — we match by basename so either layout works.
