@@ -451,6 +451,24 @@ app.whenReady().then(() => {
   // Initialize live-assist loopback early so the first renderer start() call
   // doesn't have to wait. Safe to fail silently — mic-only live-assist still works.
   initLiveAssistLoopback();
+
+  // Packaged-only: forge a real Origin header on outgoing hosted-API requests.
+  // The renderer loads via file:// in packaged builds, so browser-set Origin
+  // is null — better-auth (on api.crux.org.in) rejects null/missing origin
+  // with "Missing or null Origin". We rewrite Origin to match the request's
+  // own host (https://api.crux.org.in) — already a trusted origin in the
+  // hosted backend — only for requests targeting our hosted API. Dev paths
+  // (localhost) are untouched.
+  if (app.isPackaged) {
+    const HOSTED_API_PREFIX = 'https://api.crux.org.in/';
+    const PACKAGED_ORIGIN = 'https://api.crux.org.in';
+    session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+      if (details.url.startsWith(HOSTED_API_PREFIX)) {
+        details.requestHeaders['Origin'] = PACKAGED_ORIGIN;
+      }
+      callback({ requestHeaders: details.requestHeaders });
+    });
+  }
 });
 
 // Backend discovery — renderer needs the dynamically-chosen local port +
