@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, memo} from "react";
 import DiscordIcon from "../../assets/discord.svg";
-import { API_ORIGIN } from "../../api/axiosClient";
+import { getHostedBaseUrl } from "../../api/hostedClient";
 import { channelsApi } from '../../api/channelsClient';
 import { openExternalUrl } from "../../utils/openExternal";
 
@@ -123,7 +123,7 @@ const DiscordLinkModal = ({ isOpen, onClose, onConnected }: DiscordLinkModalProp
   }, [isOpen]);
 
   const startOAuth = () => {
-    openExternalUrl(`${API_ORIGIN}/api/channels/discord/oauth/start`);
+    openExternalUrl(`${getHostedBaseUrl()}/api/channels/discord/oauth/start`);
   };
 
   if (!isOpen) return null;
