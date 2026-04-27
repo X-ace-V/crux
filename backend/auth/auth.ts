@@ -64,6 +64,21 @@ const authOptions: BetterAuthOptions = {
   },
 
   trustedOrigins: TRUSTED_ORIGINS,
+
+  // Packaged Electron loads the renderer via file://, which is a different
+  // site from api.crux.org.in. The default SameSite=Lax cookies don't flow
+  // on cross-site fetches with credentials, so the session cookie set on
+  // /sign-in/email never makes it back on /get-session — AuthGuard sees no
+  // session and bounces back to /login. SameSite=None is sent on cross-site
+  // fetches; CSRF protection still works because trustedOrigins above gates
+  // every state-changing call. Web/dev (localhost:5173) is unaffected since
+  // it's a same-site origin pair with the dev backend.
+  advanced: {
+    defaultCookieAttributes: {
+      sameSite: "none",
+      secure: true,
+    },
+  },
 };
 
 export const auth = betterAuth(authOptions);
