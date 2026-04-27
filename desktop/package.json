@@ -36,6 +36,10 @@
     ],
     "extraResources": [
       {
+        "from": "../../opencode-cowork/backend/package.json",
+        "to": "package.json"
+      },
+      {
         "from": "../../opencode-cowork/backend/dist-local/server.mjs",
         "to": "backend/server.mjs"
       },
