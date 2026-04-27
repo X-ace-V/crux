@@ -61,7 +61,16 @@
       },
       {
         "from": "../../opencode-cowork/backend/node_modules/@huggingface/transformers",
-        "to": "backend/node_modules/@huggingface/transformers"
+        "to": "backend/node_modules/@huggingface/transformers",
+        "filter": [
+          "**/*",
+          "!dist/*.map",
+          "!dist/ort-wasm-*.wasm",
+          "!dist/ort-wasm-*.mjs",
+          "!dist/transformers.web.*",
+          "!dist/transformers.js",
+          "!dist/transformers.min.js"
+        ]
       },
       {
         "from": "../../opencode-cowork/backend/node_modules/@huggingface/jinja",
@@ -72,27 +81,8 @@
         "to": "backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-common"
       },
       {
-        "from": "../../opencode-cowork/backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node",
-        "to": "backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node"
-      },
-      {
         "from": "../../opencode-cowork/backend/node_modules/sharp",
         "to": "backend/node_modules/sharp"
-      },
-      {
-        "from": "../../opencode-cowork/backend/node_modules/ffprobe-static",
-        "to": "backend/node_modules/ffprobe-static"
-      },
-      {
-        "from": "../../opencode-cowork/resources/opencode",
-        "to": "opencode",
-        "filter": [
-          "**/*"
-        ]
-      },
-      {
-        "from": "../../opencode-cowork/backend/assets/silero_vad.onnx",
-        "to": "silero_vad.onnx"
       }
     ],
     "protocols": [
@@ -120,11 +110,70 @@
             "crux"
           ]
         }
+      ],
+      "extraResources": [
+        {
+          "from": "../../opencode-cowork/backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node",
+          "to": "backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node",
+          "filter": [
+            "**/*",
+            "!bin/napi-v3/linux/**",
+            "!bin/napi-v3/win32/**"
+          ]
+        },
+        {
+          "from": "../../opencode-cowork/backend/node_modules/ffprobe-static",
+          "to": "backend/node_modules/ffprobe-static",
+          "filter": [
+            "**/*",
+            "!bin/linux/**",
+            "!bin/win32/**"
+          ]
+        },
+        {
+          "from": "../../opencode-cowork/resources/opencode",
+          "to": "opencode",
+          "filter": [
+            "**/*",
+            "!linux-x64/**",
+            "!win32-x64/**"
+          ]
+        }
       ]
     },
     "win": {
       "target": "nsis",
-      "icon": "build/icon.ico"
+      "icon": "build/icon.ico",
+      "extraResources": [
+        {
+          "from": "../../opencode-cowork/backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node",
+          "to": "backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node",
+          "filter": [
+            "**/*",
+            "!bin/napi-v3/darwin/**",
+            "!bin/napi-v3/linux/**"
+          ]
+        },
+        {
+          "from": "../../opencode-cowork/backend/node_modules/ffprobe-static",
+          "to": "backend/node_modules/ffprobe-static",
+          "filter": [
+            "**/*",
+            "!bin/darwin/**",
+            "!bin/linux/**"
+          ]
+        },
+        {
+          "from": "../../opencode-cowork/resources/opencode",
+          "to": "opencode",
+          "filter": [
+            "**/*",
+            "!darwin-arm64/**",
+            "!darwin-x64/**",
+            "!linux-x64/**"
+          ]
+        }
+      ]
     },
     "nsis": {
       "oneClick": true,
