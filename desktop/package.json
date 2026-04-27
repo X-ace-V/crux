@@ -60,6 +60,10 @@
         "to": "templates"
       },
       {
+        "from": "../../opencode-cowork/backend/.agents",
+        "to": ".agents"
+      },
+      {
         "from": "../../opencode-cowork/backend/node_modules/better-sqlite3",
         "to": "backend/node_modules/better-sqlite3"
       },
