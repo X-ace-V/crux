@@ -2,6 +2,15 @@ import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen, desktopCaptur
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
+// Override Electron's default app name (which reads package.json's "name"
+// field = "frontend") so app.getPath('userData'), the keychain entry, and
+// CRUX_DATA_DIR (which the backend-spawner derives from userData) all use
+// "Crux" — matches the backend's dev-mode hardcoded fallback in
+// utils/cruxDataDir.ts and unifies dev + packaged data paths under
+// ~/Library/Application Support/Crux/. Must run before any app.getPath()
+// or app.isPackaged-dependent code path.
+app.setName('Crux');
+
 // Silence chatty logging in shipped builds. console.error stays so legitimate
 // crash output still reaches whoever launched the app from a terminal — but
 // console.log/info/debug become no-ops the moment this module loads, before
