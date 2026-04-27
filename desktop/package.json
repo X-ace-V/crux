@@ -64,6 +64,14 @@
         "to": "backend/node_modules/better-sqlite3"
       },
       {
+        "from": "../../opencode-cowork/backend/node_modules/bindings",
+        "to": "backend/node_modules/bindings"
+      },
+      {
+        "from": "../../opencode-cowork/backend/node_modules/file-uri-to-path",
+        "to": "backend/node_modules/file-uri-to-path"
+      },
+      {
         "from": "../../opencode-cowork/backend/node_modules/@huggingface/transformers",
         "to": "backend/node_modules/@huggingface/transformers",
         "filter": [
