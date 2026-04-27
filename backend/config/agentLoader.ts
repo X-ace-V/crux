@@ -123,10 +123,14 @@ export function loadAgents(): CruxAgentDefinition[] {
 
   const agentsDir = path.resolve(PROJECT_ROOT, '.agents');
   if (!fs.existsSync(agentsDir)) {
+    // Custom agents are unavailable but the SDK-provided ones (build, planner)
+    // must still pass chat.ts:getAgentIds().has(agent) — otherwise every chat
+    // request 400s with INVALID_AGENT. Seed cachedIds with the SDK set even
+    // in this branch.
     log.warn(`.agents/ directory not found at ${agentsDir}`);
     cachedDefinitions = [];
     cachedMap = new Map();
-    cachedIds = new Set();
+    cachedIds = new Set(SDK_AGENT_IDS);
     return cachedDefinitions;
   }
 
