@@ -4,7 +4,7 @@
 //
 // Design goals:
 //   1. Single-file output to simplify extraResources packaging.
-//   2. Native modules (better-sqlite3, onnxruntime-node, transformers,
+//   2. Native modules (better-sqlite3, @huggingface/transformers,
 //      ffprobe-static) stay EXTERNAL — they contain platform-specific .node
 //      binaries that electron-builder's `asarUnpack: ["**/*.node"]` + the
 //      postinstall electron-rebuild step deliver separately. Bundling them
@@ -184,7 +184,6 @@ esbuild.build({
   external: [
     // Native modules — ship as-is via electron-builder extraResources/asarUnpack
     'better-sqlite3',
-    'onnxruntime-node',
     '@huggingface/transformers',
     'ffprobe-static',
     'sharp', // transitive from some image lib if pulled
