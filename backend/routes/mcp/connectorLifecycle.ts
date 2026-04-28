@@ -15,6 +15,7 @@ import type { MCPParams } from '../../types/routes.js';
 import { fetchOAuthMetadata, performDCR, generatePKCE, getOAuthCallbackUrl, pendingOAuthFlows } from './oauthFlows.js';
 import { PROJECT_ROOT } from '../../config/env.js';
 import { event } from '../../services/analytics/index.js';
+import { getPublicBackendUrl } from '../../utils/publicBackendUrl.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -96,7 +97,7 @@ export const connectMCPRoute = async (
     if (needsAuth) {
       // Generate URL here (with correct userId) — /oauth/start runs in the
       // system browser which doesn't have the Electron app's auth context
-      const callbackUrl = `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/mcp/oauth/callback`;
+      const callbackUrl = `${getPublicBackendUrl()}/api/mcp/oauth/callback`;
       const providerUrl = generateCustomOAuthUrl(id, callbackUrl, userId);
       if (!providerUrl) {
         return reply.code(500).send({ error: 'Failed to generate OAuth URL' });

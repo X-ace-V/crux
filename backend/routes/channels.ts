@@ -28,6 +28,7 @@ import { clearDiscordConfig } from '../channels/discord/discordConfig.js';
 import { createLogger, errMsg } from '../utils/logger.js';
 import { rl } from '../middleware/rateLimit.js';
 import { authSuccessRedirect, authErrorRedirect } from '../utils/authPages.js';
+import { getPublicBackendUrl } from '../utils/publicBackendUrl.js';
 
 const log = createLogger('CHANNEL');
 
@@ -387,7 +388,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     const clientId = process.env.DISCORD_CLIENT_ID;
     if (!clientId) return reply.code(500).send({ error: 'DISCORD_CLIENT_ID not configured' });
 
-    const redirectUri = `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/channels/discord/oauth/callback`;
+    const redirectUri = `${getPublicBackendUrl()}/api/channels/discord/oauth/callback`;
     const state = Buffer.from(JSON.stringify({ userId, ts: Date.now() })).toString('base64');
 
     const params = new URLSearchParams({
@@ -425,7 +426,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
 
     const clientId = process.env.DISCORD_CLIENT_ID!;
     const clientSecret = process.env.DISCORD_CLIENT_SECRET!;
-    const redirectUri = `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/channels/discord/oauth/callback`;
+    const redirectUri = `${getPublicBackendUrl()}/api/channels/discord/oauth/callback`;
 
     try {
       const { default: axios } = await import('axios');

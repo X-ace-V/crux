@@ -8,6 +8,7 @@ import { markConnectorConnected, saveConnectorAuthData } from '../../services/mc
 import { enqueueOAuthDelivery } from '../../services/mcp/oauthQueue.js';
 import { getMCPAuthConfig, generateCustomOAuthUrl, exchangeCodeForToken, saveGoogleCredentials } from '../../services/mcp/mcpAuth.js';
 import { authSuccessRedirect, authErrorRedirect } from '../../utils/authPages.js';
+import { getPublicBackendUrl } from '../../utils/publicBackendUrl.js';
 import {
   log,
   OAUTH_FLOW_TTL_MS,
@@ -84,7 +85,7 @@ export function generatePKCE(): { codeVerifier: string; codeChallenge: string } 
 }
 
 export function getOAuthCallbackUrl(): string {
-  return `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/mcp/opencode-oauth/callback`;
+  return `${getPublicBackendUrl()}/api/mcp/opencode-oauth/callback`;
 }
 
 // ── Route Handlers ──
@@ -104,7 +105,7 @@ export const mcpOAuthStartRoute = async (
   }
 
   if (config.authType === 'custom_oauth') {
-    const callbackUrl = `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/mcp/oauth/callback`;
+    const callbackUrl = `${getPublicBackendUrl()}/api/mcp/oauth/callback`;
     const url = generateCustomOAuthUrl(id, callbackUrl, userId);
     if (!url) {
       return reply.code(500).send({ error: 'Failed to generate OAuth URL' });
@@ -190,7 +191,7 @@ export const mcpOAuthCallbackRoute = async (
     return reply.code(404).send({ error: `Unknown MCP: ${mcpId}` });
   }
 
-  const callbackUrl = `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/mcp/oauth/callback`;
+  const callbackUrl = `${getPublicBackendUrl()}/api/mcp/oauth/callback`;
 
   try {
     const tokens = await exchangeCodeForToken(mcpId, code, callbackUrl);
