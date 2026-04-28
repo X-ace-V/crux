@@ -39,16 +39,22 @@ const WINDOWS_KILL_TIMEOUT_MS = 2000;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Dev loads the plain .ts source so `tsx` / Bun pick up edits without a
-// rebuild. Packaged installs ship a pre-bundled .mjs (esbuild.plugin.cjs)
-// because the plugin's transitive imports (`../utils/logger.js`,
-// `../services/skills/`, etc.) aren't present as source files on disk in
-// the installer — they're inlined into server.mjs. Without the bundle the
-// plugin import throws and every custom tool (generate_image, recall, etc)
-// silently disappears from opencode's tool catalog.
-const CUSTOM_PLUGIN_URL = isDev
-  ? `file://${path.resolve(PROJECT_ROOT, 'custom-plugin/custom-tools.ts')}`
-  : `file://${path.resolve(PROJECT_ROOT, 'custom-plugin/custom-tools.bundle.mjs')}`;
+// Two production environments with different files on disk:
+//   • hosted (Render) — source tree present, bundle absent (build:hosted is
+//     just tsc, never runs esbuild.plugin.cjs)
+//   • packaged Electron — bundle present, source tree absent (the .ts
+//     source's transitive imports — ../utils/logger.js, ../services/skills/
+//     — are inlined into server.mjs and don't exist on disk in the installer)
+// Branching on NODE_ENV alone can't tell them apart (both are 'production'),
+// so check what's actually there. Source first when present (dev + hosted),
+// bundle as fallback (packaged Electron). Without this, every channel AI
+// session in hosted prod fails the plugin load and the user sees "Failed to
+// initialize AI session".
+const CUSTOM_PLUGIN_URL = ((): string => {
+  const sourcePath = path.resolve(PROJECT_ROOT, 'custom-plugin/custom-tools.ts');
+  const bundlePath = path.resolve(PROJECT_ROOT, 'custom-plugin/custom-tools.bundle.mjs');
+  return fs.existsSync(sourcePath) ? `file://${sourcePath}` : `file://${bundlePath}`;
+})();
 const BACKEND_SOURCE_DIRECTORY = PROJECT_ROOT;
 const BACKEND_SOURCE_DIRECTORY_PATTERN = new RegExp(
   BACKEND_SOURCE_DIRECTORY.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
