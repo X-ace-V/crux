@@ -373,7 +373,11 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     return { success: true };
   });
 
-  // Discord OAuth linking — user clicks Connect, redirects to Discord, comes back linked
+  // Discord OAuth linking — called via authenticated AJAX from the Electron
+  // renderer (cookies attach). Returns the discord.com authorize URL with the
+  // userId encoded in `state`; the renderer opens that URL in the system
+  // browser. This avoids navigating the system browser to a crux.org.in route
+  // that requires session cookies the system browser doesn't have.
   fastify.get('/api/channels/discord/oauth/start', {
     preHandler: requireAuth, config: { rateLimit: rl('write') },
   }, async (req: FastifyRequest, reply: FastifyReply) => {
@@ -394,7 +398,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       state,
     });
 
-    return reply.redirect(`https://discord.com/api/oauth2/authorize?${params.toString()}`);
+    return { authUrl: `https://discord.com/api/oauth2/authorize?${params.toString()}` };
   });
 
   // Discord OAuth callback — exchanges code for user info, completes link
