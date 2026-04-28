@@ -90,7 +90,18 @@ export function getOAuthCallbackUrl(): string {
 
 // ── Route Handlers ──
 
-// GET /api/mcp/:id/oauth/start — handles both custom_oauth and opencode_oauth
+// GET /api/mcp/:id/oauth/start — handles both custom_oauth and opencode_oauth.
+// Called via authenticated AJAX from the renderer (cookies attach), returns
+// { authUrl } as JSON. The renderer opens that URL in the system browser.
+//
+// Why JSON-not-redirect: opencode_oauth needs DCR + PKCE state stored in
+// pendingOAuthFlows (in-process Map). When the system browser later hits
+// /api/mcp/opencode-oauth/callback, the lookup must succeed against the
+// SAME process that stored the state. Driving this whole flow through the
+// hosted backend (renderer AJAX → hosted DCR → hosted callback) keeps
+// state in one process. Previously the local Electron-bundled backend's
+// connect handler did DCR locally and the callback ran on hosted, so the
+// nonce was never findable in production.
 export const mcpOAuthStartRoute = async (
   req: FastifyRequest<{ Params: MCPParams }>,
   reply: FastifyReply,
@@ -110,7 +121,7 @@ export const mcpOAuthStartRoute = async (
     if (!url) {
       return reply.code(500).send({ error: 'Failed to generate OAuth URL' });
     }
-    return reply.redirect(url);
+    return { authUrl: url };
   }
 
   // opencode_oauth: discover endpoints via DCR, then PKCE authorize
@@ -143,8 +154,8 @@ export const mcpOAuthStartRoute = async (
     });
     const authUrl = `${metadata.authorization_endpoint}?${params.toString()}`;
 
-    log.debug(`${id} opencode_oauth: redirecting to authorization endpoint`);
-    return reply.redirect(authUrl);
+    log.debug(`${id} opencode_oauth: returning authorization URL`);
+    return { authUrl };
   } catch (err: any) {
     log.error(`${id} OAuth start failed:`, err?.message);
     return reply.code(500).send({
