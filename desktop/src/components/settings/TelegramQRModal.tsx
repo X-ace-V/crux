@@ -5,6 +5,7 @@ import { QRCodeSVG } from "qrcode.react";
 import TelegramIcon from "../../assets/telegram.svg";
 import { channelsApi } from '../../api/channelsClient';
 import { extractErrorMessage } from '../../utils/errors';
+import { openExternalUrl } from '../../utils/openExternal';
 
 const POLL_INTERVAL = 2000;
 const TELEGRAM_BLUE = "#229ED9";
@@ -198,15 +199,14 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
                 <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi text-center">
                   Scan the QR code or tap below, then press Start in the bot
                 </p>
-                <a
-                  href={botLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="block text-sm font-medium font-family-satoshi text-center hover:underline"
+                <button
+                  type="button"
+                  onClick={() => openExternalUrl(botLink)}
+                  className="block w-full text-sm font-medium font-family-satoshi text-center hover:underline cursor-pointer bg-transparent border-0"
                   style={{ color: TELEGRAM_BLUE }}
                 >
                   Open in Telegram
-                </a>
+                </button>
               </div>
             </>
           )}
