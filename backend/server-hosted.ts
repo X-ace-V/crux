@@ -82,6 +82,14 @@ const isMcpOauthCallbackRoute = (requestUrl: string): boolean => {
     || requestUrl.startsWith('/api/mcp/opencode-oauth/callback');
 };
 
+// Discord redirects the user's *system* browser back here after consent —
+// that browser has no Crux session cookie. The handler authenticates the
+// caller via the signed `state` param (encoded userId + ts), so the global
+// API-auth gate must let it through. Same shape as the MCP callback above.
+const isChannelOauthCallbackRoute = (requestUrl: string): boolean => {
+  return requestUrl.startsWith('/api/channels/discord/oauth/callback');
+};
+
 const isMcpOauthDrainRoute = (requestUrl: string): boolean => {
   return requestUrl === '/api/mcp/oauth/drain' || requestUrl.startsWith('/api/mcp/oauth/drain?');
 };
@@ -119,6 +127,7 @@ const shouldRequireApiAuth = (requestUrl: string): boolean => {
   if (isAuthRoute(requestUrl)) return false;
   if (isChromeMcpProxyRoute(requestUrl)) return false;
   if (isMcpOauthCallbackRoute(requestUrl)) return false;
+  if (isChannelOauthCallbackRoute(requestUrl)) return false; // discord.com → us, no cookie; state param authenticates
   if (isMcpOauthDrainRoute(requestUrl)) return false; // local backend uses Bearer JWT, not session cookie
   if (isAnalyticsIngestRoute(requestUrl)) return false; // same — local forwarder uses Bearer JWT
   if (isInternalRoute(requestUrl)) return false;     // localhost-only, called by opencode plugin subprocess
