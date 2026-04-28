@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { loadAllSkills, loadSkill, loadSkillForSession } from '../services/skills/skills.js';
 import type { ToolContext } from '@opencode-ai/plugin/tool';
 import { loadCustomSkillsRegistry } from '../services/skills/customSkills.js';
+import { isExtensionOnlySkill } from '../services/skills/extensionSkills.js';
 import { extractErrorMessage } from './shared.js';
 import { createLogger } from '../utils/logger.js';
 
@@ -59,6 +60,13 @@ First use find_skills to see available skills, then use this tool with the skill
 
       if (!skill_name || skill_name.trim() === '') {
         return 'Error: skill_name is required. Use find_skills to see available skills.';
+      }
+
+      // Browser-extension-only skills assume a live Chrome MCP bridge that
+      // the desktop agent doesn't have. Refuse them outright so the model
+      // can't load instructions it has no way to execute.
+      if (isExtensionOnlySkill(skill_name)) {
+        return `Skill "${skill_name}" requires the Crux browser extension environment and is not available in desktop chat. Use find_skills to see skills available here.`;
       }
 
       try {

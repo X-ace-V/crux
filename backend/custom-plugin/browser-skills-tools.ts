@@ -1,19 +1,18 @@
 // custom-plugin/browser-skills-tools.ts
-// Browser-specific skills tools — only exposes the 3 browser automation skills
+// Browser-specific skills tools — exposes the extension-only skills to the
+// browser extension agent. The same skill names are filtered OUT for the
+// desktop agent in services/skills/skills.ts and custom-plugin/skills-tools.ts
+// (single source of truth: services/skills/extensionSkills.ts).
 
 import { z } from 'zod';
 import { loadSkill } from '../services/skills/skills.js';
+import { EXTENSION_ONLY_SKILLS } from '../services/skills/extensionSkills.js';
 import { extractErrorMessage } from './shared.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('BROWSER_SKILLS');
 
-const BROWSER_SKILL_NAMES = [
-  'browser-skills',
-  'excalidraw',
-  'content-to-diagram',
-  'modify-web',
-] as const;
+const BROWSER_SKILL_NAMES = Array.from(EXTENSION_ONLY_SKILLS);
 
 export const browserSkillsTools = {
   find_skills: {
@@ -58,7 +57,7 @@ First use find_skills to see available skills, then use this tool with the skill
         return 'Error: skill_name is required. Use find_skills to see available skills.';
       }
 
-      if (!BROWSER_SKILL_NAMES.includes(skill_name as any)) {
+      if (!EXTENSION_ONLY_SKILLS.has(skill_name)) {
         return `Skill "${skill_name}" is not available for browser automation.\n\nUse find_skills to see available browser skills.`;
       }
 
