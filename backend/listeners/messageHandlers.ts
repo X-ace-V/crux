@@ -175,22 +175,27 @@ const savePartToDatabase = async (
 
 /**
  * Side effect: sets parsed.data.imageId — caller includes it in the SSE payload.
+ *
+ * The tool itself emits an `imageId` (UUID) and uses it as the temp filename
+ * stem. We reuse that same id when persisting so the LLM-visible handle in
+ * tool output matches the registered upload — letting follow-up turns pass
+ * it back via `input_image_ids` for edits.
  */
 function persistGeneratedImage(parsed: any, sessionState: SessionState): void {
   const username = sessionState.username;
   const tempPath = parsed.data.tempPath;
 
-  // Idempotent — a duplicate handler invocation finds imageId already set and
-  // the temp file gone because we consumed+deleted it on the first call.
-  if (parsed.data.imageId) return;
-
-  if (!username || !fs.existsSync(tempPath)) {
-    if (username) log.warn(`Image gen temp file not found: ${tempPath}`);
+  // Idempotent — a duplicate handler invocation finds the temp file gone
+  // because we consumed+deleted it on the first call. We can't bail on
+  // imageId presence anymore because the tool sets it from the start.
+  if (!username || !tempPath || !fs.existsSync(tempPath)) {
+    if (username && tempPath) log.debug(`Image gen temp file not found (already consumed?): ${tempPath}`);
     return;
   }
 
   try {
-    const imageId = randomUUID();
+    // Reuse the tool's id when present; fall back for older tool versions.
+    const imageId = parsed.data.imageId || randomUUID();
     const { imageGeneratedPath } = getUserPaths(username);
     if (!fs.existsSync(imageGeneratedPath)) fs.mkdirSync(imageGeneratedPath, { recursive: true });
     const ext = parsed.data.mimeType === 'image/jpeg' ? '.jpg' : '.png';

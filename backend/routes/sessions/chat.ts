@@ -197,17 +197,24 @@ async function buildPromptParts(
       : `I've attached ${imageCount} images above that you can see directly in this message.`;
 
     const imagePathLines: string[] = [];
+    const imageIdLines: string[] = [];
     for (const img of imageUploads) {
       const uploaded = getUploadedImage(img.id, username);
       if (uploaded) {
         imagePathLines.push(`The uploaded image file is available at: ./${uploaded.originalName}`);
       }
+      // Stable handle for generate_image's input_image_ids — lets the model
+      // edit/reference the user's upload by ID without ever holding base64.
+      imageIdLines.push(`[image_id: ${img.id}]`);
     }
     const imagePathInfo = imagePathLines.length > 0
       ? `\n\n${imagePathLines.join('\n')}\nIf you need to use this file (e.g., embed in a document, copy, convert), use the path above.`
       : '';
+    const imageIdInfo = imageIdLines.length > 0
+      ? `\n\nImage IDs (pass to generate_image's input_image_ids to edit/reference these images):\n${imageIdLines.join('\n')}`
+      : '';
 
-    textMessage = `${imageText} Please analyze the image(s) directly - they are already visible to you in this message.${imagePathInfo}\n\nUser message: ${message}`;
+    textMessage = `${imageText} Please analyze the image(s) directly - they are already visible to you in this message.${imagePathInfo}${imageIdInfo}\n\nUser message: ${message}`;
   }
 
   // Agent uses analyze_media tool for these files

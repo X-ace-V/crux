@@ -45,7 +45,11 @@ export const parseToolData = (
         // tempPath: image saved to temp file by the plugin (read by messageHandlers)
         tempPath: outputData.tempPath || '',
         mimeType: outputData.mimeType || 'image/png',
-        imageId: '', // filled by messageHandlers after copying to user dir
+        // imageId: emitted by the tool itself so the LLM sees the same handle
+        // we persist to disk; messageHandlers reuses this id when moving the
+        // file to the user dir.
+        imageId: outputData.imageId || '',
+        inputImageCount: outputData.inputImageCount || 0,
         responseText: outputData.responseText || '',
         error: outputData.error || '',
         warning: outputData.warning || '',
