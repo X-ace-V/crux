@@ -60,9 +60,38 @@ jobs:
         working-directory: crux-frontend-rebrand/frontend
         run: npm ci
 
+      # electron-builder downloads NSIS / app-builder / electron binaries from
+      # GitHub releases on first build and stashes them in a per-OS cache dir.
+      # Persisting that cache across runs avoids the GitHub-release-download
+      # flakes that have killed past tag releases (e.g. EOF mid-download of
+      # nsis-resources-3.4.1.7z). Only the path matching the runner OS exists;
+      # actions/cache silently ignores the others.
+      - name: Cache electron-builder downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/electron-builder
+            ~/Library/Caches/electron-builder
+            ~/AppData/Local/electron-builder/Cache
+          key: ${{ runner.os }}-electron-builder-${{ hashFiles('crux-frontend-rebrand/frontend/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-electron-builder-
+
       - name: Build and publish to GitHub Releases
+        shell: bash
         working-directory: crux-frontend-rebrand/frontend
-        run: npm run electron:build
+        # Retry up to 3x with backoff. electron-builder pulls several
+        # transitive binaries from GitHub releases at build time; a single
+        # EOF/timeout on any of them aborts the whole job, so a soft retry
+        # is the cheapest hedge against tagged-release downtime.
+        run: |
+          for attempt in 1 2 3; do
+            npm run electron:build && exit 0
+            echo "::warning::electron:build attempt $attempt failed; retrying after backoff"
+            sleep $((attempt * 30))
+          done
+          echo "::error::electron:build failed after 3 attempts"
+          exit 1
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
           HOSTED_JWT_SECRET: ${{ secrets.HOSTED_JWT_SECRET }}
