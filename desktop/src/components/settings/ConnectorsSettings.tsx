@@ -27,7 +27,7 @@ import WhatsAppQRModal from "./WhatsAppQRModal";
 import TelegramQRModal from "./TelegramQRModal";
 import DiscordLinkModal from "./DiscordLinkModal";
 import { fetchAllMCPs, connectMCP, disconnectMCP, getMCPStatus } from "../../api/coworkApi";
-import { getHostedBaseUrl } from "../../api/hostedClient";
+import hostedApi, { getHostedBaseUrl } from "../../api/hostedClient";
 import { channelsApi } from '../../api/channelsClient';
 import { openExternalUrl } from "../../utils/openExternal";
 import type { MCPFullInfo, MCPStatusItem } from "../../types/cowork";
@@ -148,6 +148,54 @@ const ConnectorsSettings = () => {
           setConnectingId(null);
           return;
         }
+
+        // opencode_oauth (Notion, Canva — surfaced as 'oauth' to the frontend)
+        // uses Dynamic Client Registration + PKCE, where the codeVerifier and
+        // dynamically-issued client credentials must persist between Connect
+        // click and OAuth callback. The local Electron-bundled backend can't
+        // share that state with the hosted callback handler, so we drive the
+        // whole flow through hosted: AJAX to /api/mcp/:id/oauth/start (cookies
+        // attach via hostedApi), get the OAuth provider URL, open externally.
+        // Hosted callback then completes via OAuth drain → local picks up tokens.
+        if (mcp.authType === 'oauth') {
+          const { data } = await hostedApi.get(`/api/mcp/${mcp.id}/oauth/start`);
+          if (!data?.authUrl) {
+            throw new Error('Hosted backend did not return an OAuth URL');
+          }
+          openExternalUrl(data.authUrl);
+          let attempts = 0;
+          let inFlight = false;
+          if (pollingRef.current) clearInterval(pollingRef.current);
+          pollingRef.current = setInterval(async () => {
+            if (inFlight) return;
+            attempts++;
+            if (attempts > 40) {
+              if (pollingRef.current) clearInterval(pollingRef.current);
+              pollingRef.current = null;
+              setConnectingId(null);
+              return;
+            }
+            inFlight = true;
+            try {
+              // Hosted writes tokens, OAuth drain forwards to local — once local
+              // has them, connectMCP no longer returns auth_required.
+              const retry = await connectMCP(mcp.id);
+              if (!retry.authUrl) {
+                if (pollingRef.current) clearInterval(pollingRef.current);
+                pollingRef.current = null;
+                showToast(`${mcp.name} connected`, 'success');
+                await loadMCPs();
+                setConnectingId(null);
+              }
+            } catch {
+              // 429 or transient — keep polling
+            } finally {
+              inFlight = false;
+            }
+          }, 3000);
+          return;
+        }
+
         const result = await connectMCP(
           mcp.id,
           mcp.authType === 'api_key' ? apiKey : undefined,
