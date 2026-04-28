@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef, useCallback, memo} from "react";
 import DiscordIcon from "../../assets/discord.svg";
-import { getHostedBaseUrl } from "../../api/hostedClient";
 import { channelsApi } from '../../api/channelsClient';
 import { openExternalUrl } from "../../utils/openExternal";
 
@@ -122,8 +121,23 @@ const DiscordLinkModal = ({ isOpen, onClose, onConnected }: DiscordLinkModalProp
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [isOpen]);
 
-  const startOAuth = () => {
-    openExternalUrl(`${getHostedBaseUrl()}/api/channels/discord/oauth/start`);
+  // Mint the discord.com authorize URL via authenticated AJAX (cookies attach
+  // to api.crux.org.in), then open that URL in the system browser. Going
+  // straight to /oauth/start in the system browser would 401 — that browser
+  // has no Crux session cookies.
+  const startOAuth = async () => {
+    try {
+      const { data } = await channelsApi.get("/channels/discord/oauth/start");
+      if (data?.authUrl) {
+        openExternalUrl(data.authUrl);
+      } else {
+        setStatus("error");
+        setError("Could not start Discord authorization. Please try again.");
+      }
+    } catch {
+      setStatus("error");
+      setError("Could not start Discord authorization. Please try again.");
+    }
   };
 
   if (!isOpen) return null;
