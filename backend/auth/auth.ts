@@ -2,6 +2,7 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { prisma } from "../lib/prisma.js";
+import { getCorsOrigins } from "../utils/corsOrigins.js";
 
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
@@ -10,17 +11,19 @@ const SESSION_REFRESH_INTERVAL_SECONDS = 60 * 60 * 24;
 const COOKIE_CACHE_MAX_AGE_SECONDS = 5 * 60;
 const DEFAULT_AUTH_BASE_URL = "http://localhost:3000";
 const AUTH_BASE_PATH = "/api/auth";
-// localhost:5173 — Vite dev server.
 // chrome-extension://* — the browser extension.
 // https://api.crux.org.in — synthetic same-origin value forged by the
 // packaged Electron app's main process (electron/main.js webRequest handler)
 // so better-auth stops rejecting renderer requests as "Missing or null
 // Origin". The renderer loads via file:// (origin: null) and we rewrite
 // outgoing hosted-API Origin headers to match the API's own host.
+// Whatever's in CORS_ORIGIN is also trusted — callbackURL must be on a
+// trusted host or better-auth rejects with INVALID_CALLBACKURL, and the
+// deployed frontend (e.g. https://crux.org.in) lives there.
 const TRUSTED_ORIGINS = [
-  "http://localhost:5173",
   "chrome-extension://*",
   "https://api.crux.org.in",
+  ...getCorsOrigins(),
 ];
 
 const authOptions: BetterAuthOptions = {

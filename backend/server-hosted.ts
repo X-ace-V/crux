@@ -57,6 +57,7 @@ import { TelegramService } from './channels/telegram/telegramService.js';
 import { DiscordService } from './channels/discord/discordService.js';
 import { registerAdapter, getAdapter } from './channels/channelRouter.js';
 import { prisma } from './lib/prisma.js';
+import { getCorsOrigins } from './utils/corsOrigins.js';
 
 const log = createLogger('SERVER');
 const httpLog = createLogger('HTTP');
@@ -64,7 +65,6 @@ const httpLog = createLogger('HTTP');
 const fastify = Fastify({ logger: false });
 
 // ── Limits ──
-const DEFAULT_CORS_ORIGIN = 'http://localhost:5173';
 const MAX_UPLOAD_SIZE_BYTES = 30 * 1024 * 1024;
 const RATE_LIMIT_FALLBACK_TTL_MS = 60000;
 const BACKGROUND_CATCH_UP_DELAY_MS = 10000;
@@ -129,15 +129,10 @@ const shouldRequireApiAuth = (requestUrl: string): boolean => {
 };
 
 // ── Helpers ──
-// CORS_ORIGIN accepts a single origin or a comma-separated list, so the same
-// backend can serve a local dev dashboard and a deployed dashboard simultaneously
-// (e.g. "http://localhost:5174,https://analytics.crux.org.in").
 const isAllowedCorsOrigin = (origin?: string): boolean => {
   if (!origin) return true;
   if (origin.startsWith('chrome-extension://')) return true;
-  const configured = process.env.CORS_ORIGIN || DEFAULT_CORS_ORIGIN;
-  const allowed = configured.split(',').map((s) => s.trim()).filter(Boolean);
-  return allowed.includes(origin);
+  return getCorsOrigins().includes(origin);
 };
 
 const getRateLimitRetryAfterSeconds = (ttlMs?: number): number => {

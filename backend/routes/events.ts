@@ -6,6 +6,7 @@ import { getAdapter } from '../channels/channelRouter.js';
 import { createLogger } from '../utils/logger.js';
 import { acquireSSESlot, releaseSSESlot } from '../middleware/rateLimit.js';
 import { stopSession } from '../services/session/sessionManager.js';
+import { getPrimaryCorsOrigin } from '../utils/corsOrigins.js';
 
 const log = createLogger('SSE');
 
@@ -30,7 +31,7 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
 
   const { raw } = reply;
 
-  const origin = req.headers.origin || process.env.CORS_ORIGIN || 'http://localhost:5173';
+  const origin = req.headers.origin || getPrimaryCorsOrigin();
   raw.writeHead(200, {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache',

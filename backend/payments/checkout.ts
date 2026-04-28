@@ -11,6 +11,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { prisma } from '../lib/prisma.js';
 import { createDodoCheckoutSession, isDodoEnabled } from './dodoClient.js';
 import { createLogger } from '../utils/logger.js';
+import { getPrimaryCorsOrigin } from '../utils/corsOrigins.js';
 
 const log = createLogger('BILLING-CHECKOUT');
 
@@ -18,7 +19,7 @@ const getFrontendOrigin = (): string => {
   // Frontend serves the post-payment return page. Defaults to the Vite dev
   // origin; in packaged Electron the main window loads file:// but the
   // return URL only needs to land somewhere the user's browser can reach.
-  return process.env.CORS_ORIGIN ?? 'http://localhost:5173';
+  return getPrimaryCorsOrigin();
 };
 
 const markPaidStub = async (userId: string): Promise<Date> => {
