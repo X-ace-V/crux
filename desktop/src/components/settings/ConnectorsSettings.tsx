@@ -149,15 +149,17 @@ const ConnectorsSettings = () => {
           return;
         }
 
-        // opencode_oauth (Notion, Canva — surfaced as 'oauth' to the frontend)
-        // uses Dynamic Client Registration + PKCE, where the codeVerifier and
-        // dynamically-issued client credentials must persist between Connect
-        // click and OAuth callback. The local Electron-bundled backend can't
-        // share that state with the hosted callback handler, so we drive the
-        // whole flow through hosted: AJAX to /api/mcp/:id/oauth/start (cookies
-        // attach via hostedApi), get the OAuth provider URL, open externally.
-        // Hosted callback then completes via OAuth drain → local picks up tokens.
-        if (mcp.authType === 'oauth') {
+        // Both OAuth flavors must go through hosted:
+        //   • 'oauth' (opencode_oauth — Notion, Canva): DCR + PKCE state needs
+        //     the same process for start and callback.
+        //   • 'custom_oauth' (GitHub, Google Workspace): clientId/clientSecret
+        //     env vars (e.g. GITHUB_CLIENT_ID) only exist on the hosted Render
+        //     backend, never on the local Electron-bundled one — local would
+        //     return "Failed to generate OAuth URL".
+        // AJAX /api/mcp/:id/oauth/start via hostedApi (cookies attach), get the
+        // OAuth provider URL, open externally. Hosted callback completes the
+        // exchange and forwards tokens to local via the OAuth drain.
+        if (mcp.authType === 'oauth' || mcp.authType === 'custom_oauth') {
           const { data } = await hostedApi.get(`/api/mcp/${mcp.id}/oauth/start`);
           if (!data?.authUrl) {
             throw new Error('Hosted backend did not return an OAuth URL');
