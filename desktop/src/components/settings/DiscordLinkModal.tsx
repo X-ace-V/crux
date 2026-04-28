@@ -134,9 +134,18 @@ const DiscordLinkModal = ({ isOpen, onClose, onConnected }: DiscordLinkModalProp
         setStatus("error");
         setError("Could not start Discord authorization. Please try again.");
       }
-    } catch {
+    } catch (err: any) {
+      // Surface the backend's specific error — config gaps like missing
+      // DISCORD_CLIENT_ID return a structured { error } body. A generic
+      // "try again" message hides the actual cause and turns every release
+      // smoke test into a guessing game.
+      const serverError = err?.response?.data?.error;
       setStatus("error");
-      setError("Could not start Discord authorization. Please try again.");
+      setError(
+        serverError
+          ? `Discord authorization failed: ${serverError}`
+          : "Could not start Discord authorization. Please try again."
+      );
     }
   };
 
