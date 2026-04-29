@@ -106,3 +106,18 @@ export const getAllProviderKeys = (userId?: string): Array<{ id: string; apiKey:
     .filter(([, value]) => !!value.apiKey)
     .map(([id, value]) => ({ id, apiKey: value.apiKey }));
 };
+
+// Hosted-backend variant: per-user API keys live on the user's *local*
+// Electron filesystem (saveProviderKeyRoute is in routes/local.ts), so
+// when a channel message arrives on the hosted backend the per-user store
+// is always empty. Fall back to a shared GEMINI_API_KEY env var so the
+// channel pipeline can still drive AI replies. Scoped to the channel
+// callsite — local user-facing endpoints keep returning the literal user
+// key set so the UI doesn't pretend a key is configured when it isn't.
+export const getProviderKeysForChannel = (userId?: string): Array<{ id: string; apiKey: string }> => {
+  const keys = getAllProviderKeys(userId);
+  if (keys.length === 0 && process.env.GEMINI_API_KEY) {
+    return [{ id: 'google', apiKey: process.env.GEMINI_API_KEY }];
+  }
+  return keys;
+};

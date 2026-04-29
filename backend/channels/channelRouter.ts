@@ -20,7 +20,7 @@ import {
   getSession as getDbSession,
   updateSession,
 } from '../services/storage/database.js';
-import { getAllProviderKeys } from '../services/storage/apiKeys.js';
+import { getProviderKeysForChannel } from '../services/storage/apiKeys.js';
 import { getDynamicDefaults } from '../config/modelConfig.js';
 import { generateSandboxSystemPrompt } from '../services/session/systemPrompt.js';
 import { buildConversationReplay } from '../services/session/contextReplay.js';
@@ -391,7 +391,7 @@ const firePrompt = async (
     return;
   }
 
-  const storedKeys = getAllProviderKeys(sessionState.username);
+  const storedKeys = getProviderKeysForChannel(sessionState.username);
 
   // User may have switched provider/model via /provider or /model commands mid-session
   let provider: string | undefined = sessionState.currentProvider;
@@ -589,7 +589,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
   }
 
   if (!canCreateNewSession()) {
-    log.warn('Max concurrent sessions reached — cannot create channel session');
+    log.warn(`Channel session creation refused: MAX_CONCURRENT_SESSIONS reached. msg=${msg.channelType}:${msg.channelUserId}`);
     return null;
   }
 
@@ -600,12 +600,17 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
     const userSlug = await resolveSlug(user?.cruxUserId ?? null);
     const resolvedUsername = userSlug;
     if (!resolvedUsername) {
-      log.warn(`Channel user ${msg.channelUserId} has no linked Crux account — cannot create session`);
+      log.warn(`Channel session creation refused: no Crux user linked. channelUser=${msg.channelType}:${msg.channelUserId}`);
       return null;
     }
 
-    const storedKeys = getAllProviderKeys(resolvedUsername);
+    const storedKeys = getProviderKeysForChannel(resolvedUsername);
     const { provider, model } = getDynamicDefaults(() => storedKeys);
+
+    // Log the auth posture before we hand off to opencode — when smCreateSession
+    // throws downstream, this line is the breadcrumb that tells you whether
+    // it's a "no API keys" problem vs an opencode-spawn problem.
+    log.info(`Channel session ${sessionId}: storedProviders=${storedKeys.length}, hasGeminiEnv=${!!process.env.GEMINI_API_KEY}, provider=${provider ?? '<none>'}, model=${model ?? '<none>'}`);
 
     const sessionState = await smCreateSession({
       sessionId,
@@ -664,7 +669,8 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
 
     return sessionState;
   } catch (err) {
-    log.error(`Failed to create session for ${msg.channelUserId}:`, err);
+    const error = err as Error;
+    log.error(`Channel session create failed: name=${error?.name}, message=${error?.message}, stack=${(error?.stack || '').split('\n').slice(0, 4).join(' | ')}`);
     return null;
   }
 };
