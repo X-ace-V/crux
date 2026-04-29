@@ -14,7 +14,7 @@ import { registerCompleteSignupRoute } from './completeSignup.js';
 import { prisma } from '../../lib/prisma.js';
 import { primeUserSlugCache } from '../../lib/userSlug.js';
 import { warmMostRecentSessionForUser } from '../../services/browser-extension/extensionSessionManager.js';
-import { getPrimaryCorsOrigin } from '../../utils/corsOrigins.js';
+import { getFrontendBaseUrl } from '../../utils/corsOrigins.js';
 
 const log = createLogger('AUTH');
 
@@ -172,10 +172,10 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
 
   // Serves a browser page that POSTs to Better Auth client-side — required so cookies land in the browser context
   fastify.get("/api/auth/login/google", { config: { rateLimit: rl('auth') } }, async (request, reply) => {
-    // CORS_ORIGIN can be a comma-separated list (server-hosted CORS uses the
-    // full set); the callbackURL has to be a single URL whose host is in
-    // trustedOrigins, so take the first entry.
-    const callbackURL = getPrimaryCorsOrigin();
+    // callbackURL has to be a single URL whose host is in trustedOrigins.
+    // Prefer FRONTEND_URL — CORS_ORIGIN is an allow-list and its ordering
+    // is a CORS detail, not the right thing to use for redirects.
+    const callbackURL = getFrontendBaseUrl();
     reply.type("text/html").send(`<!DOCTYPE html>
 <html><body><p>Redirecting to Google...</p><script>
 fetch('/api/auth/sign-in/social', {

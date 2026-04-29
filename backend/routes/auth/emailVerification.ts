@@ -5,7 +5,7 @@ import { prisma } from '../../lib/prisma.js';
 import { rl } from '../../middleware/rateLimit.js';
 import { sendVerificationLinkEmail } from '../../services/email/mailer.js';
 import { createLogger } from '../../utils/logger.js';
-import { getPrimaryCorsOrigin } from '../../utils/corsOrigins.js';
+import { getFrontendBaseUrl } from '../../utils/corsOrigins.js';
 
 const log = createLogger('EMAIL-VERIFY');
 
@@ -208,7 +208,7 @@ export const registerEmailVerificationRoutes = (fastify: FastifyInstance): void 
     { config: { rateLimit: rl('auth') } },
     async (request, reply) => {
       const { token } = request.query;
-      const frontendUrl = getPrimaryCorsOrigin();
+      const frontendUrl = getFrontendBaseUrl();
 
       if (!token) {
         return reply.redirect(`${frontendUrl}/auth/callback?status=error&message=${encodeURIComponent('Missing verification token')}`);

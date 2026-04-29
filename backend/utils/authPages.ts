@@ -2,9 +2,9 @@
 // Redirect helpers for OAuth/authorization callbacks.
 // Redirects to the frontend AuthCallbackPage at /auth/callback.
 
-import { getPrimaryCorsOrigin } from './corsOrigins.js';
+import { getFrontendBaseUrl } from './corsOrigins.js';
 
-const getFrontendUrl = (): string => getPrimaryCorsOrigin();
+const getFrontendUrl = (): string => getFrontendBaseUrl();
 
 export const authSuccessRedirect = (): string => {
   return `${getFrontendUrl()}/auth/callback?status=success`;
