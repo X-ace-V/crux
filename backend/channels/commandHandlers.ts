@@ -23,7 +23,7 @@ import {
   updateSession,
   runWithUserDb,
 } from '../services/storage/database.js';
-import { getAllProviderKeys } from '../services/storage/apiKeys.js';
+import { getProviderKeysForChannel } from '../services/storage/apiKeys.js';
 import { getDynamicDefaults, getDefaultModelForProvider, PROVIDER_MODEL_MAP } from '../config/modelConfig.js';
 import { generateSystemPrompt } from '../services/session/systemPrompt.js';
 import { parseCommand, matchProjectCommand, generateStartText, generateStatusText } from './commandParser.js';
@@ -212,7 +212,7 @@ export const handleButtonPress = async (
     const dispatch = async () => {
       if (action === 'provider') {
         if (!ctx.slug) return;
-        const storedKeys = getAllProviderKeys(ctx.slug);
+        const storedKeys = getProviderKeysForChannel(ctx.slug);
         await switchProvider(value, fakeMsg, adapter, ctx.sessionState, storedKeys);
       } else if (action === 'model') {
         await switchModel(value, fakeMsg, adapter, ctx.sessionState);
@@ -250,7 +250,7 @@ const handleProviderCommand = async (
     await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
     return;
   }
-  const storedKeys = getAllProviderKeys(resolvedUsername);
+  const storedKeys = getProviderKeysForChannel(resolvedUsername);
   const configuredProviders = storedKeys.map(k => k.id);
 
   if (configuredProviders.length === 0) {
@@ -432,7 +432,7 @@ const handleDynamicProjectCommand = async (
     await dbCreateSession(sessionId, 'opencode', project.path, null, cruxUsername);
     markSessionNeedsTitle(sessionId);
 
-    const storedKeys = getAllProviderKeys(cruxUsername);
+    const storedKeys = getProviderKeysForChannel(cruxUsername);
     const { provider, model } = getDynamicDefaults(() => storedKeys);
 
     if (sessionState.client && sessionState.opencodeSession && provider && model) {
@@ -551,7 +551,7 @@ const handleContinueCommand = async (
     // Bind early so messages arriving during setup queue instead of creating duplicate sessions
     await bindSession(msg.channelType, msg.channelUserId, sessionId);
 
-    const storedKeys = getAllProviderKeys(continueSlug);
+    const storedKeys = getProviderKeysForChannel(continueSlug);
     const { provider, model } = getDynamicDefaults(() => storedKeys);
 
     if (!provider || !model) {
