@@ -322,11 +322,13 @@ function createWindow() {
     transparent: false,
     backgroundColor: '#141414',
     show: false,
+    // Windows: dot-only mark (no background plate) for taskbar + title bar.
+    // The installer/.exe still uses build/icon.ico (backgrounded), unaffected.
     icon: path.join(
       __dirname,
       '../build/',
       process.platform === 'win32'
-        ? 'icon.ico'
+        ? 'icon-mark.ico'
         : process.platform === 'darwin'
           ? 'icon.icns'
           : 'icon.png'
