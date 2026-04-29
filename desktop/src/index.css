@@ -15,6 +15,41 @@
   }
 }
 
+/* ── Theme transition (View Transitions API) ──────────────────────────────
+   Light → Dark drops the new theme down from the top edge.
+   Dark → Light wipes the new theme up from the bottom edge.
+   The direction comes from a data attribute set on <html> in ThemeContext
+   right before document.startViewTransition() fires; it's removed when the
+   transition finishes. Browsers without VT support (none in our Electron
+   Chromium, but kept for sanity) fall back to an instant theme swap. */
+@keyframes theme-wipe-down {
+  from { clip-path: inset(0 0 100% 0); }
+  to   { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes theme-wipe-up {
+  from { clip-path: inset(100% 0 0 0); }
+  to   { clip-path: inset(0 0 0 0); }
+}
+
+[data-theme-transition="down"]::view-transition-old(root) {
+  z-index: 1;
+  animation: none;
+}
+[data-theme-transition="down"]::view-transition-new(root) {
+  z-index: 2;
+  animation: theme-wipe-down 650ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+[data-theme-transition="up"]::view-transition-old(root) {
+  z-index: 1;
+  animation: none;
+}
+[data-theme-transition="up"]::view-transition-new(root) {
+  z-index: 2;
+  animation: theme-wipe-up 650ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
 
 /* 1. Define Custom Fonts */
 @font-face {

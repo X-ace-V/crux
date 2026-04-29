@@ -3,7 +3,7 @@
  * and applies the corresponding CSS variables to :root.
  */
 
-import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
 import * as userStorage from '../utils/userStorage';
 
@@ -186,12 +186,49 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [themeMode]);
 
-  // Toggle the root dark/light class for Tailwind
+  // Toggle the root dark/light class for Tailwind. When the theme actually
+  // flips (not on the initial mount, not on a no-op re-render), animate the
+  // change via the View Transitions API: dark drops down from the top,
+  // light wipes up from the bottom. CSS lives in src/index.css; we just
+  // tag <html> with a data-attribute so the right keyframe runs.
+  const prevAppliedThemeRef = useRef<Theme | null>(null);
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.remove('dark', 'light');
-    root.classList.add(theme);
-    userStorage.setItem('crux-theme', theme);
+    const previous = prevAppliedThemeRef.current;
+
+    const applySync = () => {
+      root.classList.remove('dark', 'light');
+      root.classList.add(theme);
+      userStorage.setItem('crux-theme', theme);
+    };
+
+    // Skip animation on first mount, no-op changes, or when the browser
+    // doesn't support View Transitions (Electron Chromium always does, this
+    // guard is defensive).
+    const canAnimate =
+      previous !== null &&
+      previous !== theme &&
+      typeof (document as any).startViewTransition === 'function';
+
+    if (!canAnimate) {
+      applySync();
+      prevAppliedThemeRef.current = theme;
+      return;
+    }
+
+    // Going dark → "down" (drop in from top). Going light → "up" (wipe up
+    // from bottom). The CSS in index.css reads this attribute.
+    const direction = theme === 'dark' ? 'down' : 'up';
+    root.setAttribute('data-theme-transition', direction);
+
+    const transition = (document as any).startViewTransition(() => {
+      applySync();
+    });
+    transition.finished.finally(() => {
+      root.removeAttribute('data-theme-transition');
+    });
+
+    prevAppliedThemeRef.current = theme;
   }, [theme]);
 
   // Push palette CSS variables whenever the selection changes
