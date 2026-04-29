@@ -266,6 +266,25 @@ const createTablesOn = (database: Database.Database) => {
       updated_at TEXT NOT NULL
     );
 
+    -- ── Channel pairings (local mirror of the hosted channelLink table) ──
+    -- One row per (channelType, channelUserId) describing how a Discord/TG/WA
+    -- user maps onto this Crux user's local sessions. Lives only on local
+    -- because per-user channel state is processed locally now (the bridge
+    -- delivers messages here for AI processing). Hosted's Postgres
+    -- channelLink stays the master record of WHO is linked; this table is
+    -- the per-user processing-side cache.
+    CREATE TABLE IF NOT EXISTS channel_pairings (
+      channel_type TEXT NOT NULL,
+      channel_user_id TEXT NOT NULL,
+      display_name TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      session_id TEXT,
+      crux_user_id TEXT,
+      created_at TEXT NOT NULL,
+      last_message_at TEXT NOT NULL,
+      PRIMARY KEY (channel_type, channel_user_id)
+    );
+
     -- ── Live Assist: per-session agent personas (overlay-only feature) ──
     -- Isolated from the general sessions table so the persona concept stays
     -- scoped to live-assist. One row per session; deleting the session
@@ -1837,5 +1856,104 @@ export const upsertMcpConnection = (input: {
 export const deleteMcpConnection = (connectorId: string): boolean => {
   const { db } = active();
   const result = db.prepare(`DELETE FROM mcp_connections WHERE connector_id = ?`).run(connectorId);
+  return result.changes > 0;
+};
+
+// ── Channel Pairings (local mirror of hosted channelLink table) ──
+// Used by channels/pairingStore.ts on the local runtime to track which
+// Discord/Telegram/WhatsApp users this Crux user has interacted with, plus
+// their currently-bound opencode session. Hosted's Postgres channelLink stays
+// the master record of who-is-linked-to-who; this table is the per-user
+// processing-side cache the bridge consumer reads/writes.
+
+export interface ChannelPairingRow {
+  channelType: string;
+  channelUserId: string;
+  displayName: string | null;
+  status: 'pending' | 'approved' | 'blocked';
+  sessionId: string | null;
+  cruxUserId: string | null;
+  createdAt: string;
+  lastMessageAt: string;
+}
+
+const rowToChannelPairing = (row: any): ChannelPairingRow => ({
+  channelType: row.channel_type,
+  channelUserId: row.channel_user_id,
+  displayName: row.display_name,
+  status: (row.status as ChannelPairingRow['status']) || 'pending',
+  sessionId: row.session_id,
+  cruxUserId: row.crux_user_id,
+  createdAt: row.created_at,
+  lastMessageAt: row.last_message_at,
+});
+
+export const getChannelPairing = (
+  channelType: string,
+  channelUserId: string,
+): ChannelPairingRow | null => {
+  const { db } = active();
+  const row = db
+    .prepare(`SELECT * FROM channel_pairings WHERE channel_type = ? AND channel_user_id = ?`)
+    .get(channelType, channelUserId);
+  return row ? rowToChannelPairing(row) : null;
+};
+
+export const getChannelPairingBySessionId = (sessionId: string): ChannelPairingRow | null => {
+  const { db } = active();
+  const row = db
+    .prepare(`SELECT * FROM channel_pairings WHERE session_id = ? LIMIT 1`)
+    .get(sessionId);
+  return row ? rowToChannelPairing(row) : null;
+};
+
+export const getAllChannelPairingsForCruxUser = (cruxUserId: string): ChannelPairingRow[] => {
+  const { db } = active();
+  const rows = db
+    .prepare(`SELECT * FROM channel_pairings WHERE crux_user_id = ?`)
+    .all(cruxUserId) as any[];
+  return rows.map(rowToChannelPairing);
+};
+
+export const upsertChannelPairing = (input: {
+  channelType: string;
+  channelUserId: string;
+  displayName?: string | null;
+  status: 'pending' | 'approved' | 'blocked';
+  cruxUserId?: string | null;
+}): ChannelPairingRow => {
+  const { db } = active();
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO channel_pairings (
+      channel_type, channel_user_id, display_name, status, session_id, crux_user_id, created_at, last_message_at
+    ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?)
+    ON CONFLICT(channel_type, channel_user_id) DO UPDATE SET
+      display_name    = COALESCE(excluded.display_name, channel_pairings.display_name),
+      status          = excluded.status,
+      crux_user_id    = COALESCE(excluded.crux_user_id, channel_pairings.crux_user_id),
+      last_message_at = excluded.last_message_at
+  `).run(
+    input.channelType,
+    input.channelUserId,
+    input.displayName ?? null,
+    input.status,
+    input.cruxUserId ?? null,
+    now,
+    now,
+  );
+  // Re-read to return the resulting row (so inserted rows expose generated values)
+  return getChannelPairing(input.channelType, input.channelUserId)!;
+};
+
+export const bindChannelPairingSession = (
+  channelType: string,
+  channelUserId: string,
+  sessionId: string | null,
+): boolean => {
+  const { db } = active();
+  const result = db
+    .prepare(`UPDATE channel_pairings SET session_id = ?, last_message_at = ? WHERE channel_type = ? AND channel_user_id = ?`)
+    .run(sessionId, new Date().toISOString(), channelType, channelUserId);
   return result.changes > 0;
 };

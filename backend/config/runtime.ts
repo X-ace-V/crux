@@ -23,3 +23,11 @@ export const getCruxRuntime = (): CruxRuntime => {
 
 export const isLocalRuntime = (): boolean => getCruxRuntime() === 'local';
 export const isHostedRuntime = (): boolean => getCruxRuntime() === 'hosted';
+
+// True only when CRUX_RUNTIME is *explicitly* 'hosted' — i.e. this process is
+// the hosted half of a split production deployment (Render). Returns false
+// when the env var is unset, which is the dev-mode case where one process
+// runs both halves and the channel pipeline handles messages in-process
+// without the bridge. Used by channelRouter to decide between "bridge to
+// local" and "process here".
+export const isExplicitHostedRuntime = (): boolean => process.env.CRUX_RUNTIME === 'hosted';

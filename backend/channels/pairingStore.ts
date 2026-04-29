@@ -1,8 +1,32 @@
 // channels/pairingStore.ts
-// Channel user store backed by Prisma (Neon Postgres)
+// Per-(channelType, channelUserId) pairing record. Runtime-aware:
+//
+//   - HOSTED → reads/writes the Postgres channelLink table via Prisma. Acts
+//     as the master record for "who is linked to whom" since hosted is the
+//     only place the bot adapters actually receive messages from the wire.
+//
+//   - LOCAL  → reads/writes the per-user SQLite channel_pairings table via
+//     services/storage/database.ts. Local processes channel messages
+//     received over the bridge (services/channels/bridgeQueue) and needs
+//     its own session-binding state without round-tripping to Postgres.
+//
+// Hosted Prisma stays the master of ChannelLink (the link itself), but
+// per-user processing state — the binding from a Discord/TG/WA user to a
+// running opencode session — lives wherever the AI processing happens, which
+// is local in production. In dev (CRUX_RUNTIME unset → defaults to 'hosted'),
+// behavior is identical to before this change.
 
+import { isLocalRuntime } from '../config/runtime.js';
 import { prisma } from '../lib/prisma.js';
 import { createLogger } from '../utils/logger.js';
+import {
+  getChannelPairing,
+  getChannelPairingBySessionId,
+  getAllChannelPairingsForCruxUser,
+  upsertChannelPairing,
+  bindChannelPairingSession,
+  type ChannelPairingRow,
+} from '../services/storage/database.js';
 import type {
   ChannelType,
   ChannelUser,
@@ -15,7 +39,7 @@ const PRISMA_RECORD_NOT_FOUND = 'P2025';
 
 // ── Helpers ──
 
-const toChannelUser = (row: any): ChannelUser => ({
+const toChannelUserFromPrisma = (row: any): ChannelUser => ({
   channelType: row.channelType as ChannelType,
   channelUserId: row.channelUserId,
   displayName: row.displayName || '',
@@ -26,9 +50,22 @@ const toChannelUser = (row: any): ChannelUser => ({
   lastMessageAt: new Date(row.lastMessageAt).getTime(),
 });
 
+const toChannelUserFromSqlite = (row: ChannelPairingRow): ChannelUser => ({
+  channelType: row.channelType as ChannelType,
+  channelUserId: row.channelUserId,
+  displayName: row.displayName || '',
+  status: row.status,
+  cruxSessionId: row.sessionId,
+  cruxUserId: row.cruxUserId,
+  createdAt: new Date(row.createdAt).getTime(),
+  lastMessageAt: new Date(row.lastMessageAt).getTime(),
+});
+
 // ── User Lookups ──
 
-// 5s TTL — prevents redundant DB queries within the same message pipeline pass
+// 5s TTL — prevents redundant DB queries within the same message pipeline pass.
+// Cache works the same on both runtimes; the entries just come from different
+// underlying stores.
 const userCache = new Map<string, { user: ChannelUser | null; expiresAt: number }>();
 const USER_CACHE_TTL = 5000;
 
@@ -40,10 +77,17 @@ export const getUser = async (
   const cached = userCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.user;
 
-  const row = await prisma.channelLink.findUnique({
-    where: { channelType_channelUserId: { channelType, channelUserId } },
-  });
-  const user = row ? toChannelUser(row) : null;
+  let user: ChannelUser | null;
+  if (isLocalRuntime()) {
+    const row = getChannelPairing(channelType, channelUserId);
+    user = row ? toChannelUserFromSqlite(row) : null;
+  } else {
+    const row = await prisma.channelLink.findUnique({
+      where: { channelType_channelUserId: { channelType, channelUserId } },
+    });
+    user = row ? toChannelUserFromPrisma(row) : null;
+  }
+
   userCache.set(key, { user, expiresAt: Date.now() + USER_CACHE_TTL });
   return user;
 };
@@ -67,8 +111,11 @@ export const seedUserCache = (user: ChannelUser): void => {
 };
 
 export const getUsersForCruxUser = async (cruxUserId: string): Promise<ChannelUser[]> => {
+  if (isLocalRuntime()) {
+    return getAllChannelPairingsForCruxUser(cruxUserId).map(toChannelUserFromSqlite);
+  }
   const rows = await prisma.channelLink.findMany({ where: { cruxUserId } });
-  return rows.map(toChannelUser);
+  return rows.map(toChannelUserFromPrisma);
 };
 
 // ── User Creation / Update ──
@@ -79,6 +126,17 @@ export const ensureApprovedUser = async (
   displayName: string,
   cruxUserId: string | null,
 ): Promise<ChannelUser> => {
+  if (isLocalRuntime()) {
+    const row = upsertChannelPairing({
+      channelType,
+      channelUserId,
+      displayName,
+      status: 'approved',
+      cruxUserId,
+    });
+    invalidateUserCache(channelType, channelUserId);
+    return toChannelUserFromSqlite(row);
+  }
   const row = await prisma.channelLink.upsert({
     where: { channelType_channelUserId: { channelType, channelUserId } },
     create: {
@@ -95,16 +153,20 @@ export const ensureApprovedUser = async (
       ...(cruxUserId ? { cruxUserId } : {}),
     },
   });
-  return toChannelUser(row);
+  return toChannelUserFromPrisma(row);
 };
 
 // ── Session Binding ──
 
 export const getUserBySessionId = async (sessionId: string): Promise<ChannelUser | null> => {
+  if (isLocalRuntime()) {
+    const row = getChannelPairingBySessionId(sessionId);
+    return row ? toChannelUserFromSqlite(row) : null;
+  }
   const row = await prisma.channelLink.findFirst({
     where: { sessionId },
   });
-  return row ? toChannelUser(row) : null;
+  return row ? toChannelUserFromPrisma(row) : null;
 };
 
 export const bindSession = async (
@@ -112,6 +174,17 @@ export const bindSession = async (
   channelUserId: string,
   cruxSessionId: string,
 ): Promise<void> => {
+  if (isLocalRuntime()) {
+    const updated = bindChannelPairingSession(channelType, channelUserId, cruxSessionId || null);
+    if (!updated) {
+      log.warn(
+        `bindSession: no channel_pairings row for ${channelType}:${channelUserId} on local — ` +
+        `session ${cruxSessionId} created but not bound. Likely an auto-link race.`,
+      );
+    }
+    invalidateUserCache(channelType, channelUserId);
+    return;
+  }
   // Use strict update (not updateMany) so a missing row throws instead of
   // silently no-op'ing — surfaces the auto-link race that previously caused
   // duplicate session creation on every subsequent message.
@@ -131,4 +204,3 @@ export const bindSession = async (
     throw err;
   }
 };
-
