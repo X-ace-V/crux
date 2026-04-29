@@ -32,6 +32,14 @@ import { getOrCreateEncryptionKey } from './encryption-key.js';
 import { getOrCreateOpencodeServerPassword } from './opencode-password.js';
 import { startAutoUpdater, stopAutoUpdater } from './auto-updater.js';
 import { maybePromptAutoLaunch } from './autolaunch-consent.js';
+import {
+  configure as configureBackgroundMode,
+  enable as enableBackgroundMode,
+  disable as disableBackgroundMode,
+  teardown as teardownBackgroundMode,
+  wasLaunchedHidden,
+} from './background-mode.js';
+import { getBackgroundMode, setBackgroundMode } from './preferences.js';
 
 // Live-assist: system-audio loopback. We don't use the electron-audio-loopback
 // package — it was silently returning empty streams in testing. Instead we
@@ -111,10 +119,39 @@ if (!gotSingleInstanceLock) {
 }
 
 const focusMainWindow = () => {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+  // Always hide the overlay first — they're never both visible. Mirrors the
+  // showOverlayFromBackground swap so tray "Open Crux" actually swaps to
+  // the desktop UI instead of stacking it underneath the overlay.
+  if (overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible()) {
+    overlayWindow.hide();
+  }
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    // Cold-start path: tray-mode users may have closed (and quit) the main
+    // window earlier — when they hit the shortcut or click "Open Crux" in
+    // the tray menu, we recreate the window from scratch.
+    createWindow();
+    return;
+  }
   if (mainWindow.isMinimized()) mainWindow.restore();
   if (!mainWindow.isVisible()) mainWindow.show();
   mainWindow.focus();
+  mainWindow.webContents.send('overlay-mode-changed', false);
+};
+
+// Tray + global shortcut callback — swap main window OUT and overlay IN.
+// Mirrors the renderer's `set-overlay-mode` flow so the desktop UI doesn't
+// stay visible behind/beside the overlay.
+const showOverlayFromBackground = () => {
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+    mainWindow.hide();
+    mainWindow.webContents.send('overlay-mode-changed', true);
+  }
+  if (!overlayWindow || overlayWindow.isDestroyed()) {
+    createOverlayWindow();
+    pendingActivation = { sessionId: null };
+    return;
+  }
+  activateOverlay(null);
 };
 
 // Holds a set-password token that arrived via deep link before the renderer
@@ -312,6 +349,20 @@ function createWindow() {
     createOverlayWindow();
   });
 
+  // Close-to-tray when background mode is on. The tray icon + global shortcut
+  // are the user's lifeline back into the app — if X actually destroyed the
+  // window the renderer would unload, the overlay would be destroyed alongside,
+  // and the next shortcut press would have to recreate everything from a cold
+  // start. Hiding instead keeps both windows warm.
+  // Tray menu's Quit sets app.isQuitting = true before app.quit(), so a real
+  // quit still falls through normally. Background mode OFF also falls through.
+  mainWindow.on('close', (e) => {
+    if (app.isQuitting) return;
+    if (!getBackgroundMode()) return;
+    e.preventDefault();
+    mainWindow.hide();
+  });
+
   // Cold-start deep-link replay — OS-launched `crux://set-password?token=…`
   // arrives before the renderer has mounted, so we queue it and flush once the
   // first load finishes.
@@ -441,6 +492,14 @@ app.on('before-quit', async (event) => {
 app.whenReady().then(() => {
   setupApplicationMenu();
 
+  // Wire background-mode callbacks once. Actual enable() happens at the end
+  // of bootApp() — after the backend is healthy — so the shortcut can never
+  // fire against a half-booted system.
+  configureBackgroundMode({
+    onShowOverlay: showOverlayFromBackground,
+    onShowMain: focusMainWindow,
+  });
+
   // Grant microphone permission for STT
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
     if (permission === 'media') {
@@ -506,6 +565,22 @@ ipcMain.handle('login-item-set', (_, enabled) => {
     return true;
   } catch (err) {
     console.warn('[main] failed to set login item:', err?.message || err);
+    return false;
+  }
+});
+
+// Background mode — single switch that bundles login-item, tray icon, and the
+// global shortcut. Settings UI flips this; persists to userData/preferences.json
+// so the next launch (cold-start or autolaunched) re-applies the same state.
+ipcMain.handle('background-mode-get', () => getBackgroundMode());
+ipcMain.handle('background-mode-set', (_, enabled) => {
+  try {
+    const persisted = setBackgroundMode(!!enabled);
+    if (enabled) enableBackgroundMode();
+    else disableBackgroundMode();
+    return !!persisted;
+  } catch (err) {
+    console.warn('[main] failed to toggle background mode:', err?.message || err);
     return false;
   }
 });
@@ -947,23 +1022,45 @@ const bootApp = async () => {
     app.exit(1);
     return;
   }
-  createWindow();
+  // Background-mode autolaunch path: when the OS started us at login with
+  // openAsHidden (macOS) or --hidden (Windows), don't spawn the main window.
+  // The tray icon already provides discoverability and the global shortcut
+  // is the primary entry point. Backend is up; everything's ready for the
+  // first Cmd+Shift+Space.
+  const launchedHidden = wasLaunchedHidden();
+  if (!launchedHidden) {
+    createWindow();
+  } else {
+    console.log('[main] launched hidden — tray-only boot');
+  }
 
   // Ask once whether the user wants Crux to launch at OS login. Packaged-only
   // (see autolaunch-consent.js). Fire-and-forget: any failure here shouldn't
-  // block the app from rendering.
-  maybePromptAutoLaunch({ parentWindow: mainWindow }).catch((err) => {
-    console.warn('[main] auto-launch consent failed:', err?.message || err);
-  });
+  // block the app from rendering. Skip when background mode is already on,
+  // since enabling background mode also flipped the login item — asking again
+  // would be redundant.
+  if (!getBackgroundMode()) {
+    maybePromptAutoLaunch({ parentWindow: mainWindow }).catch((err) => {
+      console.warn('[main] auto-launch consent failed:', err?.message || err);
+    });
+  }
 
   // Silent auto-update — checks GitHub Releases in the background. New version
   // downloads while the user works; installs when they quit the app naturally.
   // No-op in dev mode.
   startAutoUpdater();
+
+  // Arm the global shortcut + tray now that the backend is healthy. Done at
+  // the very end so the user can't fire the shortcut against a half-booted
+  // system. First-launch default is ON (see preferences.js).
+  if (getBackgroundMode()) {
+    enableBackgroundMode();
+  }
 };
 
 app.on('before-quit', () => {
   stopAutoUpdater();
+  teardownBackgroundMode();
 });
 
 app.whenReady().then(bootApp);

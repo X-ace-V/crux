@@ -22,6 +22,8 @@ interface ElectronAPI {
   onScreenFrame?: (callback: (dataUrl: string) => void) => () => void;
   getLoginItemEnabled?: () => Promise<boolean>;
   setLoginItemEnabled?: (enabled: boolean) => Promise<boolean>;
+  getBackgroundMode?: () => Promise<boolean>;
+  setBackgroundMode?: (enabled: boolean) => Promise<boolean>;
   onDeepLinkSetPassword?: (callback: (token: string) => void) => () => void;
 }
 

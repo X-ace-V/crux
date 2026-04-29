@@ -24,6 +24,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getLoginItemEnabled: () => ipcRenderer.invoke('login-item-get'),
   setLoginItemEnabled: (enabled) => ipcRenderer.invoke('login-item-set', enabled),
 
+  // Background mode (Settings → "Run in background") — bundles login-item +
+  // tray icon + global shortcut (CommandOrControl+Shift+Space) as a single
+  // toggle. Persists to userData/preferences.json so the next launch
+  // re-applies the same state.
+  getBackgroundMode: () => ipcRenderer.invoke('background-mode-get'),
+  setBackgroundMode: (enabled) => ipcRenderer.invoke('background-mode-set', enabled),
+
   // Window controls
   minimizeWindow: () => ipcRenderer.send('window-minimize'),
   maximizeWindow: () => ipcRenderer.send('window-maximize'),

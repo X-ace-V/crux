@@ -156,6 +156,7 @@ const GeneralSettings = () => {
   // null until main-process IPC resolves, so we don't render a half-toggled
   // state on first paint. Undefined when the API isn't exposed (dev web build).
   const [launchAtLogin, setLaunchAtLogin] = useState<boolean | null>(null);
+  const [backgroundMode, setBackgroundModeState] = useState<boolean | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Fetch both the auth session (for the read-only Full name from signup)
@@ -228,6 +229,27 @@ const GeneralSettings = () => {
     const ok = await api.setLoginItemEnabled(next).catch(() => false);
     if (!ok) setLaunchAtLogin(!next);
   }, [launchAtLogin]);
+
+  // Hydrate "Run in background" — bundles tray + global shortcut + login item.
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api?.getBackgroundMode) return;
+    api.getBackgroundMode().then((enabled) => setBackgroundModeState(!!enabled)).catch(() => {});
+  }, []);
+
+  const handleToggleBackgroundMode = useCallback(async () => {
+    const api = window.electronAPI;
+    if (!api?.setBackgroundMode) return;
+    const next = !(backgroundMode ?? false);
+    setBackgroundModeState(next);
+    const ok = await api.setBackgroundMode(next).catch(() => false);
+    if (!ok) setBackgroundModeState(!next);
+    // Background mode owns the login item too — keep the launch-at-login
+    // toggle in sync with reality so it doesn't show stale state.
+    if (ok && api.getLoginItemEnabled) {
+      api.getLoginItemEnabled().then((v) => setLaunchAtLogin(!!v)).catch(() => {});
+    }
+  }, [backgroundMode]);
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -403,13 +425,44 @@ const GeneralSettings = () => {
               aria-checked={launchAtLogin}
               className={`relative w-10 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
                 launchAtLogin
-                  ? 'bg-accent dark:bg-accent-dark'
+                  ? 'bg-emerald-500'
                   : 'bg-[#d0d0d0] dark:bg-dark-circle-bg'
               }`}
             >
               <span
-                className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                className={`absolute top-1/2 -translate-y-1/2 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
                   launchAtLogin ? 'translate-x-4' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {backgroundMode !== null && (
+        <div className="mt-8 pt-6 border-t border-[#e0e0e0] dark:border-dark-sidebar-stroke">
+          <div className="flex items-center justify-between">
+            <div className="pr-4">
+              <h3 className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi">
+                Run in background
+              </h3>
+              <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mt-0.5">
+                Keep Crux always at your fingertips via the global shortcut Cmd/Ctrl+Shift+Space.
+              </p>
+            </div>
+            <button
+              onClick={handleToggleBackgroundMode}
+              role="switch"
+              aria-checked={backgroundMode}
+              className={`relative w-10 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                backgroundMode
+                  ? 'bg-emerald-500'
+                  : 'bg-[#d0d0d0] dark:bg-dark-circle-bg'
+              }`}
+            >
+              <span
+                className={`absolute top-1/2 -translate-y-1/2 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                  backgroundMode ? 'translate-x-4' : 'translate-x-0'
                 }`}
               />
             </button>
