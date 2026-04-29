@@ -36,7 +36,9 @@ import { consumePendingClaim } from './whatsapp/pendingClaim.js';
 import { getLinkedTelegramUser, getLinkedDiscordUser } from '../services/storage/channelLinks.js';
 import { executeCommand, handleButtonPress } from './commandHandlers.js';
 import { sendCreatedFiles } from './responseHelpers.js';
-import { setCleanupSessionQueue, resolveSlug } from './sessionHelpers.js';
+import { setCleanupSessionQueue, resolveSlug, seedSlugCache } from './sessionHelpers.js';
+import { isExplicitHostedRuntime } from '../config/runtime.js';
+import { enqueueChannelMessage } from '../services/channels/bridgeQueue.js';
 import type {
   ChannelAdapter,
   ChannelMessage,
@@ -319,7 +321,89 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   const { markUserActive } = await import('../services/storage/activeUsers.js');
   markUserActive(slug);
 
+  // ── Production split-runtime fork ──
+  // When this process is the hosted-only half (CRUX_RUNTIME=hosted on Render),
+  // we don't have the user's files / API keys / opencode session — those live
+  // on their laptop. Bridge the message to local for processing instead. If
+  // the laptop isn't online (no SSE subscriber), tell the user via the bot
+  // adapter and stop. In dev (CRUX_RUNTIME unset → unified process) we fall
+  // through to in-process routeApprovedMessage like before.
+  if (isExplicitHostedRuntime() && channelUser?.cruxUserId) {
+    const { delivered } = enqueueChannelMessage(channelUser.cruxUserId, slug, msg);
+    if (delivered) return;
+    await adapter.sendTextMessage(
+      msg.channelUserId,
+      'Your Crux desktop app is offline. Open Crux on your computer and try again.',
+    ).catch((err) => log.warn(`offline-notice send failed: ${(err as Error)?.message}`));
+    return;
+  }
+
   await runWithUserDb(slug, () => routeApprovedMessage(msg, adapter));
+};
+
+// ── Bridged-message entry point (LOCAL runtime) ──
+// Hosted validates channelLink + resolves the Crux user before pushing into
+// the bridge queue, so by the time we get here we already have a trusted
+// (cruxUserId, username) pair from the BridgedChannelMessage envelope. This
+// path skips the prisma-backed CHANNEL_AUTH check (would throw on local
+// since prisma is stubbed there) and the hosted resolveSlug round-trip.
+//
+// What it still does, by design:
+//   • Dedup on rawMessageId — the bridge may redeliver if its SSE listener
+//     reconnects during a flush, and we don't want to re-run a session
+//     creation for the same message.
+//   • ensureApprovedUser to make sure the local channel_pairings row exists
+//     so resolveSession's getUser/bindSession lookups find it.
+//   • markUserActive + runWithUserDb so the rest of the pipeline (commands,
+//     AI session, response delivery) is scoped to the right per-user SQLite.
+export const handleBridgedMessage = async (
+  msg: ChannelMessage,
+  cruxUserId: string,
+  username: string,
+): Promise<void> => {
+  const dedupKey = `${msg.channelType}:${msg.channelUserId}:${msg.rawMessageId}`;
+  if (processedMessages.has(dedupKey)) return;
+  processedMessages.set(dedupKey, Date.now());
+
+  const adapter = adapters.get(msg.channelType);
+  if (!adapter) {
+    log.warn(`Bridged ${msg.channelType} message dropped — no adapter registered on local`);
+    return;
+  }
+
+  // Seed so resolveSlug() inside the pipeline returns immediately without
+  // hitting the (stubbed) prisma client on local.
+  seedSlugCache(cruxUserId, username);
+
+  // First inbound DM creates the local pairing row; subsequent ones refresh
+  // displayName / lastMessageAt. Idempotent.
+  try {
+    await ensureApprovedUser(msg.channelType, msg.channelUserId, msg.displayName, cruxUserId);
+  } catch (err) {
+    log.error(`ensureApprovedUser failed for bridged ${msg.channelType}:${msg.channelUserId}:`, err);
+    return;
+  }
+
+  const { markUserActive } = await import('../services/storage/activeUsers.js');
+  markUserActive(username);
+
+  await runWithUserDb(username, () => routeApprovedMessage(msg, adapter));
+};
+
+// Per-(channel,user) serialized entry — bridge consumer feeds events here
+// instead of calling handleBridgedMessage directly so two messages from the
+// same Discord user don't race each other through session creation.
+export const enqueueBridgedMessage = (
+  msg: ChannelMessage,
+  cruxUserId: string,
+  username: string,
+): void => {
+  const queueKey = `${msg.channelType}:${msg.channelUserId}`;
+  const prev = userQueues.get(queueKey) ?? Promise.resolve();
+  const next = prev.then(() => handleBridgedMessage(msg, cruxUserId, username)).catch((err) => {
+    log.error(`Error processing bridged message from ${queueKey}:`, err);
+  });
+  userQueues.set(queueKey, next);
 };
 
 const routeApprovedMessage = async (
