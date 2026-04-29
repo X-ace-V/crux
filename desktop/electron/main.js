@@ -548,9 +548,33 @@ ipcMain.handle('get-hosted-url', () => HOSTED_URL);
 
 // JWT bridge — wraps the safeStorage-encrypted file at userData/auth.enc.
 // Renderer never sees the file path or the raw blob.
+//
+// Background mode is gated on having a stored JWT: writing one (sign-in) arms
+// the tray + global shortcut if the user opted into background mode; clearing
+// one (sign-out) tears them down regardless of preference. The preference
+// itself stays in preferences.json, so the next sign-in re-arms automatically.
+// This keeps the global shortcut from working for a logged-out user — pressing
+// Cmd/Ctrl+Shift+Space when there's no session would just dump them at the
+// auth wall, which is a misleading affordance.
 ipcMain.handle('jwt-get', () => readJwt());
-ipcMain.handle('jwt-set', (_, token) => writeJwt(token));
-ipcMain.handle('jwt-clear', () => clearJwt());
+ipcMain.handle('jwt-set', (_, token) => {
+  const ok = writeJwt(token);
+  if (ok && getBackgroundMode()) {
+    try { enableBackgroundMode(); } catch (err) {
+      console.warn('[main] enableBackgroundMode after sign-in failed:', err?.message || err);
+    }
+  }
+  return ok;
+});
+ipcMain.handle('jwt-clear', () => {
+  const ok = clearJwt();
+  // Tear down on every sign-out, even if pref is on — the user's not
+  // authenticated anymore, the shortcut/tray must follow.
+  try { disableBackgroundMode(); } catch (err) {
+    console.warn('[main] disableBackgroundMode after sign-out failed:', err?.message || err);
+  }
+  return ok;
+});
 
 // Launch-at-login — Settings UI reads/writes this. openAsHidden only matters
 // on macOS (tray-only launch); ignored elsewhere.
@@ -574,12 +598,20 @@ ipcMain.handle('login-item-set', (_, enabled) => {
 // Background mode — single switch that bundles login-item, tray icon, and the
 // global shortcut. Settings UI flips this; persists to userData/preferences.json
 // so the next launch (cold-start or autolaunched) re-applies the same state.
+//
+// Auth-gated: turning it ON while logged out persists the preference but
+// doesn't actually arm the shortcut/tray — those wait for a JWT to land via
+// jwt-set. This guarantees the shortcut never works pre-login.
 ipcMain.handle('background-mode-get', () => getBackgroundMode());
 ipcMain.handle('background-mode-set', (_, enabled) => {
   try {
     const persisted = setBackgroundMode(!!enabled);
-    if (enabled) enableBackgroundMode();
-    else disableBackgroundMode();
+    if (enabled) {
+      if (readJwt()) enableBackgroundMode();
+      // No JWT? Persist the pref and stop. The next jwt-set will arm.
+    } else {
+      disableBackgroundMode();
+    }
     return !!persisted;
   } catch (err) {
     console.warn('[main] failed to toggle background mode:', err?.message || err);
@@ -1032,6 +1064,14 @@ const bootApp = async () => {
   const launchedHidden = wasLaunchedHidden();
   if (!launchedHidden) {
     createWindow();
+  } else if (!readJwt()) {
+    // Edge case: OS auto-launched us hidden but the user is no longer
+    // authenticated (auth.enc deleted, session revoked from another device,
+    // etc.). A tray-only boot would be invisible AND useless since the
+    // shortcut is JWT-gated below. Force the main window so the user can
+    // re-auth instead of leaving a zombie process.
+    console.log('[main] launched hidden but no JWT — forcing main window for re-auth');
+    createWindow();
   } else {
     console.log('[main] launched hidden — tray-only boot');
   }
@@ -1052,10 +1092,12 @@ const bootApp = async () => {
   // No-op in dev mode.
   startAutoUpdater();
 
-  // Arm the global shortcut + tray now that the backend is healthy. Done at
-  // the very end so the user can't fire the shortcut against a half-booted
-  // system. First-launch default is ON (see preferences.js).
-  if (getBackgroundMode()) {
+  // Arm the global shortcut + tray now that the backend is healthy. Two gates:
+  // user opted into background mode (preferences.json), AND a JWT exists
+  // (so a fresh install / signed-out user never gets a working shortcut).
+  // First-launch default for the pref is ON; the JWT gate keeps things off
+  // until the user actually signs in.
+  if (getBackgroundMode() && readJwt()) {
     enableBackgroundMode();
   }
 };
