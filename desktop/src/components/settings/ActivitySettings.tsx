@@ -59,35 +59,6 @@ const Sparkline = ({ data, color }: { data: number[]; color: string }) => {
   );
 };
 
-/** Filled-area sparkline — visually distinct from the plain line sparkline
- *  so two adjacent cards can carry related data without looking identical.
- *  Used for the Tokens card. */
-const AreaSpark = ({ data, color }: { data: number[]; color: string }) => {
-  if (data.length === 0) return null;
-  const max = Math.max(...data, 1);
-  const w = 56;
-  const h = 18;
-  const step = data.length > 1 ? w / (data.length - 1) : 0;
-  const linePoints = data
-    .map((v, i) => `${(i * step).toFixed(2)},${(h - (v / max) * h).toFixed(2)}`)
-    .join(" ");
-  // Close the polygon down to the baseline so the area fills underneath.
-  const areaPoints = `0,${h} ${linePoints} ${w},${h}`;
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} width={w} height={h}>
-      <polygon points={areaPoints} fill={color} fillOpacity={0.25} />
-      <polyline
-        fill="none"
-        stroke={color}
-        strokeWidth={1.25}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        points={linePoints}
-      />
-    </svg>
-  );
-};
-
 const MiniBars = ({
   data,
   fillStrong,
@@ -122,59 +93,6 @@ const MiniBars = ({
             fill={i === peak ? fillStrong : fillMuted}
           />
         );
-      })}
-    </svg>
-  );
-};
-
-/**
- * Horizontal stacked bar showing the proportional split of total tokens
- * across input / output / reasoning / cache reads. Real data from the usage
- * endpoint — no per-day series needed, so this card stays meaningful even
- * though the backend stores lifetime totals only.
- */
-const TokenSplitBar = ({
-  segments,
-  fillStrong,
-  fillSurface,
-  fillMuted,
-}: {
-  segments: { key: string; value: number }[];
-  fillStrong: string;
-  fillSurface: string;
-  fillMuted: string;
-}) => {
-  const total = segments.reduce((s, x) => s + x.value, 0);
-  if (total <= 0) return null;
-  const w = 76;
-  const h = 8;
-  // 4 distinct shades — input strongest, then output, reasoning, cache muted.
-  const colors: Record<string, string> = {
-    input: fillStrong,
-    output: fillSurface,
-    reasoning: fillMuted,
-    cache: `${fillMuted}80`,
-  };
-  let x = 0;
-  return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
-      {segments.map((seg, i) => {
-        const segW = (seg.value / total) * w;
-        const rect = (
-          <rect
-            key={seg.key}
-            x={x}
-            y={0}
-            width={segW}
-            height={h}
-            fill={colors[seg.key] || fillMuted}
-            // Round only the outermost corners so the segments read as one
-            // continuous bar with subtle internal divisions.
-            rx={i === 0 || i === segments.length - 1 ? 1.5 : 0}
-          />
-        );
-        x += segW;
-        return rect;
       })}
     </svg>
   );
