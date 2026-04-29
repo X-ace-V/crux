@@ -330,7 +330,7 @@ const ForgotPasswordPage = () => {
                             target?.focus();
                           }}
                           className={`w-12 h-14 text-center text-xl font-semibold rounded-xl border bg-white text-black font-family-satoshi outline-none transition-colors shadow-[0px_2px_6px_0px_rgba(0,0,0,0.06)] ${
-                            error ? borderError : 'border-[#C0B6B6] focus:border-[#999]'
+                            error ? borderError : 'border-light-sidebar-stroke focus:border-[#999]'
                           }`}
                         />
                       ))}

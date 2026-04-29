@@ -245,7 +245,7 @@ const StitchCard = ({ app }: McpAppCardProps) => {
     >
       <button
         onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}
-        className={`absolute top-2.5 ${activeTab === 'image' ? 'right-[125px]' : 'right-2.5'} w-8 h-8 flex items-center justify-center rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:bg-black/70 z-30`}
+        className={`absolute top-2.5 ${activeTab === 'image' ? 'right-31.25' : 'right-2.5'} w-8 h-8 flex items-center justify-center rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:bg-black/70 z-30`}
         title={expanded ? 'Collapse' : 'Expand'}
       >
         <img src={expanded ? ShrinkWhite : ExpandWhite} alt="" className="w-3.5 h-3.5 select-none" draggable={false} />

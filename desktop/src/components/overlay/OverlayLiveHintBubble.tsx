@@ -138,7 +138,7 @@ const OverlayLiveHintBubble = () => {
     <div
       ref={elementRef}
       data-overlay-interactive
-      className="pointer-events-auto fixed z-[10000] cursor-grab active:cursor-grabbing font-family-satoshi"
+      className="pointer-events-auto fixed z-10000 cursor-grab active:cursor-grabbing font-family-satoshi"
       style={{
         left: position.x,
         top: position.y,

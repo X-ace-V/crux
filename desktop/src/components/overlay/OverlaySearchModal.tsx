@@ -229,7 +229,7 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
     <>
       {/* Backdrop — click outside to close. Lower z than the modal. */}
       <div
-        className="fixed inset-0 z-[10001] pointer-events-auto"
+        className="fixed inset-0 z-10001 pointer-events-auto"
         data-overlay-interactive
         onClick={onClose}
         // Stop mousedown bubbling so the input pill's draggable doesn't
@@ -239,7 +239,7 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
       <div
         ref={elementRef}
         data-overlay-interactive
-        className="pointer-events-auto fixed z-[10002] font-family-satoshi"
+        className="pointer-events-auto fixed z-10002 font-family-satoshi"
         style={{ left: position.x, top: position.y, width: MODAL_WIDTH, maxWidth: 'calc(100vw - 32px)' }}
         onClick={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
@@ -284,7 +284,7 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
               <div className="flex flex-col gap-0.5">
                 {[...Array(5)].map((_, i) => (
                   <div key={i} className="px-2 py-2">
-                    <div className="h-5 w-full rounded bg-white/[0.04] overflow-hidden relative">
+                    <div className="h-5 w-full rounded bg-white/4 overflow-hidden relative">
                       <div className="absolute inset-0 shimmer" />
                     </div>
                   </div>
@@ -308,7 +308,7 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
                   onClick={() => handlePick(it.id)}
                   onMouseEnter={() => handleHover(it.id)}
                   onMouseLeave={() => setHovered((h) => (h === it.id ? null : h))}
-                  className="group flex flex-col text-left text-sm px-2 py-2 rounded-lg cursor-pointer text-white/90 hover:bg-white/[0.06] transition-colors font-family-satoshi"
+                  className="group flex flex-col text-left text-sm px-2 py-2 rounded-lg cursor-pointer text-white/90 hover:bg-white/6 transition-colors font-family-satoshi"
                 >
                   <div className="flex items-center gap-2">
                     <span className="truncate flex-1 font-family-satoshi">{it.title}</span>
@@ -339,7 +339,7 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
       {/* Delete confirmation — copies the desktop ChatHistoryList dialog verbatim. */}
       {deleteTarget && (
         <div
-          className="fixed inset-0 z-[10003] flex items-center justify-center pointer-events-auto"
+          className="fixed inset-0 z-10003 flex items-center justify-center pointer-events-auto"
           data-overlay-interactive
           onMouseDown={(e) => e.stopPropagation()}
         >
@@ -352,7 +352,7 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
             bg-[#1a1a1a]
             border border-white/10
             shadow-2xl rounded-2xl px-6 py-5
-            min-w-[280px] max-w-[340px]
+            min-w-70 max-w-85
             font-family-satoshi
           ">
             <p className="text-sm font-medium text-white mb-1 text-center font-family-satoshi">

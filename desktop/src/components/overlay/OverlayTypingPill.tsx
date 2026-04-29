@@ -124,7 +124,7 @@ const OverlayTypingPill = () => {
     <div
       ref={containerRef}
       data-overlay-interactive
-      className="pointer-events-auto fixed z-[10001] left-1/2 bottom-6 -translate-x-1/2 font-family-satoshi"
+      className="pointer-events-auto fixed z-10001 left-1/2 bottom-6 -translate-x-1/2 font-family-satoshi"
       style={{ width: PILL_WIDTH, maxWidth: 'calc(100vw - 32px)' }}
     >
       <div

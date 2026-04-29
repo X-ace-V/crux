@@ -100,7 +100,7 @@ const CustomTooltip = ({ active, payload }: any) => {
   if (!active || !payload?.[0]) return null;
   const d = payload[0].payload as FlatSlice & { display: number };
   return (
-    <div className="bg-white/95 dark:bg-[#1a1a1a]/95 border border-light-sidebar-stroke/60 dark:border-[#3E3939]/80 rounded px-2 py-1 backdrop-blur-sm shadow-sm pointer-events-none">
+    <div className="bg-white/95 dark:bg-[#1a1a1a]/95 border border-light-sidebar-stroke/60 dark:border-dark-sidebar-stroke/80 rounded px-2 py-1 backdrop-blur-sm shadow-sm pointer-events-none">
       <p className="text-[10px] leading-tight text-light-text-primary dark:text-white font-family-satoshi whitespace-nowrap">
         {d.label} · {formatTokens(d.value)}
       </p>

@@ -63,7 +63,7 @@ interface PillBarProps {
 }
 
 const PillBar = ({ color, displayPct }: PillBarProps) => (
-  <div className="relative w-full h-6 rounded-full border border-light-sidebar-stroke dark:border-[#3E3939] overflow-hidden bg-transparent">
+  <div className="relative w-full h-6 rounded-full border border-light-sidebar-stroke dark:border-dark-sidebar-stroke overflow-hidden bg-transparent">
     <div
       className="absolute inset-y-0 left-0 transition-all duration-300"
       style={{

@@ -106,7 +106,7 @@ const OverlayMessageBubble = ({ message, compact = true }: OverlayMessageBubbleP
                 arriving so the user can see real-time generation. */}
             {message.isStreaming && (
               <span
-                className="inline-block w-[3px] h-3 ml-0.5 align-baseline bg-white/80 animate-pulse"
+                className="inline-block w-0.75 h-3 ml-0.5 align-baseline bg-white/80 animate-pulse"
                 aria-hidden="true"
               />
             )}

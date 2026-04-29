@@ -19,7 +19,7 @@ const Block = ({ className = "" }: { className?: string }) => (
 
 const PillBlock = ({ className = "" }: { className?: string }) => (
   <div
-    className={`h-6 rounded-full border border-light-sidebar-stroke dark:border-[#3E3939] ${SKELETON_BG} ${className}`}
+    className={`h-6 rounded-full border border-light-sidebar-stroke dark:border-dark-sidebar-stroke ${SKELETON_BG} ${className}`}
   >
     <div className="absolute inset-0 shimmer" />
   </div>

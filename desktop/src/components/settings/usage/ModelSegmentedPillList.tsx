@@ -86,7 +86,7 @@ const SegmentedPill = ({
 
   return (
     <div
-      className="relative w-full h-7 rounded-full border border-light-sidebar-stroke dark:border-[#3E3939] overflow-hidden bg-transparent"
+      className="relative w-full h-7 rounded-full border border-light-sidebar-stroke dark:border-dark-sidebar-stroke overflow-hidden bg-transparent"
       title={`${formatTokens(modelTotal)} / ${formatTokens(grandTotal)} (${realPct}%)`}
     >
       <div

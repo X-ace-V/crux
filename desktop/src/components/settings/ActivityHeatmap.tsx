@@ -290,7 +290,7 @@ const ActivityHeatmap = () => {
 
           {hover && createPortal(
             <div
-              className="pointer-events-none fixed z-[10000] px-2 py-1 rounded-md text-[11px] font-family-satoshi bg-black text-white dark:bg-white dark:text-black shadow-lg whitespace-nowrap"
+              className="pointer-events-none fixed z-10000 px-2 py-1 rounded-md text-[11px] font-family-satoshi bg-black text-white dark:bg-white dark:text-black shadow-lg whitespace-nowrap"
               style={{
                 left: Math.min(Math.max(hover.clientX, 110), window.innerWidth - 110),
                 top: hover.clientY - 8,

@@ -110,11 +110,11 @@ const ProgressDots = ({
 }) => {
   const total = 8;
   return (
-    <div className="flex items-center gap-[3px]">
+    <div className="flex items-center gap-0.75">
       {Array.from({ length: total }).map((_, i) => (
         <div
           key={i}
-          className="w-[5px] h-[14px] rounded-[1px]"
+          className="w-1.25 h-3.5 rounded-[1px]"
           style={{ backgroundColor: i < filled ? fillStrong : fillMuted }}
         />
       ))}
@@ -138,8 +138,8 @@ interface SectionProps {
 }
 
 const Section = ({ label, value, unit, subline, visual, valueNode }: SectionProps) => (
-  <div className="flex flex-col justify-between gap-2.5 px-5 py-3.5 min-h-[108px] min-w-0">
-    <p className="text-[10.5px] uppercase tracking-[0.1em] text-light-text-secondary dark:text-dark-text-secondary">
+  <div className="flex flex-col justify-between gap-2.5 px-5 py-3.5 min-h-27 min-w-0">
+    <p className="text-[10.5px] uppercase tracking-widest text-light-text-secondary dark:text-dark-text-secondary">
       {label}
     </p>
 
@@ -170,10 +170,10 @@ const PanelGroup = ({ children }: { children: React.ReactNode }) => (
   <div
     className="
       relative rounded-2xl overflow-hidden font-family-satoshi
-      bg-white dark:bg-[#212121]
+      bg-white dark:bg-dark-input
       shadow-[0_1px_3px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04)]
       dark:shadow-none
-      border border-black/[0.04] dark:border-white/[0.04]
+      border border-black/4 dark:border-white/4
     "
   >
     {children}
@@ -356,11 +356,11 @@ const ActivitySettings = () => {
           ? `${formatDateShort(streakRange.start)} - ${formatDateShort(streakRange.end)}`
           : "No streak yet",
         visual: (
-          <div className="flex items-center gap-[2px]">
+          <div className="flex items-center gap-0.5">
             {Array.from({ length: Math.min(longest, 10) }).map((_, i) => (
               <div
                 key={i}
-                className="w-[3px] h-[18px] rounded-[1px]"
+                className="w-0.75 h-4.5 rounded-[1px]"
                 style={{ backgroundColor: accent.strong }}
               />
             ))}
@@ -419,7 +419,7 @@ const ActivitySettings = () => {
 
       {/* Top panel — 4 sections divided by hairlines */}
       <PanelGroup>
-        <div className="relative grid grid-cols-4 divide-x divide-black/[0.06] dark:divide-white/[0.06]">
+        <div className="relative grid grid-cols-4 divide-x divide-black/6 dark:divide-white/6">
           <Section
             label="Messages"
             value={cards.messages.value}
@@ -453,7 +453,7 @@ const ActivitySettings = () => {
           date range fits on a single line. */}
       <div className="mt-3">
         <PanelGroup>
-          <div className="relative grid grid-cols-5 divide-x divide-black/[0.06] dark:divide-white/[0.06]">
+          <div className="relative grid grid-cols-5 divide-x divide-black/6 dark:divide-white/6">
             <div className="col-span-2">
               <Section
                 label="Longest streak"
