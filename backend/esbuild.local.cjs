@@ -72,27 +72,38 @@ const FORBIDDEN_PATHS = [
   '/routes/admin/',
   '/routes/auth/',
   '/routes/hosted.ts',
+  '/routes/channels/bridge.ts',     // hosted-only — registers Postgres-backed bridge route handlers
   '/services/analytics/writer.ts',
   '/services/analytics/buffer.ts',
   '/services/analytics/client.ts',
   '/services/analytics/maintenance.ts',
   '/services/analytics/discordAlert.ts',
   '/services/analytics/eventSummarizer.ts',
-  '/services/storage/channelLinks.ts',
   '/services/email/',
   '/auth/auth.ts',
   '/auth/authMiddleware.ts',
-  '/channels/channelRouter.ts',
-  '/channels/channelProgress.ts',
-  '/channels/pairingStore.ts',
-  '/channels/sessionHelpers.ts',
-  '/channels/responseFormatter.ts',
-  '/channels/responseHelpers.ts',
-  '/channels/commandHandlers.ts',
-  '/channels/commandParser.ts',
-  '/channels/telegram/',
-  '/channels/discord/',
-  '/channels/whatsapp/',
+  // Bot adapters bring in baileys / discord.js / telegraf — must stay
+  // hosted-only forever. The local backend talks to bots via the bridge.
+  // File-level exclusions (not whole dirs) so safe siblings — like
+  // whatsapp/pendingClaim.ts which channelRouter's auth strategy reads —
+  // can ship in the local bundle.
+  '/channels/telegram/telegramService.ts',
+  '/channels/telegram/telegramConfig.ts',
+  '/channels/discord/discordService.ts',
+  '/channels/discord/discordConfig.ts',
+  '/channels/whatsapp/whatsappService.ts',
+  // Note: channelRouter.ts, channelProgress.ts, pairingStore.ts,
+  // sessionHelpers.ts, commandHandlers.ts, commandParser.ts,
+  // responseFormatter.ts, responseHelpers.ts USED to live here. They were
+  // either prisma-optional-refactored (pairingStore, sessionHelpers) or
+  // never actually imported Prisma — they got swept into FORBIDDEN_PATHS
+  // alongside the bot adapters in the original hosted-only design. Now
+  // that channels are processed locally via the bridge consumer, the
+  // local bundle needs them — they're allowed through.
+  // services/storage/channelLinks.ts is also reachable on the local side
+  // (statically imported by channelRouter for hosted-only auth strategies);
+  // it gets a swap-stub below rather than a hard block so the import
+  // resolves but any accidental call throws.
 ];
 
 // Path-substring → replacement path. When a resolved file path ends with the
@@ -101,9 +112,17 @@ const FORBIDDEN_PATHS = [
 // MUST keep working in the local bundle (just with reduced behavior).
 const SWAP_MAP = {
   '/lib/prisma.ts': path.resolve(__dirname, 'lib/prisma.local-stub.ts'),
-  '/channels/channelRouter.ts': path.resolve(__dirname, 'channels/channelRouter.local-stub.ts'),
-  '/channels/channelProgress.ts': path.resolve(__dirname, 'channels/channelProgress.local-stub.ts'),
-  // connectors.ts now self-dispatches by runtime — no swap needed.
+  // channelLinks is the Postgres master record of who-is-linked. The local
+  // bundle's channelRouter statically imports its hosted-only auth helpers
+  // (getLinkedTelegramUser / getLinkedDiscordUser) — these are never called
+  // on the local side because handleBridgedMessage skips CHANNEL_AUTH, but
+  // the import has to resolve. The stub throws if any export is actually
+  // invoked so a routing bug surfaces fast instead of pretending to work.
+  '/services/storage/channelLinks.ts': path.resolve(__dirname, 'services/storage/channelLinks.local-stub.ts'),
+  // channelRouter.ts and channelProgress.ts USED to be swapped to no-op
+  // stubs here. Now that the local bundle runs the real channel pipeline
+  // (driven by the bridge consumer), the real modules are bundled in.
+  // connectors.ts and pairingStore.ts self-dispatch by runtime — no swap needed.
 };
 
 const forbiddenImportsPlugin = {

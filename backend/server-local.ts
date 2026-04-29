@@ -46,6 +46,11 @@ import { markAllSessionsDirty } from './services/ai/dailySummary.js';
 import { startSummarySweeper, stopSummarySweeper } from './services/ai/summarySweeper.js';
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 import { startLocalOauthDrain, stopLocalOauthDrain } from './services/mcp/localOauthDrain.js';
+import { startChannelBridgeConsumer, stopChannelBridgeConsumer } from './services/channels/bridgeConsumer.js';
+import { registerAdapter } from './channels/channelRouter.js';
+import { RemoteChannelAdapter } from './channels/remoteAdapter.js';
+import { getBootstrapToken } from './auth/localTokenValidator.js';
+import { HOSTED_URL } from './config/hostedUrl.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
 import { event, errorTracker, recordHttp, flushAnalyticsNow } from './services/analytics/index.js';
 import { validateLocalToken } from './auth/localTokenValidator.js';
@@ -243,6 +248,26 @@ startPortReconciler();
 // /api/internal/set-token (or CRUX_INITIAL_JWT at spawn).
 startLocalOauthDrain();
 
+// ── Channels bridge consumer + remote adapters ──
+// Inbound DMs from Discord/Telegram/WhatsApp arrive on hosted (the bot
+// adapters have to live there for 24/7 gateway connections), are validated
+// against the Postgres channelLink table, and pushed onto a per-user
+// bridge queue. The consumer here long-polls SSE on hosted to receive
+// each event and dispatches it into the local channel pipeline.
+//
+// Replies (sendTextMessage / sendTypingIndicator / etc.) flow back via
+// the RemoteChannelAdapter — one per channelType — which POSTs to
+// /api/channels/bridge/reply on hosted and lets the real bot adapter
+// dispatch over the gateway.
+const remoteAdapterOpts = {
+  hostedBaseUrl: HOSTED_URL,
+  getBearerToken: () => getBootstrapToken(),
+};
+registerAdapter(new RemoteChannelAdapter({ channelType: 'discord',  ...remoteAdapterOpts }));
+registerAdapter(new RemoteChannelAdapter({ channelType: 'telegram', ...remoteAdapterOpts }));
+registerAdapter(new RemoteChannelAdapter({ channelType: 'whatsapp', ...remoteAdapterOpts }));
+startChannelBridgeConsumer();
+
 setLoggerErrorHandler((err, ctx) => {
   errorTracker.capture(err, { route: ctx.tag });
 });
@@ -264,6 +289,7 @@ const gracefulShutdown = async (signal: string) => {
   stopPortReconciler();
   stopSummarySweeper();
   stopLocalOauthDrain();
+  stopChannelBridgeConsumer();
   // Forwarder's onFlush dumps the in-memory buffer to the JSONL queue file
   // so nothing is lost between runs.
   await flushAnalyticsNow();

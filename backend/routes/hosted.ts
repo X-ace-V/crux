@@ -19,6 +19,7 @@ import {
 import { oauthDrainRoute } from './mcp/drain.js';
 import { analyticsEventsRoute, analyticsErrorsRoute } from './analytics.js';
 import { registerChannelRoutes } from './channels.js';
+import { registerChannelBridgeRoutes } from './channels/bridge.js';
 import { registerPairRoutes } from './pair.js';
 import { registerBillingRoutes } from './billing.js';
 import { rl } from '../middleware/rateLimit.js';
@@ -50,6 +51,10 @@ export const registerHostedRoutes = (fastify: FastifyInstance): void => {
 
   // ── Channels (TG/Discord/WA bot tokens, 24/7 presence, public webhooks) ──
   registerChannelRoutes(fastify);
+
+  // ── Channels bridge — local backend long-polls for inbound messages here
+  // and POSTs replies back. Hosted bot adapters dispatch the actual wire I/O. ──
+  registerChannelBridgeRoutes(fastify);
 
   // ── Billing (Dodo checkout + webhook) ──
   registerBillingRoutes(fastify);

@@ -90,6 +90,14 @@ const isChannelOauthCallbackRoute = (requestUrl: string): boolean => {
   return requestUrl.startsWith('/api/channels/discord/oauth/callback');
 };
 
+// Channel bridge endpoints used by the user's local backend, authenticated
+// via the hosted-issued JWT (same primitive as /api/mcp/oauth/drain). The
+// route handlers verify the bearer token themselves — bypass the better-auth
+// session-cookie gate.
+const isChannelBridgeRoute = (requestUrl: string): boolean => {
+  return requestUrl.startsWith('/api/channels/bridge/');
+};
+
 const isMcpOauthDrainRoute = (requestUrl: string): boolean => {
   return requestUrl === '/api/mcp/oauth/drain' || requestUrl.startsWith('/api/mcp/oauth/drain?');
 };
@@ -128,6 +136,7 @@ const shouldRequireApiAuth = (requestUrl: string): boolean => {
   if (isChromeMcpProxyRoute(requestUrl)) return false;
   if (isMcpOauthCallbackRoute(requestUrl)) return false;
   if (isChannelOauthCallbackRoute(requestUrl)) return false; // discord.com → us, no cookie; state param authenticates
+  if (isChannelBridgeRoute(requestUrl)) return false; // local backend uses Bearer JWT
   if (isMcpOauthDrainRoute(requestUrl)) return false; // local backend uses Bearer JWT, not session cookie
   if (isAnalyticsIngestRoute(requestUrl)) return false; // same — local forwarder uses Bearer JWT
   if (isInternalRoute(requestUrl)) return false;     // localhost-only, called by opencode plugin subprocess
