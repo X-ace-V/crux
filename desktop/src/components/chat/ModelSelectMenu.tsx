@@ -466,9 +466,14 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
   const hoverColor = isDark ? 'hover:bg-accent-dark-tint' : 'hover:bg-accent-tint';
   const hoverBg = isDark ? 'bg-accent-dark-surface' : 'bg-accent-tint';
 
+  // When availableProviderIds is undefined (providers not yet fetched, OR
+  // the fetch failed and the catch silently left state at null), DON'T fall
+  // back to the full hardcoded list — that lies to the user about what's
+  // actually configured. Show empty so the "Add an API key in Settings"
+  // empty state below renders correctly.
   const filteredProviders = availableProviderIds
     ? MODEL_PROVIDERS.filter((p) => availableProviderIds.includes(p.id))
-    : MODEL_PROVIDERS;
+    : [];
 
   const imageGenOptions = getAvailableImageGenOptions(availableProviderIds || []);
   const showImageGenSelector = imageGenOptions.length >= 2 && !!onSelectImageModel;

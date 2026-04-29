@@ -353,6 +353,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       setAvailableProviders(providers);
     } catch (err) {
       console.error('[Cowork] Failed to fetch providers:', err);
+      // Transition out of the null "loading" state on failure too — otherwise
+      // downstream components (ModelSelectMenu) treat undefined as "show all"
+      // and display every provider as if configured. Empty array reflects
+      // reality: we have no confirmed keys for this user on this machine.
+      setAvailableProviders([]);
     }
   }, []);
 
