@@ -15,10 +15,13 @@ const DAYS_PER_WEEK = 7;
 const CELL_SIZE = 15;
 const CELL_GAP = 4;
 const LEGEND_CELL_SIZE = 11;
+// Right-side padding inside the SVG so the last month label (Jul / Jun)
+// doesn't get clipped by viewBox bounds.
+const RIGHT_LABEL_PAD = 24;
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 type Half = 1 | 2;
-const HALF_RANGE_LABEL: Record<Half, string> = { 1: "Jan–Jun", 2: "Jul–Dec" };
+const HALF_RANGE_LABEL: Record<Half, string> = { 1: "Jan-Jun", 2: "Jul-Dec" };
 const halfFor = (month: number): Half => (month <= 5 ? 1 : 2);
 
 // Absolute thresholds tuned for AI-chat intensity, not GitHub commits.
@@ -180,7 +183,7 @@ const ActivityHeatmap = () => {
   const MONTH_ROW_HEIGHT = 14; // top gutter for Jan/Feb/… labels
   const gridWidth = WEEKS * cellStride - CELL_GAP;
   const gridHeight = DAYS_PER_WEEK * cellStride - CELL_GAP;
-  const svgWidth = LABEL_COL_WIDTH + gridWidth;
+  const svgWidth = LABEL_COL_WIDTH + gridWidth + RIGHT_LABEL_PAD;
   const svgHeight = MONTH_ROW_HEIGHT + gridHeight;
 
   const emptyCellFill = theme === "dark" ? "#2a2a2a" : "#ebebeb";
@@ -193,7 +196,7 @@ const ActivityHeatmap = () => {
   return (
     <div>
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-        <p className="text-sm font-medium text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
+        <p className="text-xs font-normal text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
           {subtitleText}
         </p>
         {showYearPicker && (
@@ -226,11 +229,16 @@ const ActivityHeatmap = () => {
       </div>
 
       <div>
-        <div className="relative w-full" onMouseLeave={() => setHover(null)}>
+        {/* w-fit (not w-full) so the wrapper shrinks to the SVG's natural
+            width — that lets `justify-end` on the legend align to the
+            heatmap's right edge instead of the outer container's. */}
+        <div className="relative w-fit" onMouseLeave={() => setHover(null)}>
           <svg
             viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+            width={svgWidth}
+            height={svgHeight}
             preserveAspectRatio="xMinYMid meet"
-            className="w-full h-auto block"
+            className="block max-w-full"
             style={{ fontFamily: "Satoshi, sans-serif" }}
           >
             {/* Month labels */}
@@ -296,8 +304,11 @@ const ActivityHeatmap = () => {
             document.body,
           )}
 
-          {/* Legend */}
-          <div className="flex items-center justify-end gap-1.5 mt-3 text-[10px] text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
+          {/* Legend — sits directly under the heatmap, right-aligned with the
+              grid edge. `pr-6` matches RIGHT_LABEL_PAD so the trailing "More"
+              lands inside the grid's right edge (where Jul label sits) rather
+              than poking out past the wrapper. */}
+          <div className="flex items-center justify-end gap-1.5 mt-1 pr-6 text-[10px] text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
             <span>Less</span>
             {LEVEL_OPACITIES.map((op, i) => (
               <div
