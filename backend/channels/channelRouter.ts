@@ -38,7 +38,7 @@ import { executeCommand, handleButtonPress } from './commandHandlers.js';
 import { sendCreatedFiles } from './responseHelpers.js';
 import { setCleanupSessionQueue, resolveSlug, seedSlugCache } from './sessionHelpers.js';
 import { isExplicitHostedRuntime } from '../config/runtime.js';
-import { enqueueChannelMessage } from '../services/channels/bridgeQueue.js';
+import { enqueueChannelMessage, getSubscriberRegistry } from '../services/channels/bridgeQueue.js';
 import type {
   ChannelAdapter,
   ChannelMessage,
@@ -331,6 +331,16 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   if (isExplicitHostedRuntime() && channelUser?.cruxUserId) {
     const { delivered } = enqueueChannelMessage(channelUser.cruxUserId, slug, msg);
     if (delivered) return;
+    // Print the cruxUserId we tried to deliver to AND the cruxUserIds that ARE
+    // currently subscribed. If our target is missing entirely → SSE consumer
+    // never connected (check local logs for CHAN-BRIDGE-LOCAL). If others are
+    // present but ours isn't → channelLink.cruxUserId no longer matches the
+    // logged-in account's userId (stale link row, re-pair to fix).
+    const registry = getSubscriberRegistry();
+    log.warn(
+      `bridge offline-notice: target=${channelUser.cruxUserId} slug=${slug} ` +
+      `subscribers=[${registry.subscribers.map((s) => s.cruxUserId).join(',') || 'none'}]`,
+    );
     await adapter.sendTextMessage(
       msg.channelUserId,
       'Your Crux desktop app is offline. Open Crux on your computer and try again.',

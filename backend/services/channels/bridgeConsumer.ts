@@ -65,7 +65,7 @@ const consumeStream = async (token: string): Promise<void> => {
 
   abortController = new AbortController();
   const url = `${HOSTED_URL.replace(/\/$/, '')}/api/channels/bridge/subscribe`;
-  log.info(`opening channel bridge stream → ${url}`);
+  log.info(`opening channel bridge stream → ${url} as ${claims.slug} (userId=${claims.userId})`);
 
   const response = await fetch(url, {
     method: 'GET',

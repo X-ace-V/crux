@@ -19,6 +19,7 @@ import {
   drainChannelMessages,
   subscribeChannelDeliveries,
   evictSubscribersForUser,
+  getSubscriberRegistry,
   type BridgedChannelMessage,
 } from '../../services/channels/bridgeQueue.js';
 import { getAdapter } from '../../channels/channelRouter.js';
@@ -100,7 +101,7 @@ const subscribeRoute = (req: FastifyRequest, reply: FastifyReply): void => {
   req.raw.on('close', teardown);
   req.raw.on('error', teardown);
 
-  log.info(`channel bridge stream open for ${claims.slug}`);
+  log.info(`channel bridge stream open for ${claims.slug} (userId=${claims.userId})`);
 };
 
 // ── Reply payloads ──
@@ -227,7 +228,36 @@ const replyRoute = async (req: FastifyRequest, reply: FastifyReply): Promise<voi
   }
 };
 
+// One-shot view of the bridge state for the calling user. Returns whether
+// THIS user's cruxUserId currently has a registered SSE listener on hosted —
+// the single fact needed to disentangle "app says offline but app is on".
+// Same JWT auth as subscribe/reply.
+const debugRoute = (req: FastifyRequest, reply: FastifyReply): void => {
+  const token = readBearer(req);
+  if (!token) {
+    reply.code(401).send({ error: 'Bearer token required' });
+    return;
+  }
+  const claims = verifyLocalToken(token);
+  if (!claims) {
+    reply.code(401).send({ error: 'Invalid or expired token' });
+    return;
+  }
+  const registry = getSubscriberRegistry();
+  const mine = registry.subscribers.find((s) => s.cruxUserId === claims.userId);
+  reply.send({
+    userId: claims.userId,
+    slug: claims.slug,
+    selfSubscribed: !!mine,
+    selfListenerCount: mine?.listenerCount ?? 0,
+    totalSubscribers: registry.subscribers.length,
+    subscribers: registry.subscribers,
+    queues: registry.queues,
+  });
+};
+
 export const registerChannelBridgeRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/channels/bridge/subscribe', { config: { rateLimit: false } }, subscribeRoute);
   fastify.post('/api/channels/bridge/reply', { config: { rateLimit: rl('write') } }, replyRoute);
+  fastify.get('/api/channels/bridge/_debug', { config: { rateLimit: rl('read') } }, debugRoute);
 };

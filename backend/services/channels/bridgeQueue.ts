@@ -133,6 +133,28 @@ export const hasActiveSubscriber = (cruxUserId: string): boolean => {
 };
 
 /**
+ * Snapshot of who is currently subscribed and queue sizes. Read-only; safe to
+ * expose on a debug endpoint. Used to disentangle "app says offline but app is
+ * on" — if the user's cruxUserId is in `subscribers` the SSE bridge is healthy
+ * and the offline-notice came from a cruxUserId-key mismatch (stale channelLink
+ * row); if it's not, the SSE consumer never connected.
+ */
+export const getSubscriberRegistry = (): {
+  subscribers: Array<{ cruxUserId: string; listenerCount: number }>;
+  queues: Array<{ cruxUserId: string; pending: number }>;
+} => {
+  const subscribers = Array.from(listeners.entries()).map(([cruxUserId, set]) => ({
+    cruxUserId,
+    listenerCount: set.size,
+  }));
+  const queueSnapshot = Array.from(queues.entries()).map(([cruxUserId, q]) => ({
+    cruxUserId,
+    pending: q.length,
+  }));
+  return { subscribers, queues: queueSnapshot };
+};
+
+/**
  * Forcibly drop all subscribers for a user. Used when a newer connection
  * supersedes an older one (latest-wins policy) so the older device stops
  * receiving messages addressed to the user.
