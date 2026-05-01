@@ -14,20 +14,6 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('WHATSAPP');
 
-// Baileys uses pino-style logging where the first arg is usually a structured
-// payload (Error / context object) and subsequent args are the message string.
-// Plain spread into our string-coercing logger turned the payload into
-// `[object Object]` — losing the actual error info. Serialize each arg into
-// something readable so the failure cause shows up in Render logs.
-const formatBaileysArgs = (args: any[]): string => {
-  return args.map((a) => {
-    if (a == null) return String(a);
-    if (typeof a === 'string' || typeof a === 'number' || typeof a === 'boolean') return String(a);
-    if (a instanceof Error) return a.stack ? `${a.message}\n${a.stack}` : a.message;
-    try { return JSON.stringify(a); } catch { return '[unserializable]'; }
-  }).join(' ');
-};
-
 // ── Reconnect Configuration ──
 const LOGOUT_RECONNECT_DELAY_MS = 1_500;
 const RECONNECT_BASE_DELAY_MS = 1_000;
@@ -133,15 +119,15 @@ export class WhatsAppService implements ChannelAdapter {
         level: 'silent',
         info: () => {},
         debug: () => {},
-        warn: (...args: any[]) => log.warn(`Baileys: ${formatBaileysArgs(args)}`),
-        error: (...args: any[]) => log.error(`Baileys: ${formatBaileysArgs(args)}`),
+        warn: (...args: any[]) => log.warn('Baileys:', ...args),
+        error: (...args: any[]) => log.error('Baileys:', ...args),
         trace: () => {},
         child: () => ({
           level: 'silent',
           info: () => {},
           debug: () => {},
-          warn: (...args: any[]) => log.warn(`Baileys: ${formatBaileysArgs(args)}`),
-          error: (...args: any[]) => log.error(`Baileys: ${formatBaileysArgs(args)}`),
+          warn: (...args: any[]) => log.warn('Baileys:', ...args),
+          error: (...args: any[]) => log.error('Baileys:', ...args),
           trace: () => {},
           child: () => ({}),
         }),

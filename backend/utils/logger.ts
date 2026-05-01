@@ -30,6 +30,7 @@
 // logger appends a plain-text mirror of every printed line to that path.
 import * as fs from 'fs'; // [trace]
 import * as path from 'path'; // [trace]
+import { inspect } from 'util';
 
 let traceFileStream: fs.WriteStream | null = null; // [trace]
 const initTraceFile = () => { // [trace]
@@ -146,6 +147,35 @@ const redact = (value: any, depth = 0): any => {
 
 const redactArgs = (args: any[]): any[] => args.map((a) => redact(a));
 
+// Coerce any log arg to a readable string. Plain `String(obj)` returns
+// "[object Object]" — useless when something throws or when libraries (Baileys,
+// fetch, prisma) hand us structured payloads. This handles the common shapes:
+//   - primitives → as-is
+//   - Error → "<name>: <message>" + stack
+//   - other objects/arrays → JSON.stringify, falling back when circular
+//   - functions → "[Function: <name>]"
+const formatArg = (a: any): string => {
+  if (a === null) return 'null';
+  if (a === undefined) return 'undefined';
+  const t = typeof a;
+  if (t === 'string') return a;
+  if (t === 'number' || t === 'boolean' || t === 'bigint') return String(a);
+  if (t === 'function') return `[Function: ${a.name || 'anonymous'}]`;
+  if (a instanceof Error) {
+    const head = `${a.name || 'Error'}: ${a.message || ''}`.trim();
+    return a.stack ? `${head}\n${a.stack}` : head;
+  }
+  try {
+    return JSON.stringify(a);
+  } catch {
+    // Circular ref or BigInt deep inside — fall back to util.inspect
+    try { return inspect(a, { depth: 3, breakLength: Infinity }); }
+    catch { return '[unserializable]'; }
+  }
+};
+
+const formatArgs = (args: any[]): string[] => args.map(formatArg);
+
 // ── Lazy-eval support ──
 // If a single function arg is passed, only call it when the level is enabled.
 // This avoids paying for JSON.stringify(huge) in production where the line won't print.
@@ -173,37 +203,38 @@ export const createLogger = (tag: string): Logger => {
   return {
     debug(...args: any[]) {
       if (getLevel() > LEVELS.debug) return;
-      const resolved = redactArgs(resolveArgs(args));
-      console.debug(`${ansi.gray}[${tag}]`, ...resolved, ansi.reset);
+      const formatted = formatArgs(redactArgs(resolveArgs(args)));
+      console.debug(`${ansi.gray}[${tag}]`, formatted.join(' '), ansi.reset);
+      writeTraceFile('debug', tag, formatted); // [trace]
     },
     info(...args: any[]) {
       if (getLevel() > LEVELS.info) return;
-      const resolved = redactArgs(resolveArgs(args));
-      console.log(prefix, ...resolved);
-      writeTraceFile('info', tag, resolved.map(String)); // [trace]
+      const formatted = formatArgs(redactArgs(resolveArgs(args)));
+      console.log(prefix, formatted.join(' '));
+      writeTraceFile('info', tag, formatted); // [trace]
     },
     success(...args: any[]) {
       if (getLevel() > LEVELS.info) return;
-      const resolved = redactArgs(resolveArgs(args));
-      console.log(prefix, `${ansi.green}${resolved.map(String).join(' ')}${ansi.reset}`);
-      writeTraceFile('info', tag, resolved.map(String)); // [trace]
+      const formatted = formatArgs(redactArgs(resolveArgs(args)));
+      console.log(prefix, `${ansi.green}${formatted.join(' ')}${ansi.reset}`);
+      writeTraceFile('info', tag, formatted); // [trace]
     },
     warn(...args: any[]) {
       if (getLevel() > LEVELS.warn) return;
-      const resolved = redactArgs(resolveArgs(args));
-      console.warn(prefix, `${ansi.yellow}${resolved.map(String).join(' ')}${ansi.reset}`);
-      writeTraceFile('warn', tag, resolved.map(String)); // [trace]
+      const formatted = formatArgs(redactArgs(resolveArgs(args)));
+      console.warn(prefix, `${ansi.yellow}${formatted.join(' ')}${ansi.reset}`);
+      writeTraceFile('warn', tag, formatted); // [trace]
     },
     startup(...args: any[]) {
-      const resolved = redactArgs(resolveArgs(args));
-      console.log(prefix, `${ansi.cyan}${resolved.map(String).join(' ')}${ansi.reset}`);
-      writeTraceFile('startup', tag, resolved.map(String)); // [trace]
+      const formatted = formatArgs(redactArgs(resolveArgs(args)));
+      console.log(prefix, `${ansi.cyan}${formatted.join(' ')}${ansi.reset}`);
+      writeTraceFile('startup', tag, formatted); // [trace]
     },
     error(...args: any[]) {
       if (getLevel() > LEVELS.error) return;
-      const resolved = redactArgs(resolveArgs(args));
-      console.error(prefix, `${ansi.red}${resolved.map(String).join(' ')}${ansi.reset}`);
-      writeTraceFile('error', tag, resolved.map(String)); // [trace]
+      const formatted = formatArgs(redactArgs(resolveArgs(args)));
+      console.error(prefix, `${ansi.red}${formatted.join(' ')}${ansi.reset}`);
+      writeTraceFile('error', tag, formatted); // [trace]
 
       // Auto-forward any Error instances to the registered handler (e.g. errorTracker.capture).
       // We scan the *original* args (not the redacted ones) so the Error object — and its stack —
