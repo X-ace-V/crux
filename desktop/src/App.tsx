@@ -47,18 +47,25 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-// Routes `crux://set-password?token=…` clicks into the renderer. Must be
-// mounted inside <BrowserRouter> and outside any auth gate so it works from
-// any screen (including the pre-auth signup flow).
+// Routes `crux://*` deep links into the renderer. Must be mounted inside
+// <BrowserRouter> and outside any auth gate so it works from any screen
+// (including the pre-auth signup flow).
 function DeepLinkRouter() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const cleanup = window.electronAPI?.onDeepLinkSetPassword?.((token) => {
+    const cleanupSetPassword = window.electronAPI?.onDeepLinkSetPassword?.((token) => {
       if (!token) return;
       navigate(`/auth/set-password?token=${encodeURIComponent(token)}`, { replace: true });
     });
-    return () => cleanup?.();
+    const cleanupTelegramAuth = window.electronAPI?.onDeepLinkTelegramAuth?.((token) => {
+      if (!token) return;
+      navigate(`/telegram-auth/${encodeURIComponent(token)}`, { replace: true });
+    });
+    return () => {
+      cleanupSetPassword?.();
+      cleanupTelegramAuth?.();
+    };
   }, [navigate]);
 
   return null;

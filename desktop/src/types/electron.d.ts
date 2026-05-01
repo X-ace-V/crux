@@ -25,6 +25,7 @@ interface ElectronAPI {
   getBackgroundMode?: () => Promise<boolean>;
   setBackgroundMode?: (enabled: boolean) => Promise<boolean>;
   onDeepLinkSetPassword?: (callback: (token: string) => void) => () => void;
+  onDeepLinkTelegramAuth?: (callback: (token: string) => void) => () => void;
 }
 
 interface Window {

@@ -157,6 +157,10 @@ const showOverlayFromBackground = () => {
 // Holds a set-password token that arrived via deep link before the renderer
 // was ready to receive it (cold-start case). Replayed on did-finish-load.
 let pendingSetPasswordToken = null;
+// Same pattern for telegram-auth tokens — when crux://telegram-auth/<token>
+// fires before the React app has mounted, we stash the token and replay once
+// did-finish-load lands so the renderer can navigate into TelegramAuthPage.
+let pendingTelegramAuthToken = null;
 
 const sendSetPasswordToken = (token) => {
   if (!mainWindow || mainWindow.isDestroyed()) {
@@ -164,6 +168,19 @@ const sendSetPasswordToken = (token) => {
     return;
   }
   const deliver = () => mainWindow.webContents.send('deep-link-set-password', token);
+  if (mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.once('did-finish-load', deliver);
+  } else {
+    deliver();
+  }
+};
+
+const sendTelegramAuthToken = (token) => {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    pendingTelegramAuthToken = token;
+    return;
+  }
+  const deliver = () => mainWindow.webContents.send('deep-link-telegram-auth', token);
   if (mainWindow.webContents.isLoading()) {
     mainWindow.webContents.once('did-finish-load', deliver);
   } else {
@@ -204,6 +221,16 @@ const handleDeepLink = (url) => {
   if (action === 'set-password') {
     const token = parsed.searchParams.get('token');
     if (token) sendSetPasswordToken(token);
+    return;
+  }
+
+  // crux://telegram-auth/<token> — fired by api.crux.org.in/auth/callback when
+  // a Telegram bot link is clicked in the browser. The token is in the path,
+  // not the query string, so it parses out as parsed.pathname.
+  if (action === 'telegram-auth') {
+    const token = parsed.pathname.replace(/^\/+/, '').split(/[/?#]/)[0];
+    if (token) sendTelegramAuthToken(token);
+    return;
   }
 };
 
@@ -366,12 +393,16 @@ function createWindow() {
   });
 
   // Cold-start deep-link replay — OS-launched `crux://set-password?token=…`
-  // arrives before the renderer has mounted, so we queue it and flush once the
-  // first load finishes.
+  // and `crux://telegram-auth/<token>` arrive before the renderer has mounted,
+  // so we queue them and flush once the first load finishes.
   mainWindow.webContents.once('did-finish-load', () => {
     if (pendingSetPasswordToken) {
       mainWindow.webContents.send('deep-link-set-password', pendingSetPasswordToken);
       pendingSetPasswordToken = null;
+    }
+    if (pendingTelegramAuthToken) {
+      mainWindow.webContents.send('deep-link-telegram-auth', pendingTelegramAuthToken);
+      pendingTelegramAuthToken = null;
     }
   });
 

@@ -112,4 +112,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('deep-link-set-password', handler);
     return () => ipcRenderer.removeListener('deep-link-set-password', handler);
   },
+
+  // Same pattern for `crux://telegram-auth/<token>` — the api.crux.org.in
+  // /auth/callback page fires this when a Telegram bot link is clicked in a
+  // browser without a Crux session cookie. The renderer routes to
+  // /telegram-auth/<token> where TelegramAuthPage completes the link.
+  onDeepLinkTelegramAuth: (callback) => {
+    const handler = (_, token) => callback(token);
+    ipcRenderer.on('deep-link-telegram-auth', handler);
+    return () => ipcRenderer.removeListener('deep-link-telegram-auth', handler);
+  },
 });
