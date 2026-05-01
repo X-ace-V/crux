@@ -95,11 +95,11 @@ const renderPage = (p: CallbackParams): string => {
     : '';
 
   // telegram-deeplink fallback: if the user doesn't have Crux installed, the
-  // crux:// URL silently fails. Offer a download CTA so the flow doesn't
-  // dead-end. Shown alongside the deep-link fire — if Crux opens, the tab
-  // becomes irrelevant; if it doesn't, the user has somewhere to go.
+  // crux:// URL silently fails. Offer a quiet footnote-style download link so
+  // the flow doesn't dead-end. Intentionally small — the heading + subtitle
+  // are the focus; this is just a backstop for users without the app.
   const telegramDownloadCta = (p.type === 'telegram-deeplink')
-    ? `<a class="btn" href="https://crux.org.in" style="margin-top:16px;background:transparent;color:#1A1A1A;border:1px solid #1A1A1A;">Don't have Crux? Download</a>`
+    ? `<p class="footnote">Don't have Crux yet? <a href="https://crux.org.in">Download the app</a>.</p>`
     : '';
 
   // Auto-close timing — matches the React page. Browser tabs opened from a
@@ -138,6 +138,8 @@ const renderPage = (p: CallbackParams): string => {
   p.err { color: #B91C1C; }
   .btn { margin-top: 32px; padding: 12px 24px; border-radius: 12px; background: #1A1A1A; color: #fff; font-size: 14px; font-weight: 600; text-decoration: none; display: inline-block; }
   .btn:hover { opacity: 0.9; }
+  .footnote { margin-top: 32px; font-size: 13px; color: #8A8A8A; }
+  .footnote a { color: #1A1A1A; text-decoration: underline; }
 </style>
 </head>
 <body>
