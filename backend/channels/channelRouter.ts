@@ -415,23 +415,23 @@ export const handleBridgedMessage = async (
   // hitting the (stubbed) prisma client on local.
   seedSlugCache(cruxUserId, username);
 
-  // First inbound DM creates the local pairing row; subsequent ones refresh
-  // displayName / lastMessageAt. Idempotent.
-  try {
-    await ensureApprovedUser(msg.channelType, msg.channelUserId, msg.displayName, cruxUserId);
-  } catch (err) {
-    log.error(`${tag} ensureApprovedUser failed:`, err); // [trace]
-    return;
-  }
-  log.info(`${tag} local pairing ensured — entering routing`); // [trace]
   const { markUserActive } = await import('../services/storage/activeUsers.js');
   markUserActive(username);
 
+  // ensureApprovedUser → upsertChannelPairing writes to the per-user SQLite,
+  // which requires an active runWithUserDb context. Same for routeApprovedMessage's
+  // session/AI/reply path. Wrap them BOTH in one runWithUserDb so the local pairing
+  // upsert no longer throws "No active database" on the first DM through this
+  // process (the bug that silently swallowed every channel reply prior to this).
   try {
-    await runWithUserDb(username, () => routeApprovedMessage(msg, adapter));
+    await runWithUserDb(username, async () => {
+      await ensureApprovedUser(msg.channelType, msg.channelUserId, msg.displayName, cruxUserId);
+      log.info(`${tag} local pairing ensured — entering routing`); // [trace]
+      await routeApprovedMessage(msg, adapter);
+    });
     log.info(`${tag} routeApprovedMessage returned cleanly`); // [trace]
   } catch (err) {
-    log.error(`${tag} routeApprovedMessage threw:`, err); // [trace]
+    log.error(`${tag} bridged-message handler threw:`, err); // [trace]
   }
 };
 
