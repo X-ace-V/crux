@@ -24,6 +24,29 @@
 // No timestamps: hosting platforms (Railway/Render/Fly) prefix their own timestamps to
 // captured stdout, and dev users tail-watch live. Adding our own would just duplicate.
 
+// [trace] Optional file sink for packaged builds — Electron's ELECTRON_RUN_AS_NODE
+// rewires stdout/stderr to unix domain sockets the parent spawner can't read,
+// so console output disappears in production. When CRUX_LOG_FILE is set the
+// logger appends a plain-text mirror of every printed line to that path.
+import * as fs from 'fs'; // [trace]
+import * as path from 'path'; // [trace]
+
+let traceFileStream: fs.WriteStream | null = null; // [trace]
+const initTraceFile = () => { // [trace]
+  if (traceFileStream || !process.env.CRUX_LOG_FILE) return; // [trace]
+  try { // [trace]
+    const p = process.env.CRUX_LOG_FILE!; // [trace]
+    fs.mkdirSync(path.dirname(p), { recursive: true }); // [trace]
+    traceFileStream = fs.createWriteStream(p, { flags: 'a' }); // [trace]
+  } catch { traceFileStream = null; } // [trace]
+}; // [trace]
+const writeTraceFile = (level: string, tag: string, parts: string[]): void => { // [trace]
+  if (!traceFileStream) initTraceFile(); // [trace]
+  if (!traceFileStream) return; // [trace]
+  const line = `${new Date().toISOString()} [${level}] [${tag}] ${parts.map(String).join(' ').replace(/\x1b\[[0-9;]*m/g, '')}\n`; // [trace]
+  try { traceFileStream.write(line); } catch { /* full disk / closed → ignore */ } // [trace]
+}; // [trace]
+
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'silent';
 
 const LEVELS: Record<LogLevel, number> = {
@@ -157,25 +180,30 @@ export const createLogger = (tag: string): Logger => {
       if (getLevel() > LEVELS.info) return;
       const resolved = redactArgs(resolveArgs(args));
       console.log(prefix, ...resolved);
+      writeTraceFile('info', tag, resolved.map(String)); // [trace]
     },
     success(...args: any[]) {
       if (getLevel() > LEVELS.info) return;
       const resolved = redactArgs(resolveArgs(args));
       console.log(prefix, `${ansi.green}${resolved.map(String).join(' ')}${ansi.reset}`);
+      writeTraceFile('info', tag, resolved.map(String)); // [trace]
     },
     warn(...args: any[]) {
       if (getLevel() > LEVELS.warn) return;
       const resolved = redactArgs(resolveArgs(args));
       console.warn(prefix, `${ansi.yellow}${resolved.map(String).join(' ')}${ansi.reset}`);
+      writeTraceFile('warn', tag, resolved.map(String)); // [trace]
     },
     startup(...args: any[]) {
       const resolved = redactArgs(resolveArgs(args));
       console.log(prefix, `${ansi.cyan}${resolved.map(String).join(' ')}${ansi.reset}`);
+      writeTraceFile('startup', tag, resolved.map(String)); // [trace]
     },
     error(...args: any[]) {
       if (getLevel() > LEVELS.error) return;
       const resolved = redactArgs(resolveArgs(args));
       console.error(prefix, `${ansi.red}${resolved.map(String).join(' ')}${ansi.reset}`);
+      writeTraceFile('error', tag, resolved.map(String)); // [trace]
 
       // Auto-forward any Error instances to the registered handler (e.g. errorTracker.capture).
       // We scan the *original* args (not the redacted ones) so the Error object — and its stack —
