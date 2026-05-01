@@ -1,2 +1,7 @@
 # Claude Code local state — per-machine permission cache, never committed
 .claude/
+
+# Internal hardening notes — drafted from the May 2026 channels debug session.
+# Kept out of git intentionally; promote into proper docs / issue tracker
+# when the work is scheduled.
+SECURITY_HARDENING.md

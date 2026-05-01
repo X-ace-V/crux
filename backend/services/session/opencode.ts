@@ -42,17 +42,21 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Two production environments with different files on disk:
 //   • hosted (Render) — source tree present, bundle absent (build:hosted is
 //     just tsc, never runs esbuild.plugin.cjs)
-//   • packaged Electron — bundle present, source tree absent (the .ts
-//     source's transitive imports — ../utils/logger.js, ../services/skills/
-//     — are inlined into server.mjs and don't exist on disk in the installer)
+//   • packaged Electron — bundle present; bundled `server.mjs` already inlines
+//     ../utils/logger and friends, so loading the .ts source would fail to
+//     resolve those imports (silently, opencode just skips the plugin).
 // Branching on NODE_ENV alone can't tell them apart (both are 'production'),
-// so check what's actually there. Source first when present (dev + hosted),
-// bundle as fallback (packaged Electron). Without this, every channel AI
-// session in hosted prod fails the plugin load and the user sees "Failed to
-// initialize AI session".
+// so we use process.resourcesPath — set only by Electron at runtime. When
+// present we are inside a packaged install; bundle is the only working option.
+// Outside Electron (dev tsx, hosted Render Node), use the .ts source so plugin
+// edits don't require a rebuild. Without this gate, every packaged-build AI
+// session loads zero custom tools and the user notices nothing — the plugin
+// failure is invisible because opencode doesn't surface plugin-load errors.
+const isElectronPackaged = !!(process as any).resourcesPath;
 const CUSTOM_PLUGIN_URL = ((): string => {
   const sourcePath = path.resolve(PROJECT_ROOT, 'custom-plugin/custom-tools.ts');
   const bundlePath = path.resolve(PROJECT_ROOT, 'custom-plugin/custom-tools.bundle.mjs');
+  if (isElectronPackaged) return `file://${bundlePath}`;
   return fs.existsSync(sourcePath) ? `file://${sourcePath}` : `file://${bundlePath}`;
 })();
 const BACKEND_SOURCE_DIRECTORY = PROJECT_ROOT;

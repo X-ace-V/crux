@@ -239,7 +239,8 @@ WRONG: "{ui_card:chart-1}\\n\\n...\\n\\n{ui_card:chart-1}" (marker appears twice
 - **Theme variables**: Use \`var(--bg)\`, \`var(--text)\`, \`var(--font)\` for theme-aware styling
 - **Size limit**: Keep HTML under 50KB
 - **No external calls**: Do not use fetch(), XMLHttpRequest, localStorage, or window.parent
-- **Libraries**: Chart.js, D3.js, Three.js, Mermaid are all fine via CDN
+- **Libraries**: Chart.js, D3.js, Three.js are all fine via CDN
+- **Diagrams (flowcharts, sequence, architecture):** PREFER plain HTML + inline SVG over Mermaid. AI-generated Mermaid frequently has subtle syntax errors (unbalanced parens in node labels, unescaped pipes/colons inside text, unsupported v10/v11 features) that produce a "Syntax error in text" bomb icon at render time. HTML/SVG always renders. Only use Mermaid for trivial diagrams you are 100% sure parse cleanly. If you do use Mermaid, pin v11 from jsdelivr (\`https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs\`) and quote any node label that contains spaces, parentheses, or punctuation: \`A["Build (CI)"] --> B["Deploy"]\`
 
 ## ARTICLE VIII - PHILOSOPHY AND BEHAVIOR
 
@@ -535,7 +536,8 @@ WRONG: "{ui_card:chart-1}\\n\\n...\\n\\n{ui_card:chart-1}" (marker appears twice
 - **Theme variables**: Use \`var(--bg)\`, \`var(--text)\`, \`var(--font)\` for theme-aware styling
 - **Size limit**: Keep HTML under 50KB
 - **No external calls**: Do not use fetch(), XMLHttpRequest, localStorage, or window.parent
-- **Libraries**: Chart.js, D3.js, Three.js, Mermaid are all fine via CDN
+- **Libraries**: Chart.js, D3.js, Three.js are all fine via CDN
+- **Diagrams (flowcharts, sequence, architecture):** PREFER plain HTML + inline SVG over Mermaid. AI-generated Mermaid frequently has subtle syntax errors (unbalanced parens in node labels, unescaped pipes/colons inside text, unsupported v10/v11 features) that produce a "Syntax error in text" bomb icon at render time. HTML/SVG always renders. Only use Mermaid for trivial diagrams you are 100% sure parse cleanly. If you do use Mermaid, pin v11 from jsdelivr (\`https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs\`) and quote any node label that contains spaces, parentheses, or punctuation: \`A["Build (CI)"] --> B["Deploy"]\`
 
 ## ARTICLE VIII - PHILOSOPHY AND BEHAVIOR
 
