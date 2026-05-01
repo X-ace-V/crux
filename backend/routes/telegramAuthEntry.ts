@@ -12,7 +12,6 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { fromNodeHeaders } from 'better-auth/node';
 import { auth } from '../auth/auth.js';
 import { authSuccessRedirect, authErrorRedirect } from '../utils/authPages.js';
-import { getFrontendBaseUrl } from '../utils/corsOrigins.js';
 import {
   getTelegramLinkByToken,
   completeTelegramAuthToken,
@@ -38,13 +37,17 @@ export const telegramAuthEntryRoute = async (
   }
 
   // Telegram links are clicked in the user's browser, which often has no Crux
-  // session cookie (the desktop app's cookie jar is separate). Send unsigned
-  // visitors through the universal sign-in page with `next` so they come back
-  // to this exact URL after login. Avoids a Telegram-specific sign-in form.
+  // session cookie (the desktop app's cookie jar is separate). We don't yet
+  // serve a public sign-in page on the backend, so for unsigned-in visitors
+  // we surface a clear error on the universal callback page instead of 404'ing
+  // on a non-existent route. Once a hosted /auth/login lands, switch this to
+  // a redirect with `next=/telegram-auth/<token>` so users round-trip back here.
   const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
   if (!session) {
-    const next = encodeURIComponent(`/telegram-auth/${token}`);
-    return reply.redirect(`${getFrontendBaseUrl()}/auth/login?next=${next}`);
+    return reply.redirect(authErrorRedirect(
+      'Sign in to Crux in this browser first, then re-open the link from Telegram.',
+      { type: 'telegram-link' },
+    ));
   }
 
   const link = await getTelegramLinkByToken(token);
