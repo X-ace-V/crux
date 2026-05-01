@@ -25,7 +25,7 @@ const escapeHtml = (s: string): string =>
 interface CallbackParams {
   status: 'success' | 'error';
   message?: string;
-  type?: 'email-verify' | 'signup-continue' | 'telegram-link' | string;
+  type?: 'email-verify' | 'signup-continue' | 'telegram-link' | 'telegram-deeplink' | string;
   token?: string;
   displayName?: string;
   botUsername?: string;
@@ -57,6 +57,13 @@ const resolveCopy = (p: CallbackParams): { heading: string; subtitle: string } =
     return { heading: 'Authorization Failed', subtitle: p.message || 'We couldn\'t link your Telegram account. Please try again from the bot.' };
   }
 
+  if (p.type === 'telegram-deeplink') {
+    return {
+      heading: 'Continuing in Crux',
+      subtitle: 'Opening your Crux desktop app to finish linking Telegram. You can close this tab once the app takes over.',
+    };
+  }
+
   return isSuccess
     ? { heading: 'Authorization Successful', subtitle: 'You can close this window and return to the Crux app.' }
     : { heading: 'Authorization Failed', subtitle: p.message || 'Something went wrong. Please try again.' };
@@ -73,17 +80,35 @@ const renderPage = (p: CallbackParams): string => {
     ? `setTimeout(function(){ window.location.href = 'crux://set-password?token=' + encodeURIComponent(${JSON.stringify(p.token)}); }, 600);`
     : '';
 
+  // telegram-deeplink: user clicked a Telegram bot link in their browser, has
+  // no Crux session cookie there, and needs to be handed off to the desktop
+  // app where they ARE signed in. Fire crux://telegram-auth/<token> on load —
+  // the React TelegramAuthPage in the Electron app picks it up and completes
+  // the link via the local backend's authenticated session.
+  const telegramDeeplinkScript = (p.type === 'telegram-deeplink' && p.token)
+    ? `setTimeout(function(){ window.location.href = 'crux://telegram-auth/' + encodeURIComponent(${JSON.stringify(p.token)}); }, 400);`
+    : '';
+
   // telegram-link success: optional Open-Telegram CTA when bot username known.
   const telegramCta = (p.type === 'telegram-link' && isSuccess && p.botUsername)
     ? `<a class="btn" href="https://t.me/${escapeHtml(p.botUsername)}">Open Telegram</a>`
     : '';
 
+  // telegram-deeplink fallback: if the user doesn't have Crux installed, the
+  // crux:// URL silently fails. Offer a download CTA so the flow doesn't
+  // dead-end. Shown alongside the deep-link fire — if Crux opens, the tab
+  // becomes irrelevant; if it doesn't, the user has somewhere to go.
+  const telegramDownloadCta = (p.type === 'telegram-deeplink')
+    ? `<a class="btn" href="https://crux.org.in" style="margin-top:16px;background:transparent;color:#1A1A1A;border:1px solid #1A1A1A;">Don't have Crux? Download</a>`
+    : '';
+
   // Auto-close timing — matches the React page. Browser tabs opened from a
   // bot link or OAuth popup are transient; the user's real session is the
   // Electron app, polling /link/me to detect connection. Errors stay open
-  // so the message remains readable.
+  // so the message remains readable; deeplink stays open so the download
+  // fallback is reachable if the OS protocol handler didn't fire.
   const autoCloseMs = isSuccess
-    ? (p.type === 'telegram-link' ? 4000 : 1500)
+    ? (p.type === 'telegram-link' ? 4000 : (p.type === 'telegram-deeplink' ? null : 1500))
     : null;
   const autoCloseScript = autoCloseMs
     ? `setTimeout(function(){ try { window.close(); } catch (e) {} }, ${autoCloseMs});`
@@ -121,9 +146,11 @@ const renderPage = (p: CallbackParams): string => {
     <h1>${escapeHtml(heading)}</h1>
     <p class="sub${isSuccess ? '' : ' err'}">${escapeHtml(subtitle)}</p>
     ${telegramCta}
+    ${telegramDownloadCta}
   </main>
 <script>
 ${signupHandoffScript}
+${telegramDeeplinkScript}
 ${autoCloseScript}
 </script>
 </body>

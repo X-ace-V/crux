@@ -37,17 +37,19 @@ export const telegramAuthEntryRoute = async (
   }
 
   // Telegram links are clicked in the user's browser, which often has no Crux
-  // session cookie (the desktop app's cookie jar is separate). We don't yet
-  // serve a public sign-in page on the backend, so for unsigned-in visitors
-  // we surface a clear error on the universal callback page instead of 404'ing
-  // on a non-existent route. Once a hosted /auth/login lands, switch this to
-  // a redirect with `next=/telegram-auth/<token>` so users round-trip back here.
+  // session cookie (Electron and the system browser keep separate cookie jars
+  // by OS design). Asking the user to sign in *again* in the browser when
+  // they're already signed in two inches away in the desktop app is bad UX.
+  // Instead, hand off to the desktop app via the crux:// custom protocol —
+  // the React app at /telegram-auth/:token completes the link using the local
+  // backend's already-authenticated session. The handoff page also offers a
+  // "Download Crux" fallback for users who don't have the app installed yet.
   const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
   if (!session) {
-    return reply.redirect(authErrorRedirect(
-      'Sign in to Crux in this browser first, then re-open the link from Telegram.',
-      { type: 'telegram-link' },
-    ));
+    return reply.redirect(authSuccessRedirect({
+      type: 'telegram-deeplink',
+      token,
+    }));
   }
 
   const link = await getTelegramLinkByToken(token);
