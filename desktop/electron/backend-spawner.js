@@ -235,6 +235,14 @@ const launchChild = (port, target) => {
     // when it boots — the local backend forwards process.env when spawning
     // the opencode child, so setting it here is enough.
     OPENCODE_ENABLE_EXA: '1',
+    // [trace] DEBUG INSTRUMENTATION — Electron's ELECTRON_RUN_AS_NODE rewires
+    // child stdout/stderr to unix sockets we can't read, so the bundled
+    // backend's console output never reaches this spawner. CRUX_LOG_FILE makes
+    // the backend's logger.ts also append every line to a file we can tail.
+    // Remove this entry to disable file mirroring.
+    LOG_LEVEL: process.env.LOG_LEVEL || 'info',
+    CRUX_LOG_FILE: process.env.CRUX_LOG_FILE
+      || path.join(app.getPath('userData'), 'logs', 'backend-trace.log'),
   };
 
   // On Windows, child_process.spawn cannot execute `.cmd`/`.bat` files
