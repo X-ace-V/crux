@@ -29,7 +29,6 @@ import DiscordLinkModal from "./DiscordLinkModal";
 import { fetchAllMCPs, connectMCP, disconnectMCP, getMCPStatus } from "../../api/coworkApi";
 import hostedApi, { getHostedBaseUrl } from "../../api/hostedClient";
 import { channelsApi } from '../../api/channelsClient';
-import api from '../../api/axiosClient';
 import { openExternalUrl } from "../../utils/openExternal";
 import type { MCPFullInfo, MCPStatusItem } from "../../types/cowork";
 import AddCustomMCPModal from "./AddCustomMCPModal";
@@ -88,24 +87,6 @@ const ConnectorsSettings = () => {
   const [discordLinked, setDiscordLinked] = useState(false);
   const [discordUnlinking, setDiscordUnlinking] = useState(false);
 
-  // ── Bridge diagnostics ──
-  // Hits local /api/internal/bridge-debug → which proxies to hosted
-  // /api/channels/bridge/_debug. Tells us whether THIS desktop's SSE listener
-  // is currently registered on hosted under the user's cruxUserId. The single
-  // load-bearing fact for "why does Telegram/Discord say my app is offline".
-  type BridgeDebug = {
-    userId: string;
-    slug: string;
-    selfSubscribed: boolean;
-    selfListenerCount: number;
-    totalSubscribers: number;
-    subscribers: Array<{ cruxUserId: string; listenerCount: number }>;
-    queues: Array<{ cruxUserId: string; pending: number }>;
-  };
-  const [bridgeDebug, setBridgeDebug] = useState<BridgeDebug | null>(null);
-  const [bridgeError, setBridgeError] = useState<string | null>(null);
-  const [bridgeLoading, setBridgeLoading] = useState(false);
-
   const loadMCPs = useCallback(async () => {
     try {
       setError(null);
@@ -139,29 +120,13 @@ const ConnectorsSettings = () => {
     }
   }, []);
 
-  const loadBridgeDebug = useCallback(async () => {
-    setBridgeLoading(true);
-    setBridgeError(null);
-    try {
-      const { data } = await api.get<BridgeDebug>('/internal/bridge-debug');
-      setBridgeDebug(data);
-    } catch (err: any) {
-      const detail = err?.response?.data?.error || err?.message || 'Unknown error';
-      setBridgeError(detail);
-      setBridgeDebug(null);
-    } finally {
-      setBridgeLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
     loadMCPs();
     loadChannelStatus();
-    loadBridgeDebug();
     return () => {
       if (pollingRef.current) clearInterval(pollingRef.current);
     };
-  }, [loadMCPs, loadChannelStatus, loadBridgeDebug]);
+  }, [loadMCPs, loadChannelStatus]);
 
   const getIcon = (mcpId: string) => {
     const icons = MCP_ICONS[mcpId];
@@ -525,70 +490,6 @@ const ConnectorsSettings = () => {
               {discordUnlinking ? "..." : discordLinked ? "Disconnect" : "Connect"}
             </button>
           </div>
-        </div>
-      </div>
-
-      {/* ── Bridge diagnostics ──
-          Surfaces whether this desktop's SSE listener is registered on hosted.
-          When the bot DMs report "Crux desktop app is offline" yet the app is
-          running, this panel tells you which side broke: SSE never connected
-          vs. cruxUserId mismatch (stale channelLink). */}
-      <div className="mb-6">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-semibold text-light-text-primary dark:text-white font-family-satoshi">
-            Connection diagnostics
-          </h3>
-          <button
-            onClick={loadBridgeDebug}
-            disabled={bridgeLoading}
-            className="px-3 py-1 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
-          >
-            {bridgeLoading ? "Checking..." : "Recheck"}
-          </button>
-        </div>
-        <div className="rounded-lg border border-light-sidebar-stroke dark:border-dark-sidebar-stroke p-3 text-xs font-family-satoshi">
-          {bridgeError && (
-            <div className="text-red-500 dark:text-red-400">
-              Error: {bridgeError}
-            </div>
-          )}
-          {!bridgeError && !bridgeDebug && !bridgeLoading && (
-            <div className="text-light-text-secondary dark:text-dark-text-secondary">
-              Not checked yet.
-            </div>
-          )}
-          {bridgeDebug && (
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`inline-block w-2 h-2 rounded-full ${
-                    bridgeDebug.selfSubscribed ? "bg-green-500" : "bg-red-500"
-                  }`}
-                />
-                <span className="text-light-text-primary dark:text-white font-medium">
-                  {bridgeDebug.selfSubscribed
-                    ? "Bridge connected — messages from Telegram/Discord will reach this app"
-                    : "Bridge not connected — incoming DMs will be told the app is offline"}
-                </span>
-              </div>
-              <div className="text-light-text-secondary dark:text-dark-text-secondary">
-                user: {bridgeDebug.slug} ({bridgeDebug.userId.slice(0, 8)}…) · listeners: {bridgeDebug.selfListenerCount} · total subscribers on hosted: {bridgeDebug.totalSubscribers}
-              </div>
-              {!bridgeDebug.selfSubscribed && bridgeDebug.totalSubscribers > 0 && (
-                <div className="text-amber-600 dark:text-amber-400">
-                  Other users are subscribed but you aren't — likely a stale channel link. Try unlinking and re-linking the channel.
-                </div>
-              )}
-              <details className="mt-1">
-                <summary className="cursor-pointer text-light-text-secondary dark:text-dark-text-secondary">
-                  Raw response
-                </summary>
-                <pre className="mt-1 p-2 rounded bg-black/5 dark:bg-white/5 overflow-auto max-h-40 text-[10px]">
-                  {JSON.stringify(bridgeDebug, null, 2)}
-                </pre>
-              </details>
-            </div>
-          )}
         </div>
       </div>
 

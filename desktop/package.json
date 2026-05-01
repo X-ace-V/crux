@@ -45,7 +45,10 @@
       },
       {
         "from": "../../opencode-cowork/backend/custom-plugin",
-        "to": "custom-plugin"
+        "to": "custom-plugin",
+        "filter": [
+          "custom-tools.bundle.mjs"
+        ]
       },
       {
         "from": "../../opencode-cowork/backend/google-workspace",
