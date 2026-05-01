@@ -152,24 +152,24 @@ const replyRoute = async (req: FastifyRequest, reply: FastifyReply): Promise<voi
   }
   const claims = verifyLocalToken(token);
   if (!claims) {
-    log.warn('bridge reply: token verification failed'); // [trace]
+    log.warn('bridge reply: token verification failed');
     reply.code(401).send({ error: 'Invalid or expired token' });
     return;
   }
 
   const body = req.body as ReplyBody | undefined;
   if (!body || typeof body !== 'object' || typeof body.kind !== 'string') {
-    log.warn(`bridge reply from ${claims.slug}: invalid body`); // [trace]
+    log.warn(`bridge reply from ${claims.slug}: invalid body`);
     reply.code(400).send({ error: 'invalid reply payload' });
     return;
   }
   const { channelType, channelUserId } = body;
   if (!channelType || !channelUserId) {
-    log.warn(`bridge reply from ${claims.slug}: missing channelType/channelUserId`); // [trace]
+    log.warn(`bridge reply from ${claims.slug}: missing channelType/channelUserId`);
     reply.code(400).send({ error: 'channelType and channelUserId required' });
     return;
   }
-  log.info(`bridge reply from ${claims.slug}: kind=${body.kind} → ${channelType}:${channelUserId}`); // [trace]
+  log.info(`bridge reply from ${claims.slug}: kind=${body.kind} → ${channelType}:${channelUserId}`);
 
   const owns = await ownsChannelUser(claims.userId, channelType, channelUserId);
   if (!owns) {
@@ -180,7 +180,7 @@ const replyRoute = async (req: FastifyRequest, reply: FastifyReply): Promise<voi
 
   const adapter = getAdapter(channelType);
   if (!adapter) {
-    log.error(`bridge reply: no hosted adapter for ${channelType} — bot likely disconnected`); // [trace]
+    log.error(`bridge reply: no hosted adapter for ${channelType} — bot likely disconnected`);
     reply.code(503).send({ error: `no adapter registered for ${channelType}` });
     return;
   }

@@ -53,16 +53,13 @@ import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('CHANNEL');
 
-// [trace] DEBUG INSTRUMENTATION — channels-not-responding investigation.
-// Every log call below tagged with `// [trace]` is part of this set, plus this
-// helper. To revert the entire instrumentation:
-//   git grep -n "// \[trace\]" backend/    (lists every flagged line)
-//   then delete each flagged line + this comment block.
-// In bridgeQueue.ts, also restore the old listener catch-block (no logging).
-const traceTag = (msg: ChannelMessage): string => { // [trace]
-  const id = String(msg.rawMessageId ?? 'no-id').slice(-10); // [trace]
-  return `[${msg.channelType}:${id}]`; // [trace]
-}; // [trace]
+// Short, stable tag derived from (channelType, rawMessageId) so every log line
+// for a single inbound DM correlates. Grep one tag and you see the whole
+// pipeline: hosted intake → bridge → local handler → AI session → reply POST.
+const traceTag = (msg: ChannelMessage): string => {
+  const id = String(msg.rawMessageId ?? 'no-id').slice(-10);
+  return `[${msg.channelType}:${id}]`;
+};
 
 // ── Adapter Registry ──
 
@@ -302,26 +299,26 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
 
 const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   const tag = traceTag(msg);
-  log.info(`${tag} hosted intake from user=${msg.channelUserId} text=${(msg.text ?? '').slice(0, 60)}`); // [trace]
+  log.info(`${tag} hosted intake from user=${msg.channelUserId} text=${(msg.text ?? '').slice(0, 60)}`);
     // Telegram message_ids are per-chat integers, not globally unique — keying
   // on rawMessageId alone collides across users at scale and silently drops messages.
   const dedupKey = `${msg.channelType}:${msg.channelUserId}:${msg.rawMessageId}`;
   if (processedMessages.has(dedupKey)) {
-    log.info(`${tag} dropped — duplicate (already processed)`); // [trace]
+    log.info(`${tag} dropped — duplicate (already processed)`);
     return;
   }
   processedMessages.set(dedupKey, Date.now());
 
   const adapter = adapters.get(msg.channelType);
   if (!adapter) {
-    log.warn(`${tag} dropped — no adapter registered for ${msg.channelType}`); // [trace]
+    log.warn(`${tag} dropped — no adapter registered for ${msg.channelType}`);
     return;
   }
 
   const authStrategy = CHANNEL_AUTH[msg.channelType];
   const approved = await authStrategy(msg);
   if (!approved) {
-    log.info(`${tag} dropped — auth strategy rejected (user not linked)`); // [trace]
+    log.info(`${tag} dropped — auth strategy rejected (user not linked)`);
     return;
   }
 
@@ -332,10 +329,10 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   const channelUser = await getUser(msg.channelType, msg.channelUserId);
   const slug = await resolveSlug(channelUser?.cruxUserId ?? null);
   if (!slug) {
-    log.warn(`${tag} dropped — no Crux slug resolved (cruxUserId=${channelUser?.cruxUserId ?? 'null'})`); // [trace]
+    log.warn(`${tag} dropped — no Crux slug resolved (cruxUserId=${channelUser?.cruxUserId ?? 'null'})`);
     return;
   }
-  log.info(`${tag} resolved cruxUser=${channelUser?.cruxUserId} slug=${slug}`); // [trace]
+  log.info(`${tag} resolved cruxUser=${channelUser?.cruxUserId} slug=${slug}`);
   // Mirror the Fastify auth hook: register this slug as active in the
   // process so background jobs (sweeper, catch-up) operate on it. Without
   // this, a user who only ever talks via Telegram/Discord would never get
@@ -353,7 +350,7 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   if (isExplicitHostedRuntime() && channelUser?.cruxUserId) {
     const { delivered } = enqueueChannelMessage(channelUser.cruxUserId, slug, msg);
     if (delivered) {
-      log.info(`${tag} bridged → local SSE listener for ${slug}`); // [trace]
+      log.info(`${tag} bridged → local SSE listener for ${slug}`);
     return;
     }
     // Print the cruxUserId we tried to deliver to AND the cruxUserIds that ARE
@@ -397,17 +394,17 @@ export const handleBridgedMessage = async (
   username: string,
 ): Promise<void> => {
   const tag = traceTag(msg);
-  log.info(`${tag} local received from bridge (cruxUser=${cruxUserId} slug=${username})`); // [trace]
+  log.info(`${tag} local received from bridge (cruxUser=${cruxUserId} slug=${username})`);
     const dedupKey = `${msg.channelType}:${msg.channelUserId}:${msg.rawMessageId}`;
   if (processedMessages.has(dedupKey)) {
-    log.info(`${tag} dropped — duplicate on local (already processed)`); // [trace]
+    log.info(`${tag} dropped — duplicate on local (already processed)`);
     return;
   }
   processedMessages.set(dedupKey, Date.now());
 
   const adapter = adapters.get(msg.channelType);
   if (!adapter) {
-    log.warn(`${tag} dropped — no adapter registered on local for ${msg.channelType}`); // [trace]
+    log.warn(`${tag} dropped — no adapter registered on local for ${msg.channelType}`);
     return;
   }
 
@@ -426,12 +423,12 @@ export const handleBridgedMessage = async (
   try {
     await runWithUserDb(username, async () => {
       await ensureApprovedUser(msg.channelType, msg.channelUserId, msg.displayName, cruxUserId);
-      log.info(`${tag} local pairing ensured — entering routing`); // [trace]
+      log.info(`${tag} local pairing ensured — entering routing`);
       await routeApprovedMessage(msg, adapter);
     });
-    log.info(`${tag} routeApprovedMessage returned cleanly`); // [trace]
+    log.info(`${tag} routeApprovedMessage returned cleanly`);
   } catch (err) {
-    log.error(`${tag} bridged-message handler threw:`, err); // [trace]
+    log.error(`${tag} bridged-message handler threw:`, err);
   }
 };
 
@@ -458,11 +455,11 @@ const routeApprovedMessage = async (
   const tag = traceTag(msg);
   if (msg.isCommand || isCommand(msg.text)) {
     const cmd = parseCommand(msg.text);
-    log.info(`${tag} routing as command="${cmd.command}"`); // [trace]
+    log.info(`${tag} routing as command="${cmd.command}"`);
     await executeCommand(cmd, msg, adapter);
-    log.info(`${tag} command "${cmd.command}" completed`); // [trace]
+    log.info(`${tag} command "${cmd.command}" completed`);
   } else {
-    log.info(`${tag} routing as AI prompt (len=${(msg.text ?? '').length})`); // [trace]
+    log.info(`${tag} routing as AI prompt (len=${(msg.text ?? '').length})`);
     await sendToAI(msg, adapter);
   }
 };
@@ -475,20 +472,20 @@ const sendToAI = async (
 ): Promise<void> => {
   const tag = traceTag(msg);
   try {
-    log.info(`${tag} sendToAI: sending typing indicator`); // [trace]
+    log.info(`${tag} sendToAI: sending typing indicator`);
     await adapter.sendTypingIndicator(msg.channelUserId).catch((err) => {
-      log.warn(`${tag} typing indicator failed: ${(err as Error)?.message}`); // [trace]
+      log.warn(`${tag} typing indicator failed: ${(err as Error)?.message}`);
     });
 
-    log.info(`${tag} resolving AI session`); // [trace]
+    log.info(`${tag} resolving AI session`);
     const sessionState = await resolveSession(msg);
     if (!sessionState || !sessionState.client || !sessionState.opencodeSession?.id) {
-      log.error(`${tag} session resolution failed (state=${!!sessionState} client=${!!sessionState?.client} opencodeId=${sessionState?.opencodeSession?.id ?? 'null'})`); // [trace]
+      log.error(`${tag} session resolution failed (state=${!!sessionState} client=${!!sessionState?.client} opencodeId=${sessionState?.opencodeSession?.id ?? 'null'})`);
     sendChannelError(msg.channelType as 'whatsapp' | 'telegram' | 'discord', 'SESSION_FAILED');
       await adapter.sendTextMessage(msg.channelUserId, 'Failed to initialize AI session. Please try again.');
       return;
     }
-    log.info(`${tag} session resolved sessionId=${sessionState.sessionId} opencode=${sessionState.opencodeSession.id}`); // [trace]
+    log.info(`${tag} session resolved sessionId=${sessionState.sessionId} opencode=${sessionState.opencodeSession.id}`);
     const sessionId = sessionState.sessionId;
 
     if (busySessions.has(sessionId)) {
@@ -506,16 +503,16 @@ const sendToAI = async (
       }
       buf.push({ msg, adapter });
       promptBuffer.set(sessionId, buf);
-      log.info(`${tag} session ${sessionId} busy — buffered (${buf.length} in queue)`); // [trace]
+      log.info(`${tag} session ${sessionId} busy — buffered (${buf.length} in queue)`);
     return;
     }
 
     busySessions.add(sessionId);
-    log.info(`${tag} firing prompt to AI`); // [trace]
+    log.info(`${tag} firing prompt to AI`);
     await firePrompt(sessionState, msg, adapter);
-    log.info(`${tag} firePrompt returned (response will arrive via stream/idle handler)`); // [trace]
+    log.info(`${tag} firePrompt returned (response will arrive via stream/idle handler)`);
   } catch (err) {
-    log.error(`${tag} sendToAI error:`, err); // [trace]
+    log.error(`${tag} sendToAI error:`, err);
     await adapter.sendTextMessage(msg.channelUserId, 'Something went wrong. Please try again.').catch(() => {});
   }
 };
@@ -527,14 +524,14 @@ const firePrompt = async (
 ): Promise<void> => {
   const tag = traceTag(msg);
   if (!sessionState.username) {
-    log.error(`${tag} firePrompt: sessionState.username is empty — aborting`); // [trace]
+    log.error(`${tag} firePrompt: sessionState.username is empty — aborting`);
     busySessions.delete(sessionState.sessionId);
     await adapter.sendTextMessage(msg.channelUserId, 'Account not linked. Please link your account from the Crux web interface.');
     return;
   }
 
   const storedKeys = getProviderKeysForChannel(sessionState.username);
-  log.info(`${tag} firePrompt: ${storedKeys.length} provider key(s) configured for ${sessionState.username}`); // [trace]
+  log.info(`${tag} firePrompt: ${storedKeys.length} provider key(s) configured for ${sessionState.username}`);
   // User may have switched provider/model via /provider or /model commands mid-session
   let provider: string | undefined = sessionState.currentProvider;
   let model: string | undefined = sessionState.currentModel;
@@ -545,12 +542,12 @@ const firePrompt = async (
   }
 
   if (!provider || !model) {
-    log.error(`${tag} firePrompt: no provider/model resolved (storedKeys=${storedKeys.length}, current=${sessionState.currentProvider}/${sessionState.currentModel})`); // [trace]
+    log.error(`${tag} firePrompt: no provider/model resolved (storedKeys=${storedKeys.length}, current=${sessionState.currentProvider}/${sessionState.currentModel})`);
     busySessions.delete(sessionState.sessionId);
     await adapter.sendTextMessage(msg.channelUserId, 'No AI provider configured. Please set up an API key in the web interface.');
     return;
   }
-  log.info(`${tag} firePrompt: provider=${provider} model=${model}`); // [trace]
+  log.info(`${tag} firePrompt: provider=${provider} model=${model}`);
   // Skip redundant auth — session is already authenticated during creation (smCreateSession)
   // Only re-auth if the provider changed since session creation
   if (sessionState.currentProvider !== provider) {
@@ -646,7 +643,7 @@ const firePrompt = async (
 
   // Await the prompt — don't fire-and-forget. This ensures busySessions is
   // cleaned up correctly and drainPromptBuffer only runs after completion.
-  log.info(`${tag} → opencode prompt() session=${sessionState.sessionId} parts=${promptParts.length}`); // [trace]
+  log.info(`${tag} → opencode prompt() session=${sessionState.sessionId} parts=${promptParts.length}`);
     try {
     await sessionState.client!.session.prompt({
       path: { id: sessionState.opencodeSession!.id },
@@ -656,9 +653,9 @@ const firePrompt = async (
         agent: 'build',
       },
     });
-    log.info(`${tag} ← opencode prompt() completed for session=${sessionState.sessionId}`); // [trace]
+    log.info(`${tag} ← opencode prompt() completed for session=${sessionState.sessionId}`);
   } catch (err: any) {
-    log.error(`${tag} opencode prompt() threw:`, err); // [trace]
+    log.error(`${tag} opencode prompt() threw:`, err);
     const { userMessage, errorCode } = classifyPromptError(err?.message || '', provider!);
     if (errorCode) {
       sendChannelError(msg.channelType as 'whatsapp' | 'telegram' | 'discord', errorCode);
@@ -719,11 +716,11 @@ const drainPromptBuffer = async (sessionId: string): Promise<void> => {
 const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null> => {
   const tag = traceTag(msg);
   const user = await getUser(msg.channelType, msg.channelUserId);
-  log.info(`${tag} resolveSession: user.cruxUserId=${user?.cruxUserId ?? 'null'} boundSessionId=${user?.cruxSessionId ?? 'null'}`); // [trace]
+  log.info(`${tag} resolveSession: user.cruxUserId=${user?.cruxUserId ?? 'null'} boundSessionId=${user?.cruxSessionId ?? 'null'}`);
   if (user?.cruxSessionId) {
     const existing = smGetSession(user.cruxSessionId);
     if (existing?.client && existing.opencodeSession?.id && existing.serverProcess) {
-      log.info(`${tag} reusing live session ${user.cruxSessionId} (opencode=${existing.opencodeSession.id})`); // [trace]
+      log.info(`${tag} reusing live session ${user.cruxSessionId} (opencode=${existing.opencodeSession.id})`);
     // Backfill username if missing (sessions created before slug system)
       if (!existing.username && user.cruxUserId) {
         const slug = await resolveSlug(user.cruxUserId);
@@ -731,7 +728,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
       }
       return existing;
     }
-    log.warn(`${tag} bound session ${user.cruxSessionId} is dead — recreating (existing=${!!existing} client=${!!existing?.client} opencodeId=${existing?.opencodeSession?.id ?? 'null'} proc=${!!existing?.serverProcess})`); // [trace]
+    log.warn(`${tag} bound session ${user.cruxSessionId} is dead — recreating (existing=${!!existing} client=${!!existing?.client} opencodeId=${existing?.opencodeSession?.id ?? 'null'} proc=${!!existing?.serverProcess})`);
     globalState.channelSessions.delete(user.cruxSessionId);
   }
 
@@ -759,7 +756,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
     // it's a "no API keys" problem vs an opencode-spawn problem.
     log.info(`Channel session ${sessionId}: storedProviders=${storedKeys.length}, hasGeminiEnv=${!!process.env.GEMINI_API_KEY}, provider=${provider ?? '<none>'}, model=${model ?? '<none>'}`);
 
-    log.info(`${tag} smCreateSession start (id=${sessionId} provider=${provider} model=${model})`); // [trace]
+    log.info(`${tag} smCreateSession start (id=${sessionId} provider=${provider} model=${model})`);
     const sessionState = await smCreateSession({
       sessionId,
       userId: user?.cruxUserId || '',
@@ -768,7 +765,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
       provider,
       model,
     });
-    log.info(`${tag} smCreateSession done (client=${!!sessionState?.client} opencodeId=${sessionState?.opencodeSession?.id ?? 'null'})`); // [trace]
+    log.info(`${tag} smCreateSession done (client=${!!sessionState?.client} opencodeId=${sessionState?.opencodeSession?.id ?? 'null'})`);
     // debug-level: fires per inbound channel message + channelUserId may be PII (phone number)
     log.debug(`Created session ${sessionId} for ${msg.channelType}:${msg.channelUserId}`);
     sessionsNeedingTitle.add(sessionId);
@@ -818,7 +815,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
     return sessionState;
   } catch (err) {
     const error = err as Error;
-    log.error(`${tag} channel session create failed: name=${error?.name}, message=${error?.message}, stack=${(error?.stack || '').split('\n').slice(0, 4).join(' | ')}`); // [trace]
+    log.error(`${tag} channel session create failed: name=${error?.name}, message=${error?.message}, stack=${(error?.stack || '').split('\n').slice(0, 4).join(' | ')}`);
     return null;
   }
 };

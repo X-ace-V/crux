@@ -144,15 +144,15 @@ export class RemoteChannelAdapter implements ChannelAdapter {
 
   private async relay<T = unknown>(body: ReplyBody): Promise<T | null> {
     const token = this.getBearerToken();
-    const target = `${body.channelType}:${body.channelUserId}`; // [trace]
+    const target = `${body.channelType}:${body.channelUserId}`;
     if (!token) {
-      log.warn(`relay ${body.kind} → ${target}: no JWT cached — dropping (was the bootstrap token installed?)`); // [trace]
+      log.warn(`relay ${body.kind} → ${target}: no JWT cached — dropping (was the bootstrap token installed?)`);
       return null;
     }
 
     const url = `${this.hostedBaseUrl}/api/channels/bridge/reply`;
-    const startedAt = Date.now(); // [trace]
-    log.info(`relay ${body.kind} → ${target} via ${this.hostedBaseUrl}`); // [trace]
+    const startedAt = Date.now();
+    log.info(`relay ${body.kind} → ${target} via ${this.hostedBaseUrl}`);
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -162,18 +162,18 @@ export class RemoteChannelAdapter implements ChannelAdapter {
         },
         body: JSON.stringify(body),
       });
-      const elapsed = Date.now() - startedAt; // [trace]
+      const elapsed = Date.now() - startedAt;
       if (!res.ok) {
         const text = await res.text().catch(() => '');
-        log.warn(`relay ${body.kind} → ${target} failed (${res.status} in ${elapsed}ms): ${text.slice(0, 200)}`); // [trace]
+        log.warn(`relay ${body.kind} → ${target} failed (${res.status} in ${elapsed}ms): ${text.slice(0, 200)}`);
         return null;
       }
       const json = (await res.json().catch(() => null)) as T | null;
-      log.info(`relay ${body.kind} → ${target} ok (${res.status} in ${elapsed}ms)`); // [trace]
+      log.info(`relay ${body.kind} → ${target} ok (${res.status} in ${elapsed}ms)`);
       return json;
     } catch (err) {
-      const elapsed = Date.now() - startedAt; // [trace]
-      log.error(`relay ${body.kind} → ${target} dispatch error after ${elapsed}ms: ${(err as Error)?.message}`); // [trace]
+      const elapsed = Date.now() - startedAt;
+      log.error(`relay ${body.kind} → ${target} dispatch error after ${elapsed}ms: ${(err as Error)?.message}`);
       return null;
     }
   }
