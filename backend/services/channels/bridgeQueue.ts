@@ -26,6 +26,13 @@
 // pattern is the same, only the payload differs.
 
 import type { ChannelMessage } from '../../types/channel.js';
+import { createLogger } from '../../utils/logger.js';
+
+// [trace] DEBUG INSTRUMENTATION — channels-not-responding investigation.
+// Every log call below tagged with `// [trace]` is part of this set. To revert
+// the entire instrumentation: `git grep -n "// \[trace\]" backend/` then
+// remove every flagged line + this header.
+const log = createLogger('CHAN-BRIDGE-Q'); // [trace]
 
 // ── Timing ──
 const QUEUE_TTL_MS = 30 * 1000;
@@ -66,6 +73,7 @@ export const enqueueChannelMessage = (
   const userListeners = listeners.get(cruxUserId);
   const hasSubscriber = !!(userListeners && userListeners.size > 0);
   if (!hasSubscriber) {
+    log.warn(`enqueue [${msg.channelType}:${msg.rawMessageId}] no subscriber for ${username} (cruxUser=${cruxUserId})`); // [trace]
     return { delivered: false };
   }
 
@@ -79,9 +87,13 @@ export const enqueueChannelMessage = (
   q.push(entry);
   queues.set(cruxUserId, q);
 
+  let dispatched = 0; // [trace]
   for (const listener of userListeners) {
-    try { listener(entry); } catch { /* listener errors mustn't break enqueue */ }
+    try { listener(entry); dispatched++; } catch (err) {
+      log.error(`enqueue [${msg.channelType}:${msg.rawMessageId}] listener threw:`, err); // [trace]
+    }
   }
+  log.info(`enqueue [${msg.channelType}:${msg.rawMessageId}] delivered to ${dispatched}/${userListeners.size} listener(s) for ${username}`); // [trace]
 
   return { delivered: true };
 };

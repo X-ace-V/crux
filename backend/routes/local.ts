@@ -92,7 +92,7 @@ import { listAgentsRoute, liveAgentsRoute } from './agents.js';
 import { rl } from '../middleware/rateLimit.js';
 import { registerBrowserExtensionRoutes } from './browser-extension/index.js';
 import { flushSummariesRoute, backfillMemoryRoute } from './dev.js';
-import { embedQueryRoute, recallFactsRoute, setTokenRoute } from './internal.js';
+import { embedQueryRoute, recallFactsRoute, setTokenRoute, bridgeDebugRoute } from './internal.js';
 import {
   listTagsRoute,
   forgetSessionRoute,
@@ -234,6 +234,7 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.post('/api/internal/embed-query', { config: { rateLimit: rl('heavy') } }, embedQueryRoute);
   fastify.post('/api/internal/recall-facts', { config: { rateLimit: rl('heavy') } }, recallFactsRoute);
   fastify.post('/api/internal/set-token', { config: { rateLimit: rl('write') } }, setTokenRoute);
+  fastify.get('/api/internal/bridge-debug', { config: { rateLimit: rl('read') } }, bridgeDebugRoute);
 
   // ── Dev escape hatches (no-op in production via NODE_ENV check inside handler) ──
   fastify.post('/api/dev/flush-summaries', { config: { rateLimit: rl('write') } }, flushSummariesRoute);

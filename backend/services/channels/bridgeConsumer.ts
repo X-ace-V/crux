@@ -65,7 +65,7 @@ const consumeStream = async (token: string): Promise<void> => {
 
   abortController = new AbortController();
   const url = `${HOSTED_URL.replace(/\/$/, '')}/api/channels/bridge/subscribe`;
-  log.info(`opening channel bridge stream → ${url} as ${claims.slug} (userId=${claims.userId})`);
+  log.info(`opening channel bridge stream → ${url} as ${claims.slug} (userId=${claims.userId})`); // [trace]
 
   const response = await fetch(url, {
     method: 'GET',
@@ -95,6 +95,7 @@ const consumeStream = async (token: string): Promise<void> => {
         if (event === 'channel_message') {
           try {
             const delivery: BridgeEvent = JSON.parse(data);
+            log.info(`SSE channel_message [${delivery.msg.channelType}:${delivery.msg.rawMessageId}] from ${delivery.username} (cruxUser=${delivery.cruxUserId})`); // [trace]
             // Restore Buffer instance if a fileAttachment came along — JSON
             // serialized it as base64 (or {type: 'Buffer', data: [...]}).
             // For the v0 wire format we don't relay binary inbound media yet,
@@ -104,7 +105,7 @@ const consumeStream = async (token: string): Promise<void> => {
             log.error(`failed to parse channel_message event: ${(err as Error)?.message}`);
           }
         } else if (event === 'ready') {
-          log.debug('channel bridge stream ready');
+          log.info('channel bridge stream ready (hosted accepted subscription)'); // [trace]
         }
       });
     }

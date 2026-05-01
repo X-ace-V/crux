@@ -144,12 +144,15 @@ export class RemoteChannelAdapter implements ChannelAdapter {
 
   private async relay<T = unknown>(body: ReplyBody): Promise<T | null> {
     const token = this.getBearerToken();
+    const target = `${body.channelType}:${body.channelUserId}`; // [trace]
     if (!token) {
-      log.warn(`RemoteChannelAdapter[${this.channelType}].${body.kind}: no JWT — dropping`);
+      log.warn(`relay ${body.kind} → ${target}: no JWT cached — dropping (was the bootstrap token installed?)`); // [trace]
       return null;
     }
 
     const url = `${this.hostedBaseUrl}/api/channels/bridge/reply`;
+    const startedAt = Date.now(); // [trace]
+    log.info(`relay ${body.kind} → ${target} via ${this.hostedBaseUrl}`); // [trace]
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -159,15 +162,18 @@ export class RemoteChannelAdapter implements ChannelAdapter {
         },
         body: JSON.stringify(body),
       });
+      const elapsed = Date.now() - startedAt; // [trace]
       if (!res.ok) {
         const text = await res.text().catch(() => '');
-        log.warn(`bridge reply ${body.kind} failed (${res.status}): ${text.slice(0, 200)}`);
+        log.warn(`relay ${body.kind} → ${target} failed (${res.status} in ${elapsed}ms): ${text.slice(0, 200)}`); // [trace]
         return null;
       }
       const json = (await res.json().catch(() => null)) as T | null;
+      log.info(`relay ${body.kind} → ${target} ok (${res.status} in ${elapsed}ms)`); // [trace]
       return json;
     } catch (err) {
-      log.error(`bridge reply ${body.kind} dispatch error: ${(err as Error)?.message}`);
+      const elapsed = Date.now() - startedAt; // [trace]
+      log.error(`relay ${body.kind} → ${target} dispatch error after ${elapsed}ms: ${(err as Error)?.message}`); // [trace]
       return null;
     }
   }

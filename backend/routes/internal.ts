@@ -7,8 +7,9 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { generateEmbedding } from '../services/ai/embeddings.js';
 import { recallPersonalFacts } from '../services/ai/contextGate.js';
 import { runWithUserDb } from '../services/storage/database.js';
-import { setBootstrapToken } from '../auth/localTokenValidator.js';
+import { setBootstrapToken, getBootstrapToken } from '../auth/localTokenValidator.js';
 import { verifyLocalToken } from '../auth/jwtKeys.js';
+import { HOSTED_URL } from '../config/hostedUrl.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('INTERNAL');
@@ -49,6 +50,35 @@ export const setTokenRoute = async (
   // Empty body / empty string → clear the cached token (sign-out flow)
   setBootstrapToken(null);
   return { ok: true, cleared: true };
+};
+
+// GET /api/internal/bridge-debug
+// Loopback-only proxy to hosted's /api/channels/bridge/_debug. Reuses the
+// already-installed bootstrap JWT so the caller doesn't have to obtain it
+// out-of-band. One curl from the user's terminal answers the "is my Crux
+// app's SSE listener actually registered on hosted?" question.
+export const bridgeDebugRoute = async (
+  req: FastifyRequest,
+  reply: FastifyReply,
+) => {
+  if (!isLoopback(req)) {
+    return reply.code(403).send({ error: 'Loopback only' });
+  }
+  const token = getBootstrapToken();
+  if (!token) {
+    return reply.code(409).send({ error: 'No bootstrap token cached — log in via the desktop app first' });
+  }
+  const url = `${HOSTED_URL.replace(/\/$/, '')}/api/channels/bridge/_debug`;
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await res.text();
+    reply.code(res.status).type('application/json').send(body);
+  } catch (err) {
+    reply.code(502).send({ error: 'Failed to reach hosted', detail: (err as Error)?.message });
+  }
 };
 
 // POST /api/internal/embed-query
