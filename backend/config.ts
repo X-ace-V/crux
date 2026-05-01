@@ -5,12 +5,14 @@ import path from 'path';
 import { getCruxDataDir as resolveCruxDataDir } from './utils/cruxDataDir.js';
 
 export const PORT = Number(process.env.PORT) || 3000;
-// Production defaults to the deployed marketing/app site so user-facing links
-// (Telegram /start auth URL, Discord OAuth redirects, password-reset emails)
-// never leak `http://localhost:5173` when FRONTEND_URL isn't set on Render.
-// Override with FRONTEND_URL env var anywhere; localhost stays the dev default.
+// Where browser-facing auth pages live. Production defaults to the backend
+// itself (api.crux.org.in), which now serves the universal /auth/callback
+// success/error page (routes/authCallbackPage.ts). Discord/GitHub/Notion/
+// Telegram/email-verify all redirect to FRONTEND_URL/auth/callback so users
+// land on a real branded page on api.crux.org.in without needing a separate
+// frontend deploy. Override with FRONTEND_URL env var anywhere.
 export const FRONTEND_URL = process.env.FRONTEND_URL
-  || (process.env.NODE_ENV === 'production' ? 'https://crux.org.in' : 'http://localhost:5173');
+  || (process.env.NODE_ENV === 'production' ? 'https://api.crux.org.in' : 'http://localhost:5173');
 export const PLATFORM = os.platform();
 export const IS_WINDOWS = PLATFORM === 'win32';
 

@@ -22,6 +22,8 @@ import { registerChannelRoutes } from './channels.js';
 import { registerChannelBridgeRoutes } from './channels/bridge.js';
 import { registerPairRoutes } from './pair.js';
 import { registerBillingRoutes } from './billing.js';
+import { telegramAuthEntryRoute } from './telegramAuthEntry.js';
+import { authCallbackPageRoute } from './authCallbackPage.js';
 import { rl } from '../middleware/rateLimit.js';
 
 export const registerHostedRoutes = (fastify: FastifyInstance): void => {
@@ -58,4 +60,14 @@ export const registerHostedRoutes = (fastify: FastifyInstance): void => {
 
   // ── Billing (Dodo checkout + webhook) ──
   registerBillingRoutes(fastify);
+
+  // ── Browser-facing auth pages (public paths, not /api/*) ──
+  // /auth/callback is the universal post-authorization landing for every flow
+  // (Discord, GitHub, Notion, Telegram, email-verify, signup-continue, ...) —
+  // backend-rendered so users hit a real page on api.crux.org.in without
+  // needing a separate frontend deploy. /telegram-auth/:token is the entry
+  // the Telegram bot's /start link points at; it does the link work and
+  // redirects into the same /auth/callback success/error page as everyone else.
+  fastify.get('/auth/callback', { config: { rateLimit: rl('unauthenticated') } }, authCallbackPageRoute);
+  fastify.get('/telegram-auth/:token', { config: { rateLimit: rl('unauthenticated') } }, telegramAuthEntryRoute);
 };

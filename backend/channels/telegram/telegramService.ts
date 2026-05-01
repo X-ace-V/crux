@@ -9,7 +9,6 @@ import {
   saveTelegramConfig,
   type TelegramConfig,
 } from './telegramConfig.js';
-import { FRONTEND_URL } from '../../config.js';
 import {
   completeTelegramLink,
   getLinkedTelegramUser,
@@ -383,7 +382,11 @@ export class TelegramService implements ChannelAdapter {
 
   private async sendAuthPrompt(telegramUserId: string, displayName: string, ctx: any): Promise<void> {
     const authToken = await createTelegramAuthToken(telegramUserId, displayName);
-    const authUrl = `${FRONTEND_URL}/telegram-auth/${authToken.linkToken}`;
+    // The /telegram-auth/:token landing page lives on the backend (see
+    // routes/telegramAuthEntry.ts), so the bot link points at the API origin.
+    // FRONTEND_URL is reserved for the universal /auth/callback success page.
+    const { getPublicBackendUrl } = await import('../../utils/publicBackendUrl.js');
+    const authUrl = `${getPublicBackendUrl()}/telegram-auth/${authToken.linkToken}`;
     const isHttps = authUrl.startsWith('https://');
 
     const message = [
