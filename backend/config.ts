@@ -5,7 +5,12 @@ import path from 'path';
 import { getCruxDataDir as resolveCruxDataDir } from './utils/cruxDataDir.js';
 
 export const PORT = Number(process.env.PORT) || 3000;
-export const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
+// Production defaults to the deployed marketing/app site so user-facing links
+// (Telegram /start auth URL, Discord OAuth redirects, password-reset emails)
+// never leak `http://localhost:5173` when FRONTEND_URL isn't set on Render.
+// Override with FRONTEND_URL env var anywhere; localhost stays the dev default.
+export const FRONTEND_URL = process.env.FRONTEND_URL
+  || (process.env.NODE_ENV === 'production' ? 'https://crux.org.in' : 'http://localhost:5173');
 export const PLATFORM = os.platform();
 export const IS_WINDOWS = PLATFORM === 'win32';
 
