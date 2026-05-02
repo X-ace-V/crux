@@ -12,13 +12,16 @@ import logoBlack from '../assets/logo-black.svg';
 
 type AuthState = 'checking' | 'linking' | 'success' | 'error';
 
+// Mirrors backend/routes/authCallbackPage.ts auto-redirect — keep the user
+// from sitting on a stale success screen once the link is confirmed.
+const SUCCESS_REDIRECT_DELAY_MS = 1800;
+
 const TelegramAuthPage = () => {
   const { token } = useParams<{ token: string }>();
   const navigate = useNavigate();
   const [state, setState] = useState<AuthState>('checking');
   const [errorMessage, setErrorMessage] = useState('');
   const [displayName, setDisplayName] = useState('');
-  const [botUsername, setBotUsername] = useState('');
   const calledRef = useRef(false);
 
   useEffect(() => {
@@ -45,7 +48,6 @@ const TelegramAuthPage = () => {
           params: { token },
         });
         setDisplayName(data.telegramDisplayName || '');
-        setBotUsername(data.botUsername || '');
         setState('success');
       } catch (err: unknown) {
         setErrorMessage(extractErrorMessage(err, 'Failed to link account.'));
@@ -56,7 +58,15 @@ const TelegramAuthPage = () => {
     linkAccount();
   }, [token, navigate]);
 
-  const telegramLink = botUsername ? `https://t.me/${botUsername}` : '';
+  useEffect(() => {
+    if (state !== 'success') return;
+    const timer = setTimeout(() => navigate('/', { replace: true }), SUCCESS_REDIRECT_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [state, navigate]);
+
+  const successSubtitle = displayName
+    ? `Crux is now linked to "${displayName}". You can chat with us on Telegram anytime.`
+    : 'Crux is now linked to your Telegram account. You can chat with us on Telegram anytime.';
 
   return (
     <div className="flex flex-col min-h-screen bg-[#FAF9F5] font-family-satoshi">
@@ -73,32 +83,11 @@ const TelegramAuthPage = () => {
         {state === 'success' && (
           <>
             <h1 className="text-[34px] font-black text-[#1A1A1A] mb-2 text-center">
-              Telegram Linked!
+              Authorization Successful
             </h1>
-            <p className="text-[15px] text-[#6B6B6B] text-center mb-1">
-              {displayName
-                ? `Your account "${displayName}" is now connected.`
-                : 'Your Telegram account is now connected.'}
+            <p className="text-[15px] text-[#6B6B6B] text-center max-w-md">
+              {successSubtitle}
             </p>
-            <p className="text-[15px] text-[#6B6B6B] text-center mb-8">
-              Go back to Telegram and start chatting.
-            </p>
-            <div className="flex flex-col gap-3 items-center">
-              {telegramLink && (
-                <a
-                  href={telegramLink}
-                  className="px-6 py-3 bg-[#229ED9] text-white rounded-lg font-semibold hover:bg-[#1a8bc4] transition-colors inline-block"
-                >
-                  Open Telegram
-                </a>
-              )}
-              <button
-                onClick={() => navigate('/', { replace: true })}
-                className="px-6 py-3 bg-black text-white rounded-lg font-semibold hover:bg-black/80 transition-colors cursor-pointer"
-              >
-                Go to Dashboard
-              </button>
-            </div>
           </>
         )}
 
