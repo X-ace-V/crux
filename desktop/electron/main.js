@@ -1,5 +1,7 @@
 import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen, desktopCapturer, session, systemPreferences } from 'electron';
+import fs from 'fs';
 import path from 'path';
+import { execFile } from 'child_process';
 import { fileURLToPath, pathToFileURL } from 'url';
 
 // Override Electron's default app name (which reads package.json's "name"
@@ -10,6 +12,30 @@ import { fileURLToPath, pathToFileURL } from 'url';
 // ~/Library/Application Support/Crux/. Must run before any app.getPath()
 // or app.isPackaged-dependent code path.
 app.setName('Crux');
+
+// Relocate Electron/Chromium clutter into a hidden `.system/` subfolder in
+// packaged builds so the Crux root only shows the per-user data folder.
+// Capture the original userData (the Crux root) BEFORE we override it, then
+// point Electron at `<root>/.system`. All Electron-managed paths (Cache,
+// Cookies, Local Storage, Singleton*, Preferences, plus our own auth.enc /
+// key.enc / opencode-pw.enc / autolaunch-asked / preferences.json / logs)
+// follow `userData` and move automatically. The backend's per-user dir
+// (CRUX_DATA_DIR) is pinned back to the original root via env var so
+// `<root>/<username>/` stays at the top. Gated on isPackaged so dev runs keep
+// the legacy flat layout — devs are used to it and may have local test data.
+// Must run before any app.getPath('userData') call.
+if (app.isPackaged) {
+  const cruxRoot = app.getPath('userData');
+  const systemDir = path.join(cruxRoot, '.system');
+  try { fs.mkdirSync(systemDir, { recursive: true }); } catch {}
+  app.setPath('userData', systemDir);
+  process.env.CRUX_DATA_DIR = process.env.CRUX_DATA_DIR || cruxRoot;
+  if (process.platform === 'darwin') {
+    // Belt-and-suspenders: dot-prefix already hides from Finder, but `chflags
+    // hidden` makes it stick even with "Show Hidden Files" toggled.
+    execFile('/usr/bin/chflags', ['hidden', systemDir], () => {});
+  }
+}
 
 // Silence chatty logging in shipped builds. console.error stays so legitimate
 // crash output still reaches whoever launched the app from a terminal — but
