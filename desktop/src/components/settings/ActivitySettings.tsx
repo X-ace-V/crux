@@ -417,9 +417,12 @@ const ActivitySettings = () => {
         Activity
       </h2>
 
-      {/* Top panel — 4 sections divided by hairlines */}
+      {/* Top panel — 4 sections at lg+, 2x2 on narrow widths, single
+          column below sm. Dividers come from a 1px gap whose colour matches
+          the hairline tint, which renders cleanly at every wrap state
+          (Tailwind's divide-x leaves stray borders when grid wraps). */}
       <PanelGroup>
-        <div className="relative grid grid-cols-4 divide-x divide-black/6 dark:divide-white/6">
+        <div className="relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px bg-black/6 dark:bg-white/6 [&>*]:bg-white [&>*]:dark:bg-dark-input">
           <Section
             label="Messages"
             value={cards.messages.value}
@@ -449,12 +452,13 @@ const ActivitySettings = () => {
         </div>
       </PanelGroup>
 
-      {/* Bottom panel — longest streak (2/5) + favorite model (3/5) so the
-          date range fits on a single line. */}
+      {/* Bottom panel — longest streak (2/5) + favorite model (3/5) at md+,
+          stacks below md so the favorite-model chip + breakdown line don't
+          collide with the streak number. Same gap-tint dividers. */}
       <div className="mt-3">
         <PanelGroup>
-          <div className="relative grid grid-cols-5 divide-x divide-black/6 dark:divide-white/6">
-            <div className="col-span-2">
+          <div className="relative grid grid-cols-1 md:grid-cols-5 gap-px bg-black/6 dark:bg-white/6 [&>*]:bg-white [&>*]:dark:bg-dark-input">
+            <div className="md:col-span-2">
               <Section
                 label="Longest streak"
                 value={cards.longestStreak.value}
@@ -463,7 +467,7 @@ const ActivitySettings = () => {
                 visual={cards.longestStreak.visual}
               />
             </div>
-            <div className="col-span-3">
+            <div className="md:col-span-3">
               <Section
                 label="Favorite model"
                 valueNode={favoriteModelValue}
