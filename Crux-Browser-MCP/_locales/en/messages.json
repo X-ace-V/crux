@@ -4,7 +4,7 @@
     "description": "Extension name displayed in chrome://extensions"
   },
   "extensionDescription": {
-    "message": "AI-powered browser automation — navigate, click, fill forms, take screenshots, and control your browser with natural language",
+    "message": "Crux in Chrome (Beta)",
     "description": "Extension description displayed in chrome://extensions and Chrome Web Store"
   }
 }
