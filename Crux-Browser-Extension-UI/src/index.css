@@ -101,6 +101,24 @@ html, body {
   overflow: hidden;
 }
 
+/* ── Text Selection ── */
+::selection {
+  background: #000;
+  color: #fff;
+}
+::-moz-selection {
+  background: #000;
+  color: #fff;
+}
+.dark ::selection {
+  background: #fff;
+  color: #000;
+}
+.dark ::-moz-selection {
+  background: #fff;
+  color: #000;
+}
+
 /* ── Text Shimmer (streaming indicator) ── */
 @keyframes text-shimmer {
   0% { background-position: 200% 50%; }

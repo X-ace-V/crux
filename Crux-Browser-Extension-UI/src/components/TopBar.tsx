@@ -94,7 +94,7 @@ export default function TopBar() {
                 >
                   <div
                     className={`absolute top-0.5 w-4 h-4 rounded-full shadow transition-transform ${
-                      isDark ? 'translate-x-4 bg-dark-input' : 'translate-x-0.5 bg-white'
+                      isDark ? 'translate-x-[18px] bg-dark-input' : 'translate-x-0.5 bg-white'
                     }`}
                   />
                 </div>
