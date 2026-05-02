@@ -16,6 +16,7 @@
 //   type       = 'email-verify' | 'signup-continue' | 'telegram-link' | omitted
 //   token      = signup-continue completion token (browser→Electron handoff)
 //   displayName = telegram-link display name for tailored copy
+//   botUsername = telegram-link bot handle, drives the Open Telegram CTA
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 
@@ -33,6 +34,7 @@ interface CallbackParams {
   type?: 'email-verify' | 'signup-continue' | 'telegram-link' | 'telegram-deeplink' | string;
   token?: string;
   displayName?: string;
+  botUsername?: string;
 }
 
 const resolveCopy = (p: CallbackParams): { heading: string; subtitle: string } => {
@@ -53,18 +55,24 @@ const resolveCopy = (p: CallbackParams): { heading: string; subtitle: string } =
   if (p.type === 'telegram-link') {
     if (isSuccess) {
       const name = p.displayName ? `"${p.displayName}"` : 'your account';
+      // "Telegram Linked" is more honest than "Authorization Successful" —
+      // no permission was granted; we just connected two accounts the user
+      // was already signed into. Mirrors what the storyboard locked in.
       return {
-        heading: 'Authorization Successful',
-        subtitle: `Crux is now linked to ${name}. You can chat with us on Telegram anytime.`,
+        heading: 'Telegram Linked',
+        subtitle: `Crux is now connected to ${name}. You can chat with us on Telegram anytime.`,
       };
     }
-    return { heading: 'Authorization Failed', subtitle: p.message || 'We couldn\'t link your Telegram account. Please try again from the bot.' };
+    return { heading: 'Couldn\'t Link Telegram', subtitle: p.message || 'Something went wrong while linking your Telegram account. Please try again from the bot.' };
   }
 
   if (p.type === 'telegram-deeplink') {
+    // Honest copy: nothing has been authorized yet at this point — we're
+    // just firing crux:// to hand off to the desktop app, which will run
+    // the actual link API call against its locally-authenticated session.
     return {
-      heading: 'Authorization Successful',
-      subtitle: 'Opening Crux to finish linking your Telegram account.',
+      heading: 'Opening Crux…',
+      subtitle: 'Continuing in your desktop app to finish linking Telegram.',
     };
   }
 
@@ -93,13 +101,21 @@ const renderPage = (p: CallbackParams): string => {
     ? `setTimeout(function(){ window.location.href = 'crux://telegram-auth/' + encodeURIComponent(${JSON.stringify(p.token)}); }, 400);`
     : '';
 
+  // telegram-link success: render an Open Telegram CTA (deep-linking back
+  // to the bot DM) when we know the bot handle. The user came here FROM
+  // Telegram and almost certainly wants to go straight back to chat.
+  const telegramCta = (p.type === 'telegram-link' && isSuccess && p.botUsername)
+    ? `<a class="btn" href="https://t.me/${escapeHtml(p.botUsername)}">Open Telegram</a>`
+    : '';
+
   // Auto-close timing — matches the React page. Browser tabs opened from a
   // bot link or OAuth popup are transient; the user's real session is the
   // Electron app, polling /link/me to detect connection. Errors stay open
   // so the message remains readable. telegram-deeplink closes shortly after
   // the crux:// handoff fires, so the user isn't left staring at a stale tab.
+  // telegram-link success stays open so the user can hit the Open Telegram CTA.
   const autoCloseMs = isSuccess
-    ? (p.type === 'telegram-link' ? 3000 : (p.type === 'telegram-deeplink' ? 2500 : 1500))
+    ? (p.type === 'telegram-link' ? null : (p.type === 'telegram-deeplink' ? 2500 : 1500))
     : null;
   const autoCloseScript = autoCloseMs
     ? `setTimeout(function(){ try { window.close(); } catch (e) {} }, ${autoCloseMs});`
@@ -127,6 +143,9 @@ const renderPage = (p: CallbackParams): string => {
   h1 { font-size: 34px; font-weight: 900; color: #1A1A1A; margin: 0 0 8px; text-align: center; }
   p.sub { font-size: 15px; color: #6B6B6B; margin: 0; max-width: 460px; text-align: center; line-height: 1.5; }
   p.err { color: #B91C1C; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; margin-top: 28px; padding: 11px 22px; border-radius: 12px; background: #1A1A1A; color: #fff; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; text-decoration: none; transition: opacity 0.15s ease; }
+  .btn:hover { opacity: 0.88; }
+  .btn::after { content: '→'; font-size: 13px; opacity: 0.85; }
 </style>
 </head>
 <body>
@@ -134,6 +153,7 @@ const renderPage = (p: CallbackParams): string => {
   <main>
     <h1>${escapeHtml(heading)}</h1>
     <p class="sub${isSuccess ? '' : ' err'}">${escapeHtml(subtitle)}</p>
+    ${telegramCta}
   </main>
 <script>
 ${signupHandoffScript}
@@ -155,6 +175,7 @@ export const authCallbackPageRoute = async (
     type: q.type,
     token: q.token,
     displayName: q.displayName,
+    botUsername: q.botUsername,
   };
   reply
     .header('Content-Type', 'text/html; charset=utf-8')
