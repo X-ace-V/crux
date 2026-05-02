@@ -86,11 +86,9 @@ export const telegramAuthEntryRoute = async (
     sendSSE('telegram_linked', { linkToken: token, telegramUserId });
     log.info(`Telegram linked: ${link.telegramDisplayName || telegramUserId} -> ${user.id}`);
 
-    const botUsername = telegram?.getBotUsername() || '';
     return reply.redirect(authSuccessRedirect({
       type: 'telegram-link',
       displayName: link.telegramDisplayName || '',
-      botUsername,
     }));
   } catch (err) {
     log.error('telegram link entry failed:', err);
