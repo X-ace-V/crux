@@ -9,7 +9,7 @@ import ChatPage from './pages/ChatPage';
 import SearchPage from './pages/SearchPage';
 import SettingsPage from './pages/SettingsPage';
 import AuthPage from './pages/AuthPage';
-import TelegramAuthPage from './pages/TelegramAuthPage';
+import TelegramAuthPage, { TELEGRAM_LINK_RESULT_EVENT, type TelegramLinkResultDetail } from './pages/TelegramAuthPage';
 import DiscordAuthPage from './pages/DiscordAuthPage';
 import AuthCallbackPage from './pages/AuthCallbackPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
@@ -73,10 +73,29 @@ function DeepLinkRouter() {
 
 function AppShell() {
   const { setOverlayMode } = useEnvironment();
-  const { sessionId, isAgentWorking } = useCowork();
+  const { sessionId, isAgentWorking, showWorkspaceToast } = useCowork();
   const { openSettingsTab } = useTabs();
   const navigate = useNavigate();
   const location = useLocation();
+
+  // Bridge for the Telegram-link deeplink: TelegramAuthPage runs the API
+  // call invisibly, dispatches this event, then routes back to `/`. We're
+  // mounted inside CoworkProvider, so we can surface the result via the
+  // shared workspace toast — no full-page takeover, no layout disruption.
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<TelegramLinkResultDetail>).detail;
+      if (!detail) return;
+      if (detail.success) {
+        const suffix = detail.displayName ? ` (${detail.displayName})` : '';
+        showWorkspaceToast('connected', `Telegram linked${suffix}`, 3000);
+      } else {
+        showWorkspaceToast('disconnected', detail.message || 'Telegram link failed', 4000);
+      }
+    };
+    window.addEventListener(TELEGRAM_LINK_RESULT_EVENT, handler);
+    return () => window.removeEventListener(TELEGRAM_LINK_RESULT_EVENT, handler);
+  }, [showWorkspaceToast]);
 
   // Ctrl+Shift+Space (Cmd on macOS) enters overlay mode — only allowed from
   // the chat page (`/` or `/c/:sessionId`); ignored on Settings, Search, etc.

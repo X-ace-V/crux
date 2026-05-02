@@ -3,6 +3,7 @@
 import type { ToolEvent, FileDiff, ChatImage, SelectedModel, ProviderStatus } from '../../types/cowork';
 import type { Message, ThinkingStep, Attachment } from '../../types/chat';
 import type { ReconnectState } from '../../hooks/useCoworkSSE';
+import type { WorkspaceToastKind } from '../../components/WorkspaceToast';
 
 export interface CoworkContextType {
   sessionId: string | null;
@@ -64,6 +65,11 @@ export interface CoworkContextType {
   // Raises the red "API key is not set" banner. Exposed so pre-send checks
   // (e.g., WelcomeInput) can surface it before the request hits the backend.
   showApiKeyError: (message: string) => void;
+
+  // Surfaces the top-of-screen workspace toast — exposed so non-Cowork events
+  // (e.g., a Telegram-link deeplink completing in the background) can announce
+  // themselves without needing a route change or modal.
+  showWorkspaceToast: (kind: WorkspaceToastKind, message: string, autoDismissMs?: number) => void;
 
   error: string | null;
   clearError: () => void;

@@ -762,6 +762,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     clearFileDiffs: sse.clearFileDiffs,
     loadSession: session.loadSession,
     showApiKeyError,
+    showWorkspaceToast,
     error: combinedError,
     clearError,
   }), [
@@ -775,7 +776,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     selectedMcpState, setSelectedMcp,
     selectedModel, setSelectedModel, availableProviders, refreshProviders,
     selectedImageModel, setSelectedImageModel, connectFolder, disconnectFolder,
-    sendMessage, cancelGeneration, showApiKeyError, combinedError, clearError,
+    sendMessage, cancelGeneration, showApiKeyError, showWorkspaceToast, combinedError, clearError,
   ]);
 
   const { theme } = useTheme();
