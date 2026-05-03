@@ -1,5 +1,6 @@
 // routes/auth/auth.ts
 import type { FastifyInstance } from "fastify";
+import { fromNodeHeaders } from 'better-auth/node';
 import { auth } from "../../auth/auth.js";
 import { requireAuth } from "../../auth/authMiddleware.js";
 import { rl } from '../../middleware/rateLimit.js';
@@ -12,9 +13,11 @@ import { registerForgotPasswordRoutes } from './forgotPassword.js';
 import { registerEmailVerificationRoutes, startPendingSignup } from './emailVerification.js';
 import { registerCompleteSignupRoute } from './completeSignup.js';
 import { prisma } from '../../lib/prisma.js';
-import { primeUserSlugCache } from '../../lib/userSlug.js';
+import { primeUserSlugCache, resolveUserSlug } from '../../lib/userSlug.js';
 import { warmMostRecentSessionForUser } from '../../services/browser-extension/extensionSessionManager.js';
-import { getFrontendBaseUrl } from '../../utils/corsOrigins.js';
+import { signLocalToken } from '../../auth/jwtKeys.js';
+import { mintBridge, consumeBridge } from '../../auth/signinBridge.js';
+import { getPublicBackendUrl } from '../../utils/publicBackendUrl.js';
 
 const log = createLogger('AUTH');
 
@@ -170,12 +173,15 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
     },
   });
 
-  // Serves a browser page that POSTs to Better Auth client-side — required so cookies land in the browser context
+  // Serves a browser page that POSTs to Better Auth client-side — required so cookies land in the browser context.
+  // Anchored on getPublicBackendUrl() (this same backend) — the desktop
+  // app opens this URL in the user's default browser, so the entire OAuth
+  // round-trip happens there. callbackURL points at /api/auth/post-google
+  // (one hop further on this backend) which mints the cookie→JWT bridge
+  // and hands off to /auth/callback for the crux:// deep-link back into
+  // the desktop app.
   fastify.get("/api/auth/login/google", { config: { rateLimit: rl('auth') } }, async (request, reply) => {
-    // callbackURL has to be a single URL whose host is in trustedOrigins.
-    // Prefer FRONTEND_URL — CORS_ORIGIN is an allow-list and its ordering
-    // is a CORS detail, not the right thing to use for redirects.
-    const callbackURL = getFrontendBaseUrl();
+    const callbackURL = `${getPublicBackendUrl()}/api/auth/post-google`;
     reply.type("text/html").send(`<!DOCTYPE html>
 <html><body><p>Redirecting to Google...</p><script>
 fetch('/api/auth/sign-in/social', {
@@ -189,6 +195,66 @@ fetch('/api/auth/sign-in/social', {
 }).catch(e => document.body.textContent = 'Error: ' + e.message);
 </script></body></html>`);
   });
+
+  // Post-Google bridge — better-auth has just set its session cookie on
+  // the browser making this request. We mint a local-bundle JWT for the
+  // user, snapshot the session cookies, stash both behind a one-shot
+  // bridge id, and 302 to /auth/callback?type=signin&bridge=<id>. The
+  // callback page fires `crux://signin?bridge=<id>` so the desktop app
+  // can exchange the id for the JWT + cookies and rehydrate its session.
+  fastify.get('/api/auth/post-google', { config: { rateLimit: rl('auth') } }, async (request, reply) => {
+    const callback = `${getPublicBackendUrl()}/auth/callback`;
+    try {
+      const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+      if (!session?.user?.id) {
+        reply.redirect(`${callback}?status=error&type=signin&message=${encodeURIComponent('Sign-in did not complete. Please try again.')}`);
+        return;
+      }
+
+      const slug = await resolveUserSlug(session.user.id);
+      const row = await prisma.user.findUnique({ where: { id: session.user.id }, select: { paidAt: true } });
+      const jwtToken = signLocalToken({ userId: session.user.id, slug, paid: row?.paidAt != null });
+
+      // Better-auth cookies (session + any csrf companions) are HttpOnly,
+      // so we can't read them from JS — we relay the raw Cookie header
+      // value the browser already sent us. Filter to better-auth's prefix
+      // so we don't ferry unrelated cookies into the desktop session.
+      const rawCookies = (request.headers.cookie as string | undefined) || '';
+      const authCookies = rawCookies
+        .split(';')
+        .map((c) => c.trim())
+        .filter((c) => /^(__Secure-)?better-auth\./i.test(c))
+        .join('; ');
+
+      const bridgeId = mintBridge({ jwt: jwtToken, cookies: authCookies });
+      log.info(`Issued signin bridge for user ${slug}`);
+      event.record('user.signed_in', { method: 'google' }, { user_id: session.user.id });
+
+      reply.redirect(`${callback}?status=success&type=signin&bridge=${encodeURIComponent(bridgeId)}`);
+    } catch (err: any) {
+      log.error('post-google bridge failed:', err?.message || err);
+      reply.redirect(`${callback}?status=error&type=signin&message=${encodeURIComponent('Sign-in could not complete. Please try again.')}`);
+    }
+  });
+
+  // Bridge exchange — desktop app trades the one-shot id (delivered via
+  // crux://signin) for the JWT + cookie snapshot. consumeBridge() deletes
+  // on read, so each id is single-use; expired/unknown ids 404.
+  fastify.post<{ Body: { bridgeId?: string } }>(
+    '/api/auth/bridge/exchange',
+    { config: { rateLimit: rl('auth') } },
+    async (request, reply) => {
+      const bridgeId = request.body?.bridgeId;
+      if (!bridgeId || typeof bridgeId !== 'string') {
+        return reply.status(400).send({ error: 'bridgeId is required' });
+      }
+      const payload = consumeBridge(bridgeId);
+      if (!payload) {
+        return reply.status(404).send({ error: 'Bridge expired or already used' });
+      }
+      reply.send(payload);
+    },
+  );
 
   fastify.get(
     "/api/auth/me",

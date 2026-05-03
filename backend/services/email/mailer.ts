@@ -10,7 +10,23 @@ const SMTP_USER = process.env.SMTP_USER || 'team@crux.org.in';
 const SMTP_PASS = process.env.SMTP_PASS || '';
 const EMAIL_FROM = process.env.EMAIL_FROM || 'Crux <team@crux.org.in>';
 
-const transporter = nodemailer.createTransport({
+// Dev-mode short-circuit: bypass SMTP entirely and log the link/OTP. GoDaddy's
+// 465 endpoint is frequently blocked from local networks (residential ISPs,
+// corp VPN) — without this fallback every dev signup hits a 90-second
+// connection-timeout, surfaces a 500 to the renderer, and the email never
+// arrives. Mirrors the Dev-Mode Analytics Gate pattern: nothing leaves the
+// process in development. Set MAILER_FORCE_SMTP=1 to override (e.g. when
+// genuinely testing the SMTP transport in dev).
+const DEV_MODE_LOG_ONLY =
+  process.env.NODE_ENV === 'development' && process.env.MAILER_FORCE_SMTP !== '1';
+
+// Explicit timeouts so SMTP failures surface in seconds, not minutes. Without
+// these nodemailer inherits the OS default (~75s on macOS) and every signup
+// stalls until the request times out further upstream. 8s is generous for a
+// healthy connection and short enough to keep the renderer responsive.
+const SMTP_TIMEOUT_MS = 8000;
+
+const transporter = DEV_MODE_LOG_ONLY ? null : nodemailer.createTransport({
   host: SMTP_HOST,
   port: SMTP_PORT,
   secure: SMTP_PORT === 465,
@@ -18,15 +34,27 @@ const transporter = nodemailer.createTransport({
     user: SMTP_USER,
     pass: SMTP_PASS,
   },
+  connectionTimeout: SMTP_TIMEOUT_MS,
+  greetingTimeout: SMTP_TIMEOUT_MS,
+  socketTimeout: SMTP_TIMEOUT_MS,
 });
 
-transporter.verify().then(() => {
-  log.info('SMTP connection verified successfully');
-}).catch((err) => {
-  log.error('SMTP verification failed:', err.message);
-});
+if (DEV_MODE_LOG_ONLY) {
+  log.info('Dev mode active — verification emails logged to console, SMTP transport disabled. Set MAILER_FORCE_SMTP=1 to override.');
+} else if (transporter) {
+  transporter.verify().then(() => {
+    log.info('SMTP connection verified successfully');
+  }).catch((err) => {
+    log.error('SMTP verification failed:', err.message);
+  });
+}
 
 export const sendVerificationLinkEmail = async (to: string, link: string): Promise<void> => {
+  if (DEV_MODE_LOG_ONLY || !transporter) {
+    log.info(`[DEV] Verification link for ${to}: ${link}`);
+    return;
+  }
+
   const html = `
     <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 32px; background: #FAF9F5; border-radius: 16px;">
       <div style="text-align: center; margin-bottom: 24px;">
@@ -67,6 +95,11 @@ export const sendVerificationLinkEmail = async (to: string, link: string): Promi
 };
 
 export const sendOtpEmail = async (to: string, otp: string): Promise<void> => {
+  if (DEV_MODE_LOG_ONLY || !transporter) {
+    log.info(`[DEV] Password-reset OTP for ${to}: ${otp}`);
+    return;
+  }
+
   const html = `
     <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 32px; background: #FAF9F5; border-radius: 16px;">
       <div style="text-align: center; margin-bottom: 24px;">

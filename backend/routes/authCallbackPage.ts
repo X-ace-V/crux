@@ -13,8 +13,9 @@
 // Recognized query params:
 //   status     = 'success' | 'error'                     (default: success)
 //   message    = error subtitle when status=error
-//   type       = 'email-verify' | 'signup-continue' | 'telegram-link' | omitted
+//   type       = 'email-verify' | 'signup-continue' | 'telegram-link' | 'signin' | omitted
 //   token      = signup-continue completion token (browser→Electron handoff)
+//   bridge     = signin bridge id (browser→Electron handoff for Google OAuth)
 //   displayName = telegram-link display name for tailored copy
 //   botUsername = telegram-link bot handle, drives the Open Telegram CTA
 
@@ -31,8 +32,9 @@ const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2480 3508
 interface CallbackParams {
   status: 'success' | 'error';
   message?: string;
-  type?: 'email-verify' | 'signup-continue' | 'telegram-link' | 'telegram-deeplink' | string;
+  type?: 'email-verify' | 'signup-continue' | 'telegram-link' | 'telegram-deeplink' | 'signin' | string;
   token?: string;
+  bridge?: string;
   displayName?: string;
   botUsername?: string;
 }
@@ -76,6 +78,12 @@ const resolveCopy = (p: CallbackParams): { heading: string; subtitle: string } =
     };
   }
 
+  if (p.type === 'signin') {
+    return isSuccess
+      ? { heading: 'Signed in to Crux', subtitle: 'Opening the Crux app to finish signing in…' }
+      : { heading: 'Sign-in Failed', subtitle: p.message || 'Something went wrong while signing in. Please try again from the app.' };
+  }
+
   return isSuccess
     ? { heading: 'Authorization Successful', subtitle: 'You can close this window and return to the Crux app.' }
     : { heading: 'Authorization Failed', subtitle: p.message || 'Something went wrong. Please try again.' };
@@ -101,6 +109,15 @@ const renderPage = (p: CallbackParams): string => {
     ? `setTimeout(function(){ window.location.href = 'crux://telegram-auth/' + encodeURIComponent(${JSON.stringify(p.token)}); }, 400);`
     : '';
 
+  // signin: Google OAuth completed in the user's default browser. Hand the
+  // bridge id (single-use, 60s TTL) to the desktop app over crux://signin —
+  // the Electron main process trades it for {jwt, cookies} via
+  // /api/auth/bridge/exchange so the desktop webview rehydrates a full
+  // better-auth session.
+  const signinHandoffScript = (p.type === 'signin' && isSuccess && p.bridge)
+    ? `setTimeout(function(){ window.location.href = 'crux://signin?bridge=' + encodeURIComponent(${JSON.stringify(p.bridge)}); }, 600);`
+    : '';
+
   // telegram-link success: render an Open Telegram CTA (deep-linking back
   // to the bot DM) when we know the bot handle. The user came here FROM
   // Telegram and almost certainly wants to go straight back to chat.
@@ -115,7 +132,10 @@ const renderPage = (p: CallbackParams): string => {
   // the crux:// handoff fires, so the user isn't left staring at a stale tab.
   // telegram-link success stays open so the user can hit the Open Telegram CTA.
   const autoCloseMs = isSuccess
-    ? (p.type === 'telegram-link' ? null : (p.type === 'telegram-deeplink' ? 2500 : 1500))
+    ? (p.type === 'telegram-link' ? null
+      : p.type === 'telegram-deeplink' ? 2500
+      : p.type === 'signin' ? 2500
+      : 1500)
     : null;
   const autoCloseScript = autoCloseMs
     ? `setTimeout(function(){ try { window.close(); } catch (e) {} }, ${autoCloseMs});`
@@ -158,6 +178,7 @@ const renderPage = (p: CallbackParams): string => {
 <script>
 ${signupHandoffScript}
 ${telegramDeeplinkScript}
+${signinHandoffScript}
 ${autoCloseScript}
 </script>
 </body>
@@ -174,6 +195,7 @@ export const authCallbackPageRoute = async (
     message: q.message,
     type: q.type,
     token: q.token,
+    bridge: q.bridge,
     displayName: q.displayName,
     botUsername: q.botUsername,
   };
