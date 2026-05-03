@@ -1,14 +1,16 @@
 import { useState, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { BASE_URL, getLocalBaseUrlSync } from '../lib/constants';
+import { getLocalBaseUrlSync } from '../lib/constants';
 import type { WebSearchImage } from '../types/chat';
 
 /** Proxy an image URL through the backend to avoid CORS / hotlinking issues.
  *  Uses the discovered local port when available (extension typically has it
- *  cached from the first api.ts call); falls back to the legacy BASE_URL
- *  before discovery completes so images don't break on very first render. */
+ *  cached from the first api.ts call). Before discovery completes we fall
+ *  back to the original URL — it may fail CORS but at least won't 404 on a
+ *  port the local backend isn't listening on. */
 const proxyImage = (url: string) => {
-  const base = getLocalBaseUrlSync() ?? BASE_URL;
+  const base = getLocalBaseUrlSync();
+  if (!base) return url;
   return `${base}/api/mcp/image-proxy?url=${encodeURIComponent(url)}`;
 };
 

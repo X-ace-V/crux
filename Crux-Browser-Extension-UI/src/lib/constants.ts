@@ -9,8 +9,13 @@
 // first 200. Cached in chrome.storage.local so we don't re-probe on every
 // popup open. If the cached port stops responding we reprobe.
 
-export const HOSTED_URL = 'http://localhost:3000';
-// TODO(prod-release): switch to https://api.crux.org.in at build time
+// Vite replaces `import.meta.env.PROD` at build time: `npm run build` →
+// production bundle targets api.crux.org.in; `npm run dev` keeps hitting the
+// local hosted backend on :3000. Same prod/dev pattern the desktop backend
+// uses with NODE_ENV. The unused branch is tree-shaken from each build.
+export const HOSTED_URL = import.meta.env.PROD
+  ? 'https://api.crux.org.in'
+  : 'http://localhost:3000';
 
 export const LOCAL_PORT_RANGE_START = 47561;
 export const LOCAL_PORT_RANGE_END = 47570;
@@ -120,8 +125,8 @@ export const getLocalBaseUrl = async (): Promise<string> => {
 /**
  * Synchronous snapshot of the last-discovered local port. Returns null if
  * discoverLocalPort() hasn't resolved yet (pre-first-paint) — callers that
- * NEED a URL right now (e.g. `<img src>` attributes) should fall back to
- * BASE_URL or render a placeholder.
+ * NEED a URL right now (e.g. `<img src>` attributes) should render a
+ * placeholder or accept that the first paint may render an unproxied URL.
  */
 export const getLocalBaseUrlSync = (): string | null => {
   return cachedLocalPort !== null ? `http://127.0.0.1:${cachedLocalPort}` : null;
@@ -130,9 +135,3 @@ export const getLocalBaseUrlSync = (): string | null => {
 export const invalidateLocalPort = (): void => {
   cachedLocalPort = null;
 };
-
-// Back-compat: some older callers read BASE_URL as a string literal. New code
-// should call getLocalBaseUrl() (async). This export is the synchronous
-// fallback — it points at the legacy localhost:3000 and will only work if
-// the user is still running the old monolith.
-export const BASE_URL = 'http://localhost:3000';
