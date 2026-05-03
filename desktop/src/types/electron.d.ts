@@ -26,6 +26,12 @@ interface ElectronAPI {
   setBackgroundMode?: (enabled: boolean) => Promise<boolean>;
   onDeepLinkSetPassword?: (callback: (token: string) => void) => () => void;
   onDeepLinkTelegramAuth?: (callback: (token: string) => void) => () => void;
+  onDeepLinkSignin?: (callback: (result: { ok: boolean; error?: string }) => void) => () => void;
+  getJwt?: () => Promise<string | null>;
+  setJwt?: (token: string) => Promise<boolean>;
+  clearJwt?: () => Promise<boolean>;
+  getBackendPort?: () => Promise<number | null>;
+  getHostedUrl?: () => Promise<string | null>;
 }
 
 interface Window {

@@ -122,4 +122,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('deep-link-telegram-auth', handler);
     return () => ipcRenderer.removeListener('deep-link-telegram-auth', handler);
   },
+
+  // `crux://signin?bridge=<id>` — fired by the hosted /auth/callback page
+  // after Google OAuth completes in the user's default browser. Main has
+  // already exchanged the bridge for {jwt, cookies}, set the cookie on
+  // defaultSession, and stored the JWT — by the time this callback fires
+  // the renderer just needs to rehydrate its session (a soft reload to
+  // re-run AuthGuard is enough). `result.ok=false` means the exchange
+  // failed; surface the error inline rather than reloading.
+  onDeepLinkSignin: (callback) => {
+    const handler = (_, result) => callback(result);
+    ipcRenderer.on('deep-link-signin', handler);
+    return () => ipcRenderer.removeListener('deep-link-signin', handler);
+  },
 });

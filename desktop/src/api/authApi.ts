@@ -168,10 +168,23 @@ export const signOut = async (): Promise<void> => {
 };
 
 /**
- * Performs a full-page redirect to the backend OAuth entrypoint.
+ * Hands the Google OAuth flow off to the user's default browser. The
+ * desktop app receives the completed session via the `crux://signin`
+ * deep link wired in electron/main.js — keeping the OAuth surface out
+ * of our own webview (cookies, password autofill, MFA prompts all live
+ * in the user's real browser, not Electron).
+ *
+ * Browser-only dev (no electronAPI) keeps the legacy in-page redirect
+ * so storyboard/Vite previews still work without an Electron host.
  */
 export const googleSignIn = (): void => {
-  window.location.href = buildAuthUrl('/login/google');
+  const url = buildAuthUrl('/login/google');
+  const electron = electronApi() as { openExternalUrl?: (url: string) => void } | undefined;
+  if (electron?.openExternalUrl) {
+    electron.openExternalUrl(url);
+    return;
+  }
+  window.location.href = url;
 };
 
 /**

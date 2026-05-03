@@ -62,9 +62,18 @@ function DeepLinkRouter() {
       if (!token) return;
       navigate(`/telegram-auth/${encodeURIComponent(token)}`, { replace: true });
     });
+    // Google OAuth completes in the user's default browser; main.js exchanges
+    // the bridge id, installs the better-auth cookie on defaultSession, and
+    // stores the JWT — so by the time we land here the session is already
+    // valid. Navigate to '/' and let AuthGuard's getSession() refresh state
+    // from the now-authenticated hosted backend.
+    const cleanupSignin = window.electronAPI?.onDeepLinkSignin?.((result) => {
+      if (result?.ok) navigate('/', { replace: true });
+    });
     return () => {
       cleanupSetPassword?.();
       cleanupTelegramAuth?.();
+      cleanupSignin?.();
     };
   }, [navigate]);
 

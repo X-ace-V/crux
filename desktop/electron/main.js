@@ -187,6 +187,11 @@ let pendingSetPasswordToken = null;
 // fires before the React app has mounted, we stash the token and replay once
 // did-finish-load lands so the renderer can navigate into TelegramAuthPage.
 let pendingTelegramAuthToken = null;
+// Same pattern for the signin handoff result — the bridge exchange completes
+// inside main.js (we do the network call), then we tell the renderer to
+// rehydrate. If main mounts the result before the React app is ready, we
+// replay it on did-finish-load.
+let pendingSigninResult = null;
 
 const sendSetPasswordToken = (token) => {
   if (!mainWindow || mainWindow.isDestroyed()) {
@@ -211,6 +216,103 @@ const sendTelegramAuthToken = (token) => {
     mainWindow.webContents.once('did-finish-load', deliver);
   } else {
     deliver();
+  }
+};
+
+const sendSigninResult = (result) => {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    pendingSigninResult = result;
+    return;
+  }
+  const deliver = () => mainWindow.webContents.send('deep-link-signin', result);
+  if (mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.once('did-finish-load', deliver);
+  } else {
+    deliver();
+  }
+};
+
+// Hostnames where the desktop webview must hold a better-auth cookie. The
+// post-Google bridge ships us the cookie value the system browser received;
+// we replay it onto Electron's defaultSession so the renderer's existing
+// hostedApi (withCredentials: true) authenticates without code changes.
+//
+// Cookies arrive as a single header value ("name1=v1; name2=v2"). We parse
+// each pair and call session.cookies.set with attributes that match how
+// better-auth issued them: HttpOnly, Secure + SameSite=None on https. The
+// renderer loads via file:// in packaged builds — every fetch to api.crux
+// .org.in is therefore a cross-site request, and SameSite=Lax cookies
+// would never be sent. Electron names SameSite=None as 'no_restriction'.
+// Dev (http://localhost) stays SameSite=Lax because the renderer + backend
+// are same-site under localhost, and Chromium rejects SameSite=None on
+// non-secure cookies. Domain is left unset so the cookie installs as
+// host-only — matching how better-auth issues without a Domain attribute.
+const installSessionCookies = async (cookieHeader) => {
+  if (!cookieHeader || typeof cookieHeader !== 'string') return;
+  let parsed;
+  try {
+    parsed = new URL(HOSTED_URL);
+  } catch {
+    return;
+  }
+  const isHttps = parsed.protocol === 'https:';
+  const pairs = cookieHeader.split(';').map((s) => s.trim()).filter(Boolean);
+  let installed = 0;
+  for (const pair of pairs) {
+    const eq = pair.indexOf('=');
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq).trim();
+    const value = pair.slice(eq + 1).trim();
+    if (!name) continue;
+    try {
+      await session.defaultSession.cookies.set({
+        url: HOSTED_URL,
+        name,
+        value,
+        path: '/',
+        httpOnly: true,
+        secure: isHttps,
+        sameSite: isHttps ? 'no_restriction' : 'lax',
+      });
+      installed += 1;
+    } catch (err) {
+      console.warn(`[signin] failed to set cookie ${name}:`, err?.message || err);
+    }
+  }
+  console.log(`[signin] installed ${installed} session cookie(s) on ${HOSTED_URL}`);
+};
+
+const handleSigninBridge = async (bridgeId) => {
+  if (!bridgeId) return;
+  try {
+    const res = await fetch(`${HOSTED_URL}/api/auth/bridge/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bridgeId }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+      throw new Error(body?.error || `HTTP ${res.status}`);
+    }
+    const { jwt, cookies } = await res.json();
+    if (!jwt) throw new Error('Bridge response missing jwt');
+
+    await installSessionCookies(cookies);
+    writeJwt(jwt);
+    if (getBackgroundMode()) {
+      try { enableBackgroundMode(); } catch (err) {
+        console.warn('[signin] enableBackgroundMode failed:', err?.message || err);
+      }
+    }
+    // Renderer drives the post-signin UI (navigate to '/', AuthGuard picks
+    // up the freshly-installed session cookie). We don't reload here — that
+    // would race the IPC delivery and the renderer would lose the event.
+    sendSigninResult({ ok: true });
+  } catch (err) {
+    const message = err?.message || String(err);
+    console.warn('[signin] bridge exchange failed:', message);
+    sendSigninResult({ ok: false, error: message });
+    dialog.showErrorBox('Sign-in failed', `Could not finish signing in.\n\n${message}`);
   }
 };
 
@@ -256,6 +358,18 @@ const handleDeepLink = (url) => {
   if (action === 'telegram-auth') {
     const token = parsed.pathname.replace(/^\/+/, '').split(/[/?#]/)[0];
     if (token) sendTelegramAuthToken(token);
+    return;
+  }
+
+  // crux://signin?bridge=<id> — fired by api.crux.org.in/auth/callback after
+  // Google OAuth completes in the user's default browser. Trade the bridge
+  // id for {jwt, cookies} on the hosted backend and rehydrate this Electron
+  // session in place.
+  if (action === 'signin') {
+    const bridgeId = parsed.searchParams.get('bridge');
+    handleSigninBridge(bridgeId).catch((err) => {
+      console.warn('[signin] handler crashed:', err?.message || err);
+    });
     return;
   }
 };
@@ -418,9 +532,10 @@ function createWindow() {
     mainWindow.hide();
   });
 
-  // Cold-start deep-link replay — OS-launched `crux://set-password?token=…`
-  // and `crux://telegram-auth/<token>` arrive before the renderer has mounted,
-  // so we queue them and flush once the first load finishes.
+  // Cold-start deep-link replay — OS-launched `crux://set-password?token=…`,
+  // `crux://telegram-auth/<token>`, and `crux://signin?bridge=…` can all
+  // arrive before the renderer has mounted, so we queue them and flush once
+  // the first load finishes.
   mainWindow.webContents.once('did-finish-load', () => {
     if (pendingSetPasswordToken) {
       mainWindow.webContents.send('deep-link-set-password', pendingSetPasswordToken);
@@ -429,6 +544,10 @@ function createWindow() {
     if (pendingTelegramAuthToken) {
       mainWindow.webContents.send('deep-link-telegram-auth', pendingTelegramAuthToken);
       pendingTelegramAuthToken = null;
+    }
+    if (pendingSigninResult) {
+      mainWindow.webContents.send('deep-link-signin', pendingSigninResult);
+      pendingSigninResult = null;
     }
   });
 
