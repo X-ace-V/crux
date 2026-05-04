@@ -34,6 +34,7 @@
     "asarUnpack": [
       "**/*.node"
     ],
+    "npmRebuild": false,
     "extraResources": [
       {
         "from": "../../opencode-cowork/backend/package.json",

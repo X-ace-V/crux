@@ -1,6 +1,6 @@
 /** Root component — sets up routing, auth guard, context providers, and the overlay shortcut. */
 
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { HashRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { EnvironmentProvider } from './context/EnvironmentContext';
 import { TabProvider } from './context/TabContext';
@@ -48,7 +48,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 }
 
 // Routes `crux://*` deep links into the renderer. Must be mounted inside
-// <BrowserRouter> and outside any auth gate so it works from any screen
+// <HashRouter> and outside any auth gate so it works from any screen
 // (including the pre-auth signup flow).
 function DeepLinkRouter() {
   const navigate = useNavigate();
@@ -157,7 +157,7 @@ function App() {
   return (
     <ThemeProvider>
       <EnvironmentProvider>
-        <BrowserRouter>
+        <HashRouter>
           <DeepLinkRouter />
           <Routes>
             {/* Public routes — no layout, no auth guard */}
@@ -210,7 +210,7 @@ function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>
-        </BrowserRouter>
+        </HashRouter>
       </EnvironmentProvider>
     </ThemeProvider>
   );
