@@ -12,7 +12,7 @@ const ApiKeyToast = ({ onClose }: ApiKeyToastProps) => {
   return (
     <div className="fixed top-0 left-0 right-0 z-9999 pointer-events-none flex flex-col items-center pt-14 px-4 animate-fade-in">
       <div
-        className="pointer-events-auto flex items-center gap-2.5 py-3 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
+        className="pointer-events-auto flex items-center gap-2.5 py-2 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
         style={{
           backgroundColor: isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)',
           border: `1px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
