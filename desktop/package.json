@@ -67,10 +67,6 @@
         "to": ".agents"
       },
       {
-        "from": "../../opencode-cowork/backend/node_modules/better-sqlite3",
-        "to": "backend/node_modules/better-sqlite3"
-      },
-      {
         "from": "../../opencode-cowork/backend/node_modules/bindings",
         "to": "backend/node_modules/bindings"
       },
@@ -144,6 +140,10 @@
       ],
       "extraResources": [
         {
+          "from": "../../opencode-cowork/backend/node_modules/better-sqlite3",
+          "to": "backend/node_modules/better-sqlite3"
+        },
+        {
           "from": "../../opencode-cowork/backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node",
           "to": "backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node",
           "filter": [
@@ -184,6 +184,10 @@
       "target": "nsis",
       "icon": "build/icon.ico",
       "extraResources": [
+        {
+          "from": "native-staging/win32-x64/better-sqlite3",
+          "to": "backend/node_modules/better-sqlite3"
+        },
         {
           "from": "../../opencode-cowork/backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node",
           "to": "backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node",
