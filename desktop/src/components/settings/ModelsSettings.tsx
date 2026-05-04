@@ -201,12 +201,12 @@ const ModelsSettings = () => {
             className="pointer-events-auto flex items-center gap-2.5 py-3 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
             style={toast.type === 'error' ? {
               backgroundColor: isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)',
-              border: `1.5px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
+              border: `1px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
               borderRadius: 10,
               color: isDark ? '#fca5a5' : '#e07070',
             } : {
               backgroundColor: isDark ? 'rgba(22, 101, 52, 0.50)' : 'rgba(187, 247, 208, 0.45)',
-              border: `1.5px solid ${isDark ? 'rgba(34, 197, 94, 0.50)' : 'rgba(74, 222, 128, 0.60)'}`,
+              border: `1px solid ${isDark ? 'rgba(34, 197, 94, 0.50)' : 'rgba(74, 222, 128, 0.60)'}`,
               borderRadius: 10,
               color: isDark ? '#86efac' : '#15803d',
             }}

@@ -157,7 +157,7 @@ const OverlayLiveHintBubble = () => {
           className="mb-2 flex items-center gap-2 px-3 py-2 text-sm font-family-satoshi font-medium shadow-xl backdrop-blur-3xl backdrop-saturate-150"
           style={{
             backgroundColor: 'rgba(120, 53, 15, 0.50)',
-            border: '1.5px solid rgba(180, 83, 9, 0.60)',
+            border: '1px solid rgba(180, 83, 9, 0.60)',
             borderRadius: 10,
             color: '#fcd34d',
           }}
@@ -190,7 +190,7 @@ const OverlayLiveHintBubble = () => {
             className="mb-2 flex items-center gap-2 px-3 py-2 text-sm font-family-satoshi font-medium shadow-xl backdrop-blur-3xl backdrop-saturate-150"
             style={{
               backgroundColor: palette.bg,
-              border: `1.5px solid ${palette.border}`,
+              border: `1px solid ${palette.border}`,
               borderRadius: 10,
               color: palette.text,
             }}

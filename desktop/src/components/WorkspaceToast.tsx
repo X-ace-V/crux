@@ -24,7 +24,7 @@ const WorkspaceToast = ({ kind, message, onClose }: WorkspaceToastProps) => {
         className="pointer-events-auto flex items-center gap-2.5 py-3 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
         style={{
           backgroundColor: isDark ? 'rgba(30, 41, 59, 0.75)' : 'rgba(255, 255, 255, 0.85)',
-          border: `1.5px solid ${isDark ? 'rgba(148, 163, 184, 0.30)' : 'rgba(203, 213, 225, 0.80)'}`,
+          border: `1px solid ${isDark ? 'rgba(148, 163, 184, 0.30)' : 'rgba(203, 213, 225, 0.80)'}`,
           borderRadius: 10,
           color: accent,
           backdropFilter: 'blur(12px)',

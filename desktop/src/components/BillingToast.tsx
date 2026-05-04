@@ -25,14 +25,14 @@ const toastStyle = (kind: BillingToastKind, isDark: boolean): ToastStyle => {
   if (kind === 'success') {
     return {
       backgroundColor: isDark ? 'rgba(22, 101, 52, 0.50)' : 'rgba(187, 247, 208, 0.45)',
-      border: `1.5px solid ${isDark ? 'rgba(34, 197, 94, 0.50)' : 'rgba(74, 222, 128, 0.60)'}`,
+      border: `1px solid ${isDark ? 'rgba(34, 197, 94, 0.50)' : 'rgba(74, 222, 128, 0.60)'}`,
       color: isDark ? '#86efac' : '#15803d',
     };
   }
   if (kind === 'error') {
     return {
       backgroundColor: isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)',
-      border: `1.5px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
+      border: `1px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
       color: isDark ? '#fca5a5' : '#e07070',
     };
   }
@@ -41,7 +41,7 @@ const toastStyle = (kind: BillingToastKind, isDark: boolean): ToastStyle => {
   // warning/error banners.
   return {
     backgroundColor: isDark ? 'rgba(133, 100, 4, 0.50)' : 'rgba(254, 243, 199, 0.75)',
-    border: `1.5px solid ${isDark ? 'rgba(202, 138, 4, 0.60)' : 'rgba(234, 179, 8, 0.55)'}`,
+    border: `1px solid ${isDark ? 'rgba(202, 138, 4, 0.60)' : 'rgba(234, 179, 8, 0.55)'}`,
     color: isDark ? '#fde047' : '#8a6510',
   };
 };
