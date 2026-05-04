@@ -130,11 +130,14 @@ export function BillingProvider({ children }: { children: ReactNode }) {
   };
 
   const showToast = useCallback(
-    (kind: BillingToastKind, message: string, autoDismissMs: number = DEFAULT_TOAST_MS) => {
+    (kind: BillingToastKind, message: string, autoDismissMs?: number) => {
       setToast({ kind, message });
       clearToastTimer();
-      if (autoDismissMs > 0) {
-        toastTimer.current = setTimeout(() => setToast(null), autoDismissMs);
+      // Errors persist until the user closes them — payment failures need
+      // attention, not a 4 s glance. Other kinds keep the auto-fade default.
+      const ms = autoDismissMs ?? (kind === 'error' ? 0 : DEFAULT_TOAST_MS);
+      if (ms > 0) {
+        toastTimer.current = setTimeout(() => setToast(null), ms);
       }
     },
     [],
@@ -258,7 +261,6 @@ export function BillingProvider({ children }: { children: ReactNode }) {
             showToast(
               'error',
               "Payment didn't confirm — if you were charged, refresh in a few seconds, otherwise please try again.",
-              8000,
             );
           }
         }, CONFIRMATION_TIMEOUT_MS);

@@ -113,12 +113,19 @@ const ModelsSettings = () => {
       setBorderStates((prev) => ({ ...prev, [id]: null }));
     }, 1500);
 
-    // Show toast
+    // Show toast — success auto-dismisses; errors persist until the user closes them.
     setToast({ type, message });
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => {
-      setToast(null);
-    }, 1500);
+    if (type === 'success') {
+      toastTimer.current = setTimeout(() => {
+        setToast(null);
+      }, 1500);
+    }
+  };
+
+  const dismissToast = () => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast(null);
   };
 
   const handleKeyChange = (id: string, value: string) => {
@@ -217,7 +224,16 @@ const ModelsSettings = () => {
                 : <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
               }
             </svg>
-            {toast.message}
+            <span>{toast.message}</span>
+            <button
+              onClick={dismissToast}
+              className="ml-auto opacity-70 hover:opacity-100 cursor-pointer transition-opacity"
+              aria-label="Dismiss"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
           </div>
         </div>
       )}

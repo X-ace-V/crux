@@ -60,30 +60,48 @@ const BillingToast = () => {
 
   if (!toast) return null;
 
-  const handleClick = () => {
+  const isInfo = toast.kind === 'info';
+  // Only the info (upgrade-prompt) kind navigates on body click — success
+  // and error are already contextualised; no point yanking the user to
+  // Billing after they pay or after a payment failure.
+  const handleBodyClick = () => {
+    if (!isInfo) return;
     dismissToast();
-    // Only the info (upgrade-prompt) kind navigates — success/error are
-    // already contextualised, we don't want to yank the user to Billing
-    // after they pay.
-    if (toast.kind === 'info') navigate('/settings/billing');
+    navigate('/settings/billing');
   };
 
   const style = toastStyle(toast.kind, isDark);
 
   return (
     <div className="fixed top-0 left-0 right-0 z-9999 pointer-events-none flex flex-col items-center pt-14 px-4 animate-fade-in">
-      <button
-        type="button"
-        onClick={handleClick}
-        className="pointer-events-auto flex items-center gap-2.5 py-3 px-5 font-family-satoshi text-sm font-medium max-w-2xl cursor-pointer"
+      <div
+        className="pointer-events-auto flex items-center gap-2.5 py-3 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
         style={{ ...style, borderRadius: 10, backdropFilter: 'blur(12px)' }}
       >
         <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
           <path strokeLinecap="round" strokeLinejoin="round" d={iconPath(toast.kind)} />
         </svg>
-        <span>{toast.message}</span>
-        {toast.kind === 'info' && <span className="opacity-60 ml-1">→ Open Billing</span>}
-      </button>
+        <button
+          type="button"
+          onClick={handleBodyClick}
+          disabled={!isInfo}
+          className={`flex items-center gap-1 text-left bg-transparent border-0 p-0 m-0 font-inherit ${isInfo ? 'cursor-pointer' : 'cursor-default'}`}
+          style={{ color: 'inherit' }}
+        >
+          <span>{toast.message}</span>
+          {isInfo && <span className="opacity-60 ml-1">→ Open Billing</span>}
+        </button>
+        <button
+          type="button"
+          onClick={dismissToast}
+          className="ml-auto opacity-70 hover:opacity-100 cursor-pointer transition-opacity"
+          aria-label="Dismiss"
+        >
+          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
     </div>
   );
 };

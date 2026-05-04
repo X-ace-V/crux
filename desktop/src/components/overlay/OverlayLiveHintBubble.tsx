@@ -72,7 +72,14 @@ const OverlayLiveHintBubble = () => {
   } = useLiveAssistContext();
   const [hover, setHover] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [retryDismissed, setRetryDismissed] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // Reset the retry-banner dismissal once the dispatcher recovers, so a fresh
+  // retry storm later in the session still surfaces.
+  useEffect(() => {
+    if (!retryStatus) setRetryDismissed(false);
+  }, [retryStatus]);
 
   // Viewport-clamped expanded height — responds to window resize so opening
   // the bubble on a short laptop screen doesn't overflow past the bottom.
@@ -152,7 +159,7 @@ const OverlayLiveHintBubble = () => {
       {/* Retry banner — surfaces while the dispatcher is mid-retry-loop so the
           user knows the silence isn't a hang. Replaced by a real error toast
           if all attempts exhaust, or vanishes silently when a token streams. */}
-      {retryStatus && !error && (
+      {retryStatus && !error && !retryDismissed && (
         <div
           className="mb-2 flex items-center gap-2 px-3 py-2 text-sm font-family-satoshi font-medium shadow-xl backdrop-blur-3xl backdrop-saturate-150"
           style={{
@@ -166,6 +173,16 @@ const OverlayLiveHintBubble = () => {
           <div className="flex-1 min-w-0 truncate">
             Reconnecting… (attempt {retryStatus.attempt}/{retryStatus.maxAttempts})
           </div>
+          <button
+            onClick={() => setRetryDismissed(true)}
+            className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md opacity-70 hover:opacity-100 hover:bg-white/10 transition-all cursor-pointer"
+            title="Dismiss"
+            aria-label="Dismiss"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
         </div>
       )}
 

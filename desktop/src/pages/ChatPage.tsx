@@ -5,7 +5,7 @@
  * file panel when the first diff appears.
  */
 
-import { useRef, useEffect, memo} from 'react';
+import { useRef, useEffect, useState, memo} from 'react';
 import { useOutletContext } from 'react-router-dom';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
@@ -63,6 +63,16 @@ const ChatPage = () => {
       if (errorDismissTimer.current) clearTimeout(errorDismissTimer.current);
     };
   }, [chatError, clearError]);
+
+  // Per-kind banner dismissal — × hides only the current kind; a fresh kind
+  // (reconnecting → disconnected, or new chatError) reappears so the user
+  // doesn't get stuck with stale silence.
+  const [dismissedBannerKind, setDismissedBannerKind] = useState<'reconnecting' | 'disconnected' | 'error' | null>(null);
+  useEffect(() => {
+    if (reconnectState === 'connected' && !chatError && isConnected !== false) {
+      setDismissedBannerKind(null);
+    }
+  }, [reconnectState, chatError, isConnected]);
 
   // Persist and restore scroll position + sidebar state across session switches
   useEffect(() => {
@@ -150,6 +160,9 @@ const ChatPage = () => {
         const hasError = !!chatError;
 
         if (!isReconnecting && !isDisconnected && !sseDown && !hasError) return null;
+        const bannerKind = isReconnecting ? 'reconnecting' : isDisconnected ? 'disconnected' : 'error';
+        if (dismissedBannerKind === bannerKind) return null;
+        const dismissBanner = () => setDismissedBannerKind(bannerKind);
 
         const STYLES = {
           error: {
@@ -178,6 +191,15 @@ const ChatPage = () => {
                   <path strokeLinecap="round" d="M12 2a10 10 0 0 1 10 10" />
                 </svg>
                 <span>Reconnecting... ({reconnectAttempt}/{maxReconnectAttempts})</span>
+                <button
+                  onClick={dismissBanner}
+                  className="ml-2 opacity-70 hover:opacity-100 cursor-pointer transition-opacity"
+                  aria-label="Dismiss"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
               </div>
             </div>
           );
@@ -202,6 +224,15 @@ const ChatPage = () => {
                 >
                   Retry
                 </button>
+                <button
+                  onClick={dismissBanner}
+                  className="ml-1 opacity-70 hover:opacity-100 cursor-pointer transition-opacity"
+                  aria-label="Dismiss"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
               </div>
             </div>
           );
@@ -223,7 +254,16 @@ const ChatPage = () => {
               <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
               </svg>
-              {classified.message}
+              <span>{classified.message}</span>
+              <button
+                onClick={dismissBanner}
+                className="ml-auto opacity-70 hover:opacity-100 cursor-pointer transition-opacity"
+                aria-label="Dismiss"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
             </div>
           </div>
         );
