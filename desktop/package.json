@@ -239,7 +239,7 @@
     "publish": {
       "provider": "github",
       "owner": "X-ace-V",
-      "repo": "crux-frontend-rebrand",
+      "repo": "crux-releases",
       "releaseType": "release"
     }
   },
