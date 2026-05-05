@@ -134,3 +134,44 @@ export const sendOtpEmail = async (to: string, otp: string): Promise<void> => {
     throw new Error('Failed to send verification email');
   }
 };
+
+export const sendSignupOtpEmail = async (to: string, otp: string): Promise<void> => {
+  if (DEV_MODE_LOG_ONLY || !transporter) {
+    log.info(`[DEV] Signup OTP for ${to}: ${otp}`);
+    return;
+  }
+
+  const html = `
+    <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 32px; background: #FAF9F5; border-radius: 16px;">
+      <div style="text-align: center; margin-bottom: 24px;">
+        <h2 style="color: #141414; margin: 0; font-size: 22px;">Verify Your Email</h2>
+      </div>
+      <p style="color: #333; font-size: 15px; line-height: 1.6;">
+        Welcome to Crux! Use the code below to verify your email address and continue creating your account.
+      </p>
+      <div style="text-align: center; margin: 28px 0;">
+        <span style="display: inline-block; font-size: 32px; font-weight: 700; letter-spacing: 8px; color: #141414; background: #fff; padding: 16px 32px; border-radius: 12px; border: 1px solid #e0dcd6;">
+          ${otp}
+        </span>
+      </div>
+      <p style="color: #666; font-size: 13px; line-height: 1.5;">
+        This code expires in <strong>5 minutes</strong>. If you didn't create an account, you can safely ignore this email.
+      </p>
+      <hr style="border: none; border-top: 1px solid #e0dcd6; margin: 24px 0;" />
+      <p style="color: #999; font-size: 12px; text-align: center;">Crux &mdash; crux.org.in</p>
+    </div>
+  `;
+
+  try {
+    await transporter.sendMail({
+      from: EMAIL_FROM,
+      to,
+      subject: 'Crux — Verification Code',
+      html,
+    });
+    log.info(`Signup OTP email sent to ${to}`);
+  } catch (err: any) {
+    log.error('Failed to send signup OTP email:', err.message);
+    throw new Error('Failed to send verification email');
+  }
+};

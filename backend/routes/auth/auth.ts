@@ -79,6 +79,7 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
       return reply.status(200).send({
         email: normalizedEmail,
         verificationRequired: true,
+        verificationMethod: 'otp',
       });
     }
   );

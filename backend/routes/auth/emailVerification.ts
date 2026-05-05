@@ -3,15 +3,16 @@ import type { FastifyInstance } from 'fastify';
 import crypto from 'crypto';
 import { prisma } from '../../lib/prisma.js';
 import { rl } from '../../middleware/rateLimit.js';
-import { sendVerificationLinkEmail } from '../../services/email/mailer.js';
+import { sendSignupOtpEmail, sendVerificationLinkEmail } from '../../services/email/mailer.js';
 import { createLogger } from '../../utils/logger.js';
-import { getFrontendBaseUrl } from '../../utils/corsOrigins.js';
+import { authErrorRedirect, authSuccessRedirect } from '../../utils/authPages.js';
 
 const log = createLogger('EMAIL-VERIFY');
 
 const VERIFICATION_EXPIRY_MINUTES = 5;
 const COMPLETION_EXPIRY_MINUTES = 15;
 const RESEND_COOLDOWN_SECONDS = 60;
+const SIGNUP_OTP_LENGTH = 6;
 
 // ── Identifier prefixes ──
 // pending-signup: user has submitted {name, email}, awaiting email click
@@ -26,15 +27,22 @@ const sha256 = (input: string): string =>
 
 const generateToken = (): string => crypto.randomBytes(32).toString('hex');
 
+const generateSignupOtp = (): string => {
+  const bytes = crypto.randomBytes(4);
+  const num = bytes.readUInt32BE(0) % 1_000_000;
+  return num.toString().padStart(SIGNUP_OTP_LENGTH, '0');
+};
+
 interface PendingSignupPayload {
-  tokenHash: string;
+  tokenHash?: string;
+  otpHash?: string;
   name: string;
 }
 
 /**
- * Creates/refreshes a pending-signup record and emails a magic link.
+ * Creates/refreshes a pending-signup record and emails a verification code.
  * No User row exists yet — the account is only materialized after the
- * user follows the link and sets a password.
+ * user proves the code and sets a password.
  */
 export const startPendingSignup = async (email: string, name: string): Promise<void> => {
   const normalizedEmail = email.toLowerCase().trim();
@@ -49,8 +57,8 @@ export const startPendingSignup = async (email: string, name: string): Promise<v
     },
   });
 
-  const token = generateToken();
-  const payload: PendingSignupPayload = { tokenHash: sha256(token), name };
+  const otp = generateSignupOtp();
+  const payload: PendingSignupPayload = { otpHash: sha256(otp), name };
   const expiresAt = new Date(Date.now() + VERIFICATION_EXPIRY_MINUTES * 60 * 1000);
 
   await prisma.verification.create({
@@ -61,11 +69,8 @@ export const startPendingSignup = async (email: string, name: string): Promise<v
     },
   });
 
-  const backendUrl = process.env.BETTER_AUTH_URL || 'http://localhost:3000';
-  const verificationLink = `${backendUrl}/api/auth/verify-email?token=${token}`;
-
-  await sendVerificationLinkEmail(normalizedEmail, verificationLink);
-  log.info(`Pending-signup email sent to ${normalizedEmail}`);
+  await sendSignupOtpEmail(normalizedEmail, otp);
+  log.info(`Pending-signup OTP sent to ${normalizedEmail}`);
 };
 
 /**
@@ -118,6 +123,7 @@ const consumePendingSignup = async (
   for (const record of candidates) {
     try {
       const payload = JSON.parse(record.value) as PendingSignupPayload;
+      if (!payload.tokenHash) continue;
       if (payload.tokenHash !== hashedToken) continue;
 
       // deleteMany returns count 0 silently if a concurrent request already
@@ -135,6 +141,37 @@ const consumePendingSignup = async (
   }
 
   return null;
+};
+
+const consumeSignupOtp = async (
+  email: string,
+  otp: string,
+): Promise<{ email: string; name: string } | null> => {
+  const normalizedEmail = email.toLowerCase().trim();
+  const hashedOtp = sha256(otp);
+
+  const record = await prisma.verification.findFirst({
+    where: {
+      identifier: `${PENDING_SIGNUP_PREFIX}${normalizedEmail}`,
+      expiresAt: { gt: new Date() },
+    },
+  });
+
+  if (!record) return null;
+
+  let payload: PendingSignupPayload;
+  try {
+    payload = JSON.parse(record.value) as PendingSignupPayload;
+  } catch {
+    return null;
+  }
+
+  if (!payload.otpHash || payload.otpHash !== hashedOtp) return null;
+
+  const deleted = await prisma.verification.deleteMany({ where: { id: record.id } });
+  if (deleted.count === 0) return null;
+
+  return { email: normalizedEmail, name: payload.name };
 };
 
 /**
@@ -184,6 +221,7 @@ export const consumeCompletionToken = async (
   for (const record of candidates) {
     try {
       const payload = JSON.parse(record.value) as PendingSignupPayload;
+      if (!payload.tokenHash) continue;
       if (payload.tokenHash !== hashedToken) continue;
 
       const deleted = await prisma.verification.deleteMany({ where: { id: record.id } });
@@ -202,16 +240,42 @@ export const consumeCompletionToken = async (
 };
 
 export const registerEmailVerificationRoutes = (fastify: FastifyInstance): void => {
+  // ── New signup flow: verify code in-app → return completion token ──
+  fastify.post<{ Body: { email?: string; otp?: string } }>(
+    '/api/auth/verify-signup-otp',
+    { config: { rateLimit: rl('auth') } },
+    async (request, reply) => {
+      const { email, otp } = request.body || {};
+
+      if (!email || typeof email !== 'string' || !otp || typeof otp !== 'string') {
+        return reply.status(400).send({ message: 'Email and verification code are required' });
+      }
+
+      const normalizedOtp = otp.trim();
+      if (!/^\d{6}$/.test(normalizedOtp)) {
+        return reply.status(400).send({ message: 'Invalid or expired verification code' });
+      }
+
+      const pending = await consumeSignupOtp(email, normalizedOtp);
+      if (!pending) {
+        return reply.status(400).send({ message: 'Invalid or expired verification code' });
+      }
+
+      const completionToken = await issueCompletionToken(pending.email, pending.name);
+      log.info(`Signup OTP verified for ${pending.email}`);
+      return reply.send({ token: completionToken });
+    }
+  );
+
   // ── Magic link handler — browser GET from the email ──
   fastify.get<{ Querystring: { token?: string } }>(
     '/api/auth/verify-email',
     { config: { rateLimit: rl('auth') } },
     async (request, reply) => {
       const { token } = request.query;
-      const frontendUrl = getFrontendBaseUrl();
 
       if (!token) {
-        return reply.redirect(`${frontendUrl}/auth/callback?status=error&message=${encodeURIComponent('Missing verification token')}`);
+        return reply.redirect(authErrorRedirect('Missing verification token'));
       }
 
       const hashedToken = sha256(token);
@@ -223,9 +287,7 @@ export const registerEmailVerificationRoutes = (fastify: FastifyInstance): void 
         log.info(`Email verified (pending-signup) for ${pending.email}`);
         // Route through the callback page first so the user sees a clear
         // "Email Verified" confirmation before the set-password form loads.
-        return reply.redirect(
-          `${frontendUrl}/auth/callback?status=success&type=signup-continue&token=${completionToken}`
-        );
+        return reply.redirect(authSuccessRedirect({ type: 'signup-continue', token: completionToken }));
       }
 
       // ── Legacy flow: existing unverified User row ──
@@ -238,25 +300,25 @@ export const registerEmailVerificationRoutes = (fastify: FastifyInstance): void 
       });
 
       if (!legacyRecord) {
-        return reply.redirect(`${frontendUrl}/auth/callback?status=error&message=${encodeURIComponent('Invalid or expired verification link')}`);
+        return reply.redirect(authErrorRedirect('Invalid or expired verification link'));
       }
 
       // deleteMany is the atomic lock — if a concurrent click beat us to it,
       // count is 0 and we surface the "already used" error instead of a race.
       const deletedLegacy = await prisma.verification.deleteMany({ where: { id: legacyRecord.id } });
       if (deletedLegacy.count === 0) {
-        return reply.redirect(`${frontendUrl}/auth/callback?status=error&message=${encodeURIComponent('Invalid or expired verification link')}`);
+        return reply.redirect(authErrorRedirect('Invalid or expired verification link'));
       }
 
       const email = legacyRecord.identifier.slice(LEGACY_EMAIL_VERIFY_PREFIX.length);
       await prisma.user.update({ where: { email }, data: { emailVerified: true } });
 
       log.info(`Email verified (legacy) for ${email}`);
-      return reply.redirect(`${frontendUrl}/auth/callback?status=success&type=email-verify`);
+      return reply.redirect(authSuccessRedirect({ type: 'email-verify' }));
     }
   );
 
-  // ── Resend verification email — supports both pending-signup and legacy flows ──
+  // ── Resend verification — sends signup OTP for new flow, magic link for legacy rows ──
   fastify.post<{ Body: { email: string } }>(
     '/api/auth/resend-verification',
     { config: { rateLimit: rl('auth') } },
@@ -267,7 +329,7 @@ export const registerEmailVerificationRoutes = (fastify: FastifyInstance): void 
       }
 
       const normalizedEmail = email.toLowerCase().trim();
-      const genericMessage = 'If your email is registered and unverified, a new verification link has been sent.';
+      const genericMessage = 'If your email is registered and unverified, a new verification code has been sent.';
 
       // Cooldown check — look at whichever pending record exists for this email
       const existingToken = await prisma.verification.findFirst({
@@ -284,7 +346,7 @@ export const registerEmailVerificationRoutes = (fastify: FastifyInstance): void 
         const elapsedMs = Date.now() - existingToken.createdAt.getTime();
         if (elapsedMs < RESEND_COOLDOWN_SECONDS * 1000) {
           const waitSeconds = Math.ceil((RESEND_COOLDOWN_SECONDS * 1000 - elapsedMs) / 1000);
-          return reply.status(429).send({ message: `Please wait ${waitSeconds} seconds before requesting another email` });
+          return reply.status(429).send({ message: `Please wait ${waitSeconds} seconds before requesting another code` });
         }
       }
 
