@@ -9,10 +9,6 @@
 //     Fast iteration, hits the same .env file as `npm run dev`.
 //   - prod: runs `node <resources>/backend/server.mjs` against the bundled
 //     output produced by esbuild.local.cjs and shipped via extraResources.
-//     Wired in C10 — for now dev path is what we exercise.
-//
-// Logs both stdout/stderr to %LOCALAPPDATA%\Crux\logs\backend.log so we can
-// post-mortem when the renderer can't reach the backend.
 
 import net from 'net';
 import path from 'path';
@@ -45,27 +41,20 @@ const probeBackendPaths = () => {
 
 const isWindows = process.platform === 'win32';
 
-// In packaged builds we normally never write to stdout or to a log file.
+// In packaged builds we never write spawner output to disk or stdout.
 // Errors that matter flow to the analytics dashboard via the local backend's
 // errorTracker → forwarder → /api/analytics/errors.
-//
-// TEMPORARY: flipped to false during the post-launch backend-stability phase
-// so the spawner writes to <userData>/logs/backend.log in packaged builds
-// too. Flip back to true once the backend is stable.
-const SILENCE_PACKAGED_LOGS = false;
-const isPackaged = () => app.isPackaged && SILENCE_PACKAGED_LOGS;
+const isPackaged = () => app.isPackaged;
 
 let child = null;
 let restartTimestamps = [];
 let supervising = true;
 let chosenPort = null;
-let logStream = null;
 
 const log = (...args) => {
   if (isPackaged()) return;
   const line = `[backend-spawner ${new Date().toISOString()}] ${args.join(' ')}\n`;
   process.stdout.write(line);
-  if (logStream) logStream.write(line);
 };
 
 const tryListen = (port) =>
@@ -81,22 +70,6 @@ const findFreePort = async () => {
     if (await tryListen(p)) return p;
   }
   throw new Error(`No free port in range ${PORT_RANGE_START}-${PORT_RANGE_END}`);
-};
-
-const ensureLogDir = () => {
-  // No log file in packaged builds — keeps user disks clean and prevents
-  // diagnostic data from sitting in <userData>/logs/backend.log where it
-  // could be read by other processes or accidentally uploaded.
-  if (isPackaged()) {
-    logStream = null;
-    return null;
-  }
-  const userData = app.getPath('userData');
-  const logsDir = path.join(userData, 'logs');
-  if (!fs.existsSync(logsDir)) fs.mkdirSync(logsDir, { recursive: true });
-  const logPath = path.join(logsDir, 'backend.log');
-  logStream = fs.createWriteStream(logPath, { flags: 'a' });
-  return logPath;
 };
 
 const resolveDevBackendPath = () => {
@@ -235,13 +208,7 @@ const launchChild = (port, target) => {
     // when it boots — the local backend forwards process.env when spawning
     // the opencode child, so setting it here is enough.
     OPENCODE_ENABLE_EXA: '1',
-    // Electron's ELECTRON_RUN_AS_NODE rewires child stdout/stderr to unix
-    // sockets the spawner can't read, so the bundled backend's console output
-    // never reaches this process. CRUX_LOG_FILE tells the backend's logger to
-    // also mirror every line to a tail-able file under userData/logs/.
     LOG_LEVEL: process.env.LOG_LEVEL || 'info',
-    CRUX_LOG_FILE: process.env.CRUX_LOG_FILE
-      || path.join(app.getPath('userData'), 'logs', 'backend-trace.log'),
   };
 
   // On Windows, child_process.spawn cannot execute `.cmd`/`.bat` files
@@ -265,12 +232,10 @@ const launchChild = (port, target) => {
   proc.stdout.on('data', (chunk) => {
     if (isPackaged()) return;
     process.stdout.write(chunk);
-    if (logStream) logStream.write(chunk);
   });
   proc.stderr.on('data', (chunk) => {
     if (isPackaged()) return;
     process.stderr.write(chunk);
-    if (logStream) logStream.write(chunk);
   });
 
   return proc;
@@ -323,7 +288,6 @@ let startupOpencodeServerPassword = null;
  *   - onCrashFatal            : called when restart budget is exhausted.
  */
 export const startBackend = async ({ onCrashFatal, initialJwt, encryptionKey, opencodeServerPassword } = {}) => {
-  ensureLogDir();
   chosenPort = await findFreePort();
   startupInitialJwt = initialJwt || null;
   startupEncryptionKey = encryptionKey || null;
@@ -365,8 +329,4 @@ export const stopBackend = async () => {
     log(`error during stopBackend: ${err?.message || err}`);
   }
   child = null;
-  if (logStream) {
-    logStream.end();
-    logStream = null;
-  }
 };

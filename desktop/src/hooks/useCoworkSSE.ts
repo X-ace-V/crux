@@ -6,7 +6,6 @@ import type {
   SSEAgentStreamEvent,
   SSEAgentToolEvent,
   SSEFileChangeEvent,
-  SSEMessageCompleteEvent,
   SSEErrorEvent,
   SSESessionUpdatedEvent,
   SSEAgentSwitchEvent,
@@ -139,7 +138,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
 
   // --- SSE Connection ---
 
-  const connect = useCallback(async (isRetry = false) => {
+  const connect = useCallback(async (_isRetry = false) => {
     // Close any previous EventSource (covers StrictMode double-mount + reconnects)
     if (eventSourceRef.current) {
       eventSourceRef.current.close();
@@ -164,12 +163,10 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       ? `${sseUrl}?lastSeq=${lastReceivedSeqRef.current}`
       : sseUrl;
 
-    console.log('[SSE] Connecting to', connectUrl, isRetry ? `(retry #${reconnectAttemptRef.current})` : '');
     const eventSource = new EventSource(connectUrl, { withCredentials: true });
     eventSourceRef.current = eventSource;
 
     eventSource.onopen = () => {
-      console.log('[SSE] Connected');
       hasConnectedOnce.current = true;
       reconnectAttemptRef.current = 0;
 
@@ -217,8 +214,6 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
 
     eventSource.addEventListener('system', (e) => {
       trackSeq(e as MessageEvent);
-      const data = JSON.parse(e.data);
-      console.log('[SSE] System:', data.message);
     });
 
     eventSource.addEventListener('agent_stream', (e) => {
@@ -239,7 +234,6 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       trackSeq(e as MessageEvent);
       const data = JSON.parse(e.data);
       if (!data.sessionId) return;
-      console.log('[SSE] Reasoning:', data.text?.substring(0, 50));
       storeRef.current.processReasoningEvent(data.sessionId, data);
     });
 
@@ -254,7 +248,6 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       trackSeq(e as MessageEvent);
       const data: SSEAgentSwitchEvent = JSON.parse(e.data);
       if (!data.sessionId) return;
-      console.log('[SSE] Agent switch:', data.agentName);
       storeRef.current.processAgentSwitch(data.sessionId, data.agentName);
     });
 
@@ -262,7 +255,6 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       trackSeq(e as MessageEvent);
       const data: SSEAgentSubtaskEvent = JSON.parse(e.data);
       if (!data.sessionId) return;
-      console.log('[SSE] Agent subtask:', data.agentName, data.description?.substring(0, 50));
       storeRef.current.processAgentSubtask(data.sessionId, data.agentName, data.description);
     });
 
@@ -275,8 +267,6 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
 
     eventSource.addEventListener('message_complete', (e) => {
       trackSeq(e as MessageEvent);
-      const data: SSEMessageCompleteEvent = JSON.parse(e.data);
-      console.log('[SSE] Message complete:', data.id);
       // Don't set isAgentWorking = false — wait for session_idle
     });
 
@@ -285,7 +275,6 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       const data = JSON.parse(e.data);
       const eventSessionId = data.sessionId;
       if (eventSessionId) {
-        console.log('[SSE] Session idle:', eventSessionId);
         storeRef.current.processIdleEvent(eventSessionId);
         // Always reset global flags — processIdleEvent may skip React sync
         // if the idle session isn't registered as active yet (race condition)
@@ -297,8 +286,6 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
 
     eventSource.addEventListener('session_status', (e) => {
       trackSeq(e as MessageEvent);
-      const data = JSON.parse(e.data);
-      console.log('[SSE] Session status:', data.status);
     });
 
     eventSource.addEventListener('error', (e) => {
@@ -320,21 +307,16 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
 
     eventSource.addEventListener('todo_updated', (e) => {
       trackSeq(e as MessageEvent);
-      const data = JSON.parse(e.data);
-      console.log('[SSE] Todo updated:', data.todos?.length, 'items');
     });
 
     eventSource.addEventListener('file_edited', (e) => {
       trackSeq(e as MessageEvent);
-      const data = JSON.parse(e.data);
-      console.log('[SSE] File edited:', data.path);
     });
 
     // session_updated is GLOBAL — always process (for sidebar title updates)
     eventSource.addEventListener('session_updated', (e) => {
       trackSeq(e as MessageEvent);
       const data: SSESessionUpdatedEvent = JSON.parse(e.data);
-      console.log('[SSE] Session updated:', data.sessionId, data.title);
       setSessionUpdates(data);
     });
 
@@ -357,8 +339,6 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
 
     eventSource.addEventListener('replay_complete', (e) => {
       trackSeq(e as MessageEvent);
-      const data = JSON.parse(e.data);
-      console.log(`[SSE] Replay complete: ${data.replayedCount} events caught up`);
       isReplayingRef.current = false;
     });
 
@@ -412,7 +392,6 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     }
 
     setReconnectAttempt(attempt);
-    console.log(`[SSE] Reconnect attempt ${attempt}/${MAX_RECONNECT_ATTEMPTS} in ${delay}ms`);
 
     if (reconnectTimeoutRef.current) {
       clearTimeout(reconnectTimeoutRef.current);
@@ -440,7 +419,6 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
   // Supplement SSE onerror with the browser's connectivity API for faster detection.
   useEffect(() => {
     const handleOnline = () => {
-      console.log('[SSE] Browser online event — triggering reconnect');
       // If we're in reconnecting or disconnected state, try immediately
       if (reconnectAttemptRef.current > 0 || !eventSourceRef.current || eventSourceRef.current.readyState === EventSource.CLOSED) {
         reconnectAttemptRef.current = 0; // Reset attempts — fresh start
@@ -452,7 +430,6 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     };
 
     const handleOffline = () => {
-      console.log('[SSE] Browser offline event');
       // Don't immediately set disconnected — the SSE onerror handler
       // will fire and start the proper reconnect flow
     };

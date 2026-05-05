@@ -295,7 +295,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             ? { ...att, uploading: false, uploadedId: result.id }
             : att
         ));
-        console.log('[Upload] Success:', file.name, '→', result.id);
       } catch (err: unknown) {
         const errorMsg = extractErrorMessage(err, 'Upload failed');
         showToast(errorMsg, 'error');
@@ -447,7 +446,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   };
 
   const handleStop = () => {
-    console.log('[WelcomeInput] Stop clicked, isAgentWorking:', isAgentWorking, 'isCancelling:', isCancelling);
     coworkContext?.cancelGeneration();
   };
 

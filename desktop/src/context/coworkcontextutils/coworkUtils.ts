@@ -122,7 +122,6 @@ export const convertFileDiff = (diff: any): FileDiff => {
   let hunks = diff.hunks || [];
 
   if ((!hunks || hunks.length === 0) && diff.raw) {
-    console.log('[Cowork] Re-parsing hunks from raw for:', diff.path);
     hunks = parseDiffToHunks(diff.raw);
   }
 

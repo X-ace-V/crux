@@ -69,7 +69,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
 
   /** Wipe all session state — used when starting fresh or navigating to /. */
   const resetAllState = useCallback(() => {
-    console.log('[Cowork] Resetting all state');
     setSessionId(null);
     setSessionTitle(null);
     setFolderPath(null);
@@ -88,16 +87,13 @@ export const useCoworkSession = (sse: SSEDeps) => {
   const loadSession = useCallback(async (id: string) => {
     // Prevent duplicate loads
     if (isCurrentlyLoadingRef.current) {
-      console.log('[Cowork] Already loading, skipping');
       return;
     }
 
     if (lastLoadedSessionRef.current === id) {
-      console.log('[Cowork] Session already loaded:', id);
       return;
     }
 
-    console.log('[Cowork] Loading session:', id);
     isCurrentlyLoadingRef.current = true;
 
     // Immediately update active session ref so SSE events route correctly
@@ -145,7 +141,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
                 convertToolCallToEvent(tc, msg.id)
               );
               allToolEvents.push(...toolEventsFromMsg);
-              console.log(`[Cowork] Converted ${toolEventsFromMsg.length} tool calls for message ${msg.id}`);
             }
 
             // Also check parts array for tool parts (fallback)
@@ -176,7 +171,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
             if (msg.fileDiffs && msg.fileDiffs.length > 0) {
               const convertedDiffs = msg.fileDiffs.map(convertFileDiff);
               allFileDiffs.push(...convertedDiffs);
-              console.log(`[Cowork] Converted ${convertedDiffs.length} file diffs for message ${msg.id}`);
             }
 
             // Also check parts array for file_diff parts (fallback)
@@ -231,7 +225,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
                 });
 
                 allFileDiffs.push(fileDiff);
-                console.log(`[Cowork] Extracted diff from tool part for: ${filePath}`);
               }
             }
           }
@@ -420,18 +413,13 @@ export const useCoworkSession = (sse: SSEDeps) => {
         // Set accumulated tool events and file diffs
         if (allToolEvents.length > 0) {
           sse.setToolEventsState(allToolEvents);
-          console.log('[Cowork] Loaded', allToolEvents.length, 'tool events:',
-            allToolEvents.map(t => `${t.tool}(${t.status})`));
         }
 
         if (allFileDiffs.length > 0) {
           sse.setFileDiffsState(allFileDiffs);
-          console.log('[Cowork] Loaded', allFileDiffs.length, 'file diffs:',
-            allFileDiffs.map(d => `${d.path} (+${d.summary.added}/-${d.summary.removed}, hunks: ${d.hunks?.length || 0})`));
         }
 
         lastLoadedSessionRef.current = id;
-        console.log('[Cowork] Loaded session:', id, 'with', loadedMessages.length, 'messages');
 
         // Also populate the store with loaded data so future tab switches are instant
         sse.store.initSession(id);
@@ -452,7 +440,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
           try {
             setIsResuming(true);
             await resumeSessionApi(id, model.providerId, model.modelName);
-            console.log('[Cowork] Backend session resumed for:', id);
           } catch (resumeErr) {
             console.error('[Cowork] Failed to resume backend session:', resumeErr);
           } finally {
@@ -481,8 +468,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
   const restoreFromStore = useCallback((id: string) => {
     const storeState = sse.store.getState(id);
     if (!storeState) return false;
-
-    console.log('[Cowork] Restoring from store:', id, `(${storeState.messages.length} messages)`);
 
     // Immediately update active session ref so SSE events route correctly
     // (don't wait for useEffect that calls setActiveSession)
@@ -531,11 +516,8 @@ export const useCoworkSession = (sse: SSEDeps) => {
     // Skip if we just created a session (prevents reload after sendMessage creates one)
     if (skipNextUrlEffectRef.current) {
       skipNextUrlEffectRef.current = false;
-      console.log('[Cowork] Skipping URL effect (just created session)');
       return;
     }
-
-    console.log('[Cowork] URL effect running. urlSessionId:', urlSessionId, 'current sessionId:', sessionId);
 
     if (urlSessionId) {
       // We have a session ID in URL - load it if different
@@ -584,7 +566,6 @@ export const useCoworkSession = (sse: SSEDeps) => {
   // "New Chat" event — reset everything when the user starts fresh
   useEffect(() => {
     const handleNewChat = () => {
-      console.log('[Cowork] New chat event received');
       resetAllState();
     };
 

@@ -18,7 +18,7 @@ app.setName('Crux');
 // Capture the original userData (the Crux root) BEFORE we override it, then
 // point Electron at `<root>/.system`. All Electron-managed paths (Cache,
 // Cookies, Local Storage, Singleton*, Preferences, plus our own auth.enc /
-// key.enc / opencode-pw.enc / autolaunch-asked / preferences.json / logs)
+// key.enc / opencode-pw.enc / autolaunch-asked / preferences.json)
 // follow `userData` and move automatically. The backend's per-user dir
 // (CRUX_DATA_DIR) is pinned back to the original root via env var so
 // `<root>/<username>/` stays at the top. Gated on isPackaged so dev runs keep
@@ -41,13 +41,7 @@ if (app.isPackaged) {
 // crash output still reaches whoever launched the app from a terminal — but
 // console.log/info/debug become no-ops the moment this module loads, before
 // any other module gets a chance to print at import time.
-//
-// TEMPORARY: flipped to false during the post-launch backend-stability phase
-// so user-side diagnostic logs flow in packaged builds. Flip back to true
-// once the backend is stable and we don't need install-failure diagnostics.
-const SILENCE_PACKAGED_LOGS = false;
-
-if (app.isPackaged && SILENCE_PACKAGED_LOGS) {
+if (app.isPackaged) {
   console.log = () => {};
   console.info = () => {};
   console.debug = () => {};
@@ -1202,32 +1196,19 @@ const bootApp = async () => {
       encryptionKey,
       opencodeServerPassword,
       onCrashFatal: (err) => {
-        // In packaged builds we don't write a log file (privacy), so don't
-        // point the user at one that doesn't exist. The error has already
-        // been forwarded to the analytics dashboard via errorTracker, so
-        // we have what we need on our side.
-        const logPath = app.isPackaged
-          ? null
-          : path.join(app.getPath('userData'), 'logs', 'backend.log');
+        // Errors are forwarded to the analytics dashboard via errorTracker.
         const detail = err?.message || String(err);
         dialog.showErrorBox(
           'Crux backend stopped responding',
-          logPath
-            ? `The local backend keeps crashing.\nLogs: ${logPath}\n\nDetails: ${detail}`
-            : `The local backend keeps crashing. Please contact support.\n\nDetails: ${detail}`,
+          `The local backend keeps crashing. Please contact support.\n\nDetails: ${detail}`,
         );
       },
     });
   } catch (err) {
     backendStartError = err;
-    const logPath = app.isPackaged
-      ? null
-      : path.join(app.getPath('userData'), 'logs', 'backend.log');
     dialog.showErrorBox(
       'Could not start Crux backend',
-      logPath
-        ? `${err?.message || err}\n\nLogs: ${logPath}`
-        : `${err?.message || err}\n\nPlease contact support.`,
+      `${err?.message || err}\n\nPlease contact support.`,
     );
     app.exit(1);
     return;

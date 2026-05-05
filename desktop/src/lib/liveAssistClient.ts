@@ -73,7 +73,6 @@ const getLoopbackStream = async (): Promise<MediaStream | null> => {
       console.warn('[LiveAssist] loopback: getDisplayMedia returned no audio tracks');
       return null;
     }
-    console.log('[LiveAssist] loopback audio track acquired:', audioTracks[0].label || '(unnamed)');
     return stream;
   } catch (err: any) {
     console.warn('[LiveAssist] loopback getDisplayMedia failed:', err?.name, err?.message || err);
@@ -473,16 +472,8 @@ export class LiveAssistClient {
   private buildPipeline(ctx: AudioContext, stream: MediaStream, label: 'mic' | 'sys'): AudioWorkletNode {
     const source = ctx.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(ctx, 'live-assist-pcm');
-    // One-time sanity log so you can see both streams' first chunks arriving
-    // in DevTools. If you only ever see `[LiveAssist] first pcm chunk mic` but
-    // never `sys`, loopback isn't producing audio.
-    let firstChunkLogged = false;
     node.port.onmessage = (ev) => {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-      if (!firstChunkLogged) {
-        firstChunkLogged = true;
-        console.log(`[LiveAssist] first pcm chunk ${label} (${(ev.data as ArrayBuffer).byteLength} bytes)`);
-      }
       const buf = ev.data as ArrayBuffer;
       let bin = '';
       const bytes = new Uint8Array(buf);

@@ -80,7 +80,6 @@ const StitchCard = ({ app }: McpAppCardProps) => {
     if ((activeTab === 'preview' || activeTab === 'code') && isCodeUrl && !fetchedCode && !codeLoading && !codeError) {
       setCodeLoading(true);
       const proxyUrl = proxyImageUrl(codeUrl);
-      console.log('[STITCH] Fetching code from:', proxyUrl);
       api.get(proxyUrl, { baseURL: '', responseType: 'text' })
         .then(({ data: html }) => {
           setFetchedCode(html);

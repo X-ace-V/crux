@@ -99,8 +99,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   useEffect(() => {
     if (!user) return;
     startSession()
-      .then((res) => {
-        console.log(`[CoworkProvider] Backend session ready: ${res.username} (${res.alreadyActive ? 'existing' : 'new'})`);
+      .then(() => {
         setBackendReady(true);
       })
       .catch((err) => {
@@ -455,7 +454,6 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
             session.navigate(`/c/${response.sessionId}`, { replace: true });
           }
 
-          console.log('[Cowork] Folder connected:', name, 'New session:', response.sessionId);
           showWorkspaceToast('connected', `Connected to ${name}`, 2500);
         } else {
           // response.error may be a non-string payload — guard so Error()
@@ -493,7 +491,6 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       await endSessionApi(id);
     }
 
-    console.log('[Cowork] Folder disconnected:', name);
     showWorkspaceToast('disconnected', name ? `Disconnected from ${name}` : 'Workspace disconnected', 2500);
   }, [sse.resetState, session.folderName, session.sessionId, showWorkspaceToast]);
 
