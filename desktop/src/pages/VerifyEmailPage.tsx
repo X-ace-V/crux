@@ -1,5 +1,5 @@
 /**
- * Full-page "check your email" screen — shown when a user tries to sign in
+ * Full-page "verify your email" screen — shown when a user tries to sign in
  * with an unverified email address. Same layout as ForgotPasswordPage.
  */
 
@@ -176,18 +176,18 @@ const VerifyEmailPage = () => {
                 Verify Your Email
               </h1>
               <p className="text-sm text-[#525252] font-family-satoshi mb-2">
-                We've sent a verification link to
+                We've sent a verification code to
               </p>
               <p className="text-sm font-semibold text-black font-family-satoshi mb-6">
                 {email}
               </p>
               <p className="text-xs text-[#8A8A8A] font-family-satoshi mb-8 max-w-xs">
-                Click the link in the email to verify your account. Once verified, you can sign in.
+                Start signup again and enter the latest code to verify your account.
               </p>
 
               {resendSuccess && resendCooldown > 0 && (
                 <p className="text-xs text-green-600 font-family-satoshi mb-4">
-                  Verification email sent!
+                  Verification code sent!
                 </p>
               )}
 
@@ -201,7 +201,7 @@ const VerifyEmailPage = () => {
                   ? 'Sending...'
                   : resendCooldown > 0
                     ? `Resend in ${resendCooldown}s`
-                    : 'Resend Verification Email'}
+                    : 'Resend Verification Code'}
               </button>
 
               <button

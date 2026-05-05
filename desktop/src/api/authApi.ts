@@ -80,6 +80,7 @@ const parseAuthError = (responseData: any, fallback: string): AuthError => {
 export interface SignupResponse {
   email: string;
   verificationRequired: boolean;
+  verificationMethod?: 'otp' | 'link';
 }
 
 export const signUp = async (
@@ -107,6 +108,21 @@ export const completeSignup = async (
     return data;
   } catch (err: any) {
     const authError = parseAuthError(err.response?.data, 'Failed to set password');
+    const error = new Error(authError.message);
+    (error as any).code = authError.code;
+    throw error;
+  }
+};
+
+export const verifySignupOtp = async (
+  email: string,
+  otp: string
+): Promise<{ token: string }> => {
+  try {
+    const { data } = await authClient.post('/verify-signup-otp', { email, otp });
+    return data;
+  } catch (err: any) {
+    const authError = parseAuthError(err.response?.data, 'Invalid or expired verification code');
     const error = new Error(authError.message);
     (error as any).code = authError.code;
     throw error;
