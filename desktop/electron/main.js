@@ -158,10 +158,23 @@ const focusMainWindow = () => {
   mainWindow.webContents.send('overlay-mode-changed', false);
 };
 
-// Tray + global shortcut callback — swap main window OUT and overlay IN.
-// Mirrors the renderer's `set-overlay-mode` flow so the desktop UI doesn't
-// stay visible behind/beside the overlay.
+// Tray + global shortcut callback — toggles between main window and overlay.
+// First press hides main + shows overlay; second press hides overlay +
+// restores main. Mirrors the renderer's `set-overlay-mode` IPC flow so the
+// desktop UI never ends up stacked behind/beside the overlay.
 const showOverlayFromBackground = () => {
+  // Toggle path: overlay is up → close it and bring main back.
+  if (overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible()) {
+    overlayWindow.hide();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (!mainWindow.isVisible()) mainWindow.show();
+      mainWindow.focus();
+      mainWindow.webContents.send('overlay-mode-changed', false);
+    }
+    return;
+  }
+
+  // Open path: hide main, show overlay.
   if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
     mainWindow.hide();
     mainWindow.webContents.send('overlay-mode-changed', true);

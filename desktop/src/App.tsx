@@ -86,7 +86,7 @@ function DeepLinkRouter() {
 }
 
 function AppShell() {
-  const { setOverlayMode } = useEnvironment();
+  const { setOverlayMode, isOverlayMode } = useEnvironment();
   const { sessionId, isAgentWorking, showWorkspaceToast } = useCowork();
   const { openSettingsTab } = useTabs();
   const navigate = useNavigate();
@@ -111,18 +111,24 @@ function AppShell() {
     return () => window.removeEventListener(TELEGRAM_LINK_RESULT_EVENT, handler);
   }, [showWorkspaceToast]);
 
-  // Ctrl+Shift+Space (Cmd on macOS) enters overlay mode — only allowed from
-  // the chat page (`/` or `/c/:sessionId`); ignored on Settings, Search, etc.
-  // Also blocked while the agent is working so a stray hotkey doesn't yank
-  // the user out of an in-flight response.
-  const enterOverlay = useCallback(() => {
+  // Ctrl+Shift+Space (Cmd on macOS) toggles overlay mode. Pressing it while
+  // the overlay is up returns to the main window — same combo, both ways —
+  // so the user never has to reach for a different key to bail out. Open
+  // path is gated on the chat page (`/` or `/c/:sessionId`) and on the agent
+  // not being mid-response; close path is unconditional, otherwise an open
+  // overlay would feel sticky.
+  const toggleOverlay = useCallback(() => {
+    if (isOverlayMode) {
+      setOverlayMode(false);
+      return;
+    }
     if (isAgentWorking) return;
     const path = location.pathname;
     const onChatPage = path === '/' || path.startsWith('/c/');
     if (!onChatPage) return;
     setOverlayMode(true, { sessionId });
-  }, [sessionId, setOverlayMode, isAgentWorking, location.pathname]);
-  useOverlayShortcut(enterOverlay);
+  }, [sessionId, setOverlayMode, isAgentWorking, isOverlayMode, location.pathname]);
+  useOverlayShortcut(toggleOverlay);
 
   // When the overlay closes, force-reload the session from DB (overlay may have added messages)
   useEffect(() => {
