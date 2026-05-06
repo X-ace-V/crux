@@ -32,11 +32,12 @@ const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2480 3508
 interface CallbackParams {
   status: 'success' | 'error';
   message?: string;
-  type?: 'email-verify' | 'signup-continue' | 'telegram-link' | 'telegram-deeplink' | 'signin' | string;
+  type?: 'email-verify' | 'signup-continue' | 'telegram-link' | 'telegram-deeplink' | 'signin' | 'payment' | string;
   token?: string;
   bridge?: string;
   displayName?: string;
   botUsername?: string;
+  paymentId?: string;
 }
 
 const resolveCopy = (p: CallbackParams): { heading: string; subtitle: string } => {
@@ -84,6 +85,12 @@ const resolveCopy = (p: CallbackParams): { heading: string; subtitle: string } =
       : { heading: 'Sign-in Failed', subtitle: p.message || 'Something went wrong while signing in. Please try again from the app.' };
   }
 
+  if (p.type === 'payment') {
+    return isSuccess
+      ? { heading: 'Payment Complete', subtitle: 'Opening the Crux app to confirm your upgrade…' }
+      : { heading: 'Payment Failed', subtitle: p.message || 'Your payment couldn\'t be processed. Please try again from the app.' };
+  }
+
   return isSuccess
     ? { heading: 'Authorization Successful', subtitle: 'You can close this window and return to the Crux app.' }
     : { heading: 'Authorization Failed', subtitle: p.message || 'Something went wrong. Please try again.' };
@@ -118,6 +125,18 @@ const renderPage = (p: CallbackParams): string => {
     ? `setTimeout(function(){ window.location.href = 'crux://signin?bridge=' + encodeURIComponent(${JSON.stringify(p.bridge)}); }, 600);`
     : '';
 
+  // payment success: Dodo redirected the user's default browser here after
+  // checkout. Hand off to the desktop app over crux://billing-return so the
+  // BillingContext picks up the fresh paid state immediately rather than
+  // waiting on the status poll. payment_id is forwarded for analytics.
+  const paymentHandoffScript = (p.type === 'payment' && isSuccess)
+    ? `setTimeout(function(){
+         var u = 'crux://billing-return?status=succeeded';
+         ${p.paymentId ? `u += '&payment_id=' + encodeURIComponent(${JSON.stringify(p.paymentId)});` : ''}
+         window.location.href = u;
+       }, 600);`
+    : '';
+
   // telegram-link success: render an Open Telegram CTA (deep-linking back
   // to the bot DM) when we know the bot handle. The user came here FROM
   // Telegram and almost certainly wants to go straight back to chat.
@@ -135,6 +154,7 @@ const renderPage = (p: CallbackParams): string => {
     ? (p.type === 'telegram-link' ? null
       : p.type === 'telegram-deeplink' ? 2500
       : p.type === 'signin' ? 2500
+      : p.type === 'payment' ? 2500
       : 1500)
     : null;
   const autoCloseScript = autoCloseMs
@@ -179,10 +199,23 @@ const renderPage = (p: CallbackParams): string => {
 ${signupHandoffScript}
 ${telegramDeeplinkScript}
 ${signinHandoffScript}
+${paymentHandoffScript}
 ${autoCloseScript}
 </script>
 </body>
 </html>`;
+};
+
+// Dodo redirects to /auth/callback?type=payment with status=succeeded|failed|...
+// Map those onto our 'success'/'error' surface so the rest of the page renders
+// correctly without hardcoding Dodo vocabulary deeper into the template.
+const PAYMENT_SUCCESS_STATUSES = new Set(['succeeded', 'success', 'paid', 'completed']);
+
+const resolveStatus = (rawStatus: string | undefined, type: string | undefined): 'success' | 'error' => {
+  if (type === 'payment') {
+    return PAYMENT_SUCCESS_STATUSES.has((rawStatus || '').toLowerCase()) ? 'success' : 'error';
+  }
+  return rawStatus === 'error' ? 'error' : 'success';
 };
 
 export const authCallbackPageRoute = async (
@@ -191,13 +224,14 @@ export const authCallbackPageRoute = async (
 ): Promise<void> => {
   const q = (req.query as Record<string, string | undefined>) || {};
   const params: CallbackParams = {
-    status: q.status === 'error' ? 'error' : 'success',
+    status: resolveStatus(q.status, q.type),
     message: q.message,
     type: q.type,
     token: q.token,
     bridge: q.bridge,
     displayName: q.displayName,
     botUsername: q.botUsername,
+    paymentId: q.payment_id,
   };
   reply
     .header('Content-Type', 'text/html; charset=utf-8')

@@ -11,15 +11,35 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { prisma } from '../lib/prisma.js';
 import { createDodoCheckoutSession, isDodoEnabled } from './dodoClient.js';
 import { createLogger } from '../utils/logger.js';
-import { getFrontendBaseUrl } from '../utils/corsOrigins.js';
 
 const log = createLogger('BILLING-CHECKOUT');
 
-const getFrontendOrigin = (): string => {
-  // Frontend serves the post-payment return page. Defaults to the Vite dev
-  // origin; in packaged Electron the main window loads file:// but the
-  // return URL only needs to land somewhere the user's browser can reach.
-  return getFrontendBaseUrl();
+const firstHeaderValue = (value: string | string[] | undefined): string | undefined => {
+  if (Array.isArray(value)) return value[0];
+  return value?.split(',')[0]?.trim();
+};
+
+const getPublicBackendOrigin = (req: FastifyRequest): string => {
+  const explicit =
+    process.env.BACKEND_PUBLIC_URL ||
+    process.env.PUBLIC_BACKEND_URL ||
+    process.env.PUBLIC_BASE_URL ||
+    process.env.RENDER_EXTERNAL_URL;
+  if (explicit) return explicit.replace(/\/$/, '');
+
+  const host = firstHeaderValue(req.headers['x-forwarded-host']) || req.headers.host;
+  if (host) {
+    // Behind a TLS-terminating proxy (Render, Cloudflare, etc.) the proto
+    // arrives in x-forwarded-proto. Without that header we read the actual
+    // socket — defaulting to 'https' would lie about plain-HTTP origins and
+    // hand Dodo a return URL its redirect can't reach (ERR_SSL_PROTOCOL_ERROR).
+    const forwardedProto = firstHeaderValue(req.headers['x-forwarded-proto']);
+    const socketEncrypted = (req.raw.socket as { encrypted?: boolean } | undefined)?.encrypted === true;
+    const proto = forwardedProto || (socketEncrypted ? 'https' : 'http');
+    return `${proto}://${host}`.replace(/\/$/, '');
+  }
+
+  return 'https://api.crux.org.in';
 };
 
 const markPaidStub = async (userId: string): Promise<Date> => {
@@ -94,7 +114,7 @@ export const billingCheckoutRoute = async (
       customerEmail: userRow.email,
       customerName: userRow.name ?? undefined,
       metadata: { cruxUserId: userRow.id },
-      returnUrl: `${getFrontendOrigin()}/settings/billing?status=returning`,
+      returnUrl: `${getPublicBackendOrigin(req)}/billing/return`,
     });
     log.info(`Created Dodo checkout for ${userRow.email} (paymentId=${session.paymentId})`);
     reply.send({ checkoutUrl: session.checkoutUrl });
