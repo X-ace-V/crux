@@ -6,7 +6,6 @@ interface ElectronAPI {
   maximizeWindow: () => void;
   closeWindow: () => void;
   openOAuthWindow: (url: string) => Promise<{ success: boolean; url?: string; reason?: string }>;
-  openCheckoutWindow?: (url: string) => Promise<{ status: 'success' | 'cancelled' | 'error'; finalUrl?: string; reason?: string }>;
   openExternalUrl: (url: string) => void;
   openFileNative?: (absolutePath: string) => Promise<{ ok: boolean; error?: string }>;
   revealFileNative?: (absolutePath: string) => Promise<{ ok: boolean; error?: string }>;
@@ -27,6 +26,7 @@ interface ElectronAPI {
   onDeepLinkSetPassword?: (callback: (token: string) => void) => () => void;
   onDeepLinkTelegramAuth?: (callback: (token: string) => void) => () => void;
   onDeepLinkSignin?: (callback: (result: { ok: boolean; error?: string }) => void) => () => void;
+  onDeepLinkBillingReturn?: (callback: (result: { status?: string; paymentId?: string }) => void) => () => void;
   getJwt?: () => Promise<string | null>;
   setJwt?: (token: string) => Promise<boolean>;
   clearJwt?: () => Promise<boolean>;

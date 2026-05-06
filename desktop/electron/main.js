@@ -186,6 +186,10 @@ let pendingTelegramAuthToken = null;
 // rehydrate. If main mounts the result before the React app is ready, we
 // replay it on did-finish-load.
 let pendingSigninResult = null;
+// Browser fallback after Dodo redirects to /billing/return. The hosted page
+// fires crux://billing-return so the desktop app can focus Billing even if the
+// checkout ran in the user's system browser.
+let pendingBillingReturn = null;
 
 const sendSetPasswordToken = (token) => {
   if (!mainWindow || mainWindow.isDestroyed()) {
@@ -198,6 +202,18 @@ const sendSetPasswordToken = (token) => {
   } else {
     deliver();
   }
+};
+
+const sendBillingReturn = (payload) => {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    pendingBillingReturn = payload;
+    return;
+  }
+  if (mainWindow.webContents.isLoading()) {
+    pendingBillingReturn = payload;
+    return;
+  }
+  mainWindow.webContents.send('deep-link-billing-return', payload);
 };
 
 const sendTelegramAuthToken = (token) => {
@@ -363,6 +379,14 @@ const handleDeepLink = (url) => {
     const bridgeId = parsed.searchParams.get('bridge');
     handleSigninBridge(bridgeId).catch((err) => {
       console.warn('[signin] handler crashed:', err?.message || err);
+    });
+    return;
+  }
+
+  if (action === 'billing-return') {
+    sendBillingReturn({
+      status: parsed.searchParams.get('status') || '',
+      paymentId: parsed.searchParams.get('payment_id') || '',
     });
     return;
   }
@@ -542,6 +566,10 @@ function createWindow() {
     if (pendingSigninResult) {
       mainWindow.webContents.send('deep-link-signin', pendingSigninResult);
       pendingSigninResult = null;
+    }
+    if (pendingBillingReturn) {
+      mainWindow.webContents.send('deep-link-billing-return', pendingBillingReturn);
+      pendingBillingReturn = null;
     }
   });
 
@@ -927,84 +955,6 @@ ipcMain.handle('files:reveal-native', async (_, absolutePath) => {
     console.warn('[files:reveal-native] exception:', e, 'path=', absolutePath);
     return { ok: false, error: e?.message || String(e) };
   }
-});
-
-// --- DodoPayments checkout popup ----------------------------------------
-// Opens Dodo's hosted checkout in a child BrowserWindow so the user stays
-// "inside" the Crux desktop app instead of bouncing out to Chrome/Safari.
-//
-// Return value: { status: 'success' | 'cancelled' | 'error', finalUrl? }
-//   success    → navigation reached our billing return URL (meaning Dodo
-//                redirected the user after payment completed). The renderer
-//                then polls /api/billing/status to confirm via webhook.
-//   cancelled  → user closed the window before reaching the return URL.
-//                Renderer treats this as "no-op" — user can try again.
-//   error      → url validation failed. Nothing opens.
-//
-// IMPORTANT: we don't FLIP the paid state based on the window closing — the
-// webhook is still the only source of truth. This just improves UX.
-ipcMain.handle('open-checkout-window', async (_, url) => {
-  if (!url || typeof url !== 'string' || !url.startsWith('https://')) {
-    return { status: 'error', reason: 'invalid_url' };
-  }
-
-  return new Promise((resolve) => {
-    const checkoutWindow = new BrowserWindow({
-      width: 1000,
-      height: 800,
-      parent: BrowserWindow.getFocusedWindow(),
-      modal: false,
-      show: true,
-      title: 'Crux Pro — Secure Checkout',
-      autoHideMenuBar: true,
-      webPreferences: {
-        nodeIntegration: false,
-        contextIsolation: true,
-        devTools: !app.isPackaged,
-      },
-    });
-
-    checkoutWindow.loadURL(url);
-
-    let settled = false;
-    const finish = (payload) => {
-      if (settled) return;
-      settled = true;
-      resolve(payload);
-      // Small delay before closing so the user sees the success state
-      // briefly — otherwise the window vanishes mid-animation.
-      setTimeout(() => {
-        if (!checkoutWindow.isDestroyed()) checkoutWindow.close();
-      }, 1200);
-    };
-
-    // Dodo redirects to our configured returnUrl after payment completes.
-    // The backend sets it to `{frontendOrigin}/settings/billing?status=returning`.
-    // Matching on the path (rather than the full origin) lets this work whether
-    // the origin is localhost:5173, a deployed URL, or file:// in packaged
-    // Electron.
-    const looksLikeReturnUrl = (candidate) => {
-      try {
-        const parsed = new URL(candidate);
-        return parsed.pathname.endsWith('/settings/billing');
-      } catch {
-        return false;
-      }
-    };
-
-    checkoutWindow.webContents.on('will-redirect', (_event, redirectUrl) => {
-      if (looksLikeReturnUrl(redirectUrl)) finish({ status: 'success', finalUrl: redirectUrl });
-    });
-    checkoutWindow.webContents.on('did-navigate', (_event, navigatedUrl) => {
-      if (looksLikeReturnUrl(navigatedUrl)) finish({ status: 'success', finalUrl: navigatedUrl });
-    });
-
-    checkoutWindow.on('closed', () => {
-      // If we haven't already resolved (user hit the X before paying),
-      // surface that as cancelled so the UI can reset gracefully.
-      if (!settled) resolve({ status: 'cancelled' });
-    });
-  });
 });
 
 // --- Screen capture for screen-viewing mode ---

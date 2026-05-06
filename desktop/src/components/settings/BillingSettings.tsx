@@ -64,18 +64,12 @@ const openInvoice = (url: string | null) => {
 };
 
 /**
- * Drive the checkout flow: try Electron's in-app window first, fall back
- * to external browser in plain-Vite dev. The outcome is forwarded to the
- * BillingContext which handles the confirmation timeout + toasts.
+ * Open Dodo's hosted checkout in the user's default browser. The hosted
+ * /billing/return page bounces back into the desktop app via crux:// once
+ * payment succeeds; BillingContext's status poll + the deep-link handler
+ * reconcile state. Confirmation timeout/toasts live in BillingContext.
  */
-const openCheckout = async (url: string): Promise<'success' | 'cancelled' | 'external' | 'error'> => {
-  const electron = (window as any).electronAPI as Window['electronAPI'];
-  if (electron?.openCheckoutWindow) {
-    const result = await electron.openCheckoutWindow(url);
-    if (result.status === 'success') return 'success';
-    if (result.status === 'cancelled') return 'cancelled';
-    return 'error';
-  }
+const openCheckout = async (url: string): Promise<'external'> => {
   openExternalUrl(url);
   return 'external';
 };

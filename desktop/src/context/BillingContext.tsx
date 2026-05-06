@@ -280,6 +280,18 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     [showToast],
   );
 
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ status?: string }>).detail;
+      const statusText = (detail?.status ?? '').toLowerCase();
+      const failed = ['failed', 'failure', 'cancelled', 'canceled', 'cancel', 'error'].includes(statusText);
+      onCheckoutClosed(failed ? 'cancelled' : 'success');
+      void refreshStatus();
+    };
+    window.addEventListener('crux:billing-return', handler);
+    return () => window.removeEventListener('crux:billing-return', handler);
+  }, [onCheckoutClosed, refreshStatus]);
+
   // Background poll while the user is unpaid — so the UI flips automatically
   // the moment the real Dodo webhook lands on hosted, or the dev stub does.
   useEffect(() => {

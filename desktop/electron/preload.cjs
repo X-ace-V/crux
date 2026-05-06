@@ -39,11 +39,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // OAuth - open in Electron popup window
   openOAuthWindow: (url) => ipcRenderer.invoke('open-oauth-window', url),
 
-  // Crux Pro checkout — opens Dodo's hosted checkout in an in-app popup so
-  // the user never leaves the desktop app. Resolves with
-  // { status: 'success' | 'cancelled' | 'error' } when the window closes.
-  openCheckoutWindow: (url) => ipcRenderer.invoke('open-checkout-window', url),
-
   // Open external URLs in native browser
   openExternalUrl: (url) => ipcRenderer.send('open-external-url', url),
 
@@ -134,5 +129,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const handler = (_, result) => callback(result);
     ipcRenderer.on('deep-link-signin', handler);
     return () => ipcRenderer.removeListener('deep-link-signin', handler);
+  },
+
+  // `crux://billing-return?...` — fired by the hosted Dodo return page after
+  // checkout completes in an external browser. The renderer routes Billing
+  // back into view and lets BillingContext poll the webhook-backed status.
+  onDeepLinkBillingReturn: (callback) => {
+    const handler = (_, result) => callback(result);
+    ipcRenderer.on('deep-link-billing-return', handler);
+    return () => ipcRenderer.removeListener('deep-link-billing-return', handler);
   },
 });

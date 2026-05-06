@@ -70,10 +70,15 @@ function DeepLinkRouter() {
     const cleanupSignin = window.electronAPI?.onDeepLinkSignin?.((result) => {
       if (result?.ok) navigate('/', { replace: true });
     });
+    const cleanupBillingReturn = window.electronAPI?.onDeepLinkBillingReturn?.((result) => {
+      window.dispatchEvent(new CustomEvent('crux:billing-return', { detail: result }));
+      navigate('/settings/billing', { replace: false });
+    });
     return () => {
       cleanupSetPassword?.();
       cleanupTelegramAuth?.();
       cleanupSignin?.();
+      cleanupBillingReturn?.();
     };
   }, [navigate]);
 
