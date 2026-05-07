@@ -77,24 +77,6 @@ export function getAvatarLayout(name: string): AvatarLayout {
   return AVATAR_LAYOUT[name] ?? DEFAULT_LAYOUT;
 }
 
-/** Build idle-cycle frame list dynamically from webp assets.
- *  Returns all frames except typing/working for any webp-based avatar. */
-const _idleCycleCache = new Map<string, string[] | null>();
-
-export function getIdleCycleFrames(name: string): string[] | null {
-  if (_idleCycleCache.has(name)) return _idleCycleCache.get(name)!;
-
-  const prefix = `/src/assets/avatars/${name}/`;
-  const frames = Object.keys(webpModules)
-    .filter(k => k.startsWith(prefix))
-    .map(k => k.slice(prefix.length).replace('.webp', ''))
-    .filter(f => f !== 'typing' && f !== 'working' && !f.startsWith('Dead') && !f.startsWith('Hurt'));
-
-  const result = frames.length > 1 ? frames : null;
-  _idleCycleCache.set(name, result);
-  return result;
-}
-
 export function getAvatarGif(name: string, state: AvatarState | 'display' | string): string {
   const webpKey = `/src/assets/avatars/${name}/${state}.webp`;
   if (webpModules[webpKey]) return webpModules[webpKey];

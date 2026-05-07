@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, memo} from 'react';
-import { getAvatarGif, isStationaryAvatar, getIdleCycleFrames, getAvatarLayout } from '../../utils/avatarRegistry';
+import { getAvatarGif, isStationaryAvatar, getAvatarLayout } from '../../utils/avatarRegistry';
 import type { AvatarName, AvatarState } from '../../utils/avatarRegistry';
 
 const CONTAINER_HEIGHT = 70; // Reserved vertical space above the input bar — constant so layout doesn't jitter when swapping avatars.
 const WALK_SPEED = 0.1; // Fraction of container width per second while typing.
 const RUN_SPEED = 0.18; // Fraction of container width per second while working.
-const IDLE_CYCLE_INTERVAL = 3000; // ms between idle frame swaps
 
 interface AvatarBuddyProps {
   avatarName: AvatarName;
@@ -14,14 +13,11 @@ interface AvatarBuddyProps {
 
 const AvatarBuddy = ({ avatarName, state }: AvatarBuddyProps) => {
   const stationary = isStationaryAvatar(avatarName);
-  const idleFrames = getIdleCycleFrames(avatarName);
   const layout = getAvatarLayout(avatarName);
 
   // Preload every animation state for the selected avatar so state changes swap instantly.
   useEffect(() => {
-    const states: (AvatarState | string)[] = ['idle', 'typing', 'working'];
-    if (idleFrames) states.push(...idleFrames.filter(f => !states.includes(f)));
-    states.forEach((s) => {
+    (['idle', 'typing', 'working'] as const).forEach((s) => {
       const src = getAvatarGif(avatarName, s);
       if (src) {
         const img = new Image();
@@ -29,20 +25,6 @@ const AvatarBuddy = ({ avatarName, state }: AvatarBuddyProps) => {
       }
     });
   }, [avatarName]);
-
-  // --- Idle frame cycling for avatars with multiple idle animations ---
-  const [idleFrameIndex, setIdleFrameIndex] = useState(0);
-
-  useEffect(() => {
-    if (state !== 'idle' || !idleFrames) {
-      setIdleFrameIndex(0);
-      return;
-    }
-    const timer = setInterval(() => {
-      setIdleFrameIndex(prev => (prev + 1) % idleFrames.length);
-    }, IDLE_CYCLE_INTERVAL);
-    return () => clearInterval(timer);
-  }, [state, idleFrames]);
 
   // --- Movement logic (only for non-stationary avatars) ---
   const posRef = useRef(1);
@@ -89,15 +71,7 @@ const AvatarBuddy = ({ avatarName, state }: AvatarBuddyProps) => {
     return () => cancelAnimationFrame(rafRef.current);
   }, [state, stationary]);
 
-  // Resolve the current frame to display.
-  let currentFrame: string;
-  if (state === 'idle' && idleFrames) {
-    currentFrame = idleFrames[idleFrameIndex];
-  } else {
-    currentFrame = state;
-  }
-
-  const src = getAvatarGif(avatarName, currentFrame);
+  const src = getAvatarGif(avatarName, state);
   if (!src) return null;
 
   // Stationary avatars are always pinned to the right end.
