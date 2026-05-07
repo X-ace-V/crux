@@ -206,8 +206,8 @@ Use `"type"` instead of `"formula"` to auto-generate formulas with proper IFERRO
 
 ```json
 "charts": [
-    {"type": "column", "data": "B1:B5", "categories": "A2:A5", "title": "Sales", "position": "F2"},
-    {"type": "line", "data": "C1:C5", "categories": "A2:A5", "title": "Trend", "position": "F18"}
+    {"type": "column", "data": "B1:B5", "categories": "A2:A5", "title": "Sales"},
+    {"type": "line", "data": "C1:C5", "categories": "A2:A5", "title": "Trend"}
 ]
 ```
 
@@ -221,10 +221,12 @@ Chart keys:
 | `data` | string | Data range (e.g., `"B1:B10"`) — include header row |
 | `categories` | string | Category labels range (e.g., `"A2:A10"`) |
 | `title` | string | Chart title |
-| `position` | string | Cell anchor for chart placement |
+| `position` | string | Cell anchor (e.g., `"F2"`). **Omit to auto-position** — charts are placed to the right of the data and stacked vertically with spacing so they never overlap. |
 | `width` | number | Width in cm (default 15) |
 | `height` | number | Height in cm (default 10) |
 | `style` | number | Chart style 1-48 |
+
+**Auto-layout (recommended):** if you don't set `position`, the builder places each chart to the right of the existing data, then stacks additional charts that share a column range vertically with a 2-cell gap. Manual positions are honored and also tracked, so subsequent auto-placed charts won't collide with them.
 
 ### Conditional Formatting Types
 
@@ -631,19 +633,20 @@ chart = add_chart(ws,
     data_range='B1:B10',           # Data range (include header for series name)
     categories_range='A2:A10',     # Category labels
     title='Revenue by Product',
-    position='E2',                 # Where to place the chart
+    position='E2',                 # Anchor cell. Omit/None → auto-place
+                                   # right of data, stacked w/o overlap.
     width=15,                      # Width in cm
     height=10,                     # Height in cm
     style=10,                      # Style number 1-48 (optional)
 )
 
-# Multi-series: include multiple columns in data_range
+# Multi-series, auto-positioned (recommended)
 add_chart(ws, 'line', data_range='B1:D10', categories_range='A2:A10',
-          title='Quarterly Trends', position='E15')
+          title='Quarterly Trends')
 
-# Pie chart
+# Pie chart, auto-positioned below the previous one
 add_chart(ws, 'pie', data_range='B1:B6', categories_range='A2:A6',
-          title='Market Share', position='E2')
+          title='Market Share')
 ```
 
 ### Conditional Formatting

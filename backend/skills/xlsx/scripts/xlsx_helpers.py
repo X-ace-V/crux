@@ -436,9 +436,57 @@ CHART_TYPES = {
     'scatter': ScatterChart,
 }
 
+# ── Chart Auto-Layout Constants ──
+# Default Excel column width (8.43 char widths) ≈ 64px ≈ 1.71cm @ 96dpi
+APPROX_COL_WIDTH_CM = 1.71
+# Default Excel row height (15pt) ≈ 20px ≈ 0.53cm @ 96dpi
+APPROX_ROW_HEIGHT_CM = 0.53
+CHART_GAP_CELLS = 2
+
+
+def _chart_cell_footprint(width_cm, height_cm):
+    """Approximate (cols, rows) span of a chart given its cm dimensions."""
+    import math
+    cols = max(1, math.ceil(width_cm / APPROX_COL_WIDTH_CM))
+    rows = max(1, math.ceil(height_cm / APPROX_ROW_HEIGHT_CM))
+    return cols, rows
+
+
+def _next_chart_anchor(ws, footprint):
+    """Pick a cell anchor that won't overlap data or previously placed charts.
+
+    Places to the right of the data, then stacks subsequent charts that share
+    the column range vertically with a CHART_GAP_CELLS buffer.
+    """
+    cols, _ = footprint
+    placements = getattr(ws, '_chart_placements', [])
+
+    data_right_col = ws.max_column or 1
+    anchor_col = data_right_col + CHART_GAP_CELLS
+    anchor_row = 1
+
+    anchor_right = anchor_col + cols - 1
+    overlapping = [p for p in placements
+                   if not (p[2] < anchor_col or p[0] > anchor_right)]
+    if overlapping:
+        anchor_row = max(p[3] for p in overlapping) + CHART_GAP_CELLS
+
+    return f'{get_column_letter(anchor_col)}{anchor_row}'
+
+
+def _register_chart_placement(ws, anchor, footprint):
+    """Record a chart's cell footprint so later auto-placements skip it."""
+    from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
+    col_str, row = coordinate_from_string(anchor)
+    col = column_index_from_string(col_str)
+    cols, rows = footprint
+    placements = getattr(ws, '_chart_placements', [])
+    placements.append((col, row, col + cols - 1, row + rows - 1))
+    ws._chart_placements = placements
+
 
 def add_chart(ws, chart_type, data_range, categories_range=None,
-              title=None, position='E2', width=15, height=10, style=None,
+              title=None, position=None, width=15, height=10, style=None,
               from_rows=False):
     """Add a chart to a worksheet.
 
@@ -449,7 +497,9 @@ def add_chart(ws, chart_type, data_range, categories_range=None,
         data_range: Data range string like 'B1:B10' or Reference object.
         categories_range: Categories range string like 'A2:A10' or Reference.
         title: Chart title string.
-        position: Cell where chart is anchored (e.g., 'E2').
+        position: Cell where chart is anchored (e.g., 'E2'). If None,
+                  auto-positions to the right of data and stacks below
+                  previously placed charts so they never overlap.
         width: Chart width in cm.
         height: Chart height in cm.
         style: Chart style number (1-48).
@@ -500,6 +550,11 @@ def add_chart(ws, chart_type, data_range, categories_range=None,
         chart.add_data(data_ref, titles_from_data=True, from_rows=from_rows)
         if cats_ref:
             chart.set_categories(cats_ref)
+
+    footprint = _chart_cell_footprint(width, height)
+    if position is None:
+        position = _next_chart_anchor(ws, footprint)
+    _register_chart_placement(ws, position, footprint)
 
     ws.add_chart(chart, position)
     return chart

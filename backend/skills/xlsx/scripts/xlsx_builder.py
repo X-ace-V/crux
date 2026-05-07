@@ -326,6 +326,9 @@ def _build_sheet(ws, spec, font_name='Calibri', font_size=11):
                 label_cell.font = Font(name=font_name, size=font_size, bold=True)
 
     # --- Charts ---
+    # Omitting "position" lets add_chart auto-place to the right of the data
+    # and stack additional charts below — prevents the openpyxl default of
+    # anchoring every chart at the same cell.
     for chart_def in spec.get('charts', []):
         add_chart(
             ws,
@@ -333,7 +336,7 @@ def _build_sheet(ws, spec, font_name='Calibri', font_size=11):
             data_range=chart_def.get('data', 'B1:B10'),
             categories_range=chart_def.get('categories'),
             title=chart_def.get('title'),
-            position=chart_def.get('position', 'E2'),
+            position=chart_def.get('position'),
             width=chart_def.get('width', 15),
             height=chart_def.get('height', 10),
             style=chart_def.get('style'),
