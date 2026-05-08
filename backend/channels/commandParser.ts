@@ -6,12 +6,14 @@ import { getRegisteredProjects, type RegisteredProject } from '../services/skill
 
 const KNOWN_COMMANDS = ['start', 'help', 'status', 'mcp', 'model', 'provider', 'current', 'session', 'projects', 'sessions', 'continue', 'exit', 'cancel'];
 
-// Also matches dynamic project-name commands (e.g. /my-app) beyond the static KNOWN_COMMANDS list
-export const isCommand = (text: string): boolean => {
+// Also matches dynamic project-name commands (e.g. /my-app) beyond the static
+// KNOWN_COMMANDS list. The slug is required for project matching — the
+// registry is per-user, and a callsite without a slug only sees an empty list.
+export const isCommand = (text: string, slug?: string): boolean => {
   if (!text.startsWith('/')) return false;
   const firstWord = text.slice(1).split(/\s/)[0].toLowerCase();
   if (KNOWN_COMMANDS.includes(firstWord)) return true;
-  if (matchProjectCommand(firstWord)) return true;
+  if (matchProjectCommand(firstWord, slug)) return true;
   return false;
 };
 
@@ -25,8 +27,8 @@ export const parseCommand = (text: string): ParsedCommand => {
   return { command, subcommand, args, raw: trimmed };
 };
 
-export const matchProjectCommand = (commandWord: string): RegisteredProject | null => {
-  const projects = getRegisteredProjects();
+export const matchProjectCommand = (commandWord: string, slug?: string): RegisteredProject | null => {
+  const projects = getRegisteredProjects(slug);
   const lower = commandWord.toLowerCase();
   return projects.find((p) => p.name.toLowerCase() === lower) ?? null;
 };

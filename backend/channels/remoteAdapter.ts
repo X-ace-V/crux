@@ -40,6 +40,17 @@ type ReplyBody =
   | { kind: 'menu';   channelType: ChannelType; channelUserId: string; title: string; body: string; buttonText: string; items: MenuItem[] }
   | { kind: 'file';   channelType: ChannelType; channelUserId: string; bufferBase64: string; mimetype: string; filename: string; caption?: string };
 
+// Channels whose bot adapter on hosted actually implements editMessage +
+// sendAndTrackMessage. WhatsApp doesn't (Baileys' edit support is not wired),
+// so the bridge falls back to plain sendTextMessage on hosted — leaving local
+// with no messageId to track. channelProgress's streaming path then sends
+// partials that look like fresh messages AND the final response repeats the
+// same text → user sees the response duplicated. Excluding whatsapp here
+// makes channelProgress's `if (!adapter.sendAndTrackMessage)` guard skip
+// streaming for it, so only the one-shot final delivery from onSessionIdle
+// reaches the user.
+const CHANNELS_WITH_LIVE_EDIT: ReadonlySet<ChannelType> = new Set(['telegram', 'discord']);
+
 export class RemoteChannelAdapter implements ChannelAdapter {
   readonly channelType: ChannelType;
   // Remote adapter has no local message-receive path — local NEVER receives
@@ -49,6 +60,12 @@ export class RemoteChannelAdapter implements ChannelAdapter {
   onMessage: ((msg: ChannelMessage) => void) | null = null;
   onButtonPress: ((userId: string, buttonId: string) => void) | null = null;
 
+  // Only assigned for channels that actually support live edits; left
+  // undefined for whatsapp so the streaming guard in channelProgress.ts
+  // (`if (!adapter.editMessage) return`) skips it.
+  sendAndTrackMessage?: (userId: string, text: string) => Promise<string | null>;
+  editMessage?: (userId: string, messageId: string, newText: string) => Promise<void>;
+
   private readonly hostedBaseUrl: string;
   private readonly getBearerToken: () => string | null;
 
@@ -56,6 +73,29 @@ export class RemoteChannelAdapter implements ChannelAdapter {
     this.channelType = opts.channelType;
     this.hostedBaseUrl = opts.hostedBaseUrl.replace(/\/$/, '');
     this.getBearerToken = opts.getBearerToken;
+
+    if (CHANNELS_WITH_LIVE_EDIT.has(opts.channelType)) {
+      this.sendAndTrackMessage = async (userId: string, text: string): Promise<string | null> => {
+        const result = await this.relay<{ ok: true; messageId?: string | null }>({
+          kind: 'text',
+          channelType: this.channelType,
+          channelUserId: userId,
+          text,
+          trackMessageId: true,
+        });
+        return result?.messageId ?? null;
+      };
+
+      this.editMessage = async (userId: string, messageId: string, newText: string): Promise<void> => {
+        await this.relay({
+          kind: 'edit',
+          channelType: this.channelType,
+          channelUserId: userId,
+          messageId,
+          text: newText,
+        });
+      };
+    }
   }
 
   async initialize(): Promise<void> {
@@ -77,27 +117,6 @@ export class RemoteChannelAdapter implements ChannelAdapter {
 
   async sendTextMessage(userId: string, text: string): Promise<void> {
     await this.relay({ kind: 'text', channelType: this.channelType, channelUserId: userId, text });
-  }
-
-  async sendAndTrackMessage(userId: string, text: string): Promise<string | null> {
-    const result = await this.relay<{ ok: true; messageId?: string | null }>({
-      kind: 'text',
-      channelType: this.channelType,
-      channelUserId: userId,
-      text,
-      trackMessageId: true,
-    });
-    return result?.messageId ?? null;
-  }
-
-  async editMessage(userId: string, messageId: string, newText: string): Promise<void> {
-    await this.relay({
-      kind: 'edit',
-      channelType: this.channelType,
-      channelUserId: userId,
-      messageId,
-      text: newText,
-    });
   }
 
   async sendTypingIndicator(userId: string): Promise<void> {

@@ -179,7 +179,7 @@ export const executeCommand = async (
     }
 
     default: {
-      const project = matchProjectCommand(cmd.command);
+      const project = matchProjectCommand(cmd.command, ctx.slug ?? undefined);
       if (project) {
         await handleDynamicProjectCommand(project, msg, adapter);
       } else {
@@ -340,7 +340,7 @@ const handleProjectsCommand = async (
     lines.push(`${i + 1}. ${p.name}`);
     lines.push(`   \u{1F4C1} ${path.basename(p.path)}`);
   });
-  lines.push('', 'Use /<folder-name> to open a project session.');
+  lines.push('', 'Open a project by typing its name with a leading slash, e.g. /' + projects[0].name + '.');
 
   await adapter.sendTextMessage(msg.channelUserId, lines.join('\n'));
 };
@@ -446,16 +446,27 @@ const handleSessionsCommand = async (
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
       .slice(0, 10);
 
-    const lines = ['*Recent Sessions (top 10)*', ''];
-    sorted.forEach((s, i) => {
+    // Render via sendMenu so adapters that support numbered replies (WhatsApp's
+    // pendingMenu, Telegram's inline keyboard, Discord's select) let the user
+    // tap to resume. The button id is `cmd:continue <title>` so the existing
+    // buttonId→synthetic-message bridge converts it to `/continue <title>`.
+    const items = sorted.map((s) => {
       const title = s.title || 'Untitled';
       const date = new Date(s.updatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
       const mode = s.mode === 'sandbox' ? 'sandbox' : 'opencode';
-      lines.push(`${i + 1}. ${title} (${mode}) - ${date}`);
+      return {
+        id: `cmd:continue ${title}`,
+        title: `${title} (${mode}) - ${date}`,
+      };
     });
-    lines.push('', 'Use /continue <title> to resume a session.');
 
-    await adapter.sendTextMessage(msg.channelUserId, lines.join('\n'));
+    await adapter.sendMenu(
+      msg.channelUserId,
+      'Recent Sessions',
+      'Tap a session to resume, or type /continue <title>.',
+      'Resume',
+      items,
+    );
   } catch (err) {
     log.error('Failed to list sessions:', err);
     await adapter.sendTextMessage(msg.channelUserId, 'Failed to retrieve sessions.');
