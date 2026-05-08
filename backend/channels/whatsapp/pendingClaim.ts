@@ -62,6 +62,17 @@ export const consumePendingClaim = (): string | null => {
   return cruxUserId;
 };
 
+/**
+ * Non-destructive peek — true if the live claim belongs to this Crux user.
+ * The link/me endpoint uses this so the UI can show "Connected" right after
+ * QR pairing succeeds, before the first inbound message has arrived to
+ * actually materialise the channelLink row.
+ */
+export const hasPendingClaimFor = (cruxUserId: string): boolean => {
+  sweepIfExpired();
+  return currentClaim?.cruxUserId === cruxUserId;
+};
+
 /** Drop the claim if it belongs to the given Crux user. Used on disconnect. */
 export const clearPendingClaimFor = (cruxUserId: string): void => {
   if (currentClaim?.cruxUserId === cruxUserId) {

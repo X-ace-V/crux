@@ -23,7 +23,7 @@ import {
 } from '../services/storage/channelLinks.js';
 import { ensureApprovedUser } from '../channels/pairingStore.js';
 import { WhatsAppService } from '../channels/whatsapp/whatsappService.js';
-import { setPendingClaim, clearPendingClaimFor } from '../channels/whatsapp/pendingClaim.js';
+import { setPendingClaim, clearPendingClaimFor, hasPendingClaimFor } from '../channels/whatsapp/pendingClaim.js';
 import { DiscordService } from '../channels/discord/discordService.js';
 import { clearDiscordConfig } from '../channels/discord/discordConfig.js';
 import { createLogger, errMsg } from '../utils/logger.js';
@@ -119,21 +119,26 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   );
 
   // ── WhatsApp Link Status (per-user) ──
-  // Mirrors /channels/telegram/link/me and /channels/discord/link/me. The
-  // global /channels/status endpoint reports the *adapter* state (one paired
-  // device, shared globally) which would still be `connected: true` after a
-  // user disconnects — using that for UI gating made disconnect look like a
-  // no-op. UI should call this for per-user state instead.
+  // Mirrors /channels/telegram/link/me and /channels/discord/link/me. Returns
+  // linked=true if either:
+  //   1. The user already has a channelLink row (created when their first
+  //      inbound WhatsApp message hit consumePendingClaim), or
+  //   2. The user holds a live pendingClaim AND the WhatsApp adapter is
+  //      connected (QR pairing succeeded but the user hasn't sent the first
+  //      message yet — without this branch, the UI flips back to "Disconnected"
+  //      the moment loadChannelStatus refetches after a successful scan).
   fastify.get(
     '/api/channels/whatsapp/link/me',
     { preHandler: requireAuth, config: { rateLimit: rl('read') } },
     async (req, _reply) => {
       const user = (req as any).authUser;
       const link = await getLinkedWhatsAppByCruxUser(user.id);
-      return {
-        linked: !!link,
-        whatsappDisplayName: link?.displayName ?? null,
-      };
+      if (link) {
+        return { linked: true, whatsappDisplayName: link.displayName };
+      }
+      const adapter = getAdapter('whatsapp');
+      const pairingPending = adapter?.isConnected() === true && hasPendingClaimFor(user.id);
+      return { linked: pairingPending, whatsappDisplayName: null };
     },
   );
 
