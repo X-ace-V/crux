@@ -457,8 +457,20 @@ const routeApprovedMessage = async (
   if (msg.isCommand || isCommand(msg.text)) {
     const cmd = parseCommand(msg.text);
     log.info(`${tag} routing as command="${cmd.command}"`);
-    await executeCommand(cmd, msg, adapter);
-    log.info(`${tag} command "${cmd.command}" completed`);
+    // Without this, a transient throw inside any command handler (DB context
+    // race, project registry not ready, MCP auth file IO) bubbles up to the
+    // outer enqueueMessage catch and the user sees nothing — the symptom
+    // people read as "slash commands sometimes don't work."
+    try {
+      await executeCommand(cmd, msg, adapter);
+      log.info(`${tag} command "${cmd.command}" completed`);
+    } catch (err) {
+      log.error(`${tag} command "${cmd.command}" failed:`, err);
+      await adapter.sendTextMessage(
+        msg.channelUserId,
+        `Couldn't run /${cmd.command}. Try again, or send /help for available commands.`,
+      ).catch((sendErr) => log.warn(`${tag} failed to deliver command-error reply: ${(sendErr as Error)?.message}`));
+    }
   } else {
     log.info(`${tag} routing as AI prompt (len=${(msg.text ?? '').length})`);
     await sendToAI(msg, adapter);

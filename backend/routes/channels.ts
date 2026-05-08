@@ -16,6 +16,7 @@ import {
   completeTelegramAuthToken,
   getLinkedTelegramByCruxUser,
   unlinkTelegramByCruxUser,
+  getLinkedWhatsAppByCruxUser,
   unlinkWhatsAppByCruxUser,
   getLinkedDiscordByCruxUser,
   unlinkDiscordByCruxUser,
@@ -114,6 +115,25 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
         log.error('WhatsApp connect failed:', message);
         return reply.code(500).send({ error: message });
       }
+    },
+  );
+
+  // ── WhatsApp Link Status (per-user) ──
+  // Mirrors /channels/telegram/link/me and /channels/discord/link/me. The
+  // global /channels/status endpoint reports the *adapter* state (one paired
+  // device, shared globally) which would still be `connected: true` after a
+  // user disconnects — using that for UI gating made disconnect look like a
+  // no-op. UI should call this for per-user state instead.
+  fastify.get(
+    '/api/channels/whatsapp/link/me',
+    { preHandler: requireAuth, config: { rateLimit: rl('read') } },
+    async (req, _reply) => {
+      const user = (req as any).authUser;
+      const link = await getLinkedWhatsAppByCruxUser(user.id);
+      return {
+        linked: !!link,
+        whatsappDisplayName: link?.displayName ?? null,
+      };
     },
   );
 

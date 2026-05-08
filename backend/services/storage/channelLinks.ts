@@ -123,6 +123,17 @@ export const getLinkedTelegramByCruxUser = async (cruxUserId: string): Promise<T
 };
 
 export const unlinkTelegramByCruxUser = async (cruxUserId: string): Promise<boolean> => {
+  // Read the row first so we can drop telegramLinkCache (keyed by telegramUserId)
+  // alongside the Postgres delete. Without this, the bot's auth check keeps
+  // returning the cached link for up to 30s and accepts messages from a user
+  // who just clicked Disconnect.
+  const row = await prisma.channelLink.findFirst({
+    where: { channelType: 'telegram', cruxUserId, status: 'approved' },
+    select: { channelUserId: true },
+  });
+  if (row?.channelUserId) {
+    telegramLinkCache.delete(row.channelUserId);
+  }
   const result = await prisma.channelLink.deleteMany({
     where: { channelType: 'telegram', cruxUserId, status: 'approved' },
   });
@@ -135,6 +146,14 @@ export const unlinkTelegramByTelegramUser = async (telegramUserId: string): Prom
     where: { channelType: 'telegram', channelUserId: telegramUserId, status: 'approved' },
   });
   return result.count > 0;
+};
+
+export const getLinkedWhatsAppByCruxUser = async (cruxUserId: string): Promise<{ channelUserId: string; displayName: string | null } | null> => {
+  const row = await prisma.channelLink.findFirst({
+    where: { channelType: 'whatsapp', cruxUserId, status: 'approved' },
+    select: { channelUserId: true, displayName: true },
+  });
+  return row ? { channelUserId: row.channelUserId, displayName: row.displayName } : null;
 };
 
 export const unlinkWhatsAppByCruxUser = async (cruxUserId: string): Promise<boolean> => {
@@ -272,11 +291,22 @@ export const completeDiscordLink = async (
 };
 
 export const unlinkDiscordByCruxUser = async (cruxUserId: string): Promise<boolean> => {
+  // Mirror the telegram path: discordLinkCache is keyed by discordUserId, so a
+  // delete-by-cruxUserId leaves the per-discord-user cache entry alive for up
+  // to 30s and the bot keeps replying after the user clicks Disconnect.
+  const row = await prisma.channelLink.findFirst({
+    where: { channelType: 'discord', cruxUserId, status: 'approved' },
+    select: { channelUserId: true },
+  });
+  if (row?.channelUserId) {
+    discordLinkCache.delete(row.channelUserId);
+  }
   const result = await prisma.channelLink.deleteMany({ where: { channelType: 'discord', cruxUserId, status: 'approved' } });
   return result.count > 0;
 };
 
 export const unlinkDiscordByDiscordUser = async (discordUserId: string): Promise<boolean> => {
+  discordLinkCache.delete(discordUserId);
   const result = await prisma.channelLink.deleteMany({ where: { channelType: 'discord', channelUserId: discordUserId, status: 'approved' } });
   return result.count > 0;
 };
