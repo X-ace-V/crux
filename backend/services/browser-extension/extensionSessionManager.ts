@@ -144,7 +144,7 @@ const startExtensionOpencodeServer = (
         CRUX_SELECTED_MODEL: sessionState.currentModel || '',
         CRUX_SELECTED_PROVIDER: sessionState.currentProvider || '',
         CRUX_USERNAME: sessionState.username || '',
-        CRUX_BACKEND_PORT: String(process.env.PORT || 3000),
+        CRUX_BACKEND_PORT: String(process.env.CRUX_BACKEND_PORT || process.env.PORT || 3000),
         // Agent skills shell out to Python — suppress __pycache__ generation.
         PYTHONDONTWRITEBYTECODE: '1',
       },
