@@ -149,9 +149,14 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     // successfully and clear the "Reconnecting…" banner even while the user's
     // actual WAN is still gone — masking the offline state. handleOnline will
     // call us again when connectivity returns.
+    //
+    // We still tick scheduleReconnect so the counter advances 1/10 → 2/10 →
+    // …; otherwise the cycle would die at whichever attempt was scheduled
+    // before the early-out and the banner would freeze on a single number.
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setIsConnected(false);
       setReconnectState('reconnecting');
+      scheduleReconnectRef.current();
       return;
     }
 
@@ -446,10 +451,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       // OS-level TCP retry timer for 60-120s before noticing the dead socket.
       // The SSE socket itself targets localhost (still reachable on Wi-Fi
       // drop), so without this the existing "Reconnecting…" banner never
-      // shows for WAN-only outages and the pre-send guard at sendMessage
-      // (`sse.isConnected === false`) keeps letting messages fire into the
-      // void. Closing here flips isConnected/reconnectState through the
-      // existing onopen/scheduleReconnect machinery.
+      // shows for WAN-only outages.
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
         eventSourceRef.current = null;
@@ -462,10 +464,12 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
         clearTimeout(disconnectBannerTimerRef.current);
         disconnectBannerTimerRef.current = null;
       }
-      reconnectAttemptRef.current = 1;
-      setReconnectAttempt(1);
-      setReconnectState('reconnecting');
-      setIsConnected(false);
+      // Reset the attempt counter so scheduleReconnect bumps cleanly to 1/10,
+      // 2/10, … through its normal increment path. We let scheduleReconnect
+      // own both the counter and the 15s timer for the next attempt — that
+      // way the cycle keeps ticking instead of dying after the first paint.
+      reconnectAttemptRef.current = 0;
+      scheduleReconnectRef.current();
     };
 
     window.addEventListener('online', handleOnline);
