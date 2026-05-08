@@ -674,7 +674,13 @@ const classifyPromptError = (errMsg: string, provider: string): { userMessage: s
   if (/401|Unauthorized|invalid.*key|authentication/i.test(errMsg)) {
     return { userMessage: `Your API key for ${provider} is invalid or expired. Please update it in the web interface.`, errorCode: null };
   }
-  if (/429|rate.?limit|quota|too many/i.test(errMsg)) {
+  // Quota / spending-cap exhaustion: won't recover by waiting. Match before
+  // generic rate-limit so a 429 carrying "quota exceeded" doesn't get the
+  // wrong copy.
+  if (/quota.*(exceed|exhaust)|insufficient.*(quota|credit|balance)|out of (credit|balance)|monthly limit|spending.?(limit|cap)|hard limit|usage limit/i.test(errMsg)) {
+    return { userMessage: `Your ${provider} API limit is reached. Raise your provider spending cap or wait until the period resets — retrying now won't help.`, errorCode: 'RATE_LIMITED' };
+  }
+  if (/429|rate.?limit|too many/i.test(errMsg)) {
     return { userMessage: 'AI provider rate limit hit. Please wait a moment and try again.', errorCode: 'RATE_LIMITED' };
   }
   if (/ECONNREFUSED|ENOTFOUND|network|timeout|fetch failed/i.test(errMsg)) {

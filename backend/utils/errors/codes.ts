@@ -11,6 +11,9 @@ export const AUTH = {
 export const RATE_LIMIT = {
   EXCEEDED: 'RATE_LIMIT',
   TOO_LARGE: 'REQUEST_TOO_LARGE',
+  // Distinct from EXCEEDED: a quota/credit/spending-cap exhaustion. Won't
+  // recover by waiting; the user needs to top up or raise the cap.
+  QUOTA: 'QUOTA_EXCEEDED',
 } as const;
 
 export const PROVIDER = {

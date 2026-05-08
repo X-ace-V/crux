@@ -114,6 +114,10 @@ export interface SessionState {
   // callers (firePrompt retry loop, the 'close' handler) distinguish intentional shutdown
   // from a real crash and stop retrying against a dead port.
   isShuttingDown: boolean;
+  // `${messageId}:${errorCode}` of the last provider error we surfaced — used
+  // to dedup the SDK's repeating `info.error` ticks so the user gets one
+  // banner per real failure, not a stream of identical errors.
+  lastErrorDedupKey: string | null;
 }
 
 // ── Event Buffer (network resilience) ──
@@ -177,6 +181,7 @@ export const createSessionState = (
   wasCancelled: false,
   fetchFailedWatchdog: null,
   isShuttingDown: false,
+  lastErrorDedupKey: null,
 });
 
 export const globalState: GlobalState = {

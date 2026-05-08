@@ -157,6 +157,9 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
 
   // Reset cancel flag AFTER all saving, not before — avoids race with message.updated errors
   sessionState.wasCancelled = false;
+  // Clear so the next prompt's failures get a fresh banner instead of being
+  // suppressed as duplicates of the prior turn's error.
+  sessionState.lastErrorDedupKey = null;
   (sessionState as any)._idleSaving = false;
 
   sendSSE('session_idle', {

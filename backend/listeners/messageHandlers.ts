@@ -6,6 +6,8 @@ import {
   appendMessagePart,
   getLastEmptyAssistantMessageId,
   addMessage,
+  markInFlightAssistantInterrupted,
+  runWithUserDb,
 } from '../services/storage/database.js';
 import {
   getMessageState,
@@ -504,13 +506,22 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
       return;
     }
 
-    log.error(`Provider error: ${rawMsg}`);
-
     const code = classifyProviderError({
       name: info.error.name,
       message: rawMsg,
       statusCode: info.error.data?.statusCode,
     });
+
+    // Dedup: the SDK can emit the same `info.error` on every message.updated
+    // tick while it tears down. One banner per (message, code) is plenty —
+    // anything more becomes the "scribbling" the user sees.
+    const dedupKey = `${info.id || sessionState.sessionId}:${code}`;
+    if (sessionState.lastErrorDedupKey === dedupKey) {
+      return;
+    }
+    sessionState.lastErrorDedupKey = dedupKey;
+
+    log.error(`Provider error: ${rawMsg}`);
 
     sendSSE('error', {
       sessionId: sessionState.sessionId,
@@ -519,6 +530,24 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
       provider: sessionState.currentProvider,
       model: sessionState.currentModel,
     });
+
+    // Stop the in-flight assistant bubble from looking alive. Without this,
+    // the streaming cursor keeps blinking until session.idle finally arrives,
+    // which can be many seconds — long enough to feel like a frozen loop.
+    if (sessionState.username) {
+      const username = sessionState.username;
+      const sessionId = sessionState.sessionId;
+      void runWithUserDb(username, async () => {
+        try {
+          const markedId = await markInFlightAssistantInterrupted(sessionId);
+          if (markedId) {
+            log.info(`Marked assistant ${markedId} as interrupted (${code})`);
+          }
+        } catch (err) {
+          log.warn(`markInFlightAssistantInterrupted failed for ${sessionId}: ${(err as Error)?.message || err}`);
+        }
+      }).catch(() => { /* scope error already logged */ });
+    }
   }
 
   if (info.role === 'assistant' && info.time?.completed && info.id) {

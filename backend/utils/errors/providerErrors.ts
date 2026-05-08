@@ -17,7 +17,11 @@ const STATUS_MAP: Record<number, string> = {
   429: RATE_LIMIT.EXCEEDED,
 };
 
+// Order matters — quota patterns run BEFORE generic rate-limit so a 429
+// carrying a "quota exceeded" message gets the sticky QUOTA code, not the
+// transient RATE_LIMIT code.
 const PATTERN_MAP: [RegExp, string][] = [
+  [/quota.*(exceed|exhaust)|insufficient.*(quota|credit|balance)|out of (credit|balance)|monthly limit|spending.?(limit|cap)|hard limit|usage limit/i, RATE_LIMIT.QUOTA],
   [/tokens per minute|rate.?limit|too many requests/i, RATE_LIMIT.EXCEEDED],
   [/Request too large/i, RATE_LIMIT.TOO_LARGE],
   [/unauthorized|invalid.*key/i, AUTH.KEY_INVALID],
