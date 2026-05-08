@@ -184,7 +184,7 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
       <div className="absolute inset-0 bg-black/60" />
 
       <div
-        className="relative w-full max-w-lg mx-4 rounded-2xl bg-light-bg dark:bg-dark-input border border-light-sidebar-stroke dark:border-dark-sidebar-stroke p-6 shadow-2xl"
+        className="glass-surface relative w-full max-w-lg mx-4 rounded-2xl bg-light-bg dark:bg-dark-input border border-light-sidebar-stroke dark:border-dark-sidebar-stroke p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-5">

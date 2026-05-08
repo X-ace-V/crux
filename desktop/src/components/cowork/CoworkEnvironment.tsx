@@ -17,6 +17,7 @@ const CoworkEnvironment = () => {
 
   return (
     <div className="
+      glass-surface
       h-full w-full flex flex-col relative
       bg-light-bg dark:bg-dark-bg
       border-l border-light-sidebar/20 dark:border-dark-sidebar/20

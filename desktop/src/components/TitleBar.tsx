@@ -37,7 +37,7 @@ const TitleBar = ({ showTabs = true, forceLight = false }: { showTabs?: boolean;
 
   return (
     <div
-      className={`h-9 flex items-center select-none relative ${c.bar}`}
+      className={`glass-surface h-9 flex items-center select-none relative ${c.bar}`}
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
       {/* Left: navigation buttons (always) + Crux wordmark (desktop only) */}

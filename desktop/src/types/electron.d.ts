@@ -5,6 +5,7 @@ interface ElectronAPI {
   minimizeWindow: () => void;
   maximizeWindow: () => void;
   closeWindow: () => void;
+  setGlassMode?: (enabled: boolean) => void;
   openOAuthWindow: (url: string) => Promise<{ success: boolean; url?: string; reason?: string }>;
   openExternalUrl: (url: string) => void;
   openFileNative?: (absolutePath: string) => Promise<{ ok: boolean; error?: string }>;

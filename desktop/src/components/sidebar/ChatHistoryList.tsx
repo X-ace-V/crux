@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, memo} from 'react';
+import { createPortal } from 'react-dom';
 import { useParams } from 'react-router-dom';
 import { useTabs } from '../../context/TabContext';
 import { deleteSessionApi } from '../../api/coworkApi';
@@ -231,8 +232,14 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
         </div>
       </div>
 
-      {/* Delete confirmation modal */}
-      {deleteTarget && (
+      {/* Delete confirmation modal — portaled to <body> so it isn't
+          confined to the sidebar's containing block. The sidebar gets
+          .glass-surface in glass mode, which applies backdrop-filter
+          and (per CSS spec) creates a containing block for fixed-
+          position descendants. Without the portal, the dialog would
+          render inside the sidebar's bounds instead of centered on the
+          viewport. */}
+      {deleteTarget && createPortal(
         <div className="fixed inset-0 z-10001 flex items-center justify-center">
           {/* Backdrop */}
           <div className="absolute inset-0 bg-black/40" onClick={() => setDeleteTarget(null)} />
@@ -269,7 +276,8 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

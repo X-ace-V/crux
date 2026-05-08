@@ -37,6 +37,7 @@ const Sidebar = () => {
         {/* Drawer */}
         <aside
           className={`
+            glass-surface
             fixed top-0 left-0 h-full z-60 w-[70%] max-w-70
             bg-light-sidebar dark:bg-dark-sidebar
             border-r border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20
@@ -59,6 +60,7 @@ const Sidebar = () => {
     <aside
       onClick={handleSidebarClick}
       className={`
+        glass-surface
         h-full flex flex-col z-50 shrink-0
         bg-light-sidebar dark:bg-dark-sidebar
         border-r border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20

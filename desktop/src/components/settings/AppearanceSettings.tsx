@@ -103,14 +103,109 @@ const FontPreviewCard = ({ fontFamily, isDark }: { fontFamily: string; isDark: b
   </div>
 );
 
+/* Surface previews — miniature shell. Solid shows the current opaque
+   theme. Glass hints at "desktop wallpaper through window" with a
+   neutral mid-tone gradient (NOT accent-tinted — accents stay on
+   buttons / hovers / selections, never on the backdrop). */
+const SolidPreviewCard = ({ isDark, accent, accentSurface }: { isDark: boolean; accent: string; accentSurface: string }) => (
+  <div
+    className="w-full aspect-4/3 rounded-xl overflow-hidden flex"
+    style={{ backgroundColor: isDark ? '#141414' : '#FAF9F5' }}
+  >
+    <div
+      className="w-1/4 h-full"
+      style={{ backgroundColor: isDark ? '#141414' : '#FAF9F5', borderRight: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'}` }}
+    />
+    <div className="flex-1 flex flex-col justify-end p-1.5 gap-1">
+      <div className="h-1.5 w-[70%] self-end rounded-full" style={{ backgroundColor: accentSurface }} />
+      <div className="h-3 w-full rounded-md flex items-center justify-end pr-0.5" style={{ backgroundColor: isDark ? '#212121' : '#FFFFFF' }}>
+        <div className="rounded-full" style={{ width: 6, height: 6, backgroundColor: accent }} />
+      </div>
+    </div>
+  </div>
+);
+
+/* Glass preview — minimal, no literal wallpaper. A subtle cool radial
+   wash on a dark base reads as "frost" without the loud purple/teal
+   gradient that felt out of place. Top-edge highlight + soft white
+   inner border give the glass edge. Apple-blue dot is the only accent. */
+const GlassPreviewCard = () => (
+  <div
+    className="w-full aspect-4/3 rounded-xl overflow-hidden flex relative"
+    style={{
+      backgroundImage: [
+        'radial-gradient(80% 60% at 20% 0%, rgba(120, 140, 180, 0.22), transparent 60%)',
+        'radial-gradient(80% 60% at 100% 100%, rgba(90, 70, 120, 0.18), transparent 60%)',
+        'linear-gradient(135deg, #1c2030 0%, #131722 100%)',
+      ].join(', '),
+      boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.10), inset 0 0 0 1px rgba(255,255,255,0.04)',
+    }}
+  >
+    <div
+      className="w-1/4 h-full"
+      style={{
+        backgroundColor: 'rgba(255, 255, 255, 0.03)',
+        borderRight: '1px solid rgba(255,255,255,0.06)',
+      }}
+    />
+    <div className="flex-1 flex flex-col justify-end p-1.5 gap-1">
+      <div
+        className="h-1.5 w-[70%] self-end rounded-full"
+        style={{ backgroundColor: 'rgba(10, 132, 255, 0.35)' }}
+      />
+      <div
+        className="h-3 w-full rounded-md flex items-center justify-end pr-0.5"
+        style={{
+          backgroundColor: 'rgba(255, 255, 255, 0.05)',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08)',
+        }}
+      >
+        <div className="rounded-full" style={{ width: 6, height: 6, backgroundColor: '#0A84FF' }} />
+      </div>
+    </div>
+  </div>
+);
+
 const AppearanceSettings = () => {
-  const { themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId, fontId, setFontId, theme } = useTheme();
+  const { themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId, fontId, setFontId, theme, surface, setSurface } = useTheme();
   const isDark = theme === 'dark';
+  const isGlass = surface === 'glass';
+
+  // Resolve the active palette for the Solid preview card. Glass preview is
+  // self-contained and ignores the user's accent.
+  const activeLightPalette = PALETTES.find((p) => p.id === paletteId) || PALETTES[0];
+  const activeDarkPalette = DARK_PALETTES.find((p) => p.id === darkPaletteId) || DARK_PALETTES[0];
+  const previewShades = isDark ? activeDarkPalette.dark : activeLightPalette.light;
+  // Surface-card selection ring: Apple blue when Glass is active so the
+  // ring matches what the user is selecting; otherwise track the active
+  // accent. dark-default's "accent" is pure white — soften to gray so the
+  // outline is actually visible against the white card background.
+  const safeRing = isGlass
+    ? '#0A84FF'
+    : previewShades[40] === '#FFFFFF' ? '#888888' : previewShades[40];
+
+  // Dim wrapper for sections whose values Glass overrides (Color mode, both
+  // accent palettes). Keeps them readable so users see what their previous
+  // choice was, but disables interaction so it's clear they're inert.
+  const inertCls = isGlass ? 'opacity-40 pointer-events-none select-none' : '';
 
   const themeModes = [
     { key: 'light' as const, label: 'Light', preview: <LightModePreview /> },
     { key: 'system' as const, label: 'Auto', preview: <AutoModePreview /> },
     { key: 'dark' as const, label: 'Dark', preview: <DarkModePreview /> },
+  ];
+
+  const surfaceOptions = [
+    {
+      key: 'solid' as const,
+      label: 'Solid',
+      preview: <SolidPreviewCard isDark={isDark} accent={previewShades[40]} accentSurface={previewShades[30]} />,
+    },
+    {
+      key: 'glass' as const,
+      label: 'Glass',
+      preview: <GlassPreviewCard />,
+    },
   ];
 
   return (
@@ -119,55 +214,77 @@ const AppearanceSettings = () => {
         Appearance
       </h2>
 
-      <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-4">
-        Color mode
-      </p>
-      <div className="grid grid-cols-3 sm:grid-cols-5 gap-3 p-1 mb-10">
-        {themeModes.map((mode) => (
-          <CardWrapper
-            key={mode.key}
-            isActive={themeMode === mode.key}
-            ringColor={isDark ? '#5A9CF8' : '#5A9CF8'}
-            onClick={() => setThemeMode(mode.key)}
-            label={mode.label}
-          >
-            {mode.preview}
-          </CardWrapper>
-        ))}
+      <div className={inertCls}>
+        <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-4">
+          Color mode
+        </p>
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-3 p-1 mb-10">
+          {themeModes.map((mode) => (
+            <CardWrapper
+              key={mode.key}
+              isActive={themeMode === mode.key}
+              ringColor={isDark ? '#5A9CF8' : '#5A9CF8'}
+              onClick={() => setThemeMode(mode.key)}
+              label={mode.label}
+            >
+              {mode.preview}
+            </CardWrapper>
+          ))}
+        </div>
       </div>
 
       <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-4">
-        Light mode accent color
+        Surface
       </p>
-      <div className="grid grid-cols-3 sm:grid-cols-5 gap-3 p-1 mb-10">
-        {PALETTES.map((palette) => (
+      <div className="grid grid-cols-3 sm:grid-cols-5 gap-3 p-1 mb-2">
+        {surfaceOptions.map((opt) => (
           <CardWrapper
-            key={palette.id}
-            isActive={paletteId === palette.id}
-            ringColor={palette.light[40]}
-            onClick={() => setPaletteId(palette.id)}
-            label={palette.name}
+            key={opt.key}
+            isActive={surface === opt.key}
+            ringColor={safeRing}
+            onClick={() => setSurface(opt.key)}
+            label={opt.label}
           >
-            <LightPreviewCard bubble={palette.light[30]} circle={palette.light[40]} />
+            {opt.preview}
           </CardWrapper>
         ))}
       </div>
+      <div className="mb-8" />
 
-      <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-4">
-        Dark mode accent color
-      </p>
-      <div className="grid grid-cols-3 sm:grid-cols-5 gap-3 p-1 mb-10">
-        {DARK_PALETTES.map((palette) => (
-          <CardWrapper
-            key={palette.id}
-            isActive={darkPaletteId === palette.id}
-            ringColor={palette.dark[40] === '#FFFFFF' && !isDark ? '#888888' : palette.dark[40]}
-            onClick={() => setDarkPaletteId(palette.id)}
-            label={palette.name}
-          >
-            <DarkPreviewCard bubble={palette.dark[30]} circle={palette.dark[40]} />
-          </CardWrapper>
-        ))}
+      <div className={inertCls}>
+        <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-4">
+          Light mode accent color
+        </p>
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-3 p-1 mb-10">
+          {PALETTES.map((palette) => (
+            <CardWrapper
+              key={palette.id}
+              isActive={paletteId === palette.id}
+              ringColor={palette.light[40]}
+              onClick={() => setPaletteId(palette.id)}
+              label={palette.name}
+            >
+              <LightPreviewCard bubble={palette.light[30]} circle={palette.light[40]} />
+            </CardWrapper>
+          ))}
+        </div>
+
+        <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-4">
+          Dark mode accent color
+        </p>
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-3 p-1 mb-10">
+          {DARK_PALETTES.map((palette) => (
+            <CardWrapper
+              key={palette.id}
+              isActive={darkPaletteId === palette.id}
+              ringColor={palette.dark[40] === '#FFFFFF' && !isDark ? '#888888' : palette.dark[40]}
+              onClick={() => setDarkPaletteId(palette.id)}
+              label={palette.name}
+            >
+              <DarkPreviewCard bubble={palette.dark[30]} circle={palette.dark[40]} />
+            </CardWrapper>
+          ))}
+        </div>
       </div>
 
       <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-4">

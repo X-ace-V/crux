@@ -9,6 +9,7 @@ import * as userStorage from '../utils/userStorage';
 
 type Theme = 'dark' | 'light';
 type ThemeMode = 'dark' | 'light' | 'system';
+type Surface = 'solid' | 'glass';
 
 // Palette shades: 10 = tint (lightest), 20 = hover, 30 = surface, 40 = accent (darkest)
 export interface PaletteColors {
@@ -111,6 +112,8 @@ interface ThemeContextType {
   setDarkPaletteId: (id: string) => void;
   fontId: string;
   setFontId: (id: string) => void;
+  surface: Surface;
+  setSurface: (surface: Surface) => void;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
@@ -160,6 +163,11 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     return userStorage.getItem('crux-font') || 'satoshi';
   });
 
+  const [surface, setSurfaceState] = useState<Surface>(() => {
+    const saved = userStorage.getItem('crux-surface') as Surface | null;
+    return saved === 'glass' ? 'glass' : 'solid';
+  });
+
   // Re-read preferences once the user identity resolves (keys are user-scoped)
   useEffect(() => {
     const handleUserReady = () => {
@@ -168,6 +176,8 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
       setPaletteIdState(userStorage.getItem('crux-palette') || 'default');
       setDarkPaletteIdState(userStorage.getItem('crux-dark-palette') || 'dark-default');
       setFontIdState(userStorage.getItem('crux-font') || 'satoshi');
+      const savedSurface = userStorage.getItem('crux-surface') as Surface | null;
+      setSurfaceState(savedSurface === 'glass' ? 'glass' : 'solid');
     };
     window.addEventListener('user-storage-ready', handleUserReady);
     return () => window.removeEventListener('user-storage-ready', handleUserReady);
@@ -191,15 +201,19 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   // change via the View Transitions API: dark drops down from the top,
   // light wipes up from the bottom. CSS lives in src/index.css; we just
   // tag <html> with a data-attribute so the right keyframe runs.
+  //
+  // Glass mode is its own scheme — when active, .dark is forced regardless
+  // of the user's themeMode so the dark-tuned glass tokens light up.
   const prevAppliedThemeRef = useRef<Theme | null>(null);
   useEffect(() => {
     const root = document.documentElement;
     const previous = prevAppliedThemeRef.current;
+    const effective: Theme = surface === 'glass' ? 'dark' : theme;
 
     const applySync = () => {
       root.classList.remove('dark', 'light');
-      root.classList.add(theme);
-      userStorage.setItem('crux-theme', theme);
+      root.classList.add(effective);
+      userStorage.setItem('crux-theme', effective);
     };
 
     // Skip animation on first mount, no-op changes, or when the browser
@@ -207,18 +221,18 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     // guard is defensive).
     const canAnimate =
       previous !== null &&
-      previous !== theme &&
+      previous !== effective &&
       typeof (document as any).startViewTransition === 'function';
 
     if (!canAnimate) {
       applySync();
-      prevAppliedThemeRef.current = theme;
+      prevAppliedThemeRef.current = effective;
       return;
     }
 
     // Going dark → "down" (drop in from top). Going light → "up" (wipe up
     // from bottom). The CSS in index.css reads this attribute.
-    const direction = theme === 'dark' ? 'down' : 'up';
+    const direction = effective === 'dark' ? 'down' : 'up';
     root.setAttribute('data-theme-transition', direction);
 
     const transition = (document as any).startViewTransition(() => {
@@ -228,21 +242,26 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
       root.removeAttribute('data-theme-transition');
     });
 
-    prevAppliedThemeRef.current = theme;
-  }, [theme]);
+    prevAppliedThemeRef.current = effective;
+  }, [theme, surface]);
 
-  // Push palette CSS variables whenever the selection changes
+  // Push palette CSS variables whenever the selection changes — but bail in
+  // glass mode, where the locked Apple-blue accent in html.glass{} owns the
+  // accent vars (and is declared !important so it'd win anyway, but skipping
+  // here also avoids a flicker on toggle).
   useEffect(() => {
+    if (surface === 'glass') return;
     const palette = PALETTES.find((p) => p.id === paletteId) || PALETTES[0];
     applyLightPalette(palette);
     userStorage.setItem('crux-palette', paletteId);
-  }, [paletteId]);
+  }, [paletteId, surface]);
 
   useEffect(() => {
+    if (surface === 'glass') return;
     const palette = DARK_PALETTES.find((p) => p.id === darkPaletteId) || DARK_PALETTES[0];
     applyDarkPalette(palette);
     userStorage.setItem('crux-dark-palette', darkPaletteId);
-  }, [darkPaletteId]);
+  }, [darkPaletteId, surface]);
 
   // Apply selected font to :root CSS variable
   useEffect(() => {
@@ -250,6 +269,37 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     document.documentElement.style.setProperty('--font-app', font.family);
     userStorage.setItem('crux-font', fontId);
   }, [fontId]);
+
+  // Toggle the .glass class on <html> for desktop UI only. Overlay mode owns
+  // its own frost recipe (.overlay-frost) and must stay untouched, so we hard
+  // gate against html.overlay here. Also pings Electron via setGlassMode so
+  // the main window swaps to OS-level acrylic/vibrancy — that's where the
+  // actual blurred-wallpaper effect comes from. CSS only handles the
+  // translucent surface tokens; without the OS material toggle, glass mode
+  // would just be a flat translucent shell with nothing behind it to blur.
+  //
+  // On entering glass, strip any inline accent CSS vars left over from the
+  // last applyLightPalette / applyDarkPalette run so the cascade is clean.
+  // The locked accent in html.glass{} uses !important and would win anyway,
+  // but clearing keeps DevTools readable while iterating.
+  useEffect(() => {
+    const root = document.documentElement;
+    const isOverlay = root.classList.contains('overlay');
+    const enable = surface === 'glass' && !isOverlay;
+    if (enable) {
+      root.classList.add('glass');
+      [
+        '--color-accent', '--color-accent-surface', '--color-accent-hover', '--color-accent-tint',
+        '--color-accent-dark', '--color-accent-dark-surface', '--color-accent-dark-hover', '--color-accent-dark-tint',
+      ].forEach((name) => root.style.removeProperty(name));
+    } else {
+      root.classList.remove('glass');
+    }
+    userStorage.setItem('crux-surface', surface);
+    if (!isOverlay) {
+      window.electronAPI?.setGlassMode?.(enable);
+    }
+  }, [surface]);
 
   const setThemeMode = useCallback((mode: ThemeMode) => {
     setThemeModeState(mode);
@@ -268,8 +318,12 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     setFontIdState(id);
   }, []);
 
+  const setSurface = useCallback((next: Surface) => {
+    setSurfaceState(next);
+  }, []);
+
   return (
-    <ThemeContext.Provider value={useMemo(() => ({ theme, themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId, fontId, setFontId }), [theme, themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId, fontId, setFontId])}>
+    <ThemeContext.Provider value={useMemo(() => ({ theme, themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId, fontId, setFontId, surface, setSurface }), [theme, themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId, fontId, setFontId, surface, setSurface])}>
       {children}
     </ThemeContext.Provider>
   );

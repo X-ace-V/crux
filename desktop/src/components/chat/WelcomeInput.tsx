@@ -540,6 +540,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         <div
           style={{ height: `${boxHeight}px` }}
           className={`
+            glass-surface
             absolute bottom-0 w-full rounded-[30px] z-10 flex flex-col overflow-hidden
             transition-all duration-100 ease-out
             bg-light-input dark:bg-dark-input
@@ -670,6 +671,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   onClick={handleStop}
                   disabled={isCancelling}
                   className={`
+                    pause-stop-button
                     w-10 h-10 rounded-full flex items-center justify-center
                     transition-colors duration-200 active:scale-95
                     ${isCancelling ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}

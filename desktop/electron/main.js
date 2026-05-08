@@ -511,14 +511,18 @@ let pendingActivation = null; // { sessionId: string | null } | null
 let screenStreamInterval = null; // interval ID for continuous screen capture
 
 function createWindow() {
+  // Window is created with a translucent backgroundColor so the renderer can
+  // toggle Glass mode at runtime via setBackgroundMaterial (Win11) /
+  // setVibrancy (macOS). In Solid mode the renderer's MainLayout root paints
+  // bg-light-bg/bg-dark-bg over this, so the user never sees the void.
   mainWindow = new BrowserWindow({
     width: 1300,
     height: 800,
     ...(isMac
-      ? { titleBarStyle: 'hiddenInset' }
+      ? { titleBarStyle: 'hiddenInset', visualEffectState: 'active' }
       : { frame: false }),
     transparent: false,
-    backgroundColor: '#141414',
+    backgroundColor: '#00141414',
     show: false,
     // Windows: dot-only mark (no background plate) for taskbar + title bar.
     // The installer/.exe still uses build/icon.ico (backgrounded), unaffected.
@@ -864,6 +868,28 @@ ipcMain.on('window-maximize', () => {
 
 ipcMain.on('window-close', () => {
   mainWindow?.close();
+});
+
+// Glass mode — flips the OS-level window material so the user's desktop
+// wallpaper bleeds through with a real native blur. Win11 22H2+ uses
+// setBackgroundMaterial('acrylic'); macOS uses setVibrancy('sidebar').
+// Solid mode resets both to 'none' / null, restoring the opaque shell.
+// Wrapped in try/catch because older Windows builds (pre-22H2) and the
+// few platforms where these calls aren't available will throw, and that
+// must not break the rest of the app — Glass just silently falls back to
+// the in-renderer translucent surfaces (still looks like soft glass, just
+// without the OS blur of the desktop behind it).
+ipcMain.on('set-glass-mode', (_, enabled) => {
+  if (!mainWindow) return;
+  try {
+    if (process.platform === 'win32') {
+      mainWindow.setBackgroundMaterial(enabled ? 'acrylic' : 'none');
+    } else if (process.platform === 'darwin') {
+      mainWindow.setVibrancy(enabled ? 'sidebar' : null);
+    }
+  } catch (err) {
+    console.warn('[glass] setGlassMode failed:', err?.message || err);
+  }
 });
 
 // Open OAuth in a popup window (returns when auth completes or window closes)

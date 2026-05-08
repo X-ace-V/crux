@@ -86,6 +86,7 @@ const SkillEditDialog = ({ skillId, onClose, onSaved }: SkillEditDialogProps) =>
 
       <div
         className={`
+          glass-surface
           relative w-full max-w-2xl h-[80vh] flex flex-col rounded-xl overflow-hidden mx-4
           ${isDark ? "bg-dark-input" : "bg-white shadow-xl"}
         `}

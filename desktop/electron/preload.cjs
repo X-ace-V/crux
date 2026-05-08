@@ -36,6 +36,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   maximizeWindow: () => ipcRenderer.send('window-maximize'),
   closeWindow: () => ipcRenderer.send('window-close'),
 
+  // Glass mode — toggles native window material (Win11 acrylic / macOS
+  // sidebar vibrancy) so desktop wallpaper blurs through behind the app.
+  setGlassMode: (enabled) => ipcRenderer.send('set-glass-mode', !!enabled),
+
   // OAuth - open in Electron popup window
   openOAuthWindow: (url) => ipcRenderer.invoke('open-oauth-window', url),
 

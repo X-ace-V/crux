@@ -718,6 +718,197 @@ html.overlay ::selection {
     inset 0 0 0 1px rgba(255, 255, 255, 0.03);
 }
 
+/* ===== Glass mode (desktop, self-contained scheme) =====
+   Glass is its OWN theme — not an overlay on top of the user's selected
+   light/dark mode and accent palette. When html.glass is active,
+   ThemeContext also forces .dark on <html> and bails out of the palette
+   effects so the user's accent doesn't get re-applied. Surfaces, text,
+   and accent are all hard-locked here.
+
+   The actual desktop-bleed-through comes from OS-level acrylic
+   (Win11 setBackgroundMaterial / macOS setVibrancy) toggled via
+   electronAPI.setGlassMode. CSS just makes everything translucent so
+   the native material can be seen.
+
+   Accent: Apple blue (#0A84FF). Picked to feel native to a dark frosted
+   surface — VS Code's blue, macOS system blue, Linear's blue all live
+   around this hue. We override BOTH the light and dark accent token
+   sets with !important so any palette inline styles applied before
+   Glass was toggled on can't win. */
+
+html.glass {
+  background: transparent;
+
+  /* Surfaces — sidebar matches the page so the whole shell reads as one
+     uniform translucent layer over the OS acrylic. The chat input pill
+     and inner card surfaces stay slightly tinted to read as "cards" on
+     top of the shell. Override BOTH light and dark token sets since
+     some components only consult the light path. */
+  --color-light-bg: transparent !important;
+  --color-light-sidebar: transparent !important;
+  --color-light-input: rgba(24, 28, 38, 0.45) !important;
+  --color-light-stroke: rgba(255, 255, 255, 0.08) !important;
+  --color-light-sidebar-stroke: rgba(255, 255, 255, 0.08) !important;
+  --color-light-text-primary: rgba(255, 255, 255, 0.92) !important;
+  --color-light-text-secondary: rgba(255, 255, 255, 0.55) !important;
+
+  --color-dark-bg: transparent !important;
+  --color-dark-sidebar: transparent !important;
+  --color-dark-input: rgba(24, 28, 38, 0.45) !important;
+  --color-dark-sidebar-stroke: rgba(255, 255, 255, 0.08) !important;
+  --color-dark-text-secondary: rgba(255, 255, 255, 0.55) !important;
+  /* Used by submit-button-empty + skeleton block fills. Neutral white-
+     translucent so empty/loading states read as inert, while the live
+     #0A84FF accent pops on send-active state. (Blue here makes
+     skeletons + idle buttons look like accent UI, which is wrong.) */
+  --color-dark-circle-bg: rgba(255, 255, 255, 0.10) !important;
+
+  /* Accent — Apple blue, locked. Both var sets get the same colors so
+     any consumer (light-mode or dark-mode codepath) sees the same accent. */
+  --color-accent: #0A84FF !important;
+  --color-accent-surface: rgba(10, 132, 255, 0.22) !important;
+  --color-accent-hover: rgba(10, 132, 255, 0.20) !important;
+  --color-accent-tint: rgba(10, 132, 255, 0.10) !important;
+
+  --color-accent-dark: #0A84FF !important;
+  --color-accent-dark-surface: rgba(10, 132, 255, 0.22) !important;
+  --color-accent-dark-hover: rgba(10, 132, 255, 0.20) !important;
+  --color-accent-dark-tint: rgba(10, 132, 255, 0.10) !important;
+
+  /* Scrollbar tuned for dark frost */
+  --color-scrollbar-light: rgba(255, 255, 255, 0.20) !important;
+  --color-scrollbar-dark: rgba(255, 255, 255, 0.20) !important;
+
+  /* Tab strip — neutral white-translucent active + subtler hover. Blue
+     here read as a "selected accent line" at the bottom of the tab
+     because the active-tab pseudo-element extends 1px below into the
+     transparent title bar area; neutral white reads as a normal panel
+     surface instead. */
+  --crx-active-bg: rgba(255, 255, 255, 0.12) !important;
+  --crx-inactive-hover-bg: rgba(255, 255, 255, 0.06) !important;
+  --crx-text: rgba(255, 255, 255, 0.92) !important;
+  --crx-text-muted: rgba(255, 255, 255, 0.55) !important;
+  --crx-separator: rgba(255, 255, 255, 0.10) !important;
+  --crx-close-hover: rgba(255, 255, 255, 0.15) !important;
+  --crx-newtab-hover: rgba(255, 255, 255, 0.10) !important;
+}
+
+/* Opt-in frosted surface. Adds in-renderer blur on top of the OS acrylic
+   for surfaces that should sit *above* the rest of the window (Sidebar,
+   TitleBar, chat input, modals, cards). No-op outside html.glass. */
+html.glass .glass-surface {
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+/* Auto-frost — any element using a token surface gets a soft backdrop
+   blur under glass. Cheaper than the .glass-surface stack (no inset
+   highlight), but enough to make settings cards, modals, dropdowns, and
+   tool-cards read as glass without having to touch every component. */
+html.glass .bg-light-input,
+html.glass .dark\:bg-dark-input,
+html.glass .bg-dark-input,
+html.glass .bg-light-sidebar,
+html.glass .dark\:bg-dark-sidebar,
+html.glass .bg-dark-sidebar {
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+}
+
+/* Hardcoded color fallbacks — components that ship literal hex colors
+   instead of surface tokens (CruxEnvironment, SkillCard hovers, modal
+   inputs, etc.) clash with the glass shell. Normalize to translucent
+   so they blend rather than punch opaque holes through it. */
+html.glass .bg-\[\#2a2a2a\],
+html.glass .bg-\[\#1a1a1a\],
+html.glass .bg-\[\#333333\],
+html.glass .hover\:bg-\[\#2a2a2a\]:hover {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+}
+/* CruxEnvironment (right-side computer panel) uses these dark hexes
+   inline via React isDark conditional, so the design tokens never
+   reach them. Map to a tiered translucent scale so the column
+   separator between Explorer and main viewer stays legible:
+     #141414 → header strip, lightest tint (sits over title bar)
+     #181818 → Explorer column, medium tint (acts as a sidebar)
+     #212121 → main viewer area, strongest tint (the active surface)
+   Plus auto-frost on each so they read as glass. */
+html.glass .bg-\[\#141414\] {
+  background-color: rgba(18, 22, 30, 0.28) !important;
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+}
+html.glass .bg-\[\#181818\] {
+  background-color: rgba(24, 28, 38, 0.40) !important;
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+}
+html.glass .bg-\[\#212121\] {
+  background-color: rgba(36, 42, 54, 0.55) !important;
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+}
+/* Pause/stop button on the chat input bar — uses bg-white for emphasis
+   in dark mode, which would disappear into the navy frost. Targeted by
+   the explicit .pause-stop-button marker class so we don't accidentally
+   tint other bg-white buttons (work-function dropdown, avatar buddy
+   cards, etc.). */
+html.glass .pause-stop-button {
+  background-color: var(--color-accent) !important;
+}
+
+/* Skeleton shimmer under glass — soft white sweep on the translucent
+   skeleton block. Avoids the "blue accent flickering" look. */
+html.glass .shimmer {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.18) 50%,
+    transparent 100%
+  ) !important;
+}
+
+/* Active tab in glass mode — keep the outward "ear" corners visible
+   (that's the tab signature look), but stop both sources of the visible
+   bottom strip:
+     1. ::before's `inset: 0 0 -1px 0` — extended the bg 1px below the
+        tab body, painting a horizontal line.
+     2. .crx-tab-corner's `bottom: -1px` — the ears themselves were
+        positioned 1px below the tab, so the gradient fill extended one
+        pixel underneath even after fix #1.
+   Lifting the ears to `bottom: 0` keeps the outward curves at each
+   side of the tab but flush with the tab's bottom edge. Nothing
+   protrudes below the active tab anymore. */
+html.glass .crx-tab.is-active::before {
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+}
+html.glass .crx-tab-corner {
+  bottom: 0 !important;
+}
+
+
+/* Chat input pill — neutralize nested fills under glass. The outer pill
+   already paints one uniform translucent layer via .glass-surface;
+   stacking another rgba child on top creates a visible horizontal seam
+   where the toolbar starts. Targets the literal Tailwind v4 class names
+   (dark:* variants matched via their escaped form). */
+html.glass .glass-surface .bg-light-input,
+html.glass .glass-surface .dark\:bg-dark-input,
+html.glass .glass-surface .bg-dark-input {
+  background-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.glass .glass-surface .to-light-input,
+html.glass .glass-surface .dark\:to-dark-input,
+html.glass .glass-surface .to-dark-input {
+  background-image: none !important;
+}
+
 /* Appearance slider — styled native range so we don't pull in a
    component lib. Track + thumb both tuned to sit well on the frost. */
 .overlay-blur-slider {
