@@ -699,20 +699,20 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     sse.clearError();
   }, [sse.clearError]);
 
-  // --- Response timeout: if loading for 45s with no SSE connection, show error ---
+  // --- Reconnect exhaustion: clear the spinner only after all SSE retries fail ---
+  // Short blips should self-heal via the existing reconnect cycle
+  // (10 × 15s = 2.5 min) and lastSeq replay, without ever disturbing the
+  // user's pending message. We don't error out at 10s anymore — that fired
+  // during the first reconnect attempt and threw a misleading
+  // "cannot reach the AI provider" message at the user. The disconnected
+  // banner in ChatPage handles the visible UX once retries truly exhaust;
+  // here we just stop the spinner so the chat input is usable again.
   useEffect(() => {
-    if (!session.isLoading || sse.isConnected) return;
-
-    const timeout = setTimeout(() => {
-      if (session.isLoading && !sse.isConnected) {
-        session.setError('Network error — cannot reach the AI provider. Check your internet connection.');
-        session.setIsLoading(false);
-        sse.resetState();
-      }
-    }, 10000); // 10s if SSE is disconnected (network is clearly down)
-
-    return () => clearTimeout(timeout);
-  }, [session.isLoading, sse.isConnected]);
+    if (!session.isLoading) return;
+    if (sse.reconnectState !== 'disconnected') return;
+    session.setIsLoading(false);
+    sse.resetState();
+  }, [session.isLoading, sse.reconnectState]);
 
   // --- Combine errors ---
   const combinedError = session.error || sse.error;

@@ -433,7 +433,7 @@ const ChatPage = () => {
                 className="pointer-events-auto flex items-center gap-2.5 py-2 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
                 style={STYLES.error}
               >
-                <span>Connection lost. Your response may have continued on the server.</span>
+                <span>Network connection timed out</span>
                 <button
                   onClick={manualReconnect}
                   className="ml-2 px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer"
