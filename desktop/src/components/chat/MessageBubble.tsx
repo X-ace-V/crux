@@ -161,9 +161,10 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
         </div>
       )}
 
-      {/* Crash marker: the backend flipped status='interrupted' after an
-          OPENCODE_CRASHED event; render a muted footer so the user knows
-          the reply ended involuntarily (vs. a clean completion). */}
+      {/* Interruption marker: backend flipped status='interrupted' after an
+          OPENCODE_CRASHED *or* a provider error (rate limit, quota, etc.).
+          Generic copy here — the specific cause is conveyed by the error
+          banner at the top of the chat page. */}
       {message.status === 'interrupted' && (
         <div className="mt-2 flex items-center gap-1.5 text-xs text-light-text-tertiary dark:text-dark-text-tertiary font-family-satoshi animate-fade-in">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -171,7 +172,7 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
             <line x1="12" y1="9" x2="12" y2="13" />
             <line x1="12" y1="17" x2="12.01" y2="17" />
           </svg>
-          <span>Response interrupted — the AI server crashed mid-reply.</span>
+          <span>Response interrupted — see the banner above for details.</span>
         </div>
       )}
     </div>

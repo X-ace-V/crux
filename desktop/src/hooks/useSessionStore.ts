@@ -1304,8 +1304,28 @@ export const useSessionStore = () => {
     const s = mapRef.current.get(sessionId);
     if (!s) return;
     s.isAgentWorking = false;
+
+    // Stop the in-flight assistant bubble immediately. Without this, the
+    // streaming cursor keeps blinking until session.idle finally arrives —
+    // which can be several seconds and looks like a frozen loop. The bubble
+    // still shows whatever partial text we received plus the interrupted
+    // footer; the banner conveys the specific cause (rate limit vs quota).
+    if (s.messages.length > 0) {
+      const lastIndex = s.messages.length - 1;
+      const lastMsg = s.messages[lastIndex];
+      if (lastMsg.role === 'agent' && (lastMsg.isStreaming || !lastMsg.status)) {
+        s.messages = [...s.messages];
+        s.messages[lastIndex] = {
+          ...lastMsg,
+          isStreaming: false,
+          status: 'interrupted',
+        };
+      }
+    }
+
     if (isActive(sessionId) && syncRef.current) {
       syncRef.current.setIsAgentWorking(false);
+      syncRef.current.setMessages(s.messages);
     }
   }, []);
 
