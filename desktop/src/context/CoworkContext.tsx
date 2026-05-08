@@ -509,7 +509,12 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
       // If SSE is disconnected (network down), show network error immediately
       // instead of sending — avoids false "API key not set" from the backend.
-      if (sse.isConnected === false) {
+      // Also short-circuit on navigator.onLine: the SSE socket is on localhost
+      // and may still report connected during a WAN-only drop, so without this
+      // the user can blast a message into the void on a brand-new offline blip
+      // before useCoworkSSE's offline handler propagates isConnected=false.
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (sse.isConnected === false || isOffline) {
         session.setError('network');
         return;
       }

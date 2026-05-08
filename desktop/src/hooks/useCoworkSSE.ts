@@ -144,6 +144,17 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       eventSourceRef.current.close();
     }
 
+    // Skip the open if the browser knows the network is down. Our SSE target
+    // is the local backend (localhost), which would otherwise reconnect
+    // successfully and clear the "Reconnecting…" banner even while the user's
+    // actual WAN is still gone — masking the offline state. handleOnline will
+    // call us again when connectivity returns.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setIsConnected(false);
+      setReconnectState('reconnecting');
+      return;
+    }
+
     // Re-bridge the local JWT before opening the stream. The local backend
     // gates /events on its cached bootstrap token; if the token was never
     // pushed (race at boot, cache flushed, etc.) every reconnect would 401
@@ -430,8 +441,31 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     };
 
     const handleOffline = () => {
-      // Don't immediately set disconnected — the SSE onerror handler
-      // will fire and start the proper reconnect flow
+      // navigator.onLine flipped — surface the disconnect immediately instead
+      // of waiting on EventSource.onerror, which on Windows can sit on the
+      // OS-level TCP retry timer for 60-120s before noticing the dead socket.
+      // The SSE socket itself targets localhost (still reachable on Wi-Fi
+      // drop), so without this the existing "Reconnecting…" banner never
+      // shows for WAN-only outages and the pre-send guard at sendMessage
+      // (`sse.isConnected === false`) keeps letting messages fire into the
+      // void. Closing here flips isConnected/reconnectState through the
+      // existing onopen/scheduleReconnect machinery.
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
+      }
+      if (disconnectBannerTimerRef.current) {
+        clearTimeout(disconnectBannerTimerRef.current);
+        disconnectBannerTimerRef.current = null;
+      }
+      reconnectAttemptRef.current = 1;
+      setReconnectAttempt(1);
+      setReconnectState('reconnecting');
+      setIsConnected(false);
     };
 
     window.addEventListener('online', handleOnline);
