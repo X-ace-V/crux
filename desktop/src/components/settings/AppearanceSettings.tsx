@@ -126,9 +126,8 @@ const SolidPreviewCard = ({ isDark, accent, accentSurface }: { isDark: boolean; 
 );
 
 /* Glass preview — minimal, no literal wallpaper. A subtle cool radial
-   wash on a dark base reads as "frost" without the loud purple/teal
-   gradient that felt out of place. Top-edge highlight + soft white
-   inner border give the glass edge. Apple-blue dot is the only accent. */
+   wash on a dark base reads as "frost". Top-edge highlight + soft white
+   inner border give the glass edge. Soft-violet dot is the only accent. */
 const GlassPreviewCard = () => (
   <div
     className="w-full aspect-4/3 rounded-xl overflow-hidden flex relative"
@@ -151,7 +150,7 @@ const GlassPreviewCard = () => (
     <div className="flex-1 flex flex-col justify-end p-1.5 gap-1">
       <div
         className="h-1.5 w-[70%] self-end rounded-full"
-        style={{ backgroundColor: 'rgba(10, 132, 255, 0.35)' }}
+        style={{ backgroundColor: 'rgba(157, 123, 255, 0.35)' }}
       />
       <div
         className="h-3 w-full rounded-md flex items-center justify-end pr-0.5"
@@ -160,7 +159,7 @@ const GlassPreviewCard = () => (
           boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08)',
         }}
       >
-        <div className="rounded-full" style={{ width: 6, height: 6, backgroundColor: '#0A84FF' }} />
+        <div className="rounded-full" style={{ width: 6, height: 6, backgroundColor: '#9D7BFF' }} />
       </div>
     </div>
   </div>
@@ -176,12 +175,12 @@ const AppearanceSettings = () => {
   const activeLightPalette = PALETTES.find((p) => p.id === paletteId) || PALETTES[0];
   const activeDarkPalette = DARK_PALETTES.find((p) => p.id === darkPaletteId) || DARK_PALETTES[0];
   const previewShades = isDark ? activeDarkPalette.dark : activeLightPalette.light;
-  // Surface-card selection ring: Apple blue when Glass is active so the
+  // Surface-card selection ring: soft violet when Glass is active so the
   // ring matches what the user is selecting; otherwise track the active
   // accent. dark-default's "accent" is pure white — soften to gray so the
   // outline is actually visible against the white card background.
   const safeRing = isGlass
-    ? '#0A84FF'
+    ? '#9D7BFF'
     : previewShades[40] === '#FFFFFF' ? '#888888' : previewShades[40];
 
   // Dim wrapper for sections whose values Glass overrides (Color mode, both

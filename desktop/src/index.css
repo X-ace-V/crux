@@ -730,11 +730,10 @@ html.overlay ::selection {
    electronAPI.setGlassMode. CSS just makes everything translucent so
    the native material can be seen.
 
-   Accent: Apple blue (#0A84FF). Picked to feel native to a dark frosted
-   surface — VS Code's blue, macOS system blue, Linear's blue all live
-   around this hue. We override BOTH the light and dark accent token
-   sets with !important so any palette inline styles applied before
-   Glass was toggled on can't win. */
+   Accent: Soft violet (#9D7BFF). Picked to feel native to a dark
+   frosted surface — visionOS / Big Sur+ vibrancy hue. We override BOTH
+   the light and dark accent token sets with !important so any palette
+   inline styles applied before Glass was toggled on can't win. */
 
 html.glass {
   background: transparent;
@@ -763,17 +762,17 @@ html.glass {
      skeletons + idle buttons look like accent UI, which is wrong.) */
   --color-dark-circle-bg: rgba(255, 255, 255, 0.10) !important;
 
-  /* Accent — Apple blue, locked. Both var sets get the same colors so
+  /* Accent — soft violet, locked. Both var sets get the same colors so
      any consumer (light-mode or dark-mode codepath) sees the same accent. */
-  --color-accent: #0A84FF !important;
-  --color-accent-surface: rgba(10, 132, 255, 0.22) !important;
-  --color-accent-hover: rgba(10, 132, 255, 0.20) !important;
-  --color-accent-tint: rgba(10, 132, 255, 0.10) !important;
+  --color-accent: #9D7BFF !important;
+  --color-accent-surface: rgba(157, 123, 255, 0.22) !important;
+  --color-accent-hover: rgba(157, 123, 255, 0.20) !important;
+  --color-accent-tint: rgba(157, 123, 255, 0.10) !important;
 
-  --color-accent-dark: #0A84FF !important;
-  --color-accent-dark-surface: rgba(10, 132, 255, 0.22) !important;
-  --color-accent-dark-hover: rgba(10, 132, 255, 0.20) !important;
-  --color-accent-dark-tint: rgba(10, 132, 255, 0.10) !important;
+  --color-accent-dark: #9D7BFF !important;
+  --color-accent-dark-surface: rgba(157, 123, 255, 0.22) !important;
+  --color-accent-dark-hover: rgba(157, 123, 255, 0.20) !important;
+  --color-accent-dark-tint: rgba(157, 123, 255, 0.10) !important;
 
   /* Scrollbar tuned for dark frost */
   --color-scrollbar-light: rgba(255, 255, 255, 0.20) !important;
