@@ -4,6 +4,7 @@ import type { ToolEvent, FileDiff, ChatImage, SelectedModel, ProviderStatus } fr
 import type { Message, ThinkingStep, Attachment } from '../../types/chat';
 import type { ReconnectState } from '../../hooks/useCoworkSSE';
 import type { WorkspaceToastKind } from '../../components/WorkspaceToast';
+import type { ScrollAnchor } from '../../hooks/useSessionStore';
 
 export interface CoworkContextType {
   sessionId: string | null;
@@ -48,6 +49,10 @@ export interface CoworkContextType {
   cancelGeneration: () => Promise<void>;
   clearToolEvents: () => void;
   clearFileDiffs: () => void;
+
+  saveScrollPosition: (sessionId: string, position: number, anchor?: ScrollAnchor | null) => void;
+  getScrollPosition: (sessionId: string) => number;
+  getScrollAnchor: (sessionId: string) => ScrollAnchor | null;
 
   // Fetches a session's messages/tools/diffs and swaps the active session.
   // Used in overlay mode — no URL to navigate to, so the URL-sync effect

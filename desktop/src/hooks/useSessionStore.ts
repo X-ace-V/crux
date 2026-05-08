@@ -50,6 +50,12 @@ export interface SessionLiveState {
 
   // UI state preservation
   scrollPosition: number;
+  scrollAnchor: ScrollAnchor | null;
+}
+
+export interface ScrollAnchor {
+  messageKey: string;
+  offset: number;
 }
 
 const STREAM_SEPARATOR = '\n\n---\n\n';
@@ -91,6 +97,7 @@ function createEmptyState(): SessionLiveState {
     activeAgent: null,
     selectedModel: null,
     scrollPosition: -1, // -1 means "scroll to bottom" (fresh session)
+    scrollAnchor: null,
   };
 }
 
@@ -672,13 +679,20 @@ export const useSessionStore = () => {
     mapRef.current.delete(sessionId);
   }, []);
 
-  const saveScrollPosition = useCallback((sessionId: string, position: number) => {
+  const saveScrollPosition = useCallback((sessionId: string, position: number, anchor?: ScrollAnchor | null) => {
     const s = mapRef.current.get(sessionId);
-    if (s) s.scrollPosition = position;
+    if (s) {
+      s.scrollPosition = position;
+      if (anchor !== undefined) s.scrollAnchor = anchor;
+    }
   }, []);
 
   const getScrollPosition = useCallback((sessionId: string): number => {
     return mapRef.current.get(sessionId)?.scrollPosition ?? -1;
+  }, []);
+
+  const getScrollAnchor = useCallback((sessionId: string): ScrollAnchor | null => {
+    return mapRef.current.get(sessionId)?.scrollAnchor ?? null;
   }, []);
 
   const clearAll = useCallback(() => {
@@ -1341,6 +1355,7 @@ export const useSessionStore = () => {
     removeSession,
     saveScrollPosition,
     getScrollPosition,
+    getScrollAnchor,
     clearAll,
     setMessages,
     setSessionState,

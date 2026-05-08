@@ -6,6 +6,9 @@ import LogoWhite from '../../../assets/logo-white.svg';
 import DownloadWhite from '../../../assets/download-white.svg';
 import type { McpAppCardProps } from './shared';
 
+const loadedImageUrls = new Set<string>();
+const failedImageUrls = new Set<string>();
+
 /** Download the generated image after compositing the Crux watermark client-side. */
 async function downloadWithWatermark(imageUrl: string, logoSrc: string, filename: string) {
   const img = new Image();
@@ -50,10 +53,6 @@ async function downloadWithWatermark(imageUrl: string, logoSrc: string, filename
 const ImageGenCard = ({ app }: McpAppCardProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
-  const [lightboxOpen, setLightboxOpen] = useState(false);
-  const [imageLoaded, setImageLoaded] = useState(false);
-  const [imageError, setImageError] = useState(false);
-
   const isRunning = app.toolStatus === 'running' || app.toolStatus === 'pending';
   const isCompleted = app.toolStatus === 'completed' || !app.toolStatus;
   const hasImage = isCompleted && !!app.imageId && app.imageSuccess !== false;
@@ -61,6 +60,11 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
   const hasWarning = !!app.imageWarning;
   const imageUrl = app.imageId ? getUploadedImageUrl(app.imageId) : '';
   const prompt = app.imagePrompt || app.toolName || '';
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(() => imageUrl && loadedImageUrls.has(imageUrl) ? imageUrl : null);
+  const [failedUrl, setFailedUrl] = useState<string | null>(() => imageUrl && failedImageUrls.has(imageUrl) ? imageUrl : null);
+  const imageLoaded = !!imageUrl && (loadedUrl === imageUrl || loadedImageUrls.has(imageUrl));
+  const imageError = !!imageUrl && (failedUrl === imageUrl || failedImageUrls.has(imageUrl));
 
   const handleDownload = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -133,7 +137,7 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
           className={`relative rounded-xl overflow-hidden cursor-pointer image-gen-reveal group ${
             !imageLoaded && !imageError ? 'image-gen-shimmer' : ''
           } ${isDark ? 'border border-[#333]' : 'border border-[#e0e0e0]'}`}
-          style={!imageLoaded && !imageError ? { aspectRatio, maxHeight: '400px' } : undefined}
+          style={{ aspectRatio, maxHeight: '400px' }}
           onClick={() => setLightboxOpen(true)}
         >
           <img
@@ -143,8 +147,15 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
               imageLoaded ? 'opacity-100' : 'opacity-0 absolute inset-0 w-full h-full'
             }`}
             style={{ maxHeight: '400px' }}
-            onLoad={() => setImageLoaded(true)}
-            onError={() => setImageError(true)}
+            decoding="async"
+            onLoad={() => {
+              loadedImageUrls.add(imageUrl);
+              setLoadedUrl(imageUrl);
+            }}
+            onError={() => {
+              failedImageUrls.add(imageUrl);
+              setFailedUrl(imageUrl);
+            }}
           />
 
           {imageError && (

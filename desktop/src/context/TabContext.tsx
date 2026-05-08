@@ -72,6 +72,13 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
   const [activeTabId, setActiveTabId] = useState<string>('');
   const isInitialMount = useRef(true);
 
+  const dispatchBeforeTabDeactivate = useCallback(() => {
+    if (!activeTabId) return;
+    window.dispatchEvent(new CustomEvent('cowork-before-tab-deactivate', {
+      detail: { tabId: activeTabId },
+    }));
+  }, [activeTabId]);
+
   // Bootstrap: create a tab for whatever the URL already points to on first load
   useEffect(() => {
     if (!isInitialMount.current) return;
@@ -106,6 +113,7 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
   }, [navigate]);
 
   const addTab = useCallback((sessionId?: string | null, title?: string): string => {
+    dispatchBeforeTabDeactivate();
     // Prefer a cached title for this sessionId over the caller's placeholder
     // (typically "New Chat" from TabSessionBridge). This is what makes the
     // overlay→desktop title sync work — by the time we get here the cache has
@@ -120,11 +128,14 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
     setActiveTabId(newTab.id);
     navigateToTab(newTab);
     return newTab.id;
-  }, [navigateToTab]);
+  }, [dispatchBeforeTabDeactivate, navigateToTab]);
 
   const closeTab = useCallback((tabId: string) => {
     // End the backend session outside the updater (updaters must be pure in strict mode)
     const closing = tabs.find((t) => t.id === tabId);
+    if (tabId === activeTabId) {
+      dispatchBeforeTabDeactivate();
+    }
     if (closing?.sessionId && closing.type !== 'settings') {
       endSessionApi(closing.sessionId);
     }
@@ -158,14 +169,15 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
 
       return next;
     });
-  }, [tabs, activeTabId, navigate]);
+  }, [tabs, activeTabId, navigate, dispatchBeforeTabDeactivate]);
 
   const switchTab = useCallback((tabId: string) => {
     const tab = tabs.find((t) => t.id === tabId);
     if (!tab || tabId === activeTabId) return;
+    dispatchBeforeTabDeactivate();
     setActiveTabId(tabId);
     navigateToTab(tab);
-  }, [tabs, activeTabId, navigateToTab]);
+  }, [tabs, activeTabId, navigateToTab, dispatchBeforeTabDeactivate]);
 
   const updateTabSession = useCallback((tabId: string, sessionId: string) => {
     // Backfill the title from the cache when binding a blank tab to a real
@@ -202,6 +214,9 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
     // Reuse existing settings tab if one is already open
     const existing = tabs.find((t) => t.type === 'settings');
     if (existing) {
+      if (existing.id !== activeTabId) {
+        dispatchBeforeTabDeactivate();
+      }
       setActiveTabId(existing.id);
       setTabs((prev) =>
         prev.map((t) =>
@@ -222,10 +237,11 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
       title: `Settings - ${label}`,
       type: 'settings',
     };
+    dispatchBeforeTabDeactivate();
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(newTab.id);
     navigate(`/settings/${subTab}`);
-  }, [tabs, navigate]);
+  }, [tabs, navigate, activeTabId, dispatchBeforeTabDeactivate]);
 
   // Sync activeTabId when the URL changes externally (back/forward, sidebar clicks)
   useEffect(() => {

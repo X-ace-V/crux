@@ -757,6 +757,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     cancelGeneration,
     clearToolEvents: sse.clearToolEvents,
     clearFileDiffs: sse.clearFileDiffs,
+    saveScrollPosition: store.saveScrollPosition,
+    getScrollPosition: store.getScrollPosition,
+    getScrollAnchor: store.getScrollAnchor,
     loadSession: session.loadSession,
     showApiKeyError,
     showWorkspaceToast,
@@ -773,7 +776,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     selectedMcpState, setSelectedMcp,
     selectedModel, setSelectedModel, availableProviders, refreshProviders,
     selectedImageModel, setSelectedImageModel, connectFolder, disconnectFolder,
-    sendMessage, cancelGeneration, showApiKeyError, showWorkspaceToast, combinedError, clearError,
+    sendMessage, cancelGeneration, store.saveScrollPosition, store.getScrollPosition, store.getScrollAnchor,
+    showApiKeyError, showWorkspaceToast, combinedError, clearError,
   ]);
 
   const { theme } = useTheme();

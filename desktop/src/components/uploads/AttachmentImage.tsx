@@ -14,13 +14,26 @@ interface AttachmentImageProps {
 }
 
 const failedIds = new Set<string>();
+const objectUrlsByFile = new WeakMap<File, string>();
+
+const getAttachmentSrc = (attachment: Attachment): string => {
+  if (attachment.file) {
+    const cached = objectUrlsByFile.get(attachment.file);
+    if (cached) return cached;
+    const next = URL.createObjectURL(attachment.file);
+    objectUrlsByFile.set(attachment.file, next);
+    return next;
+  }
+  return attachment.url || '';
+};
+
 const AttachmentImage = ({ attachment, onClick, className = '' }: AttachmentImageProps) => {
   const [failed, setFailed] = useState(() => failedIds.has(attachment.id));
 
   const src = useMemo(() => {
     if (failed) return '';
-    return attachment.file ? URL.createObjectURL(attachment.file) : attachment.url || '';
-  }, [attachment.file, attachment.url, failed]);
+    return getAttachmentSrc(attachment);
+  }, [attachment, failed]);
 
   const alt = attachment.file?.name || attachment.name || attachment.id;
 
@@ -46,6 +59,7 @@ const AttachmentImage = ({ attachment, onClick, className = '' }: AttachmentImag
       alt={alt}
       crossOrigin={attachment.url ? 'use-credentials' : undefined}
       className={className}
+      decoding="async"
       onClick={onClick}
       onError={() => {
         failedIds.add(attachment.id);

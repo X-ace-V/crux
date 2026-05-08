@@ -10,11 +10,14 @@ interface ChatStreamProps {
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   /** Current session ID, used to suppress auto-scroll during session switches. */
   sessionId?: string | null;
+  /** Skip the first mount-time auto-scroll while ChatPage restores a saved scrollTop. */
+  suppressInitialAutoScroll?: boolean;
 }
 
-const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId }: ChatStreamProps) => {
+const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId, suppressInitialAutoScroll = false }: ChatStreamProps) => {
   const bottomRef = useRef<HTMLDivElement>(null);
-  const isUserNearBottom = useRef(true);
+  const isUserNearBottom = useRef(!suppressInitialAutoScroll);
+  const skipInitialAutoScroll = useRef(suppressInitialAutoScroll);
   const prevMessageCount = useRef(messages.length);
   const prevSessionIdRef = useRef(sessionId);
   const isSessionSwitch = useRef(false);
@@ -27,7 +30,9 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
       prevMessageCount.current = messages.length;
       prevSessionIdRef.current = sessionId;
       requestAnimationFrame(() => {
-        isSessionSwitch.current = false;
+        requestAnimationFrame(() => {
+          isSessionSwitch.current = false;
+        });
       });
     }
   }, [sessionId, messages.length]);
@@ -49,7 +54,11 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
 
   // Keep new user messages visible, but do not yank the viewport away from someone reading history.
   useEffect(() => {
-    if (isSessionSwitch.current) return;
+    if (skipInitialAutoScroll.current || isSessionSwitch.current) {
+      skipInitialAutoScroll.current = false;
+      prevMessageCount.current = messages.length;
+      return;
+    }
 
     const isNewUserMessage =
       messages.length > prevMessageCount.current &&
@@ -86,9 +95,14 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
           </div>
         ) : (
           <>
-            {messages.map((msg, index) => (
-              <MessageBubble key={msg.messageId || index} message={msg} />
-            ))}
+            {messages.map((msg, index) => {
+              const messageKey = msg.messageId || `${msg.role}-${index}`;
+              return (
+                <div key={messageKey} data-chat-message-key={messageKey}>
+                  <MessageBubble message={msg} />
+                </div>
+              );
+            })}
             {isLoading && messages.length > 0 && messages[messages.length - 1].role === 'user' && (
               <CruxLogoLoader />
             )}

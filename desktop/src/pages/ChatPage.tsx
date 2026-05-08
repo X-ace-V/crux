@@ -5,7 +5,7 @@
  * file panel when the first diff appears.
  */
 
-import { useRef, useEffect, useState, memo} from 'react';
+import { useRef, useEffect, useLayoutEffect, useState, useCallback, memo} from 'react';
 import { useOutletContext } from 'react-router-dom';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
@@ -14,6 +14,7 @@ import CruxEnvironment from '../components/computer/CruxEnvironment';
 import type { MainLayoutOutletContext } from '../layouts/MainLayout';
 import { useEnvironment } from '../context/EnvironmentContext';
 import { useCowork } from '../context/CoworkContext';
+import { useTabs } from '../context/TabContext';
 import { useTheme } from '../context/ThemeContext';
 import useIsMobile from '../hooks/useIsMobile';
 import { classifyError } from '../utils/errors';
@@ -25,6 +26,7 @@ import DocsBlack from '../assets/docs-black.svg';
 
 const ChatPage = () => {
   const { isOpen, openEnvironment, closeSidePanel, computerTab, setComputerTab } = useEnvironment();
+  const { tabs } = useTabs();
   const isMobile = useIsMobile();
   const isCompact = useIsCompact(); // < 1024px: both mobile + tablet
   const { theme } = useTheme();
@@ -34,24 +36,121 @@ const ChatPage = () => {
   const docsIcon = isDark ? DocsWhite : DocsBlack;
 
   const coworkContext = useCowork();
+  const {
+    sessionId,
+    messages,
+    isLoading,
+    isConnected,
+    reconnectState,
+    reconnectAttempt,
+    maxReconnectAttempts,
+    manualReconnect,
+    error: chatError,
+    clearError,
+    fileDiffs,
+    saveScrollPosition,
+    getScrollPosition,
+    getScrollAnchor,
+  } = coworkContext;
   const chatScrollRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const streamSnapshots = useRef<Map<string, { messages: typeof messages; isLoading: boolean }>>(new Map());
+  const [streamSessionIds, setStreamSessionIds] = useState<string[]>([]);
   const prevSessionIdRef = useRef<string | null>(null);
-  const scrollPositions = useRef<Map<string, number>>(new Map());
+  const restoredSessionIdRef = useRef<string | null>(null);
   const sidebarStates = useRef<Map<string, boolean>>(new Map());
   const prevDiffsEmptyBySession = useRef<Map<string, boolean>>(new Map());
   const isOpenRef = useRef(isOpen);
   useEffect(() => { isOpenRef.current = isOpen; }, [isOpen]);
 
-  const messages = coworkContext.messages;
-  const isLoading = coworkContext.isLoading;
-  const isConnected = coworkContext.isConnected;
-  const reconnectState = coworkContext.reconnectState;
-  const reconnectAttempt = coworkContext.reconnectAttempt;
-  const maxReconnectAttempts = coworkContext.maxReconnectAttempts;
-  const manualReconnect = coworkContext.manualReconnect;
-  const chatError = coworkContext.error;
-  const clearError = coworkContext.clearError;
-  const fileDiffs = coworkContext.fileDiffs;
+  const savedScrollPosition = sessionId ? getScrollPosition(sessionId) : -1;
+  const savedScrollAnchor = sessionId ? getScrollAnchor(sessionId) : null;
+  const visibleStreamSessionIds =
+    sessionId && (isLoading || messages.length > 0)
+      ? streamSessionIds.includes(sessionId)
+        ? streamSessionIds
+        : [...streamSessionIds, sessionId]
+      : streamSessionIds;
+
+  useEffect(() => {
+    if (!sessionId || (!isLoading && messages.length === 0)) return;
+    streamSnapshots.current.set(sessionId, { messages, isLoading });
+    setStreamSessionIds((prev) => prev.includes(sessionId) ? prev : [...prev, sessionId]);
+  }, [sessionId, messages, isLoading]);
+
+  useEffect(() => {
+    const openSessionIds = new Set(
+      tabs
+        .filter((tab) => tab.type !== 'settings' && tab.sessionId)
+        .map((tab) => tab.sessionId as string),
+    );
+    if (sessionId) openSessionIds.add(sessionId);
+
+    setStreamSessionIds((prev) => {
+      const next = prev.filter((id) => openSessionIds.has(id));
+      if (next.length === prev.length) return prev;
+      for (const id of prev) {
+        if (!openSessionIds.has(id)) {
+          streamSnapshots.current.delete(id);
+          scrollContainerRefs.current.delete(id);
+        }
+      }
+      return next;
+    });
+  }, [tabs, sessionId]);
+
+  useLayoutEffect(() => {
+    chatScrollRef.current = sessionId ? scrollContainerRefs.current.get(sessionId) ?? null : null;
+  }, [sessionId, visibleStreamSessionIds.length]);
+
+  const bindScrollContainer = useCallback((streamSessionId: string, node: HTMLDivElement | null) => {
+    if (node) {
+      scrollContainerRefs.current.set(streamSessionId, node);
+      if (streamSessionId === sessionId) {
+        chatScrollRef.current = node;
+      }
+    } else {
+      scrollContainerRefs.current.delete(streamSessionId);
+      if (streamSessionId === sessionId) {
+        chatScrollRef.current = null;
+      }
+    }
+  }, [sessionId]);
+
+  const findAnchorElement = useCallback((container: HTMLDivElement, messageKey: string): HTMLElement | null => {
+    const nodes = container.querySelectorAll<HTMLElement>('[data-chat-message-key]');
+    for (const node of nodes) {
+      if (node.dataset.chatMessageKey === messageKey) return node;
+    }
+    return null;
+  }, []);
+
+  const getVisibleScrollAnchor = useCallback((container: HTMLDivElement) => {
+    const containerRect = container.getBoundingClientRect();
+    const nodes = container.querySelectorAll<HTMLElement>('[data-chat-message-key]');
+
+    for (const node of nodes) {
+      const messageKey = node.dataset.chatMessageKey;
+      if (!messageKey) continue;
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom > containerRect.top) {
+        return {
+          messageKey,
+          offset: rect.top - containerRect.top,
+        };
+      }
+    }
+
+    return null;
+  }, []);
+
+  const saveCurrentScrollPosition = useCallback((container: HTMLDivElement, currentSessionId: string) => {
+    saveScrollPosition(
+      currentSessionId,
+      container.scrollTop,
+      getVisibleScrollAnchor(container),
+    );
+  }, [getVisibleScrollAnchor, saveScrollPosition]);
 
   // Auto-dismiss error banners after 5 seconds
   const errorDismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -74,30 +173,152 @@ const ChatPage = () => {
     }
   }, [reconnectState, chatError, isConnected]);
 
-  // Persist and restore scroll position + sidebar state across session switches
   useEffect(() => {
-    const currentId = coworkContext.sessionId;
+    const el = chatScrollRef.current;
+    if (!el || !sessionId) return;
+
+    let saveFrame: number | null = null;
+    const save = () => {
+      saveFrame = null;
+      saveCurrentScrollPosition(el, sessionId);
+    };
+    const handleScroll = () => {
+      if (saveFrame !== null) return;
+      saveFrame = requestAnimationFrame(save);
+    };
+
+    el.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      if (saveFrame !== null) cancelAnimationFrame(saveFrame);
+      saveCurrentScrollPosition(el, sessionId);
+      el.removeEventListener('scroll', handleScroll);
+    };
+  }, [sessionId, saveCurrentScrollPosition, messages.length]);
+
+  useEffect(() => {
+    const saveActiveTabScroll = () => {
+      if (!sessionId) return;
+      const el = scrollContainerRefs.current.get(sessionId) ?? chatScrollRef.current;
+      if (!el) return;
+      saveCurrentScrollPosition(el, sessionId);
+    };
+
+    window.addEventListener('cowork-before-tab-deactivate', saveActiveTabScroll);
+    return () => window.removeEventListener('cowork-before-tab-deactivate', saveActiveTabScroll);
+  }, [sessionId, saveCurrentScrollPosition]);
+
+  useLayoutEffect(() => {
+    if (!sessionId || messages.length === 0) return;
+
+    const saved = getScrollPosition(sessionId);
+    const anchor = getScrollAnchor(sessionId);
+    if ((saved < 0 && !anchor) || restoredSessionIdRef.current === sessionId) {
+      return;
+    }
+
+    let frameOne = 0;
+    let frameTwo = 0;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+    let observer: ResizeObserver | null = null;
+
+    const restore = () => {
+      if (cancelled) return;
+      const el = chatScrollRef.current;
+      if (!el) return;
+
+      if (anchor) {
+        const anchorEl = findAnchorElement(el, anchor.messageKey);
+        if (anchorEl) {
+          const containerTop = el.getBoundingClientRect().top;
+          const anchorTop = anchorEl.getBoundingClientRect().top;
+          el.scrollTop += anchorTop - containerTop - anchor.offset;
+          return;
+        }
+      }
+
+      if (saved >= 0) {
+        el.scrollTop = saved;
+      }
+    };
+
+    const cancelRestore = () => {
+      cancelled = true;
+    };
+
+    restore();
+
+    frameOne = requestAnimationFrame(() => {
+      restore();
+      frameTwo = requestAnimationFrame(() => {
+        restore();
+        restoredSessionIdRef.current = sessionId;
+      });
+    });
+
+    const el = chatScrollRef.current;
+    if (el) {
+      el.addEventListener('wheel', cancelRestore, { passive: true, once: true });
+      el.addEventListener('touchstart', cancelRestore, { passive: true, once: true });
+      el.addEventListener('pointerdown', cancelRestore, { passive: true, once: true });
+
+      const scheduleRestore = () => {
+        requestAnimationFrame(restore);
+      };
+
+      observer = new ResizeObserver(scheduleRestore);
+      observer.observe(el);
+      if (el.firstElementChild) observer.observe(el.firstElementChild);
+
+      const images = Array.from(el.querySelectorAll('img'));
+      images.forEach((img) => {
+        if (!img.complete) {
+          img.addEventListener('load', scheduleRestore, { once: true });
+          img.addEventListener('error', scheduleRestore, { once: true });
+        }
+      });
+
+      timeoutId = setTimeout(() => {
+        observer?.disconnect();
+        images.forEach((img) => {
+          img.removeEventListener('load', scheduleRestore);
+          img.removeEventListener('error', scheduleRestore);
+        });
+      }, 2500);
+
+      return () => {
+        cancelRestore();
+        cancelAnimationFrame(frameOne);
+        cancelAnimationFrame(frameTwo);
+        if (timeoutId) clearTimeout(timeoutId);
+        observer?.disconnect();
+        el.removeEventListener('wheel', cancelRestore);
+        el.removeEventListener('touchstart', cancelRestore);
+        el.removeEventListener('pointerdown', cancelRestore);
+        images.forEach((img) => {
+          img.removeEventListener('load', scheduleRestore);
+          img.removeEventListener('error', scheduleRestore);
+        });
+      };
+    }
+
+    return () => {
+      cancelRestore();
+      cancelAnimationFrame(frameOne);
+      cancelAnimationFrame(frameTwo);
+    };
+  }, [sessionId, getScrollPosition, getScrollAnchor, findAnchorElement, messages.length]);
+
+  // Persist and restore sidebar state across session switches
+  useEffect(() => {
+    const currentId = sessionId;
     const prevId = prevSessionIdRef.current;
 
     if (prevId && prevId !== currentId) {
-      if (chatScrollRef.current) {
-        scrollPositions.current.set(prevId, chatScrollRef.current.scrollTop);
-      }
       sidebarStates.current.set(prevId, isOpenRef.current);
     }
 
     if (currentId && currentId !== prevId) {
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          const el = chatScrollRef.current;
-          if (!el) return;
-          const saved = scrollPositions.current.get(currentId);
-          if (saved !== undefined) {
-            el.scrollTop = saved;
-          }
-        });
-      });
-
       const savedSidebarState = sidebarStates.current.get(currentId);
       if (savedSidebarState !== undefined) {
         if (savedSidebarState) {
@@ -115,7 +336,6 @@ const ChatPage = () => {
   const isSplitScreen = isOpen;
 
   // Auto-close the side panel when navigating to an empty session
-  const sessionId = coworkContext.sessionId;
   useEffect(() => {
     if (!isChatMode && isOpen) {
       closeSidePanel();
@@ -130,7 +350,7 @@ const ChatPage = () => {
 
   // Auto-open the file panel the first time diffs appear (only for sessions without a saved preference)
   useEffect(() => {
-    const currentSessionId = coworkContext.sessionId;
+    const currentSessionId = sessionId;
     if (!currentSessionId) return;
 
     const wasEmpty = prevDiffsEmptyBySession.current.get(currentSessionId) ?? true;
@@ -142,7 +362,7 @@ const ChatPage = () => {
       setComputerTab('files');
       openEnvironment();
     }
-  }, [fileDiffs, isOpen, openEnvironment, coworkContext.sessionId]);
+  }, [fileDiffs, isOpen, openEnvironment, sessionId, setComputerTab]);
 
   // Drag-and-drop state lives in MainLayout (app-wide blur + drop region). We just
   // read the most recent dropped files from the router outlet context and hand them
@@ -275,18 +495,38 @@ const ChatPage = () => {
         flex-1 min-w-0
         ${!isCompact && isSplitScreen ? 'border-r border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20' : ''}
       `}>
-        {isChatMode && (
-          <div
-            ref={chatScrollRef}
-            className="absolute inset-0 overflow-y-auto custom-scrollbar pb-35"
-            style={{
-              maskImage: 'linear-gradient(to bottom, black calc(100% - 150px), transparent calc(100% - 60px))',
-              WebkitMaskImage: 'linear-gradient(to bottom, black calc(100% - 150px), transparent calc(100% - 60px))'
-            }}
-          >
-            <ChatStream messages={messages} isLoading={isLoading} scrollContainerRef={chatScrollRef} sessionId={coworkContext.sessionId} />
-          </div>
-        )}
+        {visibleStreamSessionIds.length > 0 && visibleStreamSessionIds.map((streamSessionId) => {
+          const isActiveStream = streamSessionId === sessionId;
+          const snapshot = isActiveStream
+            ? { messages, isLoading }
+            : streamSnapshots.current.get(streamSessionId);
+          if (!snapshot) return null;
+
+          return (
+            <div
+              key={streamSessionId}
+              ref={(node) => bindScrollContainer(streamSessionId, node)}
+              className={`absolute inset-0 overflow-y-auto custom-scrollbar pb-35 ${
+                isActiveStream
+                  ? 'opacity-100 pointer-events-auto z-10'
+                  : 'opacity-0 pointer-events-none z-0'
+              }`}
+              aria-hidden={!isActiveStream}
+              style={{
+                maskImage: 'linear-gradient(to bottom, black calc(100% - 150px), transparent calc(100% - 60px))',
+                WebkitMaskImage: 'linear-gradient(to bottom, black calc(100% - 150px), transparent calc(100% - 60px))'
+              }}
+            >
+              <ChatStream
+                messages={snapshot.messages}
+                isLoading={snapshot.isLoading}
+                scrollContainerRef={isActiveStream ? chatScrollRef : undefined}
+                sessionId={streamSessionId}
+                suppressInitialAutoScroll={isActiveStream && (savedScrollPosition >= 0 || !!savedScrollAnchor)}
+              />
+            </div>
+          );
+        })}
 
         <div className={`
           absolute left-0 w-full flex justify-center transition-all duration-500 ease-in-out
@@ -297,7 +537,7 @@ const ChatPage = () => {
               : 'top-1/2 -translate-y-1/2 -mt-10'}
         `}>
           <WelcomeInput
-            key={coworkContext.sessionId ?? 'new'}
+            key={sessionId ?? 'new'}
             isChatMode={isChatMode}
             externalFiles={droppedFiles}
             onExternalFilesProcessed={clearDroppedFiles}

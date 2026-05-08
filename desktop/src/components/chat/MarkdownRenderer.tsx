@@ -138,16 +138,22 @@ const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
 };
 
 /** Hides itself on load failure so broken external URLs don't leave empty grey boxes. */
+const failedMarkdownImages = new Set<string>();
+
 const MarkdownImage = ({ src, alt }: { src: string; alt: string }) => {
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(() => failedMarkdownImages.has(src));
   if (failed) return null;
   return (
     <img
       src={src}
       alt={alt}
-      onError={() => setFailed(true)}
+      onError={() => {
+        failedMarkdownImages.add(src);
+        setFailed(true);
+      }}
       className="rounded-xl max-w-full"
       loading="lazy"
+      decoding="async"
     />
   );
 };
