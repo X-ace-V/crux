@@ -522,7 +522,7 @@ function createWindow() {
       ? { titleBarStyle: 'hiddenInset', visualEffectState: 'active' }
       : { frame: false }),
     transparent: false,
-    backgroundColor: '#00141414',
+    backgroundColor: '#00000000',
     show: false,
     // Windows: dot-only mark (no background plate) for taskbar + title bar.
     // The installer/.exe still uses build/icon.ico (backgrounded), unaffected.
@@ -683,9 +683,17 @@ function activateOverlay(sessionId) {
     return;
   }
 
-  // Reposition to the display the desktop window is on
-  const mainBounds = mainWindow.getBounds();
-  const display = screen.getDisplayMatching(mainBounds);
+  // Reposition to the display the desktop window is on. mainWindow can be
+  // null here if the user closed the desktop window (the 'closed' handler
+  // nulls it) but the overlay survived — global shortcut still fires in
+  // that case, and we'd otherwise crash on getBounds(). Fall back to the
+  // primary display when main is gone.
+  const mainBounds = (mainWindow && !mainWindow.isDestroyed())
+    ? mainWindow.getBounds()
+    : null;
+  const display = mainBounds
+    ? screen.getDisplayMatching(mainBounds)
+    : screen.getPrimaryDisplay();
   const { x, y, width, height } = display.workArea;
   overlayWindow.setBounds({ x, y, width, height });
 

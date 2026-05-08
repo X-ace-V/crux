@@ -801,6 +801,20 @@ html.glass .glass-surface {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 
+/* Title bar in glass mode — keep its `border-b` transparent (a real
+   border would draw across the bottom of the active tab as a visible
+   line), but cast a 1px box-shadow *outside* the bottom of the bar so
+   it still reads as a distinct strip from the content area below.
+   Color matches the sidebar's right border treatment
+   (border-dark-sidebar-stroke at 20% opacity) so the two separators
+   look the same. */
+html.glass .titlebar-shell {
+  border-bottom-color: transparent !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
 /* Auto-frost — any element using a token surface gets a soft backdrop
    blur under glass. Cheaper than the .glass-surface stack (no inset
    highlight), but enough to make settings cards, modals, dropdowns, and
