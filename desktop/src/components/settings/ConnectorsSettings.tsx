@@ -28,7 +28,7 @@ import TelegramQRModal from "./TelegramQRModal";
 import DiscordLinkModal from "./DiscordLinkModal";
 import { fetchAllMCPs, connectMCP, disconnectMCP, getMCPStatus } from "../../api/coworkApi";
 import hostedApi, { getHostedBaseUrl } from "../../api/hostedClient";
-import { channelsApi } from '../../api/channelsClient';
+import { channelsApi, broadcastChannelsChanged, onChannelsChanged } from '../../api/channelsClient';
 import { openExternalUrl } from "../../utils/openExternal";
 import type { MCPFullInfo, MCPStatusItem } from "../../types/cowork";
 import AddCustomMCPModal from "./AddCustomMCPModal";
@@ -108,29 +108,36 @@ const ConnectorsSettings = () => {
   }, []);
 
   const loadChannelStatus = useCallback(async () => {
+    // All three channels report PER-USER linked state. /channels/status returns
+    // the shared adapter's lifecycle (one paired device for WhatsApp, one bot
+    // process for Telegram/Discord) which is global — using it as the user's
+    // connection state made disconnect look like a no-op for the user.
     try {
-      const { data } = await channelsApi.get("/channels/status");
-      setWhatsappConnected(data.whatsapp?.connected ?? false);
+      const { data: waData } = await channelsApi.get("/channels/whatsapp/link/me");
+      setWhatsappConnected(waData.linked ?? false);
+    } catch { /* non-critical */ }
 
-      try {
-        const { data: tgData } = await channelsApi.get("/channels/telegram/link/me");
-        setTelegramLinked(tgData.linked ?? false);
-      } catch { /* non-critical */ }
+    try {
+      const { data: tgData } = await channelsApi.get("/channels/telegram/link/me");
+      setTelegramLinked(tgData.linked ?? false);
+    } catch { /* non-critical */ }
 
-      try {
-        const { data: dcData } = await channelsApi.get("/channels/discord/link/me");
-        setDiscordLinked(dcData.linked ?? false);
-      } catch { /* non-critical */ }
-    } catch {
-      // non-critical
-    }
+    try {
+      const { data: dcData } = await channelsApi.get("/channels/discord/link/me");
+      setDiscordLinked(dcData.linked ?? false);
+    } catch { /* non-critical */ }
   }, []);
 
   useEffect(() => {
     loadMCPs();
     loadChannelStatus();
+    // Re-fetch when any other tab/page reports a channel link change so this
+    // panel doesn't show stale state after a Connect/Disconnect on the chat
+    // welcome screen.
+    const off = onChannelsChanged(() => { loadChannelStatus(); });
     return () => {
       if (pollingRef.current) clearInterval(pollingRef.current);
+      off();
     };
   }, [loadMCPs, loadChannelStatus]);
 
@@ -408,6 +415,7 @@ const ConnectorsSettings = () => {
                   try {
                     await channelsApi.post("/channels/whatsapp/disconnect");
                     setWhatsappConnected(false);
+                    broadcastChannelsChanged();
                     showToast("Disconnected", "error");
                   } catch {}
                   setWhatsappDisconnecting(false);
@@ -448,6 +456,7 @@ const ConnectorsSettings = () => {
                   try {
                     await channelsApi.delete("/channels/telegram/link/me");
                     setTelegramLinked(false);
+                    broadcastChannelsChanged();
                     showToast("Disconnected", "error");
                   } catch {}
                   setTelegramUnlinking(false);
@@ -488,6 +497,7 @@ const ConnectorsSettings = () => {
                   try {
                     await channelsApi.delete("/channels/discord/link/me");
                     setDiscordLinked(false);
+                    broadcastChannelsChanged();
                     showToast("Disconnected", "error");
                   } catch {}
                   setDiscordUnlinking(false);
@@ -600,6 +610,7 @@ const ConnectorsSettings = () => {
         onConnected={() => {
           setWhatsappConnected(true);
           setShowWhatsAppQR(false);
+          broadcastChannelsChanged();
           showToast("Connected");
         }}
       />
@@ -610,6 +621,7 @@ const ConnectorsSettings = () => {
         onConnected={() => {
           setTelegramLinked(true);
           setShowTelegramQR(false);
+          broadcastChannelsChanged();
           showToast("Connected");
         }}
       />
@@ -620,6 +632,7 @@ const ConnectorsSettings = () => {
         onConnected={() => {
           setDiscordLinked(true);
           setShowDiscordLink(false);
+          broadcastChannelsChanged();
           showToast("Connected");
         }}
       />

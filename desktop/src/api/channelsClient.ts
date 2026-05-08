@@ -21,3 +21,16 @@ export const channelsApi = {
   patch:  (path: string, body?: any, config?: any) => hostedApi.patch(prefix(path), body, config),
   delete: (path: string, config?: any) => hostedApi.delete(prefix(path), config),
 };
+
+// Cross-component channel-link sync. Settings and the welcome screen each
+// fetch /channels/.../link/me on mount, so a Connect/Disconnect on one page
+// left the other showing stale state until it remounted. Every connect/
+// disconnect callsite dispatches this event; both pages listen and re-fetch.
+const CHANNELS_CHANGED_EVENT = 'crux:channels-changed';
+export const broadcastChannelsChanged = (): void => {
+  window.dispatchEvent(new Event(CHANNELS_CHANGED_EVENT));
+};
+export const onChannelsChanged = (handler: () => void): (() => void) => {
+  window.addEventListener(CHANNELS_CHANGED_EVENT, handler);
+  return () => window.removeEventListener(CHANNELS_CHANGED_EVENT, handler);
+};

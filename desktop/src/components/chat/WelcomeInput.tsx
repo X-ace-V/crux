@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo, memo} from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
-import { channelsApi } from '../../api/channelsClient';
+import { channelsApi, broadcastChannelsChanged, onChannelsChanged } from '../../api/channelsClient';
 import ModelWhite from '../../assets/model-white.svg';
 import ModelBlack from '../../assets/model-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
@@ -183,27 +183,33 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   }, []);
 
   const loadChannelStatus = useCallback(async () => {
+    // All three channels report PER-USER linked state. /channels/status returns
+    // the shared adapter's lifecycle (one paired WhatsApp device, one global
+    // bot process) — using that as the user's state caused the new-chat screen
+    // to keep hiding the WhatsApp setup button after the user disconnected.
     try {
-      const { data } = await channelsApi.get('/channels/status');
-      setWhatsappConnected(data.whatsapp?.connected ?? false);
+      const { data: waData } = await channelsApi.get('/channels/whatsapp/link/me');
+      setWhatsappConnected(waData.linked ?? false);
+    } catch {}
 
-      // Telegram and Discord expose per-user link state even though the bot itself stays online.
-      try {
-        const { data: tgData } = await channelsApi.get('/channels/telegram/link/me');
-        setTelegramLinked(tgData.linked ?? false);
-      } catch {}
+    try {
+      const { data: tgData } = await channelsApi.get('/channels/telegram/link/me');
+      setTelegramLinked(tgData.linked ?? false);
+    } catch {}
 
-      try {
-        const { data: dcData } = await channelsApi.get('/channels/discord/link/me');
-        setDiscordLinked(dcData.linked ?? false);
-      } catch {}
-    } catch {
-    }
+    try {
+      const { data: dcData } = await channelsApi.get('/channels/discord/link/me');
+      setDiscordLinked(dcData.linked ?? false);
+    } catch {}
   }, []);
 
   useEffect(() => {
     loadAvailableMcps();
     loadChannelStatus();
+    // Re-fetch when settings (or any other surface) reports a Connect/Disconnect
+    // so the welcome screen's setup pills don't show stale state after the user
+    // toggled a channel from the connectors panel.
+    return onChannelsChanged(() => { loadChannelStatus(); });
   }, [loadAvailableMcps, loadChannelStatus]);
 
   const sessionId = coworkContext?.sessionId;
@@ -754,6 +760,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           onConnected={() => {
             setWhatsappConnected(true);
             setShowWhatsAppQR(false);
+            broadcastChannelsChanged();
             showToast("Connected");
           }}
         />,
@@ -766,6 +773,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           onConnected={() => {
             setTelegramLinked(true);
             setShowTelegramQR(false);
+            broadcastChannelsChanged();
             showToast("Connected");
           }}
         />,
@@ -778,6 +786,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           onConnected={() => {
             setDiscordLinked(true);
             setShowDiscordLink(false);
+            broadcastChannelsChanged();
             showToast("Connected");
           }}
         />,
