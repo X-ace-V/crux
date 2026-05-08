@@ -435,11 +435,15 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
   // Supplement SSE onerror with the browser's connectivity API for faster detection.
   useEffect(() => {
     const handleOnline = () => {
-      // If we're in reconnecting or disconnected state, try immediately
+      // If we're in reconnecting or disconnected state, try immediately. Don't
+      // touch the visible counter — let the loop's natural success/fail path
+      // drive the UI. onopen will dismiss the banner cleanly from whatever
+      // attempt count it was on; if the connect actually fails (e.g. backend
+      // is also down), scheduleReconnect will start a real fresh 1/10 cycle.
+      // Resetting setReconnectAttempt(1) here used to flash "1/10" in front
+      // of the user before onopen had a chance to clear the banner.
       if (reconnectAttemptRef.current > 0 || !eventSourceRef.current || eventSourceRef.current.readyState === EventSource.CLOSED) {
-        reconnectAttemptRef.current = 0; // Reset attempts — fresh start
-        setReconnectAttempt(1);
-        setReconnectState('reconnecting');
+        reconnectAttemptRef.current = 0;
         isReplayingRef.current = lastReceivedSeqRef.current > 0;
         void connectRef.current(true);
       }
