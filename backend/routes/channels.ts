@@ -37,7 +37,7 @@ const LINK_TOKEN_TTL_MS = 10 * 60 * 1000;
 
 export const registerChannelRoutes = (fastify: FastifyInstance): void => {
   // ── Status ──
-  fastify.get('/api/channels/status', { config: { rateLimit: rl('unauthenticated') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
+  fastify.get('/api/channels/status', { config: { rateLimit: rl('polling') } }, async (_req: FastifyRequest, _reply: FastifyReply) => {
     const whatsapp = getAdapter('whatsapp');
     const telegram = getAdapter('telegram') as TelegramService | undefined;
     const discord = getAdapter('discord') as DiscordService | undefined;
