@@ -109,7 +109,16 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     ],
     extraAuthParams: { access_type: 'offline', prompt: 'consent', response_type: 'code' },
     tokenContentType: 'form',
-    command: ['npx', 'tsx', path.resolve(PROJECT_ROOT, 'google-workspace', 'index.ts')],
+    // Bundled .mjs run via the host's existing Node binary (process.execPath).
+    // In packaged Electron that's Crux's helper binary which behaves as Node
+    // when ELECTRON_RUN_AS_NODE=1 (set in env below). In dev that's the system
+    // node from `tsx watch` and the env var is a no-op. The previous
+    // `npx tsx <path-to-.ts>` form did not work in packaged installs because
+    // the Electron Resources tree carries no `googleapis` / `@modelcontextprotocol`
+    // node_modules — those are inlined into server.mjs only — so the spawned
+    // child died on import. Bundling google-workspace removes that dependency.
+    command: [process.execPath, path.resolve(PROJECT_ROOT, 'google-workspace', 'dist', 'index.mjs')],
+    env: { ELECTRON_RUN_AS_NODE: '1' },
   },
 ];
 
