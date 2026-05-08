@@ -1,5 +1,6 @@
 import { useEffect, useRef, memo} from 'react';
 import { useTheme } from '../../context/ThemeContext';
+import { useCowork } from '../../context/CoworkContext';
 
 const STATIONS = [
   { x: 1375.5, y: 576.5, r: 348 },
@@ -43,9 +44,18 @@ const CruxLogoLoader = () => {
   const circleRefs = useRef<(SVGCircleElement | null)[]>([]);
   const rafRef = useRef<number>(0);
   const { theme } = useTheme();
+  const { reconnectState } = useCowork();
   const isDark = theme === 'dark';
 
+  // While the SSE socket is reconnecting, the "Reconnecting…" banner already
+  // tells the user we're working on it — showing the loader on top of that
+  // looks like the agent is still thinking, which is misleading. When the
+  // connection is restored, lastSeq replay catches up the missed events and
+  // the loader naturally re-renders if the agent is still working.
+  const isReconnecting = reconnectState === 'reconnecting' || reconnectState === 'disconnected';
+
   useEffect(() => {
+    if (isReconnecting) return;
     let start: number | null = null;
 
     const frame = (ts: number) => {
@@ -79,7 +89,9 @@ const CruxLogoLoader = () => {
     return () => {
       cancelAnimationFrame(rafRef.current);
     };
-  }, []);
+  }, [isReconnecting]);
+
+  if (isReconnecting) return null;
 
   const fillColor = isDark ? '#ffffff' : '#000000';
 
