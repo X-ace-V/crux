@@ -25,7 +25,7 @@ import {
   canCreateNewSession,
 } from '../../services/session/sessionManager.js';
 import { startEventListener } from '../../listeners/index.js';
-import { handleSessionIdle } from '../../listeners/sessionHandlers.js';
+import { handleSessionIdle, armNoProgressWatchdog } from '../../listeners/sessionHandlers.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
 import { buildConversationReplay } from '../../services/session/contextReplay.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
@@ -625,6 +625,12 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     }
 
     activeState.lastTokenBreakdown = tokenBreakdown;
+
+    // Arm the no-progress watchdog *before* firing the prompt — if opencode
+    // is silently retrying an exhausted/invalid key (no info.error ever
+    // surfaces), the first session event won't arrive and the watchdog will
+    // unblock the spinner with a synthetic stuck-provider error.
+    armNoProgressWatchdog(activeState);
 
     // Don't await - let it run in background, events will stream
     activeState.client!.session

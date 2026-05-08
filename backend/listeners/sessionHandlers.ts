@@ -8,7 +8,10 @@ import {
   updateLastEmptyAssistantMessage,
   addMessage,
   appendMessagePart,
+  markInFlightAssistantInterrupted,
+  runWithUserDb,
 } from '../services/storage/database.js';
+import { PROVIDER } from '../utils/errors/codes.js';
 import {
   addFileDiffPart,
   getFinalText,
@@ -85,6 +88,9 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
     clearTimeout(sessionState.fetchFailedWatchdog);
     sessionState.fetchFailedWatchdog = null;
   }
+  // Same for the no-progress watchdog: idle means events flowed (or the prompt
+  // ended) so the silence-detector is no longer needed.
+  clearNoProgressWatchdog(sessionState);
 
   if (sessionId) {
     const pendingMessageIds = getPendingMessageIds(sessionState);
@@ -290,4 +296,63 @@ export const resetSessionTracking = (sessionState: SessionState): void => {
   clearAllMessageIdMappings(sessionState);
   resetMessageTracking(sessionState);
   log.debug(`Session tracking reset for ${sessionState.sessionId}`);
+};
+
+// ── No-progress watchdog ──
+//
+// Fires if a prompt has been in flight for `NO_PROGRESS_WINDOW_MS` without
+// emitting a single session event (text part, reasoning, tool, diff). The
+// canonical case: an exhausted/invalid API key where the provider SDK retries
+// silently inside opencode and never surfaces info.error — the user sees the
+// spinner forever. Any real activity clears the watchdog before it fires, so
+// legitimate slow responses (long thinks, image gen) don't trip it.
+
+const NO_PROGRESS_WINDOW_MS = 45_000;
+
+export const clearNoProgressWatchdog = (sessionState: SessionState): void => {
+  if (sessionState.noProgressWatchdog) {
+    clearTimeout(sessionState.noProgressWatchdog);
+    sessionState.noProgressWatchdog = null;
+  }
+};
+
+export const armNoProgressWatchdog = (sessionState: SessionState): void => {
+  clearNoProgressWatchdog(sessionState);
+  const sessionId = sessionState.sessionId;
+  sessionState.noProgressWatchdog = setTimeout(() => {
+    sessionState.noProgressWatchdog = null;
+
+    // No pendingMessageIds guard: when the SDK silently retries an exhausted
+    // key, no assistant message ever registers — that's exactly the case
+    // we need to escape, so we always emit the synthetic stuck-error to
+    // unblock the user's spinner.
+    log.warn(`[NO_PROGRESS] ${sessionId} produced no events for ${NO_PROGRESS_WINDOW_MS / 1000}s — surfacing synthetic stuck error`);
+
+    sendSSE('error', {
+      sessionId,
+      code: PROVIDER.NO_PROGRESS,
+      message: 'The model stopped responding. This usually means the API key is exhausted or the provider is rate-limiting.',
+      provider: sessionState.currentProvider,
+      model: sessionState.currentModel,
+    });
+
+    // Mirror the info.error path: flip the in-flight bubble to interrupted so
+    // the streaming cursor stops blinking immediately.
+    if (sessionState.username) {
+      const username = sessionState.username;
+      void runWithUserDb(username, async () => {
+        try {
+          const markedId = await markInFlightAssistantInterrupted(sessionId);
+          if (markedId) {
+            log.info(`[NO_PROGRESS] Marked assistant ${markedId} as interrupted`);
+          }
+        } catch (err) {
+          log.warn(`[NO_PROGRESS] markInFlightAssistantInterrupted failed: ${(err as Error)?.message || err}`);
+        }
+      }).catch(() => { /* logged */ });
+    }
+
+    // Force-idle so pendingMessageIds is cleared and the next prompt is unblocked.
+    handleSessionIdle(sessionState).catch((err) => log.error('No-progress force-idle error:', err));
+  }, NO_PROGRESS_WINDOW_MS);
 };

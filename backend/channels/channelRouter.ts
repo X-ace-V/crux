@@ -12,6 +12,7 @@ import {
   canCreateNewSession,
 } from '../services/session/sessionManager.js';
 import { startEventListener } from '../listeners/index.js';
+import { armNoProgressWatchdog } from '../listeners/sessionHandlers.js';
 import { authenticate } from '../services/session/opencode.js';
 import {
   createSession as dbCreateSession,
@@ -644,6 +645,9 @@ const firePrompt = async (
   // Await the prompt — don't fire-and-forget. This ensures busySessions is
   // cleaned up correctly and drainPromptBuffer only runs after completion.
   log.info(`${tag} → opencode prompt() session=${sessionState.sessionId} parts=${promptParts.length}`);
+  // Arm before send so a silently-retrying provider SDK can't leave the
+  // channel session hanging forever — first session event clears it.
+  armNoProgressWatchdog(sessionState);
     try {
     await sessionState.client!.session.prompt({
       path: { id: sessionState.opencodeSession!.id },

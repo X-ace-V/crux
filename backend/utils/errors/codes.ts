@@ -22,6 +22,11 @@ export const PROVIDER = {
   CONTENT_FILTERED: 'CONTENT_FILTERED',
   OVERLOADED: 'PROVIDER_OVERLOADED',
   ERROR: 'PROVIDER_ERROR',
+  // Backend watchdog fired — the SDK never surfaced events for this prompt
+  // (typically because the provider SDK is silently retrying an exhausted
+  // key or rate limit). Distinct from OVERLOADED because retrying probably
+  // won't help.
+  NO_PROGRESS: 'PROVIDER_NO_PROGRESS',
 } as const;
 
 export const NETWORK = {

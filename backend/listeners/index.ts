@@ -2,7 +2,7 @@
 import { SessionState, globalState } from '../state.js';
 import { sendSSE } from '../services/sse.js';
 import { handleMessagePartUpdated, handleMessageUpdated, resetMessageTracking } from './messageHandlers.js';
-import { handleSessionStatus, handleSessionIdle, handleSessionDiff } from './sessionHandlers.js';
+import { handleSessionStatus, handleSessionIdle, handleSessionDiff, clearNoProgressWatchdog } from './sessionHandlers.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('LISTENER');
@@ -54,6 +54,23 @@ export const startEventListener = async (sessionState: SessionState): Promise<vo
       }
 
       const { type, properties } = event;
+
+      // Only assistant-side streaming progress clears the no-progress
+      // watchdog. Events that fire within milliseconds of a prompt —
+      // user-message echo, assistant placeholder `message.updated`,
+      // opencode's internal `session.diff`, status pulses — would all
+      // defeat the watchdog before the provider call even runs. The only
+      // signals that prove tokens are actually flowing are part updates
+      // tagged with the assistant role (resolved via sessionState.messageRoles)
+      // plus `session.idle` for graceful end.
+      const partMessageId = (properties as { part?: { messageID?: string } } | undefined)?.part?.messageID;
+      const partRole = partMessageId ? sessionState.messageRoles.get(partMessageId) : undefined;
+      if (
+        (type === 'message.part.updated' && partRole === 'assistant') ||
+        type === 'session.idle'
+      ) {
+        clearNoProgressWatchdog(sessionState);
+      }
 
       switch (type) {
         case 'message.part.updated':

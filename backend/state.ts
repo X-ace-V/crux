@@ -118,6 +118,11 @@ export interface SessionState {
   // to dedup the SDK's repeating `info.error` ticks so the user gets one
   // banner per real failure, not a stream of identical errors.
   lastErrorDedupKey: string | null;
+  // Fires if an in-flight prompt produces zero session events for the
+  // configured window — covers the case where opencode/the provider SDK is
+  // silently retrying a 429 (or otherwise wedged) and never surfaces info.error.
+  // Without this the spinner runs forever from the user's POV.
+  noProgressWatchdog: NodeJS.Timeout | null;
 }
 
 // ── Event Buffer (network resilience) ──
@@ -182,6 +187,7 @@ export const createSessionState = (
   fetchFailedWatchdog: null,
   isShuttingDown: false,
   lastErrorDedupKey: null,
+  noProgressWatchdog: null,
 });
 
 export const globalState: GlobalState = {
