@@ -35,7 +35,7 @@ import { isCommand, parseCommand } from './commandParser.js';
 import { getUser, bindSession, ensureApprovedUser, invalidateUserCache, seedUserCache } from './pairingStore.js';
 import { consumePendingClaim } from './whatsapp/pendingClaim.js';
 import { getLinkedTelegramUser, getLinkedDiscordUser } from '../services/storage/channelLinks.js';
-import { executeCommand, handleButtonPress } from './commandHandlers.js';
+import { executeCommand } from './commandHandlers.js';
 import { sendCreatedFiles } from './responseHelpers.js';
 import { setCleanupSessionQueue, resolveSlug, seedSlugCache } from './sessionHelpers.js';
 import { isExplicitHostedRuntime } from '../config/runtime.js';
@@ -112,6 +112,22 @@ setCleanupSessionQueue((sessionId: string) => {
 
 // ── Public API ──
 
+// Inline-button / numbered-menu reply ids encode the command they map to.
+// `cmd:<word>` → `/<word>` (sometimes with a space-separated subcommand baked
+// in like `cmd:mcp list`); `provider:<id>` → `/provider <id>`; `model:<id>` →
+// `/model <id>`. Anything else is unknown and dropped.
+const buttonIdToCommandText = (buttonId: string): string | null => {
+  const sep = buttonId.indexOf(':');
+  if (sep < 0) return null;
+  const action = buttonId.slice(0, sep);
+  const value = buttonId.slice(sep + 1).trim();
+  if (!value) return null;
+  if (action === 'cmd') return `/${value}`;
+  if (action === 'provider') return `/provider ${value}`;
+  if (action === 'model') return `/model ${value}`;
+  return null;
+};
+
 export const registerAdapter = (adapter: ChannelAdapter): void => {
   adapters.set(adapter.channelType, adapter);
 
@@ -119,10 +135,28 @@ export const registerAdapter = (adapter: ChannelAdapter): void => {
     enqueueMessage(msg);
   };
 
+  // Convert button presses into synthetic command messages and route them
+  // through the same pipeline as text. On the split-runtime hosted/local
+  // setup, this is what carries the press across the bridge — without it the
+  // press would resolve on hosted (which has no per-user API keys / DB) and
+  // /provider, /sessions, /projects all falsely reported empty after the user
+  // tapped a numbered menu reply.
   adapter.onButtonPress = (userId: string, buttonId: string) => {
-    handleButtonPress(adapter, userId, buttonId).catch(err => {
-      log.error('Button press error:', err);
-    });
+    const text = buttonIdToCommandText(buttonId);
+    if (!text) {
+      log.warn(`unknown button id from ${adapter.channelType}:${userId}: ${buttonId}`);
+      return;
+    }
+    const synthetic: ChannelMessage = {
+      channelType: adapter.channelType,
+      channelUserId: userId,
+      displayName: '',
+      text,
+      isCommand: true,
+      rawMessageId: `btn-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      timestamp: Date.now(),
+    };
+    enqueueMessage(synthetic);
   };
 
   log.info(`Registered adapter: ${adapter.channelType}`);
