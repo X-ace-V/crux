@@ -4,8 +4,12 @@ import MarkdownRenderer from '../chat/MarkdownRenderer';
 import InlineSteps from '../chat/InlineSteps';
 import McpAppCard from '../chat/McpAppCard';
 import { stripDuplicateUiCardMarkers } from '../chat/stripDuplicateMarkers';
+import { collectOfficeFiles } from '../chat/officeFileCollector';
 import CopyButton from '../common/CopyButton';
+import OpenInOfficePill from '../common/OpenInOfficePill';
 import EnterIcon from '../../assets/enter.svg';
+import { useCowork } from '../../context/CoworkContext';
+import { fetchFileNativePath } from '../../api/coworkApi';
 
 interface OverlayMessageBubbleProps {
   message: Message;
@@ -19,6 +23,7 @@ const OverlayMessageBubble = ({ message, compact = true }: OverlayMessageBubbleP
   const isUser = message.role === 'user';
   const content = message.content || (message.isStreaming ? '...' : '');
   const attachmentCount = message.attachments?.length || 0;
+  const { sessionId } = useCowork();
 
   // Strip duplicate `{ui_card:X}` markers across all text blocks of this
   // message before rendering. Same safety net as desktop MessageBubble.
@@ -27,6 +32,8 @@ const OverlayMessageBubble = ({ message, compact = true }: OverlayMessageBubbleP
     () => (message.inlineBlocks ? stripDuplicateUiCardMarkers(message.inlineBlocks) : message.inlineBlocks),
     [message.inlineBlocks],
   );
+
+  const officeFiles = useMemo(() => collectOfficeFiles(message), [message]);
 
   if (isUser) {
     return (
@@ -121,10 +128,32 @@ const OverlayMessageBubble = ({ message, compact = true }: OverlayMessageBubbleP
         )}
       </div>
 
-      {/* Copy button — show when streaming is complete */}
-      {!message.isStreaming && message.content && (
-        <div className="mt-1 flex items-center overlay-copy-btn">
-          <CopyButton text={message.content} />
+      {/* Action row — Copy + Open-in-Office pills, mirroring desktop. The
+          pills are gated by collectOfficeFiles' creation-signal heuristic so
+          read-only or capability-mention turns don't surface phantom pills.
+          `.overlay-copy-btn` is scoped to just the copy button because its
+          rule force-whitens any descendant <img> — leaving it on the whole
+          row would also bleach the colored Office icons. */}
+      {!message.isStreaming && (message.content || officeFiles.length > 0) && (
+        <div className="mt-1 flex items-center gap-2 flex-wrap">
+          {message.content && (
+            <span className="overlay-copy-btn flex items-center">
+              <CopyButton text={message.content} />
+            </span>
+          )}
+          {officeFiles.map((f) => (
+            <OpenInOfficePill
+              key={f.path}
+              absolutePath={f.isAbsolute ? f.path : null}
+              variant={f.variant}
+              size="sm"
+              onBeforeOpen={f.isAbsolute ? undefined : async () => {
+                if (!sessionId) return null;
+                const { absolutePath } = await fetchFileNativePath(sessionId, f.path);
+                return absolutePath;
+              }}
+            />
+          ))}
         </div>
       )}
     </div>

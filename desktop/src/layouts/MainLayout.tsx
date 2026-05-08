@@ -1,9 +1,10 @@
-import { memo, useState, useCallback, useRef } from 'react';
+import { memo, useState, useCallback, useRef, useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from '../components/sidebar/Sidebar';
 import { useEnvironment } from '../context/EnvironmentContext';
 import { useCowork } from '../context/CoworkContext';
 import { useTheme } from '../context/ThemeContext';
+import { fetchProjectFiles } from '../api/coworkApi';
 import DesktopWhite from '../assets/desktop-white.svg';
 import DesktopBlack from '../assets/desktop-black.svg';
 import DocsWhite from '../assets/docs-white.svg';
@@ -32,7 +33,42 @@ const MainLayout = () => {
   const docsIcon = theme === 'dark' ? DocsWhite : DocsBlack;
   const overlayIcon = theme === 'dark' ? OverlayWhite : OverlayBlack;
   const logoIcon = theme === 'dark' ? LogoWhite : LogoBlack;
-  const hasFiles = fileDiffs.length > 0 || toolEvents.some(e => e.displayType === 'file' || e.displayType === 'diff');
+
+  // Surface the file panel whenever the sandbox actually has files — not just
+  // when a Write/Edit tool ran. Channel-routed agents (and any agent that uses
+  // bash `cp`/python skill scripts) put files in the sandbox without tripping
+  // the SDK's diff detection or the file-display tool gate, so the toggle
+  // button would otherwise stay hidden even though a CruxEnvironment open
+  // would render the files correctly.
+  const [sandboxHasFilesBySession, setSandboxHasFilesBySession] = useState<Record<string, boolean>>({});
+  const prevAgentWorkingRef = useRef(false);
+  const sandboxHasFiles = sessionId ? !!sandboxHasFilesBySession[sessionId] : false;
+
+  const refreshSandboxHasFiles = useCallback(async (id: string) => {
+    try {
+      const r = await fetchProjectFiles(id);
+      setSandboxHasFilesBySession((prev) => ({ ...prev, [id]: r.files.length > 0 }));
+    } catch {
+      // Swallow — 404 just means the session is gone; we keep the panel hidden.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!sessionId) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    refreshSandboxHasFiles(sessionId);
+  }, [sessionId, refreshSandboxHasFiles]);
+
+  useEffect(() => {
+    if (sessionId && prevAgentWorkingRef.current && !isAgentWorking) {
+      refreshSandboxHasFiles(sessionId);
+    }
+    prevAgentWorkingRef.current = isAgentWorking;
+  }, [isAgentWorking, sessionId, refreshSandboxHasFiles]);
+
+  const hasFiles = sandboxHasFiles
+    || fileDiffs.length > 0
+    || toolEvents.some(e => e.displayType === 'file' || e.displayType === 'diff');
   const hasDiffs = fileDiffs.length > 0;
   const isSettingsPage = location.pathname.startsWith('/settings');
 

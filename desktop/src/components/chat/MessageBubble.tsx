@@ -6,101 +6,13 @@ import ThinkingProcess from './ThinkingProcess';
 import InlineSteps from './InlineSteps';
 import McpAppCard from './McpAppCard';
 import FileAttachmentGrid from '../uploads/FileAttachmentGrid';
-import OpenInOfficePill, { detectOfficeVariant, type OfficeVariant } from '../common/OpenInOfficePill';
+import OpenInOfficePill from '../common/OpenInOfficePill';
 import { useCowork } from '../../context/CoworkContext';
 import { fetchFileNativePath } from '../../api/coworkApi';
 import { stripDuplicateUiCardMarkers } from './stripDuplicateMarkers';
+import { collectOfficeFiles, type OfficeFileRef } from './officeFileCollector';
 
-export interface OfficeFileRef {
-  path: string;
-  isAbsolute: boolean;
-  variant: OfficeVariant;
-}
-
-/**
- * Scan a string for any substring that looks like an Office file path.
- * Matches absolute paths (C:\foo\bar.docx, /home/u/file.xlsx), relative paths,
- * and bare filenames — agents vary in how they pass the target: top-level
- * `filePath` input, embedded in a bash command, or surfaced only in the
- * cleaned `detail` string.
- *
- * The trailing `(?![\w.])` forces the Office extension to be terminal, so
- * `hello.docx.json` doesn't produce a false `.docx` match.
- */
-const OFFICE_EXT_RE = /([A-Za-z]:[\\/][^\s'"<>|*?]+?|\/[^\s'"<>|*?]+?|[^\s'"<>|*?\\/]+?)\.(docx|xlsx|pptx|doc|xls|ppt)(?![\w.])/gi;
-
-/**
- * Cap scanned strings. File paths are short; anything larger is a content
- * blob (base64, full document bodies) that shouldn't be searched. This keeps
- * the scan cheap and avoids stray `.docx` substrings inside binary payloads.
- */
-const MAX_SCAN_LEN = 50000;
-
-/**
- * Only these `input` keys legitimately carry file paths. Skills sometimes
- * pack additional prose fields (descriptions, task briefings, sub-agent
- * instructions) that may reference unrelated Office formats for context —
- * scanning them produces phantom pills. Known path-bearing keys only.
- */
-const PATH_INPUT_KEYS = ['filePath', 'path', 'command', 'output_path', 'outputPath', 'savePath', 'save_path', 'destination', 'dest', 'target', 'file', 'filename', 'fileName'] as const;
-
-const isAbsolutePath = (p: string): boolean =>
-  /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('/') || p.startsWith('\\\\');
-
-const stripQuotes = (p: string): string => p.replace(/^['"`]|['"`]$/g, '').trim();
-
-const scanForOfficePaths = (value: unknown, sink: string[]) => {
-  if (typeof value !== 'string' || !value) return;
-  if (value.length > MAX_SCAN_LEN) return;
-  for (const m of value.matchAll(OFFICE_EXT_RE)) {
-    sink.push(stripQuotes(m[0]));
-  }
-};
-
-/**
- * Walks a message's tool inline blocks and returns unique Office files
- * produced or touched by this message. Absolute paths come through as-is;
- * relative paths are resolved to absolute lazily at click time.
- */
-const collectOfficeFiles = (message: Message): OfficeFileRef[] => {
-  const seenByBase = new Map<string, OfficeFileRef>();
-  const raw: string[] = [];
-
-  if (message.inlineBlocks) {
-    for (const block of message.inlineBlocks) {
-      if (block.type === 'tools') {
-        for (const item of block.items) {
-          if (item.input) {
-            for (const key of PATH_INPUT_KEYS) {
-              scanForOfficePaths(item.input[key], raw);
-            }
-          }
-          scanForOfficePaths(item.detail, raw);
-        }
-      } else if (block.type === 'text') {
-        // Agent's own prose often names the file it just created — e.g.
-        // "Saved as GPT-5.5_Capabilities.pptx in your workspace". Scanning
-        // here catches skills whose tool input hides the path in a heredoc
-        // or non-standard field we'd otherwise miss.
-        scanForOfficePaths(block.content, raw);
-      }
-    }
-  }
-  scanForOfficePaths(message.content, raw);
-
-  for (const candidate of raw) {
-    const variant = detectOfficeVariant(candidate);
-    if (!variant) continue;
-    const base = candidate.split(/[\\/]/).pop()!.toLowerCase();
-    const absolute = isAbsolutePath(candidate);
-    const existing = seenByBase.get(base);
-    // Prefer absolute over relative when both are seen for the same file.
-    if (!existing || (absolute && !existing.isAbsolute)) {
-      seenByBase.set(base, { path: candidate, isAbsolute: absolute, variant });
-    }
-  }
-  return Array.from(seenByBase.values());
-};
+export type { OfficeFileRef };
 
 interface MessageBubbleProps {
   message: Message;
