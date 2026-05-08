@@ -52,8 +52,8 @@
         ]
       },
       {
-        "from": "../../opencode-cowork/backend/google-workspace",
-        "to": "google-workspace"
+        "from": "../../opencode-cowork/backend/google-workspace/dist",
+        "to": "google-workspace/dist"
       },
       {
         "from": "../../opencode-cowork/backend/skills",
