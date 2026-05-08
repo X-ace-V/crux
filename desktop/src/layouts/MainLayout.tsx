@@ -15,6 +15,7 @@ import LogoWhite from '../assets/logo-white.svg';
 import LogoBlack from '../assets/logo-black.svg';
 import TitleBar from '../components/TitleBar';
 import DropOverlay from '../components/uploads/DropOverlay';
+import ConnectionBanner from '../components/ConnectionBanner';
 import useIsMobile from '../hooks/useIsMobile';
 
 export interface MainLayoutOutletContext {
@@ -200,6 +201,7 @@ const MainLayout = () => {
       </div>
 
       <DropOverlay visible={isDragging} />
+      <ConnectionBanner />
     </div>
   );
 };

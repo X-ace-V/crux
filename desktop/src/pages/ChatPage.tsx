@@ -17,7 +17,6 @@ import { useCowork } from '../context/CoworkContext';
 import { useTabs } from '../context/TabContext';
 import { useTheme } from '../context/ThemeContext';
 import useIsMobile from '../hooks/useIsMobile';
-import { classifyError } from '../utils/errors';
 import { useIsCompact } from '../hooks/useIsMobile';
 import DesktopWhite from '../assets/desktop-white.svg';
 import DesktopBlack from '../assets/desktop-black.svg';
@@ -40,11 +39,6 @@ const ChatPage = () => {
     sessionId,
     messages,
     isLoading,
-    isConnected,
-    reconnectState,
-    reconnectAttempt,
-    maxReconnectAttempts,
-    manualReconnect,
     error: chatError,
     clearError,
     fileDiffs,
@@ -162,16 +156,6 @@ const ChatPage = () => {
       if (errorDismissTimer.current) clearTimeout(errorDismissTimer.current);
     };
   }, [chatError, clearError]);
-
-  // Per-kind banner dismissal — × hides only the current kind; a fresh kind
-  // (reconnecting → disconnected, or new chatError) reappears so the user
-  // doesn't get stuck with stale silence.
-  const [dismissedBannerKind, setDismissedBannerKind] = useState<'reconnecting' | 'disconnected' | 'error' | null>(null);
-  useEffect(() => {
-    if (reconnectState === 'connected' && !chatError && isConnected !== false) {
-      setDismissedBannerKind(null);
-    }
-  }, [reconnectState, chatError, isConnected]);
 
   useEffect(() => {
     const el = chatScrollRef.current;
@@ -371,123 +355,6 @@ const ChatPage = () => {
 
   return (
     <div className="w-full h-full flex overflow-hidden bg-light-bg dark:bg-dark-bg relative">
-
-      {/* Error / connection-loss / reconnecting banner */}
-      {(() => {
-        const isReconnecting = reconnectState === 'reconnecting';
-        const isDisconnected = reconnectState === 'disconnected';
-        const sseDown = isConnected === false && !isReconnecting && !isDisconnected;
-        const hasError = !!chatError;
-
-        if (!isReconnecting && !isDisconnected && !sseDown && !hasError) return null;
-        const bannerKind = isReconnecting ? 'reconnecting' : isDisconnected ? 'disconnected' : 'error';
-        if (dismissedBannerKind === bannerKind) return null;
-        const dismissBanner = () => setDismissedBannerKind(bannerKind);
-
-        const STYLES = {
-          error: {
-            backgroundColor: isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)',
-            border: `1px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
-            borderRadius: 10,
-            color: isDark ? '#fca5a5' : '#e07070',
-          },
-          warning: {
-            backgroundColor: isDark ? 'rgba(133, 100, 4, 0.45)' : 'rgba(254, 243, 199, 0.60)',
-            border: `1px solid ${isDark ? 'rgba(202, 138, 4, 0.55)' : 'rgba(234, 179, 8, 0.50)'}`,
-            borderRadius: 10,
-            color: isDark ? '#fde047' : '#a16207',
-          },
-        };
-
-        // Reconnecting: show amber banner with attempt counter and spinner
-        if (isReconnecting) {
-          return (
-            <div className="absolute top-0 left-0 right-0 z-30 pointer-events-none flex flex-col items-center pt-8 px-4">
-              <div
-                className="pointer-events-auto flex items-center gap-2.5 py-2 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
-                style={STYLES.warning}
-              >
-                <svg className="w-4 h-4 shrink-0 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
-                  <path strokeLinecap="round" d="M12 2a10 10 0 0 1 10 10" />
-                </svg>
-                <span>Reconnecting... ({reconnectAttempt}/{maxReconnectAttempts})</span>
-                <button
-                  onClick={dismissBanner}
-                  className="ml-2 opacity-70 hover:opacity-100 cursor-pointer transition-opacity"
-                  aria-label="Dismiss"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          );
-        }
-
-        // Disconnected (retries exhausted): show error banner with retry button
-        if (isDisconnected) {
-          return (
-            <div className="absolute top-0 left-0 right-0 z-30 pointer-events-none flex flex-col items-center pt-8 px-4">
-              <div
-                className="pointer-events-auto flex items-center gap-2.5 py-2 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
-                style={STYLES.error}
-              >
-                <span>Network connection timed out</span>
-                <button
-                  onClick={manualReconnect}
-                  className="ml-2 px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer"
-                  style={{
-                    backgroundColor: isDark ? 'rgba(185, 28, 28, 0.40)' : 'rgba(248, 140, 140, 0.40)',
-                    border: `1px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.60)'}`,
-                  }}
-                >
-                  Retry
-                </button>
-                <button
-                  onClick={dismissBanner}
-                  className="ml-1 opacity-70 hover:opacity-100 cursor-pointer transition-opacity"
-                  aria-label="Dismiss"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          );
-        }
-
-        // Regular error / SSE-down banner (existing behavior)
-        const classified = hasError
-          ? classifyError(chatError)
-          : { severity: 'warning' as const, title: 'Connection Issue', message: 'Unable to reach the server. Check your internet connection.' };
-
-        const isWarn = classified.severity === 'warning' || sseDown;
-
-        return (
-          <div className="absolute top-0 left-0 right-0 z-30 pointer-events-none flex flex-col items-center pt-8 px-4">
-            <div
-              className="pointer-events-auto flex items-center gap-2.5 py-2 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
-              style={isWarn ? STYLES.warning : STYLES.error}
-            >
-              <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
-              </svg>
-              <span>{classified.message}</span>
-              <button
-                onClick={dismissBanner}
-                className="ml-auto opacity-70 hover:opacity-100 cursor-pointer transition-opacity"
-                aria-label="Dismiss"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-          </div>
-        );
-      })()}
 
       {/* Chat area — takes full width on compact, shares with panel on desktop */}
       <div className={`
