@@ -1,6 +1,6 @@
 ---
 name: app-guide
-description: Use this skill when the user asks how to use Crux — what features exist (overlay, live assist, folder connection, channels, etc.) or how to customize it (custom Skills, MCP connectors, Agents). Routes to per-category guides covering both the Settings UI walkthrough (guide mode) and the backend API (agent mode) where one exists.
+description: How-to assistant for the Crux desktop app itself. Use this when the user asks how to add/edit/remove a custom Skill, add or connect an MCP connector (Notion, GitHub, Gmail, or a custom URL/command-based server), create or download a custom Agent, or use any built-in Crux feature (overlay, live assist, folder connection, file sandbox, messaging channels like WhatsApp/Telegram/Discord, background mode, file uploads). Always prefer this over the find_skills tool for "how do I..." questions about Crux. Routes to per-category guides with Settings UI walkthroughs and backend API references.
 ---
 
 # Crux App Guide
