@@ -20,7 +20,7 @@ Each topic lives in its own folder under this skill. Read the relevant `README.m
 |-------|------|--------|
 | Custom Skills | `{{SKILL_DIR}}/custom-skills/README.md` | Available |
 | MCP Connectors | `{{SKILL_DIR}}/mcps/README.md` | Available |
-| Agents | `{{SKILL_DIR}}/agents/README.md` | Coming soon |
+| Agents | `{{SKILL_DIR}}/agents/README.md` | Available (file-based, no Settings UI) |
 
 The paths above are absolute — pass them straight to the file-reading tool.
 
