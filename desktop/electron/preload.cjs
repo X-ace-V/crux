@@ -66,6 +66,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Mouse forwarding for overlay click-through
   setIgnoreMouseEvents: (ignore, opts) => ipcRenderer.send('set-ignore-mouse', ignore, opts),
 
+  // Sync billing.isPaid to main so the global shortcut / tray paths can
+  // gate overlay launches for unpaid users.
+  setPaidStatus: (paid) => ipcRenderer.send('set-paid-status', !!paid),
+
+  // Main process notifies renderer when an overlay launch was refused due
+  // to unpaid status — used to surface the upgrade toast.
+  onOverlayBlockedUnpaid: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('overlay-blocked-unpaid', handler);
+    return () => ipcRenderer.removeListener('overlay-blocked-unpaid', handler);
+  },
+
   // Overlay session sync — desktop listens for session update from overlay
   onOverlaySessionUpdate: (callback) => {
     const handler = (_, sessionId) => callback(sessionId);

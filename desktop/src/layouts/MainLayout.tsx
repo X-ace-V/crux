@@ -4,6 +4,7 @@ import Sidebar from '../components/sidebar/Sidebar';
 import { useEnvironment } from '../context/EnvironmentContext';
 import { useCowork } from '../context/CoworkContext';
 import { useTheme } from '../context/ThemeContext';
+import { useBilling } from '../context/BillingContext';
 import { fetchProjectFiles } from '../api/coworkApi';
 import DesktopWhite from '../assets/desktop-white.svg';
 import DesktopBlack from '../assets/desktop-black.svg';
@@ -26,6 +27,7 @@ export interface MainLayoutOutletContext {
 const MainLayout = () => {
   const { toggleFiles, toggleDiffs, isOpen, computerTab, setOverlayMode, isSidebarExpanded, setSidebarExpanded } = useEnvironment();
   const { sessionId, fileDiffs, toolEvents, isAgentWorking } = useCowork();
+  const { isPaid, promptUpgrade } = useBilling();
   const { theme } = useTheme();
   const isMobile = useIsMobile();
   const location = useLocation();
@@ -155,14 +157,23 @@ const MainLayout = () => {
             {/* Overlay Mode Toggle — hide on mobile, settings, and when side panels are open. Disabled while agent works. */}
             {!isSettingsPage && !isOpen && !isMobile && (
               <button
-                onClick={() => { if (!isAgentWorking) setOverlayMode(true, { sessionId }); }}
+                onClick={() => {
+                  if (isAgentWorking) return;
+                  if (!isPaid) {
+                    promptUpgrade('Upgrade to Crux Pro to use overlay mode');
+                    return;
+                  }
+                  setOverlayMode(true, { sessionId });
+                }}
                 disabled={isAgentWorking}
                 className={`w-5 h-5 flex items-center justify-center transition-all duration-200 ${
                   isAgentWorking
                     ? 'opacity-25 cursor-not-allowed'
-                    : 'opacity-40 hover:opacity-100 cursor-pointer'
+                    : !isPaid
+                      ? 'opacity-25 cursor-not-allowed'
+                      : 'opacity-40 hover:opacity-100 cursor-pointer'
                 }`}
-                title={isAgentWorking ? 'Wait for the agent to finish before switching modes' : 'Overlay mode (Ctrl+Shift+Space)'}
+                title={isAgentWorking ? 'Wait for the agent to finish before switching modes' : !isPaid ? 'Upgrade to Crux Pro to use overlay mode' : 'Overlay mode (Ctrl+Shift+Space)'}
               >
                 <img src={overlayIcon} alt="Overlay" className="w-full h-full" />
               </button>

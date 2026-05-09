@@ -215,6 +215,13 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     if (status?.paid) void refreshPayments();
   }, [status?.paid, refreshPayments]);
 
+  // Mirror paid status into the Electron main process so the global shortcut
+  // and tray paths can refuse overlay launches for unpaid users (the renderer
+  // gate alone can't catch globalShortcut, which fires at the OS level).
+  useEffect(() => {
+    window.electronAPI?.setPaidStatus?.(!!status?.paid);
+  }, [status?.paid]);
+
   const promptUpgrade = useCallback((message?: string) => {
     showToast('info', message ?? 'Upgrade to Crux Pro to continue');
     navigate('/settings/billing', { replace: false });

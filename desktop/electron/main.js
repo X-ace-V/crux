@@ -138,6 +138,11 @@ if (!gotSingleInstanceLock) {
   app.quit();
 }
 
+// Mirror of BillingContext.isPaid in the main process — needed so the global
+// shortcut + tray-driven overlay open paths can refuse to launch overlay for
+// unpaid users. The renderer pushes this whenever billing status changes.
+let isUserPaid = false;
+
 const focusMainWindow = () => {
   // Always hide the overlay first — they're never both visible. Mirrors the
   // showOverlayFromBackground swap so tray "Open Crux" actually swaps to
@@ -170,6 +175,16 @@ const showOverlayFromBackground = () => {
       if (!mainWindow.isVisible()) mainWindow.show();
       mainWindow.focus();
       mainWindow.webContents.send('overlay-mode-changed', false);
+    }
+    return;
+  }
+
+  // Paywall: unpaid users can't open the overlay from the global shortcut /
+  // tray. Surface the main window instead so they see the upgrade prompt.
+  if (!isUserPaid) {
+    focusMainWindow();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('overlay-blocked-unpaid');
     }
     return;
   }
@@ -1137,11 +1152,21 @@ ipcMain.on('set-ignore-mouse', (_, ignore, opts) => {
   overlayWindow.setIgnoreMouseEvents(ignore, opts || {});
 });
 
+// Renderer pushes its current billing.isPaid here so main-process code paths
+// (global shortcut, tray) can refuse to open overlay for unpaid users.
+ipcMain.on('set-paid-status', (_, paid) => {
+  isUserPaid = !!paid;
+});
+
 // --- Overlay Mode ---
 ipcMain.on('set-overlay-mode', (_, enabled, payload) => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
 
   if (enabled) {
+    if (!isUserPaid) {
+      mainWindow.webContents.send('overlay-blocked-unpaid');
+      return;
+    }
     const sessionId = payload?.sessionId || null;
     activateOverlay(sessionId);
     mainWindow.hide();

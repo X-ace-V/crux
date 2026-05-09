@@ -16,6 +16,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useParams, useNavigate } from "react-router-dom";
 import { useEffect, useState, useRef, memo} from "react";
 import { useTabs } from "../context/TabContext";
+import { useBilling } from "../context/BillingContext";
 
 import ProfileBlack from "../assets/profile-black.svg";
 import ProfileWhite from "../assets/profile-white.svg";
@@ -64,13 +65,29 @@ const SettingsPage = () => {
   const { theme } = useTheme();
   const isDark = theme === "dark";
   const { tabs: browserTabs, updateTabTitle, updateTabSession, getActiveTab: getActiveBrowserTab } = useTabs();
+  const { isPaid, isLoading: isBillingLoading, promptUpgrade } = useBilling();
   const [contentVisible, setContentVisible] = useState(true);
   const prevTabRef = useRef<string | null>(null);
 
-  const activeTab: TabKey = validTabs.includes(tab as TabKey) ? (tab as TabKey) : "general";
+  // Unpaid users can only see the Billing tab. Other tabs are disabled and
+  // any direct navigation to them is forced back to /settings/billing.
+  const lockNonBillingTabs = !isBillingLoading && !isPaid;
+
+  const requestedTab: TabKey = validTabs.includes(tab as TabKey) ? (tab as TabKey) : "general";
+  const activeTab: TabKey = lockNonBillingTabs && requestedTab !== "billing" ? "billing" : requestedTab;
+
+  useEffect(() => {
+    if (lockNonBillingTabs && requestedTab !== "billing") {
+      navigate("/settings/billing", { replace: true });
+    }
+  }, [lockNonBillingTabs, requestedTab, navigate]);
 
   const setActiveTab = (key: TabKey) => {
     if (key === activeTab) return;
+    if (lockNonBillingTabs && key !== "billing") {
+      promptUpgrade("Upgrade to Crux Pro to access this section");
+      return;
+    }
     setContentVisible(false);
     setTimeout(() => {
       navigate(`/settings/${key}`, { replace: true });
@@ -105,27 +122,35 @@ const SettingsPage = () => {
 
         <div className="shrink-0 px-4 pb-4 overflow-x-auto no-scrollbar">
           <div className="flex gap-1.5 min-w-max">
-            {tabs.map((tab) => (
-              <button
-                key={tab.key}
-                onClick={() => setActiveTab(tab.key)}
-                className={`
-                  flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium font-family-satoshi whitespace-nowrap cursor-pointer transition-colors duration-150
-                  ${
-                    activeTab === tab.key
-                      ? "bg-accent dark:bg-accent-dark-hover text-light-text-primary dark:text-white"
-                      : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-tint"
-                  }
-                `}
-              >
-                <img
-                  src={isDark ? tab.darkIcon : tab.lightIcon}
-                  alt=""
-                  className="w-4 h-4"
-                />
-                {tab.label}
-              </button>
-            ))}
+            {tabs.map((tab) => {
+              const isLocked = lockNonBillingTabs && tab.key !== "billing";
+              return (
+                <button
+                  key={tab.key}
+                  onClick={() => setActiveTab(tab.key)}
+                  aria-disabled={isLocked}
+                  title={isLocked ? "Upgrade to Crux Pro to unlock" : undefined}
+                  className={`
+                    flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium font-family-satoshi whitespace-nowrap transition-colors duration-150
+                    ${isLocked ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}
+                    ${
+                      activeTab === tab.key
+                        ? "bg-accent dark:bg-accent-dark-hover text-light-text-primary dark:text-white"
+                        : isLocked
+                          ? "text-light-text-secondary dark:text-dark-text-secondary"
+                          : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-tint"
+                    }
+                  `}
+                >
+                  <img
+                    src={isDark ? tab.darkIcon : tab.lightIcon}
+                    alt=""
+                    className="w-4 h-4"
+                  />
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -157,27 +182,35 @@ const SettingsPage = () => {
         <div className="shrink-0" style={{ width: 'calc(50% - 28rem)' }} />
 
         <nav className="flex flex-col w-48 shrink-0 gap-1">
-          {tabs.map((tab) => (
-            <button
-              key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
-              className={`
-                flex items-center gap-2.5 text-left px-4 py-2 rounded-md text-sm font-medium transition-colors duration-150 font-family-satoshi cursor-pointer
-                ${
-                  activeTab === tab.key
-                    ? "bg-accent dark:bg-accent-dark-hover text-light-text-primary dark:text-white"
-                    : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-tint"
-                }
-              `}
-            >
-              <img
-                src={isDark ? tab.darkIcon : tab.lightIcon}
-                alt=""
-                className="w-4 h-4"
-              />
-              {tab.label}
-            </button>
-          ))}
+          {tabs.map((tab) => {
+            const isLocked = lockNonBillingTabs && tab.key !== "billing";
+            return (
+              <button
+                key={tab.key}
+                onClick={() => setActiveTab(tab.key)}
+                aria-disabled={isLocked}
+                title={isLocked ? "Upgrade to Crux Pro to unlock" : undefined}
+                className={`
+                  flex items-center gap-2.5 text-left px-4 py-2 rounded-md text-sm font-medium transition-colors duration-150 font-family-satoshi
+                  ${isLocked ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}
+                  ${
+                    activeTab === tab.key
+                      ? "bg-accent dark:bg-accent-dark-hover text-light-text-primary dark:text-white"
+                      : isLocked
+                        ? "text-light-text-secondary dark:text-dark-text-secondary"
+                        : "text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-tint"
+                  }
+                `}
+              >
+                <img
+                  src={isDark ? tab.darkIcon : tab.lightIcon}
+                  alt=""
+                  className="w-4 h-4"
+                />
+                {tab.label}
+              </button>
+            );
+          })}
         </nav>
 
         <div className="w-16 shrink-0" />

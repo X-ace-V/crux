@@ -17,7 +17,7 @@ import SetPasswordPage from './pages/SetPasswordPage';
 import VerifyEmailPage from './pages/VerifyEmailPage';
 import { CoworkProvider } from './context/CoworkContext';
 import { UserProvider } from './context/UserContext';
-import { BillingProvider } from './context/BillingContext';
+import { BillingProvider, useBilling } from './context/BillingContext';
 import BillingToast from './components/BillingToast';
 import RouteSync from './components/RouteSync';
 import TabSessionBridge from './components/TabSessionBridge';
@@ -89,6 +89,7 @@ function AppShell() {
   const { setOverlayMode, isOverlayMode } = useEnvironment();
   const { sessionId, isAgentWorking, showWorkspaceToast } = useCowork();
   const { openSettingsTab } = useTabs();
+  const { isPaid, promptUpgrade } = useBilling();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -126,8 +127,12 @@ function AppShell() {
     const path = location.pathname;
     const onChatPage = path === '/' || path.startsWith('/c/');
     if (!onChatPage) return;
+    if (!isPaid) {
+      promptUpgrade('Upgrade to Crux Pro to use overlay mode');
+      return;
+    }
     setOverlayMode(true, { sessionId });
-  }, [sessionId, setOverlayMode, isAgentWorking, isOverlayMode, location.pathname]);
+  }, [sessionId, setOverlayMode, isAgentWorking, isOverlayMode, location.pathname, isPaid, promptUpgrade]);
   useOverlayShortcut(toggleOverlay);
 
   // When the overlay closes, force-reload the session from DB (overlay may have added messages)
@@ -140,6 +145,15 @@ function AppShell() {
     });
     return () => cleanup?.();
   }, [navigate]);
+
+  // Main process refuses overlay launches for unpaid users (global shortcut /
+  // tray paths). Surface the upgrade toast when that happens.
+  useEffect(() => {
+    const cleanup = window.electronAPI?.onOverlayBlockedUnpaid?.(() => {
+      promptUpgrade('Upgrade to Crux Pro to use overlay mode');
+    });
+    return () => cleanup?.();
+  }, [promptUpgrade]);
 
   // Overlay→main handoff: when the overlay disables itself after a click on
   // the "Open Settings" action of an error toast (e.g. missing Deepgram key),
