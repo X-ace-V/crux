@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import type { ThinkingStep, ActiveToolCall } from '../../types/chat';
+import { getToolDisplayLabel } from '../cowork/tools/getToolDisplayLabel';
 
 interface ThinkingProcessProps {
   thinkingSteps: ThinkingStep[];
@@ -29,7 +30,7 @@ const ThinkingProcess = ({ thinkingSteps, isStreaming, activeToolCalls }: Thinki
   // Active tool calls take precedence over reasoning text while streaming.
   if (hasTools) {
     const latestTool = activeToolCalls[activeToolCalls.length - 1];
-    const toolText = `Using tool : ${latestTool.name}`;
+    const toolText = getToolDisplayLabel(latestTool.name);
 
     return (
       <div className="flex items-center gap-1.5 w-full mb-6">

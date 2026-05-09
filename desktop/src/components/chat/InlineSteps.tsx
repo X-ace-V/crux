@@ -4,6 +4,7 @@ import { useTheme } from '../../context/ThemeContext';
 import MarkdownRenderer from './MarkdownRenderer';
 import McpAppCard from './McpAppCard';
 import CruxLogoLoader from './CruxLogoLoader';
+import { getToolDisplayLabel } from '../cowork/tools/getToolDisplayLabel';
 import ChevronDown from '../../assets/chevron-down.svg';
 import ChevronDownWhite from '../../assets/chevron-down-white.svg';
 
@@ -141,7 +142,7 @@ const ToolItemRow = ({
         `}
         onClick={needsExpand ? () => setIsExpanded((p) => !p) : undefined}
       >
-        <span className="shrink-0">Tool {item.name}</span>
+        <span className="shrink-0">{getToolDisplayLabel(item.name)}</span>
         {detailText && (
           <span className="font-normal opacity-70 truncate min-w-0">
             : {detailText.length > 80 ? detailText.slice(0, 80) + '...' : detailText}

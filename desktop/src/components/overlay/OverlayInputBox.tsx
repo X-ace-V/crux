@@ -17,6 +17,7 @@ import type { Attachment } from '../../types/chat';
 import { getItem as getUserStorage, setItem as setUserStorage } from '../../utils/userStorage';
 
 import { MCP_ICONS } from '../cowork/CoworkCapsule';
+import { getToolDisplayLabel } from '../cowork/tools/getToolDisplayLabel';
 import { disconnectMCP } from '../../api/coworkApi';
 import PlusWhite from '../../assets/plus-white.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
@@ -196,7 +197,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   if (isActive) {
     const runningTool = [...toolEvents].reverse().find(e => e.status === 'running');
     if (runningTool) {
-      statusText = `Using Tool : ${runningTool.tool}`;
+      statusText = getToolDisplayLabel(runningTool.tool);
     } else if (hasThinkingSteps) {
       const lastStep = thinkingSteps[thinkingSteps.length - 1];
       statusText = `Reasoning : ${lastStep.title || 'Thinking...'}`;
