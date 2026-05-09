@@ -194,6 +194,12 @@ const ensureBackendStarted = async () => {
 };
 
 const focusMainWindow = async () => {
+  // User changed their mind: a soft-close was pending (agent still working
+  // when X was pressed), but they reopened before it fired. Cancel the
+  // deferred destruction so the window doesn't collapse mid-use the moment
+  // the agent goes idle.
+  pendingSoftShutdown = false;
+
   // Always hide the overlay first — they're never both visible. Mirrors the
   // showOverlayFromBackground swap so tray "Open Crux" actually swaps to
   // the desktop UI instead of stacking it underneath the overlay.
@@ -227,6 +233,11 @@ const focusMainWindow = async () => {
 // restores main. Mirrors the renderer's `set-overlay-mode` IPC flow so the
 // desktop UI never ends up stacked behind/beside the overlay.
 const showOverlayFromBackground = async () => {
+  // User changed their mind: a soft-close was pending (agent still working
+  // when X was pressed), but they reopened via the shortcut before it fired.
+  // Cancel the deferred destruction so the windows don't collapse mid-use.
+  pendingSoftShutdown = false;
+
   // Toggle path: overlay is up → close it and bring main back.
   if (overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible()) {
     overlayWindow.hide();
