@@ -1,19 +1,18 @@
 // electron/auto-updater.js
-// Silent background auto-update for packaged builds.
+// Background auto-update for packaged builds with a renderer-driven
+// "Restart to update" pill (VSCode-style). Replaces the prior silent flow.
 //
 // Behavior:
 //   1. On launch, check GitHub Releases for a newer version.
-//   2. If newer found, download in background — no UI, no prompt.
-//   3. When the user quits the app naturally, NSIS installer runs and replaces
-//      the old version. Next launch is the new version.
+//   2. If newer found, download in background.
+//   3. When `update-downloaded` fires, notify the renderer so it can show
+//      a TitleBar pill. The user clicks it → quitAndInstallNow() → installer
+//      replaces the binary and relaunches with the new version.
 //   4. Re-check every 4 hours while the app stays open.
+//   5. If the user never clicks the pill, electron-updater still installs
+//      on a real `app.quit()` (autoInstallOnAppQuit = true).
 //
 // Disabled in dev (app.isPackaged is false).
-//
-// Mac caveat: macOS Gatekeeper blocks installation of unsigned auto-updates.
-// Mac users will keep whatever version they originally installed until the
-// app is signed + notarized. Same code path runs on Mac — it just silently
-// fails at the OS level. No user-visible error.
 
 import electronUpdater from 'electron-updater';
 import { app } from 'electron';
@@ -23,36 +22,49 @@ const { autoUpdater } = electronUpdater;
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
 
 let intervalHandle = null;
+let getMainWindowFn = () => null;
 
-export const startAutoUpdater = () => {
-  // Auto-update only makes sense for installed builds. In dev we run from
-  // source via electron:dev — no installer to update.
+const sendToRenderer = (channel, payload) => {
+  try {
+    const win = getMainWindowFn();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(channel, payload);
+    }
+  } catch { /* renderer may not be alive yet — safe to skip */ }
+};
+
+export const startAutoUpdater = ({ getMainWindow } = {}) => {
   if (!app.isPackaged) return;
 
-  // Download in background; install when the user quits the app.
+  if (typeof getMainWindow === 'function') {
+    getMainWindowFn = getMainWindow;
+  }
+
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
-
-  // Disable any built-in update notifications electron-updater might show.
-  // Users should never see a prompt — updates apply silently on quit.
   autoUpdater.autoRunAppAfterInstall = true;
 
-  // Suppress all event errors — we don't want to log them (logs are stripped),
-  // and we don't want to surface them to users (they don't need to know an
-  // update attempt failed; the next check will retry).
+  // Forward lifecycle events to the renderer so it can render a pill /
+  // progress UI. Errors stay silent — failed checks shouldn't disturb the user.
   autoUpdater.on('error', () => { /* silent */ });
   autoUpdater.on('checking-for-update', () => { /* silent */ });
-  autoUpdater.on('update-available', () => { /* silent */ });
+  autoUpdater.on('update-available', (info) => {
+    sendToRenderer('update-available', { version: info?.version || null });
+  });
   autoUpdater.on('update-not-available', () => { /* silent */ });
-  autoUpdater.on('download-progress', () => { /* silent */ });
-  autoUpdater.on('update-downloaded', () => { /* silent — installs on quit */ });
+  autoUpdater.on('download-progress', (progress) => {
+    sendToRenderer('update-download-progress', {
+      percent: typeof progress?.percent === 'number' ? progress.percent : 0,
+    });
+  });
+  autoUpdater.on('update-downloaded', (info) => {
+    sendToRenderer('update-downloaded', { version: info?.version || null });
+  });
 
-  // First check shortly after launch so the backend has time to settle.
   setTimeout(() => {
     autoUpdater.checkForUpdates().catch(() => { /* silent */ });
   }, 30_000);
 
-  // Periodic check while the app is open.
   intervalHandle = setInterval(() => {
     autoUpdater.checkForUpdates().catch(() => { /* silent */ });
   }, FOUR_HOURS_MS);
@@ -62,5 +74,19 @@ export const stopAutoUpdater = () => {
   if (intervalHandle) {
     clearInterval(intervalHandle);
     intervalHandle = null;
+  }
+};
+
+/**
+ * Force install + relaunch right now. Bypasses the tray-keep-alive close
+ * handler by setting app.isQuitting first. Called when the user clicks the
+ * "Restart to update" pill.
+ */
+export const quitAndInstallNow = () => {
+  try {
+    app.isQuitting = true;
+    autoUpdater.quitAndInstall(true, true);
+  } catch (err) {
+    console.warn('[auto-updater] quitAndInstall failed:', err?.message || err);
   }
 };

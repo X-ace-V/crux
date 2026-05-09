@@ -579,6 +579,12 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       }
       store.setSessionModel(currentSessionId, selectedModel);
 
+      // Tell the Electron main process the agent is now busy. Without this,
+      // a soft-close (X) that lands BEFORE the SSE stream confirms agent
+      // start would see `agentWorking=false` and kill the backend
+      // mid-request. The post-SSE useEffect handles the false transition.
+      window.electronAPI?.setAgentWorking?.(true);
+
       try {
         // Always use sendAgentMessage - OpenCode is always running (sandbox or folder mode)
         await sendAgentMessage(
@@ -593,6 +599,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           variant
         );
       } catch (err: unknown) {
+        // Send failed before SSE could ever confirm — clear the busy flag
+        // we just set so the next soft-close doesn't defer forever.
+        window.electronAPI?.setAgentWorking?.(false);
         const message = classifyError(extractErrorMessage(err, 'Failed to send message')).message;
 
         // API key errors: show toast and remove the user message (don't pollute chat).
@@ -720,6 +729,14 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   // Guard isAgentWorking: only true when the working session matches the current session.
   const sessionScopedIsAgentWorking = sse.isAgentWorking &&
     (!sse.streamingForSessionId || sse.streamingForSessionId === session.sessionId);
+
+  // Mirror agent-working state into the Electron main process so a soft-close
+  // (X with background mode on) that lands mid-task can defer the backend
+  // shutdown until the response finishes. Push the raw `sse.isAgentWorking`
+  // (not the session-scoped flag) so the deferral covers any active session.
+  useEffect(() => {
+    window.electronAPI?.setAgentWorking?.(!!sse.isAgentWorking);
+  }, [sse.isAgentWorking]);
 
   // --- Context Value (memoized to prevent unnecessary consumer re-renders) ---
   const value: CoworkContextType = useMemo(() => ({

@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import backwardIcon from '../assets/backward.svg';
 import forwardIcon from '../assets/forward.svg';
@@ -13,6 +13,18 @@ const TitleBar = ({ showTabs = true, forceLight = false }: { showTabs?: boolean;
   const handleMinimize = () => window.electronAPI?.minimizeWindow();
   const handleMaximize = () => window.electronAPI?.maximizeWindow();
   const handleClose = () => window.electronAPI?.closeWindow();
+
+  // Update pill — main process forwards electron-updater's `update-downloaded`
+  // event here. The pill stays visible until the user clicks it (which forces
+  // quitAndInstall) or the app is restarted some other way.
+  const [updateReady, setUpdateReady] = useState(false);
+  useEffect(() => {
+    const cleanup = window.electronAPI?.onUpdateDownloaded?.(() => {
+      setUpdateReady(true);
+    });
+    return () => cleanup?.();
+  }, []);
+  const handleRestartToUpdate = () => window.electronAPI?.restartToUpdate?.();
 
   // When forceLight is set, lock every theme-driven token to its light variant so
   // the bar matches a page that hardcodes a light bg (e.g. AuthPage) regardless
@@ -81,6 +93,24 @@ const TitleBar = ({ showTabs = true, forceLight = false }: { showTabs?: boolean;
 
       {/* Draggable spacer fills remaining width */}
       <div className="flex-1" />
+
+      {/* Restart-to-update pill — only renders when an update has been
+          downloaded. Click forces quitAndInstall (works even with the app
+          tray-resident). */}
+      {updateReady && (
+        <div
+          className="pr-2 shrink-0"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        >
+          <button
+            onClick={handleRestartToUpdate}
+            className="px-2.5 h-6 text-xs font-medium rounded bg-blue-600 hover:bg-blue-500 text-white transition-colors"
+            title="Restart Crux to install the latest update"
+          >
+            Restart to update
+          </button>
+        </div>
+      )}
 
       {isMac ? (
         <div className={`pr-4 flex items-center ${c.wordmark} text-sm shrink-0`}>

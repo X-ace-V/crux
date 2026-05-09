@@ -50,7 +50,7 @@ import { startBackend, stopBackend, getBackendPort } from './backend-spawner.js'
 import { readJwt, writeJwt, clearJwt } from './jwt-store.js';
 import { getOrCreateEncryptionKey } from './encryption-key.js';
 import { getOrCreateOpencodeServerPassword } from './opencode-password.js';
-import { startAutoUpdater, stopAutoUpdater } from './auto-updater.js';
+import { startAutoUpdater, stopAutoUpdater, quitAndInstallNow } from './auto-updater.js';
 import { maybePromptAutoLaunch } from './autolaunch-consent.js';
 import {
   configure as configureBackgroundMode,
@@ -143,7 +143,57 @@ if (!gotSingleInstanceLock) {
 // unpaid users. The renderer pushes this whenever billing status changes.
 let isUserPaid = false;
 
-const focusMainWindow = () => {
+// Soft-close lifecycle: when the user clicks the title-bar X with background
+// mode on, the renderer's chat state + the local backend should both shut
+// down (so reopening feels like a fresh launch), while the tray icon and
+// global shortcut stay alive. If the agent is mid-task we defer the shutdown
+// until the renderer reports it has gone idle.
+let agentWorking = false;
+let pendingSoftShutdown = false;
+let backendStopping = false;
+
+const performSoftShutdown = async () => {
+  if (backendStopping) return;
+  backendStopping = true;
+  pendingSoftShutdown = false;
+
+  try {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      try { overlayWindow.destroy(); } catch { /* already gone */ }
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      try { mainWindow.destroy(); } catch { /* already gone */ }
+    }
+    if (backendPort !== null) {
+      try { await stopBackend(); } catch { /* swallow — already exiting */ }
+      backendPort = null;
+    }
+  } finally {
+    backendStopping = false;
+  }
+};
+
+const ensureBackendStarted = async () => {
+  if (backendPort !== null) return backendPort;
+  const initialJwt = readJwt();
+  const encryptionKey = getOrCreateEncryptionKey();
+  const opencodeServerPassword = getOrCreateOpencodeServerPassword();
+  backendPort = await startBackend({
+    initialJwt,
+    encryptionKey,
+    opencodeServerPassword,
+    onCrashFatal: (err) => {
+      const detail = err?.message || String(err);
+      dialog.showErrorBox(
+        'Crux backend stopped responding',
+        `The local backend keeps crashing. Please contact support.\n\nDetails: ${detail}`,
+      );
+    },
+  });
+  return backendPort;
+};
+
+const focusMainWindow = async () => {
   // Always hide the overlay first — they're never both visible. Mirrors the
   // showOverlayFromBackground swap so tray "Open Crux" actually swaps to
   // the desktop UI instead of stacking it underneath the overlay.
@@ -151,9 +201,18 @@ const focusMainWindow = () => {
     overlayWindow.hide();
   }
   if (!mainWindow || mainWindow.isDestroyed()) {
-    // Cold-start path: tray-mode users may have closed (and quit) the main
-    // window earlier — when they hit the shortcut or click "Open Crux" in
-    // the tray menu, we recreate the window from scratch.
+    // Reopen-from-tray path: backend may have been stopped on the prior
+    // soft-close. Boot it back up before recreating the window so the
+    // renderer's first API calls don't hit a dead port.
+    try {
+      await ensureBackendStarted();
+    } catch (err) {
+      dialog.showErrorBox(
+        'Could not start Crux backend',
+        `${err?.message || err}\n\nPlease contact support.`,
+      );
+      return;
+    }
     createWindow();
     return;
   }
@@ -167,7 +226,7 @@ const focusMainWindow = () => {
 // First press hides main + shows overlay; second press hides overlay +
 // restores main. Mirrors the renderer's `set-overlay-mode` IPC flow so the
 // desktop UI never ends up stacked behind/beside the overlay.
-const showOverlayFromBackground = () => {
+const showOverlayFromBackground = async () => {
   // Toggle path: overlay is up → close it and bring main back.
   if (overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible()) {
     overlayWindow.hide();
@@ -179,10 +238,24 @@ const showOverlayFromBackground = () => {
     return;
   }
 
+  // Reopen-from-tray path: backend may have been stopped on the prior
+  // soft-close. Boot it back up before opening any window.
+  if (backendPort === null) {
+    try {
+      await ensureBackendStarted();
+    } catch (err) {
+      dialog.showErrorBox(
+        'Could not start Crux backend',
+        `${err?.message || err}\n\nPlease contact support.`,
+      );
+      return;
+    }
+  }
+
   // Paywall: unpaid users can't open the overlay from the global shortcut /
   // tray. Surface the main window instead so they see the upgrade prompt.
   if (!isUserPaid) {
-    focusMainWindow();
+    await focusMainWindow();
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('overlay-blocked-unpaid');
     }
@@ -568,18 +641,28 @@ function createWindow() {
     createOverlayWindow();
   });
 
-  // Close-to-tray when background mode is on. The tray icon + global shortcut
-  // are the user's lifeline back into the app — if X actually destroyed the
-  // window the renderer would unload, the overlay would be destroyed alongside,
-  // and the next shortcut press would have to recreate everything from a cold
-  // start. Hiding instead keeps both windows warm.
-  // Tray menu's Quit sets app.isQuitting = true before app.quit(), so a real
-  // quit still falls through normally. Background mode OFF also falls through.
+  // Soft-close on X: with background mode on (tray + global shortcut alive),
+  // clicking X should feel like a real close — backend stops, renderer state
+  // resets, memory frees — but the lightweight Electron process stays alive
+  // so the shortcut still works. Reopening from tray boots a fresh backend
+  // and a fresh renderer (new chat). If the agent is mid-task we hide the
+  // window and defer the shutdown until the renderer reports idle.
+  // Tray menu's Quit sets app.isQuitting = true before app.quit() — that path
+  // falls through to a real close. Background mode OFF also falls through.
   mainWindow.on('close', (e) => {
     if (app.isQuitting) return;
     if (!getBackgroundMode()) return;
     e.preventDefault();
     mainWindow.hide();
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      try { overlayWindow.hide(); } catch { /* ignore */ }
+    }
+    if (agentWorking) {
+      // Defer destruction + backend stop until the active task finishes.
+      pendingSoftShutdown = true;
+      return;
+    }
+    void performSoftShutdown();
   });
 
   // Cold-start deep-link replay — OS-launched `crux://set-password?token=…`,
@@ -1158,6 +1241,22 @@ ipcMain.on('set-paid-status', (_, paid) => {
   isUserPaid = !!paid;
 });
 
+// Renderer mirrors `isAgentWorking` here so a soft-close that lands while
+// the agent is producing a response can defer the backend shutdown until
+// the response finishes. When the renderer flips back to idle and a
+// shutdown is pending, the deferred path runs.
+ipcMain.on('set-agent-working', (_, working) => {
+  agentWorking = !!working;
+  if (!agentWorking && pendingSoftShutdown) {
+    void performSoftShutdown();
+  }
+});
+
+// User clicked the "Restart to update" pill in the TitleBar.
+ipcMain.on('restart-to-update', () => {
+  quitAndInstallNow();
+});
+
 // --- Overlay Mode ---
 ipcMain.on('set-overlay-mode', (_, enabled, payload) => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -1266,10 +1365,11 @@ const bootApp = async () => {
     });
   }
 
-  // Silent auto-update — checks GitHub Releases in the background. New version
-  // downloads while the user works; installs when they quit the app naturally.
+  // Auto-update — checks GitHub Releases in the background. When a new
+  // version is downloaded, the renderer shows a "Restart to update" pill
+  // (TitleBar). Click → quitAndInstallNow(). Falls back to install-on-quit.
   // No-op in dev mode.
-  startAutoUpdater();
+  startAutoUpdater({ getMainWindow: () => mainWindow });
 
   // Arm the global shortcut + tray now that the backend is healthy. Two gates:
   // user opted into background mode (preferences.json), AND a JWT exists
@@ -1289,6 +1389,15 @@ app.on('before-quit', () => {
 app.whenReady().then(bootApp);
 
 app.on('window-all-closed', () => {
+  if (app.isQuitting) {
+    app.quit();
+    return;
+  }
+  // Background mode owns the tray + global shortcut — keep the Electron
+  // process alive after the main window destroys so the user can reopen
+  // from tray. Without this gate, soft-close on Windows/Linux would fully
+  // exit because `window-all-closed` defaults to `app.quit()` there.
+  if (getBackgroundMode()) return;
   if (process.platform !== 'darwin') app.quit();
 });
 

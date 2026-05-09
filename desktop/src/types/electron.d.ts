@@ -15,6 +15,11 @@ interface ElectronAPI {
   setIgnoreMouseEvents?: (ignore: boolean, opts?: { forward?: boolean }) => void;
   setPaidStatus?: (paid: boolean) => void;
   onOverlayBlockedUnpaid?: (callback: () => void) => () => void;
+  setAgentWorking?: (working: boolean) => void;
+  onUpdateAvailable?: (callback: (info: { version: string | null }) => void) => () => void;
+  onUpdateDownloadProgress?: (callback: (progress: { percent: number }) => void) => () => void;
+  onUpdateDownloaded?: (callback: (info: { version: string | null }) => void) => () => void;
+  restartToUpdate?: () => void;
   onOverlaySessionUpdate?: (callback: (sessionId: string) => void) => () => void;
   sendOverlaySessionUpdate?: (sessionId: string) => void;
   onOverlayActivate?: (callback: (sessionId: string | null) => void) => () => void;

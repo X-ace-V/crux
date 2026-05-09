@@ -78,6 +78,30 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('overlay-blocked-unpaid', handler);
   },
 
+  // Renderer mirrors `isAgentWorking` to main so a soft-close (X) that lands
+  // mid-task can defer the backend shutdown until the response finishes.
+  setAgentWorking: (working) => ipcRenderer.send('set-agent-working', !!working),
+
+  // Auto-update lifecycle — main forwards `electron-updater` events so the
+  // TitleBar can show a "Restart to update" pill (VSCode-style). The pill's
+  // click handler invokes `restartToUpdate`, which forces install + relaunch.
+  onUpdateAvailable: (callback) => {
+    const handler = (_, info) => callback(info);
+    ipcRenderer.on('update-available', handler);
+    return () => ipcRenderer.removeListener('update-available', handler);
+  },
+  onUpdateDownloadProgress: (callback) => {
+    const handler = (_, progress) => callback(progress);
+    ipcRenderer.on('update-download-progress', handler);
+    return () => ipcRenderer.removeListener('update-download-progress', handler);
+  },
+  onUpdateDownloaded: (callback) => {
+    const handler = (_, info) => callback(info);
+    ipcRenderer.on('update-downloaded', handler);
+    return () => ipcRenderer.removeListener('update-downloaded', handler);
+  },
+  restartToUpdate: () => ipcRenderer.send('restart-to-update'),
+
   // Overlay session sync — desktop listens for session update from overlay
   onOverlaySessionUpdate: (callback) => {
     const handler = (_, sessionId) => callback(sessionId);
