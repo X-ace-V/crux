@@ -104,10 +104,10 @@ const TitleBar = ({ showTabs = true, forceLight = false }: { showTabs?: boolean;
         >
           <button
             onClick={handleRestartToUpdate}
-            className="px-2.5 h-6 text-xs font-medium rounded bg-blue-600 hover:bg-blue-500 text-white transition-colors"
+            className="px-2.5 h-6 text-xs font-medium rounded bg-blue-400 hover:bg-blue-300 text-white transition-colors"
             title="Restart Crux to install the latest update"
           >
-            Restart to update
+            Update
           </button>
         </div>
       )}
