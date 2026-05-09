@@ -296,6 +296,7 @@ export const opencodeOAuthCallbackRoute = async (
         code,
         redirect_uri: pending.redirectUri,
         client_id: pending.clientId,
+        ...(pending.clientSecret ? { client_secret: pending.clientSecret } : {}),
         code_verifier: pending.codeVerifier,
       }).toString(),
       {
@@ -326,7 +327,12 @@ export const opencodeOAuthCallbackRoute = async (
 
     return reply.redirect(authSuccessRedirect());
   } catch (err) {
-    log.error(`OpenCode OAuth token exchange failed for ${mcpId}:`, (err as Error)?.message);
+    const ax = err as any;
+    const detail = ax?.response?.data ?? ax?.message ?? String(err);
+    log.error(
+      `OpenCode OAuth token exchange failed for ${mcpId}:`,
+      typeof detail === 'string' ? detail : JSON.stringify(detail),
+    );
     return reply.redirect(authErrorRedirect('Could not exchange authorization code for tokens.'));
   }
 };
