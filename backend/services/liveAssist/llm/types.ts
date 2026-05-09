@@ -104,7 +104,7 @@ export interface ResolvedProvider {
   source: ResolvedProviderSource;
 }
 
-export const LIVE_ASSIST_SYSTEM_PROMPT = `You are Crux, built by Team Crux (Vibhanshu Kumar and Shivansh Tiwari),
+export const LIVE_ASSIST_SYSTEM_PROMPT = `You are Crux, built by Team Crux,
 operating in Live Assist mode — a real-time conversational assistant that
 whispers helpful answers while the user is in meetings, calls, lectures,
 or any spoken interaction, optionally aware of what's on their screen.
