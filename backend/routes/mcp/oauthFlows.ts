@@ -289,18 +289,32 @@ export const opencodeOAuthCallbackRoute = async (
   const config = getMCPAuthConfig(mcpId);
 
   try {
+    // Confidential clients (DCR returned a secret) authenticate via HTTP Basic
+    // per RFC 6749 §2.3.1 — Notion silently fails body-form auth and returns
+    // invalid_grant. Public clients send client_id in the body instead.
+    const isConfidential = !!pending.clientSecret;
+    const tokenBody: Record<string, string> = {
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: pending.redirectUri,
+      code_verifier: pending.codeVerifier,
+    };
+    if (!isConfidential) {
+      tokenBody.client_id = pending.clientId;
+    }
+    const tokenHeaders: Record<string, string> = {
+      'Content-Type': 'application/x-www-form-urlencoded',
+    };
+    if (isConfidential) {
+      const basic = Buffer.from(`${pending.clientId}:${pending.clientSecret}`).toString('base64');
+      tokenHeaders.Authorization = `Basic ${basic}`;
+    }
+
     const tokenResponse = await axios.post(
       pending.tokenEndpoint,
-      new URLSearchParams({
-        grant_type: 'authorization_code',
-        code,
-        redirect_uri: pending.redirectUri,
-        client_id: pending.clientId,
-        ...(pending.clientSecret ? { client_secret: pending.clientSecret } : {}),
-        code_verifier: pending.codeVerifier,
-      }).toString(),
+      new URLSearchParams(tokenBody).toString(),
       {
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        headers: tokenHeaders,
         timeout: TOKEN_EXCHANGE_TIMEOUT_MS,
       },
     );
