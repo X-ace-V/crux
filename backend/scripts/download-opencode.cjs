@@ -18,7 +18,7 @@ const os = require('os');
 const AdmZip = require('adm-zip');
 
 const REPO = process.env.OPENCODE_REPO || 'anomalyco/opencode';
-const RELEASE_TAG = process.env.OPENCODE_TAG || 'latest';
+const RELEASE_TAG = process.env.OPENCODE_TAG || 'v1.14.25';
 const FORCE = process.env.OPENCODE_FORCE_DOWNLOAD === '1';
 
 // Map: GitHub asset name → Node platform-arch folder + binary filename.
