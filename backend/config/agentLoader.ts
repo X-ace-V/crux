@@ -98,10 +98,18 @@ function validateFrontmatter(frontmatter: AgentFrontmatter, filePath: string): v
 const SDK_AGENT_IDS = ['build', 'planner'];
 
 // ── Loading ──
+// Cache because the SDK has no runtime agent-add API — once an OpenCode
+// subprocess is spawned, its agent set is frozen until restart. So mid-chat
+// `getAgentIds()` lookups can safely use the cache: a new file appearing
+// can't possibly affect an in-flight session anyway.
+//
+// We refresh only at moments where fresh data CAN matter:
+//   • `buildAgentConfig()` — runs at session spawn, the one moment a new
+//     subprocess will see the new agent set.
+//   • `getAgentDefinitions({ refresh: true })` — for the listing endpoints,
+//     so the user gets live filesystem state when they ask.
 
 let cachedDefinitions: CruxAgentDefinition[] | null = null;
-let cachedMap: Map<string, CruxAgentDefinition> | null = null;
-let cachedIds: Set<string> | null = null;
 
 // Falls back to the first .md file if <dirName>.md doesn't exist.
 function findAgentFile(dirPath: string, dirName: string): string | null {
@@ -112,26 +120,11 @@ function findAgentFile(dirPath: string, dirName: string): string | null {
   return mdFiles.length > 0 ? path.join(dirPath, mdFiles[0]) : null;
 }
 
-/**
- * Expected directory structure:
- *   .agents/
- *     build/build.md
- *     reviewer/reviewer.md
- */
-export function loadAgents(): CruxAgentDefinition[] {
-  if (cachedDefinitions) return cachedDefinitions;
-
+function readAgentsFromDisk(): CruxAgentDefinition[] {
   const agentsDir = path.resolve(PROJECT_ROOT, '.agents');
   if (!fs.existsSync(agentsDir)) {
-    // Custom agents are unavailable but the SDK-provided ones (build, planner)
-    // must still pass chat.ts:getAgentIds().has(agent) — otherwise every chat
-    // request 400s with INVALID_AGENT. Seed cachedIds with the SDK set even
-    // in this branch.
     log.warn(`.agents/ directory not found at ${agentsDir}`);
-    cachedDefinitions = [];
-    cachedMap = new Map();
-    cachedIds = new Set(SDK_AGENT_IDS);
-    return cachedDefinitions;
+    return [];
   }
 
   const entries = fs.readdirSync(agentsDir, { withFileTypes: true });
@@ -176,26 +169,36 @@ export function loadAgents(): CruxAgentDefinition[] {
     }
   }
 
-  cachedDefinitions = definitions;
-  cachedMap = new Map(definitions.map(agent => [agent.id, agent]));
-  cachedIds = new Set([...SDK_AGENT_IDS, ...definitions.map(agent => agent.id)]);
+  log.debug(`readAgentsFromDisk: ${definitions.length} from .agents/, plus SDK agents [${SDK_AGENT_IDS.join(', ')}]`);
+  return definitions;
+}
 
-  log.info(`Loaded ${definitions.length} agents from .agents/: ${definitions.map(agent => agent.id).join(', ')}`);
-  log.info(`SDK-provided agents: ${SDK_AGENT_IDS.join(', ')}`);
+/**
+ * Expected directory structure:
+ *   .agents/
+ *     build/build.md
+ *     reviewer/reviewer.md
+ *
+ * Pass `refresh: true` to bust the cache. Default is cached read.
+ */
+export function loadAgents(options: { refresh?: boolean } = {}): CruxAgentDefinition[] {
+  if (options.refresh || !cachedDefinitions) {
+    cachedDefinitions = readAgentsFromDisk();
+  }
   return cachedDefinitions;
 }
 
 // ── Exports (same API surface as previous agentRegistry) ──
 
-// Output becomes the `agent` key in OPENCODE_CONFIG_CONTENT — consumed directly by the SDK.
+// Called at session spawn — refresh so the new subprocess sees the live
+// filesystem state.
 export const buildAgentConfig = (): Record<string, AgentConfig> => {
-  const definitions = loadAgents();
+  const definitions = loadAgents({ refresh: true });
   const config: Record<string, AgentConfig> = {};
   for (const definition of definitions) {
     config[definition.id] = { ...definition.config };
   }
 
-  // Log agent config summary so we can verify what's being injected into the SDK
   for (const [id, agentConfig] of Object.entries(config)) {
     log.debug(`Config for "${id}": mode=${agentConfig.mode}, steps=${agentConfig.steps ?? '-'}, permission=${JSON.stringify(agentConfig.permission ?? {})}, prompt=${agentConfig.prompt ? agentConfig.prompt.substring(0, 60) + '...' : 'none'}`);
   }
@@ -203,16 +206,16 @@ export const buildAgentConfig = (): Record<string, AgentConfig> => {
   return config;
 };
 
-export const getAgentDefinitions = (): CruxAgentDefinition[] => {
-  return loadAgents();
+// Listing endpoints want a fresh read so users see live filesystem state.
+export const getAgentDefinitions = (options: { refresh?: boolean } = { refresh: true }): CruxAgentDefinition[] => {
+  return loadAgents(options);
 };
 
+// Mid-chat validation — cached lookup, no per-message disk I/O.
 export const getAgentDefinition = (id: string): CruxAgentDefinition | undefined => {
-  loadAgents();
-  return cachedMap!.get(id);
+  return loadAgents().find(agent => agent.id === id);
 };
 
 export const getAgentIds = (): Set<string> => {
-  loadAgents();
-  return cachedIds!;
+  return new Set([...SDK_AGENT_IDS, ...loadAgents().map(agent => agent.id)]);
 };
