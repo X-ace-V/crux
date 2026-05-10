@@ -78,8 +78,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [localSelectedFolder, setLocalSelectedFolder] = useState<{ path: string; name: string } | null>(null);
 
   const [availableMcps, setAvailableMcps] = useState<MCPInfo[]>([]);
-  const selectedMcp = coworkContext?.selectedMcp ?? null;
-  const setSelectedMcp = coworkContext?.setSelectedMcp ?? (() => {});
+  const selectedMcpIds = coworkContext?.selectedMcpIds ?? [];
+  const toggleSelectedMcp = coworkContext?.toggleSelectedMcp ?? (() => {});
   const [isCoworkPlusMenuOpen, setIsCoworkPlusMenuOpen] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isEffortMenuOpen, setIsEffortMenuOpen] = useState(false);
@@ -351,14 +351,24 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     fileInputRef.current?.click();
     setIsCoworkPlusMenuOpen(false);
   }, []);
+  // Toggle: if the MCP was already selected, deselect + disconnect; otherwise
+  // select + connect. The + menu stays open (multi-pick) so the user can keep
+  // toggling.
   const handleSelectMcp = useCallback((mcpId: string) => {
-    setIsCoworkPlusMenuOpen(false);
-    setSelectedMcp(mcpId);
-    connectMCP(mcpId, undefined, undefined, sessionId || undefined).catch((err) => {
-      console.error('[WelcomeInput] Failed to connect MCP:', err);
-      setSelectedMcp(null);
-    });
-  }, [sessionId]);
+    const wasSelected = selectedMcpIds.includes(mcpId);
+    toggleSelectedMcp(mcpId);
+    if (wasSelected) {
+      disconnectMCP(mcpId, sessionId || undefined, true).catch((err) => {
+        console.error('[WelcomeInput] Failed to disconnect MCP:', err);
+      });
+    } else {
+      connectMCP(mcpId, undefined, undefined, sessionId || undefined).catch((err) => {
+        console.error('[WelcomeInput] Failed to connect MCP:', err);
+        // Roll back the optimistic toggle on failure.
+        toggleSelectedMcp(mcpId);
+      });
+    }
+  }, [selectedMcpIds, sessionId, toggleSelectedMcp]);
 
   const handleToggleMode = useCallback(() => {
     setCoworkMode(coworkMode === 'build' ? 'plan' : 'build');
@@ -368,14 +378,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     setIsCoworkPlusMenuOpen((prev) => !prev);
   }, []);
 
-  const handleRemoveMcp = useCallback(() => {
-    if (selectedMcp) {
-      disconnectMCP(selectedMcp, sessionId || undefined, true).catch((err) => {
-        console.error('[WelcomeInput] Failed to disconnect MCP:', err);
-      });
-    }
-    setSelectedMcp(null);
-  }, [selectedMcp, sessionId]);
 
   useEffect(() => {
     const textarea = textareaRef.current;
@@ -439,7 +441,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         inputText,
         images.length > 0 ? images : undefined,
         attachments.length > 0 ? attachments : undefined,
-        selectedMcp || undefined,
+        selectedMcpIds.length > 0 ? selectedMcpIds : undefined,
         effortConfig ? reasoningEffort : undefined
       );
       setInputText('');
@@ -507,6 +509,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           onUpload={handlePlusMenuUpload}
           onSelectMcp={handleSelectMcp}
           availableMcps={availableMcps}
+          selectedMcpIds={selectedMcpIds}
         />
 
         <ModelSelectMenu
@@ -598,8 +601,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   onToggleMode={handleToggleMode}
                   onTogglePlusMenu={handleTogglePlusMenu}
                   isPlusMenuOpen={isCoworkPlusMenuOpen}
-                  selectedMcp={selectedMcp}
-                  onRemoveMcp={handleRemoveMcp}
+                  selectedMcpIds={selectedMcpIds}
                   folderName={selectedFolder?.name ?? null}
                   isFolderConnecting={!!coworkContext?.isInitializing}
                   onConnectFolder={handleFolderSelect}

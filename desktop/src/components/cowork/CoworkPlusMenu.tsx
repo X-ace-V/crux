@@ -28,8 +28,11 @@ interface CoworkPlusMenuProps {
   isOpen: boolean;
   onClose: () => void;
   onUpload: () => void;
+  // Toggles an MCP into/out of the active set. Multiple may be selected — the
+  // menu stays open between toggles so the user can pick several at once.
   onSelectMcp: (mcpId: string) => void;
   availableMcps: MCPInfo[];
+  selectedMcpIds: string[];
 }
 
 /** Light/dark icon pairs for each supported MCP. */
@@ -50,7 +53,8 @@ const CoworkPlusMenu = ({
   onClose,
   onUpload,
   onSelectMcp,
-  availableMcps
+  availableMcps,
+  selectedMcpIds,
 }: CoworkPlusMenuProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
@@ -86,9 +90,10 @@ const CoworkPlusMenu = ({
     onClose();
   };
 
+  // Multi-select: toggle and stay open. The user closes via outside click
+  // (desktop) or the explicit close button / backdrop (mobile).
   const handleMcpClick = (mcpId: string) => {
     onSelectMcp(mcpId);
-    onClose();
   };
 
   // Shared across both mobile and desktop renders
@@ -110,6 +115,7 @@ const CoworkPlusMenu = ({
         const mcpConfig = MCP_ICONS[mcp.id];
         const icon = mcpConfig ? (isDark ? mcpConfig.dark : mcpConfig.light) : null;
         const isDisabled = mcp.available === false;
+        const isSelected = selectedMcpIds.includes(mcp.id);
 
         return (
           <button
@@ -119,6 +125,7 @@ const CoworkPlusMenu = ({
             className={`
               w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
               ${isDisabled ? 'opacity-40 cursor-not-allowed' : `${textColor} ${hoverColor} cursor-pointer`}
+              ${isSelected ? (isDark ? 'bg-accent-dark-tint' : 'bg-accent-tint') : ''}
             `}
           >
             {mcpConfig?.bg ? (
@@ -128,7 +135,12 @@ const CoworkPlusMenu = ({
             ) : (
               <img src={icon || (isDark ? WebWhite : WebBlack)} alt={mcp.name} className="w-4 h-4" />
             )}
-            <span>{mcp.name}</span>
+            <span className="flex-1 text-left">{mcp.name}</span>
+            {isSelected && (
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className="shrink-0">
+                <path d="M2 6.5L4.5 9L10 3.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            )}
           </button>
         );
       })}

@@ -182,7 +182,9 @@ export interface ChatRequest {
   model?: string;
   provider?: string;
   images?: ChatImage[];
-  mcpId?: string;
+  // MCPs the user has selected for this turn — each one's tools become
+  // available to the LLM. Unselected (but connected) MCPs cost zero tokens.
+  mcpIds?: string[];
   imageModel?: string;
   variant?: string;
 }

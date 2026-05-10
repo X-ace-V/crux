@@ -229,31 +229,45 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
   // MCP selection — persisted per session via localStorage so overlay↔desktop windows share state.
   // A 'pending' key holds the selection before the first sessionId is assigned.
-  const STORAGE_KEY = 'cowork_session_mcp';
+  // New key (v2) holds string[]; old `cowork_session_mcp` (string) is legacy and ignored.
+  const STORAGE_KEY = 'cowork_session_mcps';
 
-  const readMcpMap = useCallback((): Record<string, string> => {
+  const readMcpMap = useCallback((): Record<string, string[]> => {
     try {
       const raw = userStorage.getItem(STORAGE_KEY);
       return raw ? JSON.parse(raw) : {};
     } catch { return {}; }
   }, []);
 
-  const writeMcpMap = useCallback((map: Record<string, string>) => {
+  const writeMcpMap = useCallback((map: Record<string, string[]>) => {
     try { userStorage.setItem(STORAGE_KEY, JSON.stringify(map)); } catch {}
   }, []);
 
-  const [selectedMcpState, setSelectedMcpState] = useState<string | null>(() => {
+  const [selectedMcpIdsState, setSelectedMcpIdsState] = useState<string[]>(() => {
     const sid = session.sessionId;
-    if (!sid) return null;
-    return readMcpMap()[sid] ?? null;
+    if (!sid) return [];
+    return readMcpMap()[sid] ?? [];
   });
 
-  const setSelectedMcp = useCallback((mcpId: string | null) => {
-    setSelectedMcpState(mcpId);
+  const toggleSelectedMcp = useCallback((mcpId: string) => {
+    setSelectedMcpIdsState((prev) => {
+      const next = prev.includes(mcpId)
+        ? prev.filter((id) => id !== mcpId)
+        : [...prev, mcpId];
+      const sid = session.sessionId || 'pending';
+      const map = readMcpMap();
+      if (next.length > 0) map[sid] = next;
+      else delete map[sid];
+      writeMcpMap(map);
+      return next;
+    });
+  }, [session.sessionId, readMcpMap, writeMcpMap]);
+
+  const clearSelectedMcps = useCallback(() => {
+    setSelectedMcpIdsState([]);
     const sid = session.sessionId || 'pending';
     const map = readMcpMap();
-    if (mcpId) map[sid] = mcpId;
-    else delete map[sid];
+    delete map[sid];
     writeMcpMap(map);
   }, [session.sessionId, readMcpMap, writeMcpMap]);
 
@@ -268,17 +282,17 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
     if (sid && !prev && map['pending']) {
       // First message just created a sessionId — migrate pending entry
-      const pendingMcp = map['pending'];
+      const pendingMcps = map['pending'];
       delete map['pending'];
-      map[sid] = pendingMcp;
+      map[sid] = pendingMcps;
       writeMcpMap(map);
-      setSelectedMcpState(pendingMcp);
+      setSelectedMcpIdsState(pendingMcps);
     } else if (sid) {
       // Session switch — restore from storage
-      setSelectedMcpState(map[sid] ?? null);
+      setSelectedMcpIdsState(map[sid] ?? []);
     } else {
       // No session (e.g. new chat) — clear
-      setSelectedMcpState(null);
+      setSelectedMcpIdsState([]);
     }
   }, [session.sessionId, readMcpMap, writeMcpMap]);
 
@@ -495,7 +509,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   }, [sse.resetState, session.folderName, session.sessionId, showWorkspaceToast]);
 
   const sendMessage = useCallback(
-    async (text: string, images?: ChatImage[], attachments?: Attachment[], mcpId?: string, variant?: string) => {
+    async (text: string, images?: ChatImage[], attachments?: Attachment[], mcpIds?: string[], variant?: string) => {
       if (!text.trim() && (!images || images.length === 0)) return;
 
       // Pre-send Crux Pro gate. Backend enforces this too (/api/chat returns
@@ -594,7 +608,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           selectedModel.modelName,
           selectedModel.providerId,
           images,
-          mcpId,
+          mcpIds,
           selectedImageModel || undefined,
           variant
         );
@@ -765,8 +779,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     isResuming: session.isResuming,
     coworkMode,
     setCoworkMode,
-    selectedMcp: selectedMcpState,
-    setSelectedMcp,
+    selectedMcpIds: selectedMcpIdsState,
+    toggleSelectedMcp,
+    clearSelectedMcps,
     selectedModel,
     setSelectedModel,
     availableProviders,
@@ -795,7 +810,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     sse.manualReconnect, sse.streamingText, sse.currentMessageId, sse.toolEvents,
     sse.fileDiffs, sse.thinkingSteps, sse.clearToolEvents, sse.clearFileDiffs,
     sessionScopedIsAgentWorking, isCancelling, coworkMode, setCoworkMode,
-    selectedMcpState, setSelectedMcp,
+    selectedMcpIdsState, toggleSelectedMcp, clearSelectedMcps,
     selectedModel, setSelectedModel, availableProviders, refreshProviders,
     selectedImageModel, setSelectedImageModel, connectFolder, disconnectFolder,
     sendMessage, cancelGeneration, store.saveScrollPosition, store.getScrollPosition, store.getScrollAnchor,

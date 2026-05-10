@@ -120,7 +120,7 @@ export const sendAgentMessage = async (
   model: string,
   provider: string,
   images?: ChatImage[],
-  mcpId?: string,
+  mcpIds?: string[],
   imageModel?: string,
   variant?: string
 ): Promise<ChatResponse> => {
@@ -131,7 +131,7 @@ export const sendAgentMessage = async (
     model,
     provider,
     images,
-    mcpId,
+    mcpIds,
     imageModel,
     variant,
   } as ChatRequest);

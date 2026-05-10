@@ -11,7 +11,7 @@ import FramerIcon from '../../assets/framer.svg';
 import RemotionIcon from '../../assets/remotion.png';
 import WebWhite from '../../assets/web-white.svg';
 import type { MCPInfo } from '../../types/cowork';
-import { fetchAvailableMCPs, connectMCP } from '../../api/coworkApi';
+import { fetchAvailableMCPs } from '../../api/coworkApi';
 
 const MCP_ICONS: Record<string, { icon: string; bg?: string }> = {
   github: { icon: GithubDarkIcon },
@@ -29,12 +29,15 @@ interface OverlayPlusMenuProps {
   isOpen: boolean;
   onClose: () => void;
   onUpload: () => void;
+  // Toggles an MCP into/out of the active set. Multi-select; the menu does
+  // not connect/disconnect on its own — the parent owns the lifecycle.
   onSelectMcp?: (mcpId: string) => void;
+  selectedMcpIds: string[];
   anchorRect: DOMRect | null;
   direction: 'above' | 'below';
 }
 
-const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, anchorRect, direction }: OverlayPlusMenuProps) => {
+const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpIds, anchorRect, direction }: OverlayPlusMenuProps) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [availableMcps, setAvailableMcps] = useState<MCPInfo[]>([]);
 
@@ -64,13 +67,10 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, anchorRect, d
 
   if (!isOpen || !anchorRect) return null;
 
+  // Multi-select: toggle and stay open. Parent decides connect vs disconnect
+  // based on the previous selection state.
   const handleMcpClick = (mcpId: string) => {
-    onClose();
     onSelectMcp?.(mcpId);
-    connectMCP(mcpId).catch((err) => {
-      console.error('[OverlayPlusMenu] Failed to connect MCP:', err);
-      onSelectMcp?.(null as any); // Clear on failure
-    });
   };
 
   const menuStyle: React.CSSProperties = {
@@ -110,6 +110,7 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, anchorRect, d
         const mcpConfig = MCP_ICONS[mcp.id];
         const icon = mcpConfig?.icon || WebWhite;
         const isDisabled = mcp.available === false;
+        const isSelected = selectedMcpIds.includes(mcp.id);
         return (
           <button
             key={mcp.id}
@@ -118,6 +119,7 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, anchorRect, d
             className={`
               w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
               ${isDisabled ? 'opacity-40 cursor-not-allowed' : 'text-white hover:bg-white/10 cursor-pointer'}
+              ${isSelected ? 'bg-white/15' : ''}
             `}
           >
             {mcpConfig?.bg ? (
@@ -127,7 +129,12 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, anchorRect, d
             ) : (
               <img src={icon} alt={mcp.name} className="w-4 h-4" />
             )}
-            <span>{mcp.name}</span>
+            <span className="flex-1 text-left">{mcp.name}</span>
+            {isSelected && (
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className="shrink-0">
+                <path d="M2 6.5L4.5 9L10 3.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            )}
           </button>
         );
       })}

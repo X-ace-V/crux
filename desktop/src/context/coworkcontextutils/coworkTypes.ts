@@ -40,12 +40,16 @@ export interface CoworkContextType {
   coworkMode: 'build' | 'plan';
   setCoworkMode: (mode: 'build' | 'plan') => void;
 
-  selectedMcp: string | null;
-  setSelectedMcp: (mcpId: string | null) => void;
+  // The set of MCPs the user has selected for this session. Tools from each
+  // travel with chat requests; unselected (but connected) MCPs cost zero
+  // tokens. Persisted per-session in localStorage.
+  selectedMcpIds: string[];
+  toggleSelectedMcp: (mcpId: string) => void;
+  clearSelectedMcps: () => void;
 
   connectFolder: (path: string, name: string) => Promise<void>;
   disconnectFolder: () => Promise<void>;
-  sendMessage: (text: string, images?: ChatImage[], attachments?: Attachment[], mcpId?: string, variant?: string) => Promise<void>;
+  sendMessage: (text: string, images?: ChatImage[], attachments?: Attachment[], mcpIds?: string[], variant?: string) => Promise<void>;
   cancelGeneration: () => Promise<void>;
   clearToolEvents: () => void;
   clearFileDiffs: () => void;

@@ -18,7 +18,7 @@ import { getItem as getUserStorage, setItem as setUserStorage } from '../../util
 
 import { MCP_ICONS } from '../cowork/CoworkCapsule';
 import { getToolDisplayLabel } from '../cowork/tools/getToolDisplayLabel';
-import { disconnectMCP } from '../../api/coworkApi';
+import { disconnectMCP, connectMCP } from '../../api/coworkApi';
 import PlusWhite from '../../assets/plus-white.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
@@ -117,8 +117,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     selectedImageModel,
     setSelectedImageModel,
     availableProviders,
-    selectedMcp,
-    setSelectedMcp,
+    selectedMcpIds,
+    toggleSelectedMcp,
     sessionId,
     messages,
   } = useCowork();
@@ -510,7 +510,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       inputText,
       images.length > 0 ? images : undefined,
       attachments.length > 0 ? attachments : undefined,
-      selectedMcp || undefined,
+      selectedMcpIds.length > 0 ? selectedMcpIds : undefined,
       effortConfig ? reasoningEffort : undefined
     );
     setInputText('');
@@ -760,16 +760,20 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                 applicable while listening, and the space is reclaimed for
                 the red pulsing dot + status text. */}
             {!isActive && !liveActive && (() => {
-              const mcpConfig = selectedMcp ? MCP_ICONS[selectedMcp] : null;
-              const mcpIcon = mcpConfig ? mcpConfig.dark : null;
-              const hasBg = !!mcpConfig?.bg;
+              const mcpCount = selectedMcpIds.length;
+              const MAX_VISIBLE_STACK = 3;
+              const visibleMcpIds = selectedMcpIds.slice(-MAX_VISIBLE_STACK);
+              const hiddenMcpCount = Math.max(0, mcpCount - MAX_VISIBLE_STACK);
+              // Width grows with the number of stacked icons; overlap keeps it sub-linear.
+              const stackWidthPx = mcpCount === 0
+                ? 0
+                : 8 + visibleMcpIds.length * 14 + (hiddenMcpCount > 0 ? 16 : 0);
 
               return (
-                <div className={`
-                  flex items-center h-8 rounded-full bg-white/10 shrink-0 self-start overflow-hidden
-                  transition-all duration-300 ease-[cubic-bezier(0.25,1,0.5,1)]
-                  ${selectedMcp ? 'w-17' : 'w-8'}
-                `}>
+                <div
+                  className="flex items-center h-8 rounded-full bg-white/10 shrink-0 self-start overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.25,1,0.5,1)]"
+                  style={{ width: 32 + (mcpCount > 0 ? stackWidthPx + 2 : 0) }}
+                >
                   {/* Plus button */}
                   <button
                     ref={plusBtnRef}
@@ -783,36 +787,54 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                     />
                   </button>
 
-                  {/* Divider + MCP icon section — only when MCP selected */}
-                  {selectedMcp && mcpIcon && (
+                  {/* Divider + stacked MCP icons — clicking opens the menu to manage selection */}
+                  {mcpCount > 0 && (
                     <>
                       <div className="w-[0.5px] h-4 bg-white/30 shrink-0" />
 
                       <button
-                        onClick={() => {
-                          disconnectMCP(selectedMcp, sessionId || undefined, true).catch(() => {});
-                          setSelectedMcp(null);
-                        }}
-                        className="w-8 h-8 flex items-center justify-center cursor-pointer transition-colors shrink-0 group"
-                        title={`${selectedMcp} — click to disconnect`}
+                        onClick={() => setIsPlusMenuOpen(true)}
+                        title={mcpCount === 1
+                          ? `${selectedMcpIds[0]} — click to manage`
+                          : `${mcpCount} MCPs selected — click to manage`}
+                        className="h-8 flex items-center px-2 cursor-pointer hover:bg-white/10 transition-colors shrink-0"
                       >
-                        {/* Default: MCP icon */}
-                        <span className="group-hover:hidden flex items-center justify-center">
-                          {hasBg ? (
+                        <div className="flex items-center">
+                          {visibleMcpIds.map((mcpId, idx) => {
+                            const cfg = MCP_ICONS[mcpId];
+                            const icon = cfg ? cfg.dark : PlusWhite;
+                            return (
+                              <span
+                                key={mcpId}
+                                className="relative flex items-center justify-center rounded-full"
+                                style={{
+                                  marginLeft: idx === 0 ? 0 : -8,
+                                  width: 18,
+                                  height: 18,
+                                  backgroundColor: cfg?.bg ?? 'rgba(255,255,255,0.12)',
+                                  boxShadow: '0 0 0 1.5px rgba(20,20,20,0.6)',
+                                  zIndex: idx,
+                                }}
+                              >
+                                <img src={icon} alt={mcpId} className="w-3 h-3" />
+                              </span>
+                            );
+                          })}
+                          {hiddenMcpCount > 0 && (
                             <span
-                              className="w-4.5 h-4.5 rounded flex items-center justify-center"
-                              style={{ backgroundColor: mcpConfig!.bg }}
+                              className="flex items-center justify-center text-[9px] font-semibold rounded-full bg-white/15 text-white"
+                              style={{
+                                marginLeft: -6,
+                                width: 18,
+                                height: 18,
+                                boxShadow: '0 0 0 1.5px rgba(20,20,20,0.6)',
+                                zIndex: visibleMcpIds.length,
+                              }}
                             >
-                              <img src={mcpIcon} alt={selectedMcp} className="w-3 h-3" />
+                              +{hiddenMcpCount}
                             </span>
-                          ) : (
-                            <img src={mcpIcon} alt={selectedMcp} className="w-4 h-4" />
                           )}
-                        </span>
-                        {/* Hover: X in a circle */}
-                        <span className="hidden group-hover:flex w-5.5 h-5.5 rounded-full bg-white/15 items-center justify-center">
-                          <img src={PlusWhite} alt="Disconnect" className="w-3.5 h-3.5 rotate-45" />
-                        </span>
+                        </div>
                       </button>
                     </>
                   )}
@@ -1046,7 +1068,23 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         isOpen={isPlusMenuOpen}
         onClose={handleClosePlusMenu}
         onUpload={handleUploadClick}
-        onSelectMcp={(mcpId) => setSelectedMcp(mcpId)}
+        onSelectMcp={(mcpId) => {
+          // Toggle: if already selected, deselect + disconnect; else select + connect.
+          const wasSelected = selectedMcpIds.includes(mcpId);
+          toggleSelectedMcp(mcpId);
+          if (wasSelected) {
+            disconnectMCP(mcpId, sessionId || undefined, true).catch((err) => {
+              console.error('[OverlayInputBox] Failed to disconnect MCP:', err);
+            });
+          } else {
+            connectMCP(mcpId, undefined, undefined, sessionId || undefined).catch((err) => {
+              console.error('[OverlayInputBox] Failed to connect MCP:', err);
+              // Roll back the optimistic toggle on failure.
+              toggleSelectedMcp(mcpId);
+            });
+          }
+        }}
+        selectedMcpIds={selectedMcpIds}
         anchorRect={plusBtnRef.current?.getBoundingClientRect() ?? null}
         direction={menuDirection}
       />

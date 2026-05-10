@@ -33,8 +33,10 @@ interface CoworkCapsuleProps {
   onToggleMode: () => void;
   onTogglePlusMenu: () => void;
   isPlusMenuOpen: boolean;
-  selectedMcp: string | null;
-  onRemoveMcp: () => void;
+  // Set of MCPs the user has selected for this session. 0 → no MCP slot.
+  // 1 → single icon (today's look). 2+ → stacked overlapping icons.
+  // Removal is handled by toggling in the + menu (not via a per-icon X).
+  selectedMcpIds: string[];
   folderName: string | null;
   isFolderConnecting: boolean;
   onConnectFolder: () => void;
@@ -65,18 +67,21 @@ const CoworkCapsule = ({
   onToggleMode,
   onTogglePlusMenu,
   isPlusMenuOpen,
-  selectedMcp,
-  onRemoveMcp,
+  selectedMcpIds,
   folderName,
   isFolderConnecting,
   onConnectFolder,
   onDisconnectFolder,
 }: CoworkCapsuleProps) => {
   const [isExpanded, setIsExpanded] = useState(false);
-  const [isHoveringMcp, setIsHoveringMcp] = useState(false);
   const [isHoveringFolder, setIsHoveringFolder] = useState(false);
 
   const isFolderConnected = !!folderName;
+  const mcpCount = selectedMcpIds.length;
+  // Cap how many icons we actually render in the stack — beyond this we show "+N".
+  const MAX_VISIBLE_STACK = 3;
+  const visibleMcpIds = selectedMcpIds.slice(-MAX_VISIBLE_STACK);
+  const hiddenMcpCount = Math.max(0, mcpCount - MAX_VISIBLE_STACK);
 
   // Delay expansion by one frame so the CSS transition actually animates
   useEffect(() => {
@@ -90,11 +95,14 @@ const CoworkCapsule = ({
 
   const plusIcon = isDark ? PlusWhite : PlusBlack;
 
-  // Capsule width grows: base (Plus + Mode + Folder, all w-10) → wider when MCP is selected
+  // Capsule width grows with MCP count. Each stacked icon overlaps by ~12px
+  // so the multi-select width is sub-linear: 1 → 170, 2 → 184, 3 → 198, …
   const getWidthClass = () => {
     if (!isExpanded) return 'w-10';
-    if (selectedMcp) return 'w-[170px]'; // Plus + MCP + Mode + Folder
-    return 'w-[125px]'; // Plus + Mode + Folder
+    if (mcpCount === 0) return 'w-[125px]';
+    if (mcpCount === 1) return 'w-[170px]';
+    if (mcpCount === 2) return 'w-[184px]';
+    return 'w-[210px]'; // 3+ icons (or 3 + "+N" badge) — same width
   };
 
   const contentOpacity = isExpanded ? 'opacity-100 delay-100' : 'opacity-0 duration-200';
@@ -105,9 +113,11 @@ const CoworkCapsule = ({
     return isDark ? icons.dark : icons.light;
   };
 
-  const handleMcpClose = (e: React.MouseEvent) => {
+  // Clicking the stack opens the + menu — the menu is the single source of
+  // truth for selection (toggle on/off there).
+  const handleStackClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    onRemoveMcp();
+    onTogglePlusMenu();
   };
 
   const handlePlusClick = (e: React.MouseEvent) => {
@@ -161,36 +171,61 @@ const CoworkCapsule = ({
 
           <div className={`w-[0.5px] h-5 ${dividerColor} shrink-0`} />
 
-          {/* Selected MCP icon — hovering reveals a close (X) button */}
-          {selectedMcp && (
+          {/* Selected MCPs — single icon when 1, overlapping stack when 2+.
+              Clicking opens the + menu where the user toggles selection. */}
+          {mcpCount > 0 && (
             <>
-              <div className="w-12.5 h-full flex items-center justify-center shrink-0">
-                <button
-                  onClick={handleMcpClose}
-                  onMouseEnter={() => setIsHoveringMcp(true)}
-                  onMouseLeave={() => setIsHoveringMcp(false)}
-                  className="w-full h-full flex items-center justify-center cursor-pointer"
-                >
-                  {isHoveringMcp ? (
-                    <div className={`w-6.25 h-6.25 rounded-full flex items-center justify-center ${hoverCircleBg}`}>
-                      <img src={plusIcon} alt="Close" className="w-5 h-5 transform rotate-45" />
-                    </div>
-                  ) : MCP_ICONS[selectedMcp]?.bg ? (
-                    <div
-                      className="w-5.5 h-5.5 rounded-md flex items-center justify-center"
-                      style={{ backgroundColor: MCP_ICONS[selectedMcp].bg }}
+              <button
+                onClick={handleStackClick}
+                title={mcpCount === 1
+                  ? `${selectedMcpIds[0]} — click to manage`
+                  : `${mcpCount} MCPs selected — click to manage`}
+                className="h-full flex items-center justify-center shrink-0 cursor-pointer hover:opacity-80 transition-opacity"
+                style={{
+                  paddingLeft: 8,
+                  paddingRight: 8,
+                  // Reserve enough horizontal space for the overlapping icons.
+                  width: 28 + (visibleMcpIds.length - 1) * 14 + (hiddenMcpCount > 0 ? 22 : 0),
+                }}
+              >
+                <div className="flex items-center">
+                  {visibleMcpIds.map((mcpId, idx) => {
+                    const mcpConfig = MCP_ICONS[mcpId];
+                    const icon = getMcpIcon(mcpId);
+                    return (
+                      <span
+                        key={mcpId}
+                        className="relative flex items-center justify-center rounded-full"
+                        style={{
+                          marginLeft: idx === 0 ? 0 : -8,
+                          width: 22,
+                          height: 22,
+                          backgroundColor: mcpConfig?.bg ?? (isDark ? '#212121' : '#FFFFFF'),
+                          // Outline so overlapping icons read as separate.
+                          boxShadow: `0 0 0 1.5px ${isDark ? '#1a1a1a' : '#ffffff'}`,
+                          zIndex: idx,
+                        }}
+                      >
+                        <img src={icon} alt={mcpId} className="w-3.5 h-3.5" />
+                      </span>
+                    );
+                  })}
+                  {hiddenMcpCount > 0 && (
+                    <span
+                      className={`flex items-center justify-center text-[10px] font-semibold rounded-full ${isDark ? 'bg-[#212121] text-white' : 'bg-white text-black'}`}
+                      style={{
+                        marginLeft: -6,
+                        width: 22,
+                        height: 22,
+                        boxShadow: `0 0 0 1.5px ${isDark ? '#1a1a1a' : '#ffffff'}`,
+                        zIndex: visibleMcpIds.length,
+                      }}
                     >
-                      <img src={getMcpIcon(selectedMcp)} alt={selectedMcp} className="w-3.5 h-3.5" />
-                    </div>
-                  ) : (
-                    <img
-                      src={getMcpIcon(selectedMcp)}
-                      alt={selectedMcp}
-                      className="w-5 h-5"
-                    />
+                      +{hiddenMcpCount}
+                    </span>
                   )}
-                </button>
-              </div>
+                </div>
+              </button>
 
               <div className={`w-[0.5px] h-5 ${dividerColor} shrink-0`} />
             </>
