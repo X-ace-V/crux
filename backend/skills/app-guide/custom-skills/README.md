@@ -2,9 +2,11 @@
 
 A custom skill is a `SKILL.md` file (optionally bundled in a `.zip` with helper scripts) that extends what Crux can do. Skills are auto-loaded and become available to the agent at runtime.
 
-## SKILL.md format
+## SKILL.md format — STRICT, DO NOT IMPROVISE
 
-Every skill file must open with YAML frontmatter, followed by a Markdown body:
+Skill files are validated server-side by `validateSkillMd`. The format below is mandatory — uploads with markdown headings (`## Name`, `## Description`) instead of YAML frontmatter are rejected with `400`.
+
+### The exact template (copy-paste this, fill in values)
 
 ```markdown
 ---
@@ -17,11 +19,25 @@ description: One sentence describing what this skill does and when to use it.
 Body in Markdown — instructions, references, examples.
 ```
 
+### What the validator checks
+
+The file MUST start with `---` on the very first line. Then YAML key:value pairs. Then a closing `---`. Then the markdown body.
+
 **Required fields:**
-- `name` — lowercase, hyphens only, matches the directory name (`^[a-z0-9]+(-[a-z0-9]+)*$`)
-- `description` — single line, plain text. Multi-line descriptions are not parsed correctly by the loader.
+- `name` — lowercase, hyphens only (`^[a-z0-9]+(-[a-z0-9]+)*$`). Becomes the skill id (slugified).
+- `description` — **single line**, plain text. Multi-line descriptions don't parse correctly.
 
 The body can be any Markdown.
+
+### Common mistakes that break validation
+
+| Mistake | Result |
+|---------|--------|
+| File starts with `# Skill Name` (no `---`) | `400` "SKILL.md must start with YAML frontmatter" |
+| Missing `name:` line | `400` "must include a name field" |
+| Missing `description:` line | `400` "must include a description field" |
+| `description:` on line 1, value on line 2 (multi-line) | Description parses as empty → skill loads with no description |
+| `name: My Skill Name` (capitalized / spaces) | Slugified to `my-skill-name` — works but unexpected |
 
 ## Guide mode — adding a skill via Settings
 
@@ -92,8 +108,9 @@ When the user asks Crux to add a custom skill on their behalf:
 1. Confirm the skill **name** (or derive a slug from a topic the user gave).
 2. Confirm a one-line **description**.
 3. Ask whether the scope should be **global** or **project**. If project, call `GET /api/skills/projects` and ask which project(s) to include.
-4. Compose the `SKILL.md` (frontmatter + body).
-5. Call `POST /api/skills/custom` with the file as a `Buffer` and the chosen scope/projects.
-6. Confirm success to the user with the returned `skill.id`.
+4. Compose the `SKILL.md` using the **strict template above**. The file must start with `---`, have `name:` and `description:` (single-line), and a closing `---` before the body. Do not write the skill as plain markdown headings.
+5. Self-check: read your composed content, confirm it starts with `---` on line 1 and the frontmatter has both required keys.
+6. Call `POST /api/skills/custom` with the file as a `Buffer` and the chosen scope/projects. The server validates the frontmatter; a `400` means the format is wrong — fix and retry, don't tell the user it succeeded.
+7. Confirm success to the user with the returned `skill.id`.
 
 Mirror this confirm-then-act pattern for edits (`PUT`) and deletions (`DELETE`).

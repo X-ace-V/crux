@@ -49,11 +49,11 @@ Use this when the MCP server has a public URL.
 
 Click **Add**.
 
-### Advanced mode (local command-based MCPs)
+### Advanced mode (local command-based MCPs) — STRICT JSON FORMAT
 
 Use this when the MCP runs as a local subprocess (`npx`, `node`, etc.).
 
-Paste a JSON config in the standard `mcpServers` shape:
+**The JSON shape is mandatory** — parser rejects anything that doesn't match the `mcpServers` envelope.
 
 ```json
 {
@@ -69,7 +69,12 @@ Paste a JSON config in the standard `mcpServers` shape:
 }
 ```
 
-Only the **first** server entry is used. The key (`server-name`) becomes both the connector name and the id.
+Rules:
+- Top-level key MUST be `mcpServers`. Not `servers`, not `mcp`, not the bare server name.
+- The server-name key becomes both the connector name and the id (slugified).
+- Only the **first** server entry is used. Don't paste multiple — they'll be silently ignored.
+- `command` (string) is required. `args` (array of strings) and `env` (object of string→string) are optional.
+- Don't add fields the parser doesn't expect (e.g. `type`, `enabled`, `oauth`) — they're ignored at this surface and may cause confusion.
 
 Click **Add**.
 
@@ -129,16 +134,16 @@ Body: `{ sessionId?, sessionOnly? }`. With `sessionOnly: true`, only the current
 ## Agent-mode workflows
 
 ### Add a custom remote MCP
-1. Confirm the **name** and **URL** with the user.
+1. Confirm the **name** and **URL** with the user. URL must start with `http://` or `https://`.
 2. Ask if any **environment variables** are needed (e.g. for auth headers).
-3. `POST /api/mcp/custom` with `{ name, url, env? }`.
+3. `POST /api/mcp/custom` with `{ name, url, env? }`. Server returns `409` if the slugified name collides — pick a different name and retry, don't tell the user it succeeded.
 4. Then `POST /api/mcp/:id/connect` to bring it online.
 5. Confirm to the user with the returned `id`.
 
 ### Add a custom local-command MCP
-1. Confirm the **command**, **args**, and any **env vars**.
+1. Confirm the **command** (string, e.g. `"npx"`), **args** (array of strings), and any **env vars** (object).
 2. Confirm a **name** for it.
-3. `POST /api/mcp/custom` with `{ name, command, args, env? }`.
+3. `POST /api/mcp/custom` with `{ name, command, args, env? }`. Same `409` rule applies.
 4. Then `POST /api/mcp/:id/connect`.
 5. Confirm.
 
