@@ -180,21 +180,10 @@ export const connectMCPRoute = async (
   try {
     const alreadyConnected = await isConnectorConnected(userId, id);
 
-    // Fast path: if this MCP is already the active one, skip all expensive operations
-    if (activeSession.activeMcpId === id && alreadyConnected) {
-      log.debug(`${id} is already the active MCP, skipping re-connect`);
+    // Fast path: if this MCP is already in the active set, skip all expensive operations
+    if (activeSession.activeMcpIds.has(id) && alreadyConnected) {
+      log.debug(`${id} is already in the active set, skipping re-connect`);
       return { success: true, mcpId: id, connected: {} };
-    }
-
-    // Disconnect the previous active MCP before connecting a different one
-    if (activeSession.activeMcpId && activeSession.activeMcpId !== id) {
-      try {
-        await client.mcp.disconnect({ path: { name: activeSession.activeMcpId } });
-        log.info(`Disconnected previous active: ${activeSession.activeMcpId}`);
-      } catch {
-        // Ignore — may not be connected
-      }
-      activeSession.activeMcpId = null;
     }
 
     // First-time: probe URL before registering to catch stale/invalid endpoints early
@@ -314,7 +303,7 @@ export const connectMCPRoute = async (
       path: { name: id },
     });
 
-    activeSession.activeMcpId = id;
+    activeSession.activeMcpIds.add(id);
     activeSession.connectedMcpIds.add(id);
     await markConnectorConnected(userId, id);
 
@@ -381,9 +370,7 @@ export const disconnectMCPRoute = async (
     if (client && resolvedSession) {
       await client.mcp.disconnect({ path: { name: id } });
 
-      if (resolvedSession.activeMcpId === id) {
-        resolvedSession.activeMcpId = null;
-      }
+      resolvedSession.activeMcpIds.delete(id);
       resolvedSession.connectedMcpIds.delete(id);
 
       const mcpConfig = getMCPAuthConfig(id);

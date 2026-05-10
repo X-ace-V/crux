@@ -667,13 +667,15 @@ const handleMcpCommand = async (
       }
     }
 
-    if (sessionState.activeMcpId && sessionState.activeMcpId !== mcpId) {
-      const prevMcpId = sessionState.activeMcpId;
+    // Channels stay single-active — UI is too constrained for multi-pick.
+    // Disconnect anything else currently selected before connecting the new one.
+    for (const prevMcpId of Array.from(sessionState.activeMcpIds)) {
+      if (prevMcpId === mcpId) continue;
       try {
         await client.mcp.disconnect({ path: { name: prevMcpId } });
       } catch { /* ignore */ }
       sessionState.connectedMcpIds.delete(prevMcpId);
-      sessionState.activeMcpId = null;
+      sessionState.activeMcpIds.delete(prevMcpId);
     }
 
     // Use per-session check (not DB) — each OpenCode server is fresh and
@@ -684,7 +686,7 @@ const handleMcpCommand = async (
 
     await client.mcp.connect({ path: { name: mcpId } });
 
-    sessionState.activeMcpId = mcpId;
+    sessionState.activeMcpIds.add(mcpId);
     sessionState.connectedMcpIds.add(mcpId);
     await markConnectorConnected(channelUserId, mcpId);
 

@@ -91,7 +91,11 @@ export interface SessionState {
   isSandboxMode: boolean;
   folderPath: string | null;
   sandboxPath: string | null;
-  activeMcpId: string | null;
+  // Set of MCPs the user has selected for this session. Their tool definitions
+  // travel with each LLM request — unselected (but connected) MCPs cost zero
+  // tokens. Multi-select on the web; channels still effectively use a single
+  // entry by clearing+adding.
+  activeMcpIds: Set<string>;
   connectedMcpIds: Set<string>;
   currentModel: string;
   currentProvider: string;
@@ -168,7 +172,7 @@ export const createSessionState = (
   isSandboxMode,
   folderPath,
   sandboxPath,
-  activeMcpId: null,
+  activeMcpIds: new Set(),
   connectedMcpIds: new Set(),
   currentModel: '',
   currentProvider: '',
@@ -214,7 +218,6 @@ export interface State {
   sdkToDbMessageId: Map<string, string>;
   isSandboxMode: boolean;
   currentFolderPath: string | null;
-  activeMcpId: string | null;
   currentModel: string;
   currentProvider: string;
   currentImageModel: string;
@@ -251,8 +254,6 @@ const readLegacyStateProperty = (property: string, fallbackSession?: SessionStat
       return fallbackSession?.isSandboxMode ?? true;
     case 'currentFolderPath':
       return fallbackSession?.folderPath ?? null;
-    case 'activeMcpId':
-      return fallbackSession?.activeMcpId ?? null;
     case 'currentModel':
       return fallbackSession?.currentModel ?? '';
     case 'currentProvider':
@@ -285,9 +286,6 @@ const writeLegacyStateProperty = (property: string, value: unknown, fallbackSess
       return;
     case 'currentFolderPath':
       if (fallbackSession) fallbackSession.folderPath = value as string | null;
-      return;
-    case 'activeMcpId':
-      if (fallbackSession) fallbackSession.activeMcpId = value as string | null;
       return;
     case 'currentModel':
       if (fallbackSession) fallbackSession.currentModel = value as string;

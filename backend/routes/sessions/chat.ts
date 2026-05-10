@@ -49,6 +49,48 @@ const FETCH_FAILED_WATCHDOG_MS = 90_000;
 // ── Timing ──
 const LOCAL_MCP_TIMEOUT_MS = 300_000;
 
+// Drop MCPs the user previously selected but didn't pick for *this* turn.
+// `client.mcp.disconnect` only closes the transport — the SDK keeps the tool
+// schemas in its tool list, so the LLM still sees them and can call them
+// (which silently re-opens the transport). To actually take an MCP out of
+// the LLM's view we re-`add` it with `enabled: false`. Called every chat
+// turn so the SDK state always matches the user's current selection.
+async function reconcileActiveMcps(sessionState: SessionState, requestedMcpIds: string[]): Promise<void> {
+  if (!sessionState.client) return;
+  const requested = new Set(requestedMcpIds);
+
+  for (const id of Array.from(sessionState.connectedMcpIds)) {
+    if (requested.has(id)) continue;
+
+    const authConfig = getMCPAuthConfig(id);
+    if (!authConfig) continue;
+
+    try {
+      // Close the transport first; failures here are usually "already closed".
+      await sessionState.client.mcp.disconnect({ path: { name: id } }).catch(() => {});
+
+      // Re-register with enabled:false so the SDK drops the tool schemas.
+      // We need a complete config (type + url/command) — `enabled:false` alone isn't enough.
+      const isLocal = authConfig.type === 'local';
+      const disabledConfig: any = {
+        enabled: false,
+        ...(isLocal
+          ? { type: 'local', command: authConfig.command || [] }
+          : { type: 'remote', url: authConfig.url || 'about:blank', oauth: false }),
+      };
+      await sessionState.client.mcp.add({
+        body: { name: id, config: disabledConfig },
+      });
+
+      sessionState.connectedMcpIds.delete(id);
+      sessionState.activeMcpIds.delete(id);
+      log.info(`Reconcile: disabled ${id} for this turn (not in mcpIds)`);
+    } catch (err) {
+      log.warn(`Reconcile: failed to disable ${id}: ${(err as Error)?.message}`);
+    }
+  }
+}
+
 async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Promise<void> {
   if (!sessionState.client) return;
 
@@ -90,7 +132,7 @@ async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Pr
 
   await sessionState.client.mcp.connect({ path: { name: mcpId } });
   sessionState.connectedMcpIds.add(mcpId);
-  sessionState.activeMcpId = mcpId;
+  sessionState.activeMcpIds.add(mcpId);
   log.debug(`Connected MCP on-demand: ${mcpId}`);
 
   const opcSessionId = sessionState.opencodeSession?.id;
@@ -129,7 +171,9 @@ interface ChatBody {
   model?: string;
   provider?: string;
   sessionId: string;
-  mcpId?: string;
+  // MCPs the user has selected for this turn. Each one's tools become
+  // available to the LLM; unselected (but connected) MCPs cost zero tokens.
+  mcpIds?: string[];
   imageModel?: string;  // 'gemini' | 'openai' — user's preferred image gen model
   variant?: string;     // Reasoning effort level — passed to OpenCode session.prompt()
 }
@@ -274,7 +318,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     agent = 'build',
     model,
     provider,
-    mcpId,
+    mcpIds = [],
     imageModel,
     variant,
   } = req.body;
@@ -341,11 +385,14 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           log.debug(`createSession on boot-adopt skipped: ${(err as Error)?.message}`);
         }
 
-        if (mcpId && activeState.client) {
-          try {
-            await connectMcpIfNeeded(activeState, mcpId);
-          } catch (err) {
-            log.warn(`Failed to connect MCP ${mcpId}:`, err);
+        if (activeState.client) {
+          await reconcileActiveMcps(activeState, mcpIds);
+          for (const id of mcpIds) {
+            try {
+              await connectMcpIfNeeded(activeState, id);
+            } catch (err) {
+              log.warn(`Failed to connect MCP ${id}:`, err);
+            }
           }
         }
       }
@@ -394,11 +441,14 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
         startEventListener(newState);
 
-        if (mcpId && newState.client) {
-          try {
-            await connectMcpIfNeeded(newState, mcpId);
-          } catch (err) {
-            log.warn(`Failed to connect MCP ${mcpId}:`, err);
+        if (newState.client) {
+          await reconcileActiveMcps(newState, mcpIds);
+          for (const id of mcpIds) {
+            try {
+              await connectMcpIfNeeded(newState, id);
+            } catch (err) {
+              log.warn(`Failed to connect MCP ${id}:`, err);
+            }
           }
         }
 
@@ -531,11 +581,14 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       },
     ]);
 
-    if (mcpId && activeState.client) {
-      try {
-        await connectMcpIfNeeded(activeState, mcpId);
-      } catch (err) {
-        log.warn(`Failed to connect MCP ${mcpId}:`, err);
+    if (activeState.client) {
+      await reconcileActiveMcps(activeState, mcpIds);
+      for (const id of mcpIds) {
+        try {
+          await connectMcpIfNeeded(activeState, id);
+        } catch (err) {
+          log.warn(`Failed to connect MCP ${id}:`, err);
+        }
       }
     }
 
@@ -550,7 +603,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       agent,
       source: 'main',
       images: images?.length || 0,
-      mcp_id: mcpId || null,
+      mcp_ids: mcpIds.length > 0 ? mcpIds : null,
       is_first_message: isFirstMessage,
     }, {
       user_id: activeState.userId || null,
