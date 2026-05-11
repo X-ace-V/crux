@@ -310,5 +310,52 @@ export const mergeConsecutiveAgentMessages = (messages: Message[]): Message[] =>
       status: prev.status === 'interrupted' || msg.status === 'interrupted' ? 'interrupted' : prev.status,
     };
   }
-  return out;
+  // After merging, re-derive subagent attribution across the combined blocks.
+  // The per-message attribution in `buildInlineBlocksFromParts` can only see
+  // task tools and text inside ONE stored message — and subagent text lives
+  // in its OWN stored message, separate from the main agent's stored message
+  // that contains the spawning task tools. So labels go missing on resume
+  // until we replay the FIFO claim on the merged inlineBlocks here.
+  return out.map(m => {
+    if (m.role !== 'agent' || !m.inlineBlocks) return m;
+    return { ...m, inlineBlocks: reAttributeSubagents(m.inlineBlocks) };
+  });
+};
+
+/** FIFO replay of subagent attribution over a flat list of merged inline
+ *  blocks. Each `task` tool item queues its `subagent_type`; each unlabeled
+ *  text block claims the next pending name. Already-labeled text blocks pass
+ *  through untouched and do NOT consume the queue, so per-message attribution
+ *  that succeeded inside a single stored message still wins. */
+const reAttributeSubagents = (blocks: InlineBlock[]): InlineBlock[] => {
+  const pending: string[] = [];
+  return blocks.map(block => {
+    if (block.type === 'tools') {
+      for (const item of block.items) {
+        if (item.name === 'task' && item.input) {
+          const inp = item.input as Record<string, any>;
+          const subagentName =
+            (typeof inp.subagent_type === 'string' && inp.subagent_type) ||
+            (typeof inp.subagentType === 'string' && inp.subagentType) ||
+            (typeof inp.agentName === 'string' && inp.agentName) ||
+            (typeof inp.agent === 'string' && inp.agent) ||
+            (typeof inp.subagent === 'string' && inp.subagent) ||
+            undefined;
+          if (subagentName) pending.push(subagentName);
+        }
+      }
+      return block;
+    }
+    if (block.type === 'text' && !block.agentName && pending.length > 0) {
+      const claimed = pending.shift()!;
+      const info = getAgentInfo(claimed);
+      return {
+        ...block,
+        agentName: claimed,
+        agentDisplayName: info.displayName,
+        agentColor: info.color,
+      };
+    }
+    return block;
+  });
 };
