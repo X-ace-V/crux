@@ -378,6 +378,14 @@ try {
   log.startup(`Running on http://127.0.0.1:${PORT}`);
   event.record('server.started', { mode: NODE_ENV, version: APP_VERSION, port: PORT, runtime: 'local' });
 
+  // Pre-register the mcp-chrome-bridge native messaging host on boot so the
+  // first browser-extension chat doesn't pay the ~15s registration cost on
+  // the cold path. Best-effort: a failure here only means the first prompt
+  // does the registration lazily, same as before.
+  void import('./services/mcp/chromeBridge.js')
+    .then((m) => m.startChromeBridge())
+    .catch((err) => log.warn('chrome-bridge pre-register failed:', err?.message || err));
+
   onUserActivated((username) => {
     // First-login per-user catch-up runs on demand in the hosted entry too;
     // same hook here so session summaries get drained without a boot scan.

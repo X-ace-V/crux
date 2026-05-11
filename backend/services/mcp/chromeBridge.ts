@@ -25,7 +25,11 @@ const DEFAULT_BRIDGE_WAIT_INTERVAL_MS = 500;
 const getNativeHostManifestPath = (): string => {
   const homeDirectory = os.homedir();
   if (IS_WINDOWS) {
-    return '';
+    // mcp-chrome-bridge writes per-user manifests under %APPDATA% (it also adds
+    // an HKCU registry pointer there) — the JSON file's existence is enough to
+    // skip re-registration. Mirrors browser-config.js in the bridge package.
+    const appData = process.env.APPDATA || path.join(homeDirectory, 'AppData', 'Roaming');
+    return path.join(appData, 'Google', 'Chrome', 'NativeMessagingHosts', 'com.chromemcp.nativehost.json');
   }
   if (process.platform === 'darwin') {
     return path.join(homeDirectory, 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts', 'com.chromemcp.nativehost.json');
@@ -71,15 +75,31 @@ export const checkBridgeHealth = async (): Promise<{
   return { bridgeRunning: true, extensionConnected: true };
 };
 
+/** Resolve the node executable used to run mcp-chrome-bridge's register CLI.
+ *  Packaged Electron installs do not ship a system `node`, so falling back to
+ *  PATH lookup fails silently with ENOENT and the user ends up without a
+ *  native host registered. Detect Electron and re-use its own runtime via the
+ *  ELECTRON_RUN_AS_NODE flag — process.execPath is the Electron binary in that
+ *  case, and the flag tells it to behave as plain Node. */
+const resolveNodeExecutable = (): { command: string; env: NodeJS.ProcessEnv } => {
+  const env = { ...process.env };
+  if (process.versions.electron) {
+    env.ELECTRON_RUN_AS_NODE = '1';
+    return { command: process.execPath, env };
+  }
+  return { command: 'node', env };
+};
+
 export const registerNativeHost = (): Promise<void> => {
   if (hasRegisteredNativeHost) return Promise.resolve();
 
   return new Promise((resolve) => {
     const chromeBridgeCliPath = path.resolve(PROJECT_ROOT, 'node_modules', 'mcp-chrome-bridge', 'dist', 'cli.js');
+    const { command, env } = resolveNodeExecutable();
 
     log.info('Registering native messaging host...');
 
-    execFile('node', [chromeBridgeCliPath, 'register', '--detect'], { timeout: NATIVE_HOST_REGISTER_TIMEOUT_MS }, (error, stdout, stderr) => {
+    execFile(command, [chromeBridgeCliPath, 'register', '--detect'], { timeout: NATIVE_HOST_REGISTER_TIMEOUT_MS, env }, (error, stdout, stderr) => {
       if (stdout) log.debug(stdout.replace(/\x1b\[[0-9;]*m/g, '').trim());
       if (stderr) log.warn(stderr.trim());
 
