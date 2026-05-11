@@ -27,10 +27,12 @@ export interface SessionLiveState {
   sessionTitle: string | null;
   isLoading: boolean;
 
-  // SSE accumulation state (per-session, replaces shared refs)
+  // SSE text accumulation: keyed by `${messageId}::${partId}` so parallel
+  // subagents (each with their own messageId) accumulate independently and
+  // interleaved events are idempotent — re-emitting an existing key just
+  // replaces that part's text, never freezes/appends.
   textParts: Map<string, string>;
-  currentTextMessageId: string | null;
-  previousStreamsText: string;
+  textPartOrder: string[];
   currentReasoning: {
     messageId: string;
     currentHeader: string | null;
@@ -40,10 +42,26 @@ export interface SessionLiveState {
   // Inline block accumulation state
   inlineBlocks: InlineBlock[];
   lastBlockType: 'reasoning' | 'tools' | 'text' | 'agent_switch' | null;
-  frozenTextContents: string[];
 
   // Active agent tracking
   activeAgent: string | null;
+
+  // messageId → subagent name. Populated from agent_switch / agent_subtask
+  // events AND from `task` tool calls (when the backend doesn't emit explicit
+  // subtask events). Consulted when a text event arrives so the resulting
+  // text inline block can be stamped with the subagent's identity (rendered
+  // as a colored label above the block in InlineSteps). Messages absent from
+  // this map belong to the main agent and render without a label.
+  messageIdToAgent: Map<string, string>;
+
+  // FIFO of subagent names that have been spawned (via `task` tool call) but
+  // haven't yet been linked to a streaming text messageId. When a text event
+  // arrives with a messageId not already in `messageIdToAgent`, the first
+  // pending subagent is claimed and the mapping is recorded. Works correctly
+  // when subagents emit text in spawn order; for fully interleaved parallel
+  // emission attribution can drift, but at minimum every text block gets a
+  // colored label rather than none.
+  pendingSubagents: string[];
 
   // Per-session model selection (restored on tab switch)
   selectedModel: SelectedModel | null;
@@ -60,19 +78,25 @@ export interface ScrollAnchor {
 
 const STREAM_SEPARATOR = '\n\n---\n\n';
 
-// Agent metadata for inline UI rendering (colors + display names)
-const AGENT_INFO: Record<string, { displayName: string; color: string }> = {
-  build: { displayName: 'Build', color: '#3B82F6' },
-  planner: { displayName: 'Planner', color: '#10B981' },
-  reviewer: { displayName: 'Code Reviewer', color: '#F59E0B' },
-  simplifier: { displayName: 'Simplifier', color: '#8B5CF6' },
-  researcher: { displayName: 'Researcher', color: '#06B6D4' },
-  debugger: { displayName: 'Debugger', color: '#EF4444' },
-  finance: { displayName: 'Finance Analyst', color: '#D97706' },
+// Agent metadata for inline UI rendering (colors + display names).
+// Colors are deliberately bright (Tailwind 400-weight palette) so subagent
+// attribution stands out against the dark chat background even at a glance.
+export const AGENT_INFO: Record<string, { displayName: string; color: string }> = {
+  build: { displayName: 'Build', color: '#60A5FA' },           // blue-400
+  planner: { displayName: 'Planner', color: '#34D399' },        // emerald-400
+  reviewer: { displayName: 'Code Reviewer', color: '#FBBF24' }, // amber-400
+  simplifier: { displayName: 'Simplifier', color: '#A78BFA' },  // violet-400
+  researcher: { displayName: 'Researcher', color: '#22D3EE' },  // cyan-400
+  debugger: { displayName: 'Debugger', color: '#FB7185' },      // rose-400
+  finance: { displayName: 'Finance Analyst', color: '#FB923C' },// orange-400
 };
 
-function getAgentInfo(agentName: string): { displayName: string; color: string } {
-  return AGENT_INFO[agentName] || { displayName: agentName, color: '#6B7280' };
+// Unknown subagents (and the catch-all "general") get a bright fuchsia
+// instead of the previous dull gray, so even unmapped agents stay visible.
+const FALLBACK_AGENT_COLOR = '#E879F9'; // fuchsia-400
+
+export function getAgentInfo(agentName: string): { displayName: string; color: string } {
+  return AGENT_INFO[agentName] || { displayName: agentName, color: FALLBACK_AGENT_COLOR };
 }
 
 function createEmptyState(): SessionLiveState {
@@ -88,13 +112,13 @@ function createEmptyState(): SessionLiveState {
     sessionTitle: null,
     isLoading: false,
     textParts: new Map(),
-    currentTextMessageId: null,
-    previousStreamsText: '',
+    textPartOrder: [],
     currentReasoning: null,
     inlineBlocks: [],
     lastBlockType: null,
-    frozenTextContents: [],
     activeAgent: null,
+    messageIdToAgent: new Map(),
+    pendingSubagents: [],
     selectedModel: null,
     scrollPosition: -1, // -1 means "scroll to bottom" (fresh session)
     scrollAnchor: null,
@@ -225,17 +249,15 @@ function extractToolInput(data: SSEAgentToolEvent): Record<string, any> | undefi
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
-/** Build accumulated text from a session's textParts + previousStreamsText */
+/** Build accumulated text by joining all text parts in first-seen order.
+ *  Each part is keyed by `${messageId}::${partId}` so events from parallel
+ *  subagents update independent slots; the join is the user-visible message
+ *  body (also what the copy button copies). */
 function buildAccumulatedText(s: SessionLiveState): string {
-  const allPartIds = Array.from(s.textParts.keys()).sort();
-  const currentStreamText = allPartIds
-    .map(id => s.textParts.get(id))
-    .filter(Boolean)
+  return s.textPartOrder
+    .map(key => s.textParts.get(key))
+    .filter((t): t is string => !!t)
     .join('\n\n');
-
-  return s.previousStreamsText
-    ? s.previousStreamsText + STREAM_SEPARATOR + currentStreamText
-    : currentStreamText;
 }
 
 // --- Message-building helpers (imperative, replaces the 5 useEffects) ---
@@ -647,30 +669,22 @@ function reopenLastAgentMessage(s: SessionLiveState): boolean {
   // after them rather than starting an empty list.
   s.inlineBlocks = lastMsg.inlineBlocks ? [...lastMsg.inlineBlocks] : [];
 
-  // Seed previousStreamsText with the prior accumulated content so subsequent
-  // text events extend it (the existing multi-stream-within-turn mechanism).
-  // Once a real text event arrives, streamingText becomes
-  //   previousStreamsText + STREAM_SEPARATOR + new-part-text
-  // and message.content (used by the copy button) ends up holding the full
-  // prior+resumed text — which is exactly what we want copy to grab.
-  const priorContent = lastMsg.content || '';
-  s.previousStreamsText = priorContent;
-  s.streamingText = priorContent;
+  // Rebuild text-part accumulators from the carried-over text inline blocks
+  // (each one has a stable `key = ${messageId}::${partId}`). Subsequent text
+  // events with a known key will update the matching block in place; events
+  // with a new key will append a new block. This means resumed streams from
+  // the SAME (messageId, partId) continue cleanly without duplication.
+  s.textParts = new Map();
+  s.textPartOrder = [];
+  for (const blk of s.inlineBlocks) {
+    if (blk.type === 'text' && blk.key) {
+      s.textParts.set(blk.key, blk.content);
+      s.textPartOrder.push(blk.key);
+    }
+  }
+  s.streamingText = buildAccumulatedText(s);
 
-  // Freeze the prior content so the "first text block of the resumed
-  // sub-stream" gets only the NEW text via streamingText.slice(frozenTotal.length).
-  // Without this, the new text block would re-include all prior content and
-  // visually duplicate it on top of the carried-over inline blocks.
-  // STREAM_SEPARATOR is the separator buildAccumulatedText injects between
-  // previousStreamsText and currentStreamText — include it in the freeze so
-  // the slice math lines up.
-  s.frozenTextContents = priorContent ? [priorContent + STREAM_SEPARATOR] : [];
-  s.textParts.clear();
-  s.currentTextMessageId = null;
-
-  // lastBlockType = null forces the next event (whatever its type) to push a
-  // FRESH block rather than updating the prior turn's last block in-place and
-  // overwriting its content.
+  // No assumption about the next block type — let the next event decide.
   s.lastBlockType = null;
   s.currentMessageId = null;
   s.currentReasoning = null;
@@ -883,28 +897,18 @@ export const useSessionStore = () => {
 
     const messageId = data.messageId || 'unknown';
     const partId = data.id;
+    const partKey = partId ? `${messageId}::${partId}` : null;
 
-    // Handle messageId transitions (multiple streams within one turn)
-    if (s.currentTextMessageId !== null && s.currentTextMessageId !== messageId) {
-      const currentPartIds = Array.from(s.textParts.keys()).sort();
-      const currentText = currentPartIds
-        .map(id => s.textParts.get(id))
-        .filter(Boolean)
-        .join('\n\n');
-
-      if (currentText) {
-        s.previousStreamsText = s.previousStreamsText
-          ? s.previousStreamsText + STREAM_SEPARATOR + currentText
-          : currentText;
+    // Idempotent text accumulation: each (messageId, partId) has its own slot.
+    // Re-emitting the same key replaces the slot's text; events from a different
+    // messageId (parallel subagents) get a new slot — never a clear, never a
+    // freeze. This is what kills the "duplicated mid-sentence snapshots" bug
+    // that the old messageId-transition freeze produced under parallel streams.
+    if (partKey && data.text) {
+      if (!s.textParts.has(partKey)) {
+        s.textPartOrder = [...s.textPartOrder, partKey];
       }
-      s.textParts.clear();
-      s.currentTextMessageId = messageId;
-    } else if (s.currentTextMessageId === null) {
-      s.currentTextMessageId = messageId;
-    }
-
-    if (partId && data.text) {
-      s.textParts.set(partId, data.text);
+      s.textParts.set(partKey, data.text);
     }
 
     s.streamingText = buildAccumulatedText(s);
@@ -935,42 +939,57 @@ export const useSessionStore = () => {
     }
 
     // --- Inline blocks: text ---
-    if (s.streamingText) {
-      if (s.lastBlockType !== 'text') {
-        // Freeze previous text content when transitioning to a new text block
-        // (only if there was a prior text block).
-        // CRITICAL: `s.lastBlockType = 'text'` must move INSIDE the branches
-        // that actually push a new text block. If we set it unconditionally,
-        // an event that fails both inner conditions (e.g., no new content past
-        // the freeze point — `frozenTotal === streamingText.length`) leaves
-        // `inlineBlocks` unchanged but lies about the last block type. The
-        // next stream event then falls into the "update last text block" path,
-        // finds the previous non-text block instead, and silently no-ops —
-        // which loses every text event after that point from the rendering.
-        const frozenTotal = s.frozenTextContents.join('');
-        const currentTextContent = s.streamingText.slice(frozenTotal.length);
-        if (frozenTotal.length > 0 && frozenTotal.length < s.streamingText.length) {
-          // There's new text after frozen content — start new block
-          s.inlineBlocks = [...s.inlineBlocks, { type: 'text', content: currentTextContent }];
-          s.lastBlockType = 'text';
-        } else if (frozenTotal.length === 0) {
-          // First text block
-          s.inlineBlocks = [...s.inlineBlocks, { type: 'text', content: s.streamingText }];
-          s.lastBlockType = 'text';
-        }
-        // Else: no new content yet; leave lastBlockType as the prior non-text type
-        // so the next event re-enters this branch and tries again.
-      } else {
-        // Update existing last text block
-        const frozenTotal = s.frozenTextContents.join('');
-        const currentTextContent = s.streamingText.slice(frozenTotal.length);
-        const blocks = [...s.inlineBlocks];
-        const lastBlock = blocks[blocks.length - 1];
-        if (lastBlock && lastBlock.type === 'text') {
-          blocks[blocks.length - 1] = { ...lastBlock, content: currentTextContent };
-          s.inlineBlocks = blocks;
-        }
+    // One text block per partKey. Find the existing block by key and update
+    // in place; otherwise append a new block. Order = first-seen partKey
+    // order, so parallel subagents get distinct blocks placed where their
+    // first event arrived.
+    if (partKey && data.text) {
+      // Resolve the owning subagent:
+      //   1. messageIdToAgent — set by agent_switch/agent_subtask events.
+      //   2. FIFO claim — when a brand-new messageId arrives and we have
+      //      subagents queued from `task` tool calls, claim the next one
+      //      and persist the mapping for subsequent events.
+      //   3. activeAgent — most-recently active agent (best-effort).
+      let ownerAgent = s.messageIdToAgent.get(messageId);
+      if (!ownerAgent && s.pendingSubagents.length > 0) {
+        const [claimed, ...rest] = s.pendingSubagents;
+        s.pendingSubagents = rest;
+        s.messageIdToAgent.set(messageId, claimed);
+        ownerAgent = claimed;
       }
+      if (!ownerAgent && s.activeAgent) ownerAgent = s.activeAgent;
+      const agentInfo = ownerAgent ? getAgentInfo(ownerAgent) : undefined;
+      // eslint-disable-next-line no-console
+      if (!s.textParts.has(partKey)) {
+        console.debug('[agent-attr] new text part', {
+          messageId,
+          partKey,
+          ownerAgent,
+          fromMap: s.messageIdToAgent.get(messageId),
+          activeAgent: s.activeAgent,
+          pending: s.pendingSubagents,
+        });
+      }
+
+      const blockIdx = s.inlineBlocks.findIndex(
+        b => b.type === 'text' && b.key === partKey,
+      );
+      const nextBlock: InlineBlock = {
+        type: 'text',
+        content: data.text,
+        key: partKey,
+        agentName: ownerAgent,
+        agentDisplayName: agentInfo?.displayName,
+        agentColor: agentInfo?.color,
+      };
+      if (blockIdx >= 0) {
+        const blocks = [...s.inlineBlocks];
+        blocks[blockIdx] = nextBlock;
+        s.inlineBlocks = blocks;
+      } else {
+        s.inlineBlocks = [...s.inlineBlocks, nextBlock];
+      }
+      s.lastBlockType = 'text';
       syncInlineBlocksToMessages(s);
     }
 
@@ -1025,14 +1044,6 @@ export const useSessionStore = () => {
     }
 
     // --- Inline blocks: reasoning ---
-    // Freeze text if transitioning from text
-    if (s.lastBlockType === 'text' && s.streamingText) {
-      const frozenTotal = s.frozenTextContents.join('');
-      const currentTextContent = s.streamingText.slice(frozenTotal.length);
-      if (currentTextContent) {
-        s.frozenTextContents = [...s.frozenTextContents, currentTextContent];
-      }
-    }
     if (isNewMessage || s.lastBlockType !== 'reasoning') {
       // Before creating a new reasoning block, check if one already exists
       // with the same step IDs (reasoning can resume after a tool call)
@@ -1128,6 +1139,37 @@ export const useSessionStore = () => {
 
     sessionState.isAgentWorking = true;
 
+    // Subagent attribution from `task` tool calls. When the agent uses the
+    // `task` tool to spawn a subagent, the tool's input carries the subagent
+    // identifier. We queue it once (first time we see this tool callId) so
+    // subsequent text events with a fresh messageId can FIFO-claim it.
+    if (data.tool === 'task') {
+      const inp = (data.data?.input as Record<string, any> | undefined) || data.data || {};
+      const subagentName =
+        (typeof inp.subagent_type === 'string' && inp.subagent_type) ||
+        (typeof inp.subagentType === 'string' && inp.subagentType) ||
+        (typeof inp.agentName === 'string' && inp.agentName) ||
+        (typeof inp.agent === 'string' && inp.agent) ||
+        (typeof inp.subagent === 'string' && inp.subagent) ||
+        undefined;
+      // eslint-disable-next-line no-console
+      console.debug('[agent-attr] task tool', {
+        callId: data.id,
+        status: data.status,
+        resolved: subagentName,
+        dataKeys: Object.keys(data.data || {}),
+        inputKeys: Object.keys(inp),
+      });
+      if (subagentName) {
+        const queuedFlag = `__queued__${data.id}`;
+        if (!sessionState.messageIdToAgent.has(queuedFlag)) {
+          sessionState.messageIdToAgent.set(queuedFlag, subagentName);
+          sessionState.pendingSubagents = [...sessionState.pendingSubagents, subagentName];
+          sessionState.activeAgent = subagentName;
+        }
+      }
+    }
+
     // --- Inline blocks: all tool calls get an indicator ---
     {
       const toolDetail = extractToolDetail(data);
@@ -1153,21 +1195,10 @@ export const useSessionStore = () => {
       }
 
       if (!updatedExisting) {
-        // Truly new tool call — freeze text and add to current tools block or
-        // start a new one. The freeze MUST live inside this branch: status
-        // updates for an already-tracked tool (running → completed) must NOT
-        // re-freeze, otherwise the "current text content since last freeze"
-        // gets captured a second time and any subsequent text events update
-        // the post-tool text block with a sliced-down delta-only fragment
-        // (or empty string), wiping the post-tool text from the rendering
-        // while message.content still has it. That's the response cutoff bug.
-        if (sessionState.lastBlockType === 'text' && sessionState.streamingText) {
-          const frozenTotal = sessionState.frozenTextContents.join('');
-          const currentTextContent = sessionState.streamingText.slice(frozenTotal.length);
-          if (currentTextContent) {
-            sessionState.frozenTextContents = [...sessionState.frozenTextContents, currentTextContent];
-          }
-        }
+        // Truly new tool call — add to the current tools block or start a new
+        // one. Text-block separation is handled implicitly: each text part has
+        // its own `partKey`, so any subsequent text event with a fresh key
+        // gets its own block placed after this tool naturally.
         if (sessionState.lastBlockType === 'tools') {
           const lastBlock = blocks[blocks.length - 1];
           if (lastBlock && lastBlock.type === 'tools') {
@@ -1275,12 +1306,15 @@ export const useSessionStore = () => {
     // Clear accumulation state for next message
     s.currentReasoning = null;
     s.textParts.clear();
-    s.currentTextMessageId = null;
-    s.previousStreamsText = '';
+    s.textPartOrder = [];
     s.inlineBlocks = [];
     s.lastBlockType = null;
-    s.frozenTextContents = [];
-    s.activeAgent = null;
+    // NOTE: `activeAgent` and `messageIdToAgent` intentionally NOT cleared
+    // here — `session_idle` fires multiple times mid-turn (subagent handoffs)
+    // and the agent stream resumes afterwards. Clearing the mapping at every
+    // idle wipes subagent attribution before the actual text events arrive,
+    // so labels disappear. The map naturally gets overwritten when the next
+    // turn's agent_switch / agent_subtask events fire.
 
     // Final MCP app sync (remotion deferred until idle)
     syncMcpAppEventsToMessages(s);
@@ -1304,7 +1338,7 @@ export const useSessionStore = () => {
     }
   }, []);
 
-  const processAgentSwitch = useCallback((sessionId: string, agentName: string) => {
+  const processAgentSwitch = useCallback((sessionId: string, agentName: string, messageId?: string) => {
     let s = mapRef.current.get(sessionId);
     if (!s) {
       mapRef.current.set(sessionId, createEmptyState());
@@ -1314,20 +1348,12 @@ export const useSessionStore = () => {
     reopenLastAgentMessage(s);
 
     s.activeAgent = agentName;
+    if (messageId) s.messageIdToAgent.set(messageId, agentName);
 
     // Don't add a duplicate inline block if the last block is already this agent
     const lastBlock = s.inlineBlocks[s.inlineBlocks.length - 1];
     if (lastBlock && lastBlock.type === 'agent_switch' && lastBlock.agentName === agentName) {
       return;
-    }
-
-    // Freeze text if transitioning from text
-    if (s.lastBlockType === 'text' && s.streamingText) {
-      const frozenTotal = s.frozenTextContents.join('');
-      const currentTextContent = s.streamingText.slice(frozenTotal.length);
-      if (currentTextContent) {
-        s.frozenTextContents = [...s.frozenTextContents, currentTextContent];
-      }
     }
 
     const info = getAgentInfo(agentName);
@@ -1344,7 +1370,7 @@ export const useSessionStore = () => {
     syncActiveAfterStream(sessionId, s);
   }, []);
 
-  const processAgentSubtask = useCallback((sessionId: string, agentName: string, description: string) => {
+  const processAgentSubtask = useCallback((sessionId: string, agentName: string, description: string, messageId?: string) => {
     let s = mapRef.current.get(sessionId);
     if (!s) {
       mapRef.current.set(sessionId, createEmptyState());
@@ -1354,15 +1380,7 @@ export const useSessionStore = () => {
     reopenLastAgentMessage(s);
 
     s.activeAgent = agentName;
-
-    // Freeze text if transitioning from text
-    if (s.lastBlockType === 'text' && s.streamingText) {
-      const frozenTotal = s.frozenTextContents.join('');
-      const currentTextContent = s.streamingText.slice(frozenTotal.length);
-      if (currentTextContent) {
-        s.frozenTextContents = [...s.frozenTextContents, currentTextContent];
-      }
-    }
+    if (messageId) s.messageIdToAgent.set(messageId, agentName);
 
     const info = getAgentInfo(agentName);
     s.inlineBlocks = [...s.inlineBlocks, {
@@ -1436,11 +1454,9 @@ export const useSessionStore = () => {
     s.fileDiffs = [];
     s.currentReasoning = null;
     s.textParts.clear();
-    s.currentTextMessageId = null;
-    s.previousStreamsText = '';
+    s.textPartOrder = [];
     s.inlineBlocks = [];
     s.lastBlockType = null;
-    s.frozenTextContents = [];
     s.activeAgent = null;
   }, []);
 

@@ -264,14 +264,14 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       trackSeq(e as MessageEvent);
       const data: SSEAgentSwitchEvent = JSON.parse(e.data);
       if (!data.sessionId) return;
-      storeRef.current.processAgentSwitch(data.sessionId, data.agentName);
+      storeRef.current.processAgentSwitch(data.sessionId, data.agentName, data.messageId);
     });
 
     eventSource.addEventListener('agent_subtask', (e) => {
       trackSeq(e as MessageEvent);
       const data: SSEAgentSubtaskEvent = JSON.parse(e.data);
       if (!data.sessionId) return;
-      storeRef.current.processAgentSubtask(data.sessionId, data.agentName, data.description);
+      storeRef.current.processAgentSubtask(data.sessionId, data.agentName, data.description, data.messageId);
     });
 
     eventSource.addEventListener('file_change', (e) => {

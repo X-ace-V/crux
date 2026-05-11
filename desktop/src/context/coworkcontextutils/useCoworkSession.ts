@@ -20,6 +20,7 @@ import {
   buildInlineBlocksFromParts,
   convertToolCallToEvent,
   convertFileDiff,
+  mergeConsecutiveAgentMessages,
 } from './coworkUtils';
 import type { ToolEvent, FileDiff, StoredMessage, StoredMessagePart } from '../../types/cowork';
 import type { Message, ThinkingStep, McpAppData, Attachment } from '../../types/chat';
@@ -405,10 +406,16 @@ export const useCoworkSession = (sse: SSEDeps) => {
           };
         });
 
+        // Collapse contiguous agent messages from one user turn into a single
+        // bubble — matches live mode where the reopen logic keeps a turn in
+        // one message. Without this, sessions with subagents replay as N
+        // bubbles each with their own copy button.
+        const mergedMessages = mergeConsecutiveAgentMessages(loadedMessages);
+
         // Drop any mcpApp parts the backend persisted in `running`/`pending` —
         // those came from a prior turn that crashed mid-stream and would
         // otherwise restore as a permanent loading shimmer on resume.
-        setMessages(sanitizePendingMcpAppsInMessages(loadedMessages));
+        setMessages(sanitizePendingMcpAppsInMessages(mergedMessages));
 
         // Set accumulated tool events and file diffs
         if (allToolEvents.length > 0) {
@@ -424,7 +431,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
         // Also populate the store with loaded data so future tab switches are instant
         sse.store.initSession(id);
         sse.store.setSessionState(id, {
-          messages: loadedMessages,
+          messages: mergedMessages,
           toolEvents: allToolEvents,
           fileDiffs: allFileDiffs,
           thinkingSteps: [],

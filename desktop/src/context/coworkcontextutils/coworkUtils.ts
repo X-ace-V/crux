@@ -47,8 +47,9 @@ export const parseDiffToHunks = (diffString: string | undefined): DiffHunk[] => 
 };
 
 /** Build ThinkingStep[] from reasoning markdown — splits on **bold** headers. */
-import type { ThinkingStep, InlineBlock } from '../../types/chat';
+import type { ThinkingStep, InlineBlock, Message } from '../../types/chat';
 import type { StoredMessagePart } from '../../types/cowork';
+import { getAgentInfo } from '../../hooks/useSessionStore';
 
 export const buildThinkingStepsFromReasoning = (messageId: string, text: string): ThinkingStep[] => {
   if (!text || text.trim() === '') return [];
@@ -146,6 +147,13 @@ export const buildInlineBlocksFromParts = (
   let lastType: string | null = null;
   let hasSeenTextBlock = false;
 
+  // Replay the live-mode subagent attribution: each `task` tool call queues
+  // a subagent name; the next text block in chronological order claims it.
+  // This restores the colored agent labels on session load — the raw stored
+  // parts don't carry agent metadata, so we re-derive it the same way live
+  // SSE handling does.
+  const pendingSubagents: string[] = [];
+
   for (const part of sorted) {
     if (part.type === 'reasoning' && part.text) {
       const steps = buildThinkingStepsFromReasoning(messageId, part.text);
@@ -165,6 +173,20 @@ export const buildInlineBlocksFromParts = (
     } else if (part.type === 'tool') {
       // Extract detail from part data
       const pd = (part as any).parsedData || part.input || {};
+
+      // Queue subagent name from `task` tool calls so the next text block
+      // can claim it (FIFO). Mirrors the live-mode logic in useSessionStore.
+      if ((part.tool === 'task' || pd.tool === 'task')) {
+        const inp = ((part as any).parsedData?.input || (part as any).input || pd) as Record<string, any>;
+        const subagentName =
+          (typeof inp.subagent_type === 'string' && inp.subagent_type) ||
+          (typeof inp.subagentType === 'string' && inp.subagentType) ||
+          (typeof inp.agentName === 'string' && inp.agentName) ||
+          (typeof inp.agent === 'string' && inp.agent) ||
+          (typeof inp.subagent === 'string' && inp.subagent) ||
+          undefined;
+        if (subagentName) pendingSubagents.push(subagentName);
+      }
       let detail: string | undefined;
       if (pd.command) detail = pd.command;
       else if (pd.filePath) {
@@ -205,7 +227,7 @@ export const buildInlineBlocksFromParts = (
       lastType = 'tool';
     } else if (part.type === 'text' && part.text) {
       if (lastType === 'text') {
-        // Append to existing text block
+        // Append to existing text block (same agent continues)
         const lastBlock = blocks[blocks.length - 1];
         if (lastBlock && lastBlock.type === 'text') {
           blocks[blocks.length - 1] = {
@@ -214,9 +236,23 @@ export const buildInlineBlocksFromParts = (
           };
         }
       } else {
-        // New text block — prepend separator if there was a previous text block
+        // New text block. Claim the next pending subagent (FIFO) so the
+        // colored label restores correctly when resuming a saved session.
+        // If the queue is empty, fall back to the most recently claimed
+        // agent — covers cases like the main agent's wrap-up paragraph
+        // following a subagent's output (no claim → unlabeled, which is
+        // exactly what we want for the main agent).
+        const claimedAgent = pendingSubagents.shift();
+        const agentInfo = claimedAgent ? getAgentInfo(claimedAgent) : undefined;
+
         const prefix = hasSeenTextBlock ? '---\n\n' : '';
-        blocks.push({ type: 'text', content: prefix + part.text });
+        blocks.push({
+          type: 'text',
+          content: prefix + part.text,
+          agentName: claimedAgent,
+          agentDisplayName: agentInfo?.displayName,
+          agentColor: agentInfo?.color,
+        });
       }
       hasSeenTextBlock = true;
       lastType = 'text';
@@ -225,4 +261,54 @@ export const buildInlineBlocksFromParts = (
   }
 
   return blocks;
+};
+
+/**
+ * Merge contiguous agent messages from a DB-loaded conversation into a single
+ * bubble per turn, mirroring how live mode renders (one agent bubble per user
+ * prompt, regardless of how many subagents contributed).
+ *
+ * Why this exists: a single user turn can persist as N separate stored agent
+ * messages — one per spawned subagent plus one for the main agent's wrap-up.
+ * Rendering each as its own `MessageBubble` makes every one show its own copy
+ * button. Collapsing them into one bubble (with per-text-block `agentName`
+ * labels preserved) yields exactly one copy button at the bottom of the turn,
+ * matching live behavior. Tool indicators, reasoning blocks, mcpApps, etc.
+ * combine into the same bubble in chronological order.
+ */
+export const mergeConsecutiveAgentMessages = (messages: Message[]): Message[] => {
+  const out: Message[] = [];
+  for (const msg of messages) {
+    const prev = out[out.length - 1];
+    if (msg.role !== 'agent' || !prev || prev.role !== 'agent') {
+      out.push(msg);
+      continue;
+    }
+    // Merge `msg` into `prev`. Concat inline blocks (preserves per-block
+    // agentName labels) and join content with a blank line so the copy
+    // button's `message.content` carries the full turn.
+    const mergedContent = [prev.content, msg.content].filter(Boolean).join('\n\n');
+    const mergedInlineBlocks = [
+      ...(prev.inlineBlocks || []),
+      ...(msg.inlineBlocks || []),
+    ];
+    const mergedThinkingSteps = [
+      ...(prev.thinkingSteps || []),
+      ...(msg.thinkingSteps || []),
+    ];
+    const mergedMcpApps = [
+      ...(prev.mcpApps || []),
+      ...(msg.mcpApps || []),
+    ];
+    out[out.length - 1] = {
+      ...prev,
+      content: mergedContent,
+      inlineBlocks: mergedInlineBlocks.length > 0 ? mergedInlineBlocks : undefined,
+      thinkingSteps: mergedThinkingSteps.length > 0 ? mergedThinkingSteps : undefined,
+      mcpApps: mergedMcpApps.length > 0 ? mergedMcpApps : undefined,
+      // Inherit interrupted status if any segment was interrupted.
+      status: prev.status === 'interrupted' || msg.status === 'interrupted' ? 'interrupted' : prev.status,
+    };
+  }
+  return out;
 };

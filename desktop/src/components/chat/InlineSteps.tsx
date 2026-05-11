@@ -310,6 +310,13 @@ const InlineSteps = ({ blocks, isStreaming = false, mcpApps, webSearchApps }: In
           const shouldInjectWebSearch = !webSearchInjected && webSearchApps && webSearchApps.length > 0;
           if (shouldInjectWebSearch) webSearchInjected = true;
 
+          // Suppress the label when the previous block is text from the SAME
+          // subagent — keeps a long subagent reply from getting a label on
+          // every paragraph.
+          const prevTextBlock = prevBlock && prevBlock.type === 'text' ? prevBlock : null;
+          const showAgentLabel = !!block.agentName &&
+            (!prevTextBlock || prevTextBlock.agentName !== block.agentName);
+
           return (
             <div key={`text-${index}`} className={spacingClass}>
               {shouldInjectWebSearch && (
@@ -317,6 +324,14 @@ const InlineSteps = ({ blocks, isStreaming = false, mcpApps, webSearchApps }: In
                   {webSearchApps!.map((app) => (
                     <McpAppCard key={app.id} app={app} />
                   ))}
+                </div>
+              )}
+              {showAgentLabel && (
+                <div
+                  className="text-xs font-family-satoshi font-medium mb-1.5 lowercase tracking-wide"
+                  style={{ color: block.agentColor }}
+                >
+                  {block.agentDisplayName || block.agentName}
                 </div>
               )}
               <TextSection content={block.content} mcpApps={mcpApps} />
