@@ -72,7 +72,10 @@ interface AgentFrontmatter {
 // ── Parsing ──
 
 function parseFrontmatterAndBody(content: string): { frontmatter: AgentFrontmatter; body: string } {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
+  // `[ \t]*` after each `---` tolerates trailing whitespace — copy-paste from
+  // padded markdown code blocks often leaves spaces on the separator lines,
+  // and rejecting those silently drops the whole agent file.
+  const match = content.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n([\s\S]*)$/);
   if (!match) {
     throw new Error('Agent file missing YAML frontmatter (must start with --- and end with ---)');
   }
@@ -120,12 +123,10 @@ function findAgentFile(dirPath: string, dirName: string): string | null {
   return mdFiles.length > 0 ? path.join(dirPath, mdFiles[0]) : null;
 }
 
-function readAgentsFromDisk(): CruxAgentDefinition[] {
-  const agentsDir = path.resolve(PROJECT_ROOT, '.agents');
-  if (!fs.existsSync(agentsDir)) {
-    log.warn(`.agents/ directory not found at ${agentsDir}`);
-    return [];
-  }
+// Scans a `.agents/` directory and returns parsed definitions. Silent (returns []) when the
+// directory is absent — project folders without `.agents/` are the common case, not an error.
+function readAgentsFromPath(agentsDir: string): CruxAgentDefinition[] {
+  if (!fs.existsSync(agentsDir)) return [];
 
   const entries = fs.readdirSync(agentsDir, { withFileTypes: true });
   const subdirs = entries.filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
@@ -136,7 +137,7 @@ function readAgentsFromDisk(): CruxAgentDefinition[] {
     const agentFile = findAgentFile(dirPath, dirName);
 
     if (!agentFile) {
-      log.warn(`No .md file found in .agents/${dirName}/, skipping`);
+      log.warn(`No .md file found in ${path.relative(agentsDir, dirPath) || dirName}/, skipping`);
       continue;
     }
 
@@ -169,7 +170,30 @@ function readAgentsFromDisk(): CruxAgentDefinition[] {
     }
   }
 
+  return definitions;
+}
+
+function readAgentsFromDisk(): CruxAgentDefinition[] {
+  const agentsDir = path.resolve(PROJECT_ROOT, '.agents');
+  if (!fs.existsSync(agentsDir)) {
+    log.warn(`.agents/ directory not found at ${agentsDir}`);
+    return [];
+  }
+  const definitions = readAgentsFromPath(agentsDir);
   log.debug(`readAgentsFromDisk: ${definitions.length} from .agents/, plus SDK agents [${SDK_AGENT_IDS.join(', ')}]`);
+  return definitions;
+}
+
+// Project-folder agents live in `<cwd>/.agents/` — the user's connected directory, not Crux's
+// own root. Read fresh on every call: this runs once per session spawn, so cache miss is free,
+// and it's the only chance the new subprocess has to see what the user just dropped in.
+function readProjectFolderAgents(cwd: string): CruxAgentDefinition[] {
+  if (!cwd) return [];
+  const agentsDir = path.resolve(cwd, '.agents');
+  const definitions = readAgentsFromPath(agentsDir);
+  if (definitions.length > 0) {
+    log.debug(`readProjectFolderAgents(${cwd}): ${definitions.length} from ${agentsDir}`);
+  }
   return definitions;
 }
 
@@ -191,11 +215,26 @@ export function loadAgents(options: { refresh?: boolean } = {}): CruxAgentDefini
 // ── Exports (same API surface as previous agentRegistry) ──
 
 // Called at session spawn — refresh so the new subprocess sees the live
-// filesystem state.
-export const buildAgentConfig = (): Record<string, AgentConfig> => {
-  const definitions = loadAgents({ refresh: true });
+// filesystem state. When `cwd` is provided, project-folder agents from
+// `<cwd>/.agents/` are merged in and override bundled agents on name collision
+// (explicit user intent: the project's own definition wins).
+//
+// Without this merge, opencode's Task tool can't invoke project-folder agents
+// even though they show up in the agent listing — the listing has its own
+// live-SDK merge (routes/agents.ts), but Task validation is gated on what was
+// passed in OPENCODE_CONFIG_CONTENT at spawn, which is exactly this return value.
+export const buildAgentConfig = (cwd?: string): Record<string, AgentConfig> => {
+  const bundled = loadAgents({ refresh: true });
+  const projectFolder = cwd ? readProjectFolderAgents(cwd) : [];
+
   const config: Record<string, AgentConfig> = {};
-  for (const definition of definitions) {
+  for (const definition of bundled) {
+    config[definition.id] = { ...definition.config };
+  }
+  for (const definition of projectFolder) {
+    if (config[definition.id]) {
+      log.info(`Project-folder agent "${definition.id}" overrides bundled agent of the same name`);
+    }
     config[definition.id] = { ...definition.config };
   }
 

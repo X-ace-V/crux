@@ -90,7 +90,11 @@ const sanitizeLogMessage = (logMessage: string): string => {
   return logMessage.replace(BACKEND_SOURCE_DIRECTORY_PATTERN, '[backend]');
 };
 
-const buildFullModeConfig = () => ({
+// `cwd` is the user's connected folder; passed through so `buildAgentConfig` can scan
+// `<cwd>/.agents/` and bundle project-folder subagents into OPENCODE_CONFIG_CONTENT.
+// Without this, opencode's Task tool rejects those agents as invalid `subagent_type`
+// values even though they're discoverable via the live agent listing.
+const buildFullModeConfig = (cwd: string) => ({
   permission: {
     question: 'deny',
     websearch: 'allow',
@@ -99,11 +103,11 @@ const buildFullModeConfig = () => ({
   plugin: [CUSTOM_PLUGIN_URL],
   mcp: buildMCPConfig(),
   provider: buildProviderModelConfig(),
-  agent: buildAgentConfig(),
+  agent: buildAgentConfig(cwd),
   experimental: { mcp_timeout: OPENCODE_EXPERIMENTAL_MCP_TIMEOUT_MS },
 });
 
-const buildSandboxModeConfig = () => ({
+const buildSandboxModeConfig = (cwd: string) => ({
   permission: {
     question: 'deny',
     websearch: 'allow',
@@ -122,12 +126,12 @@ const buildSandboxModeConfig = () => ({
   plugin: [CUSTOM_PLUGIN_URL],
   mcp: buildMCPConfig(),
   provider: buildProviderModelConfig(),
-  agent: buildAgentConfig(),
+  agent: buildAgentConfig(cwd),
   experimental: { mcp_timeout: OPENCODE_EXPERIMENTAL_MCP_TIMEOUT_MS },
 });
 
-const getSessionConfig = (sandboxMode: boolean) => {
-  return sandboxMode ? buildSandboxModeConfig() : buildFullModeConfig();
+const getSessionConfig = (sandboxMode: boolean, cwd: string) => {
+  return sandboxMode ? buildSandboxModeConfig(cwd) : buildFullModeConfig(cwd);
 };
 
 export const startOpencodeServer = (sessionState: SessionState, cwd: string, sandboxMode: boolean = false): Promise<string> => {
@@ -135,7 +139,7 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
     const port = sessionState.port;
     log.info(`Spawning ${OPENCODE_CMD} on port ${port}... (${sandboxMode ? 'SANDBOX' : 'FULL'} mode)`);
 
-    const sessionConfig = getSessionConfig(sandboxMode);
+    const sessionConfig = getSessionConfig(sandboxMode, cwd);
 
     const serverProcess = spawn(OPENCODE_CMD, ['serve', '--port', port.toString()], {
       cwd,
