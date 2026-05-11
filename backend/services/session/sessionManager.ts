@@ -8,6 +8,8 @@ import { execSync } from 'child_process';
 import {
   OPENCODE_BASE_PORT,
   MAX_CONCURRENT_SESSIONS,
+  AGENT_OPENCODE_BASE_PORT,
+  MAX_AGENT_SESSIONS,
   getUserPaths,
 } from '../../config.js';
 import {
@@ -392,8 +394,18 @@ export const stopPortReconciler = (): void => {
 export const sweepStaleOpencodePorts = async (): Promise<void> => {
   const isWindows = process.platform === 'win32';
 
-  for (let offset = 0; offset < MAX_CONCURRENT_SESSIONS; offset++) {
-    const port = OPENCODE_BASE_PORT + offset;
+  // Sweep BOTH pools: the main desktop session pool (OPENCODE_BASE_PORT) and
+  // the browser-extension agent pool (AGENT_OPENCODE_BASE_PORT). Previously
+  // only the main range was swept, so extension OpenCode children orphaned by
+  // a Crux crash/forced-quit kept 4100-4102 locked and the next boot failed
+  // with "No available ports for browser extension agent session" the moment
+  // the user opened the sidepanel.
+  const portsToSweep: number[] = [
+    ...Array.from({ length: MAX_CONCURRENT_SESSIONS }, (_, i) => OPENCODE_BASE_PORT + i),
+    ...Array.from({ length: MAX_AGENT_SESSIONS }, (_, i) => AGENT_OPENCODE_BASE_PORT + i),
+  ];
+
+  for (const port of portsToSweep) {
     if (await isPortAvailable(port)) continue;
 
     log.warn(`Port ${port} busy at startup — checking for zombie opencode`);
