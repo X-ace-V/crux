@@ -29,6 +29,7 @@ import path from 'path';
 import {
   PORT,
   CRUX_DATA_DIR,
+  isAllowedExtensionOrigin,
 } from './config.js';
 import { registerRoutes } from './routes/index.js';
 import { registerAdminRoutes } from './routes/admin/index.js';
@@ -149,7 +150,11 @@ const shouldRequireApiAuth = (requestUrl: string): boolean => {
 // ── Helpers ──
 const isAllowedCorsOrigin = (origin?: string): boolean => {
   if (!origin) return true;
-  if (origin.startsWith('chrome-extension://')) return true;
+  // Chrome extensions are pinned to the Crux extension ID (see config.ts).
+  // The hosted backend serves /api/pair/*, /api/auth/*, and /api/local-token/issue
+  // to the extension; locking the origin here prevents any other installed
+  // extension from minting tokens or starting a pairing flow against our hosted.
+  if (origin.startsWith('chrome-extension://')) return isAllowedExtensionOrigin(origin);
   return getCorsOrigins().includes(origin);
 };
 

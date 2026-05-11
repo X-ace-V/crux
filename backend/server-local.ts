@@ -31,7 +31,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
-import { CRUX_DATA_DIR } from './config.js';
+import { CRUX_DATA_DIR, isAllowedExtensionOrigin } from './config.js';
 import { healthRoute } from './routes/health.js';
 import { registerLocalRoutes } from './routes/local.js';
 import { globalState } from './state.js';
@@ -105,10 +105,12 @@ const isPaidGatedUrl = (requestUrl: string): boolean => {
 
 const isAllowedCorsOrigin = (origin?: string): boolean => {
   // Local backend is localhost-only. Electron renderer is the main caller
-  // (file:// origin, which browsers send as null or omit). Chrome extension
-  // uses its own origin. Any localhost port works in dev.
+  // (file:// origin, which browsers send as null or omit). Any localhost port
+  // works in dev. Chrome extensions are pinned to the Crux extension ID via
+  // ALLOWED_EXTENSION_IDS in config.ts — any other `chrome-extension://` is
+  // some random extension trying to reach our local backend and gets denied.
   if (!origin) return true;
-  if (origin.startsWith('chrome-extension://')) return true;
+  if (origin.startsWith('chrome-extension://')) return isAllowedExtensionOrigin(origin);
   if (origin.startsWith('http://localhost:')) return true;
   if (origin.startsWith('http://127.0.0.1:')) return true;
   return false;

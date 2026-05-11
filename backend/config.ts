@@ -39,6 +39,21 @@ export const MAX_CONCURRENT_SESSIONS = 5;
 // Chrome Browser MCP (mcp-chrome-bridge) configuration
 export const CHROME_BRIDGE_PORT = 12306;
 
+// Crux browser extension IDs allowed to call /agent/* and the hosted pairing
+// routes. The ID is pinned by the `key` field in Crux-Browser-MCP/manifest.json,
+// so a single value covers both local unpacked installs and the Chrome Web
+// Store build. Anything else hitting our CORS check from `chrome-extension://`
+// is some other extension and gets rejected.
+export const ALLOWED_EXTENSION_IDS: ReadonlySet<string> = new Set([
+  'hbdgbgagpkpjffpklnamcljpakneikee',
+]);
+
+export const isAllowedExtensionOrigin = (origin: string): boolean => {
+  if (!origin.startsWith('chrome-extension://')) return false;
+  const id = origin.slice('chrome-extension://'.length).replace(/\/$/, '');
+  return ALLOWED_EXTENSION_IDS.has(id);
+};
+
 // Browser Extension agent — dedicated OpenCode instances for the Chrome extension sidepanel
 export const AGENT_OPENCODE_BASE_PORT = 4100;
 export const MAX_AGENT_SESSIONS = 3;  // Browser extension: 2 active + 1 buffer for rotation
