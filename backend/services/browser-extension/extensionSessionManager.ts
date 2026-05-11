@@ -474,7 +474,7 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
   // tool.ids() every CHROME_TOOLS_POLL_INTERVAL_MS until either the chrome-browser
   // tools appear or we exhaust CHROME_TOOLS_READY_TIMEOUT_MS. The error log is
   // now truthful — it only fires when tools genuinely never registered.
-  const CHROME_TOOLS_READY_TIMEOUT_MS = 3000;
+  const CHROME_TOOLS_READY_TIMEOUT_MS = 10000;
   const CHROME_TOOLS_POLL_INTERVAL_MS = 200;
 
   const listChromeTools = async (): Promise<string[]> => {
