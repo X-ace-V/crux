@@ -465,12 +465,19 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
   }).catch(() => {});
 
   // mcp.connect() on OpenCode's side returns 200 even when the bridge's initialize
-  // failed with 500 — the tool registry just ends up empty. We verify via tool.ids()
-  // below, and if zero chrome-browser tools appear, retry once. Without this retry,
-  // the session silently starts up without any browser tools and the model flails
-  // on invented tool names (chrome_navigate, mcp_chrome-browser_chrome_navigate, etc.).
-  const connectAndVerify = async (): Promise<string[]> => {
-    await sessionState.client!.mcp.connect({ path: { name: 'chrome-browser' } });
+  // failed with 500 — the tool registry just ends up empty. But OpenCode also
+  // registers tools asynchronously: a tool.ids() call immediately after connect
+  // routinely returns zero before the tools/list response is consumed, so a
+  // one-shot check was producing a misleading "registration failed" log on
+  // sessions that actually had tools available a moment later. Replace the
+  // one-shot + single retry with a readiness poll: connect once, then probe
+  // tool.ids() every CHROME_TOOLS_POLL_INTERVAL_MS until either the chrome-browser
+  // tools appear or we exhaust CHROME_TOOLS_READY_TIMEOUT_MS. The error log is
+  // now truthful — it only fires when tools genuinely never registered.
+  const CHROME_TOOLS_READY_TIMEOUT_MS = 3000;
+  const CHROME_TOOLS_POLL_INTERVAL_MS = 200;
+
+  const listChromeTools = async (): Promise<string[]> => {
     try {
       const result = await sessionState.client!.tool.ids();
       const allTools: string[] = (result.data as string[]) || [];
@@ -480,15 +487,17 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
     }
   };
 
-  let chromeMcpTools = await connectAndVerify();
-  if (chromeMcpTools.length === 0) {
-    log.warn('Chrome MCP connect returned zero chrome-browser tools — retrying once');
-    await new Promise(resolve => setTimeout(resolve, 500));
-    chromeMcpTools = await connectAndVerify();
+  await sessionState.client.mcp.connect({ path: { name: 'chrome-browser' } });
+
+  const readinessDeadline = Date.now() + CHROME_TOOLS_READY_TIMEOUT_MS;
+  let chromeMcpTools = await listChromeTools();
+  while (chromeMcpTools.length === 0 && Date.now() < readinessDeadline) {
+    await new Promise(resolve => setTimeout(resolve, CHROME_TOOLS_POLL_INTERVAL_MS));
+    chromeMcpTools = await listChromeTools();
   }
 
   if (chromeMcpTools.length === 0) {
-    log.error('Chrome MCP registration failed — no chrome-browser tools visible to OpenCode. Browser tasks will not work this session.');
+    log.error(`Chrome MCP registration failed — no chrome-browser tools visible to OpenCode after ${CHROME_TOOLS_READY_TIMEOUT_MS}ms. Browser tasks will not work this session.`);
     // Deliberately do NOT add to connectedMcpIds — downstream analytics + teardown
     // should treat this session as having no MCP.
     return;

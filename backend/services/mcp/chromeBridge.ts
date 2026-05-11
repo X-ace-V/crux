@@ -147,6 +147,25 @@ export const waitForBridge = async (
 
 export const startChromeBridge = async (): Promise<void> => {
   await registerNativeHost();
+
+  // The native host's MCP HTTP server runs as a singleton transport: only one
+  // client can hold an initialized MCP session at a time. When the previous
+  // Crux process exited without cleanly closing its session, the leftover
+  // bridge process keeps listening on :12306 and refuses every new initialize
+  // with "Already connected to a transport". Health probes still succeed, so
+  // isBridgeAlive returns true and downstream connect attempts skip the kill.
+  //
+  // Cheapest reliable cleanup: nuke the bridge process at backend boot. The
+  // extension's background.js auto-reconnects via chrome.runtime.connectNative
+  // (see NATIVE_AUTO_CONNECT_ENABLED), so Chrome respawns a fresh bridge with
+  // an empty transport the next time the extension reaches out. Surface-level
+  // cost is ~1s of extra startup; correctness gain is full browser-tools
+  // availability on every new Crux session.
+  const alive = await isBridgeAlive();
+  if (alive) {
+    log.info('Stale bridge detected on boot — killing so Chrome can respawn it fresh');
+    await killBridgeProcess();
+  }
 };
 
 export const stopChromeBridge = async (): Promise<void> => {
