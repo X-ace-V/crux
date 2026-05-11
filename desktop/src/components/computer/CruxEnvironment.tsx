@@ -19,6 +19,7 @@ import OpenEyeBlack from '../../assets/open-eye.svg';
 import ClosedEyeBlack from '../../assets/closed-eye.svg';
 import useIsMobile from '../../hooks/useIsMobile';
 import OpenInOfficePill, { detectOfficeVariant } from '../common/OpenInOfficePill';
+import CopyButton from '../common/CopyButton';
 import { fetchFileNativePath } from '../../api/coworkApi';
 
 const getLanguageFromFilename = (filename: string) => {
@@ -170,6 +171,14 @@ const CruxEnvironment = () => {
   const isHtml = activeFile?.name.endsWith('.html');
   const canPreview = isMarkdown || isHtml;
 
+  // Copy button only for text-readable files. Office (Excel/PowerPoint/Word),
+  // PDFs, images, and unknown formats hold binary or rendered content that
+  // can't be meaningfully copied as plain text — hide the button there.
+  const canCopy =
+    !!activeFile &&
+    (activeFile.fileType === 'code' || activeFile.fileType === 'text') &&
+    typeof activeFile.content === 'string';
+
   const hasFiles = files.length > 0;
 
   const headerTitle = isFolderMode && folderName ? folderName : 'CRUX Environment';
@@ -276,6 +285,10 @@ const CruxEnvironment = () => {
                     className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity"
                   />
                 </button>
+              )}
+
+              {canCopy && (
+                <CopyButton text={activeFile!.content || ''} />
               )}
 
               <button className="group" title="Download">
@@ -428,6 +441,10 @@ const CruxEnvironment = () => {
                        className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity"
                      />
                    </button>
+                )}
+
+                {canCopy && (
+                  <CopyButton text={activeFile!.content || ''} />
                 )}
 
                 <button className="group" title="Download">

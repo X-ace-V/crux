@@ -614,6 +614,72 @@ function markMessageComplete(s: SessionLiveState): void {
   }
 }
 
+/**
+ * Re-open the last agent message for continued streaming.
+ *
+ * The backend sometimes emits `session_idle` mid-turn (subagent handoff, brief
+ * pause) and then the agent resumes streaming for the same user prompt. Without
+ * intervention, the prematurely-finalized message would show a copy button and
+ * the resumed content would either be dropped or spawn a second agent bubble
+ * with its own copy button — bug visible to the user as multiple copy buttons
+ * inside one logical response.
+ *
+ * This helper undoes the premature finalize when called from any "agent is
+ * active" handler: flips `isStreaming` back to true on the last agent message
+ * (hides the copy button via the `!message.isStreaming` gate in MessageBubble)
+ * and restores per-session scratch state so subsequent blocks append onto the
+ * SAME message instead of starting fresh or being silently dropped by the
+ * sync-to-messages helpers (which only update when `lastMsg.isStreaming`).
+ *
+ * Returns true when a re-open happened so callers can short-circuit any
+ * "this is a new turn" branches.
+ */
+function reopenLastAgentMessage(s: SessionLiveState): boolean {
+  if (s.messages.length === 0) return false;
+  const lastIdx = s.messages.length - 1;
+  const lastMsg = s.messages[lastIdx];
+  if (!lastMsg || lastMsg.role !== 'agent' || lastMsg.isStreaming) return false;
+
+  s.messages = [...s.messages];
+  s.messages[lastIdx] = { ...lastMsg, isStreaming: true };
+
+  // Carry the prior turn's inline blocks into scratch so new blocks append
+  // after them rather than starting an empty list.
+  s.inlineBlocks = lastMsg.inlineBlocks ? [...lastMsg.inlineBlocks] : [];
+
+  // Seed previousStreamsText with the prior accumulated content so subsequent
+  // text events extend it (the existing multi-stream-within-turn mechanism).
+  // Once a real text event arrives, streamingText becomes
+  //   previousStreamsText + STREAM_SEPARATOR + new-part-text
+  // and message.content (used by the copy button) ends up holding the full
+  // prior+resumed text — which is exactly what we want copy to grab.
+  const priorContent = lastMsg.content || '';
+  s.previousStreamsText = priorContent;
+  s.streamingText = priorContent;
+
+  // Freeze the prior content so the "first text block of the resumed
+  // sub-stream" gets only the NEW text via streamingText.slice(frozenTotal.length).
+  // Without this, the new text block would re-include all prior content and
+  // visually duplicate it on top of the carried-over inline blocks.
+  // STREAM_SEPARATOR is the separator buildAccumulatedText injects between
+  // previousStreamsText and currentStreamText — include it in the freeze so
+  // the slice math lines up.
+  s.frozenTextContents = priorContent ? [priorContent + STREAM_SEPARATOR] : [];
+  s.textParts.clear();
+  s.currentTextMessageId = null;
+
+  // lastBlockType = null forces the next event (whatever its type) to push a
+  // FRESH block rather than updating the prior turn's last block in-place and
+  // overwriting its content.
+  s.lastBlockType = null;
+  s.currentMessageId = null;
+  s.currentReasoning = null;
+  s.isAgentWorking = true;
+  s.isLoading = false;
+
+  return true;
+}
+
 // --- React state sync callback type ---
 
 export interface ActiveSessionSync {
@@ -810,6 +876,11 @@ export const useSessionStore = () => {
       s = mapRef.current.get(sessionId)!;
     }
 
+    // Premature-idle recovery: the agent emitted `session_idle` and got finalized,
+    // but it's still streaming. Re-open the last bubble so this stream extends it
+    // instead of spawning a duplicate message with its own copy button.
+    reopenLastAgentMessage(s);
+
     const messageId = data.messageId || 'unknown';
     const partId = data.id;
 
@@ -922,6 +993,8 @@ export const useSessionStore = () => {
       s = mapRef.current.get(sessionId)!;
     }
 
+    reopenLastAgentMessage(s);
+
     const messageId = data.messageId || 'unknown';
     const incomingText = data.text || '';
     const incomingHeader = extractFirstHeader(incomingText);
@@ -999,6 +1072,8 @@ export const useSessionStore = () => {
       mapRef.current.set(sessionId, createEmptyState());
       sessionState = mapRef.current.get(sessionId)!;
     }
+
+    reopenLastAgentMessage(sessionState);
 
     const toolEvent: ToolEvent = {
       id: data.id,
@@ -1236,6 +1311,8 @@ export const useSessionStore = () => {
       s = mapRef.current.get(sessionId)!;
     }
 
+    reopenLastAgentMessage(s);
+
     s.activeAgent = agentName;
 
     // Don't add a duplicate inline block if the last block is already this agent
@@ -1273,6 +1350,8 @@ export const useSessionStore = () => {
       mapRef.current.set(sessionId, createEmptyState());
       s = mapRef.current.get(sessionId)!;
     }
+
+    reopenLastAgentMessage(s);
 
     s.activeAgent = agentName;
 

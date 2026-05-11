@@ -18,15 +18,25 @@ const CodeViewer = ({ content, language = 'text' }: CodeViewerProps) => {
         language={language}
         style={isDark ? oneDark : oneLight}
         className="code-scrollbar"
-        customStyle={{ 
-          margin: 0, 
-          padding: '20px', 
-          height: '100%', 
-          fontSize: '14px', 
+        wrapLongLines
+        customStyle={{
+          margin: 0,
+          padding: '20px',
+          height: '100%',
+          fontSize: '14px',
           background: 'transparent',
+          whiteSpace: 'pre-wrap',
+          wordBreak: 'break-word',
+          overflowWrap: 'anywhere',
+          overflowX: 'hidden',
         }}
         codeTagProps={{
-          style: { background: 'transparent' }
+          style: {
+            background: 'transparent',
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-word',
+            overflowWrap: 'anywhere',
+          },
         }}
       >
         {content || ''}
