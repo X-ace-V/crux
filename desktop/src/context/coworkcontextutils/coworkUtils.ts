@@ -318,9 +318,44 @@ export const mergeConsecutiveAgentMessages = (messages: Message[]): Message[] =>
   // until we replay the FIFO claim on the merged inlineBlocks here.
   return out.map(m => {
     if (m.role !== 'agent' || !m.inlineBlocks) return m;
-    return { ...m, inlineBlocks: reAttributeSubagents(m.inlineBlocks) };
+    const reattributed = reAttributeSubagents(m.inlineBlocks);
+    const deduped = dedupeAdjacentTextBlocks(reattributed);
+    // Rebuild `content` from the de-duped text blocks so the copy button
+    // doesn't keep the duplicate paragraph either.
+    const rebuiltContent = deduped
+      .filter((b): b is Extract<InlineBlock, { type: 'text' }> => b.type === 'text')
+      .map(b => b.content)
+      .join('\n\n');
+    return {
+      ...m,
+      inlineBlocks: deduped,
+      content: rebuiltContent || m.content,
+    };
   });
 };
+
+/** Drop adjacent text blocks whose normalized content matches the previous
+ *  text block. Some streaming-then-persist flows store the assistant's wrap-up
+ *  paragraph twice (once announced, once recapped after a tool result); without
+ *  this dedupe the merged bubble renders the same paragraph back-to-back. */
+const dedupeAdjacentTextBlocks = (blocks: InlineBlock[]): InlineBlock[] => {
+  const out: InlineBlock[] = [];
+  for (const block of blocks) {
+    const prev = out[out.length - 1];
+    if (
+      block.type === 'text' &&
+      prev && prev.type === 'text' &&
+      normalizeForCompare(prev.content) === normalizeForCompare(block.content)
+    ) {
+      continue; // skip the duplicate
+    }
+    out.push(block);
+  }
+  return out;
+};
+
+const normalizeForCompare = (s: string): string =>
+  s.replace(/\s+/g, ' ').trim();
 
 /** FIFO replay of subagent attribution over a flat list of merged inline
  *  blocks. Each `task` tool item queues its `subagent_type`; each unlabeled

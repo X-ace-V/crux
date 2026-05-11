@@ -317,6 +317,12 @@ const InlineSteps = ({ blocks, isStreaming = false, mcpApps, webSearchApps }: In
           const showAgentLabel = !!block.agentName &&
             (!prevTextBlock || prevTextBlock.agentName !== block.agentName);
 
+          // Thin separator between any two adjacent text blocks — replaces
+          // the visual gap left by removing per-block copy buttons. Same
+          // 0.5px / 15% opacity treatment used by markdown `<hr>` in
+          // MarkdownRenderer for UI consistency.
+          const showSeparator = !!prevTextBlock;
+
           return (
             <div key={`text-${index}`} className={spacingClass}>
               {shouldInjectWebSearch && (
@@ -325,6 +331,12 @@ const InlineSteps = ({ blocks, isStreaming = false, mcpApps, webSearchApps }: In
                     <McpAppCard key={app.id} app={app} />
                   ))}
                 </div>
+              )}
+              {showSeparator && (
+                <div
+                  className="my-3"
+                  style={{ height: '0.5px', background: 'currentColor', opacity: 0.15 }}
+                />
               )}
               {showAgentLabel && (
                 <div

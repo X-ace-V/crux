@@ -5,6 +5,7 @@ import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/pris
 import { useTheme } from '../../context/ThemeContext';
 import CopyButton from '../common/CopyButton';
 import remarkGfm from 'remark-gfm';
+import remarkBreaks from 'remark-breaks';
 import { openExternalUrl } from '../../utils/openExternal';
 import type { McpAppData } from '../../types/chat';
 import McpAppCard from './McpAppCard';
@@ -197,7 +198,7 @@ const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
 
     ">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkBreaks]}
         components={{
 
           hr: () => (
