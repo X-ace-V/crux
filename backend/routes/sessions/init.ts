@@ -70,8 +70,11 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
 
     log.info('OpenCode server running, session created');
 
-    // userId enables per-user session isolation
-    await createDbSession(newSessionId, 'opencode', folderPath, null, userId);
+    // userId enables per-user session isolation. We store the slug (username),
+    // not the CUID, to match the rest of the codebase — getSessionsPaginated
+    // filters by slug, so storing the CUID here would hide folder-connect
+    // sessions from the sidebar after restart.
+    await createDbSession(newSessionId, 'opencode', folderPath, null, username);
     log.debug(`New database session created: ${newSessionId}`);
 
     // Persisted for session resumption after restart

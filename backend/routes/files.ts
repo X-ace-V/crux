@@ -73,13 +73,18 @@ function listFilesRecursive(
   return false;
 }
 
-// Checks in-memory first, then falls back to DB so files are available even before the server has started on resume
+// Checks in-memory first, then falls back to DB so files are available even before the server has started on resume.
+//
+// Priority is folderPath > sandboxPath: in folder-connect mode the session has
+// BOTH (a sandbox directory is still created to hold generated/uploaded assets)
+// but the user's intent is "show me the connected folder," so we walk that.
+// In sandbox-only mode folderPath is null and we fall through to sandboxPath.
 async function resolveSessionRoot(sessionId: string): Promise<string | null> {
   const memSession = getSession(sessionId);
-  if (memSession) return memSession.sandboxPath || memSession.folderPath || null;
+  if (memSession) return memSession.folderPath || memSession.sandboxPath || null;
 
   const dbSession = await getDbSession(sessionId);
-  if (dbSession) return dbSession.sandboxPath || dbSession.folderPath || null;
+  if (dbSession) return dbSession.folderPath || dbSession.sandboxPath || null;
 
   return null;
 }
