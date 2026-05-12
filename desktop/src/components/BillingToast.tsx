@@ -21,17 +21,21 @@ interface ToastStyle {
   color: string;
 }
 
-const toastStyle = (kind: BillingToastKind, isDark: boolean): ToastStyle => {
+const toastStyle = (kind: BillingToastKind, isDark: boolean, isGlass: boolean): ToastStyle => {
   if (kind === 'success') {
     return {
-      backgroundColor: isDark ? 'rgba(22, 101, 52, 0.50)' : 'rgba(187, 247, 208, 0.45)',
+      backgroundColor: isGlass
+        ? 'rgba(22, 101, 52, 0.22)'
+        : (isDark ? 'rgba(22, 101, 52, 0.50)' : 'rgba(187, 247, 208, 0.45)'),
       border: `1px solid ${isDark ? 'rgba(34, 197, 94, 0.50)' : 'rgba(74, 222, 128, 0.60)'}`,
       color: isDark ? '#86efac' : '#15803d',
     };
   }
   if (kind === 'error') {
     return {
-      backgroundColor: isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)',
+      backgroundColor: isGlass
+        ? 'rgba(127, 29, 29, 0.22)'
+        : (isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)'),
       border: `1px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
       color: isDark ? '#fca5a5' : '#e07070',
     };
@@ -40,7 +44,9 @@ const toastStyle = (kind: BillingToastKind, isDark: boolean): ToastStyle => {
   // prompts don't look like a different product from the rest of the
   // warning/error banners.
   return {
-    backgroundColor: isDark ? 'rgba(133, 100, 4, 0.50)' : 'rgba(254, 243, 199, 0.75)',
+    backgroundColor: isGlass
+      ? 'rgba(133, 100, 4, 0.22)'
+      : (isDark ? 'rgba(133, 100, 4, 0.50)' : 'rgba(254, 243, 199, 0.75)'),
     border: `1px solid ${isDark ? 'rgba(202, 138, 4, 0.60)' : 'rgba(234, 179, 8, 0.55)'}`,
     color: isDark ? '#fde047' : '#8a6510',
   };
@@ -55,8 +61,9 @@ const iconPath = (kind: BillingToastKind): string => {
 const BillingToast = () => {
   const { toast, dismissToast } = useBilling();
   const navigate = useNavigate();
-  const { theme } = useTheme();
+  const { theme, surface } = useTheme();
   const isDark = theme === 'dark';
+  const isGlass = surface === 'glass';
 
   if (!toast) return null;
 
@@ -70,13 +77,14 @@ const BillingToast = () => {
     navigate('/settings/billing');
   };
 
-  const style = toastStyle(toast.kind, isDark);
+  const style = toastStyle(toast.kind, isDark, isGlass);
+  const blur = isGlass ? 'blur(20px) saturate(160%)' : 'blur(12px)';
 
   return (
     <div className="fixed top-0 left-0 right-0 z-9999 pointer-events-none flex flex-col items-center pt-14 px-4 animate-fade-in">
       <div
         className="pointer-events-auto flex items-center gap-2.5 py-2 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
-        style={{ ...style, borderRadius: 10, backdropFilter: 'blur(12px)' }}
+        style={{ ...style, borderRadius: 10, backdropFilter: blur, WebkitBackdropFilter: blur }}
       >
         <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
           <path strokeLinecap="round" strokeLinejoin="round" d={iconPath(toast.kind)} />

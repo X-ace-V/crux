@@ -322,8 +322,16 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     setSurfaceState(next);
   }, []);
 
+  // Effective theme — glass mode is its own scheme; force consumers to read
+  // 'dark' under glass so icon pickers, toasts, banners, and any other code
+  // that branches on `theme === 'dark'` pick dark-mode assets. CSS already
+  // forces .dark on <html> under glass; this keeps the JS side aligned so
+  // icons aren't stuck at light-mode (dark SVGs) on a dark glass surface.
+  // Settings UI that needs the underlying user preference uses `themeMode`.
+  const effectiveTheme: Theme = surface === 'glass' ? 'dark' : theme;
+
   return (
-    <ThemeContext.Provider value={useMemo(() => ({ theme, themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId, fontId, setFontId, surface, setSurface }), [theme, themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId, fontId, setFontId, surface, setSurface])}>
+    <ThemeContext.Provider value={useMemo(() => ({ theme: effectiveTheme, themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId, fontId, setFontId, surface, setSurface }), [effectiveTheme, themeMode, setThemeMode, paletteId, setPaletteId, darkPaletteId, setDarkPaletteId, fontId, setFontId, surface, setSurface])}>
       {children}
     </ThemeContext.Provider>
   );

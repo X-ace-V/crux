@@ -10,24 +10,36 @@ interface WorkspaceToastProps {
 }
 
 const WorkspaceToast = ({ kind, message, onClose }: WorkspaceToastProps) => {
-  const { theme } = useTheme();
+  const { theme, surface } = useTheme();
   const isDark = theme === 'dark';
+  const isGlass = surface === 'glass';
 
   const isInProgress = kind === 'connecting' || kind === 'disconnecting';
   const isSuccess = kind === 'connected';
 
   const accent = isSuccess ? '#016fd6' : isInProgress ? (isDark ? '#9ca3af' : '#6b7280') : (isDark ? '#9ca3af' : '#6b7280');
 
+  // Glass mode: very translucent dark surface so the wallpaper shows through,
+  // backed by the same blur+saturate recipe `.glass-surface` uses elsewhere.
+  const bgColor = isGlass
+    ? 'rgba(0, 0, 0, 0.22)'
+    : (isDark ? 'rgba(30, 41, 59, 0.75)' : 'rgba(255, 255, 255, 0.85)');
+  const borderColor = isGlass
+    ? 'rgba(255, 255, 255, 0.12)'
+    : (isDark ? 'rgba(148, 163, 184, 0.30)' : 'rgba(203, 213, 225, 0.80)');
+  const blur = isGlass ? 'blur(20px) saturate(160%)' : 'blur(12px)';
+
   return (
     <div className="fixed top-0 left-0 right-0 z-9999 pointer-events-none flex flex-col items-center pt-14 px-4 animate-fade-in">
       <div
         className="pointer-events-auto flex items-center gap-2.5 py-2 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
         style={{
-          backgroundColor: isDark ? 'rgba(30, 41, 59, 0.75)' : 'rgba(255, 255, 255, 0.85)',
-          border: `1px solid ${isDark ? 'rgba(148, 163, 184, 0.30)' : 'rgba(203, 213, 225, 0.80)'}`,
+          backgroundColor: bgColor,
+          border: `1px solid ${borderColor}`,
           borderRadius: 10,
           color: accent,
-          backdropFilter: 'blur(12px)',
+          backdropFilter: blur,
+          WebkitBackdropFilter: blur,
         }}
       >
         {isInProgress ? (

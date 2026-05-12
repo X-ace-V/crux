@@ -831,8 +831,10 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     showApiKeyError, showWorkspaceToast, combinedError, clearError,
   ]);
 
-  const { theme } = useTheme();
+  const { theme, surface } = useTheme();
   const isDark = theme === 'dark';
+  const isGlass = surface === 'glass';
+  const channelBannerBlur = isGlass ? 'blur(20px) saturate(160%)' : undefined;
   const CHANNEL_LABELS: Record<string, string> = {
     whatsapp: 'WhatsApp',
     telegram: 'Telegram',
@@ -861,10 +863,14 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           <div
             className="pointer-events-auto flex items-center gap-2.5 py-2 px-5 font-family-satoshi text-sm font-medium max-w-2xl"
             style={{
-              backgroundColor: isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)',
+              backgroundColor: isGlass
+                ? 'rgba(127, 29, 29, 0.22)'
+                : (isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)'),
               border: `1px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
               borderRadius: 10,
               color: isDark ? '#fca5a5' : '#e07070',
+              backdropFilter: channelBannerBlur,
+              WebkitBackdropFilter: channelBannerBlur,
             }}
           >
             <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
