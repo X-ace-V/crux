@@ -1068,7 +1068,7 @@ ipcMain.on('open-external-url', (_, url) => {
 // Office (Mac users on Pages/Numbers/Keynote, Linux users on LibreOffice) still
 // get a working open. Returns the error string verbatim when no app is associated
 // so the renderer can surface it to the user.
-const OFFICE_EXTENSIONS = new Set(['docx', 'xlsx', 'pptx', 'doc', 'xls', 'ppt']);
+const OFFICE_EXTENSIONS = new Set(['docx', 'xlsx', 'pptx', 'doc', 'xls', 'ppt', 'csv']);
 
 ipcMain.handle('files:open-native', async (_, absolutePath) => {
   if (typeof absolutePath !== 'string' || !absolutePath) {

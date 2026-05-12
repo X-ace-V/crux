@@ -46,7 +46,10 @@ const VARIANT_STYLES: Record<OfficeVariant, {
 
 export const detectOfficeVariant = (filename: string): OfficeVariant | null => {
   const ext = filename.split('.').pop()?.toLowerCase();
-  if (ext === 'xlsx' || ext === 'xls') return 'excel';
+  // CSV maps to Excel — users typically want to filter/sort/formula their CSV
+  // data, and the OS-default app for .csv is almost always Excel anyway.
+  // Frontend still renders the text preview inline; the pill is additive.
+  if (ext === 'xlsx' || ext === 'xls' || ext === 'csv') return 'excel';
   if (ext === 'pptx' || ext === 'ppt') return 'powerpoint';
   if (ext === 'docx' || ext === 'doc') return 'word';
   return null;

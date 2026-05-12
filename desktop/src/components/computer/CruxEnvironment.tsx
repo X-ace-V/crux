@@ -183,6 +183,33 @@ const CruxEnvironment = () => {
 
   const headerTitle = isFolderMode && folderName ? folderName : 'CRUX Environment';
 
+  // For text-previewable files that ALSO have a native office app (CSV → Excel),
+  // surface the "Open in Excel" pill inline alongside the copy/download icons
+  // so users can keep browsing the data here AND jump to the native app when
+  // they want filters / formulas. Pure office files (xlsx/docx/pptx) keep
+  // their existing in-place pill inside the "no preview" placeholder — gated
+  // by `fileType !== 'office'`.
+  const inlineOfficeVariant = activeFile && activeFile.fileType !== 'office'
+    ? detectOfficeVariant(activeFile.name)
+    : null;
+  const inlineOfficeRelPath = activeFile?.id.startsWith('file-') ? activeFile.id.slice(5) : null;
+
+  const renderInlineOfficePill = () => {
+    if (!inlineOfficeVariant) return null;
+    return (
+      <OpenInOfficePill
+        absolutePath={null}
+        variant={inlineOfficeVariant}
+        size="sm"
+        onBeforeOpen={async () => {
+          if (!sessionId || !inlineOfficeRelPath) return null;
+          const { absolutePath } = await fetchFileNativePath(sessionId, inlineOfficeRelPath);
+          return absolutePath;
+        }}
+      />
+    );
+  };
+
   // File viewer content (shared between mobile and desktop)
   const renderFileViewer = () => {
     if (isLoadingFile) {
@@ -273,6 +300,8 @@ const CruxEnvironment = () => {
             </div>
 
             <div className="flex items-center gap-3">
+              {renderInlineOfficePill()}
+
               {canPreview && (
                 <button
                   onClick={() => setIsPreviewMode(!isPreviewMode)}
@@ -429,6 +458,8 @@ const CruxEnvironment = () => {
               </div>
 
               <div className="flex items-center gap-3">
+                {renderInlineOfficePill()}
+
                 {canPreview && (
                    <button
                      onClick={() => setIsPreviewMode(!isPreviewMode)}
