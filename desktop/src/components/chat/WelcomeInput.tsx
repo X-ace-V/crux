@@ -32,6 +32,13 @@ import DiscordLinkModal from '../settings/DiscordLinkModal';
 
 const MAX_FILES = 10;
 
+// In-memory draft map: keeps the unsent text per chat so switching tabs and
+// returning preserves what was typed. Module-scoped so it survives this
+// component's unmount/remount cycle. Lost on app restart (intentional —
+// user picked in-memory only). Keyed by sessionId; the special 'pending'
+// key holds drafts for a chat that hasn't been created yet (no sessionId).
+const draftMap = new Map<string, string>();
+
 
 interface WelcomeInputProps {
   isChatMode?: boolean;
@@ -213,6 +220,14 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   }, [loadAvailableMcps, loadChannelStatus]);
 
   const sessionId = coworkContext?.sessionId;
+  const draftKey = sessionId || 'pending';
+
+  // Restore the saved draft when the active chat changes (tab switch, session
+  // load, etc.). Runs on mount too — picks up any text stashed by a prior
+  // mount of this component for the same key.
+  useEffect(() => {
+    setInputText(draftMap.get(draftKey) ?? '');
+  }, [draftKey]);
 
   useEffect(() => {
     if (isCoworkPlusMenuOpen) loadAvailableMcps();
@@ -235,7 +250,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   }
 
   const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setInputText(e.target.value);
+    const value = e.target.value;
+    setInputText(value);
+    // Mirror to the per-chat draft map so the text survives tab switches.
+    if (value) draftMap.set(draftKey, value);
+    else draftMap.delete(draftKey);
     // Keep the avatar in its typing state briefly after the last keystroke.
     if (!isAgentWorking) {
       setIsTyping(true);
@@ -445,6 +464,10 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         effortConfig ? reasoningEffort : undefined
       );
       setInputText('');
+      // Clear the saved draft for this chat. For brand-new chats the key is
+      // 'pending'; sendMessage will create the real sessionId after this call,
+      // but by then the input is empty so no migration is needed.
+      draftMap.delete(draftKey);
       setSelectedFiles([]);
       setIsTyping(false);
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
