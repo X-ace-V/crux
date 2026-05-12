@@ -1,10 +1,23 @@
-/** Controls the side panel (files / logs), sidebar expansion, overlay mode, and artifact display. */
+/** Controls the side panel (files / logs), sidebar expansion, overlay mode, and artifact display.
+ *
+ *  Panel state (isOpen / computerTab / artifacts) is held PER SESSION in an
+ *  internal Map so opening the panel in chat A doesn't bleed into chat B.
+ *  A bridge below CoworkProvider (see MainLayout) pushes the active sessionId
+ *  into this context whenever the chat session changes; we save the current
+ *  React state under the outgoing sessionId and load the new sessionId's
+ *  snapshot (or fall back to closed/files/null defaults). */
 
-import { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import type { ArtifactFile } from '../types/chat';
 
 export type ComputerTab = 'files' | 'diffs';
+
+interface PanelState {
+  isOpen: boolean;
+  computerTab: ComputerTab;
+  artifacts: ArtifactFile[] | null;
+}
 
 interface EnvironmentContextType {
   isOpen: boolean;
@@ -22,16 +35,58 @@ interface EnvironmentContextType {
   setOverlayMode: (enabled: boolean, payload?: { sessionId?: string | null }) => void;
   computerTab: ComputerTab;
   setComputerTab: (tab: ComputerTab) => void;
+  // Bridge from CoworkContext — push the active sessionId so panel state
+  // can be saved/restored per chat. EnvironmentProvider wraps CoworkProvider
+  // so we can't pull this in here directly.
+  setActiveSessionId: (sessionId: string | null) => void;
 }
 
 const EnvironmentContext = createContext<EnvironmentContextType | undefined>(undefined);
 
+const DEFAULT_PANEL_STATE: PanelState = {
+  isOpen: false,
+  computerTab: 'files',
+  artifacts: null,
+};
+
 export const EnvironmentProvider = ({ children, initialOverlay = false }: { children: ReactNode; initialOverlay?: boolean }) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const [artifacts, setArtifacts] = useState<ArtifactFile[] | null>(null);
+  const [isOpen, setIsOpen] = useState(DEFAULT_PANEL_STATE.isOpen);
+  const [artifacts, setArtifacts] = useState<ArtifactFile[] | null>(DEFAULT_PANEL_STATE.artifacts);
+  const [computerTab, setComputerTab] = useState<ComputerTab>(DEFAULT_PANEL_STATE.computerTab);
   const [isSidebarExpanded, setSidebarExpanded] = useState(false);
   const [isOverlayMode, setOverlayModeState] = useState(initialOverlay);
-  const [computerTab, setComputerTab] = useState<ComputerTab>('files');
+
+  // Per-session panel state. Keyed by sessionId; the active session's slot is
+  // mirrored into the React state above so consumers can read it directly.
+  const sessionStateMap = useRef<Map<string, PanelState>>(new Map());
+  const activeSessionIdRef = useRef<string | null>(null);
+
+  // Mirror current React state into the active session's map slot on every
+  // change. Without this, toggling the panel wouldn't be saved until a
+  // session switch — and the first switch would lose those changes.
+  useEffect(() => {
+    if (activeSessionIdRef.current) {
+      sessionStateMap.current.set(activeSessionIdRef.current, { isOpen, computerTab, artifacts });
+    }
+  }, [isOpen, computerTab, artifacts]);
+
+  const setActiveSessionId = useCallback((newId: string | null) => {
+    if (activeSessionIdRef.current === newId) return;
+
+    // Save the outgoing session's current state. The mirror effect above
+    // also covers this, but explicitly saving here protects against the
+    // case where a toggle and a session switch happen in the same tick.
+    if (activeSessionIdRef.current) {
+      sessionStateMap.current.set(activeSessionIdRef.current, { isOpen, computerTab, artifacts });
+    }
+
+    activeSessionIdRef.current = newId;
+
+    const next = newId ? sessionStateMap.current.get(newId) ?? DEFAULT_PANEL_STATE : DEFAULT_PANEL_STATE;
+    setIsOpen(next.isOpen);
+    setComputerTab(next.computerTab);
+    setArtifacts(next.artifacts);
+  }, [isOpen, computerTab, artifacts]);
 
   // Sync overlay state with Electron so the native window updates (click-through, always-on-top)
   const setOverlayMode = useCallback((enabled: boolean, payload?: { sessionId?: string | null }) => {
@@ -105,9 +160,10 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
       setOverlayMode,
       computerTab,
       setComputerTab,
+      setActiveSessionId,
     }), [isOpen, toggleEnvironment, toggleFiles, toggleDiffs, openEnvironment, openFilesPanel,
          closeSidePanel, artifacts, openComputerWithArtifacts, isSidebarExpanded, setSidebarExpanded,
-         isOverlayMode, setOverlayMode, computerTab, setComputerTab])}>
+         isOverlayMode, setOverlayMode, computerTab, setComputerTab, setActiveSessionId])}>
       {children}
     </EnvironmentContext.Provider>
   );

@@ -25,8 +25,16 @@ export interface MainLayoutOutletContext {
 }
 
 const MainLayout = () => {
-  const { toggleFiles, toggleDiffs, isOpen, computerTab, setOverlayMode, isSidebarExpanded, setSidebarExpanded } = useEnvironment();
+  const { toggleFiles, toggleDiffs, isOpen, computerTab, setOverlayMode, isSidebarExpanded, setSidebarExpanded, setActiveSessionId: setEnvActiveSessionId } = useEnvironment();
   const { sessionId, fileDiffs, toolEvents, isAgentWorking } = useCowork();
+
+  // Push the active sessionId into EnvironmentContext so panel state
+  // (open/closed, files vs diffs, artifacts) is saved and restored per chat.
+  // EnvironmentProvider wraps CoworkProvider in App.tsx, so it can't pull this
+  // directly — MainLayout sits below both and bridges them.
+  useEffect(() => {
+    setEnvActiveSessionId(sessionId);
+  }, [sessionId, setEnvActiveSessionId]);
   const { isPaid, promptUpgrade } = useBilling();
   const { theme } = useTheme();
   const isMobile = useIsMobile();

@@ -461,6 +461,20 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           store.setActiveSessionId(response.sessionId);
           store.setSessionModel(response.sessionId, selectedModel);
 
+          // Notify sidebar to prepend the new session row. Without this, a
+          // folder-connect creates a session the sidebar never learns about
+          // until the next full refetch — and the title-update path only
+          // patches existing rows, so the chat stays invisible.
+          window.dispatchEvent(new CustomEvent('new-chat-created', {
+            detail: { sessionId: response.sessionId },
+          }));
+
+          // Tell useProjectFiles to retry-fetch with backoff — the backend may
+          // still be enumerating the folder when the first /files call lands.
+          window.dispatchEvent(new CustomEvent('cowork-folder-connected', {
+            detail: { sessionId: response.sessionId },
+          }));
+
           // Navigate to new session (skip in overlay mode)
           session.lastLoadedSessionRef.current = response.sessionId;
           session.skipNextUrlEffectRef.current = true;

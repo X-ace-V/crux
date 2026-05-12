@@ -144,6 +144,39 @@ export const useProjectFiles = () => {
     prevAgentWorkingRef.current = isAgentWorking;
   }, [isAgentWorking, refreshFiles]);
 
+  // Folder-connect retry: backoff-fetch when CoworkContext.connectFolder
+  // signals a new folder session. Covers the case where the first /files
+  // call lands before the in-memory session is fully registered (or any
+  // other brief enumeration delay). Cancels remaining retries as soon as
+  // files arrive.
+  useEffect(() => {
+    const activeTimers = new Set<ReturnType<typeof setTimeout>>();
+
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (!detail?.sessionId || detail.sessionId !== sessionId) return;
+
+      const delays = [400, 1500, 3500];
+      for (const ms of delays) {
+        const t = setTimeout(async () => {
+          activeTimers.delete(t);
+          const count = await refreshFiles();
+          if (count > 0) {
+            for (const pending of activeTimers) clearTimeout(pending);
+            activeTimers.clear();
+          }
+        }, ms);
+        activeTimers.add(t);
+      }
+    };
+
+    window.addEventListener('cowork-folder-connected', handler);
+    return () => {
+      window.removeEventListener('cowork-folder-connected', handler);
+      for (const t of activeTimers) clearTimeout(t);
+    };
+  }, [sessionId, refreshFiles]);
+
   return {
     files,
     activeFile,
