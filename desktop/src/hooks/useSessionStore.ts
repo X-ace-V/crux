@@ -76,8 +76,6 @@ export interface ScrollAnchor {
   offset: number;
 }
 
-const STREAM_SEPARATOR = '\n\n---\n\n';
-
 // Agent metadata for inline UI rendering (colors + display names).
 // Colors are deliberately bright (Tailwind 400-weight palette) so subagent
 // attribution stands out against the dark chat background even at a glance.
