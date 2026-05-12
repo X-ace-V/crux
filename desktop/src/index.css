@@ -762,17 +762,18 @@ html.glass {
      skeletons + idle buttons look like accent UI, which is wrong.) */
   --color-dark-circle-bg: rgba(255, 255, 255, 0.10) !important;
 
-  /* Accent — soft violet, locked. Both var sets get the same colors so
-     any consumer (light-mode or dark-mode codepath) sees the same accent. */
-  --color-accent: #9D7BFF !important;
-  --color-accent-surface: rgba(157, 123, 255, 0.22) !important;
-  --color-accent-hover: rgba(157, 123, 255, 0.20) !important;
-  --color-accent-tint: rgba(157, 123, 255, 0.10) !important;
+  /* Accent — Cherry Red (#D2042D), locked. Both var sets get the same
+     colors so any consumer (light-mode or dark-mode codepath) sees the
+     same accent. */
+  --color-accent: #D2042D !important;
+  --color-accent-surface: rgba(210, 4, 45, 0.22) !important;
+  --color-accent-hover: rgba(210, 4, 45, 0.20) !important;
+  --color-accent-tint: rgba(210, 4, 45, 0.10) !important;
 
-  --color-accent-dark: #9D7BFF !important;
-  --color-accent-dark-surface: rgba(157, 123, 255, 0.22) !important;
-  --color-accent-dark-hover: rgba(157, 123, 255, 0.20) !important;
-  --color-accent-dark-tint: rgba(157, 123, 255, 0.10) !important;
+  --color-accent-dark: #D2042D !important;
+  --color-accent-dark-surface: rgba(210, 4, 45, 0.22) !important;
+  --color-accent-dark-hover: rgba(210, 4, 45, 0.20) !important;
+  --color-accent-dark-tint: rgba(210, 4, 45, 0.10) !important;
 
   /* Scrollbar tuned for dark frost */
   --color-scrollbar-light: rgba(255, 255, 255, 0.20) !important;
