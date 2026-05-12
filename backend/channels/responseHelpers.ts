@@ -117,7 +117,10 @@ export const sendCreatedFiles = async (
     }
   };
 
-  // 0. Generated images — look for copies in the session sandbox (temp file is already deleted by messageHandlers)
+  // 0. Generated images — the plugin writes straight into the session sandbox,
+  // so basePath/{imageId}.{ext} is the canonical hit. Fall back to the raw
+  // filePath the tool emitted in case basePath isn't the sandbox (e.g. some
+  // older binding paths) or the plugin used the tmpdir fallback.
   const toolParts = allParts.filter((p: any) => p.type === 'tool');
   for (const tool of toolParts) {
     if (tool.tool === 'generate_image') {
@@ -128,7 +131,6 @@ export const sendCreatedFiles = async (
         const mimeType = parsed?.mimeType || tool.parsedData?.mimeType || 'image/jpeg';
         const ext = mimeType === 'image/png' ? '.png' : '.jpg';
 
-        // The image was copied to the sandbox by messageHandlers
         if (basePath && imageId) {
           const sandboxPath = path.join(basePath, `${imageId}${ext}`);
           if (fs.existsSync(sandboxPath)) {
@@ -141,14 +143,13 @@ export const sendCreatedFiles = async (
           }
         }
 
-        // Fallback: try the tempPath directly (may still exist in some cases)
-        const tempPath = parsed?.tempPath || tool.parsedData?.tempPath || '';
-        if (tempPath && fs.existsSync(tempPath)) {
-          const imgBuffer = fs.readFileSync(tempPath);
+        const filePath = parsed?.filePath || parsed?.tempPath || tool.parsedData?.filePath || '';
+        if (filePath && fs.existsSync(filePath)) {
+          const imgBuffer = fs.readFileSync(filePath);
           const imgName = `generated-image${ext}`;
           await adapter.sendFile(binding.channelUserId, imgBuffer, mimeType, imgName, imgName);
-          sentFiles.add(tempPath);
-          log.info(`Sent generated image to channel (from temp): ${imgName} (${imgBuffer.length} bytes)`);
+          sentFiles.add(filePath);
+          log.info(`Sent generated image to channel (from plugin path): ${imgName} (${imgBuffer.length} bytes)`);
         }
       } catch (err) {
         log.error(`generate_image send failed:`, (err as Error).message);

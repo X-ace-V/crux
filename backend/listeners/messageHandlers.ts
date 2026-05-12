@@ -178,46 +178,39 @@ const savePartToDatabase = async (
 /**
  * Side effect: sets parsed.data.imageId — caller includes it in the SSE payload.
  *
- * The tool itself emits an `imageId` (UUID) and uses it as the temp filename
- * stem. We reuse that same id when persisting so the LLM-visible handle in
- * tool output matches the registered upload — letting follow-up turns pass
- * it back via `input_image_ids` for edits.
+ * The plugin writes the image to the session's sandbox (or tmpdir fallback)
+ * and emits the absolute path as `filePath`. This handler mirrors the bytes
+ * into image_generated/ so the HTTP /api/upload/image/:id route keeps working
+ * after the session's sandbox is cleaned up. The sandbox copy stays put for
+ * the agent's bash to cp from and for channel delivery to attach — it owns
+ * its own lifecycle alongside the session.
  */
 function persistGeneratedImage(parsed: any, sessionState: SessionState): void {
   const username = sessionState.username;
-  const tempPath = parsed.data.tempPath;
+  const sourcePath = parsed.data.filePath;
 
-  // Idempotent — a duplicate handler invocation finds the temp file gone
-  // because we consumed+deleted it on the first call. We can't bail on
-  // imageId presence anymore because the tool sets it from the start.
-  if (!username || !tempPath || !fs.existsSync(tempPath)) {
-    if (username && tempPath) log.debug(`Image gen temp file not found (already consumed?): ${tempPath}`);
+  // Idempotent on duplicate invocation — re-reading the same path is fine
+  // (we no longer unlink), but bail if anything required is missing.
+  if (!username || !sourcePath || !fs.existsSync(sourcePath)) {
+    if (username && sourcePath) log.debug(`Image gen source not found: ${sourcePath}`);
     return;
   }
 
   try {
-    // Reuse the tool's id when present; fall back for older tool versions.
     const imageId = parsed.data.imageId || randomUUID();
     const { imageGeneratedPath } = getUserPaths(username);
     if (!fs.existsSync(imageGeneratedPath)) fs.mkdirSync(imageGeneratedPath, { recursive: true });
     const ext = parsed.data.mimeType === 'image/jpeg' ? '.jpg' : '.png';
     const filename = `${imageId}${ext}`;
-    const filePath = `${imageGeneratedPath}/${filename}`;
-    const buffer = fs.readFileSync(tempPath);
-    fs.writeFileSync(filePath, buffer);
-    registerGeneratedImage(imageId, filename, filePath, parsed.data.mimeType || 'image/png', buffer.length, username);
+    const persistentPath = `${imageGeneratedPath}/${filename}`;
+    const buffer = fs.readFileSync(sourcePath);
+    fs.writeFileSync(persistentPath, buffer);
+    registerGeneratedImage(imageId, filename, persistentPath, parsed.data.mimeType || 'image/png', buffer.length, username);
     parsed.data.imageId = imageId;
-
-    // Channel delivery needs the file inside the sandbox
-    if (sessionState.sandboxPath) {
-      try { fs.writeFileSync(`${sessionState.sandboxPath}/${filename}`, buffer); } catch {}
-    }
 
     const selected = parsed.data.selectedModel || sessionState.currentImageModel || 'gemini (default)';
     const usedBy = parsed.data.usedProvider || 'unknown';
     log.debug(`Saved generated image: ${imageId} (${buffer.length} bytes) [selected: ${selected}, usedBy: ${usedBy}]`);
-
-    try { fs.unlinkSync(tempPath); } catch {}
   } catch (err) {
     log.error('Failed to save generated image:', err);
   }
@@ -352,11 +345,11 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
 
     const parsed = parseToolData(toolName, input, output, status, metadata);
 
-    const isCompletedImageGen = parsed.data?.appType === 'image_gen' && parsed.data?.tempPath && status === 'completed';
+    const isCompletedImageGen = parsed.data?.appType === 'image_gen' && parsed.data?.filePath && status === 'completed';
     if (isCompletedImageGen) {
       persistGeneratedImage(parsed, sessionState);
-      // Never expose filesystem paths over SSE or in DB
-      delete parsed.data.tempPath;
+      // Absolute path is for the LLM's bash; frontend + DB key off imageId.
+      delete parsed.data.filePath;
     }
 
     const toolPart = addToolCallPart(

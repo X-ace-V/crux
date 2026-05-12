@@ -42,8 +42,10 @@ export const parseToolData = (
         toolName: toolName,
         prompt: outputData.prompt || input?.prompt || '',
         aspectRatio: outputData.aspectRatio || input?.aspect_ratio || '1:1',
-        // tempPath: image saved to temp file by the plugin (read by messageHandlers)
-        tempPath: outputData.tempPath || '',
+        // filePath: absolute path where the plugin wrote the image (sandbox
+        // dir under normal operation, tmpdir fallback). messageHandlers reads
+        // from here when copying to image_generated/.
+        filePath: outputData.filePath || outputData.tempPath || '',
         mimeType: outputData.mimeType || 'image/png',
         // imageId: emitted by the tool itself so the LLM sees the same handle
         // we persist to disk; messageHandlers reuses this id when moving the

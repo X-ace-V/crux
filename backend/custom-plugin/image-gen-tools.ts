@@ -515,21 +515,28 @@ what was generated/changed in plain text.`,
           });
         }
 
-        // Save to temp file keyed by imageId — backend's persistGeneratedImage
-        // moves it to the user's persistent dir using the same id, so the
-        // imageId we return here remains valid for next-turn edits.
+        // Write directly into the session's sandbox dir — the agent's bash can
+        // `cp` from this absolute path, channels read from the same location,
+        // and persistGeneratedImage later mirrors the file into image_generated/
+        // for the long-lived HTTP-served registry. Falls back to tmpdir for the
+        // rare case where the spawn lost CRUX_SANDBOX_PATH (older harnesses,
+        // boot sessions racing the env wiring) — the listener still consumes it.
         const ext = result.mimeType === 'image/jpeg' ? '.jpg' : '.png';
-        const tempFileName = `crux-imagegen-${imageId}${ext}`;
-        const tempPath = path.join(os.tmpdir(), tempFileName);
+        const filename = `${imageId}${ext}`;
+        const sandboxRoot = process.env.CRUX_SANDBOX_PATH;
+        const filePath = sandboxRoot
+          ? path.join(sandboxRoot, filename)
+          : path.join(os.tmpdir(), `crux-imagegen-${filename}`);
         const buffer = Buffer.from(result.base64, 'base64');
-        fs.writeFileSync(tempPath, buffer);
+        try { fs.mkdirSync(path.dirname(filePath), { recursive: true }); } catch { /* dir exists */ }
+        fs.writeFileSync(filePath, buffer);
 
-        log.info(`Image saved [imageId=${imageId}, selected=${preferredModel}, used=${usedProvider}, mode=${isEdit ? 'edit' : 'gen'}]: ${tempPath} (${result.mimeType}, ${Math.round(buffer.length / 1024)}KB)`);
+        log.info(`Image saved [imageId=${imageId}, selected=${preferredModel}, used=${usedProvider}, mode=${isEdit ? 'edit' : 'gen'}]: ${filePath} (${result.mimeType}, ${Math.round(buffer.length / 1024)}KB)`);
 
         return JSON.stringify({
           success: true,
           imageId: imageId,
-          tempPath: tempPath,
+          filePath: filePath,
           mimeType: result.mimeType,
           prompt: prompt,
           aspectRatio: aspect_ratio,
@@ -539,7 +546,7 @@ what was generated/changed in plain text.`,
           selectedModel: preferredModel,
           inputImageCount: inputImages.length,
           ...(missingIds.length > 0 ? { missingIds } : {}),
-          note: `Image ${isEdit ? 'edited' : 'generated'} and shown as a visual card. To edit this result on a follow-up turn, pass imageId="${imageId}" in input_image_ids. Do not embed it in markdown.`,
+          note: `Image ${isEdit ? 'edited' : 'generated'} and shown as a visual card. The file is at ${filePath} — use that absolute path if you need to cp it elsewhere. To edit this result on a follow-up turn, pass imageId="${imageId}" in input_image_ids. Do not embed it in markdown.`,
         });
       } catch (err: unknown) {
         const msg = errMsg(err);

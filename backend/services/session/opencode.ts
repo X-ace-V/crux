@@ -157,6 +157,10 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
         // correct per-user sqlite database — without it they'd silently fall
         // back to a global path and leak data across users.
         CRUX_USERNAME: sessionState.username || '',
+        // Image-gen plugin writes generated images here so the agent's bash
+        // can cp them from a stable absolute path. Empty in the unlikely case
+        // of a session created without a sandbox — plugin falls back to tmpdir.
+        CRUX_SANDBOX_PATH: sessionState.sandboxPath || '',
         CRUX_BACKEND_PORT: String(process.env.CRUX_BACKEND_PORT || process.env.PORT || 3000),
         // Agent skills shell out to Python (docx/xlsx/pdf builders). Without
         // this, every invocation scatters __pycache__ directories next to our

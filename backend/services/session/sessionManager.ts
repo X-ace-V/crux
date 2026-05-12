@@ -173,10 +173,12 @@ export const createSession = async (options: CreateSessionOptions): Promise<Sess
   let sessionState: SessionState | null = null;
 
   try {
-    if (sandboxMode) {
-      sandboxPath = getSandboxPath(username, explicitSandboxPath);
-      fs.mkdirSync(sandboxPath, { recursive: true });
-    }
+    // Every session gets a sandbox dir — sandbox-mode uses it as the working
+    // directory; folder-mode uses it as a session-scoped scratch space that
+    // generated images and channel attachments live in. The agent's bash can
+    // `cp` from this absolute path without touching the user's connected folder.
+    sandboxPath = getSandboxPath(username, explicitSandboxPath);
+    fs.mkdirSync(sandboxPath, { recursive: true });
 
     sessionState = createSessionState(
       sessionId,
@@ -215,7 +217,7 @@ export const createSession = async (options: CreateSessionOptions): Promise<Sess
       try { await killSessionServer(sessionState); } catch { /* best effort */ }
     }
     releasePort(port);
-    if (sandboxMode && sandboxPath) {
+    if (sandboxPath) {
       try { fs.rmSync(sandboxPath, { recursive: true, force: true }); } catch { /* best effort */ }
     }
     // Don't leave a half-created session in the map.
