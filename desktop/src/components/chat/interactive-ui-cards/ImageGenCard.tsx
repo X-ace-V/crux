@@ -137,7 +137,7 @@ const ImageGenCard = ({ app }: McpAppCardProps) => {
           className={`relative rounded-xl overflow-hidden cursor-pointer image-gen-reveal group ${
             !imageLoaded && !imageError ? 'image-gen-shimmer' : ''
           } ${isDark ? 'border border-[#333]' : 'border border-[#e0e0e0]'}`}
-          style={{ aspectRatio, maxHeight: '400px' }}
+          style={{ aspectRatio: imageLoaded ? undefined : aspectRatio, maxHeight: '400px' }}
           onClick={() => setLightboxOpen(true)}
         >
           <img
