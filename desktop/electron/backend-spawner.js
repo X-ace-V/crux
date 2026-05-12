@@ -54,7 +54,10 @@ let chosenPort = null;
 const log = (...args) => {
   if (isPackaged()) return;
   const line = `[backend-spawner ${new Date().toISOString()}] ${args.join(' ')}\n`;
-  process.stdout.write(line);
+  // Swallow EPIPE: when the dev parent (concurrently/electron-vite) is killed
+  // while Electron is still alive, stdout's pipe goes dead and synchronous
+  // writes crash the main process with an uncaught EPIPE. Logging is best-effort.
+  try { process.stdout.write(line); } catch { /* parent stdout gone — ignore */ }
 };
 
 const tryListen = (port) =>

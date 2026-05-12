@@ -95,14 +95,17 @@ const CoworkCapsule = ({
 
   const plusIcon = isDark ? PlusWhite : PlusBlack;
 
-  // Capsule width grows with MCP count. Each stacked icon overlaps by ~12px
-  // so the multi-select width is sub-linear: 1 → 170, 2 → 184, 3 → 198, …
+  // Width hugs the content + a small buffer so the right edge doesn't stretch
+  // past the folder icon. Stack-button width formula in the JSX is
+  // `28 + (visibleCount-1)*14 + (hidden?22:0)`; these constants are that plus
+  // the three fixed 40px buttons, three ~1px dividers, and a 3-4px buffer.
   const getWidthClass = () => {
     if (!isExpanded) return 'w-10';
     if (mcpCount === 0) return 'w-[125px]';
-    if (mcpCount === 1) return 'w-[170px]';
-    if (mcpCount === 2) return 'w-[184px]';
-    return 'w-[210px]'; // 3+ icons (or 3 + "+N" badge) — same width
+    if (mcpCount === 1) return 'w-[155px]';
+    if (mcpCount === 2) return 'w-[168px]';
+    if (hiddenMcpCount > 0) return 'w-[204px]'; // 3 visible + "+N" badge
+    return 'w-[182px]'; // exactly 3 icons, no hidden badge
   };
 
   const contentOpacity = isExpanded ? 'opacity-100 delay-100' : 'opacity-0 duration-200';
