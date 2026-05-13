@@ -265,6 +265,10 @@ const remoteAdapterOpts = {
   hostedBaseUrl: HOSTED_URL,
   getBearerToken: () => getBootstrapToken(),
 };
+// Local installation is single-user; we don't know the logged-in user's id
+// at boot time (token may arrive later via /api/internal/set-token). Register
+// the proxies under the LOCAL_OWNER sentinel so the bridge consumer can find
+// them regardless of which cruxUserId the bridge envelope carries.
 registerAdapter(new RemoteChannelAdapter({ channelType: 'discord',  ...remoteAdapterOpts }));
 registerAdapter(new RemoteChannelAdapter({ channelType: 'telegram', ...remoteAdapterOpts }));
 registerAdapter(new RemoteChannelAdapter({ channelType: 'whatsapp', ...remoteAdapterOpts }));

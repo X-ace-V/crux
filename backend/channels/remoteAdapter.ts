@@ -15,6 +15,7 @@ import type {
   ChannelType,
   MenuItem,
 } from '../types/channel.js';
+import { LOCAL_OWNER } from './channelRouter.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('REMOTE-ADAPTER');
@@ -28,6 +29,12 @@ interface RemoteAdapterOptions {
   // Bearer JWT issued by /api/local-token/issue. Provided via getter so the
   // adapter sees the latest value if the JWT is rotated mid-run.
   getBearerToken: () => string | null;
+  // Crux user that owns this proxy — defaults to the LOCAL_OWNER sentinel so
+  // the local installation can register the adapter before knowing the
+  // logged-in user's id. The registry falls back to LOCAL_OWNER on lookup,
+  // so all local bridged messages resolve to this proxy regardless of which
+  // cruxUserId the bridge envelope carries.
+  ownerCruxUserId?: string;
 }
 
 // Wire format kept in sync with routes/channels/bridge.ts:replyRoute. Any
@@ -53,6 +60,7 @@ const CHANNELS_WITH_LIVE_EDIT: ReadonlySet<ChannelType> = new Set(['telegram', '
 
 export class RemoteChannelAdapter implements ChannelAdapter {
   readonly channelType: ChannelType;
+  readonly ownerCruxUserId: string;
   // Remote adapter has no local message-receive path — local NEVER receives
   // raw bot events. The bridge consumer feeds messages directly into
   // channelRouter, bypassing this `onMessage` callback entirely. We keep
@@ -71,6 +79,7 @@ export class RemoteChannelAdapter implements ChannelAdapter {
 
   constructor(opts: RemoteAdapterOptions) {
     this.channelType = opts.channelType;
+    this.ownerCruxUserId = opts.ownerCruxUserId ?? LOCAL_OWNER;
     this.hostedBaseUrl = opts.hostedBaseUrl.replace(/\/$/, '');
     this.getBearerToken = opts.getBearerToken;
 

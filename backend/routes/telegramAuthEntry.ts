@@ -75,7 +75,7 @@ export const telegramAuthEntryRoute = async (
 
     await ensureApprovedUser('telegram', telegramUserId, link.telegramDisplayName || 'Telegram User', user.id);
 
-    const telegram = getAdapter('telegram') as TelegramService | undefined;
+    const telegram = getAdapter(user.id, 'telegram') as TelegramService | undefined;
     if (telegram?.isConnected()) {
       telegram.sendTextMessage(
         telegramUserId,
@@ -83,7 +83,7 @@ export const telegramAuthEntryRoute = async (
       ).catch(() => {});
     }
 
-    sendSSE('telegram_linked', { linkToken: token, telegramUserId });
+    sendSSE('telegram_linked', { linkToken: token, telegramUserId, ownerCruxUserId: user.id });
     log.info(`Telegram linked: ${link.telegramDisplayName || telegramUserId} -> ${user.id}`);
 
     return reply.redirect(authSuccessRedirect({

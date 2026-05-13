@@ -178,9 +178,13 @@ const replyRoute = async (req: FastifyRequest, reply: FastifyReply): Promise<voi
     return;
   }
 
-  const adapter = getAdapter(channelType);
+  // The reply has to go through the SAME adapter (= same bot/phone) that
+  // received the inbound — i.e. the user's own adapter, keyed by their
+  // cruxUserId. Local sends replies tied to its own user, so claims.userId
+  // is the correct owner here.
+  const adapter = getAdapter(claims.userId, channelType);
   if (!adapter) {
-    log.error(`bridge reply: no hosted adapter for ${channelType} — bot likely disconnected`);
+    log.error(`bridge reply: no hosted adapter for ${channelType} owner=${claims.userId} — bot likely disconnected`);
     reply.code(503).send({ error: `no adapter registered for ${channelType}` });
     return;
   }

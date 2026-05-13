@@ -121,3 +121,26 @@ model ChannelLink {
   @@index([sessionId])
   @@map("channel_links")
 }
+
+// Per-Crux-user bot credentials for Telegram/Discord. Each user supplies
+// their own bot token (BotFather / Developer Portal) and Crux runs an
+// isolated adapter instance per user. WhatsApp doesn't store anything here —
+// its device-pair credentials live in the per-user filesystem dir under
+// CRUX_DATA_DIR/whatsapp-auth/<cruxUserId>.
+//
+// botTokenEnc is encrypted with the same envelope used for MCP secrets
+// (services/storage/secretsCrypto). The raw token never leaves this row.
+model UserChannelCredentials {
+  id              String    @id @default(cuid())
+  cruxUserId      String    @map("crux_user_id")
+  channelType     String    @map("channel_type")          // 'telegram' | 'discord'
+  botTokenEnc     String    @map("bot_token_enc")
+  botUsername     String?   @map("bot_username")          // populated after first successful connect
+  connected       Boolean   @default(false)               // last known state — drives lazy resurrect
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@unique([cruxUserId, channelType])
+  @@index([cruxUserId])
+  @@map("user_channel_credentials")
+}

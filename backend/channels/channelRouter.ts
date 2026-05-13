@@ -63,8 +63,17 @@ const traceTag = (msg: ChannelMessage): string => {
 };
 
 // ── Adapter Registry ──
+// Keyed by `${ownerCruxUserId}:${channelType}` so multiple Crux users each
+// run their own isolated adapter instance (their own bot / their own phone
+// pair). LOCAL runtime registers its RemoteChannelAdapter proxies under the
+// LOCAL_OWNER sentinel — the local installation only ever has one user.
 
-const adapters = new Map<ChannelType, ChannelAdapter>();
+export const LOCAL_OWNER = '__local__';
+
+const adapterKey = (ownerCruxUserId: string, channelType: ChannelType): string =>
+  `${ownerCruxUserId}:${channelType}`;
+
+const adapters = new Map<string, ChannelAdapter>();
 setAdaptersRef(adapters);
 
 const userQueues = new Map<string, Promise<void>>();
@@ -129,10 +138,15 @@ const buttonIdToCommandText = (buttonId: string): string | null => {
 };
 
 export const registerAdapter = (adapter: ChannelAdapter): void => {
-  adapters.set(adapter.channelType, adapter);
+  adapters.set(adapterKey(adapter.ownerCruxUserId, adapter.channelType), adapter);
 
   adapter.onMessage = (msg: ChannelMessage) => {
-    enqueueMessage(msg);
+    // Stamp every inbound with the owning Crux user so the rest of the
+    // pipeline can route to the right adapter without re-looking-up.
+    const stamped: ChannelMessage = msg.ownerCruxUserId
+      ? msg
+      : { ...msg, ownerCruxUserId: adapter.ownerCruxUserId };
+    enqueueMessage(stamped);
   };
 
   // Convert button presses into synthetic command messages and route them
@@ -155,20 +169,49 @@ export const registerAdapter = (adapter: ChannelAdapter): void => {
       isCommand: true,
       rawMessageId: `btn-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       timestamp: Date.now(),
+      ownerCruxUserId: adapter.ownerCruxUserId,
     };
     enqueueMessage(synthetic);
   };
 
-  log.info(`Registered adapter: ${adapter.channelType}`);
+  log.info(`Registered adapter: ${adapter.channelType} (owner=${adapter.ownerCruxUserId})`);
 };
 
-export const getAdapter = (channelType: ChannelType): ChannelAdapter | undefined => {
-  return adapters.get(channelType);
+// Returns the adapter for the given (Crux owner, channel) pair. Falls back to
+// the LOCAL_OWNER-registered adapter for the same channelType so callers that
+// don't know about per-user keying (legacy paths, local bridge consumer) still
+// resolve correctly when running in local mode.
+export const getAdapter = (
+  ownerCruxUserId: string,
+  channelType: ChannelType,
+): ChannelAdapter | undefined => {
+  return (
+    adapters.get(adapterKey(ownerCruxUserId, channelType)) ??
+    adapters.get(adapterKey(LOCAL_OWNER, channelType))
+  );
 };
 
-export const removeAdapter = (channelType: ChannelType): void => {
-  adapters.delete(channelType);
+export const removeAdapter = (
+  ownerCruxUserId: string,
+  channelType: ChannelType,
+): void => {
+  adapters.delete(adapterKey(ownerCruxUserId, channelType));
 };
+
+// List every adapter registered for the given Crux user. Used by lifecycle
+// teardown (logout, account deletion) so we can shut down all of a user's
+// adapters in one sweep.
+export const getAdaptersForOwner = (ownerCruxUserId: string): ChannelAdapter[] => {
+  const result: ChannelAdapter[] = [];
+  for (const adapter of adapters.values()) {
+    if (adapter.ownerCruxUserId === ownerCruxUserId) result.push(adapter);
+  }
+  return result;
+};
+
+// Iterate every registered adapter (across all owners). Process-shutdown
+// uses this to walk every live socket/client and close it cleanly.
+export const allAdapters = (): ChannelAdapter[] => Array.from(adapters.values());
 
 // ── Session Idle Handler ──
 
@@ -181,7 +224,7 @@ export const onSessionIdle = async (sessionState: SessionState): Promise<void> =
     return;
   }
 
-  const adapter = adapters.get(binding.channelType as ChannelType);
+  const adapter = getAdapter(binding.ownerCruxUserId, binding.channelType as ChannelType);
   if (!adapter) {
     cleanupSession(sessionId);
     return;
@@ -292,7 +335,11 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
     // claim store (set during /api/channels/whatsapp/connect), atomically
     // consume that claim and link this inbound sender to that Crux user.
     // The TTL inside the module bounds the hijack window to 5 min.
-    const pendingCruxUserId = consumePendingClaim();
+    // Scoped by ownerCruxUserId — only the adapter's owner can claim this
+    // message, preventing cross-bot link hijacking.
+    const pendingCruxUserId = msg.ownerCruxUserId
+      ? consumePendingClaim(msg.ownerCruxUserId)
+      : null;
     if (pendingCruxUserId) {
       // channelUserId is a phone number (PII) — drop it from the message; the Crux user ID is enough context
       log.info(`Auto-linking WhatsApp user → Crux user ${pendingCruxUserId}`);
@@ -344,9 +391,13 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   }
   processedMessages.set(dedupKey, Date.now());
 
-  const adapter = adapters.get(msg.channelType);
+  // The adapter that received this message stamped its owner on the message.
+  // Look it up directly — falls back to LOCAL_OWNER for local-runtime callers.
+  const adapter = msg.ownerCruxUserId
+    ? getAdapter(msg.ownerCruxUserId, msg.channelType)
+    : getAdapter(LOCAL_OWNER, msg.channelType);
   if (!adapter) {
-    log.warn(`${tag} dropped — no adapter registered for ${msg.channelType}`);
+    log.warn(`${tag} dropped — no adapter registered for owner=${msg.ownerCruxUserId ?? 'local'} channel=${msg.channelType}`);
     return;
   }
 
@@ -437,7 +488,11 @@ export const handleBridgedMessage = async (
   }
   processedMessages.set(dedupKey, Date.now());
 
-  const adapter = adapters.get(msg.channelType);
+  // Local runtime: the bridge consumer hands us the cruxUserId from the
+  // envelope, but the RemoteChannelAdapter is registered under LOCAL_OWNER.
+  // getAdapter() falls back to LOCAL_OWNER when the exact (user,channel) key
+  // isn't present.
+  const adapter = getAdapter(cruxUserId, msg.channelType);
   if (!adapter) {
     log.warn(`${tag} dropped — no adapter registered on local for ${msg.channelType}`);
     return;
@@ -449,6 +504,10 @@ export const handleBridgedMessage = async (
 
   const { markUserActive } = await import('../services/storage/activeUsers.js');
   markUserActive(username);
+
+  // Stamp owner on the bridged message so downstream code (binding creation,
+  // adapter resolution) can find the right adapter.
+  if (!msg.ownerCruxUserId) msg.ownerCruxUserId = cruxUserId;
 
   // ensureApprovedUser → upsertChannelPairing writes to the per-user SQLite,
   // which requires an active runWithUserDb context. Same for routeApprovedMessage's
@@ -861,6 +920,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
       channelType: msg.channelType,
       channelUserId: msg.channelUserId,
       adapterKey: msg.channelType,
+      ownerCruxUserId: msg.ownerCruxUserId ?? LOCAL_OWNER,
     };
     globalState.channelSessions.set(sessionId, binding);
 

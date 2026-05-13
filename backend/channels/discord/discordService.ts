@@ -41,6 +41,7 @@ interface SendQueueEntry {
 
 export class DiscordService implements ChannelAdapter {
   channelType: ChannelType = 'discord';
+  readonly ownerCruxUserId: string;
 
   onMessage: ((msg: ChannelMessage) => void) | null = null;
   onButtonPress: ((userId: string, buttonId: string) => void) | null = null;
@@ -65,11 +66,20 @@ export class DiscordService implements ChannelAdapter {
   // Queued during disconnect — drained on ShardResume
   private pendingRetry: Array<{ userId: string; text: string }> = [];
 
-  constructor(botToken: string, username: string = '', options?: { suppressInitErrors?: boolean }) {
+  constructor(
+    botToken: string,
+    ownerCruxUserId: string,
+    username: string = '',
+    options?: { suppressInitErrors?: boolean },
+  ) {
     if (!botToken) {
-      throw new Error('DISCORD_BOT_TOKEN is required. Get it from the Discord Developer Portal.');
+      throw new Error('Discord bot token is required (each Crux user supplies their own from the Developer Portal).');
+    }
+    if (!ownerCruxUserId) {
+      throw new Error('DiscordService requires a Crux user id — each user runs their own bot.');
     }
     this.botToken = botToken;
+    this.ownerCruxUserId = ownerCruxUserId;
     this.ownerUsername = username;
     this.suppressInitErrors = options?.suppressInitErrors ?? false;
     this.client = new Client({
@@ -131,8 +141,8 @@ export class DiscordService implements ChannelAdapter {
     };
     if (this.ownerUsername) saveDiscordConfig(this.ownerUsername, config);
 
-    log.info(`Bot started: ${this.botUsername} (${this.botId})`);
-    sendSSE('discord_status', { status: 'connected', botUsername: this.botUsername });
+    log.info(`Bot started: ${this.botUsername} (${this.botId}) (owner=${this.ownerCruxUserId})`);
+    sendSSE('discord_status', { status: 'connected', botUsername: this.botUsername, ownerCruxUserId: this.ownerCruxUserId });
   }
 
   private setupEventHandlers(): void {
@@ -181,6 +191,7 @@ export class DiscordService implements ChannelAdapter {
               mimetype: attachment.contentType || 'application/octet-stream',
               filename: attachment.name || 'attachment',
             },
+            ownerCruxUserId: this.ownerCruxUserId,
           };
 
           this.onMessage(channelMsg);
@@ -201,6 +212,7 @@ export class DiscordService implements ChannelAdapter {
         isCommand: text.startsWith('/'),
         rawMessageId: message.id,
         timestamp: message.createdTimestamp,
+        ownerCruxUserId: this.ownerCruxUserId,
       };
 
       log.debug(`Message from ${displayName} (${userId}): ${text.substring(0, 50)}${text.length > 50 ? '...' : ''}`);
@@ -224,13 +236,13 @@ export class DiscordService implements ChannelAdapter {
     this.client.on(Events.ShardDisconnect, () => {
       log.warn('Bot disconnected');
       this.connected = false;
-      sendSSE('discord_status', { status: 'disconnected' });
+      sendSSE('discord_status', { status: 'disconnected', ownerCruxUserId: this.ownerCruxUserId });
     });
 
     this.client.on(Events.ShardResume, () => {
       log.info('Bot reconnected');
       this.connected = true;
-      sendSSE('discord_status', { status: 'connected', botUsername: this.botUsername });
+      sendSSE('discord_status', { status: 'connected', botUsername: this.botUsername, ownerCruxUserId: this.ownerCruxUserId });
 
       if (this.pendingRetry.length > 0) {
         log.info(`Draining ${this.pendingRetry.length} pending messages after reconnect`);
@@ -280,7 +292,7 @@ export class DiscordService implements ChannelAdapter {
       this.client.destroy();
     } catch { /* ignore */ }
     this.connected = false;
-    sendSSE('discord_status', { status: 'disconnected' });
+    sendSSE('discord_status', { status: 'disconnected', ownerCruxUserId: this.ownerCruxUserId });
   }
 
   private async getReplyChannel(userId: string): Promise<string> {

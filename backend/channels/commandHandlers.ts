@@ -39,7 +39,7 @@ import {
   getConnectorAuthData,
 } from '../services/mcp/connectors.js';
 import { exitCurrentSession, injectSystemPrompt, resolveSlug } from './sessionHelpers.js';
-import { clearSessionBuffer, markSessionNeedsTitle } from './channelRouter.js';
+import { clearSessionBuffer, markSessionNeedsTitle, LOCAL_OWNER } from './channelRouter.js';
 import type {
   ChannelAdapter,
   ChannelMessage,
@@ -403,6 +403,7 @@ const handleDynamicProjectCommand = async (
       channelType: msg.channelType,
       channelUserId: msg.channelUserId,
       adapterKey: msg.channelType,
+      ownerCruxUserId: msg.ownerCruxUserId ?? LOCAL_OWNER,
     };
     globalState.channelSessions.set(sessionId, binding);
 
@@ -564,6 +565,7 @@ const handleContinueCommand = async (
       channelType: msg.channelType,
       channelUserId: msg.channelUserId,
       adapterKey: msg.channelType,
+      ownerCruxUserId: msg.ownerCruxUserId ?? LOCAL_OWNER,
     };
     globalState.channelSessions.set(sessionId, binding);
 

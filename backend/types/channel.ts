@@ -20,6 +20,10 @@ export interface ChannelMessage {
     mimetype: string;
     filename: string;
   };
+  // Set by the adapter that received the message — identifies which Crux
+  // user owns the bot/phone the message arrived at. Required so the pipeline
+  // can route to the right user when multiple users each have their own bot.
+  ownerCruxUserId?: string;
 }
 
 export interface ChannelUser {
@@ -42,6 +46,7 @@ export interface ChannelSessionBinding {
   channelType: ChannelType;
   channelUserId: string;
   adapterKey: string;  // key used to look up the adapter in channelRouter
+  ownerCruxUserId: string;  // Crux user that owns the bot/phone — used to find the right adapter
 }
 
 export interface MenuItem {
@@ -60,6 +65,10 @@ export interface ParsedCommand {
 // Every channel (WhatsApp, Telegram, Discord) implements this to plug into the router
 export interface ChannelAdapter {
   channelType: ChannelType;
+  // Crux user that owns this bot/phone — every adapter instance belongs to one
+  // user. For LOCAL-runtime RemoteChannelAdapter (which is a single proxy for
+  // the one local user), this is the LOCAL_OWNER sentinel.
+  ownerCruxUserId: string;
 
   initialize(): Promise<void>;
   shutdown(): Promise<void>;

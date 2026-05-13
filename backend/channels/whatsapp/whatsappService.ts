@@ -1,18 +1,22 @@
 // channels/whatsapp/whatsappService.ts
-// WhatsApp adapter using Baileys (WhiskeySockets/Baileys)
+// WhatsApp adapter using Baileys (WhiskeySockets/Baileys).
+// One instance per Crux user — each user pairs their own phone and gets an
+// isolated auth dir at CRUX_DATA_DIR/whatsapp-auth/<cruxUserId>/.
 
 import fs from 'fs';
 import path from 'path';
 import { CRUX_DATA_DIR } from '../../config.js';
-
-// WhatsApp auth at Crux root (device-level, not per-user)
-const WHATSAPP_AUTH_DIR = path.join(CRUX_DATA_DIR, 'whatsapp-auth');
 import { sendSSE } from '../../services/sse.js';
 import { sendChannelError } from '../errors/channelErrors.js';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../../types/channel.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('WHATSAPP');
+
+const WHATSAPP_AUTH_ROOT = path.join(CRUX_DATA_DIR, 'whatsapp-auth');
+
+const whatsappAuthDirFor = (cruxUserId: string): string =>
+  path.join(WHATSAPP_AUTH_ROOT, cruxUserId);
 
 // ── Reconnect Configuration ──
 const LOGOUT_RECONNECT_DELAY_MS = 1_500;
@@ -58,6 +62,8 @@ const mimeToExt = (mimetype: string): string => {
 
 export class WhatsAppService implements ChannelAdapter {
   channelType: ChannelType = 'whatsapp';
+  readonly ownerCruxUserId: string;
+  private readonly authDir: string;
 
   onMessage: ((msg: ChannelMessage) => void) | null = null;
   onButtonPress: ((userId: string, buttonId: string) => void) | null = null;
@@ -73,6 +79,14 @@ export class WhatsAppService implements ChannelAdapter {
 
   // Menu lifecycle: sendMenu() stores items → numbered text reply triggers onButtonPress → any other message clears
   private pendingMenus = new Map<string, MenuItem[]>();
+
+  constructor(ownerCruxUserId: string) {
+    if (!ownerCruxUserId) {
+      throw new Error('WhatsAppService requires a Crux user id (each user pairs their own phone)');
+    }
+    this.ownerCruxUserId = ownerCruxUserId;
+    this.authDir = whatsappAuthDirFor(ownerCruxUserId);
+  }
 
   isConnected(): boolean {
     return this.connected;
@@ -107,7 +121,7 @@ export class WhatsAppService implements ChannelAdapter {
       throw err;
     }
 
-    const { state: authState, saveCreds } = await useMultiFileAuthState(WHATSAPP_AUTH_DIR);
+    const { state: authState, saveCreds } = await useMultiFileAuthState(this.authDir);
     const { version } = await fetchLatestBaileysVersion();
 
     this.socket = makeWASocket({
@@ -145,8 +159,8 @@ export class WhatsAppService implements ChannelAdapter {
 
       if (qr) {
         this.currentQR = qr;
-        log.info('QR code generated — scan via the app');
-        sendSSE('whatsapp_qr', { qr });
+        log.info(`QR code generated for owner=${this.ownerCruxUserId} — scan via the app`);
+        sendSSE('whatsapp_qr', { qr, ownerCruxUserId: this.ownerCruxUserId });
       }
 
       if (connection === 'close') {
@@ -164,7 +178,7 @@ export class WhatsAppService implements ChannelAdapter {
 
         if (statusCode === DisconnectReason?.loggedOut) {
           log.info('Logged out. Clearing auth and generating fresh QR...');
-          sendSSE('whatsapp_status', { status: 'logged_out' });
+          sendSSE('whatsapp_status', { status: 'logged_out', ownerCruxUserId: this.ownerCruxUserId });
           sendChannelError('whatsapp', 'LOGGED_OUT');
           this.socket = null;
           this.clearAuthState();
@@ -174,13 +188,18 @@ export class WhatsAppService implements ChannelAdapter {
           this.reconnectAttempts++;
           const delay = Math.min(RECONNECT_BASE_DELAY_MS * Math.pow(RECONNECT_BACKOFF_MULTIPLIER, this.reconnectAttempts), MAX_RECONNECT_DELAY_MS);
           log.info(`Reconnecting in ${Math.round(delay)}ms (attempt ${this.reconnectAttempts})`);
-          sendSSE('whatsapp_status', { status: 'reconnecting', attempt: this.reconnectAttempts });
+          sendSSE('whatsapp_status', { status: 'reconnecting', attempt: this.reconnectAttempts, ownerCruxUserId: this.ownerCruxUserId });
           sendChannelError('whatsapp', 'CONNECTION_LOST', undefined, true);
           this.scheduleReconnect(delay);
         } else {
-          log.error('Max reconnection attempts reached');
-          sendSSE('whatsapp_status', { status: 'disconnected' });
+          // Terminal failure — surface to the user, but ALSO reset our internal
+          // state so the next /connect call can recover without a server restart.
+          // Prior behavior: socket lingered, initializing=false but no path to
+          // wipe and retry → testers saw "Generating QR code..." forever.
+          log.error('Max reconnection attempts reached — resetting adapter so next connect can recover');
+          sendSSE('whatsapp_status', { status: 'disconnected', ownerCruxUserId: this.ownerCruxUserId });
           sendChannelError('whatsapp', 'MAX_RECONNECT');
+          this.resetAfterTerminalFailure();
         }
       }
 
@@ -189,8 +208,8 @@ export class WhatsAppService implements ChannelAdapter {
         this.currentQR = null;
         this.reconnectAttempts = 0;
         this.initializing = false;
-        log.info('Connected successfully');
-        sendSSE('whatsapp_status', { status: 'connected' });
+        log.info(`Connected successfully (owner=${this.ownerCruxUserId})`);
+        sendSSE('whatsapp_status', { status: 'connected', ownerCruxUserId: this.ownerCruxUserId });
       }
     });
 
@@ -277,6 +296,7 @@ export class WhatsAppService implements ChannelAdapter {
           rawMessageId: msg.key.id || `${channelUserId}-${Date.now()}`,
           timestamp: (msg.messageTimestamp as number) * 1000 || Date.now(),
           fileAttachment,
+          ownerCruxUserId: this.ownerCruxUserId,
         };
 
         log.debug(`Message from ${displayName}: ${text.substring(0, 50)}${text.length > 50 ? '...' : ''}`);
@@ -345,12 +365,33 @@ export class WhatsAppService implements ChannelAdapter {
 
   private clearAuthState(): void {
     try {
-      if (fs.existsSync(WHATSAPP_AUTH_DIR)) {
-        fs.rmSync(WHATSAPP_AUTH_DIR, { recursive: true, force: true });
-        log.info('Auth state cleared');
+      if (fs.existsSync(this.authDir)) {
+        fs.rmSync(this.authDir, { recursive: true, force: true });
+        log.info(`Auth state cleared for owner=${this.ownerCruxUserId}`);
       }
     } catch (err) {
       log.error('Failed to clear auth state:', err);
+    }
+  }
+
+  // Wipes in-memory socket + counters after a terminal failure so the next
+  // /connect call can `initialize()` against a fresh state. We deliberately
+  // do NOT clear the on-disk auth dir here — Baileys can often recover from
+  // 401/515 cascades by reconnecting with the same creds, and clearing would
+  // force every tester to re-scan their QR after every transient failure.
+  private resetAfterTerminalFailure(): void {
+    if (this.socket) {
+      try { this.socket.ev.removeAllListeners(); } catch {}
+      try { this.socket.end(undefined); } catch {}
+    }
+    this.socket = null;
+    this.connected = false;
+    this.currentQR = null;
+    this.reconnectAttempts = 0;
+    this.initializing = false;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
     }
   }
 

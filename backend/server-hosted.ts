@@ -56,8 +56,7 @@ import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit
 import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
 import { TelegramService } from './channels/telegram/telegramService.js';
 import { DiscordService } from './channels/discord/discordService.js';
-import { registerAdapter, getAdapter } from './channels/channelRouter.js';
-import { prisma } from './lib/prisma.js';
+import { registerAdapter } from './channels/channelRouter.js';
 import { getCorsOrigins } from './utils/corsOrigins.js';
 
 const log = createLogger('SERVER');
@@ -182,58 +181,78 @@ const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: 
     httpLog.debug(logLine);
   }
 };
-// ── Channel Auto-Reconnect ──
-// Shared bots (one Telegram bot, one Discord bot) restored at boot iff
-// at least one Crux user has an active link in channelLink. The DB is the
-// source of truth for "someone wants this bot alive" — not filesystem state.
-// Errors are suppressed — no SSE toasts on startup failures.
-
-const hasActiveChannelLinks = async (channelType: 'telegram' | 'discord' | 'whatsapp'): Promise<boolean> => {
-  try {
-    const count = await prisma.channelLink.count({
-      where: { channelType, status: 'approved' },
-    });
-    return count > 0;
-  } catch (err) {
-    log.warn(`Failed to query channelLink count for ${channelType}:`, (err as Error)?.message);
-    return false;
-  }
-};
+// ── Channel Auto-Reconnect (per-user) ──
+// Each Crux user runs their own isolated bot/phone (own credentials, own
+// adapter instance). At boot we resurrect every user whose stored row says
+// "connected" so messages keep flowing through a server restart without the
+// user having to log back in and re-supply their bot token.
+//
+// WhatsApp resurrects from CRUX_DATA_DIR/whatsapp-auth/<userId>/ if present
+// (Baileys auto-pulls creds from disk). Telegram/Discord resurrect from
+// per-user encrypted bot tokens in user_channel_credentials. Failures are
+// logged but never crash boot — a single bad user shouldn't block startup.
 
 const reconnectPreviouslyConnectedAdapters = async (): Promise<void> => {
-  if (await hasActiveChannelLinks('telegram')) {
-    const token = process.env.TELEGRAM_BOT_TOKEN;
-    if (token) {
-      try {
-        const service = new TelegramService(token, '', { suppressInitErrors: true });
-        await service.initialize();
-        registerAdapter(service);
-        log.info('Telegram bot auto-reconnected');
-      } catch (err) {
-        log.warn('Telegram auto-reconnect failed:', (err as Error)?.message);
-      }
+  const { listConnectedUsers } = await import('./services/storage/userChannelCredentials.js');
+
+  // Telegram + Discord — bring back every user whose stored creds were last
+  // known connected.
+  const telegramRows = await listConnectedUsers('telegram').catch(() => []);
+  for (const row of telegramRows) {
+    try {
+      const service = new TelegramService(row.botToken, row.cruxUserId, '', { suppressInitErrors: true });
+      await service.initialize();
+      registerAdapter(service);
+      log.info(`Telegram bot resurrected for user=${row.cruxUserId}`);
+    } catch (err) {
+      log.warn(`Telegram resurrect failed for user=${row.cruxUserId}: ${(err as Error)?.message}`);
     }
   }
 
-  if (await hasActiveChannelLinks('discord')) {
-    const token = process.env.DISCORD_BOT_TOKEN;
-    if (token) {
-      try {
-        const service = new DiscordService(token, '', { suppressInitErrors: true });
-        await service.initialize();
-        registerAdapter(service);
-        log.info('Discord bot auto-reconnected');
-      } catch (err) {
-        log.warn('Discord auto-reconnect failed:', (err as Error)?.message);
+  const discordRows = await listConnectedUsers('discord').catch(() => []);
+  for (const row of discordRows) {
+    try {
+      const service = new DiscordService(row.botToken, row.cruxUserId, '', { suppressInitErrors: true });
+      await service.initialize();
+      registerAdapter(service);
+      log.info(`Discord bot resurrected for user=${row.cruxUserId}`);
+    } catch (err) {
+      log.warn(`Discord resurrect failed for user=${row.cruxUserId}: ${(err as Error)?.message}`);
+    }
+  }
+
+  // WhatsApp resurrects per-user from the filesystem auth dirs that survived
+  // the last shutdown. Each dir name is a cruxUserId.
+  try {
+    const fs = await import('fs');
+    const path = await import('path');
+    const root = path.join(CRUX_DATA_DIR, 'whatsapp-auth');
+    if (fs.existsSync(root)) {
+      const entries = fs.readdirSync(root, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        const cruxUserId = entry.name;
+        try {
+          const { WhatsAppService } = await import('./channels/whatsapp/whatsappService.js');
+          const service = new WhatsAppService(cruxUserId);
+          await service.initialize();
+          registerAdapter(service);
+          log.info(`WhatsApp resurrected for user=${cruxUserId}`);
+        } catch (err) {
+          log.warn(`WhatsApp resurrect failed for user=${cruxUserId}: ${(err as Error)?.message}`);
+        }
       }
     }
+  } catch (err) {
+    log.warn('WhatsApp resurrect sweep failed:', (err as Error)?.message);
   }
 };
 
-const shutdownRegisteredAdapter = async (adapterName: 'telegram' | 'discord' | 'whatsapp'): Promise<void> => {
-  const adapter = getAdapter(adapterName);
-  if (!adapter) return;
-  await adapter.shutdown();
+const shutdownAllAdapters = async (): Promise<void> => {
+  const { allAdapters } = await import('./channels/channelRouter.js');
+  for (const adapter of allAdapters()) {
+    try { await adapter.shutdown(); } catch {}
+  }
 };
 
 const runBackgroundUserCatchUp = async (): Promise<void> => {
@@ -452,9 +471,7 @@ const gracefulShutdown = async (signal: string) => {
   await markAllSessionsDirty(activeSessionIds);
   await stopAllSessions();
   stopSSEHeartbeat();
-  try { await shutdownRegisteredAdapter('telegram'); } catch {}
-  try { await shutdownRegisteredAdapter('discord'); } catch {}
-  try { await shutdownRegisteredAdapter('whatsapp'); } catch {}
+  try { await shutdownAllAdapters(); } catch {}
   await fastify.close();
   process.exit(0);
 };

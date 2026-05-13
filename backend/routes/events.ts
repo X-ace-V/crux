@@ -2,7 +2,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { globalState } from '../state.js';
 import { sendSystem, sendSSE, replayEventsAfter, getCurrentSeq } from '../services/sse.js';
-import { getAdapter } from '../channels/channelRouter.js';
+import { getAdapter, LOCAL_OWNER } from '../channels/channelRouter.js';
 import { createLogger } from '../utils/logger.js';
 import { acquireSSESlot, releaseSSESlot } from '../middleware/rateLimit.js';
 import { stopSession } from '../services/session/sessionManager.js';
@@ -75,10 +75,12 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
     sendSystem('Backend Connected');
   }
 
-  // Send state snapshot so reconnecting clients are up-to-date
-  const telegram = getAdapter('telegram');
-  const discord = getAdapter('discord');
-  const whatsapp = getAdapter('whatsapp');
+  // Send state snapshot so reconnecting clients are up-to-date. This is the
+  // LOCAL-side events route — single user per local installation, so we
+  // resolve the local-runtime adapter (registered under LOCAL_OWNER).
+  const telegram = getAdapter(LOCAL_OWNER, 'telegram');
+  const discord = getAdapter(LOCAL_OWNER, 'discord');
+  const whatsapp = getAdapter(LOCAL_OWNER, 'whatsapp');
   if (telegram) sendSSE('telegram_status', { status: telegram.isConnected() ? 'connected' : 'disconnected' });
   if (discord) sendSSE('discord_status', { status: discord.isConnected() ? 'connected' : 'disconnected' });
   if (whatsapp) sendSSE('whatsapp_status', { status: whatsapp.isConnected() ? 'connected' : 'disconnected' });

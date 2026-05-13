@@ -4,10 +4,12 @@
 
 import { globalState, type SessionState } from '../state.js';
 import type { ChannelAdapter, ChannelType } from '../types/channel.js';
+import { LOCAL_OWNER } from './channelRouter.js';
 
-// Platform connectors (WhatsApp, Telegram, Discord) — shared ref set by channelRouter at boot
-let adapters: Map<ChannelType, ChannelAdapter>;
-export const setAdaptersRef = (ref: Map<ChannelType, ChannelAdapter>): void => {
+// Platform connectors (WhatsApp, Telegram, Discord) — shared ref set by channelRouter at boot.
+// Keys are `${ownerCruxUserId}:${channelType}` (see channelRouter.ts adapterKey).
+let adapters: Map<string, ChannelAdapter>;
+export const setAdaptersRef = (ref: Map<string, ChannelAdapter>): void => {
   adapters = ref;
 };
 
@@ -60,7 +62,9 @@ const getOrCreateStream = (sessionId: string): StreamState => {
 const getChannel = (sessionId: string) => {
   const binding = globalState.channelSessions.get(sessionId);
   if (!binding || !adapters) return null;
-  const adapter = adapters.get(binding.channelType as ChannelType);
+  const ownerKey = `${binding.ownerCruxUserId}:${binding.channelType}`;
+  const localKey = `${LOCAL_OWNER}:${binding.channelType}`;
+  const adapter = adapters.get(ownerKey) ?? adapters.get(localKey);
   if (!adapter) return null;
   return { adapter, userId: binding.channelUserId };
 };

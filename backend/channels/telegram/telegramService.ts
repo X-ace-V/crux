@@ -34,6 +34,7 @@ interface SendQueueEntry {
 
 export class TelegramService implements ChannelAdapter {
   channelType: ChannelType = 'telegram';
+  readonly ownerCruxUserId: string;
 
   onMessage: ((msg: ChannelMessage) => void) | null = null;
   onButtonPress: ((userId: string, buttonId: string) => void) | null = null;
@@ -51,11 +52,20 @@ export class TelegramService implements ChannelAdapter {
   private sendQueues = new Map<string, SendQueueEntry[]>();
   private sendQueueActive = new Map<string, boolean>();
 
-  constructor(botToken: string, username: string = '', options?: { suppressInitErrors?: boolean }) {
+  constructor(
+    botToken: string,
+    ownerCruxUserId: string,
+    username: string = '',
+    options?: { suppressInitErrors?: boolean },
+  ) {
     if (!botToken) {
-      throw new Error('TELEGRAM_BOT_TOKEN is required. Get it from @BotFather on Telegram.');
+      throw new Error('Telegram bot token is required (each Crux user supplies their own from BotFather).');
+    }
+    if (!ownerCruxUserId) {
+      throw new Error('TelegramService requires a Crux user id — each user runs their own bot.');
     }
     this.bot = new Telegraf(botToken);
+    this.ownerCruxUserId = ownerCruxUserId;
     this.ownerUsername = username;
     this.suppressInitErrors = options?.suppressInitErrors ?? false;
   }
@@ -80,7 +90,7 @@ export class TelegramService implements ChannelAdapter {
       if (isFatal) {
         this.connected = false;
         sendChannelError('telegram', 'AUTH_FAILED');
-        sendSSE('telegram_status', { status: 'disconnected', reason: msg });
+        sendSSE('telegram_status', { status: 'disconnected', reason: msg, ownerCruxUserId: this.ownerCruxUserId });
       } else if (this.hasConnectedSuccessfully) {
         // Suppress transient errors before the bot has been healthy at least
         // once — startup polling hiccups would otherwise toast users immediately.
@@ -114,8 +124,8 @@ export class TelegramService implements ChannelAdapter {
     };
     if (this.ownerUsername) saveTelegramConfig(this.ownerUsername, config);
 
-    log.info(`Bot started: @${this.botUsername}`);
-    sendSSE('telegram_status', { status: 'connected', botUsername: this.botUsername });
+    log.info(`Bot started: @${this.botUsername} (owner=${this.ownerCruxUserId})`);
+    sendSSE('telegram_status', { status: 'connected', botUsername: this.botUsername, ownerCruxUserId: this.ownerCruxUserId });
   }
 
   private setupMessageHandler(): void {
@@ -194,6 +204,7 @@ export class TelegramService implements ChannelAdapter {
         isCommand: text.startsWith('/'),
         rawMessageId: ctx.message.message_id.toString(),
         timestamp: ctx.message.date * 1000,
+        ownerCruxUserId: this.ownerCruxUserId,
       };
 
       log.debug(
@@ -232,6 +243,7 @@ export class TelegramService implements ChannelAdapter {
             mimetype: 'image/jpeg',
             filename: `photo_${photo.file_id}.jpg`,
           },
+          ownerCruxUserId: this.ownerCruxUserId,
         };
 
         this.onMessage(channelMsg);
@@ -285,6 +297,7 @@ export class TelegramService implements ChannelAdapter {
           rawMessageId: ctx.message.message_id.toString(),
           timestamp: ctx.message.date * 1000,
           fileAttachment: { buffer, mimetype, filename },
+          ownerCruxUserId: this.ownerCruxUserId,
         };
 
         this.onMessage(channelMsg);
@@ -323,6 +336,7 @@ export class TelegramService implements ChannelAdapter {
           rawMessageId: ctx.message.message_id.toString(),
           timestamp: ctx.message.date * 1000,
           fileAttachment: { buffer, mimetype, filename },
+          ownerCruxUserId: this.ownerCruxUserId,
         };
 
         this.onMessage(channelMsg);
@@ -362,6 +376,7 @@ export class TelegramService implements ChannelAdapter {
             mimetype: doc.mime_type || 'application/octet-stream',
             filename: doc.file_name || `file_${doc.file_id}`,
           },
+          ownerCruxUserId: this.ownerCruxUserId,
         };
 
         this.onMessage(channelMsg);
