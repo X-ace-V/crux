@@ -26,22 +26,22 @@ Follow all rules in <rules>.
 Use the <examples> so you know what a good title looks like.
 Your output must be:
 - A single line
-- Between ${MIN_TITLE_WORDS} and ${MAX_TITLE_WORDS} words (inclusive) — never fewer, never more
+- Between ${MIN_TITLE_WORDS} and ${MAX_TITLE_WORDS} words (inclusive) - never fewer, never more
 - No explanations, no quotes, no trailing punctuation
 </task>
 
 <rules>
 - Length: title MUST be ${MIN_TITLE_WORDS}–${MAX_TITLE_WORDS} words. One- or two-word titles are forbidden.
-- Title must be grammatically correct and read naturally — no word salad, no gibberish.
-- Be specific and concrete. Capture the actual subject, task, or question — not vague labels like "Greeting", "Hello", "Question", "Help", or "Chat".
+- Title must be grammatically correct and read naturally - no word salad, no gibberish.
+- Be specific and concrete. Capture the actual subject, task, or question - not vague labels like "Greeting", "Hello", "Question", "Help", or "Chat".
 - Focus on the main topic, intent, or task the user wants to retrieve later.
 - Never include tool names (e.g. "read tool", "bash tool", "edit tool").
 - When a file is mentioned, focus on WHAT the user wants to do WITH the file, not just that they shared it.
 - Keep exact: technical terms, numbers, filenames, HTTP codes.
 - Drop filler words: the, this, my, a, an.
-- Vary phrasing — avoid always starting with "Analyzing" or "Debugging".
+- Vary phrasing - avoid always starting with "Analyzing" or "Debugging".
 - Never assume a tech stack that wasn't mentioned.
-- Never use tools. Never respond to the user's question — only output the title.
+- Never use tools. Never respond to the user's question - only output the title.
 - Never include "summarizing" or "generating" in the title.
 - Do NOT refuse or complain about the input. Always output a meaningful ${MIN_TITLE_WORDS}–${MAX_TITLE_WORDS}-word title.
 - If the input is short or conversational (e.g. "hello", "hey", "lol", "what's up"), infer a plausible intent and produce a concrete ${MIN_TITLE_WORDS}–${MAX_TITLE_WORDS}-word title such as "Casual greeting and intro" or "Initial chat opening message". Never output a single word like "Greeting".

@@ -97,7 +97,7 @@ export const DRIVE_TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'Search query — free text or a structured Drive API query.' },
+        query: { type: 'string', description: 'Search query - free text or a structured Drive API query.' },
         page_size: { type: 'number', description: 'Max files to return (default 10).', default: 10 },
         drive_id: { type: 'string', description: 'Optional shared-drive ID to scope the search.' },
         include_items_from_all_drives: { type: 'boolean', description: 'Include shared-drive items (default true).', default: true },
@@ -202,7 +202,7 @@ export const DRIVE_TOOL_DEFINITIONS = [
   {
     name: 'update_drive_file',
     description:
-      'Updates metadata of a Google Drive file — rename, move, star, trash, set properties, etc.',
+      'Updates metadata of a Google Drive file - rename, move, star, trash, set properties, etc.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -298,7 +298,7 @@ export const DRIVE_TOOL_DEFINITIONS = [
         file_id: { type: 'string', description: 'File or folder ID.' },
         recipients: {
           type: 'array',
-          description: 'List of recipients — each with email/domain, role, optional share_type & expiration_time.',
+          description: 'List of recipients - each with email/domain, role, optional share_type & expiration_time.',
           items: {
             type: 'object',
             properties: {
@@ -345,7 +345,7 @@ export const DRIVE_TOOL_DEFINITIONS = [
   {
     name: 'transfer_drive_ownership',
     description:
-      'Transfers ownership of a Drive file to another user. Irreversible — current owner becomes editor.',
+      'Transfers ownership of a Drive file to another user. Irreversible - current owner becomes editor.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -366,7 +366,7 @@ export const DRIVE_TOOL_DEFINITIONS = [
         file_id: { type: 'string' },
         link_sharing: {
           type: 'string',
-          description: "'off', 'reader', 'commenter', or 'writer' — controls anyone-with-link access.",
+          description: "'off', 'reader', 'commenter', or 'writer' - controls anyone-with-link access.",
         },
         writers_can_share: { type: 'boolean', description: 'Whether editors can change permissions.' },
         copy_requires_writer_permission: { type: 'boolean', description: 'Prevent viewers from copying/printing/downloading.' },
@@ -938,7 +938,7 @@ async function getDriveFilePermissions(drive: drive_v3.Drive, args: Args): Promi
 
   const hasPublic = checkPublicLinkPermission(perms);
   out.push('', hasPublic
-    ? 'This file is shared with "Anyone with the link" — it can be inserted into Google Docs'
+    ? 'This file is shared with "Anyone with the link" - it can be inserted into Google Docs'
     : 'This file is NOT shared with "Anyone with the link"\n   To fix: Right-click → Share → Anyone with the link → Viewer');
 
   return out.join('\n');
@@ -976,9 +976,9 @@ async function checkDriveFilePublicAccess(drive: drive_v3.Drive, args: Args): Pr
 
   out.push(`File: ${fm.name}`, `ID: ${id}`, `Type: ${fm.mimeType}`, `Shared: ${fm.shared ?? false}`, '');
   if (hasPublic) {
-    out.push('PUBLIC ACCESS ENABLED — this file can be inserted into Google Docs', `Use with insert_doc_image_url: ${getDriveImageUrl(id)}`);
+    out.push('PUBLIC ACCESS ENABLED - this file can be inserted into Google Docs', `Use with insert_doc_image_url: ${getDriveImageUrl(id)}`);
   } else {
-    out.push('NO PUBLIC ACCESS — cannot insert into Google Docs', "Fix: Drive → Share → 'Anyone with the link' → 'Viewer'");
+    out.push('NO PUBLIC ACCESS - cannot insert into Google Docs', "Fix: Drive → Share → 'Anyone with the link' → 'Viewer'");
   }
   return out.join('\n');
 }

@@ -31,7 +31,7 @@ export const resolveUserSlug = async (userId: string): Promise<string> => {
     where: { id: userId },
     select: { slug: true, name: true, email: true },
   });
-  if (PERF_LOGS) log.info(`[PERF] resolveUserSlug MISS — Neon query: ${(performance.now() - t0).toFixed(1)}ms`);
+  if (PERF_LOGS) log.info(`[PERF] resolveUserSlug MISS - Neon query: ${(performance.now() - t0).toFixed(1)}ms`);
   if (!user) throw new Error(`User not found: ${userId}`);
 
   if (user.slug) {

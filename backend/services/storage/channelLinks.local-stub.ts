@@ -12,7 +12,7 @@
 
 const trap = (op: string): never => {
   throw new Error(
-    `channelLinks access in local bundle (${op}) — channelLinks is hosted-only. ` +
+    `channelLinks access in local bundle (${op}) - channelLinks is hosted-only. ` +
     `On local the bridge consumer feeds pre-validated messages directly into ` +
     `handleBridgedMessage; this lookup should never run.`,
   );

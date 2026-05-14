@@ -184,7 +184,7 @@ const replyRoute = async (req: FastifyRequest, reply: FastifyReply): Promise<voi
   // is the correct owner here.
   const adapter = getAdapter(claims.userId, channelType);
   if (!adapter) {
-    log.error(`bridge reply: no hosted adapter for ${channelType} owner=${claims.userId} — bot likely disconnected`);
+    log.error(`bridge reply: no hosted adapter for ${channelType} owner=${claims.userId} - bot likely disconnected`);
     reply.code(503).send({ error: `no adapter registered for ${channelType}` });
     return;
   }

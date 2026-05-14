@@ -32,7 +32,7 @@ const loginRoute = async (
 
   const storedHash = await getAdminPasswordHash();
   if (!storedHash) {
-    log.warn('Admin login attempted but no admin password is set — run `npm run admin:set-password`');
+    log.warn('Admin login attempted but no admin password is set - run `npm run admin:set-password`');
     return reply.code(401).send({ error: 'Unauthorized' });
   }
 

@@ -205,7 +205,7 @@ export const connectMCPRoute = async (
             if (contentType.includes('text/html')) {
               return reply.code(400).send({
                 error: 'invalid_mcp_url',
-                message: 'This URL is not a valid MCP server — it returned a web page. Please paste the correct MCP URL from the plugin.',
+                message: 'This URL is not a valid MCP server - it returned a web page. Please paste the correct MCP URL from the plugin.',
               });
             }
           } catch (probeErr: any) {
@@ -274,7 +274,7 @@ export const connectMCPRoute = async (
             enableConfig.headers = { Authorization: `Bearer ${accessToken}` };
             log.debug(`${id}: injecting stored Bearer token for custom_oauth`);
           } else {
-            log.warn(`${id}: no stored access token found — connection may fail`);
+            log.warn(`${id}: no stored access token found - connection may fail`);
           }
         } else if (config.authType === 'opencode_oauth') {
           // Same as custom_oauth — our DB tokens, injected as Bearer header
@@ -285,7 +285,7 @@ export const connectMCPRoute = async (
             enableConfig.headers = { Authorization: `Bearer ${accessToken}` };
             log.debug(`${id}: injecting stored Bearer token for opencode_oauth`);
           } else {
-            log.warn(`${id}: no stored access token found — connection may fail`);
+            log.warn(`${id}: no stored access token found - connection may fail`);
           }
         } else {
           enableConfig.oauth = false;

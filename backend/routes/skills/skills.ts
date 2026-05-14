@@ -113,7 +113,7 @@ export const addCustomSkillRoute = async (
 
     const username = (req as any).authUser?.slug;
     if (!username) {
-      return reply.code(400).send({ error: 'User account not fully set up — please sign out and sign in again' });
+      return reply.code(400).send({ error: 'User account not fully set up - please sign out and sign in again' });
     }
 
     // Name is derived from SKILL.md frontmatter, not the filename

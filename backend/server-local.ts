@@ -157,7 +157,7 @@ await fastify.register(rateLimit, {
   errorResponseBuilder: (_req, context) => ({
     statusCode: 429,
     error: 'Too Many Requests',
-    message: `Rate limit exceeded — try again in ${getRateLimitRetryAfterSeconds(context.ttl)}s`,
+    message: `Rate limit exceeded - try again in ${getRateLimitRetryAfterSeconds(context.ttl)}s`,
     retryAfter: getRateLimitRetryAfterSeconds(context.ttl),
   }),
 });

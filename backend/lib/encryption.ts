@@ -84,7 +84,7 @@ export const decrypt = (encrypted: string): string => {
   const parts = encrypted.split(':');
 
   if (parts.length !== 3) {
-    throw new Error('Invalid encrypted format — expected "iv:tag:ciphertext"');
+    throw new Error('Invalid encrypted format - expected "iv:tag:ciphertext"');
   }
 
   const [ivB64, tagB64, ciphertextB64] = parts;

@@ -62,7 +62,7 @@ export class TelegramService implements ChannelAdapter {
       throw new Error('Telegram bot token is required (each Crux user supplies their own from BotFather).');
     }
     if (!ownerCruxUserId) {
-      throw new Error('TelegramService requires a Crux user id — each user runs their own bot.');
+      throw new Error('TelegramService requires a Crux user id - each user runs their own bot.');
     }
     this.bot = new Telegraf(botToken);
     this.ownerCruxUserId = ownerCruxUserId;

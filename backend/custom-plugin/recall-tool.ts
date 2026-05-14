@@ -35,7 +35,7 @@ const formatFact = (fact: RemoteFact): string => {
 
 export const recallTool = {
   recall_about_user: {
-    description: `Recall personal facts about the user — their name, relationships, preferences, workstyle, life context, milestones, values. Use this whenever you need context about the user as a person that isn't already in your prompt: if they say "remember my brother", "who am I again", "what were we talking about with my mom", or any time you feel the conversation would benefit from knowing them better. Returns the top matching stored facts ranked by semantic relevance. Does NOT search past chat content — use search_past_chats for episodic session recall.`,
+    description: `Recall personal facts about the user - their name, relationships, preferences, workstyle, life context, milestones, values. Use this whenever you need context about the user as a person that isn't already in your prompt: if they say "remember my brother", "who am I again", "what were we talking about with my mom", or any time you feel the conversation would benefit from knowing them better. Returns the top matching stored facts ranked by semantic relevance. Does NOT search past chat content - use search_past_chats for episodic session recall.`,
     args: {
       query: z.string().describe('What you want to know about the user. Phrase it naturally, e.g. "my brother", "food preferences", "current projects", "what the user said about their health".'),
       limit: z.number().int().optional().describe(`Max facts to return (1-${MAX_LIMIT}, default ${DEFAULT_LIMIT}).`),

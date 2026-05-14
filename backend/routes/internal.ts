@@ -66,7 +66,7 @@ export const bridgeDebugRoute = async (
   }
   const token = getBootstrapToken();
   if (!token) {
-    return reply.code(409).send({ error: 'No bootstrap token cached — log in via the desktop app first' });
+    return reply.code(409).send({ error: 'No bootstrap token cached - log in via the desktop app first' });
   }
   const url = `${HOSTED_URL.replace(/\/$/, '')}/api/channels/bridge/_debug`;
   try {

@@ -307,7 +307,7 @@ export async function fetchDetailedErrors(
 export function formatErrorSection(errors: CellError[], rangeLabel: string, maxDetails = 25): string {
   if (!errors.length) return '';
   const lines = errors.slice(0, maxDetails).map(e => {
-    const desc = [e.type, e.message].filter(Boolean).join(' — ');
+    const desc = [e.type, e.message].filter(Boolean).join(' - ');
     return `- ${e.cell}: ${desc || '(unknown error)'}`;
   });
   const suffix = errors.length > maxDetails ? `\n... and ${errors.length - maxDetails} more errors` : '';

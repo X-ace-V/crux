@@ -21,7 +21,7 @@ export const CustomToolsPlugin: Plugin = async () => {
   const hasTavilyKey = !!process.env.TAVILY_API_KEY;
   const hasMediaAnalysis = hasGeminiKey || hasOpenRouterKey;
   const hasImageGen = hasGeminiKey || hasOpenAIKey || hasOpenRouterKey;
-  log.info(`Image vision: enabled (auto-injects via chat.message hook) | Image gen: ${hasImageGen ? 'enabled' : 'disabled (no GEMINI/OPENAI/OPENROUTER key)'} | Web search: ${hasTavilyKey ? 'enabled' : 'disabled (no key — fallback active)'} | Media analysis: ${hasMediaAnalysis ? 'enabled' : 'disabled (no GEMINI/OPENROUTER key)'}`);
+  log.info(`Image vision: enabled (auto-injects via chat.message hook) | Image gen: ${hasImageGen ? 'enabled' : 'disabled (no GEMINI/OPENAI/OPENROUTER key)'} | Web search: ${hasTavilyKey ? 'enabled' : 'disabled (no key - fallback active)'} | Media analysis: ${hasMediaAnalysis ? 'enabled' : 'disabled (no GEMINI/OPENROUTER key)'}`);
 
   return {
     tool: {

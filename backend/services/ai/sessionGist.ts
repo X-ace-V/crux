@@ -23,7 +23,7 @@ const FALLBACK_TITLE = 'Untitled session';
 
 const GIST_PROMPT = `You are a session distiller. From the user↔assistant transcript below, produce a compact Markdown "gist" optimized for being retrieved later via keyword search.
 
-Output format (Markdown — no code fences, no preamble, no commentary):
+Output format (Markdown - no code fences, no preamble, no commentary):
 
 # <one-line title, 3-8 words, concrete and specific>
 
@@ -31,10 +31,10 @@ Output format (Markdown — no code fences, no preamble, no commentary):
 - <each meaningful decision, choice, or conclusion the user reached, one bullet>
 
 ## Files & artifacts
-- <files, paths, or artifacts touched or referenced — if none, write "- (none)">
+- <files, paths, or artifacts touched or referenced - if none, write "- (none)">
 
 ## Errors resolved
-- <each error the user hit and the fix that worked — if none, write "- (none)">
+- <each error the user hit and the fix that worked - if none, write "- (none)">
 
 ## Snippets
 - <verbatim short snippets (commands, queries, key lines) the user will want to find by keyword. Quote in backticks. Max 3 snippets, each under 120 chars. If none, write "- (none)">
@@ -44,7 +44,7 @@ Rules:
 - Prefer concrete nouns (postgres, drizzle, tailwind, App.tsx) over vague verbs (fixed, improved, refactored).
 - NEVER invent decisions, files, errors, or snippets that aren't in the transcript.
 - NEVER include personal/sensitive information (names, emails, secrets, tokens, financial data).
-- If a section has nothing real to put in it, write "- (none)" — do not pad.
+- If a section has nothing real to put in it, write "- (none)" - do not pad.
 - Output ONLY the Markdown gist. No JSON, no fences, no explanation.`;
 
 // ── Helpers ──

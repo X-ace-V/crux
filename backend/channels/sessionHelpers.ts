@@ -52,7 +52,7 @@ export const resolveSlug = async (cruxUserId: string | null): Promise<string | n
     // before the channel pipeline ever reached us; an absent entry means
     // either the seed step was skipped or someone is calling resolveSlug
     // outside the bridge flow on local.
-    log.warn(`resolveSlug miss on local for ${cruxUserId} — bridge consumer should have seeded the cache`);
+    log.warn(`resolveSlug miss on local for ${cruxUserId} - bridge consumer should have seeded the cache`);
     return null;
   }
 

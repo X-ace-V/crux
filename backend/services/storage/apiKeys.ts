@@ -9,7 +9,7 @@ const log = createLogger('API_KEYS');
 const VALID_PROVIDERS = [
   'openai', 'anthropic', 'google', 'xai',
   'openrouter', 'tavily',
-  'deepgram', // STT-only — Live Assist requires this key
+  'deepgram', // STT-only - Live Assist requires this key
 ] as const;
 
 type ProviderId = typeof VALID_PROVIDERS[number];

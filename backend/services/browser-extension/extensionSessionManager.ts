@@ -219,7 +219,7 @@ export const getOrCreateExtensionSession = async (
   provider: string,
   model: string,
   username?: string,
-  userId?: string | null,  // analytics correlation — UUID, not slug
+  userId?: string | null,  // analytics correlation - UUID, not slug
 ): Promise<ExtensionSession> => {
   const existingSession = extensionState.sessions.get(sessionId);
   // Reject if session exists but belongs to a different user
@@ -441,7 +441,7 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
     await killBridgeProcess();
     const bridgeReady = await waitForBridge(BRIDGE_INITIAL_RESPAWN_TIMEOUT_MS, BRIDGE_READY_POLL_INTERVAL_MS);
     if (!bridgeReady) {
-      log.warn('Chrome bridge did not come up within 15s — browser tools may not work');
+      log.warn('Chrome bridge did not come up within 15s - browser tools may not work');
     }
   }
 
@@ -497,7 +497,7 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
   }
 
   if (chromeMcpTools.length === 0) {
-    log.error(`Chrome MCP registration failed — no chrome-browser tools visible to OpenCode after ${CHROME_TOOLS_READY_TIMEOUT_MS}ms. Browser tasks will not work this session.`);
+    log.error(`Chrome MCP registration failed - no chrome-browser tools visible to OpenCode after ${CHROME_TOOLS_READY_TIMEOUT_MS}ms. Browser tasks will not work this session.`);
     // Deliberately do NOT add to connectedMcpIds — downstream analytics + teardown
     // should treat this session as having no MCP.
     return;
@@ -521,10 +521,10 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
       const injection =
         `[System] Chrome Browser MCP connected. You now have full browser control.\n\n` +
         toolsBlock +
-        `DENIED tools (do NOT attempt to call — every attempt returns "Invalid Tool" and wastes a turn):\n` +
-        `- \`bash\` — shell commands are blocked in browser mode\n` +
-        `- \`screenshot\`, \`take_screenshot\` — use the prefixed Chrome screenshot tool listed above, not these short forms\n` +
-        `- \`read_file\`, \`write_file\`, \`edit\` — filesystem access is blocked in browser mode\n\n` +
+        `DENIED tools (do NOT attempt to call - every attempt returns "Invalid Tool" and wastes a turn):\n` +
+        `- \`bash\` - shell commands are blocked in browser mode\n` +
+        `- \`screenshot\`, \`take_screenshot\` - use the prefixed Chrome screenshot tool listed above, not these short forms\n` +
+        `- \`read_file\`, \`write_file\`, \`edit\` - filesystem access is blocked in browser mode\n\n` +
         `Names printed elsewhere in your instructions may appear unprefixed for readability. The list above is authoritative; use those exact identifiers when calling tools.`;
 
       await sessionState.client.session.prompt({
@@ -567,12 +567,12 @@ export const warmMostRecentSessionForUser = async (
   try {
     const keys = getAllProviderKeys(username);
     if (keys.length === 0) {
-      log.debug('No API keys for user — skipping login warmup');
+      log.debug('No API keys for user - skipping login warmup');
       return;
     }
     const { sessions } = listSessionsPaginated(username, 1);
     if (sessions.length === 0) {
-      log.debug('No prior extension sessions — skipping login warmup');
+      log.debug('No prior extension sessions - skipping login warmup');
       return;
     }
     const session = sessions[0];

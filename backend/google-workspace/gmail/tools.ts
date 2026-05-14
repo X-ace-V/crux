@@ -261,7 +261,7 @@ export const TOOL_DEFINITIONS = [
         messageId: { type: 'string', description: 'The Gmail message ID containing the attachment' },
         attachmentId: { type: 'string', description: 'The attachment ID (from the message parts)' },
         filename: { type: 'string', description: 'Filename for saving (used with savePath)' },
-        savePath: { type: 'string', description: 'Directory path to save the file to (optional — if omitted, returns base64)' },
+        savePath: { type: 'string', description: 'Directory path to save the file to (optional - if omitted, returns base64)' },
       },
       required: ['messageId', 'attachmentId'],
     },

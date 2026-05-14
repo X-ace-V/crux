@@ -128,7 +128,7 @@ const runConsumerLoop = async (token: string): Promise<void> => {
   while (active && token === currentToken) {
     try {
       await consumeStream(token);
-      log.warn('drain stream closed by remote — reconnecting');
+      log.warn('drain stream closed by remote - reconnecting');
     } catch (err: any) {
       if (err?.name === 'AbortError') {
         log.debug('drain stream aborted (token change or shutdown)');

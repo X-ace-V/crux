@@ -18,7 +18,7 @@ export type LiveAssistErrorCode =
   | 'SCREEN_PERM_REVOKED' // macOS Screen Recording perm gone
   | 'VAD_LOAD_FAILED'     // Silero VAD model failed to load
   | 'WS_CLOSED'           // client socket closed unexpectedly
-  | 'INTERNAL';           // unexpected — full stack goes to errorTracker
+  | 'INTERNAL';           // unexpected - full stack goes to errorTracker
 
 export interface LiveAssistErrorShape {
   code: LiveAssistErrorCode;
@@ -90,7 +90,7 @@ export const classifyProviderHttpError = (
     return makeError('INVALID_KEY', `Your ${providerId} API key is invalid or expired.`, { providerId, cause: body });
   }
   if (status === 429) {
-    return makeError('RATE_LIMIT', `${providerId} is rate-limiting — pausing briefly.`, { providerId, retryAfterMs: 30_000, cause: body });
+    return makeError('RATE_LIMIT', `${providerId} is rate-limiting - pausing briefly.`, { providerId, retryAfterMs: 30_000, cause: body });
   }
   if (status === 402) {
     return makeError('QUOTA_EXCEEDED', `Your ${providerId} account is out of credit.`, { providerId, cause: body });

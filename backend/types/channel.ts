@@ -46,7 +46,7 @@ export interface ChannelSessionBinding {
   channelType: ChannelType;
   channelUserId: string;
   adapterKey: string;  // key used to look up the adapter in channelRouter
-  ownerCruxUserId: string;  // Crux user that owns the bot/phone — used to find the right adapter
+  ownerCruxUserId: string;  // Crux user that owns the bot/phone - used to find the right adapter
 }
 
 export interface MenuItem {

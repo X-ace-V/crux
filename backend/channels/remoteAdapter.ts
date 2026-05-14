@@ -174,7 +174,7 @@ export class RemoteChannelAdapter implements ChannelAdapter {
     const token = this.getBearerToken();
     const target = `${body.channelType}:${body.channelUserId}`;
     if (!token) {
-      log.warn(`relay ${body.kind} → ${target}: no JWT cached — dropping (was the bootstrap token installed?)`);
+      log.warn(`relay ${body.kind} → ${target}: no JWT cached - dropping (was the bootstrap token installed?)`);
       return null;
     }
 

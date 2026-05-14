@@ -323,7 +323,7 @@ export const stopUserSessions = async (userId: string): Promise<number> => {
   }
 
   if (stoppedSessionCount > 0) {
-    log.debug(`Stopped ${stoppedSessionCount} session(s)`);  // userId dropped — PII
+    log.debug(`Stopped ${stoppedSessionCount} session(s)`);  // userId dropped - PII
   }
 
   return stoppedSessionCount;
@@ -368,7 +368,7 @@ const reconcilePorts = (): void => {
   }
 
   for (const port of orphaned) {
-    log.warn(`Reconciler: port ${port} has no live session — releasing`);
+    log.warn(`Reconciler: port ${port} has no live session - releasing`);
     globalState.usedPorts.delete(port);
   }
 };
@@ -410,7 +410,7 @@ export const sweepStaleOpencodePorts = async (): Promise<void> => {
   for (const port of portsToSweep) {
     if (await isPortAvailable(port)) continue;
 
-    log.warn(`Port ${port} busy at startup — checking for zombie opencode`);
+    log.warn(`Port ${port} busy at startup - checking for zombie opencode`);
     try {
       if (isWindows) {
         // Windows: netstat → pid → tasklist → taskkill
@@ -420,7 +420,7 @@ export const sweepStaleOpencodePorts = async (): Promise<void> => {
         const pid = pidMatch[1];
         const task = execSync(`tasklist /FI "PID eq ${pid}" /NH`, { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] });
         if (!/opencode/i.test(task)) {
-          log.warn(`Port ${port} held by non-opencode process (pid ${pid}) — leaving alone`);
+          log.warn(`Port ${port} held by non-opencode process (pid ${pid}) - leaving alone`);
           continue;
         }
         execSync(`taskkill /F /PID ${pid}`, { stdio: 'ignore' });
@@ -436,7 +436,7 @@ export const sweepStaleOpencodePorts = async (): Promise<void> => {
               execSync(`kill -9 ${pid}`, { stdio: 'ignore' });
               log.info(`Port ${port}: killed zombie opencode (pid ${pid})`);
             } else {
-              log.warn(`Port ${port} held by non-opencode process (${comm}, pid ${pid}) — leaving alone`);
+              log.warn(`Port ${port} held by non-opencode process (${comm}, pid ${pid}) - leaving alone`);
             }
           } catch { /* process already gone */ }
         }

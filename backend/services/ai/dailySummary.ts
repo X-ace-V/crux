@@ -212,9 +212,9 @@ Rules:
 - Each array item must be under 150 characters
 - chatSummary: 1-5 items covering the main topics
 - keyInteractions: 0-3 items (only notable ones)
-- tags: 2-8 items — normalized topic slugs used to retrieve this session later. Lowercase, hyphens only, no spaces, no punctuation, max 32 chars each. Prefer concrete technical terms (frameworks, services, subsystems, file names without extensions) over vague labels — 'bug', 'question', 'help', 'chat' are forbidden. Example good tags: "postgres", "auth-refactor", "docker-compose", "react-hooks", "stripe-webhooks".
+- tags: 2-8 items - normalized topic slugs used to retrieve this session later. Lowercase, hyphens only, no spaces, no punctuation, max 32 chars each. Prefer concrete technical terms (frameworks, services, subsystems, file names without extensions) over vague labels - 'bug', 'question', 'help', 'chat' are forbidden. Example good tags: "postgres", "auth-refactor", "docker-compose", "react-hooks", "stripe-webhooks".
 - Return ONLY valid JSON, no markdown fences, no preamble
-- Do NOT try to extract personal facts, workstyle, or user attributes — a separate extractor handles those.`;
+- Do NOT try to extract personal facts, workstyle, or user attributes - a separate extractor handles those.`;
 
 // ── Markdown File I/O ──
 
@@ -302,7 +302,7 @@ export const parseMdFile = (content: string): ParsedSections => {
 };
 
 const buildMdFile = (date: string, sections: ParsedSections): string => {
-  const header = sections.header || `# Daily Summary — ${date}`;
+  const header = sections.header || `# Daily Summary - ${date}`;
   const parts = [
     header,
     '',

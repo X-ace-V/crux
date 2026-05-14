@@ -65,7 +65,7 @@ export async function notifyAgentOfToolChange(
         if (mcpTools.length > 0) {
           toolList = `\nAvailable tools:\n${mcpTools.map(tool => `- ${tool}`).join('\n')}`;
         }
-      } catch { /* tool.ids() is experimental — proceed without list */ }
+      } catch { /* tool.ids() is experimental - proceed without list */ }
     }
 
     const notificationText = action === 'connected'

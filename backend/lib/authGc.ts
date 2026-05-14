@@ -41,7 +41,7 @@ const sweep = async (): Promise<void> => {
 };
 
 export const startAuthGc = (): void => {
-  log.debug(`Scheduled — first sweep in ${STARTUP_DELAY_MS / 1000}s, then every ${INTERVAL_MS / 3_600_000}h`);
+  log.debug(`Scheduled - first sweep in ${STARTUP_DELAY_MS / 1000}s, then every ${INTERVAL_MS / 3_600_000}h`);
   startupTimer = setTimeout(() => {
     void sweep();
     intervalTimer = setInterval(() => void sweep(), INTERVAL_MS);

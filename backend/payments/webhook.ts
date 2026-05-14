@@ -119,7 +119,7 @@ export const billingWebhookRoute = async (
         // accounts between checkout and webhook delivery)
         const user = await tx.user.findUnique({ where: { id: userId } });
         if (!user) {
-          log.warn(`payment.succeeded for deleted user ${userId} — ignoring`);
+          log.warn(`payment.succeeded for deleted user ${userId} - ignoring`);
           return { skipped: true, reason: 'user_deleted' };
         }
 

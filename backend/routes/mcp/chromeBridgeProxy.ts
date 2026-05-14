@@ -174,7 +174,7 @@ function extractScreenshotPayload(content: any): ScreenshotPayload | null {
         shape: 'text+json',
         meta: { message: data.message, tabId: data.tabId, url: data.url, name: data.name },
       };
-    } catch { /* not JSON — try next item */ }
+    } catch { /* not JSON - try next item */ }
   }
 
   return null;
@@ -394,7 +394,7 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
       if (bridgeRes.status === 500 && method === 'initialize'
           && bodyText.includes('Already connected to a transport')
           && !sharedInitCache) {
-        proxyLog.warn('Bridge rejected initialize and no cache exists — resetting bridge singleton and retrying');
+        proxyLog.warn('Bridge rejected initialize and no cache exists - resetting bridge singleton and retrying');
         try {
           await axios.delete(BRIDGE_MCP_URL, { timeout: BRIDGE_DELETE_TIMEOUT_MS, validateStatus: () => true });
         } catch (err: any) {
@@ -424,7 +424,7 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
           const initResult = extractInitRpcResult(retryBodyText);
           if (initResult && retrySessionId) {
             sharedInitCache = { rpcResult: initResult, sessionId: retrySessionId, timestamp: Date.now() };
-            proxyLog.info(`Bridge reset recovered — initialize succeeded and cached (session ${retrySessionId.slice(0, 8)}…)`);
+            proxyLog.info(`Bridge reset recovered - initialize succeeded and cached (session ${retrySessionId.slice(0, 8)}…)`);
           }
         } else {
           proxyLog.warn(`Bridge reset retry still failed with ${retryRes.status}: ${retryBodyText.slice(0, 200).replace(/\s+/g, ' ')}`);
@@ -456,7 +456,7 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
       // actually hits the bridge and seeds a fresh one.
       if (bridgeRes.status >= 400 && sharedInitCache
           && (bodyText.includes('Session not found') || bodyText.includes('Unknown session') || bodyText.includes('invalid session'))) {
-        proxyLog.warn(`Invalidating shared init cache — bridge reported session unknown (${bridgeRes.status})`);
+        proxyLog.warn(`Invalidating shared init cache - bridge reported session unknown (${bridgeRes.status})`);
         sharedInitCache = null;
       }
 

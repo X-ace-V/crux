@@ -126,7 +126,7 @@ export const imageMessageHook = async (
     (part: any) => part.type === 'file' && (part.mime?.startsWith('image/') || part.url?.startsWith('data:image/'))
   );
   if (hasExistingImages) {
-    log.debug('Skipping auto-injection — images already present in prompt');
+    log.debug('Skipping auto-injection - images already present in prompt');
     return;
   }
 

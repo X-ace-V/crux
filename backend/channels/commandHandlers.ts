@@ -96,7 +96,7 @@ export const executeCommand = async (
         { id: 'cmd:session new', title: 'New Session', description: 'Start new session' },
         { id: 'cmd:exit', title: 'Exit', description: 'Exit current session' },
       ];
-      await adapter.sendMenu(msg.channelUserId, 'Crux AI — Commands', 'Tap a command or type it directly.', 'Commands', helpItems);
+      await adapter.sendMenu(msg.channelUserId, 'Crux AI - Commands', 'Tap a command or type it directly.', 'Commands', helpItems);
       break;
     }
 

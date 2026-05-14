@@ -178,7 +178,7 @@ export const bindSession = async (
     const updated = bindChannelPairingSession(channelType, channelUserId, cruxSessionId || null);
     if (!updated) {
       log.warn(
-        `bindSession: no channel_pairings row for ${channelType}:${channelUserId} on local — ` +
+        `bindSession: no channel_pairings row for ${channelType}:${channelUserId} on local - ` +
         `session ${cruxSessionId} created but not bound. Likely an auto-link race.`,
       );
     }
@@ -196,7 +196,7 @@ export const bindSession = async (
   } catch (err) {
     if ((err as { code?: string })?.code === PRISMA_RECORD_NOT_FOUND) {
       log.warn(
-        `bindSession: no channelLink row for ${channelType}:${channelUserId} — ` +
+        `bindSession: no channelLink row for ${channelType}:${channelUserId} - ` +
         `session ${cruxSessionId} created but not bound. Likely an auto-link race.`,
       );
       return;

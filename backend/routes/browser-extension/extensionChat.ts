@@ -209,7 +209,7 @@ export const actRoute = async (
     const firePrompt = async (retries = 2) => {
       for (let attempt = 0; attempt <= retries; attempt++) {
         if (sessionState.isShuttingDown || !sessionState.serverProcess) {
-          log.info(`Skipping prompt dispatch — session ${sessionId} was torn down before request could start`);
+          log.info(`Skipping prompt dispatch - session ${sessionId} was torn down before request could start`);
           return;
         }
         try {
@@ -223,7 +223,7 @@ export const actRoute = async (
           return;
         } catch (err: any) {
           if (sessionState.isShuttingDown || !sessionState.serverProcess) {
-            log.info(`Prompt aborted — session ${sessionId} shut down mid-request`);
+            log.info(`Prompt aborted - session ${sessionId} shut down mid-request`);
             return;
           }
           const isTransient = err?.message?.includes('fetch failed') || err?.cause?.code === 'ECONNREFUSED';

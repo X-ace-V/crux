@@ -51,7 +51,7 @@ export const buildFactEmbeddingText = (
     case 'life_context':
       return `The user is currently dealing with ${keySuffix || 'this'}: ${value}.`;
     case 'milestone':
-      return `Important date for the user — ${keySuffix || factKey}: ${value}.`;
+      return `Important date for the user - ${keySuffix || factKey}: ${value}.`;
     case 'value_belief':
       return `The user believes: ${value}.`;
     case 'assistant_relation':
@@ -104,13 +104,13 @@ interface ExtractedFact {
 
 const CATEGORY_GUIDE = `Categories (pick the SINGLE best one):
 - "identity": the user's own name, age, location, gender, job title, native language, pronouns, what the user wants to be CALLED (nickname/preferred name)
-- "relationship": specific people or pets the user has a connection to (family, friends, partner, pets) — include their name and any detail given
+- "relationship": specific people or pets the user has a connection to (family, friends, partner, pets) - include their name and any detail given
 - "preference": stable likes/dislikes (food, music, hobbies, tools, writing style, communication format)
 - "workstyle": how the user works or wants the assistant to work with them (response format, workflow, expertise level, tool preferences, coding conventions)
-- "life_context": current, time-bound situations (ongoing projects, health events, stress, travel, deadlines, mood, feelings) — these can decay
+- "life_context": current, time-bound situations (ongoing projects, health events, stress, travel, deadlines, mood, feelings) - these can decay
 - "milestone": dated events (birthdays, anniversaries, interviews, exams, important dates)
 - "value_belief": values, opinions, principles the user holds
-- "assistant_relation": the bond between the user and the ASSISTANT itself — what the user has decided to CALL the assistant (nickname for the AI), how the user feels about the assistant (trust, affection, frustration), shared references or inside jokes, declared roles ("you are my coding buddy", "treat me like a friend"). This is the relationship-with-Claude/Crux dimension, not with other people.`;
+- "assistant_relation": the bond between the user and the ASSISTANT itself - what the user has decided to CALL the assistant (nickname for the AI), how the user feels about the assistant (trust, affection, frustration), shared references or inside jokes, declared roles ("you are my coding buddy", "treat me like a friend"). This is the relationship-with-Claude/Crux dimension, not with other people.`;
 
 const KEY_GUIDE = `fact_key must be a short, canonical, reusable slug so the SAME concept always maps to the SAME key across chats. Use lowercase dot-notation. Examples:
 - identity: "name", "preferred_name", "age", "location", "job.role", "pronouns", "native_language"
@@ -139,7 +139,7 @@ Capture both directions:
 1. Facts ABOUT the user (name, life, relationships, preferences, feelings, what they're working on)
 2. Facts about the USER↔ASSISTANT relationship (nickname for the AI, declared role like "be my coding buddy", trust/affection/frustration toward the assistant, inside jokes or shared references)
 
-Users form natural bonds with assistants they talk to daily. Treat that bond as real data worth remembering — it's what makes the assistant feel like a friend instead of a tool.
+Users form natural bonds with assistants they talk to daily. Treat that bond as real data worth remembering - it's what makes the assistant feel like a friend instead of a tool.
 
 ${CATEGORY_GUIDE}
 
@@ -160,10 +160,10 @@ Return JSON shaped exactly like:
 const DEEP_PROMPT = `You are a personal-fact extractor. You will receive a full user↔assistant transcript. Extract every atomic personal fact the user disclosed throughout the conversation.
 
 Capture both directions:
-1. Facts ABOUT the user — identity, relationships, preferences, workstyle, life context, milestones, values, current mood and feelings
-2. Facts about the USER↔ASSISTANT relationship — what the user calls the AI, how the user feels about the assistant (trust, fondness, annoyance), declared roles ("my coding buddy", "my friend"), shared references, inside jokes
+1. Facts ABOUT the user - identity, relationships, preferences, workstyle, life context, milestones, values, current mood and feelings
+2. Facts about the USER↔ASSISTANT relationship - what the user calls the AI, how the user feels about the assistant (trust, fondness, annoyance), declared roles ("my coding buddy", "my friend"), shared references, inside jokes
 
-Users form natural bonds with assistants they talk to daily. Treat that bond as real data worth remembering — it's what makes the assistant feel like a friend instead of a tool.
+Users form natural bonds with assistants they talk to daily. Treat that bond as real data worth remembering - it's what makes the assistant feel like a friend instead of a tool.
 
 Deduplicate: if the same fact appears multiple times, emit it ONCE with the most specific value.
 

@@ -307,7 +307,7 @@ export const resetSessionTracking = (sessionState: SessionState): void => {
 // spinner forever. Any real activity clears the watchdog before it fires, so
 // legitimate slow responses (long thinks, image gen) don't trip it.
 
-const NO_PROGRESS_WINDOW_MS = 45_000;
+const NO_PROGRESS_WINDOW_MS = 60_000;
 
 export const clearNoProgressWatchdog = (sessionState: SessionState): void => {
   if (sessionState.noProgressWatchdog) {
@@ -326,7 +326,7 @@ export const armNoProgressWatchdog = (sessionState: SessionState): void => {
     // key, no assistant message ever registers — that's exactly the case
     // we need to escape, so we always emit the synthetic stuck-error to
     // unblock the user's spinner.
-    log.warn(`[NO_PROGRESS] ${sessionId} produced no events for ${NO_PROGRESS_WINDOW_MS / 1000}s — surfacing synthetic stuck error`);
+    log.warn(`[NO_PROGRESS] ${sessionId} produced no events for ${NO_PROGRESS_WINDOW_MS / 1000}s - surfacing synthetic stuck error`);
 
     sendSSE('error', {
       sessionId,

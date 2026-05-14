@@ -76,7 +76,7 @@ export class DiscordService implements ChannelAdapter {
       throw new Error('Discord bot token is required (each Crux user supplies their own from the Developer Portal).');
     }
     if (!ownerCruxUserId) {
-      throw new Error('DiscordService requires a Crux user id — each user runs their own bot.');
+      throw new Error('DiscordService requires a Crux user id - each user runs their own bot.');
     }
     this.botToken = botToken;
     this.ownerCruxUserId = ownerCruxUserId;

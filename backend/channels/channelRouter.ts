@@ -316,7 +316,7 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
   telegram: async (msg) => {
     const linked = await getLinkedTelegramUser(msg.channelUserId);
     if (!linked) {
-      log.debug(`Telegram user ${msg.channelUserId} not linked — dropping message`);
+      log.debug(`Telegram user ${msg.channelUserId} not linked - dropping message`);
       return false;
     }
     // Fire-and-forget — lastMessageAt update should never block message processing
@@ -348,7 +348,7 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
       try {
         await ensureApprovedUser('whatsapp', msg.channelUserId, msg.displayName, pendingCruxUserId);
       } catch (err) {
-        log.error(`Auto-link upsert failed for WhatsApp user — dropping message:`, err);
+        log.error(`Auto-link upsert failed for WhatsApp user - dropping message:`, err);
         return false;
       }
       const now = Date.now();
@@ -365,13 +365,13 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
       return true;
     }
 
-    log.debug(`WhatsApp user ${msg.channelUserId} not linked — dropping message`);
+    log.debug(`WhatsApp user ${msg.channelUserId} not linked - dropping message`);
     return false;
   },
   discord: async (msg) => {
     const linked = await getLinkedDiscordUser(msg.channelUserId);
     if (!linked) {
-      log.debug(`Discord user ${msg.channelUserId} not linked — dropping message`);
+      log.debug(`Discord user ${msg.channelUserId} not linked - dropping message`);
       return false;
     }
     ensureApprovedUser('discord', msg.channelUserId, msg.displayName, linked.cruxUserId).catch(() => {});
@@ -386,7 +386,7 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   // on rawMessageId alone collides across users at scale and silently drops messages.
   const dedupKey = `${msg.channelType}:${msg.channelUserId}:${msg.rawMessageId}`;
   if (processedMessages.has(dedupKey)) {
-    log.info(`${tag} dropped — duplicate (already processed)`);
+    log.info(`${tag} dropped - duplicate (already processed)`);
     return;
   }
   processedMessages.set(dedupKey, Date.now());
@@ -397,14 +397,14 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
     ? getAdapter(msg.ownerCruxUserId, msg.channelType)
     : getAdapter(LOCAL_OWNER, msg.channelType);
   if (!adapter) {
-    log.warn(`${tag} dropped — no adapter registered for owner=${msg.ownerCruxUserId ?? 'local'} channel=${msg.channelType}`);
+    log.warn(`${tag} dropped - no adapter registered for owner=${msg.ownerCruxUserId ?? 'local'} channel=${msg.channelType}`);
     return;
   }
 
   const authStrategy = CHANNEL_AUTH[msg.channelType];
   const approved = await authStrategy(msg);
   if (!approved) {
-    log.info(`${tag} dropped — auth strategy rejected (user not linked)`);
+    log.info(`${tag} dropped - auth strategy rejected (user not linked)`);
     return;
   }
 
@@ -415,7 +415,7 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   const channelUser = await getUser(msg.channelType, msg.channelUserId);
   const slug = await resolveSlug(channelUser?.cruxUserId ?? null);
   if (!slug) {
-    log.warn(`${tag} dropped — no Crux slug resolved (cruxUserId=${channelUser?.cruxUserId ?? 'null'})`);
+    log.warn(`${tag} dropped - no Crux slug resolved (cruxUserId=${channelUser?.cruxUserId ?? 'null'})`);
     return;
   }
   log.info(`${tag} resolved cruxUser=${channelUser?.cruxUserId} slug=${slug}`);
@@ -483,7 +483,7 @@ export const handleBridgedMessage = async (
   log.info(`${tag} local received from bridge (cruxUser=${cruxUserId} slug=${username})`);
     const dedupKey = `${msg.channelType}:${msg.channelUserId}:${msg.rawMessageId}`;
   if (processedMessages.has(dedupKey)) {
-    log.info(`${tag} dropped — duplicate on local (already processed)`);
+    log.info(`${tag} dropped - duplicate on local (already processed)`);
     return;
   }
   processedMessages.set(dedupKey, Date.now());
@@ -494,7 +494,7 @@ export const handleBridgedMessage = async (
   // isn't present.
   const adapter = getAdapter(cruxUserId, msg.channelType);
   if (!adapter) {
-    log.warn(`${tag} dropped — no adapter registered on local for ${msg.channelType}`);
+    log.warn(`${tag} dropped - no adapter registered on local for ${msg.channelType}`);
     return;
   }
 
@@ -517,7 +517,7 @@ export const handleBridgedMessage = async (
   try {
     await runWithUserDb(username, async () => {
       await ensureApprovedUser(msg.channelType, msg.channelUserId, msg.displayName, cruxUserId);
-      log.info(`${tag} local pairing ensured — entering routing`);
+      log.info(`${tag} local pairing ensured - entering routing`);
       await routeApprovedMessage(msg, adapter);
     });
     log.info(`${tag} routeApprovedMessage returned cleanly`);
@@ -598,7 +598,7 @@ const sendToAI = async (
       const buf = promptBuffer.get(sessionId) ?? [];
       if (buf.length >= MAX_PROMPT_BUFFER) {
         // Buffer full — merge oldest into second-oldest to prevent unbounded growth
-        await adapter.sendTextMessage(msg.channelUserId, `Message queued. (${MAX_PROMPT_BUFFER} messages waiting — older messages will be combined)`).catch(() => {});
+        await adapter.sendTextMessage(msg.channelUserId, `Message queued. (${MAX_PROMPT_BUFFER} messages waiting - older messages will be combined)`).catch(() => {});
         const oldest = buf.shift()!;
         if (buf.length > 0) {
           buf[0].msg = {
@@ -609,7 +609,7 @@ const sendToAI = async (
       }
       buf.push({ msg, adapter });
       promptBuffer.set(sessionId, buf);
-      log.info(`${tag} session ${sessionId} busy — buffered (${buf.length} in queue)`);
+      log.info(`${tag} session ${sessionId} busy - buffered (${buf.length} in queue)`);
     return;
     }
 
@@ -630,7 +630,7 @@ const firePrompt = async (
 ): Promise<void> => {
   const tag = traceTag(msg);
   if (!sessionState.username) {
-    log.error(`${tag} firePrompt: sessionState.username is empty — aborting`);
+    log.error(`${tag} firePrompt: sessionState.username is empty - aborting`);
     busySessions.delete(sessionState.sessionId);
     await adapter.sendTextMessage(msg.channelUserId, 'Account not linked. Please link your account from the Crux web interface.');
     return;
@@ -787,7 +787,7 @@ const classifyPromptError = (errMsg: string, provider: string): { userMessage: s
   // generic rate-limit so a 429 carrying "quota exceeded" doesn't get the
   // wrong copy.
   if (/quota.*(exceed|exhaust)|insufficient.*(quota|credit|balance)|out of (credit|balance)|monthly limit|spending.?(limit|cap)|hard limit|usage limit/i.test(errMsg)) {
-    return { userMessage: `Your ${provider} API limit is reached. Raise your provider spending cap or wait until the period resets — retrying now won't help.`, errorCode: 'RATE_LIMITED' };
+    return { userMessage: `Your ${provider} API limit is reached. Raise your provider spending cap or wait until the period resets - retrying now won't help.`, errorCode: 'RATE_LIMITED' };
   }
   if (/429|rate.?limit|too many/i.test(errMsg)) {
     return { userMessage: 'AI provider rate limit hit. Please wait a moment and try again.', errorCode: 'RATE_LIMITED' };
@@ -843,7 +843,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
       }
       return existing;
     }
-    log.warn(`${tag} bound session ${user.cruxSessionId} is dead — recreating (existing=${!!existing} client=${!!existing?.client} opencodeId=${existing?.opencodeSession?.id ?? 'null'} proc=${!!existing?.serverProcess})`);
+    log.warn(`${tag} bound session ${user.cruxSessionId} is dead - recreating (existing=${!!existing} client=${!!existing?.client} opencodeId=${existing?.opencodeSession?.id ?? 'null'} proc=${!!existing?.serverProcess})`);
     globalState.channelSessions.delete(user.cruxSessionId);
   }
 

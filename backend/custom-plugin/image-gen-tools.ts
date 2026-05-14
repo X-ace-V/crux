@@ -139,7 +139,7 @@ function getPreferredImageModel(): string {
       const filePath = path.join(os.tmpdir(), `crux-imagemodel-${sessionId}.txt`);
       const value = fs.readFileSync(filePath, 'utf-8').trim();
       if (VALID_IMAGE_MODELS.has(value)) return value;
-    } catch { /* file doesn't exist yet — use fallback */ }
+    } catch { /* file doesn't exist yet - use fallback */ }
   }
   // Env var is frozen at process spawn — won't reflect mid-session changes
   const envValue = process.env.CRUX_IMAGE_MODEL;
@@ -383,13 +383,13 @@ provided images according to the prompt. Use when the user wants to:
     into the scene of image B")
 
 Image IDs come from two places:
-  1. The user's uploaded images — surfaced in the prompt context as
+  1. The user's uploaded images - surfaced in the prompt context as
      "[image_id: <uuid>]" lines.
-  2. Previous generate_image tool results — the "imageId" field in the
+  2. Previous generate_image tool results - the "imageId" field in the
      returned JSON of an earlier turn.
 Pass them as a string array. Up to ~16 inputs per call.
 
-Provide a detailed prompt for best results — describe style, colors,
+Provide a detailed prompt for best results - describe style, colors,
 composition, and the specific change you want for edits. The result image is
 displayed automatically as a visual card; do NOT embed/link it in your reply
 text using markdown image syntax (![]()), URLs, or file paths. Just describe
@@ -399,7 +399,7 @@ what was generated/changed in plain text.`,
         'Detailed description of the image (or, when input_image_ids is set, the edit/transform instruction). Be specific about subject, style, colors, composition, and mood.'
       ),
       aspect_ratio: z.enum(['1:1', '16:9', '9:16', '4:3', '3:4']).optional().describe(
-        'Aspect ratio for the output (default: 1:1). When editing, the source aspect is usually preserved by the model regardless of this field — only set it if the user explicitly asks to reframe.'
+        'Aspect ratio for the output (default: 1:1). When editing, the source aspect is usually preserved by the model regardless of this field - only set it if the user explicitly asks to reframe.'
       ),
       input_image_ids: z.array(z.string()).optional().describe(
         'IDs of input images to edit, transform, or use as reference. Get these from "[image_id: ...]" markers in the user prompt (uploaded images) or from the "imageId" field of a previous generate_image result. Omit for pure text-to-image generation.'
@@ -546,7 +546,7 @@ what was generated/changed in plain text.`,
           selectedModel: preferredModel,
           inputImageCount: inputImages.length,
           ...(missingIds.length > 0 ? { missingIds } : {}),
-          note: `Image ${isEdit ? 'edited' : 'generated'} and shown as a visual card. The file is at ${filePath} — use that absolute path if you need to cp it elsewhere. To edit this result on a follow-up turn, pass imageId="${imageId}" in input_image_ids. Do not embed it in markdown.`,
+          note: `Image ${isEdit ? 'edited' : 'generated'} and shown as a visual card. The file is at ${filePath} - use that absolute path if you need to cp it elsewhere. To edit this result on a follow-up turn, pass imageId="${imageId}" in input_image_ids. Do not embed it in markdown.`,
         });
       } catch (err: unknown) {
         const msg = errMsg(err);

@@ -149,7 +149,7 @@ export const startSummarySweeper = (): void => {
     return;
   }
 
-  log.info(`Starting summary sweeper — every ${SWEEP_INTERVAL_MS / 1000}s, idle threshold ${IDLE_THRESHOLD_SECONDS}s, memory TTL ${MEMORY_TTL_DAYS}d`);
+  log.info(`Starting summary sweeper - every ${SWEEP_INTERVAL_MS / 1000}s, idle threshold ${IDLE_THRESHOLD_SECONDS}s, memory TTL ${MEMORY_TTL_DAYS}d`);
   sweeperHandle = setInterval(() => {
     runOneSweep().catch((error: unknown) => log.error('Sweep tick failed:', error));
     runTtlPurge().catch((error: unknown) => log.error('TTL purge failed:', error));

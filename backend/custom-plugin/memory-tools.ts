@@ -279,8 +279,8 @@ const formatHits = (hits: GistHit[]): string => {
   const blocks = hits.map((hit) => {
     const headerTitle = hit.title || 'Untitled session';
     const dateLabel = formatHitDate(hit.updatedAt);
-    const tagSuffix = hit.tags.length > 0 ? ` — tags: ${hit.tags.join(', ')}` : '';
-    const folderSuffix = hit.folderPath ? ` — folder: ${hit.folderPath}` : '';
+    const tagSuffix = hit.tags.length > 0 ? ` - tags: ${hit.tags.join(', ')}` : '';
+    const folderSuffix = hit.folderPath ? ` - folder: ${hit.folderPath}` : '';
     return [
       `## ${headerTitle} (${dateLabel})${tagSuffix}${folderSuffix}`,
       `_session id: ${hit.sessionId}_`,
@@ -295,9 +295,9 @@ const formatHits = (hits: GistHit[]): string => {
 
 export const memoryTools = {
   search_past_chats: {
-    description: `Search the user's past chat sessions by keyword and/or topic tag. Use this whenever the user references previous work, asks "what did we decide about X", "where did I leave off on Y", or you need durable context that isn't in the current session. Returns the most relevant gists (title, date, tags, decisions, files, snippets) ranked by BM25 keyword relevance with an optional tag boost. If you don't know the right tag, just pass the query — tags are optional.`,
+    description: `Search the user's past chat sessions by keyword and/or topic tag. Use this whenever the user references previous work, asks "what did we decide about X", "where did I leave off on Y", or you need durable context that isn't in the current session. Returns the most relevant gists (title, date, tags, decisions, files, snippets) ranked by BM25 keyword relevance with an optional tag boost. If you don't know the right tag, just pass the query - tags are optional.`,
     args: {
-      query: z.string().describe('Free-text keyword query — concrete nouns work best (file names, libraries, error messages, decisions). Required.'),
+      query: z.string().describe('Free-text keyword query - concrete nouns work best (file names, libraries, error messages, decisions). Required.'),
       tag: z.string().optional().describe('Optional topic slug to filter by (lowercase, e.g. "postgres", "auth-refactor"). When provided, only gists tagged with this slug are considered.'),
       limit: z.number().int().optional().describe(`Max results (1-${MAX_RESULT_LIMIT}, default ${DEFAULT_RESULT_LIMIT}).`),
     },

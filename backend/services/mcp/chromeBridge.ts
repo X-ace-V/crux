@@ -163,11 +163,11 @@ export const startChromeBridge = async (): Promise<void> => {
   // availability on every new Crux session.
   const alive = await isBridgeAlive();
   if (alive) {
-    log.info('Stale bridge detected on boot — killing so Chrome can respawn it fresh');
+    log.info('Stale bridge detected on boot - killing so Chrome can respawn it fresh');
     await killBridgeProcess();
   }
 };
 
 export const stopChromeBridge = async (): Promise<void> => {
-  log.debug('Stop requested (no-op — Chrome manages the bridge process)');
+  log.debug('Stop requested (no-op - Chrome manages the bridge process)');
 };

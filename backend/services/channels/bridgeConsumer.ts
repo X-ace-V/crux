@@ -118,7 +118,7 @@ const runConsumerLoop = async (token: string): Promise<void> => {
   while (active && token === currentToken) {
     try {
       await consumeStream(token);
-      log.warn('channel bridge stream closed by remote — reconnecting');
+      log.warn('channel bridge stream closed by remote - reconnecting');
     } catch (err: any) {
       if (err?.name === 'AbortError') {
         log.debug('channel bridge stream aborted (token change or shutdown)');

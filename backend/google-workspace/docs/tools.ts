@@ -95,7 +95,7 @@ export const DOCS_TOOL_DEFINITIONS = [
   },
   {
     name: 'modify_doc_text',
-    description: 'Modifies text in a Google Doc — insert/replace text and/or apply formatting.',
+    description: 'Modifies text in a Google Doc - insert/replace text and/or apply formatting.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -427,7 +427,7 @@ async function getDocContent(docs: Docs, drive: Drive, args: Args): Promise<stri
     try {
       bodyText = buf.toString('utf-8');
     } catch {
-      bodyText = `[Binary or unsupported encoding for mimeType '${mimeType}' — ${buf.length} bytes]`;
+      bodyText = `[Binary or unsupported encoding for mimeType '${mimeType}' - ${buf.length} bytes]`;
     }
   }
 

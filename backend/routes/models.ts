@@ -111,7 +111,7 @@ async function validateProviderKey(providerId: string, apiKey: string): Promise<
     const providerName = PROVIDER_NAMES[providerId] || providerId;
 
     if (/timeout|ETIMEDOUT/i.test(errMsg)) {
-      return `Could not verify key — ${providerName} took too long to respond. Try again.`;
+      return `Could not verify key - ${providerName} took too long to respond. Try again.`;
     }
     if (/ECONNREFUSED|ENOTFOUND|network/i.test(errMsg)) {
       return `Could not reach ${providerName}. Check your internet connection.`;

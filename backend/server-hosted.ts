@@ -138,11 +138,11 @@ const shouldRequireApiAuth = (requestUrl: string): boolean => {
   if (isChannelOauthCallbackRoute(requestUrl)) return false; // discord.com → us, no cookie; state param authenticates
   if (isChannelBridgeRoute(requestUrl)) return false; // local backend uses Bearer JWT
   if (isMcpOauthDrainRoute(requestUrl)) return false; // local backend uses Bearer JWT, not session cookie
-  if (isAnalyticsIngestRoute(requestUrl)) return false; // same — local forwarder uses Bearer JWT
+  if (isAnalyticsIngestRoute(requestUrl)) return false; // same - local forwarder uses Bearer JWT
   if (isInternalRoute(requestUrl)) return false;     // localhost-only, called by opencode plugin subprocess
   if (isHealthRoute(requestUrl)) return false;       // liveness probe (Electron spawner + hosted uptime)
-  if (isPairBootstrapRoute(requestUrl)) return false; // pairing start/poll — gated by pairingId, not auth
-  if (isBillingWebhookRoute(requestUrl)) return false; // Dodo webhook — HMAC-authenticated inside handler
+  if (isPairBootstrapRoute(requestUrl)) return false; // pairing start/poll - gated by pairingId, not auth
+  if (isBillingWebhookRoute(requestUrl)) return false; // Dodo webhook - HMAC-authenticated inside handler
   return true;
 };
 
@@ -336,7 +336,7 @@ await fastify.register(rateLimit, {
   errorResponseBuilder: (_req, context) => ({
     statusCode: 429,
     error: 'Too Many Requests',
-    message: `Rate limit exceeded — try again in ${getRateLimitRetryAfterSeconds(context.ttl)}s`,
+    message: `Rate limit exceeded - try again in ${getRateLimitRetryAfterSeconds(context.ttl)}s`,
     retryAfter: getRateLimitRetryAfterSeconds(context.ttl),
   }),
 });

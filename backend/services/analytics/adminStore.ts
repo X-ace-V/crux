@@ -15,7 +15,7 @@ export const getAdminPasswordHash = async (): Promise<string | null> => {
 export const upsertAdminPasswordHash = async (passwordHash: string): Promise<void> => {
   const sql = getAnalyticsClient();
   if (!sql) {
-    throw new Error('ANALYTICS_DATABASE_URL is not set — cannot write admin password');
+    throw new Error('ANALYTICS_DATABASE_URL is not set - cannot write admin password');
   }
   await sql`
     INSERT INTO admins (id, password_hash, updated_at)

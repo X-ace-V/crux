@@ -707,7 +707,7 @@ export class LiveAssistSession {
     // pulse while composing a persona).
     const ok = this.frameStore.set(frame);
     if (!ok) {
-      log.warn(`[frame] rejected — payload too large (${frame.jpegBase64.length} bytes)`);
+      log.warn(`[frame] rejected - payload too large (${frame.jpegBase64.length} bytes)`);
       return;
     }
     if (this.personaEditing) return;
@@ -761,7 +761,7 @@ export class LiveAssistSession {
     // When the user closes the editor (save or cancel), normal flow resumes
     // — any speech they made while editing still lands on their next turn.
     if (this.personaEditing) {
-      log.info(`[dispatch] suppressed — persona editor is open`);
+      log.info(`[dispatch] suppressed - persona editor is open`);
       this.mode = 'collecting';
       return;
     }
@@ -772,17 +772,17 @@ export class LiveAssistSession {
     // Re-resolve provider on every dispatch (cheap, picks up pref/key changes).
     this.publishResolved();
     if (!this.lastResolved) {
-      log.warn(`[dispatch] skipped — no resolved provider`);
+      log.warn(`[dispatch] skipped - no resolved provider`);
       this.mode = 'idle';
       return;
     }
     if (!isLiveAssistProvider(this.lastResolved.providerId)) {
-      log.warn(`[dispatch] skipped — provider ${this.lastResolved.providerId} not supported`);
+      log.warn(`[dispatch] skipped - provider ${this.lastResolved.providerId} not supported`);
       this.mode = 'idle';
       return;
     }
     if (turn.length === 0) {
-      log.warn(`[dispatch] skipped — empty turn`);
+      log.warn(`[dispatch] skipped - empty turn`);
       this.maybeFlushQueueOrIdle();
       return;
     }
@@ -897,7 +897,7 @@ export class LiveAssistSession {
             this.nextTurnQueue = [];
             throw makeError(
               'NETWORK',
-              'Connection timed out — please connect to the internet.',
+              'Connection timed out - please connect to the internet.',
               { cause: innerErr },
             );
           }
@@ -919,7 +919,7 @@ export class LiveAssistSession {
 
       const trimmed = textAccum.trim();
       if (trimmed.length === 0 || trimmed === '-') {
-        log.info(`[dispatch] empty/sentinel response — suppressed`);
+        log.info(`[dispatch] empty/sentinel response - suppressed`);
         // Only emit hint-end if we actually opened a hint (avoids creating
         // a phantom empty bubble when the model returned nothing without
         // having streamed anything).
@@ -937,7 +937,7 @@ export class LiveAssistSession {
           ? estimateHintCostUsd(resolved.modelId, lastUsage.inputTokens, lastUsage.outputTokens)
           : 0;
         this.usdSession += usd;
-        log.info(`[dispatch] done — ${textAccum.length} chars, ${lastUsage?.inputTokens ?? 0}+${lastUsage?.outputTokens ?? 0} tokens, $${usd.toFixed(5)}`);
+        log.info(`[dispatch] done - ${textAccum.length} chars, ${lastUsage?.inputTokens ?? 0}+${lastUsage?.outputTokens ?? 0} tokens, $${usd.toFixed(5)}`);
         this.deps.send({
           type: 'hint-end',
           usd,

@@ -9,7 +9,7 @@ import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('ACTIVITY');
 
-const DEFAULT_DAYS = 371; // 53 full weeks — matches the heatmap grid
+const DEFAULT_DAYS = 371; // 53 full weeks - matches the heatmap grid
 const MAX_DAYS = 365 * 3;
 
 interface DailyRow {

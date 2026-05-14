@@ -166,7 +166,7 @@ You have access to specialized browser skills with expert-level instructions for
 
 | Skill | When to Use |
 |-------|-------------|
-| **browser-skills** | **Load first.** Master catalog — explains which specific skill to load for a given task, and documents the chrome-mcp wiring underneath. |
+| **browser-skills** | **Load first.** Master catalog - explains which specific skill to load for a given task, and documents the chrome-mcp wiring underneath. |
 | **excalidraw** | User asks to draw, design, or create any visual diagram in Excalidraw: architecture charts, flowcharts, mind maps, system diagrams, wireframes |
 | **content-to-diagram** | User provides content (articles, notes, data) and wants it turned into a visual diagram: mind maps, flowcharts, concept maps, timelines, or matrices |
 | **modify-web** | User wants to alter the appearance or behavior of a live web page: change styles, remove elements, add features, inject scripts, manipulate DOM |

@@ -35,7 +35,7 @@ const QUEUE_TTL_MS = 30 * 1000;
 
 export interface BridgedChannelMessage {
   cruxUserId: string;
-  username: string;       // Crux user slug — local uses this to scope DB / paths
+  username: string;       // Crux user slug - local uses this to scope DB / paths
   msg: ChannelMessage;
   enqueuedAt: number;
 }

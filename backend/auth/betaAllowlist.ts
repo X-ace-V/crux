@@ -9,7 +9,7 @@ const log = createLogger('BETA_ALLOWLIST');
 const parseAllowlist = (): Set<string> => {
   const raw = process.env.BETA_ALLOWED_EMAILS;
   if (!raw || !raw.trim()) {
-    log.warn('BETA_ALLOWED_EMAILS is unset — allowlist gate OPEN (any email accepted). Set on Render to enforce closed beta.');
+    log.warn('BETA_ALLOWED_EMAILS is unset - allowlist gate OPEN (any email accepted). Set on Render to enforce closed beta.');
     return new Set();
   }
   const emails = raw.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);

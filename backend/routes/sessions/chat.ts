@@ -174,8 +174,8 @@ interface ChatBody {
   // MCPs the user has selected for this turn. Each one's tools become
   // available to the LLM; unselected (but connected) MCPs cost zero tokens.
   mcpIds?: string[];
-  imageModel?: string;  // 'gemini' | 'openai' — user's preferred image gen model
-  variant?: string;     // Reasoning effort level — passed to OpenCode session.prompt()
+  imageModel?: string;  // 'gemini' | 'openai' - user's preferred image gen model
+  variant?: string;     // Reasoning effort level - passed to OpenCode session.prompt()
 }
 
 async function buildPromptParts(
@@ -291,7 +291,7 @@ export const cancelRoute = async (req: FastifyRequest<{ Body: CancelBody }>, rep
   const sessionState = smGetSession(sessionId);
   if (!sessionState || !sessionState.client || !sessionState.opencodeSession?.id) {
     // 404s on cancel are usually a client race (cancel arrives after session ended) — debug-level diagnostic
-    log.debug(`Cancel 404 — sessionId=${sessionId}, found=${!!sessionState}, client=${!!sessionState?.client}, opcSession=${!!sessionState?.opencodeSession}, opcId=${sessionState?.opencodeSession?.id || 'null'}`);
+    log.debug(`Cancel 404 - sessionId=${sessionId}, found=${!!sessionState}, client=${!!sessionState?.client}, opcSession=${!!sessionState?.opencodeSession}, opcId=${sessionState?.opencodeSession?.id || 'null'}`);
     log.debug(`Active sessions: [${Array.from(globalState.sessions.keys()).join(', ')}]`);
     return reply.code(404).send({ error: 'No active session found' });
   }
@@ -738,14 +738,14 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         // Don't surface as a user-facing error. Start a watchdog: if OpenCode goes silent and never
         // sends session.idle within 90s, force-idle the session so the frontend unblocks.
         if (err instanceof TypeError && err.message === 'fetch failed') {
-          log.warn('Prompt connection lost (fetch failed) — starting watchdog');
+          log.warn('Prompt connection lost (fetch failed) - starting watchdog');
           const currentState = smGetSession(sessionId);
           if (currentState) {
             if (currentState.fetchFailedWatchdog) clearTimeout(currentState.fetchFailedWatchdog);
             currentState.fetchFailedWatchdog = setTimeout(async () => {
               currentState.fetchFailedWatchdog = null;
               if (currentState.pendingMessageIds.size === 0) return; // Already went idle naturally
-              log.warn(`[WATCHDOG] Session ${sessionId} unresponsive — forcing session idle`);
+              log.warn(`[WATCHDOG] Session ${sessionId} unresponsive - forcing session idle`);
               await handleSessionIdle(currentState).catch(e => log.error('Watchdog idle error:', e));
               // Tell the frontend the connection was lost so they know to retry
               sendSSE('error', { sessionId, code: NETWORK.INTERRUPTED });

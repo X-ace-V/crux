@@ -165,7 +165,7 @@ const renderPage = (p: CallbackParams): string => {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>${escapeHtml(heading)} — Crux</title>
+<title>${escapeHtml(heading)} - Crux</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   *, *::before, *::after { box-sizing: border-box; }

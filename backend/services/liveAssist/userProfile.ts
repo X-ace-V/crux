@@ -428,7 +428,7 @@ export const extractAndCommitProfile = async (params: {
   for (const l of existing.live) knownLines.push(`(live) ${l.factKey}: ${l.value}`);
   const knownBlock = knownLines.length > 0
     ? knownLines.join('\n')
-    : '(none — nothing is known about this user yet)';
+    : '(none - nothing is known about this user yet)';
 
   const userContent = `# EXISTING KNOWN FACTS
 ${knownBlock}

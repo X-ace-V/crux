@@ -40,7 +40,7 @@ const transporter = DEV_MODE_LOG_ONLY ? null : nodemailer.createTransport({
 });
 
 if (DEV_MODE_LOG_ONLY) {
-  log.info('Dev mode active — verification emails logged to console, SMTP transport disabled. Set MAILER_FORCE_SMTP=1 to override.');
+  log.info('Dev mode active - verification emails logged to console, SMTP transport disabled. Set MAILER_FORCE_SMTP=1 to override.');
 } else if (transporter) {
   transporter.verify().then(() => {
     log.info('SMTP connection verified successfully');
@@ -84,7 +84,7 @@ export const sendVerificationLinkEmail = async (to: string, link: string): Promi
     await transporter.sendMail({
       from: EMAIL_FROM,
       to,
-      subject: 'Crux — Verify Your Email',
+      subject: 'Crux - Verify Your Email',
       html,
     });
     log.info(`Verification email sent to ${to}`);
@@ -125,7 +125,7 @@ export const sendOtpEmail = async (to: string, otp: string): Promise<void> => {
     await transporter.sendMail({
       from: EMAIL_FROM,
       to,
-      subject: 'Crux — Password Reset Code',
+      subject: 'Crux - Password Reset Code',
       html,
     });
     log.info(`OTP email sent to ${to}`);
@@ -166,7 +166,7 @@ export const sendSignupOtpEmail = async (to: string, otp: string): Promise<void>
     await transporter.sendMail({
       from: EMAIL_FROM,
       to,
-      subject: 'Crux — Verification Code',
+      subject: 'Crux - Verification Code',
       html,
     });
     log.info(`Signup OTP email sent to ${to}`);

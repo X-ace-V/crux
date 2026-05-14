@@ -66,7 +66,7 @@ const dbContext = new AsyncLocalStorage<string>();
 
 const active = (): UserDbConnection => {
   const username = dbContext.getStore();
-  if (!username) throw new Error('No active database — wrap your call in runWithUserDb() or use the Fastify hook');
+  if (!username) throw new Error('No active database - wrap your call in runWithUserDb() or use the Fastify hook');
   const connection = connections.get(username);
   if (!connection) throw new Error(`Database not initialized for: ${username}`);
   return connection;
@@ -215,7 +215,7 @@ const createTablesOn = (database: Database.Database) => {
     -- ── Embeddings: per-gist vector stored as raw f32 BLOB ──
     -- Model name is pinned per row so a provider switch doesn't silently mix
     -- incompatible vector spaces; hybrid search skips rows with a model mismatch.
-    -- No FK CASCADE — memory lifecycle is independent of session lifecycle.
+    -- No FK CASCADE - memory lifecycle is independent of session lifecycle.
     CREATE TABLE IF NOT EXISTS gist_embeddings (
       session_id TEXT PRIMARY KEY,
       vector BLOB NOT NULL,
@@ -252,9 +252,9 @@ const createTablesOn = (database: Database.Database) => {
 
     -- ── MCP connector state, per-user (replaces hosted Postgres UserMcpConnection) ──
     -- One row per connector the user has authorized. auth_data_enc holds the
-    -- AES-GCM-encrypted JSON payload (OAuth tokens, API keys) — encryption key
+    -- AES-GCM-encrypted JSON payload (OAuth tokens, API keys) - encryption key
     -- comes from the per-install ENCRYPTION_KEY (see C17 / lib/encryption.ts).
-    -- connector_id is the primary key — one connection per connector per user
+    -- connector_id is the primary key - one connection per connector per user
     -- DB; reauth replaces the row instead of appending.
     CREATE TABLE IF NOT EXISTS mcp_connections (
       connector_id TEXT PRIMARY KEY,
@@ -304,7 +304,7 @@ const createTablesOn = (database: Database.Database) => {
     -- About-the-user block, but writes from live-assist sessions land here
     -- so workstyle / coding / normal-agent contexts stay unpolluted.
     -- Supersede-on-conflict keyed on fact_key; status='active' rows are
-    -- what the retrieval merges. Hard deletes are forbidden — the
+    -- what the retrieval merges. Hard deletes are forbidden - the
     -- "forget X" intent writes 'user_deleted' instead.
     CREATE TABLE IF NOT EXISTS live_assist_user_profile (
       id TEXT PRIMARY KEY,
@@ -431,7 +431,7 @@ const migrateMemoryTablesDropCascade = (database: Database.Database): void => {
     PRAGMA foreign_keys = ON;
   `);
 
-  log.info('Memory tables migration complete — FK CASCADE removed');
+  log.info('Memory tables migration complete - FK CASCADE removed');
 };
 
 const prepareStatementsOn = (database: Database.Database): PreparedStatements => ({

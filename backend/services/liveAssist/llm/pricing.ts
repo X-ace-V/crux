@@ -56,7 +56,7 @@ const PRICES_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
   'deepseek/deepseek-v3.2':          { input: 0.30, output: 0.45 },
 };
 
-const FALLBACK_PRICE = { input: 1.0, output: 5.0 }; // pessimistic — over-estimate is the safer wrong direction
+const FALLBACK_PRICE = { input: 1.0, output: 5.0 }; // pessimistic - over-estimate is the safer wrong direction
 
 export const estimateHintCostUsd = (
   modelId: string,

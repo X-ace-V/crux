@@ -194,7 +194,7 @@ export const mcpOAuthCallbackRoute = async (
   // cookie — the callback may arrive in a different browser (e.g. system browser vs Electron)
   const userId = stateUserId || (req as any).authUser?.id;
   if (!userId) {
-    return reply.code(401).send({ error: 'Authentication required — please sign in and try again' });
+    return reply.code(401).send({ error: 'Authentication required - please sign in and try again' });
   }
 
   const config = getMCPAuthConfig(mcpId);
@@ -335,7 +335,7 @@ export const opencodeOAuthCallbackRoute = async (
     await saveConnectorAuthData(userId, mcpId, credentialsPayload);
 
     await markConnectorConnected(userId, mcpId);
-    log.info(`OpenCode OAuth: ${mcpId} authorized successfully`);  // userId dropped — opaque UUID still PII at info
+    log.info(`OpenCode OAuth: ${mcpId} authorized successfully`);  // userId dropped - opaque UUID still PII at info
 
     enqueueOAuthDelivery(userId, { mcpId, payload: credentialsPayload });
 

@@ -98,7 +98,7 @@ export class WhatsAppService implements ChannelAdapter {
 
   async initialize(): Promise<void> {
     if (this.initializing) {
-      log.warn('Already initializing — skipping duplicate call');
+      log.warn('Already initializing - skipping duplicate call');
       return;
     }
     this.initializing = true;
@@ -159,7 +159,7 @@ export class WhatsAppService implements ChannelAdapter {
 
       if (qr) {
         this.currentQR = qr;
-        log.info(`QR code generated for owner=${this.ownerCruxUserId} — scan via the app`);
+        log.info(`QR code generated for owner=${this.ownerCruxUserId} - scan via the app`);
         sendSSE('whatsapp_qr', { qr, ownerCruxUserId: this.ownerCruxUserId });
       }
 
@@ -196,7 +196,7 @@ export class WhatsAppService implements ChannelAdapter {
           // state so the next /connect call can recover without a server restart.
           // Prior behavior: socket lingered, initializing=false but no path to
           // wipe and retry → testers saw "Generating QR code..." forever.
-          log.error('Max reconnection attempts reached — resetting adapter so next connect can recover');
+          log.error('Max reconnection attempts reached - resetting adapter so next connect can recover');
           sendSSE('whatsapp_status', { status: 'disconnected', ownerCruxUserId: this.ownerCruxUserId });
           sendChannelError('whatsapp', 'MAX_RECONNECT');
           this.resetAfterTerminalFailure();
@@ -430,7 +430,7 @@ export class WhatsAppService implements ChannelAdapter {
     // send a numbered text menu instead
     const lines = [`*${title}*`, '', body, ''];
     items.forEach((item, i) => {
-      const desc = item.description ? ` — _${item.description}_` : '';
+      const desc = item.description ? ` - _${item.description}_` : '';
       lines.push(`*${i + 1}.* ${item.title}${desc}`);
     });
     lines.push('', '_Reply with a number to select._');

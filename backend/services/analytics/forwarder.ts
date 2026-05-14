@@ -28,7 +28,7 @@ const FLUSH_INTERVAL_MS = 2_000;
 const MAX_BUFFER_SIZE = 100;
 const MAX_BATCH_SIZE = 500;          // server-side ingest cap
 const MAX_ERROR_FLUSH_FINGERPRINTS = 500; // cap per POST to /api/analytics/errors
-const QUEUE_MAX_BYTES = 5 * 1024 * 1024; // 5 MB — truncate oldest on overflow
+const QUEUE_MAX_BYTES = 5 * 1024 * 1024; // 5 MB - truncate oldest on overflow
 
 let buffer: PendingEvent[] = [];
 let flushTimer: NodeJS.Timeout | null = null;
@@ -73,7 +73,7 @@ const appendToQueue = (events: PendingEvent[]): void => {
       const contents = fs.readFileSync(qp, 'utf-8').split('\n').filter(Boolean);
       const keep = contents.slice(Math.floor(contents.length / 2));
       fs.writeFileSync(qp, keep.join('\n') + '\n', 'utf-8');
-      log.warn(`analytics queue exceeded ${QUEUE_MAX_BYTES} bytes — dropped oldest half`);
+      log.warn(`analytics queue exceeded ${QUEUE_MAX_BYTES} bytes - dropped oldest half`);
     }
   } catch (err) {
     log.error('Failed to append to analytics queue:', (err as Error)?.message);
@@ -194,7 +194,7 @@ const appendErrorsToQueue = (rows: AggregatedError[]): void => {
       const contents = fs.readFileSync(qp, 'utf-8').split('\n').filter(Boolean);
       const keep = contents.slice(Math.floor(contents.length / 2));
       fs.writeFileSync(qp, keep.join('\n') + '\n', 'utf-8');
-      log.warn(`analytics-error queue exceeded ${QUEUE_MAX_BYTES} bytes — dropped oldest half`);
+      log.warn(`analytics-error queue exceeded ${QUEUE_MAX_BYTES} bytes - dropped oldest half`);
     }
   } catch (err) {
     log.error('Failed to append to analytics-error queue:', (err as Error)?.message);

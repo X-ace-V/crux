@@ -14,7 +14,7 @@ const FAVICON_SIZE_PX = 32;
 export const webSearchImagesTools = {
   web_search_images: {
     description: `Search the web and return results with images for rich visual display in the chat.
-Use this tool instead of web_search when the user asks about topics that benefit from visual context — news, people, places, events, products, how-to guides, science, history, geography, etc.
+Use this tool instead of web_search when the user asks about topics that benefit from visual context - news, people, places, events, products, how-to guides, science, history, geography, etc.
 Returns structured results with images, source info, and snippets that render as rich visual cards in the chat.
 For purely technical/code questions, the regular web_search tool is sufficient.`,
     args: {

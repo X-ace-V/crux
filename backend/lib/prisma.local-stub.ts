@@ -8,7 +8,7 @@
 
 const trap = (op: string): never => {
   throw new Error(
-    `prisma access in local bundle (${op}) — Prisma is hosted-only. ` +
+    `prisma access in local bundle (${op}) - Prisma is hosted-only. ` +
     `Move the data to per-user SQLite (services/storage/database.ts) ` +
     `or call the hosted backend instead.`,
   );

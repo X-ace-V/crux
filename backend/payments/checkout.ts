@@ -103,7 +103,7 @@ export const billingCheckoutRoute = async (
   // ── Prod: real Dodo flow ──
   const productId = process.env.DODO_PRODUCT_ID;
   if (!productId) {
-    log.error('DODO_PRODUCT_ID not set — cannot create checkout session');
+    log.error('DODO_PRODUCT_ID not set - cannot create checkout session');
     reply.code(500).send({ error: 'Payments not configured' });
     return;
   }

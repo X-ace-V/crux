@@ -100,7 +100,7 @@ const runDailyAggregation = async (): Promise<void> => {
  * Both jobs run after STARTUP_DELAY_MS and then every 24h.
  */
 export const startAnalyticsMaintenance = (): void => {
-  if (!getAnalyticsClient()) return;  // analytics disabled — nothing to maintain
+  if (!getAnalyticsClient()) return;  // analytics disabled - nothing to maintain
 
   cleanupTimer = setTimeout(() => {
     void runCleanup();

@@ -42,7 +42,7 @@ const clientId = oauthKeys.installed?.client_id || oauthKeys.web?.client_id;
 const clientSecret = oauthKeys.installed?.client_secret || oauthKeys.web?.client_secret;
 
 if (!clientId || !clientSecret) {
-  log.error('Invalid OAuth keys file — missing client_id or client_secret');
+  log.error('Invalid OAuth keys file - missing client_id or client_secret');
   process.exit(1);
 }
 

@@ -102,7 +102,7 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
         const sessionIds = Array.from(globalState.sessions.keys());
         if (sessionIds.length === 0) return;
 
-        log.info(`No SSE clients for ${SSE_DISCONNECT_GRACE_MS / 1000}s — cleaning up ${sessionIds.length} orphaned session(s)`);
+        log.info(`No SSE clients for ${SSE_DISCONNECT_GRACE_MS / 1000}s - cleaning up ${sessionIds.length} orphaned session(s)`);
         for (const sessionId of sessionIds) {
           try {
             await stopSession(sessionId);
@@ -112,7 +112,7 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
           }
         }
       }, SSE_DISCONNECT_GRACE_MS);
-      log.info(`All SSE clients gone — starting ${SSE_DISCONNECT_GRACE_MS / 1000}s grace timer for session cleanup`);
+      log.info(`All SSE clients gone - starting ${SSE_DISCONNECT_GRACE_MS / 1000}s grace timer for session cleanup`);
     }
   });
 };

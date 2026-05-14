@@ -41,7 +41,7 @@ export const initAnalytics = async (): Promise<void> => {
 
   const sql = getAnalyticsClient();
   if (!sql) {
-    log.warn('ANALYTICS_DATABASE_URL not set — analytics disabled (writes will be no-ops)');
+    log.warn('ANALYTICS_DATABASE_URL not set - analytics disabled (writes will be no-ops)');
     return;
   }
 
