@@ -110,7 +110,7 @@ export const toUiError = (
     case 'TIMEOUT':
       return {
         title: 'Slow response',
-        body: 'Provider took too long — skipped this hint.',
+        body: 'Provider took too long. Skipped this hint.',
         terminal: false,
         severity: 'info',
       };

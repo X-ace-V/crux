@@ -30,7 +30,7 @@ const generateHexPassword = () => crypto.randomBytes(PASSWORD_BYTE_LENGTH).toStr
 
 const safeStorageReady = () => {
   if (safeStorage.isEncryptionAvailable()) return true;
-  console.warn('[opencode-password] safeStorage not available — password will be persisted in cleartext (still inside the user-only userData dir)');
+  console.warn('[opencode-password] safeStorage not available. Password will be persisted in cleartext (still inside the user-only userData dir)');
   return false;
 };
 
@@ -52,7 +52,7 @@ export const getOrCreateOpencodeServerPassword = () => {
         const raw = blob.toString('utf-8');
         if (/^[0-9a-fA-F]{64}$/.test(raw)) return raw;
       }
-      console.warn('[opencode-password] existing opencode-pw.enc malformed — regenerating');
+      console.warn('[opencode-password] existing opencode-pw.enc malformed. Regenerating');
     } catch (err) {
       console.warn('[opencode-password] failed to read opencode-pw.enc, regenerating:', err?.message || err);
     }

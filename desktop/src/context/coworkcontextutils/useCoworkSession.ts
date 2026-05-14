@@ -442,7 +442,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
         // Resume backend session
         const model = sse.getSelectedModel?.();
         if (!model) {
-          console.warn('[Cowork] Skipping backend resume — no model selected. User must pick a model before sending.');
+          console.warn('[Cowork] Skipping backend resume. No model selected. User must pick a model before sending.');
         } else {
           try {
             setIsResuming(true);

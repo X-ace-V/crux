@@ -173,7 +173,7 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
             <line x1="12" y1="9" x2="12" y2="13" />
             <line x1="12" y1="17" x2="12.01" y2="17" />
           </svg>
-          <span>Response interrupted — see the banner above for details.</span>
+          <span>Response interrupted. See the banner above for details.</span>
         </div>
       )}
     </div>

@@ -56,7 +56,7 @@ const PERSONA_WARN_CHARS = 2800;
 // idle — each phrase answers "what's happening right now" in plain language
 // so the user doesn't have to guess whether the mic is really live.
 const LIVE_ROTATION = [
-  'Listening — just speak',
+  'Listening. Just speak',
   'Mic is live',
   'Answers appear as you talk',
   'Ready when you are',
@@ -275,12 +275,12 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   // uninterrupted while the user speaks or the agent looks at the screen.
   const liveStatusText = (() => {
     if (!liveActive || !liveAssist) return '';
-    if (liveAssist.audioPaused) return 'Muted — press Cmd/Ctrl+M to resume';
+    if (liveAssist.audioPaused) return 'Muted. Press Cmd/Ctrl+M to resume';
     if (liveSeeingScreen) return 'Looking at your screen…';
     if (liveCapturing) return 'Listening…';
     if (liveAssist.state === 'reconnecting') return 'Reconnecting…';
     if (liveAssist.state === 'connecting') return 'Connecting…';
-    if (liveAssist.state === 'thinking') return 'Got it — thinking…';
+    if (liveAssist.state === 'thinking') return 'Got it. Thinking…';
     return LIVE_ROTATION[liveRotationIndex];
   })();
   // Shimmer whenever something transient is happening — captures, thinking,
@@ -795,8 +795,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                       <button
                         onClick={() => setIsPlusMenuOpen(true)}
                         title={mcpCount === 1
-                          ? `${selectedMcpIds[0]} — click to manage`
-                          : `${mcpCount} MCPs selected — click to manage`}
+                          ? `${selectedMcpIds[0]}: click to manage`
+                          : `${mcpCount} MCPs selected: click to manage`}
                         className="h-8 flex items-center px-2 cursor-pointer hover:bg-white/10 transition-colors shrink-0"
                       >
                         <div className="flex items-center">

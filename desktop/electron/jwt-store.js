@@ -18,7 +18,7 @@ const storePath = () => path.join(app.getPath('userData'), STORE_FILENAME);
 
 const safeStorageReady = () => {
   if (safeStorage.isEncryptionAvailable()) return true;
-  console.warn('[jwt-store] safeStorage encryption is not available on this system — JWT will not be persisted');
+  console.warn('[jwt-store] safeStorage encryption is not available on this system. JWT will not be persisted');
   return false;
 };
 

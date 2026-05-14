@@ -189,7 +189,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         setAwaitingConfirmation(false);
         void ensureLocalToken({ force: true });
         void refreshPayments();
-        showToast('success', 'Payment successful — Crux Pro unlocked');
+        showToast('success', 'Payment successful. Crux Pro unlocked');
       }
 
       isPaidRef.current = paidNow;
@@ -267,7 +267,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
             setAwaitingConfirmation(false);
             showToast(
               'error',
-              "Payment didn't confirm — if you were charged, refresh in a few seconds, otherwise please try again.",
+              "Payment didn't confirm. If you were charged, refresh in a few seconds, otherwise please try again.",
             );
           }
         }, CONFIRMATION_TIMEOUT_MS);
@@ -276,13 +276,13 @@ export function BillingProvider({ children }: { children: ReactNode }) {
 
       if (outcome === 'cancelled') {
         setAwaitingConfirmation(false);
-        showToast('info', 'Checkout cancelled — you can try again any time', 3000);
+        showToast('info', 'Checkout cancelled. You can try again any time', 3000);
         return;
       }
 
       // error
       setAwaitingConfirmation(false);
-      showToast('error', 'Could not open checkout — please try again');
+      showToast('error', 'Could not open checkout. Please try again');
     },
     [showToast],
   );

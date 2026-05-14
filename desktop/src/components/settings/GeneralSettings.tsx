@@ -391,7 +391,7 @@ const GeneralSettings = () => {
             <span className="text-xs text-green-500 font-family-satoshi">Saved</span>
           )}
           {saveStatus === "error" && (
-            <span className="text-xs text-red-500 font-family-satoshi">Save failed — try again</span>
+            <span className="text-xs text-red-500 font-family-satoshi">Save failed. Try again</span>
           )}
           <button
             onClick={handleSaveProfile}

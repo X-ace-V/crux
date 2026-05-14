@@ -197,9 +197,9 @@ const OverlayLiveHintBubble = () => {
             ? { bg: 'rgba(120, 53, 15, 0.50)', border: 'rgba(180, 83, 9, 0.60)', text: '#fcd34d' }
             : { bg: 'rgba(30, 58, 138, 0.45)', border: 'rgba(59, 130, 246, 0.55)', text: '#bfdbfe' };
         // Compose the visible message into one line. Body collapses into the
-        // title with an em-dash unless it's so important we let it wrap.
+        // title unless it's so important we let it wrap.
         const oneLiner = error.body && error.body.length + error.title.length < 110
-          ? `${error.title} — ${error.body}`
+          ? `${error.title}: ${error.body}`
           : error.title;
         const showBodyOnSecondLine = !!error.body && (error.body.length + error.title.length >= 110);
         return (

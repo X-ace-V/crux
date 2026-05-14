@@ -241,7 +241,7 @@ const BillingSettings = () => {
                         View
                       </button>
                     ) : (
-                      <span className="text-light-text-secondary/60 dark:text-dark-text-secondary/60">—</span>
+                      <span className="text-light-text-secondary/60 dark:text-dark-text-secondary/60">-</span>
                     )}
                   </div>
                 </div>

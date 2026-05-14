@@ -254,13 +254,13 @@ const recordRestart = () => {
 const attachSupervisor = (proc, port, target, onCrashFatal) => {
   proc.once('exit', (code, signal) => {
     if (!supervising) {
-      log(`backend exited (code=${code}, signal=${signal}) — shutdown requested, not restarting`);
+      log(`backend exited (code=${code}, signal=${signal}). Shutdown requested, not restarting`);
       return;
     }
     const count = recordRestart();
     log(`backend exited unexpectedly (code=${code}, signal=${signal}). Restart attempt ${count}/${MAX_RESTARTS_PER_WINDOW} within ${RESTART_WINDOW_MS / 1000}s.`);
     if (count > MAX_RESTARTS_PER_WINDOW) {
-      log('restart budget exceeded — giving up');
+      log('restart budget exceeded. Giving up');
       onCrashFatal?.(new Error('Backend keeps crashing'));
       return;
     }

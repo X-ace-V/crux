@@ -360,7 +360,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
 
     eventSource.addEventListener('replay_stale', (e) => {
       trackSeq(e as MessageEvent);
-      console.warn('[SSE] Event buffer expired — full page refresh needed');
+      console.warn('[SSE] Event buffer expired. Full page refresh needed');
       // Buffer is too old; the client missed too many events.
       // Signal the user instead of silently losing data.
       setError('Connection was lost for too long. Please refresh the page.');

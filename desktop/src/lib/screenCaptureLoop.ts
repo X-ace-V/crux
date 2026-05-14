@@ -44,7 +44,7 @@ export interface CaptureLoopDeps {
 
 const HUMAN_ERROR: Record<string, string> = {
   'screen-permission-denied': 'Screen Recording permission is not granted. Open System Settings → Privacy & Security → Screen Recording and enable Crux.',
-  'no-sources': 'No screen sources available — your display may be locked or asleep.',
+  'no-sources': 'No screen sources available. Your display may be locked or asleep.',
   'empty-thumbnail': 'Screen frame was empty (display might be sleeping).',
   'capture-exception': 'Screen capture crashed. Try toggling Live Assist off and on.',
 };

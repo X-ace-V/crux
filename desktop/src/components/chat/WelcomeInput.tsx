@@ -685,7 +685,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   w-10 h-10 rounded-full flex items-center justify-center
                   transition-colors duration-200 cursor-pointer
                   hover:bg-accent-tint dark:hover:bg-accent-dark-tint"
-                  title={selectedModel ? `No API key for ${selectedModel.providerId} — pick another model` : 'Select a model'}
+                  title={selectedModel ? `No API key for ${selectedModel.providerId}. Pick another model` : 'Select a model'}
                 >
                   <img src={modelIcon} alt="Model" className="w-5 h-5" />
                 </button>

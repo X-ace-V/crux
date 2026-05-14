@@ -1359,10 +1359,10 @@ const bootApp = async () => {
     // etc.). A tray-only boot would be invisible AND useless since the
     // shortcut is JWT-gated below. Force the main window so the user can
     // re-auth instead of leaving a zombie process.
-    console.log('[main] launched hidden but no JWT — forcing main window for re-auth');
+    console.log('[main] launched hidden but no JWT. Forcing main window for re-auth');
     createWindow();
   } else {
-    console.log('[main] launched hidden — tray-only boot');
+    console.log('[main] launched hidden. Tray-only boot');
   }
 
   // Ask once whether the user wants Crux to launch at OS login. Packaged-only

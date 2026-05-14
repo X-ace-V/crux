@@ -368,7 +368,7 @@ const ActivitySettings = () => {
         ),
       },
       favoriteModel: {
-        chipLabel: favorite ? displayModelName(favorite.id) : "—",
+        chipLabel: favorite ? displayModelName(favorite.id) : "-",
         modelMix,
       },
     };

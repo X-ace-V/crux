@@ -318,7 +318,7 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
           ) : (
             <div>
               <label className="block text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary mb-1.5 font-family-satoshi">
-                Server Configuration (JSON) — leave empty to keep current
+                Server Configuration (JSON), leave empty to keep current
               </label>
               <textarea
                 placeholder={PLACEHOLDER_JSON}

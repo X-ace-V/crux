@@ -181,8 +181,8 @@ const CoworkCapsule = ({
               <button
                 onClick={handleStackClick}
                 title={mcpCount === 1
-                  ? `${selectedMcpIds[0]} — click to manage`
-                  : `${mcpCount} MCPs selected — click to manage`}
+                  ? `${selectedMcpIds[0]}: click to manage`
+                  : `${mcpCount} MCPs selected: click to manage`}
                 className="h-full flex items-center justify-center shrink-0 cursor-pointer hover:opacity-80 transition-opacity"
                 style={{
                   paddingLeft: 8,

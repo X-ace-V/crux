@@ -54,7 +54,7 @@ const createTray = () => {
     if (process.platform === 'darwin') image.setTemplateImage(true);
 
     tray = new Tray(image);
-    tray.setToolTip('Crux — press Cmd/Ctrl+Shift+Space to open');
+    tray.setToolTip('Crux. Press Cmd/Ctrl+Shift+Space to open');
 
     const menu = Menu.buildFromTemplate([
       {
@@ -104,7 +104,7 @@ const registerShortcut = () => {
       // Another app already owns the combo — common with utility launchers.
       // Surface in logs; the Settings UI can read isShortcutRegistered() to
       // show a "shortcut taken" warning later if we ever build that out.
-      console.warn(`[background-mode] shortcut "${SHORTCUT_ACCELERATOR}" was rejected — likely taken by another app`);
+      console.warn(`[background-mode] shortcut "${SHORTCUT_ACCELERATOR}" was rejected, likely taken by another app`);
     }
     return shortcutRegistered;
   } catch (err) {

@@ -31,7 +31,7 @@ const generateHexKey = () => crypto.randomBytes(KEY_BYTE_LENGTH).toString('hex')
 
 const safeStorageReady = () => {
   if (safeStorage.isEncryptionAvailable()) return true;
-  console.warn('[encryption-key] safeStorage encryption is not available — encryption key will be derived from a deterministic OS-level fallback (less secure)');
+  console.warn('[encryption-key] safeStorage encryption is not available. Encryption key will be derived from a deterministic OS-level fallback (less secure)');
   return false;
 };
 
@@ -58,7 +58,7 @@ export const getOrCreateEncryptionKey = () => {
         const raw = blob.toString('utf-8');
         if (/^[0-9a-fA-F]{64}$/.test(raw)) return raw;
       }
-      console.warn('[encryption-key] existing key.enc is malformed — regenerating (any encrypted MCP tokens will need to be reauthorized)');
+      console.warn('[encryption-key] existing key.enc is malformed. Regenerating (any encrypted MCP tokens will need to be reauthorized)');
     } catch (err) {
       console.warn('[encryption-key] failed to read key.enc, regenerating:', err?.message || err);
     }
