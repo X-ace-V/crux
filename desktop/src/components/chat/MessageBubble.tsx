@@ -152,9 +152,18 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
               absolutePath={f.isAbsolute ? f.path : null}
               variant={f.variant}
               size="sm"
-              onBeforeOpen={f.isAbsolute ? undefined : async () => {
+              // Always pass a resolver so the pill has a fallback when an
+              // absolute capture is truncated (regex can't span unquoted
+              // spaces, e.g. paths through "Application Support"). For
+              // absolutes we look up by basename; for relatives we keep the
+              // original path. Backend resolveSessionRoots tries folder then
+              // sandbox so either form hits the real file.
+              onBeforeOpen={async () => {
                 if (!sessionId) return null;
-                const { absolutePath } = await fetchFileNativePath(sessionId, f.path);
+                const lookup = f.isAbsolute
+                  ? (f.path.split(/[\\/]/).pop() || f.path)
+                  : f.path;
+                const { absolutePath } = await fetchFileNativePath(sessionId, lookup);
                 return absolutePath;
               }}
             />

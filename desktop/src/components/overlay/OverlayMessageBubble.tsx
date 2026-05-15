@@ -147,9 +147,15 @@ const OverlayMessageBubble = ({ message, compact = true }: OverlayMessageBubbleP
               absolutePath={f.isAbsolute ? f.path : null}
               variant={f.variant}
               size="sm"
-              onBeforeOpen={f.isAbsolute ? undefined : async () => {
+              // Always pass a resolver — see MessageBubble for the regex-
+              // truncation rationale. Backend's resolveSessionRoots covers
+              // both folder and sandbox so basename lookup hits the real file.
+              onBeforeOpen={async () => {
                 if (!sessionId) return null;
-                const { absolutePath } = await fetchFileNativePath(sessionId, f.path);
+                const lookup = f.isAbsolute
+                  ? (f.path.split(/[\\/]/).pop() || f.path)
+                  : f.path;
+                const { absolutePath } = await fetchFileNativePath(sessionId, lookup);
                 return absolutePath;
               }}
             />

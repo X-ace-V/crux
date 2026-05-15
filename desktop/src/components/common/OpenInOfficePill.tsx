@@ -66,26 +66,6 @@ const OpenInOfficePill = ({ absolutePath, variant, size = 'md', onBeforeOpen }: 
     setStatus('opening');
     setErrorMsg(null);
 
-    let resolvedPath = absolutePath;
-    if (!resolvedPath && onBeforeOpen) {
-      try {
-        const maybe = await onBeforeOpen();
-        resolvedPath = maybe || null;
-      } catch (e) {
-        setStatus('error');
-        setErrorMsg(e instanceof Error ? e.message : 'Could not resolve file path');
-        setTimeout(() => setStatus('idle'), 4000);
-        return;
-      }
-    }
-
-    if (!resolvedPath) {
-      setStatus('error');
-      setErrorMsg('File path unavailable');
-      setTimeout(() => setStatus('idle'), 4000);
-      return;
-    }
-
     const api = window.electronAPI;
     if (!api?.openFileNative) {
       setStatus('error');
@@ -94,28 +74,66 @@ const OpenInOfficePill = ({ absolutePath, variant, size = 'md', onBeforeOpen }: 
       return;
     }
 
-    try {
-      const result = await api.openFileNative(resolvedPath);
-      if (result?.ok) {
-        setStatus('idle');
-        return;
+    const tryOpen = async (p: string | null): Promise<{ ok: boolean; error?: string } | null> => {
+      if (!p) return null;
+      try {
+        return await api.openFileNative!(p);
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : 'open threw' };
       }
-      // Open failed (no app association, sandbox entitlement, etc.). Auto-fall
-      // back to Reveal so the user lands in Finder instead of a dead error.
-      const revealResult = await api.revealFileNative?.(resolvedPath);
+    };
+
+    // Attempt 1 — the absolute path collected from prose/tool input.
+    let lastError: string | null = null;
+    const firstResult = await tryOpen(absolutePath);
+    if (firstResult?.ok) { setStatus('idle'); return; }
+    lastError = firstResult?.error || null;
+
+    // Attempt 2 — fall back to the resolver. Catches the common failure where
+    // the office regex truncated an absolute path on an unquoted space
+    // (e.g. "/Users/x/Library/Application Support/..." matches only the
+    // post-space substring). The resolver looks up the basename against the
+    // session's roots, which finds the real on-disk path.
+    let fallbackPath: string | null = null;
+    if (onBeforeOpen) {
+      try {
+        const maybe = await onBeforeOpen();
+        fallbackPath = maybe || null;
+      } catch (e) {
+        if (!absolutePath) {
+          setStatus('error');
+          setErrorMsg(e instanceof Error ? e.message : 'Could not resolve file path');
+          setTimeout(() => setStatus('idle'), 4000);
+          return;
+        }
+      }
+      if (fallbackPath && fallbackPath !== absolutePath) {
+        const second = await tryOpen(fallbackPath);
+        if (second?.ok) { setStatus('idle'); return; }
+        lastError = second?.error || lastError;
+      }
+    }
+
+    // Reveal fallback so the user at least lands in Finder rather than a dead
+    // toast. Prefer the resolver path if we got one, since it's the verified-
+    // on-disk option.
+    const revealTarget = fallbackPath || absolutePath;
+    if (revealTarget) {
+      const revealResult = await api.revealFileNative?.(revealTarget);
       if (revealResult?.ok) {
         setStatus('idle');
         setErrorMsg(null);
         return;
       }
       setStatus('error');
-      setErrorMsg(result?.error || revealResult?.error || 'Failed to open file');
+      setErrorMsg(lastError || revealResult?.error || 'Failed to open file');
       setTimeout(() => setStatus('idle'), 5000);
-    } catch (e) {
-      setStatus('error');
-      setErrorMsg(e instanceof Error ? e.message : 'Failed to open file');
-      setTimeout(() => setStatus('idle'), 5000);
+      return;
     }
+
+    setStatus('error');
+    setErrorMsg(lastError || 'File path unavailable');
+    setTimeout(() => setStatus('idle'), 4000);
   }, [absolutePath, onBeforeOpen, status]);
 
   const handleReveal = useCallback(async () => {
