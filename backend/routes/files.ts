@@ -73,20 +73,23 @@ function listFilesRecursive(
   return false;
 }
 
-// Checks in-memory first, then falls back to DB so files are available even before the server has started on resume.
-//
-// Priority is folderPath > sandboxPath: in folder-connect mode the session has
-// BOTH (a sandbox directory is still created to hold generated/uploaded assets)
-// but the user's intent is "show me the connected folder," so we walk that.
-// In sandbox-only mode folderPath is null and we fall through to sandboxPath.
-async function resolveSessionRoot(sessionId: string): Promise<string | null> {
+// Folder-connect sessions have BOTH a folderPath (the user's project) and a
+// sandboxPath (where skill-generated assets land — xlsx_builder, pptx_builder,
+// generate_image). Returning only folderPath made every generated office file
+// invisible to /files (sidebar) and unresolvable via /file/native-path (chat
+// pill). Return both, folder first — callers iterate and folder wins on
+// collision so a file present in both still resolves to the user-owned copy.
+async function resolveSessionRoots(sessionId: string): Promise<string[]> {
+  const collect = (folder: string | null | undefined, sandbox: string | null | undefined): string[] =>
+    [folder, sandbox].filter((p): p is string => typeof p === 'string' && p.length > 0);
+
   const memSession = getSession(sessionId);
-  if (memSession) return memSession.folderPath || memSession.sandboxPath || null;
+  if (memSession) return collect(memSession.folderPath, memSession.sandboxPath);
 
   const dbSession = await getDbSession(sessionId);
-  if (dbSession) return dbSession.folderPath || dbSession.sandboxPath || null;
+  if (dbSession) return collect(dbSession.folderPath, dbSession.sandboxPath);
 
-  return null;
+  return [];
 }
 
 // ── GET /api/sessions/:sessionId/files ──
@@ -107,29 +110,53 @@ export const listFilesRoute = async (
     return reply.status(403).send({ error: 'Access denied' });
   }
 
-  const rootDir = await resolveSessionRoot(sessionId);
+  const roots = await resolveSessionRoots(sessionId);
 
-  if (!rootDir) {
+  if (roots.length === 0) {
     return reply.status(404).send({ error: 'Session not found or no directory set' });
   }
 
-  if (!fs.existsSync(rootDir)) {
+  const existingRoots = roots.filter((root) => fs.existsSync(root));
+  if (existingRoots.length === 0) {
     return reply.status(404).send({ error: 'Directory does not exist' });
   }
 
-  const ig = ignore();
-  const gitignorePath = path.join(rootDir, '.gitignore');
-  try {
-    if (fs.existsSync(gitignorePath)) {
-      const gitignoreContent = fs.readFileSync(gitignorePath, 'utf-8');
-      ig.add(gitignoreContent);
-    }
-  } catch {
-    // ignore read errors
-  }
-
+  // Walk each root, dedup by relativePath so a file present in both folder
+  // and sandbox shows up once (folder wins — first in `existingRoots`).
   const files: FileEntry[] = [];
-  const truncated = listFilesRecursive(rootDir, ig, rootDir, 0, files);
+  const seenPaths = new Set<string>();
+  let truncated = false;
+
+  for (const root of existingRoots) {
+    if (files.length >= MAX_ENTRIES) {
+      truncated = true;
+      break;
+    }
+
+    const ig = ignore();
+    const gitignorePath = path.join(root, '.gitignore');
+    try {
+      if (fs.existsSync(gitignorePath)) {
+        ig.add(fs.readFileSync(gitignorePath, 'utf-8'));
+      }
+    } catch {
+      // ignore read errors
+    }
+
+    const rootEntries: FileEntry[] = [];
+    const rootTruncated = listFilesRecursive(root, ig, root, 0, rootEntries);
+    truncated = truncated || rootTruncated;
+
+    for (const entry of rootEntries) {
+      if (files.length >= MAX_ENTRIES) {
+        truncated = true;
+        break;
+      }
+      if (seenPaths.has(entry.path)) continue;
+      seenPaths.add(entry.path);
+      files.push(entry);
+    }
+  }
 
   return reply.send({
     files,
@@ -189,19 +216,34 @@ export const readFileRoute = async (
     return reply.status(403).send({ error: 'Access denied' });
   }
 
-  const rootDir = await resolveSessionRoot(sessionId);
-  if (!rootDir) {
+  const roots = await resolveSessionRoots(sessionId);
+  if (roots.length === 0) {
     return reply.status(404).send({ error: 'Session not found or no directory set' });
   }
 
-  // Path traversal protection
-  const resolved = path.resolve(rootDir, filePath);
-  const normalizedRoot = path.resolve(rootDir);
-  if (!resolved.startsWith(normalizedRoot + path.sep) && resolved !== normalizedRoot) {
-    return reply.status(403).send({ error: 'Path traversal not allowed' });
+  // Try each root. Per-root traversal check; we only escalate to 403 when
+  // EVERY root rejected the path as escaping, so a valid relative file in
+  // root B isn't blocked by being a traversal vs. root A.
+  let resolved: string | null = null;
+  let traversalRejected = 0;
+  for (const root of roots) {
+    const normalizedRoot = path.resolve(root);
+    const candidate = path.resolve(root, filePath);
+    const inside = candidate === normalizedRoot || candidate.startsWith(normalizedRoot + path.sep);
+    if (!inside) {
+      traversalRejected++;
+      continue;
+    }
+    if (fs.existsSync(candidate)) {
+      resolved = candidate;
+      break;
+    }
   }
 
-  if (!fs.existsSync(resolved)) {
+  if (!resolved) {
+    if (traversalRejected === roots.length) {
+      return reply.status(403).send({ error: 'Path traversal not allowed' });
+    }
     return reply.status(404).send({ error: 'File not found' });
   }
 
@@ -260,18 +302,34 @@ export const fileNativePathRoute = async (
     return reply.status(403).send({ error: 'Access denied' });
   }
 
-  const rootDir = await resolveSessionRoot(sessionId);
-  if (!rootDir) {
+  const roots = await resolveSessionRoots(sessionId);
+  if (roots.length === 0) {
     return reply.status(404).send({ error: 'Session not found or no directory set' });
   }
 
-  const resolved = path.resolve(rootDir, filePath);
-  const normalizedRoot = path.resolve(rootDir);
-  if (!resolved.startsWith(normalizedRoot + path.sep) && resolved !== normalizedRoot) {
-    return reply.status(403).send({ error: 'Path traversal not allowed' });
+  // Folder-connect sessions look up against folder first, then sandbox — so a
+  // skill-generated `report.xlsx` that lives only in sandbox still resolves
+  // for the chat pill (and matches the merged sidebar listing).
+  let resolved: string | null = null;
+  let traversalRejected = 0;
+  for (const root of roots) {
+    const normalizedRoot = path.resolve(root);
+    const candidate = path.resolve(root, filePath);
+    const inside = candidate === normalizedRoot || candidate.startsWith(normalizedRoot + path.sep);
+    if (!inside) {
+      traversalRejected++;
+      continue;
+    }
+    if (fs.existsSync(candidate)) {
+      resolved = candidate;
+      break;
+    }
   }
 
-  if (!fs.existsSync(resolved)) {
+  if (!resolved) {
+    if (traversalRejected === roots.length) {
+      return reply.status(403).send({ error: 'Path traversal not allowed' });
+    }
     return reply.status(404).send({ error: 'File not found' });
   }
 
