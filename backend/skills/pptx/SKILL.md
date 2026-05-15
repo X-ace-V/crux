@@ -12,6 +12,53 @@ tags:
 
 You build presentations that look like they came from a design-literate human, not a template filler. Two routes are available; pick before you start.
 
+## Quick start — native route (95% of decks)
+
+**Pre-installed (do NOT install):**
+- `pptxgenjs` (Node.js) — the renderer this skill uses
+- `node` — the runtime
+
+**Never do this:**
+
+| Forbidden pattern | What actually happens |
+|---|---|
+| `pip install python-pptx` / `pipx install …` / `brew install python-pptx` / venv + pip | python-pptx is NOT installed and won't install (macOS Python is PEP 668-locked). Brew has no `python-pptx` formula. Guaranteed to burn 5+ turns producing nothing. |
+| `from pptx import Presentation` (any python-pptx import) | ImportError. The renderer is `pptxgenjs` (Node), not python-pptx (Python). |
+| Hand-writing a Python or Node script to build the deck | The renderer is already written. Use it. |
+
+**One-step build:**
+```bash
+node {{SKILL_DIR}}/scripts/native-pptx.cjs deck.json output.pptx
+```
+
+Minimal `deck.json`:
+```jsonc
+{
+  "palette": "coral",
+  "title": "Q3 2026 Business Review",
+  "slides": [
+    { "archetype": "title", "title": "Q3 revenue grew 25%", "subtitle": "Finance Team" },
+    { "archetype": "two-column",
+      "title": "Pricing change drove the lift",
+      "bullets": ["Tier B repricing rolled out July 1", "Net retention +6 pts"],
+      "visual": { "type": "chart", "chartType": "bar",
+                  "categories": ["Q1","Q2","Q3"],
+                  "series": [{ "name": "Revenue", "values": [120, 130, 162] }] } },
+    { "archetype": "stat-callout",
+      "title": "Three numbers worth memorizing",
+      "stats": [
+        { "value": "+25%", "label": "Revenue YoY", "delta": "up" },
+        { "value": "47",   "label": "New enterprise logos" },
+        { "value": "$1.2M","label": "Bookings from Tier B" }
+      ] }
+  ]
+}
+```
+
+Palette names, full archetype catalog, every visual option: `references/pptxgenjs.md`.
+
+---
+
 ## Route selection
 
 | Route | Use when | Output |
