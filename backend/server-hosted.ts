@@ -236,8 +236,17 @@ const reconnectPreviouslyConnectedAdapters = async (): Promise<void> => {
           const { WhatsAppService } = await import('./channels/whatsapp/whatsappService.js');
           const service = new WhatsAppService(cruxUserId);
           await service.initialize();
+          // initialize() returns before the first 'open' event — without this
+          // gate, registerAdapter would expose a not-yet-connected adapter to
+          // /api/channels/status and the bridge route. Register either way so
+          // in-service reconnect owns recovery, but log the discrepancy.
+          const opened = await service.whenConnected();
           registerAdapter(service);
-          log.info(`WhatsApp resurrected for user=${cruxUserId}`);
+          log.info(
+            opened
+              ? `WhatsApp resurrected for user=${cruxUserId}`
+              : `WhatsApp resurrect for user=${cruxUserId}: registered without confirmed open - reconnect will continue in background`,
+          );
         } catch (err) {
           log.warn(`WhatsApp resurrect failed for user=${cruxUserId}: ${(err as Error)?.message}`);
         }

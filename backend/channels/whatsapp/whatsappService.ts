@@ -24,6 +24,18 @@ const RECONNECT_BASE_DELAY_MS = 1_000;
 const RECONNECT_BACKOFF_MULTIPLIER = 1.5;
 const MAX_RECONNECT_DELAY_MS = 30_000;
 
+// ── Liveness Configuration ──
+// Baileys lands in a zombie state on NAT idle-eviction / OS sleep-resume /
+// reverse-proxy timeout — `connection === 'open'` stays true while the socket
+// is dead. We coax the transport every PROBE_INTERVAL and bail out on either
+// silence past STALE_THRESHOLD or repeated probe failures; the existing
+// reconnect machinery rebuilds the socket.
+const LIVENESS_PROBE_INTERVAL_MS = 60_000;
+const LIVENESS_STALE_THRESHOLD_MS = 180_000;
+const LIVENESS_PROBE_TIMEOUT_MS = 10_000;
+const LIVENESS_MAX_PROBE_FAILURES = 2;
+const FIRST_CONNECT_TIMEOUT_MS = 30_000;
+
 // Baileys is a CJS library; dynamic import for ESM compat
 let makeWASocket: any;
 let useMultiFileAuthState: any;
@@ -77,6 +89,14 @@ export class WhatsAppService implements ChannelAdapter {
   private initializing = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // ── Liveness state ──
+  private livenessTimer: ReturnType<typeof setInterval> | null = null;
+  private livenessProbeFailures = 0;
+  private lastSocketActivityAt = 0;
+  // Resolvers waiting for the first 'open' (or terminal failure). Drained on
+  // both outcomes so whenConnected() never hangs past a real boot result.
+  private firstConnectResolvers: Array<(ok: boolean) => void> = [];
+
   // Menu lifecycle: sendMenu() stores items → numbered text reply triggers onButtonPress → any other message clears
   private pendingMenus = new Map<string, MenuItem[]>();
 
@@ -89,11 +109,33 @@ export class WhatsAppService implements ChannelAdapter {
   }
 
   isConnected(): boolean {
-    return this.connected;
+    if (!this.connected) return false;
+    // `this.connected` flips true on first 'open' but Baileys won't fire
+    // 'close' for a zombie socket — fall back to activity freshness so the
+    // status API and bridge route see honest state.
+    if (this.lastSocketActivityAt === 0) return true;
+    return Date.now() - this.lastSocketActivityAt < LIVENESS_STALE_THRESHOLD_MS;
   }
 
   getQR(): string | null {
     return this.currentQR;
+  }
+
+  // initialize() resolves before the first 'open' event fires — callers that
+  // need actual connectivity (boot-time resurrection) await this. Resolves
+  // true on first 'open', false on timeout or terminal failure.
+  whenConnected(timeoutMs: number = FIRST_CONNECT_TIMEOUT_MS): Promise<boolean> {
+    if (this.connected) return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => {
+      const settle = (ok: boolean) => {
+        clearTimeout(timer);
+        const idx = this.firstConnectResolvers.indexOf(settle);
+        if (idx >= 0) this.firstConnectResolvers.splice(idx, 1);
+        resolve(ok);
+      };
+      const timer = setTimeout(() => settle(false), timeoutMs);
+      this.firstConnectResolvers.push(settle);
+    });
   }
 
   async initialize(): Promise<void> {
@@ -116,13 +158,28 @@ export class WhatsAppService implements ChannelAdapter {
       await loadBaileys();
     } catch (err) {
       this.initializing = false;
+      this.drainFirstConnectResolvers(false);
       log.error('Failed to load Baileys:', err);
       sendChannelError('whatsapp', 'INIT_FAILED');
       throw err;
     }
 
-    const { state: authState, saveCreds } = await useMultiFileAuthState(this.authDir);
-    const { version } = await fetchLatestBaileysVersion();
+    // Auth state read + version fetch can throw on disk / network errors.
+    // Previously unprotected — left initializing=true forever, locking out
+    // every subsequent /connect with "Already initializing".
+    let authState: any;
+    let saveCreds: () => Promise<void>;
+    let version: any;
+    try {
+      ({ state: authState, saveCreds } = await useMultiFileAuthState(this.authDir));
+      ({ version } = await fetchLatestBaileysVersion());
+    } catch (err) {
+      this.initializing = false;
+      this.drainFirstConnectResolvers(false);
+      log.error('Failed to bootstrap Baileys auth/version:', err);
+      sendChannelError('whatsapp', 'INIT_FAILED');
+      throw err;
+    }
 
     this.socket = makeWASocket({
       version,
@@ -154,6 +211,7 @@ export class WhatsAppService implements ChannelAdapter {
 
     this.socket.ev.on('connection.update', (update: any) => {
       if (this.socket !== currentSocket) return;
+      this.bumpActivity();
 
       const { connection, lastDisconnect, qr } = update;
 
@@ -167,6 +225,7 @@ export class WhatsAppService implements ChannelAdapter {
         this.connected = false;
         this.currentQR = null;
         this.initializing = false;
+        this.stopLivenessProbe();
 
         // Don't reconnect if shutdown was intentional
         if (this.shuttingDown) return;
@@ -210,12 +269,15 @@ export class WhatsAppService implements ChannelAdapter {
         this.initializing = false;
         log.info(`Connected successfully (owner=${this.ownerCruxUserId})`);
         sendSSE('whatsapp_status', { status: 'connected', ownerCruxUserId: this.ownerCruxUserId });
+        this.startLivenessProbe();
+        this.drainFirstConnectResolvers(true);
       }
     });
 
     this.socket.ev.on('creds.update', saveCreds);
 
     this.socket.ev.on('messages.upsert', async (upsert: any) => {
+      this.bumpActivity();
       if (upsert.type !== 'notify') return;
 
       for (const msg of upsert.messages) {
@@ -311,6 +373,8 @@ export class WhatsAppService implements ChannelAdapter {
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
     this.initializing = false;
+    this.stopLivenessProbe();
+    this.drainFirstConnectResolvers(false);
 
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
@@ -329,6 +393,8 @@ export class WhatsAppService implements ChannelAdapter {
   async logout(): Promise<void> {
     this.shuttingDown = true;
     this.initializing = false;
+    this.stopLivenessProbe();
+    this.drainFirstConnectResolvers(false);
 
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
@@ -389,6 +455,8 @@ export class WhatsAppService implements ChannelAdapter {
     this.currentQR = null;
     this.reconnectAttempts = 0;
     this.initializing = false;
+    this.stopLivenessProbe();
+    this.drainFirstConnectResolvers(false);
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -399,6 +467,7 @@ export class WhatsAppService implements ChannelAdapter {
     if (!this.socket) throw new Error('WhatsApp not connected');
     try {
       await this.socket.sendMessage(userId, { text });
+      this.bumpActivity();
     } catch (err) {
       sendChannelError('whatsapp', 'SEND_FAILED');
       throw err;
@@ -409,6 +478,7 @@ export class WhatsAppService implements ChannelAdapter {
     if (!this.socket) return;
     try {
       await this.socket.sendPresenceUpdate('composing', userId);
+      this.bumpActivity();
     } catch {
       // Non-critical — ignore
     }
@@ -437,6 +507,7 @@ export class WhatsAppService implements ChannelAdapter {
 
     try {
       await this.socket.sendMessage(userId, { text: lines.join('\n') });
+      this.bumpActivity();
     } catch (err) {
       sendChannelError('whatsapp', 'SEND_FAILED');
       throw err;
@@ -468,9 +539,93 @@ export class WhatsAppService implements ChannelAdapter {
           caption,
         });
       }
+      this.bumpActivity();
     } catch (err) {
       sendChannelError('whatsapp', 'SEND_FAILED');
       throw err;
+    }
+  }
+
+  // ── Liveness Probe ──
+  // Runs only between 'open' and 'close'. probeLiveness decides per tick
+  // whether to coax the socket (presence ping) or escalate to forceReconnect.
+
+  private bumpActivity(): void {
+    this.lastSocketActivityAt = Date.now();
+  }
+
+  private startLivenessProbe(): void {
+    this.stopLivenessProbe();
+    this.bumpActivity();
+    this.livenessProbeFailures = 0;
+    this.livenessTimer = setInterval(() => {
+      this.probeLiveness().catch((err) => {
+        log.warn(`Liveness probe threw: ${(err as Error)?.message}`);
+      });
+    }, LIVENESS_PROBE_INTERVAL_MS);
+  }
+
+  private stopLivenessProbe(): void {
+    if (this.livenessTimer) {
+      clearInterval(this.livenessTimer);
+      this.livenessTimer = null;
+    }
+    this.livenessProbeFailures = 0;
+  }
+
+  private async probeLiveness(): Promise<void> {
+    const socketRef = this.socket;
+    if (!socketRef || !this.connected) {
+      this.stopLivenessProbe();
+      return;
+    }
+
+    const sinceActivity = Date.now() - this.lastSocketActivityAt;
+    if (sinceActivity > LIVENESS_STALE_THRESHOLD_MS) {
+      log.warn(`Liveness: ${sinceActivity}ms since last socket activity - forcing reconnect`);
+      this.forceReconnect('liveness threshold exceeded');
+      return;
+    }
+
+    try {
+      // Race against a hard timeout — Baileys' send queue can hang silently
+      // on a half-open socket instead of rejecting.
+      await Promise.race([
+        socketRef.sendPresenceUpdate('available'),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('probe timeout')), LIVENESS_PROBE_TIMEOUT_MS),
+        ),
+      ]);
+      this.livenessProbeFailures = 0;
+      this.bumpActivity();
+    } catch (err) {
+      this.livenessProbeFailures++;
+      log.warn(`Liveness probe failed (${this.livenessProbeFailures}/${LIVENESS_MAX_PROBE_FAILURES}): ${(err as Error)?.message}`);
+      if (this.livenessProbeFailures >= LIVENESS_MAX_PROBE_FAILURES) {
+        this.forceReconnect('liveness probe failed repeatedly');
+      }
+    }
+  }
+
+  // socket.end() triggers connection.update with 'close' → the existing
+  // close-branch increments reconnectAttempts and schedules a fresh
+  // initialize(). No second reconnect path — we ride the existing one.
+  private forceReconnect(reason: string): void {
+    log.warn(`forceReconnect: ${reason} (owner=${this.ownerCruxUserId})`);
+    this.stopLivenessProbe();
+    if (this.socket) {
+      try {
+        this.socket.end(new Error(reason));
+      } catch (err) {
+        log.warn(`forceReconnect: socket.end threw: ${(err as Error)?.message}`);
+      }
+    }
+  }
+
+  private drainFirstConnectResolvers(ok: boolean): void {
+    const resolvers = this.firstConnectResolvers.splice(0);
+    for (const fn of resolvers) {
+      try { fn(ok); } catch { /* resolver shouldn't throw */ }
     }
   }
 }
