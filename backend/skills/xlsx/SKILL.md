@@ -213,6 +213,8 @@ Use `"type"` instead of `"formula"` to auto-generate formulas with proper IFERRO
 
 **Supported chart types:** `bar`, `column`, `line`, `pie`, `doughnut`, `area`, `scatter`
 
+**Chart placement: prefer auto.** Omit `"position"` and let the builder anchor charts to the right of the data and stack subsequent ones vertically with a gap. Hardcoded positions in multi-chart specs are the #1 source of overlapping renders. Set `"position"` only when you need a chart in a specific cell (e.g. embedded inside a layout); the builder will still slide it down if it collides with a prior chart.
+
 Chart keys:
 
 | Key | Type | Description |
@@ -357,7 +359,7 @@ python3 {{SKILL_DIR}}/scripts/xlsx_builder.py edits.json modified.xlsx --edit or
                 ["FY2026E", 15000000, 3800000]
             ],
             "charts": [
-                {"type": "column", "data": "B1:C4", "categories": "A2:A4", "title": "Revenue vs EBITDA", "position": "E2", "width": 18, "height": 12}
+                {"type": "column", "data": "B1:C4", "categories": "A2:A4", "title": "Revenue vs EBITDA", "width": 18, "height": 12}
             ]
         }
     ]
@@ -409,7 +411,7 @@ python3 {{SKILL_DIR}}/scripts/xlsx_builder.py edits.json modified.xlsx --edit or
                 {"range": "B2:B100", "type": "dropdown", "options": ["North", "South", "East", "West"]}
             ],
             "charts": [
-                {"type": "column", "data": "C1:F5", "categories": "A2:A5", "title": "Quarterly Sales by Rep", "position": "A8", "width": 20, "height": 12}
+                {"type": "column", "data": "C1:F5", "categories": "A2:A5", "title": "Quarterly Sales by Rep", "width": 20, "height": 12}
             ],
             "print": {"orientation": "landscape", "fit_to_page": true}
         }
@@ -456,7 +458,7 @@ python3 {{SKILL_DIR}}/scripts/xlsx_builder.py edits.json modified.xlsx --edit or
                 {"range": "A7:E7", "bold": true, "border": "medium"}
             ],
             "charts": [
-                {"type": "pie", "data": "E1:E6", "categories": "A2:A6", "title": "Q1 Spending Breakdown", "position": "G2", "width": 14, "height": 12}
+                {"type": "pie", "data": "E1:E6", "categories": "A2:A6", "title": "Q1 Spending Breakdown", "width": 14, "height": 12}
             ],
             "conditional_formatting": [
                 {"range": "B2:D6", "type": "color_scale", "min_color": "63BE7B", "max_color": "F8696B"}

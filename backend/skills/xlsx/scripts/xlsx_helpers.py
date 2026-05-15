@@ -474,6 +474,38 @@ def _next_chart_anchor(ws, footprint):
     return f'{get_column_letter(anchor_col)}{anchor_row}'
 
 
+def _ensure_position_non_overlapping(ws, position, footprint):
+    """Slide a spec-provided position down until it no longer collides with a
+    prior chart.
+
+    Spec JSON commonly hardcodes chart positions copied from SKILL.md examples;
+    two charts with overlapping cell ranges then render on top of each other.
+    Preserving the column choice and only pushing down keeps the agent's
+    intended layout while rescuing it from pairwise collisions.
+    """
+    from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
+    col_str, row = coordinate_from_string(position)
+    col = column_index_from_string(col_str)
+    cols, rows = footprint
+    right = col + cols - 1
+
+    placements = getattr(ws, '_chart_placements', [])
+    # Guard with iteration cap — pathological data would otherwise loop forever
+    # if every row keeps colliding.
+    for _ in range(len(placements) + 1):
+        bottom = row + rows - 1
+        overlapping = [
+            p for p in placements
+            if not (p[2] < col or p[0] > right)
+            and not (p[3] < row or p[1] > bottom)
+        ]
+        if not overlapping:
+            break
+        row = max(p[3] for p in overlapping) + CHART_GAP_CELLS
+
+    return f'{get_column_letter(col)}{row}'
+
+
 def _register_chart_placement(ws, anchor, footprint):
     """Record a chart's cell footprint so later auto-placements skip it."""
     from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
@@ -554,6 +586,8 @@ def add_chart(ws, chart_type, data_range, categories_range=None,
     footprint = _chart_cell_footprint(width, height)
     if position is None:
         position = _next_chart_anchor(ws, footprint)
+    else:
+        position = _ensure_position_non_overlapping(ws, position, footprint)
     _register_chart_placement(ws, position, footprint)
 
     ws.add_chart(chart, position)
