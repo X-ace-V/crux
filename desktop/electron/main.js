@@ -1101,7 +1101,6 @@ ipcMain.handle('files:reveal-native', async (_, absolutePath) => {
     return { ok: false, error: 'Invalid path' };
   }
   try {
-    const fs = require('fs');
     if (!fs.existsSync(absolutePath)) {
       return { ok: false, error: 'File not found on disk' };
     }
