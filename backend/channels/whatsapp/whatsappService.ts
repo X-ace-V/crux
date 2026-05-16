@@ -36,6 +36,30 @@ const LIVENESS_PROBE_TIMEOUT_MS = 10_000;
 const LIVENESS_MAX_PROBE_FAILURES = 2;
 const FIRST_CONNECT_TIMEOUT_MS = 30_000;
 
+// ── Baileys log noise ──
+// Baileys emits these warns on every inbound presence update from a contact
+// whose pushName hasn't been cached yet. On a phone with many active chats
+// they fire hundreds of times per minute and drown out real warnings — they
+// carry no diagnostic value (the library already drops the update internally).
+const BAILEYS_NOISE_PATTERNS: RegExp[] = [
+  /no name present/i,
+];
+
+const isBaileysNoise = (args: unknown[]): boolean => {
+  for (const arg of args) {
+    if (typeof arg === 'string' && BAILEYS_NOISE_PATTERNS.some((re) => re.test(arg))) {
+      return true;
+    }
+    if (arg && typeof arg === 'object') {
+      const msg = (arg as { msg?: unknown }).msg;
+      if (typeof msg === 'string' && BAILEYS_NOISE_PATTERNS.some((re) => re.test(msg))) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
 // Baileys is a CJS library; dynamic import for ESM compat
 let makeWASocket: any;
 let useMultiFileAuthState: any;
@@ -185,19 +209,26 @@ export class WhatsAppService implements ChannelAdapter {
       version,
       auth: authState,
       browser: ['Crux AI', 'Chrome', '10.0'],
-      // Suppress Baileys verbose logging
+      // Suppress Baileys verbose logging; drop high-frequency noise so real
+      // warnings stay visible.
       logger: {
         level: 'silent',
         info: () => {},
         debug: () => {},
-        warn: (...args: any[]) => log.warn('Baileys:', ...args),
+        warn: (...args: any[]) => {
+          if (isBaileysNoise(args)) return;
+          log.warn('Baileys:', ...args);
+        },
         error: (...args: any[]) => log.error('Baileys:', ...args),
         trace: () => {},
         child: () => ({
           level: 'silent',
           info: () => {},
           debug: () => {},
-          warn: (...args: any[]) => log.warn('Baileys:', ...args),
+          warn: (...args: any[]) => {
+            if (isBaileysNoise(args)) return;
+            log.warn('Baileys:', ...args);
+          },
           error: (...args: any[]) => log.error('Baileys:', ...args),
           trace: () => {},
           child: () => ({}),
