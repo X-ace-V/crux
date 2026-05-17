@@ -16,6 +16,7 @@ import { SHEETS_TOOL_DEFINITIONS, handleSheetsToolCall } from './sheets/tools.js
 import { DRIVE_TOOL_DEFINITIONS, handleDriveToolCall } from './drive/tools.js';
 import { DOCS_TOOL_DEFINITIONS, handleDocsToolCall } from './docs/tools.js';
 import { SLIDES_TOOL_DEFINITIONS, handleSlidesToolCall } from './slides/tools.js';
+import { parseUsableServices, type GoogleService } from '../services/mcp/googlePreflight.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('GOOGLE');
@@ -70,13 +71,42 @@ const drive = google.drive({ version: 'v3', auth: oauth2Client });
 const docsClient = google.docs({ version: 'v1', auth: oauth2Client });
 const slidesClient = google.slides({ version: 'v1', auth: oauth2Client });
 
-// ── Build merged tool list ──
-const ALL_TOOL_DEFINITIONS = [...TOOL_DEFINITIONS, ...CALENDAR_TOOL_DEFINITIONS, ...SHEETS_TOOL_DEFINITIONS, ...DRIVE_TOOL_DEFINITIONS, ...DOCS_TOOL_DEFINITIONS, ...SLIDES_TOOL_DEFINITIONS];
+// ── Build per-service tool name sets ──
+const GMAIL_TOOL_NAMES = new Set(TOOL_DEFINITIONS.map((t) => t.name));
 const CALENDAR_TOOL_NAMES = new Set(CALENDAR_TOOL_DEFINITIONS.map((t) => t.name));
 const SHEETS_TOOL_NAMES = new Set(SHEETS_TOOL_DEFINITIONS.map((t) => t.name));
 const DRIVE_TOOL_NAMES = new Set(DRIVE_TOOL_DEFINITIONS.map((t) => t.name));
 const DOCS_TOOL_NAMES_SET = new Set(DOCS_TOOL_DEFINITIONS.map((t) => t.name));
 const SLIDES_TOOL_NAMES = new Set(SLIDES_TOOL_DEFINITIONS.map((t) => t.name));
+
+const TOOL_TO_SERVICE = (name: string): GoogleService | null => {
+  if (GMAIL_TOOL_NAMES.has(name)) return 'gmail';
+  if (CALENDAR_TOOL_NAMES.has(name)) return 'calendar';
+  if (SHEETS_TOOL_NAMES.has(name)) return 'sheets';
+  if (DRIVE_TOOL_NAMES.has(name)) return 'drive';
+  if (DOCS_TOOL_NAMES_SET.has(name)) return 'docs';
+  if (SLIDES_TOOL_NAMES.has(name)) return 'slides';
+  return null;
+};
+
+// Gating: only expose tools whose underlying API + scope passed preflight.
+// Empty / missing env = fall open (rely on runtime 403 wrapper instead).
+const USABLE_SERVICES = parseUsableServices(process.env.GOOGLE_WORKSPACE_CAPABILITIES);
+log.info(`Usable Google services: ${Array.from(USABLE_SERVICES).join(', ') || '(none)'}`);
+
+const ALL_TOOL_DEFINITIONS = [
+  ...TOOL_DEFINITIONS,
+  ...CALENDAR_TOOL_DEFINITIONS,
+  ...SHEETS_TOOL_DEFINITIONS,
+  ...DRIVE_TOOL_DEFINITIONS,
+  ...DOCS_TOOL_DEFINITIONS,
+  ...SLIDES_TOOL_DEFINITIONS,
+];
+
+const FILTERED_TOOL_DEFINITIONS = ALL_TOOL_DEFINITIONS.filter((tool) => {
+  const service = TOOL_TO_SERVICE(tool.name);
+  return service === null ? true : USABLE_SERVICES.has(service);
+});
 
 // ── MCP Server ──
 const server = new Server(
@@ -85,11 +115,54 @@ const server = new Server(
 );
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: ALL_TOOL_DEFINITIONS,
+  tools: FILTERED_TOOL_DEFINITIONS,
 }));
+
+// Re-package Google API errors into agent-readable text. The model sees this
+// string as the tool result and will relay it to the user — no UI plumbing
+// required for graceful-degradation messages.
+const friendlyError = (toolName: string, err: any): string => {
+  const status = err?.code || err?.response?.status || err?.status;
+  const apiMsg = err?.message || err?.response?.data?.error?.message || String(err);
+  const lower = String(apiMsg).toLowerCase();
+  const service = TOOL_TO_SERVICE(toolName);
+  const serviceLabel: Record<GoogleService, string> = {
+    gmail: 'Gmail', drive: 'Google Drive', calendar: 'Google Calendar',
+    docs: 'Google Docs', sheets: 'Google Sheets', slides: 'Google Slides',
+  };
+  const label = service ? serviceLabel[service] : 'this Google service';
+
+  if (status === 401 || lower.includes('invalid_grant')) {
+    return `${label} authentication failed. Tell the user to disconnect and reconnect Google in Settings → Connections.`;
+  }
+  if (status === 403) {
+    if (lower.includes('api has not been used') || lower.includes('not enabled') || lower.includes('service_disabled')) {
+      return `${label} API is not enabled in the user's Google Cloud project. Tell the user to open Settings → Connections → Google → Setup Guide and enable the ${label} API, then click Re-check.`;
+    }
+    if (lower.includes('insufficient') || lower.includes('scope')) {
+      return `${label} permission was not granted. Tell the user to add the ${label} scope in their Google OAuth consent screen, then disconnect and reconnect Google.`;
+    }
+    return `${label} returned 403. Tell the user to open Settings → Connections → Google → Re-check to fix.`;
+  }
+  return `${label} error: ${apiMsg}`;
+};
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args } = request.params;
+
+  // Defense in depth: a model that somehow held on to an old tool name will
+  // bounce off this check instead of attempting a doomed API call.
+  const service = TOOL_TO_SERVICE(name);
+  if (service !== null && !USABLE_SERVICES.has(service)) {
+    return {
+      content: [{
+        type: 'text',
+        text: `${service} is not set up for this user. Ask them to open Settings → Connections → Google to fix it.`,
+      }],
+      isError: true,
+    };
+  }
+
   try {
     const a = (args ?? {}) as Record<string, unknown>;
     const result = SLIDES_TOOL_NAMES.has(name)
@@ -105,8 +178,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
               : await handleToolCall(name, a, gmail);
     return { content: [{ type: 'text', text: result }] };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    return { content: [{ type: 'text', text: `Error: ${message}` }], isError: true };
+    return { content: [{ type: 'text', text: friendlyError(name, err) }], isError: true };
   }
 });
 

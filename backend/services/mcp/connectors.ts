@@ -42,6 +42,14 @@ export type StoredConnectorAuthData = {
     tokenEndpoint?: string;
     [key: string]: unknown;
   };
+  // BYOK extras (Google Workspace): the user's own OAuth client + the
+  // capability map computed by preflight. Both live inside the same encrypted
+  // blob so we don't have to touch the SQLite schema for one connector.
+  byok?: {
+    clientId?: string;
+    clientSecret?: string;
+  };
+  capabilities?: Record<string, { status: string; message: string; fixUrl?: string }>;
 };
 
 const log = createLogger('MCP_CONN');
@@ -79,6 +87,10 @@ const mergeAuthData = (
     ...next,
     credentials: { ...(decoded.credentials || {}), ...(next.credentials || {}) },
     oauthKeys: { ...(decoded.oauthKeys || {}), ...(next.oauthKeys || {}) },
+    byok: { ...(decoded.byok || {}), ...(next.byok || {}) },
+    // capabilities is a snapshot — let `next` overwrite wholesale when provided,
+    // otherwise keep the previous map intact.
+    capabilities: next.capabilities ?? decoded.capabilities,
   };
 };
 
@@ -152,16 +164,24 @@ export const saveConnectorAuthData = async (
   _userId: string,
   id: string,
   authData: StoredConnectorAuthData,
+  options: { markConnected?: boolean } = {},
 ): Promise<void> => {
   if (!isLocalRuntime()) return;
   const existing = getMcpConnection(id)?.authDataEnc ?? null;
   const merged = mergeAuthData(existing, authData);
   const enc = safeEncrypt(merged);
   if (!enc) return;
+  // BYOK saves (Google Client ID/Secret without tokens) explicitly pass
+  // `markConnected: false` — having BYOK keys is preparation, not a working
+  // connection. Existing call sites default to true so nothing else changes.
+  const markConnected = options.markConnected ?? true;
+  const existingRow = getMcpConnection(id);
   upsertMcpConnection({
     connectorId: id,
-    connected: true,
-    connectedAt: new Date().toISOString(),
+    connected: markConnected ? true : (existingRow?.connected ?? false),
+    connectedAt: markConnected
+      ? new Date().toISOString()
+      : (existingRow?.connectedAt ?? null),
     authDataEnc: enc,
   });
   log.debug(`Saved auth data for ${id}`);

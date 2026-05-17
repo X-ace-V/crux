@@ -29,6 +29,12 @@ export interface MCPInfo {
   authType?: string;
   isCustom?: boolean;
   available?: boolean;
+  // BYOK-aware connectors (currently just Google Workspace) attach a per-
+  // service capability map computed by preflight, so the UI can show
+  // "Gmail: ok, Drive: needs setup" without a second round-trip.
+  capabilities?: Record<string, { status: string; message: string; fixUrl?: string }>;
+  byokRequired?: boolean;
+  hasByok?: boolean;
 }
 
 // ── Auth Types ──

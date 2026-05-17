@@ -8,3 +8,10 @@ export { addCustomMCPRoute, getCustomMCPsRoute, updateCustomMCPRoute, deleteCust
 export { mcpImageProxyRoute } from './imageProxy.js';
 export { remotionCompileRoute } from './remotionCompile.js';
 export { chromeBridgeHealthRoute, registerChromeMcpProxy } from './chromeBridgeProxy.js';
+export {
+  getGoogleByokStatusRoute,
+  saveGoogleByokRoute,
+  clearGoogleByokRoute,
+  recheckGoogleCapabilitiesRoute,
+  googleOauthStartRoute,
+} from './googleByok.js';

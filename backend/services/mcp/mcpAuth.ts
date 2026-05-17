@@ -10,6 +10,7 @@ import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 import { getAnySessionWithClient } from '../session/sessionManager.js';
 import { createLogger } from '../../utils/logger.js';
 import { PROJECT_ROOT } from '../../config/env.js';
+import type { GoogleCapabilityMap } from './googlePreflight.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -234,17 +235,45 @@ export const requiresAuth = (mcpId: string): boolean => {
   return authType !== 'none' && authType !== 'mcp_url';
 };
 
-export const generateCustomOAuthUrl = (mcpId: string, callbackUrl: string, userId?: string): string | null => {
+// For Google Workspace, the user supplies their own OAuth client (BYOK) so
+// they aren't gated by Crux's Google verification status. Other custom_oauth
+// connectors (GitHub) still use the platform env vars on the hosted backend.
+const resolveOAuthCredentials = async (
+  mcpId: string,
+  userId?: string,
+): Promise<{ clientId?: string; clientSecret?: string }> => {
+  const config = runtimeMcpAuthConfigs[mcpId];
+  if (!config) return {};
+
+  if (mcpId === GOOGLE_CONNECTOR_ID && userId) {
+    const stored = await getConnectorAuthData(userId, GOOGLE_CONNECTOR_ID);
+    const byokId = stored?.byok?.clientId;
+    const byokSecret = stored?.byok?.clientSecret;
+    if (byokId && byokSecret) {
+      return { clientId: byokId, clientSecret: byokSecret };
+    }
+  }
+
+  return { clientId: config.clientId, clientSecret: config.clientSecret };
+};
+
+export const generateCustomOAuthUrl = async (mcpId: string, callbackUrl: string, userId?: string): Promise<string | null> => {
   const config = runtimeMcpAuthConfigs[mcpId];
 
   if (!config || config.authType !== 'custom_oauth') return null;
-  if (!config.clientId || !config.authorizationUrl) {
+  if (!config.authorizationUrl) {
     log.error(`Missing OAuth config for ${mcpId}`);
     return null;
   }
 
+  const { clientId } = await resolveOAuthCredentials(mcpId, userId);
+  if (!clientId) {
+    log.error(`Missing client_id for ${mcpId} (BYOK not configured?)`);
+    return null;
+  }
+
   const url = new URL(config.authorizationUrl);
-  url.searchParams.set('client_id', config.clientId);
+  url.searchParams.set('client_id', clientId);
   url.searchParams.set('redirect_uri', callbackUrl);
   url.searchParams.set('state', buildCustomOAuthState(mcpId, userId));
 
@@ -265,20 +294,23 @@ export const generateCustomOAuthUrl = (mcpId: string, callbackUrl: string, userI
 export const exchangeCodeForToken = async (
   mcpId: string,
   code: string,
-  callbackUrl: string
-): Promise<{ accessToken: string; refreshToken?: string; tokenType?: string; scope?: string; expiresIn?: number } | null> => {
+  callbackUrl: string,
+  userId?: string,
+): Promise<{ accessToken: string; refreshToken?: string; tokenType?: string; scope?: string; expiresIn?: number; errorCode?: string; errorDescription?: string } | null> => {
   const config = runtimeMcpAuthConfigs[mcpId];
 
   if (!config || config.authType !== 'custom_oauth') return null;
-  if (!config.clientId || !config.clientSecret || !config.tokenUrl) {
+
+  const { clientId, clientSecret } = await resolveOAuthCredentials(mcpId, userId);
+  if (!clientId || !clientSecret || !config.tokenUrl) {
     log.error(`Missing OAuth config for token exchange: ${mcpId}`);
     return null;
   }
 
   try {
     const tokenRequestParams: Record<string, string> = {
-      client_id: config.clientId,
-      client_secret: config.clientSecret,
+      client_id: clientId,
+      client_secret: clientSecret,
       code,
       redirect_uri: callbackUrl,
       grant_type: 'authorization_code',
@@ -299,7 +331,11 @@ export const exchangeCodeForToken = async (
 
     if (data.error || !data.access_token) {
       log.error(`Token exchange failed for ${mcpId}:`, data.error_description || data.error);
-      return null;
+      return {
+        accessToken: '',
+        errorCode: data.error || 'unknown_error',
+        errorDescription: data.error_description || data.error || 'Token exchange failed',
+      };
     }
 
     return {
@@ -353,11 +389,11 @@ export const saveGoogleCredentials = async (userId: string, tokens: {
   token_type: string;
   expiry_date: number;
 }): Promise<void> => {
-  const config = runtimeMcpAuthConfigs[GOOGLE_CONNECTOR_ID];
+  const { clientId, clientSecret } = await resolveOAuthCredentials(GOOGLE_CONNECTOR_ID, userId);
   const oauthKeys = {
     installed: {
-      client_id: config?.clientId || '',
-      client_secret: config?.clientSecret || '',
+      client_id: clientId || '',
+      client_secret: clientSecret || '',
       redirect_uris: ['http://localhost'],
     },
   };
@@ -371,7 +407,10 @@ export const saveGoogleCredentials = async (userId: string, tokens: {
 };
 
 export const hasGoogleWorkspaceCredentials = async (userId: string): Promise<boolean> => {
-  return hasConnectorAuthData(userId, GOOGLE_CONNECTOR_ID);
+  const stored = await getConnectorAuthData(userId, GOOGLE_CONNECTOR_ID);
+  // "Credentials present" = OAuth was completed (we have an access_token), not
+  // just that BYOK keys were saved. Without tokens the MCP server can't start.
+  return !!stored?.credentials?.access_token;
 };
 
 export const getGoogleWorkspaceCredentialPaths = async (userId: string): Promise<{ oauthKeysPath: string; credentialsPath: string }> => {
@@ -386,6 +425,53 @@ export const getGoogleWorkspaceCredentialPaths = async (userId: string): Promise
   }
 
   return { oauthKeysPath, credentialsPath };
+};
+
+// ── Google BYOK (user-provided OAuth client) ──
+
+export const saveGoogleByokCredentials = async (
+  userId: string,
+  clientId: string,
+  clientSecret: string,
+): Promise<void> => {
+  // markConnected:false — saving Client ID/Secret is preparation. The
+  // connector is only "connected" once the OAuth token exchange succeeds.
+  await saveConnectorAuthData(
+    userId,
+    GOOGLE_CONNECTOR_ID,
+    { byok: { clientId: clientId.trim(), clientSecret: clientSecret.trim() } },
+    { markConnected: false },
+  );
+  log.info('Saved Google BYOK credentials');
+};
+
+export const hasGoogleByokCredentials = async (userId: string): Promise<boolean> => {
+  const stored = await getConnectorAuthData(userId, GOOGLE_CONNECTOR_ID);
+  return !!(stored?.byok?.clientId && stored?.byok?.clientSecret);
+};
+
+export const getGoogleByokCredentials = async (
+  userId: string,
+): Promise<{ clientId?: string; clientSecret?: string }> => {
+  const stored = await getConnectorAuthData(userId, GOOGLE_CONNECTOR_ID);
+  return {
+    clientId: stored?.byok?.clientId,
+    clientSecret: stored?.byok?.clientSecret,
+  };
+};
+
+export const saveGoogleCapabilities = async (
+  userId: string,
+  capabilities: GoogleCapabilityMap,
+): Promise<void> => {
+  await saveConnectorAuthData(userId, GOOGLE_CONNECTOR_ID, { capabilities });
+};
+
+export const getGoogleCapabilities = async (
+  userId: string,
+): Promise<GoogleCapabilityMap | undefined> => {
+  const stored = await getConnectorAuthData(userId, GOOGLE_CONNECTOR_ID);
+  return stored?.capabilities as GoogleCapabilityMap | undefined;
 };
 
 // ── Custom MCP Persistence ──

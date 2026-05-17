@@ -50,7 +50,13 @@ import {
   remotionCompileRoute,
   chromeBridgeHealthRoute,
   registerChromeMcpProxy,
+  getGoogleByokStatusRoute,
+  saveGoogleByokRoute,
+  clearGoogleByokRoute,
+  recheckGoogleCapabilitiesRoute,
+  googleOauthStartRoute,
 } from './mcp/mcp.js';
+import { mcpOAuthCallbackRoute } from './mcp/oauthFlows.js';
 import {
   getAllSkillsRoute,
   getSkillContentRoute,
@@ -164,6 +170,18 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.post('/api/mcp/custom', { config: { rateLimit: rl('write') } }, addCustomMCPRoute);
   fastify.put('/api/mcp/custom/:id', { config: { rateLimit: rl('write') } }, updateCustomMCPRoute);
   fastify.delete('/api/mcp/custom/:id', { config: { rateLimit: rl('write') } }, deleteCustomMCPRoute);
+
+  // Google Workspace BYOK + preflight (literal paths — must precede :id wildcards)
+  fastify.get('/api/mcp/google/credentials', { config: { rateLimit: rl('read') } }, getGoogleByokStatusRoute);
+  fastify.post('/api/mcp/google/credentials', { config: { rateLimit: rl('write') } }, saveGoogleByokRoute);
+  fastify.delete('/api/mcp/google/credentials', { config: { rateLimit: rl('write') } }, clearGoogleByokRoute);
+  fastify.post('/api/mcp/google/recheck', { config: { rateLimit: rl('write') } }, recheckGoogleCapabilitiesRoute);
+  fastify.get('/api/mcp/google/oauth/start', { config: { rateLimit: rl('write') } }, googleOauthStartRoute);
+  // Google BYOK callback — runs locally because the token exchange needs the
+  // user-supplied client_secret stored in local SQLite. Distinct path from the
+  // hosted `/api/mcp/oauth/callback` (which still handles GitHub) so the
+  // combined dev process doesn't see a duplicate-route error.
+  fastify.get('/api/mcp/google/oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, mcpOAuthCallbackRoute);
 
   // Connect/disconnect (plus menu — actually loads/unloads tools, one at a time)
   fastify.post('/api/mcp/:id/connect', { config: { rateLimit: rl('write') } }, connectMCPRoute);

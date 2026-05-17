@@ -1,6 +1,13 @@
 // services/mcp/mcp.ts
 import { isConnectorConnected } from './connectors.js';
-import { MCP_AUTH_CONFIGS, initCustomMCPs, isCustomMCP } from './mcpAuth.js';
+import {
+  MCP_AUTH_CONFIGS,
+  initCustomMCPs,
+  isCustomMCP,
+  hasGoogleByokCredentials,
+  hasGoogleWorkspaceCredentials,
+  getGoogleCapabilities,
+} from './mcpAuth.js';
 import { createLogger } from '../../utils/logger.js';
 import type { MCPServerConfig, MCPConfig, MCPInfo } from '../../types/mcp.js';
 
@@ -33,7 +40,32 @@ const buildMcpInfo = (
     mcpInfo.isCustom = true;
   }
 
+  // Google Workspace = BYOK; the UI uses these flags to swap the Connect
+  // button for the BYOK modal until credentials are saved.
+  if (id === 'gmail') {
+    mcpInfo.byokRequired = true;
+  }
+
   return mcpInfo;
+};
+
+const enrichGoogleWorkspace = async (info: MCPInfo, userId?: string): Promise<MCPInfo> => {
+  if (info.id !== 'gmail' || !userId) return info;
+  const [hasByok, hasTokens, capabilities] = await Promise.all([
+    hasGoogleByokCredentials(userId),
+    hasGoogleWorkspaceCredentials(userId),
+    getGoogleCapabilities(userId),
+  ]);
+  // For Google specifically, "connected" requires real access tokens — not
+  // just a `connected` flag in the DB (which could be stale from earlier
+  // versions of the BYOK save path). This protects users upgrading to the
+  // patched build from a half-connected state.
+  return {
+    ...info,
+    connected: info.connected && hasTokens,
+    hasByok,
+    capabilities: capabilities || undefined,
+  };
 };
 
 // ── Public API ──
@@ -52,7 +84,8 @@ export const getConnectedMCPList = async (userId?: string, username?: string): P
     const connected = userId ? await isConnectorConnected(userId, id) : false;
     if (!connected) continue;
 
-    connectedMcps.push(buildMcpInfo(id, authConfig.name, true, authConfig.authType, username));
+    const base = buildMcpInfo(id, authConfig.name, true, authConfig.authType, username);
+    connectedMcps.push(await enrichGoogleWorkspace(base, userId));
   }
 
   return connectedMcps;
@@ -65,7 +98,8 @@ export const getAllMCPList = async (userId?: string, username?: string): Promise
   for (const [id, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
     const connected = userId ? await isConnectorConnected(userId, id) : false;
     if (connected) log.debug(`[getAllMCPList] ${id} connected=true`);
-    allMcps.push(buildMcpInfo(id, authConfig.name, connected, authConfig.authType, username));
+    const base = buildMcpInfo(id, authConfig.name, connected, authConfig.authType, username);
+    allMcps.push(await enrichGoogleWorkspace(base, userId));
   }
 
   return allMcps;

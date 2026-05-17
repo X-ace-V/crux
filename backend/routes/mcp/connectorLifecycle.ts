@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 import axios from 'axios';
 import { getSession as smGetSession, getAnySessionWithClient } from '../../services/session/sessionManager.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../../services/mcp/connectors.js';
-import { getMCPAuthConfig, isCustomMCP, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, generateCustomOAuthUrl } from '../../services/mcp/mcpAuth.js';
+import { getMCPAuthConfig, isCustomMCP, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, generateCustomOAuthUrl, hasGoogleByokCredentials, getGoogleCapabilities } from '../../services/mcp/mcpAuth.js';
 import { log, MCP_URL_PROBE_TIMEOUT_MS, LOCAL_MCP_TIMEOUT_MS, notifyAgentOfToolChange } from './shared.js';
 import { errMsg } from '../../utils/logger.js';
 import type { MCPParams } from '../../types/routes.js';
@@ -95,10 +95,20 @@ export const connectMCPRoute = async (
     }
 
     if (needsAuth) {
+      // Google Workspace is BYOK: refuse to start OAuth until the user has
+      // saved their own Client ID + Secret. The frontend opens the Setup
+      // Guide / BYOK modal on this error code.
+      if (id === 'gmail' && !(await hasGoogleByokCredentials(userId))) {
+        return reply.code(400).send({
+          error: 'byok_required',
+          message: 'Google Workspace needs your own OAuth Client ID and Client Secret. Open the Setup Guide, follow the steps, and paste your keys.',
+        });
+      }
+
       // Generate URL here (with correct userId) — /oauth/start runs in the
       // system browser which doesn't have the Electron app's auth context
       const callbackUrl = `${getPublicBackendUrl()}/api/mcp/oauth/callback`;
-      const providerUrl = generateCustomOAuthUrl(id, callbackUrl, userId);
+      const providerUrl = await generateCustomOAuthUrl(id, callbackUrl, userId);
       if (!providerUrl) {
         return reply.code(500).send({ error: 'Failed to generate OAuth URL' });
       }
@@ -228,13 +238,21 @@ export const connectMCPRoute = async (
 
       if (id === 'gmail') {
         const paths = await getGoogleWorkspaceCredentialPaths(userId);
+        const capabilities = await getGoogleCapabilities(userId);
         enableConfig = {
           type: 'local',
-          command: ['npx', 'tsx', path.resolve(PROJECT_ROOT, 'google-workspace', 'index.ts')],
+          // Use the same bundled .mjs the mcpAuth config declares; npx tsx
+          // doesn't work in packaged Electron installs (no node_modules tree).
+          command: config.command || [process.execPath, path.resolve(PROJECT_ROOT, 'google-workspace', 'dist', 'index.mjs')],
           enabled: true,
           environment: {
+            ...(config.env || {}),
             GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,
             GOOGLE_WORKSPACE_CREDENTIALS_PATH: paths.credentialsPath,
+            // Tool gating: the spawned MCP filters its ListTools response by
+            // this map so the agent only sees tools whose API + scope are
+            // confirmed working. Missing env = fall open.
+            ...(capabilities ? { GOOGLE_WORKSPACE_CAPABILITIES: JSON.stringify(capabilities) } : {}),
           },
         };
       } else if (id === 'stitch') {

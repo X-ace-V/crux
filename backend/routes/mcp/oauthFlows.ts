@@ -7,6 +7,7 @@ import axios from 'axios';
 import { markConnectorConnected, saveConnectorAuthData } from '../../services/mcp/connectors.js';
 import { enqueueOAuthDelivery } from '../../services/mcp/oauthQueue.js';
 import { getMCPAuthConfig, generateCustomOAuthUrl, exchangeCodeForToken, saveGoogleCredentials } from '../../services/mcp/mcpAuth.js';
+import { runPreflightAfterConnect } from './googleByok.js';
 import { authSuccessRedirect, authErrorRedirect } from '../../utils/authPages.js';
 import { getPublicBackendUrl } from '../../utils/publicBackendUrl.js';
 import {
@@ -117,7 +118,7 @@ export const mcpOAuthStartRoute = async (
 
   if (config.authType === 'custom_oauth') {
     const callbackUrl = `${getPublicBackendUrl()}/api/mcp/oauth/callback`;
-    const url = generateCustomOAuthUrl(id, callbackUrl, userId);
+    const url = await generateCustomOAuthUrl(id, callbackUrl, userId);
     if (!url) {
       return reply.code(500).send({ error: 'Failed to generate OAuth URL' });
     }
@@ -202,12 +203,33 @@ export const mcpOAuthCallbackRoute = async (
     return reply.code(404).send({ error: `Unknown MCP: ${mcpId}` });
   }
 
-  const callbackUrl = `${getPublicBackendUrl()}/api/mcp/oauth/callback`;
+  // Rebuild the exact redirect_uri Google saw on the auth request — token
+  // exchange fails ("Bad Request") if these don't match byte-for-byte. Using
+  // the incoming request's own host/path avoids hardcoding (and breaking
+  // when the local backend port is dynamic on the user's machine).
+  const incomingHost = (req.headers['x-forwarded-host'] as string) || req.headers.host;
+  const incomingProto = (req.headers['x-forwarded-proto'] as string) || (req as any).protocol || 'http';
+  const incomingPath = ((req as any).routerPath as string) || (req.url || '').split('?')[0] || '/api/mcp/oauth/callback';
+  const callbackUrl = incomingHost
+    ? `${incomingProto}://${incomingHost}${incomingPath}`
+    : `${getPublicBackendUrl()}/api/mcp/oauth/callback`;
 
   try {
-    const tokens = await exchangeCodeForToken(mcpId, code, callbackUrl);
+    const tokens = await exchangeCodeForToken(mcpId, code, callbackUrl, userId);
     if (!tokens) {
       throw new Error('Token exchange returned null');
+    }
+    if (tokens.errorCode) {
+      // Google returns invalid_client / invalid_grant here when the BYOK keys
+      // don't match the authorization code's audience — bubble it up so the
+      // user sees something better than "Could not exchange...".
+      const friendly = tokens.errorCode === 'invalid_client'
+        ? 'Your Google Client ID or Client Secret looks wrong. Open Settings → Connections → Google → Setup Guide and re-paste the keys from your Google Cloud project.'
+        : tokens.errorDescription || 'Google rejected the OAuth request.';
+      throw new Error(friendly);
+    }
+    if (!tokens.accessToken) {
+      throw new Error('Token exchange did not return an access token');
     }
 
     const credentialsPayload = config.type === 'local'
@@ -236,6 +258,13 @@ export const mcpOAuthCallbackRoute = async (
     await markConnectorConnected(userId, mcpId);
     log.info(`OAuth: ${mcpId} connected successfully`);
 
+    // Google Workspace specifically — discover which APIs / scopes the user
+    // actually gave us so the agent only sees usable tools. Fire-and-forget;
+    // failures here downgrade gracefully (tool list falls open).
+    if (mcpId === 'gmail') {
+      void runPreflightAfterConnect(userId);
+    }
+
     // Hand the freshly-issued token to the user's local backend so it can
     // store the encrypted copy in its own SQLite. C20 drops the hosted-side
     // saveConnectorAuthData write above; until then both sides hold the data
@@ -244,8 +273,9 @@ export const mcpOAuthCallbackRoute = async (
 
     return reply.redirect(authSuccessRedirect());
   } catch (err) {
-    log.error(`OAuth: Token exchange failed for ${mcpId}:`, (err as Error)?.message || 'Unknown error');
-    return reply.redirect(authErrorRedirect('Could not exchange authorization code for tokens.'));
+    const detail = (err as Error)?.message || 'Unknown error';
+    log.error(`OAuth: Token exchange failed for ${mcpId}:`, detail);
+    return reply.redirect(authErrorRedirect(detail));
   }
 };
 
