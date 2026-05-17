@@ -26,14 +26,113 @@ import DiscordIcon from "../../assets/discord.svg";
 import WhatsAppQRModal from "./WhatsAppQRModal";
 import TelegramQRModal from "./TelegramQRModal";
 import DiscordLinkModal from "./DiscordLinkModal";
-import { fetchAllMCPs, connectMCP, disconnectMCP, getMCPStatus } from "../../api/coworkApi";
+import {
+  fetchAllMCPs,
+  connectMCP,
+  disconnectMCP,
+  getMCPStatus,
+  startGoogleOAuth,
+  recheckGoogleCapabilities,
+  getGoogleByokStatus,
+  clearGoogleByokCredentials,
+} from "../../api/coworkApi";
 import hostedApi, { getHostedBaseUrl } from "../../api/hostedClient";
 import { channelsApi, broadcastChannelsChanged, onChannelsChanged } from '../../api/channelsClient';
 import { openExternalUrl } from "../../utils/openExternal";
-import type { MCPFullInfo, MCPStatusItem } from "../../types/cowork";
+import type { MCPFullInfo, MCPStatusItem, GoogleServiceCapability } from "../../types/cowork";
 import AddCustomMCPModal from "./AddCustomMCPModal";
 import EditCustomMCPModal from "./EditCustomMCPModal";
 import CustomMCPRow from "./CustomMCPRow";
+import GoogleConnectModal from "./GoogleConnectModal";
+import GoogleSetupGuideSheet from "./GoogleSetupGuideSheet";
+
+// Labels for the per-service rows under the Google card. Order matters: this
+// is the order users see in the UI.
+const GOOGLE_SERVICE_LABELS: Array<{ id: string; label: string }> = [
+  { id: 'gmail', label: 'Gmail' },
+  { id: 'drive', label: 'Google Drive' },
+  { id: 'calendar', label: 'Google Calendar' },
+  { id: 'docs', label: 'Google Docs' },
+  { id: 'sheets', label: 'Google Sheets' },
+  { id: 'slides', label: 'Google Slides' },
+];
+
+interface GoogleCapabilityListProps {
+  capabilities?: Record<string, GoogleServiceCapability>;
+  isDark: boolean;
+  onRecheck: () => void;
+  isRechecking: boolean;
+}
+
+const GoogleCapabilityList = ({
+  capabilities,
+  isDark,
+  onRecheck,
+  isRechecking,
+}: GoogleCapabilityListProps) => (
+  // bg-light-input / dark:bg-dark-input pick up the auto-frost rule under
+  // html.glass (see index.css ~line 823), so this card reads as glass in
+  // glass mode and stays solid (elevated input surface) in normal mode.
+  <div
+    className={`ml-14 mb-3 rounded-lg border p-3 bg-light-input dark:bg-dark-input ${
+      isDark ? 'border-[#2a2a2a]' : 'border-gray-200'
+    }`}
+  >
+    <div className="flex items-center justify-between mb-2">
+      <span className="text-xs font-semibold font-family-satoshi text-light-text-primary dark:text-white">
+        Services status
+      </span>
+      <button
+        onClick={onRecheck}
+        disabled={isRechecking}
+        className={`text-[11px] px-2 py-1 rounded-md font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+          isDark ? 'bg-[#2a2a2a] text-white hover:bg-[#333]' : 'bg-white text-gray-900 hover:bg-gray-100 border border-gray-200'
+        }`}
+      >
+        {isRechecking ? 'Re-checking…' : 'Re-check'}
+      </button>
+    </div>
+    {!capabilities ? (
+      <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
+        Connect Google to see which services are working.
+      </p>
+    ) : (
+      <div className="flex flex-col gap-1.5">
+        {GOOGLE_SERVICE_LABELS.map(({ id, label }) => {
+          const cap = capabilities[id];
+          const status = cap?.status ?? 'unknown';
+          const ok = status === 'ok';
+          const dotColor = ok
+            ? 'bg-green-500'
+            : status === 'invalid_credentials'
+              ? 'bg-red-500'
+              : 'bg-yellow-500';
+          return (
+            <div key={id} className="flex items-start gap-2 text-xs font-family-satoshi">
+              <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
+              <div className="flex-1">
+                <div className="text-light-text-primary dark:text-white">{label}</div>
+                {!ok && cap?.message && (
+                  <div className="text-light-text-secondary dark:text-dark-text-secondary mt-0.5">
+                    {cap.message}
+                  </div>
+                )}
+                {!ok && cap?.fixUrl && (
+                  <button
+                    onClick={() => openExternalUrl(cap.fixUrl!)}
+                    className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer mt-0.5"
+                  >
+                    Fix in Google Cloud →
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    )}
+  </div>
+);
 
 /** Icon overrides for built-in MCPs — falls back to a generic web icon for unknown IDs. */
 const MCP_ICONS: Record<string, { icon: string; iconDark?: string; bg?: string; innerBg?: string }> = {
@@ -93,6 +192,13 @@ const ConnectorsSettings = () => {
   const [discordLinked, setDiscordLinked] = useState(false);
   const [discordUnlinking, setDiscordUnlinking] = useState(false);
 
+  // Google Workspace BYOK
+  const [showGoogleConnect, setShowGoogleConnect] = useState(false);
+  const [showGoogleGuide, setShowGoogleGuide] = useState(false);
+  const [googleRedirectUri, setGoogleRedirectUri] = useState<string>('');
+  const [googleExpanded, setGoogleExpanded] = useState(false);
+  const [googleRechecking, setGoogleRechecking] = useState(false);
+
   const loadMCPs = useCallback(async () => {
     try {
       setError(null);
@@ -128,6 +234,14 @@ const ConnectorsSettings = () => {
     } catch { /* non-critical */ }
   }, []);
 
+  // Lazy-loaded once on mount so the Setup Guide can show the exact redirect
+  // URI without a round-trip every time the sheet opens.
+  useEffect(() => {
+    getGoogleByokStatus()
+      .then((s) => setGoogleRedirectUri(s.redirectUri))
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     loadMCPs();
     loadChannelStatus();
@@ -147,14 +261,109 @@ const ConnectorsSettings = () => {
     return isDark && icons.iconDark ? icons.iconDark : icons.icon;
   };
 
+  // Poll local connectMCP every 3s until OAuth flow completes (browser redirect
+  // finishes, tokens land, the next /connect succeeds without auth_required).
+  // Shared between the BYOK Google flow and the api_key fallback.
+  const pollLocalConnectUntilDone = (mcp: MCPFullInfo) => {
+    let attempts = 0;
+    let inFlight = false;
+    if (pollingRef.current) clearInterval(pollingRef.current);
+    pollingRef.current = setInterval(async () => {
+      if (inFlight) return;
+      attempts++;
+      if (attempts > 20) { // ~1 min — user has either signed in by now or something broke
+        if (pollingRef.current) clearInterval(pollingRef.current);
+        pollingRef.current = null;
+        setConnectingId(null);
+        showToast(`${mcp.name} connection timed out. Try again.`, 'error');
+        return;
+      }
+      inFlight = true;
+      try {
+        const retry = await connectMCP(mcp.id);
+        if (!retry.authUrl) {
+          if (pollingRef.current) clearInterval(pollingRef.current);
+          pollingRef.current = null;
+          showToast(`${mcp.name} connected`, 'success');
+          await loadMCPs();
+          setConnectingId(null);
+        }
+      } catch {
+        // 429 / transient — keep polling
+      } finally {
+        inFlight = false;
+      }
+    }, 3000);
+  };
+
+  // User can click the busy button to abort an in-flight OAuth attempt
+  // (most useful when Google has already shown them an error in the browser
+  // and they want to retry without waiting for the 1-minute timeout).
+  const cancelConnect = (mcp: MCPFullInfo) => {
+    if (pollingRef.current) clearInterval(pollingRef.current);
+    pollingRef.current = null;
+    setConnectingId(null);
+    showToast(`${mcp.name} connection cancelled`, 'error');
+  };
+
+  // Google Workspace specifically: BYOK + local OAuth (custom flow, not the
+  // hosted-mediated one used by GitHub).
+  const handleGoogleConnect = async (mcp: MCPFullInfo) => {
+    try {
+      // Step 1 — make sure BYOK keys exist; if not, prompt.
+      const status = await getGoogleByokStatus();
+      setGoogleRedirectUri(status.redirectUri);
+      if (!status.hasByok) {
+        setShowGoogleConnect(true);
+        setConnectingId(null);
+        return;
+      }
+      // Step 2 — open Google OAuth using local backend (uses the BYOK keys).
+      const { authUrl } = await startGoogleOAuth();
+      openExternalUrl(authUrl);
+      pollLocalConnectUntilDone(mcp);
+    } catch (err: unknown) {
+      const raw = extractErrorMessage(err, 'Could not start Google sign-in.');
+      const classified = classifyError(raw);
+      setError(classified.message);
+      showToast(classified.message, 'error');
+      setConnectingId(null);
+    }
+  };
+
+  const handleRecheckGoogle = async () => {
+    try {
+      setGoogleRechecking(true);
+      await recheckGoogleCapabilities();
+      await loadMCPs();
+      showToast('Google services re-checked', 'success');
+    } catch (err) {
+      const msg = extractErrorMessage(err, 'Re-check failed.');
+      showToast(classifyError(msg).message, 'error');
+    } finally {
+      setGoogleRechecking(false);
+    }
+  };
+
   const handleToggleConnect = async (mcp: MCPFullInfo, apiKey?: string) => {
     try {
       setConnectingId(mcp.id);
       setError(null);
       if (mcp.connected) {
         await disconnectMCP(mcp.id);
+        if (mcp.id === 'gmail') {
+          // BYOK-aware disconnect: also clear the saved Client ID / Secret so
+          // the next Connect starts from a clean state.
+          try { await clearGoogleByokCredentials(); } catch { /* best-effort */ }
+        }
         showToast(`${mcp.name} disconnected`, 'success');
       } else {
+        // Google Workspace gets its own flow — BYOK + local OAuth.
+        if (mcp.id === 'gmail') {
+          await handleGoogleConnect(mcp);
+          return;
+        }
+
         // api_key / mcp_url MCPs need credentials before connecting
         if ((mcp.authType === 'api_key' || mcp.authType === 'mcp_url') && !apiKey) {
           setApiKeyMcp(mcp);
@@ -162,16 +371,14 @@ const ConnectorsSettings = () => {
           return;
         }
 
-        // Both OAuth flavors must go through hosted:
+        // Hosted-mediated OAuth flavors:
         //   • 'oauth' (opencode_oauth — Notion, Canva): DCR + PKCE state needs
         //     the same process for start and callback.
-        //   • 'custom_oauth' (GitHub, Google Workspace): clientId/clientSecret
-        //     env vars (e.g. GITHUB_CLIENT_ID) only exist on the hosted Render
-        //     backend, never on the local Electron-bundled one — local would
-        //     return "Failed to generate OAuth URL".
-        // AJAX /api/mcp/:id/oauth/start via hostedApi (cookies attach), get the
-        // OAuth provider URL, open externally. Hosted callback completes the
-        // exchange and forwards tokens to local via the OAuth drain.
+        //   • 'custom_oauth' for GitHub: clientId/clientSecret env vars only
+        //     exist on the hosted Render backend.
+        // Google Workspace ('gmail', also custom_oauth) is handled above by
+        // handleGoogleConnect — BYOK keys live locally so the whole flow
+        // runs against the local backend.
         if (mcp.authType === 'oauth' || mcp.authType === 'custom_oauth') {
           const { data } = await hostedApi.get(`/api/mcp/${mcp.id}/oauth/start`);
           if (!data?.authUrl) {
@@ -536,44 +743,86 @@ const ConnectorsSettings = () => {
               const icon = getIcon(mcp.id);
               const iconConfig = MCP_ICONS[mcp.id];
               const isBusy = connectingId === mcp.id;
+              const isGoogle = mcp.id === 'gmail';
+              const isExpanded = isGoogle && googleExpanded;
 
               return (
-                <div key={mcp.id} className="flex items-center justify-between py-3">
-                  <div className="flex items-center gap-4">
-                    <div
-                      className="w-10 h-10 rounded-lg flex items-center justify-center"
-                      style={{
-                        backgroundColor: iconConfig?.bg || (isDark ? '#1e1e1e' : '#ffffff'),
-                        boxShadow: !isDark ? '0 1px 4px rgba(0,0,0,0.10)' : undefined,
-                      }}
-                    >
-                      {iconConfig?.innerBg ? (
-                        <div
-                          className="w-7 h-7 rounded-md flex items-center justify-center"
-                          style={{ backgroundColor: iconConfig.innerBg }}
-                        >
-                          <img src={icon} alt={mcp.name} className="w-4 h-4" />
-                        </div>
-                      ) : (
-                        <img src={icon} alt={mcp.name} className="w-6 h-6" />
-                      )}
+                <div key={mcp.id} className="py-1">
+                  <div className="flex items-center justify-between py-3">
+                    <div className="flex items-center gap-4">
+                      <div
+                        className="w-10 h-10 rounded-lg flex items-center justify-center"
+                        style={{
+                          backgroundColor: iconConfig?.bg || (isDark ? '#1e1e1e' : '#ffffff'),
+                          boxShadow: !isDark ? '0 1px 4px rgba(0,0,0,0.10)' : undefined,
+                        }}
+                      >
+                        {iconConfig?.innerBg ? (
+                          <div
+                            className="w-7 h-7 rounded-md flex items-center justify-center"
+                            style={{ backgroundColor: iconConfig.innerBg }}
+                          >
+                            <img src={icon} alt={mcp.name} className="w-4 h-4" />
+                          </div>
+                        ) : (
+                          <img src={icon} alt={mcp.name} className="w-6 h-6" />
+                        )}
+                      </div>
+                      <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
+                        {mcp.name}
+                      </span>
                     </div>
-                    <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
-                      {mcp.name}
-                    </span>
+
+                    <div className="flex items-center gap-2">
+                      {isGoogle && (
+                        <button
+                          onClick={() => setShowGoogleGuide(true)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-secondary dark:text-dark-text-secondary hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
+                          title="Open Setup Guide"
+                        >
+                          Setup Guide
+                        </button>
+                      )}
+                      {isGoogle && mcp.connected && (
+                        <button
+                          onClick={() => setGoogleExpanded((v) => !v)}
+                          className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
+                          title={isExpanded ? 'Hide details' : 'Show service status'}
+                          aria-label={isExpanded ? 'Collapse' : 'Expand'}
+                        >
+                          <svg
+                            className={`w-4 h-4 text-light-text-secondary dark:text-dark-text-secondary transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                            strokeWidth={2}
+                          >
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                          </svg>
+                        </button>
+                      )}
+                      <button
+                        onClick={() => isBusy ? cancelConnect(mcp) : handleToggleConnect(mcp)}
+                        title={isBusy ? 'Click to cancel' : undefined}
+                        className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors border ${
+                          mcp.connected
+                            ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
+                            : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
+                        }`}
+                      >
+                        {isBusy ? "Cancel" : mcp.connected ? "Disconnect" : "Connect"}
+                      </button>
+                    </div>
                   </div>
 
-                  <button
-                    onClick={() => handleToggleConnect(mcp)}
-                    disabled={isBusy}
-                    className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
-                      mcp.connected
-                        ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
-                        : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
-                    }`}
-                  >
-                    {isBusy ? "..." : mcp.connected ? "Disconnect" : "Connect"}
-                  </button>
+                  {isGoogle && isExpanded && (
+                    <GoogleCapabilityList
+                      capabilities={mcp.capabilities}
+                      isDark={isDark}
+                      onRecheck={handleRecheckGoogle}
+                      isRechecking={googleRechecking}
+                    />
+                  )}
                 </div>
               );
             })
@@ -641,6 +890,35 @@ const ConnectorsSettings = () => {
         isOpen={showAddModal}
         onClose={() => setShowAddModal(false)}
         onAdded={loadMCPs}
+      />
+
+      <GoogleConnectModal
+        isOpen={showGoogleConnect}
+        onClose={() => { setShowGoogleConnect(false); setConnectingId(null); }}
+        onOpenGuide={() => setShowGoogleGuide(true)}
+        onSaved={async () => {
+          setShowGoogleConnect(false);
+          // Keys saved — kick off OAuth immediately so the user sees the
+          // Google sign-in screen as the natural next step.
+          const gmail = mcps.find((m) => m.id === 'gmail');
+          if (!gmail) { setConnectingId(null); return; }
+          try {
+            setConnectingId('gmail');
+            const { authUrl } = await startGoogleOAuth();
+            openExternalUrl(authUrl);
+            pollLocalConnectUntilDone(gmail);
+          } catch (err) {
+            const msg = extractErrorMessage(err, 'Could not start Google sign-in.');
+            showToast(classifyError(msg).message, 'error');
+            setConnectingId(null);
+          }
+        }}
+      />
+
+      <GoogleSetupGuideSheet
+        isOpen={showGoogleGuide}
+        onClose={() => setShowGoogleGuide(false)}
+        redirectUri={googleRedirectUri}
       />
 
       <EditCustomMCPModal

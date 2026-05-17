@@ -267,6 +267,36 @@ export const disconnectMCP = async (mcpId: string, sessionId?: string, sessionOn
   await api.post(`/mcp/${mcpId}/disconnect`, Object.keys(body).length > 0 ? body : undefined);
 };
 
+// ── Google Workspace BYOK ──
+
+import type { GoogleByokStatus, GoogleServiceCapability } from '../types/cowork';
+
+export const getGoogleByokStatus = async (): Promise<GoogleByokStatus> => {
+  const { data } = await api.get('/mcp/google/credentials');
+  return data;
+};
+
+export const saveGoogleByokCredentials = async (
+  clientId: string,
+  clientSecret: string,
+): Promise<void> => {
+  await api.post('/mcp/google/credentials', { clientId, clientSecret });
+};
+
+export const clearGoogleByokCredentials = async (): Promise<void> => {
+  await api.delete('/mcp/google/credentials');
+};
+
+export const startGoogleOAuth = async (): Promise<{ authUrl: string; redirectUri: string }> => {
+  const { data } = await api.get('/mcp/google/oauth/start');
+  return data;
+};
+
+export const recheckGoogleCapabilities = async (): Promise<{ capabilities: Record<string, GoogleServiceCapability> }> => {
+  const { data } = await api.post('/mcp/google/recheck');
+  return data;
+};
+
 /**
  * Treats any bridge error as "disconnected" so polling code can stay
  * optimistic and recover automatically when the bridge comes back.

@@ -316,6 +316,14 @@ export interface MCPInfo {
 /** Full MCP details for the connectors settings page (GET /api/mcp/all). */
 export type MCPAuthType = 'custom_oauth' | 'oauth' | 'api_key' | 'mcp_url' | 'none';
 
+export type GoogleServiceStatus = 'ok' | 'api_disabled' | 'scope_missing' | 'invalid_credentials' | 'unknown' | 'other';
+
+export interface GoogleServiceCapability {
+  status: GoogleServiceStatus;
+  message: string;
+  fixUrl?: string;
+}
+
 export interface MCPFullInfo {
   id: string;
   name: string;
@@ -325,6 +333,18 @@ export interface MCPFullInfo {
   requiresExtension?: boolean;
   setupInstructions?: string;
   isCustom?: boolean;
+  // BYOK-aware connectors (Google Workspace today): per-service capability
+  // map populated by backend preflight after OAuth.
+  byokRequired?: boolean;
+  hasByok?: boolean;
+  capabilities?: Record<string, GoogleServiceCapability>;
+}
+
+export interface GoogleByokStatus {
+  hasByok: boolean;
+  hasTokens: boolean;
+  capabilities: Record<string, GoogleServiceCapability> | null;
+  redirectUri: string;
 }
 
 export interface CustomMCPConfig {
