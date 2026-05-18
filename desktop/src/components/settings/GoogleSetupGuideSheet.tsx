@@ -1,14 +1,14 @@
 /**
  * Right-side sheet with a markdown-rendered walkthrough for setting up a
- * personal Google Cloud OAuth client (BYOK). Screenshot placeholders in the
- * markdown will be swapped for real images later.
+ * personal Google Cloud OAuth client (BYOK).
  */
 
-import { memo, useEffect, useState } from 'react';
+import { isValidElement, memo, useEffect, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useTheme } from '../../context/ThemeContext';
 import { openExternalUrl } from '../../utils/openExternal';
+import CopyButton from '../common/CopyButton';
 import guideMarkdownUrl from '../../content/google-setup-guide.md?url';
 
 interface GoogleSetupGuideSheetProps {
@@ -23,6 +23,13 @@ interface GoogleSetupGuideSheetProps {
 // frosted blur (same recipe as TitleBar and the computer panel); in normal
 // mode the tokens stay opaque and `glass-surface` is a no-op.
 const TITLEBAR_PX = 36;
+
+const extractNodeText = (node: ReactNode): string => {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractNodeText).join('');
+  if (isValidElement<{ children?: ReactNode }>(node)) return extractNodeText(node.props.children);
+  return '';
+};
 
 const GoogleSetupGuideSheet = ({ isOpen, onClose, redirectUri }: GoogleSetupGuideSheetProps) => {
   const { theme, surface } = useTheme();
@@ -152,7 +159,9 @@ const GoogleSetupGuideSheet = ({ isOpen, onClose, redirectUri }: GoogleSetupGuid
               ol: ({ children }) => <ol className="list-decimal pl-6 space-y-1 my-2">{children}</ol>,
               ul: ({ children }) => <ul className="list-disc pl-6 space-y-1 my-2">{children}</ul>,
               code: ({ children, className }) => {
-                const inline = !className;
+                const text = extractNodeText(children);
+                const inline = !className && !text.includes('\n');
+                const isScopesBlock = text.includes('https://www.googleapis.com/auth/');
                 return inline ? (
                   <code
                     className={`px-1 py-0.5 rounded text-xs font-mono ${
@@ -162,18 +171,41 @@ const GoogleSetupGuideSheet = ({ isOpen, onClose, redirectUri }: GoogleSetupGuid
                     {children}
                   </code>
                 ) : (
-                  <code className="block">{children}</code>
+                  <code
+                    className={`block ${
+                      isScopesBlock ? 'text-pink-700 dark:text-pink-300' : 'text-light-text-primary dark:text-white'
+                    }`}
+                  >
+                    {children}
+                  </code>
                 );
               },
-              pre: ({ children }) => (
-                <pre
-                  className={`my-3 p-3 rounded-lg text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all ${
-                    isDark ? 'bg-[#1a1a1a] border border-[#2a2a2a]' : 'bg-gray-50 border border-gray-200'
-                  }`}
-                >
-                  {children}
-                </pre>
-              ),
+              pre: ({ children }) => {
+                const text = extractNodeText(children).trim();
+                const isScopesBlock = text.includes('https://www.googleapis.com/auth/');
+
+                return (
+                  <div className="relative my-3">
+                    {isScopesBlock && (
+                      <CopyButton
+                        text={text}
+                        className={`absolute right-2 top-2 rounded-md p-1.5 transition-colors cursor-pointer ${
+                          isDark
+                            ? 'bg-[#2a2a2a] text-white hover:bg-[#333]'
+                            : 'bg-white text-light-text-primary border border-gray-200 hover:bg-gray-100'
+                        }`}
+                      />
+                    )}
+                    <pre
+                      className={`m-0 p-3 ${isScopesBlock ? 'pt-10' : ''} rounded-lg text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all ${
+                        isDark ? 'bg-[#1a1a1a] border border-[#2a2a2a]' : 'bg-gray-50 border border-gray-200'
+                      }`}
+                    >
+                      {children}
+                    </pre>
+                  </div>
+                );
+              },
               blockquote: ({ children }) => (
                 <blockquote
                   className={`border-l-2 pl-3 my-2 text-sm italic ${
@@ -182,18 +214,6 @@ const GoogleSetupGuideSheet = ({ isOpen, onClose, redirectUri }: GoogleSetupGuid
                 >
                   {children}
                 </blockquote>
-              ),
-              img: ({ alt }) => (
-                // Placeholder for now — user will replace these with real screenshots
-                <div
-                  className={`my-3 rounded-lg border-2 border-dashed text-xs flex items-center justify-center h-32 font-family-satoshi ${
-                    isDark
-                      ? 'border-[#333] bg-[#1a1a1a] text-gray-500'
-                      : 'border-gray-300 bg-gray-50 text-gray-400'
-                  }`}
-                >
-                  Screenshot placeholder: {alt}
-                </div>
               ),
               hr: () => (
                 <hr

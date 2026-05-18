@@ -1,47 +1,46 @@
 # Connect Google Workspace
 
-Follow these steps to get your Client ID and Client Secret.
+Follow these steps to create your own Google Cloud OAuth client. You will finish with a Client ID and Client Secret that you can paste into Crux.
 
-## Step 1. Create a project
+## Step 1. Create a Google Cloud project
 
-Open [Google Cloud Console](https://console.cloud.google.com/projectcreate).
+Open [New Project](https://console.cloud.google.com/projectcreate).
 
-- Project name: anything (e.g. `crux-personal`)
-- Location: leave as `No organization`
+- Project name: use any clear name, such as `crux-personal`.
+- Project ID: keep the generated value unless you want to customize it.
+- Parent resource: leave it as `No organization` for a personal Google account.
 
-Click Create.
+Click Create, then make sure the new project is selected in the Google Cloud header before continuing.
 
-![step-1-create-project](placeholder)
+## Step 2. Enable the Google Workspace APIs
 
-## Step 2. Enable APIs
-
-Open each link and click Enable in the same project:
+Open each API in the same project and click Enable. If an API already says Enabled, move to the next one.
 
 1. [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com)
-2. [Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com)
-3. [Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com)
-4. [Docs API](https://console.cloud.google.com/apis/library/docs.googleapis.com)
-5. [Sheets API](https://console.cloud.google.com/apis/library/sheets.googleapis.com)
-6. [Slides API](https://console.cloud.google.com/apis/library/slides.googleapis.com)
+2. [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com)
+3. [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com)
+4. [Google Docs API](https://console.cloud.google.com/apis/library/docs.googleapis.com)
+5. [Google Sheets API](https://console.cloud.google.com/apis/library/sheets.googleapis.com)
+6. [Google Slides API](https://console.cloud.google.com/apis/library/slides.googleapis.com)
 
-![step-2-enable-apis](placeholder)
+## Step 3. Configure the OAuth consent screen
 
-## Step 3. OAuth consent screen
+Open [Google Auth Platform](https://console.cloud.google.com/auth/overview). If it says Google Auth Platform is not configured yet, click Get started.
 
-Open [OAuth consent screen](https://console.cloud.google.com/auth/overview).
+Complete the setup:
 
-- User Type: External
-- App name: anything
-- User support email: your email
-- Developer contact: your email
+1. App Information: enter any app name, such as `Crux Workspace`, choose your email as the user support email, then click Next.
+2. Audience: choose External, then click Next. This keeps the app available to personal Google accounts while it is in testing.
+3. Contact Information: enter your email address, then click Next.
+4. Finish: accept the Google API Services User Data Policy, click Continue, then click Create.
 
-Save and continue.
+Keep the publishing status in Testing. You do not need to publish the app for your own account.
 
-![step-3-consent-screen](placeholder)
+## Step 4. Add data access scopes
 
-## Step 4. Add scopes
+Open [Data Access](https://console.cloud.google.com/auth/scopes), then click Add or remove scopes.
 
-Open [Data Access](https://console.cloud.google.com/auth/scopes). Click Add or remove scopes. Paste each scope and click Add:
+In the side panel, scroll to Manually add scopes. Paste the scopes below, click Add to table, then click Update.
 
 ```
 https://www.googleapis.com/auth/gmail.modify
@@ -53,33 +52,34 @@ https://www.googleapis.com/auth/spreadsheets
 https://www.googleapis.com/auth/presentations
 ```
 
-Save.
+Back on the Data Access page, click Save. The Gmail scopes may appear under restricted scopes; that is expected.
 
-![step-4-scopes](placeholder)
+## Step 5. Add yourself as a test user
 
-## Step 5. Add a test user
+Open [Audience](https://console.cloud.google.com/auth/audience).
 
-Open [Audience](https://console.cloud.google.com/auth/audience). Click Add users. Enter your Gmail address. Save.
+Under Test users, click Add users. Enter the same Google email address you will use to connect Crux, then click Save.
 
-![step-5-test-user](placeholder)
+Only test users can sign in while the app is in Testing, so this step is required.
 
-## Step 6. Create OAuth Client
+## Step 6. Create an OAuth client
 
-Open [Credentials](https://console.cloud.google.com/apis/credentials). Click Create Credentials, then OAuth Client ID.
+Open [Clients](https://console.cloud.google.com/auth/clients), then click Create client.
 
-- Application type: **Desktop app**
-- Name: anything
+- Application type: choose Desktop app.
+- Name: use any clear name, such as `Crux Desktop`.
 
 Click Create.
 
-![step-6-oauth-client](placeholder)
+## Step 7. Copy the OAuth credentials into Crux
 
-## Step 7. Copy keys
+When Google shows the OAuth client created dialog, copy both values:
 
-Copy the Client ID and Client Secret from the popup. Paste them in the Crux Connect dialog.
+- Client ID
+- Client secret
 
-![step-7-copy-keys](placeholder)
+Return to Crux, paste them into the Connect Google Workspace dialog, and click Connect.
 
 ## Done
 
-Click Connect. Sign in with your Google account. Grant the scopes. You're in.
+Sign in with the same test user email, allow the requested Google Workspace permissions, and the connector will finish linking.
