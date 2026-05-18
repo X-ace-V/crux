@@ -410,6 +410,17 @@ html.overlay ::selection {
   color: black;
 }
 
+html.dark .auth-page ::selection,
+.auth-page ::selection {
+  background-color: black;
+  color: white;
+}
+
+.auth-page,
+.auth-page .font-family-satoshi {
+  font-family: "Satoshi", sans-serif;
+}
+
 /* ===== Chrome-style tab strip =====
    Direct port of a standalone reference (Chrome tabs playground), themed
    to the app's existing palette (active #e5e0d2/#3b3b3b, hover #f0ebe0/
@@ -482,6 +493,7 @@ html.overlay ::selection {
   color: inherit;
   cursor: default;
   font: inherit;
+  font-family: var(--font-app, "Satoshi"), sans-serif;
   -webkit-app-region: no-drag;
   transition:
     flex-basis 180ms ease,
@@ -1207,4 +1219,11 @@ html.glass .glass-surface .to-dark-input {
 
 .image-gen-reveal {
   animation: image-gen-reveal 0.4s ease-out;
+}
+
+html.glass .auth-page .auth-visual-panel,
+.auth-page .auth-visual-panel {
+  background-color: #141414 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }

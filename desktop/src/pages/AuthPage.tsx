@@ -108,12 +108,12 @@ const AuthPage = ({ mode }: AuthPageProps) => {
   const current = timeline[gifIndex];
 
   return (
-    <div className="flex flex-col h-screen w-screen font-family-satoshi bg-[#FAF9F5]">
+    <div className="auth-page flex flex-col h-screen w-screen font-family-satoshi bg-[#FAF9F5]">
       <TitleBar showTabs={false} forceLight />
       <div className="flex flex-1 overflow-hidden">
         {!isMobile && (
           <div className="p-4 shrink-0 w-[42%]">
-            <div className="relative h-full bg-[#141414] rounded-3xl flex flex-col items-center justify-center overflow-hidden">
+            <div className="auth-visual-panel relative h-full bg-[#141414] rounded-3xl flex flex-col items-center justify-center overflow-hidden">
               <img src={logoWhite} alt="Crux" className="absolute top-6 left-6 h-7" />
 
               <div
