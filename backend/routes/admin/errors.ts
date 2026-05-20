@@ -1,6 +1,6 @@
 // routes/admin/errors.ts
 // GET /admin/errors                     — list deduped errors
-// GET /admin/errors/:fingerprint        — single error detail + recent occurrences
+// GET /admin/errors/:fingerprint        — single grouped error detail
 // POST /admin/errors/:fingerprint/resolve — mark resolved
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
@@ -57,28 +57,18 @@ export const getErrorDetailRoute = async (
   const { fingerprint } = req.params;
 
   try {
-    const [errorRows, recentEvents] = await Promise.all([
-      sql`
-        SELECT fingerprint, message, stack, route, first_seen, last_seen, count, affected_users, resolved, metadata
-        FROM errors
-        WHERE fingerprint = ${fingerprint}
-        LIMIT 1
-      `,
-      sql`
-        SELECT id, ts, user_id, session_id, request_id, payload
-        FROM events
-        WHERE type = 'error.captured'
-          AND payload->>'fingerprint' = ${fingerprint}
-        ORDER BY ts DESC
-        LIMIT 50
-      `,
-    ]);
+    const errorRows = await sql`
+      SELECT fingerprint, message, stack, route, first_seen, last_seen, count, affected_users, resolved, metadata
+      FROM errors
+      WHERE fingerprint = ${fingerprint}
+      LIMIT 1
+    `;
 
     if (errorRows.length === 0) {
       return reply.code(404).send({ error: 'Error not found' });
     }
 
-    return { error: errorRows[0], recent_occurrences: recentEvents };
+    return { error: errorRows[0] };
   } catch (err) {
     return reply.code(500).send({ error: 'Query failed', detail: (err as Error)?.message });
   }

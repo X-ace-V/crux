@@ -40,6 +40,19 @@ CREATE TABLE IF NOT EXISTS errors (
 CREATE INDEX IF NOT EXISTS errors_last_seen_idx  ON errors (last_seen DESC);
 CREATE INDEX IF NOT EXISTS errors_unresolved_idx ON errors (resolved, last_seen DESC) WHERE resolved = FALSE;
 
+-- Distinct users affected by each grouped error. We keep this separate from
+-- `errors.count` because one user can trigger the same error many times.
+CREATE TABLE IF NOT EXISTS error_users (
+  fingerprint TEXT NOT NULL REFERENCES errors(fingerprint) ON DELETE CASCADE,
+  user_id     TEXT NOT NULL,
+  first_seen  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  count       INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (fingerprint, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS error_users_user_idx ON error_users (user_id);
+
 -- ── http_requests ─────────────────────────────────────────────────────────
 -- Sampled HTTP requests for performance + endpoint analytics.
 -- Sampling rules (enforced at write time):

@@ -418,7 +418,7 @@ fastify.addHook('onResponse', async (req, reply) => {
 // internally and we never see it in the dashboard or in alerts.
 fastify.setErrorHandler((err, req, reply) => {
   const errMsg = err instanceof Error ? err.message : (typeof err === 'string' ? err : JSON.stringify(err));
-  log.error(`Route handler error on ${req.method} ${req.url}: ${errMsg}`, err);
+  log.error(`Route handler error on ${req.method} ${req.url}: ${err instanceof Error ? err.stack || errMsg : errMsg}`);
   errorTracker.capture(err, {
     route: req.url.split('?')[0],
     user_id: (req as any).authUser?.id ?? null,
@@ -505,13 +505,14 @@ const isBrokenPipe = (err: unknown): boolean => {
 
 process.on('uncaughtException', (err) => {
   if (isBrokenPipe(err)) { process.exit(0); return; }
-  log.error('Uncaught Exception:', err);
+  log.error('Uncaught Exception:', err.stack || err.message);
   errorTracker.capture(err, { route: 'uncaughtException' });
   gracefulShutdown('uncaughtException').catch(() => process.exit(1));
 });
 process.on('unhandledRejection', (reason) => {
   if (isBrokenPipe(reason)) return;
-  log.error('Unhandled Rejection:', reason);
+  const msg = reason instanceof Error ? reason.stack || reason.message : reason;
+  log.error('Unhandled Rejection:', msg);
   errorTracker.capture(reason, { route: 'unhandledRejection' });
 });
 

@@ -12,7 +12,7 @@ export const userStatsRoute = async (_req: FastifyRequest, reply: FastifyReply) 
   if (!sql) return reply.code(503).send({ error: 'Analytics not configured' });
 
   try {
-    const [dauSeries, newUsersSeries, mau] = await Promise.all([
+    const [dauSeries, newUsersSeries, mau, totalMessages] = await Promise.all([
       // DAU time series — last 30 days
       sql`
         SELECT ts::date AS day, COUNT(DISTINCT user_id)::int AS dau
@@ -40,12 +40,21 @@ export const userStatsRoute = async (_req: FastifyRequest, reply: FastifyReply) 
           AND ts >= NOW() - INTERVAL '30 days'
           AND user_id IS NOT NULL
       `,
+      // Total user messages in last 30 days — denominator for avg messages/user
+      sql`
+        SELECT COUNT(*)::int AS count
+        FROM events
+        WHERE type = 'chat.sent'
+          AND ts >= NOW() - INTERVAL '30 days'
+          AND user_id IS NOT NULL
+      `,
     ]);
 
     return {
       dau_series:       dauSeries,
       signups_series:   newUsersSeries,
       mau:              mau[0]?.count ?? 0,
+      total_messages:   totalMessages[0]?.count ?? 0,
     };
   } catch (err) {
     return reply.code(500).send({ error: 'Query failed', detail: (err as Error)?.message });

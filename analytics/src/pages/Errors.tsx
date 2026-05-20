@@ -19,7 +19,7 @@ export const Errors = () => {
       <PageHeader
         eyebrow="Diagnostics"
         title="Errors"
-        subtitle="Every exception thrown by the backend, deduplicated and grouped. Click any error to see its stack trace and recent occurrences."
+        subtitle="Production backend exceptions, deduplicated and grouped. Click any error to see its stack trace."
         action={
           <FilterTabs value={filter} onChange={setFilter} />
         }

@@ -43,7 +43,7 @@ export const Performance = () => {
       {data && (
         <div className="space-y-4 rise-in">
           {/* By endpoint */}
-          <Card title="Response time by endpoint" subtitle="Sorted by request count · green <100ms · yellow <1s · red ≥1s">
+          <Card title="Response time by endpoint" subtitle="Sorted by sampled request count · green <100ms · yellow <1s · red ≥1s">
             {data.by_endpoint.length === 0 ? (
               <Empty title="No requests recorded" message="The dashboard tracks HTTP requests automatically — wait for real traffic." />
             ) : (
@@ -55,7 +55,7 @@ export const Performance = () => {
                         {row.path}
                       </span>
                       <span className="text-[10px] text-[var(--color-text-faint)] tabular-nums shrink-0">
-                        {row.count}× hits
+                        {row.count}× sampled
                       </span>
                     </div>
                     <div className="grid grid-cols-4 gap-3 mt-2">

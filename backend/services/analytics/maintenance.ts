@@ -61,7 +61,11 @@ const runDailyAggregation = async (): Promise<void> => {
         COALESCE(SUM((payload->>'tokens_in')::bigint) FILTER (WHERE type = 'chat.completed'), 0)::bigint AS total_tokens_in,
         COALESCE(SUM((payload->>'tokens_out')::bigint) FILTER (WHERE type = 'chat.completed'), 0)::bigint AS total_tokens_out,
         COALESCE(SUM((payload->>'cost_usd')::numeric) FILTER (WHERE type = 'chat.completed'), 0) AS total_cost_usd,
-        COALESCE(COUNT(*) FILTER (WHERE level = 'error'), 0)::int AS total_errors,
+        COALESCE((
+          SELECT COUNT(*) FROM errors
+          WHERE last_seen >= (NOW() - INTERVAL '1 day')::date
+            AND last_seen <  (NOW())::date
+        ), 0)::int AS total_errors,
         0 AS total_requests,
         NOW() AS computed_at
       FROM events

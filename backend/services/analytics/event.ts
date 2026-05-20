@@ -52,9 +52,7 @@ export type EventType =
   | 'background.completed'
   | 'background.failed'
   | 'model.api_called'
-  | 'model.api_failed'
-  // Errors
-  | 'error.captured';
+  | 'model.api_failed';
 
 export type EventLevel = 'info' | 'warn' | 'error';
 

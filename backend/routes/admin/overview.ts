@@ -22,11 +22,11 @@ export const overviewRoute = async (_req: FastifyRequest, reply: FastifyReply) =
       sql`SELECT COUNT(*)::int AS n FROM events
           WHERE type = 'user.signed_up' AND ts >= CURRENT_DATE`,
       sql`SELECT COUNT(*)::int AS n FROM events
-          WHERE type = 'chat.sent' AND ts >= CURRENT_DATE`,
-      sql`SELECT COUNT(*)::int AS n FROM events
-          WHERE level = 'error' AND ts >= CURRENT_DATE`,
+          WHERE type = 'chat.sent' AND ts >= CURRENT_DATE AND user_id IS NOT NULL`,
+      sql`SELECT COUNT(*)::int AS n FROM errors
+          WHERE last_seen >= CURRENT_DATE`,
       sql`SELECT COALESCE(SUM((payload->>'cost_usd')::numeric), 0)::float AS n
-          FROM events WHERE type = 'chat.completed' AND ts >= CURRENT_DATE`,
+          FROM events WHERE type = 'chat.completed' AND ts >= CURRENT_DATE AND user_id IS NOT NULL`,
     ]);
 
     // ─── Yesterday's totals (for trend arrows) ───
@@ -43,15 +43,16 @@ export const overviewRoute = async (_req: FastifyRequest, reply: FastifyReply) =
       sql`SELECT COUNT(*)::int AS n FROM events
           WHERE type = 'chat.sent'
             AND ts >= CURRENT_DATE - INTERVAL '1 day'
-            AND ts <  CURRENT_DATE`,
-      sql`SELECT COUNT(*)::int AS n FROM events
-          WHERE level = 'error'
-            AND ts >= CURRENT_DATE - INTERVAL '1 day'
-            AND ts <  CURRENT_DATE`,
+            AND ts <  CURRENT_DATE
+            AND user_id IS NOT NULL`,
+      sql`SELECT COUNT(*)::int AS n FROM errors
+          WHERE last_seen >= CURRENT_DATE - INTERVAL '1 day'
+            AND last_seen <  CURRENT_DATE`,
       sql`SELECT COALESCE(SUM((payload->>'cost_usd')::numeric), 0)::float AS n
           FROM events WHERE type = 'chat.completed'
             AND ts >= CURRENT_DATE - INTERVAL '1 day'
-            AND ts <  CURRENT_DATE`,
+            AND ts <  CURRENT_DATE
+            AND user_id IS NOT NULL`,
     ]);
 
     // ─── 7-day sparkline series (one row per day, last 7 days) ───
@@ -69,11 +70,11 @@ export const overviewRoute = async (_req: FastifyRequest, reply: FastifyReply) =
         COALESCE((SELECT COUNT(DISTINCT user_id)::int FROM events
           WHERE type = 'chat.sent' AND ts::date = d.day AND user_id IS NOT NULL), 0) AS dau,
         COALESCE((SELECT COUNT(*)::int FROM events
-          WHERE type = 'chat.sent' AND ts::date = d.day), 0) AS messages,
-        COALESCE((SELECT COUNT(*)::int FROM events
-          WHERE level = 'error' AND ts::date = d.day), 0) AS errors,
+          WHERE type = 'chat.sent' AND ts::date = d.day AND user_id IS NOT NULL), 0) AS messages,
+        COALESCE((SELECT COUNT(*)::int FROM errors
+          WHERE last_seen::date = d.day), 0) AS errors,
         COALESCE((SELECT SUM((payload->>'cost_usd')::numeric)::float FROM events
-          WHERE type = 'chat.completed' AND ts::date = d.day), 0) AS cost
+          WHERE type = 'chat.completed' AND ts::date = d.day AND user_id IS NOT NULL), 0) AS cost
       FROM days d
       ORDER BY d.day
     `;

@@ -34,23 +34,23 @@ export const Users = () => {
       {/* Headline numbers */}
       <div className="grid grid-cols-3 gap-3 lg:gap-4 mb-6 lg:mb-8 rise-in">
         <BigStat
-          label="Monthly active"
+          label="Active users"
           value={stats.data ? fmtNumber(stats.data.mau) : '—'}
-          hint="Distinct users in the last 30 days"
+          hint="Distinct users who sent at least one message in the last 30 days"
         />
         <BigStat
-          label="Active 30d"
-          value={top.data ? fmtNumber(top.data.users.length) : '—'}
-          hint="Users who sent ≥1 message in 30 days"
+          label="Messages 30d"
+          value={stats.data ? fmtNumber(stats.data.total_messages) : '—'}
+          hint="Total user messages sent in the last 30 days"
         />
         <BigStat
           label="Avg msgs/user"
           value={
-            top.data && top.data.users.length > 0
-              ? (top.data.users.reduce((s, u) => s + u.messages, 0) / top.data.users.length).toFixed(1)
+            stats.data && stats.data.mau > 0
+              ? (stats.data.total_messages / stats.data.mau).toFixed(1)
               : '—'
           }
-          hint="Average messages per active user"
+          hint="Total 30-day messages divided by active users"
         />
       </div>
 
@@ -79,7 +79,7 @@ export const Users = () => {
 
       {/* Top users */}
       <div className="rise-in rise-in-3">
-        <Card title="Top users" subtitle="Sorted by messages sent · last 30 days">
+        <Card title="Top users" subtitle="Top 20 users sorted by messages sent · last 30 days">
           {top.loading && !top.data && <Loading />}
           {top.data && top.data.users.length === 0 && <Empty title="No active users yet" />}
           {top.data && top.data.users.length > 0 && (

@@ -5,14 +5,11 @@
 // the hosted collector so it lands in the Neon `events` table via
 // writer.ts / buffer.ts.
 //
-// POST /api/analytics/errors — companion endpoint for errors specifically.
-// Local forwarders batch-dedupe same-fingerprint errors in memory and POST
-// { errors: [{fingerprint, message, stack?, route?, metadata?, count, last_seen}] }.
-// Hosted upserts into the `errors` table with count += EXCLUDED.count in a
-// single round trip. This keeps incident bursts (100 users × 10k errors)
-// from inflating the events table — the errors table already dedupes by
-// fingerprint, and this path stops the local-forwarder from wrapping each
-// capture as an event.
+// POST /api/analytics/errors — legacy local-error endpoint.
+// Production error analytics intentionally come only from the hosted backend's
+// errorTracker. This route still authenticates old local clients, but ignores
+// the payload so local desktop/runtime failures do not pollute production
+// error counts.
 //
 // Auth: Bearer JWT (same HOSTED_JWT_SECRET the local-token endpoint uses).
 // The local backend attaches its JWT on every batch POST; hosted verifies
@@ -21,7 +18,6 @@
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { dispatchEvent } from '../services/analytics/collector.js';
-import { writeErrorBatch, type IngestedErrorRow } from '../services/analytics/writer.js';
 import { verifyLocalToken } from '../auth/jwtKeys.js';
 import { createLogger } from '../utils/logger.js';
 import type { PendingEvent } from '../services/analytics/event.js';
@@ -29,7 +25,6 @@ import type { PendingEvent } from '../services/analytics/event.js';
 const log = createLogger('ANALYTICS-INGEST');
 
 const MAX_BATCH_SIZE = 500;
-const MAX_ERROR_BATCH_SIZE = 500;
 
 const readBearer = (req: FastifyRequest): string | null => {
   const header = req.headers.authorization;
@@ -100,45 +95,7 @@ export const analyticsErrorsRoute = async (
     return reply.code(401).send({ error: 'Invalid or expired token' });
   }
 
-  const rawErrors = Array.isArray(req.body?.errors) ? req.body.errors : [];
-  if (rawErrors.length === 0) {
-    return { accepted: 0 };
-  }
-  if (rawErrors.length > MAX_ERROR_BATCH_SIZE) {
-    return reply.code(413).send({ error: `Batch exceeds ${MAX_ERROR_BATCH_SIZE} errors` });
-  }
-
-  const rows: IngestedErrorRow[] = [];
-  for (const raw of rawErrors) {
-    if (!raw || typeof raw !== 'object') continue;
-    const e = raw as Record<string, unknown>;
-    if (typeof e.fingerprint !== 'string' || typeof e.message !== 'string') continue;
-
-    const lastSeenValue = e.last_seen;
-    const lastSeen = typeof lastSeenValue === 'string' || typeof lastSeenValue === 'number'
-      ? new Date(lastSeenValue)
-      : lastSeenValue instanceof Date
-        ? lastSeenValue
-        : new Date();
-
-    rows.push({
-      fingerprint: e.fingerprint,
-      message: e.message,
-      stack: typeof e.stack === 'string' ? e.stack : null,
-      route: typeof e.route === 'string' ? e.route : null,
-      metadata: (e.metadata && typeof e.metadata === 'object')
-        ? (e.metadata as Record<string, unknown>)
-        : undefined,
-      count: typeof e.count === 'number' && e.count > 0 ? e.count : 1,
-      last_seen: lastSeen,
-    });
-  }
-
-  if (rows.length === 0) {
-    return { accepted: 0 };
-  }
-
-  await writeErrorBatch(rows);
-  log.debug(`Ingested ${rows.length} error rows for user ${claims.slug}`);
-  return { accepted: rows.length };
+  const ignored = Array.isArray(req.body?.errors) ? req.body.errors.length : 0;
+  log.debug(`Ignored ${ignored} forwarded local error rows for user ${claims.slug}`);
+  return { accepted: 0, ignored };
 };

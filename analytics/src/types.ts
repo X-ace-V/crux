@@ -48,14 +48,6 @@ export interface ErrorRow {
 
 export interface ErrorDetailResponse {
   error: ErrorRow & { stack: string | null; metadata: Record<string, unknown> }
-  recent_occurrences: Array<{
-    id: number
-    ts: string
-    user_id: string | null
-    session_id: string | null
-    request_id: string | null
-    payload: Record<string, unknown>
-  }>
 }
 
 export interface ErrorListResponse {
@@ -68,6 +60,7 @@ export interface UserStatsResponse {
   dau_series: Array<{ day: string; dau: number }>
   signups_series: Array<{ day: string; signups: number }>
   mau: number
+  total_messages: number
 }
 
 export interface TopUserRow {

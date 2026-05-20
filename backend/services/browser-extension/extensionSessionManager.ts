@@ -356,6 +356,14 @@ async function performWarmup(
     if (!resumed) {
       await createOpencodeSession(sessionState, 'Browser Extension Session');
 
+      event.record('session.created', {
+        mode: 'extension',
+        source: 'extension',
+      }, {
+        user_id: extensionSession.userId,
+        session_id: sessionId,
+      });
+
       if (sessionState.opencodeSession) {
         const prompt = generateBrowserSystemPrompt(model, provider);
         await sessionState.client!.session.prompt({

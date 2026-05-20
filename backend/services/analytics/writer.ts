@@ -24,62 +24,6 @@ import type { HttpRecord } from './httpTracker.js';
 
 const log = createLogger('ANALYTICS');
 
-/**
- * Batch-upsert a pre-deduplicated list of error occurrences into the `errors`
- * table in one round trip. Used by the /api/analytics/errors ingest endpoint
- * so local-bundled backends can forward a bucket of { fingerprint, count }
- * tuples during incident bursts — the single upsert increments errors.count
- * by the reported count per fingerprint, so 10k same-fingerprint captures on
- * a local backend land as one row mutation on hosted.
- *
- * Does NOT emit Discord alerts (batch ingest is typically high-volume field
- * errors; per-first-occurrence alerts still fire on direct hosted captures
- * via writeErrorRow).
- */
-export interface IngestedErrorRow {
-  fingerprint: string;
-  message: string;
-  stack?: string | null;
-  route?: string | null;
-  metadata?: Record<string, unknown>;
-  count: number;
-  last_seen: Date;
-}
-
-export const writeErrorBatch = async (rows: IngestedErrorRow[]): Promise<void> => {
-  if (rows.length === 0) return;
-  const sql = getAnalyticsClient();
-  if (!sql) return;
-
-  try {
-    const fingerprints = rows.map((r) => r.fingerprint);
-    const messages     = rows.map((r) => r.message);
-    const stacks       = rows.map((r) => r.stack ?? null);
-    const routes       = rows.map((r) => r.route ?? null);
-    const metadatas    = rows.map((r) => JSON.stringify(r.metadata ?? {}));
-    const counts       = rows.map((r) => Math.max(1, Math.floor(r.count)));
-    const lastSeens    = rows.map((r) => r.last_seen.toISOString());
-
-    await sql`
-      INSERT INTO errors (fingerprint, message, stack, route, metadata, count, last_seen)
-      SELECT * FROM UNNEST(
-        ${fingerprints}::text[],
-        ${messages}::text[],
-        ${stacks}::text[],
-        ${routes}::text[],
-        ${metadatas}::jsonb[],
-        ${counts}::integer[],
-        ${lastSeens}::timestamptz[]
-      )
-      ON CONFLICT (fingerprint) DO UPDATE
-      SET count = errors.count + EXCLUDED.count,
-          last_seen = GREATEST(errors.last_seen, EXCLUDED.last_seen)
-    `;
-  } catch (err) {
-    log.error('writeErrorBatch failed:', (err as Error)?.message || err);
-  }
-};
-
 const writeErrorRow = async (
   fingerprint: string,
   err: Error,
@@ -107,6 +51,26 @@ const writeErrorRow = async (
     `;
 
     const isNew = result[0]?.is_new === true;
+
+    if (context.user_id) {
+      await sql`
+        INSERT INTO error_users (fingerprint, user_id, last_seen, count)
+        VALUES (${fingerprint}, ${context.user_id}, NOW(), 1)
+        ON CONFLICT (fingerprint, user_id) DO UPDATE
+        SET count = error_users.count + 1,
+            last_seen = NOW()
+      `;
+
+      await sql`
+        UPDATE errors
+        SET affected_users = (
+          SELECT COUNT(*)::int
+          FROM error_users
+          WHERE error_users.fingerprint = ${fingerprint}
+        )
+        WHERE fingerprint = ${fingerprint}
+      `;
+    }
 
     if (isNew) {
       void sendDiscordAlert({

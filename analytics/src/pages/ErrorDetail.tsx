@@ -5,9 +5,8 @@ import { useApi } from '../hooks/useApi'
 import { apiPost } from '../lib/api'
 import { PageHeader } from '../components/PageHeader'
 import { Card } from '../components/Card'
-import { Loading, ErrorMessage, Empty } from '../components/Empty'
-import { UserAvatar } from '../components/UserAvatar'
-import { fmtDateTime, fmtRelative } from '../lib/format'
+import { Loading, ErrorMessage } from '../components/Empty'
+import { fmtDateTime } from '../lib/format'
 import type { ErrorDetailResponse } from '../types'
 
 export const ErrorDetail = () => {
@@ -135,39 +134,6 @@ export const ErrorDetail = () => {
               </Card>
             )}
 
-            <Card title="Recent occurrences" subtitle={`${data.recent_occurrences.length} most recent triggers of this error`}>
-              {data.recent_occurrences.length === 0 ? (
-                <Empty title="No occurrence records" message="The error was logged but its individual events were not retained." />
-              ) : (
-                <ul className="divide-y divide-[var(--color-divider)]">
-                  {data.recent_occurrences.map((occ) => (
-                    <li key={occ.id} className="px-5 lg:px-6 py-3 flex items-center gap-4">
-                      {occ.user_id ? (
-                        <UserAvatar id={occ.user_id} size={26} />
-                      ) : (
-                        <div className="w-[26px] h-[26px] rounded-full bg-[var(--color-surface-hi)]" />
-                      )}
-                      <div className="flex-1 min-w-0">
-                        <div className="text-[12px] text-[var(--color-text)]">
-                          {fmtDateTime(occ.ts)}
-                        </div>
-                        {occ.user_id && (
-                          <Link
-                            to={`/users/${occ.user_id}`}
-                            className="text-[10px] text-[var(--color-text-faint)] font-mono hover:text-[var(--color-accent)] truncate block max-w-[400px]"
-                          >
-                            {occ.user_id}
-                          </Link>
-                        )}
-                      </div>
-                      <span className="text-[10px] text-[var(--color-text-faint)] tabular-nums shrink-0">
-                        {fmtRelative(occ.ts)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
           </div>
         </>
       )}

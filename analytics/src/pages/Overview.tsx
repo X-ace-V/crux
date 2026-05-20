@@ -71,13 +71,13 @@ export const Overview = () => {
             <div className="rise-in rise-in-4">
               <StatCard
                 icon={AlertTriangle}
-                label="Errors today"
+                label="Error groups"
                 value={fmtNumber(data.today.errors)}
                 current={data.today.errors}
                 previous={data.yesterday.errors}
                 invertTrend
                 sparkline={data.sparkline.map((d) => d.errors)}
-                hint="Caught exceptions, failed requests, and other backend errors. Lower is better."
+                hint="Unique production server error groups seen today. Lower is better."
                 tint={data.today.errors > 0 ? 'error' : 'default'}
               />
             </div>
@@ -122,7 +122,7 @@ export const Overview = () => {
             }
           >
             {data.recent_errors.length === 0 ? (
-              <AllClear message="No unresolved errors in the last 5 days. Your app is healthy." />
+              <AllClear message="No unresolved production error groups. Your app is healthy." />
             ) : (
               <ul className="divide-y divide-[var(--color-divider)]">
                 {data.recent_errors.map((err) => (

@@ -1,6 +1,6 @@
 // services/analytics/errorTracker.ts
-// Public API for error capture. Computes a stable fingerprint (sha256 of message +
-// top stack frames) and dispatches to the registered sink.
+// Public API for error capture. Computes a stable fingerprint (sha256 of route +
+// message + top stack frames) and dispatches to the registered sink.
 //
 // The actual database write + Discord webhook fires from writer.ts (hosted only).
 // On local, forwarder.ts receives the dispatch and forwards to hosted.
@@ -22,10 +22,11 @@ export interface ErrorContext {
   metadata?: Record<string, unknown>;
 }
 
-const fingerprintError = (err: Error): string => {
+const fingerprintError = (err: Error, route?: string): string => {
   const message = err.message || 'Unknown error';
   const stackLines = (err.stack || '').split('\n').slice(1, 4).join('\n');
-  return crypto.createHash('sha256').update(`${message}\n${stackLines}`).digest('hex').slice(0, 16);
+  const routePart = route || 'unknown-route';
+  return crypto.createHash('sha256').update(`${routePart}\n${message}\n${stackLines}`).digest('hex').slice(0, 16);
 };
 
 /**
@@ -105,7 +106,7 @@ const isNonSystemError = (err: unknown): boolean => {
 
 const capture = (err: Error | unknown, context: ErrorContext = {}): string => {
   const error = err instanceof Error ? err : new Error(stringifyUnknown(err));
-  const fingerprint = fingerprintError(error);
+  const fingerprint = fingerprintError(error, context.route);
   if (isNonSystemError(err)) return fingerprint;  // filter benign noise before dispatch
   void dispatchError(fingerprint, error, context);
   return fingerprint;
