@@ -30,25 +30,45 @@ jobs:
 
     steps:
       - name: Checkout frontend
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           path: crux-frontend-rebrand/frontend
 
       - name: Checkout backend
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: X-ace-V/opencode-cowork
           path: opencode-cowork
           token: ${{ secrets.GH_TOKEN }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            crux-frontend-rebrand/frontend/package-lock.json
+            opencode-cowork/backend/package-lock.json
+
+      - name: Configure npm network retries
+        shell: bash
+        run: |
+          npm config set fetch-retries 5
+          npm config set fetch-retry-factor 2
+          npm config set fetch-retry-mintimeout 20000
+          npm config set fetch-retry-maxtimeout 120000
 
       - name: Install backend dependencies
         working-directory: opencode-cowork/backend
-        run: npm ci
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            npm ci && exit 0
+            echo "::warning::backend npm ci attempt $attempt failed; retrying after backoff"
+            sleep $((attempt * 20))
+          done
+          echo "::error::backend npm ci failed after 3 attempts"
+          exit 1
         env:
           # Backend's postinstall runs `prisma generate`, which now requires
           # DATABASE_URL to even parse its config. The local Electron bundle
@@ -58,7 +78,15 @@ jobs:
 
       - name: Install frontend dependencies
         working-directory: crux-frontend-rebrand/frontend
-        run: npm ci
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            npm ci && exit 0
+            echo "::warning::frontend npm ci attempt $attempt failed; retrying after backoff"
+            sleep $((attempt * 20))
+          done
+          echo "::error::frontend npm ci failed after 3 attempts"
+          exit 1
 
       # electron-builder downloads NSIS / app-builder / electron binaries from
       # GitHub releases on first build and stashes them in a per-OS cache dir.
@@ -67,7 +95,7 @@ jobs:
       # nsis-resources-3.4.1.7z). Only the path matching the runner OS exists;
       # actions/cache silently ignores the others.
       - name: Cache electron-builder downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cache/electron-builder
