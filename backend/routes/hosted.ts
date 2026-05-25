@@ -22,6 +22,7 @@ import { registerChannelRoutes } from './channels.js';
 import { registerChannelBridgeRoutes } from './channels/bridge.js';
 import { registerPairRoutes } from './pair.js';
 import { registerBillingRoutes } from './billing.js';
+import { registerLandingPurchaseRoutes } from './landingPurchase.js';
 import { telegramAuthEntryRoute } from './telegramAuthEntry.js';
 import { authCallbackPageRoute } from './authCallbackPage.js';
 import { rl } from '../middleware/rateLimit.js';
@@ -60,6 +61,7 @@ export const registerHostedRoutes = (fastify: FastifyInstance): void => {
 
   // ── Billing (Dodo checkout + webhook) ──
   registerBillingRoutes(fastify);
+  registerLandingPurchaseRoutes(fastify);
 
   // ── Browser-facing auth pages (public paths, not /api/*) ──
   // /auth/callback is the universal post-authorization landing for every flow

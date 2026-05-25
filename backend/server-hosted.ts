@@ -119,6 +119,13 @@ const isBillingWebhookRoute = (requestUrl: string): boolean => {
     || requestUrl.startsWith('/api/billing/webhooks/dodo?');
 };
 
+const isLandingPurchaseRoute = (requestUrl: string): boolean => {
+  if (requestUrl === '/api/landing/purchase/start' || requestUrl.startsWith('/api/landing/purchase/start?')) return true;
+  if (requestUrl === '/api/landing/purchase/verify' || requestUrl.startsWith('/api/landing/purchase/verify?')) return true;
+  if (requestUrl === '/api/landing/purchase/status' || requestUrl.startsWith('/api/landing/purchase/status?')) return true;
+  return false;
+};
+
 const isPairBootstrapRoute = (requestUrl: string): boolean => {
   // /api/pair/start creates a pending pairing (no user context — the pairingId
   // IS the capability); /api/pair/poll is the extension's long-poll, keyed by
@@ -143,6 +150,7 @@ const shouldRequireApiAuth = (requestUrl: string): boolean => {
   if (isHealthRoute(requestUrl)) return false;       // liveness probe (Electron spawner + hosted uptime)
   if (isPairBootstrapRoute(requestUrl)) return false; // pairing start/poll - gated by pairingId, not auth
   if (isBillingWebhookRoute(requestUrl)) return false; // Dodo webhook - HMAC-authenticated inside handler
+  if (isLandingPurchaseRoute(requestUrl)) return false; // public landing purchase flow - OTP/payment gated
   return true;
 };
 

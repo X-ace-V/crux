@@ -23,6 +23,11 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { prisma } from '../lib/prisma.js';
 import { verifyDodoWebhookSignature } from './dodoClient.js';
+import {
+  applyLandingPaymentReversal,
+  applyLandingPaymentSucceeded,
+  normalizePurchaseEmail,
+} from './prepaidPurchase.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('BILLING-WEBHOOK');
@@ -108,11 +113,28 @@ export const billingWebhookRoute = async (
       const data = event.data ?? {};
       const paymentId = data.payment_id;
       const userId = data.metadata?.cruxUserId;
+      const landingEmail = data.metadata?.landingEmail || data.customer?.email;
 
       if (event.type === EVENT_PAYMENT_SUCCEEDED) {
-        if (!paymentId || !userId) {
-          log.warn(`payment.succeeded missing paymentId or metadata.cruxUserId`);
+        if (!paymentId) {
+          log.warn(`payment.succeeded missing paymentId`);
           return { skipped: true, reason: 'missing_fields' };
+        }
+
+        if (!userId && landingEmail) {
+          return applyLandingPaymentSucceeded(tx, {
+            email: normalizePurchaseEmail(landingEmail),
+            paymentId,
+            amount: data.total_amount ?? 0,
+            currency: data.currency ?? 'USD',
+            invoiceUrl: data.invoice_url ?? null,
+            rawEvent: event,
+          });
+        }
+
+        if (!userId) {
+          log.warn(`payment.succeeded missing metadata.cruxUserId or landingEmail`);
+          return { skipped: true, reason: 'missing_owner' };
         }
 
         // Defensive: confirm the user still exists (protects against deleted
@@ -176,6 +198,8 @@ export const billingWebhookRoute = async (
             data: { paidAt: null },
           });
         }
+        const landingReversal = await applyLandingPaymentReversal(tx, paymentId, newStatus, event);
+        if (landingReversal && !existing) return landingReversal;
         return { applied: newStatus };
       }
 

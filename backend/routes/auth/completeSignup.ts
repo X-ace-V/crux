@@ -9,6 +9,7 @@ import { warmMostRecentSessionForUser } from '../../services/browser-extension/e
 import { createLogger } from '../../utils/logger.js';
 import { validatePasswordStrength } from './passwordValidation.js';
 import { consumeCompletionToken } from './emailVerification.js';
+import { claimPrepaidPurchaseForUser } from '../../payments/prepaidPurchase.js';
 
 const log = createLogger('SIGNUP-COMPLETE');
 
@@ -95,6 +96,7 @@ export const registerCompleteSignupRoute = (fastify: FastifyInstance): void => {
       // ── 2. Mark verified ──
       // Completion token proves the email was confirmed.
       await prisma.user.update({ where: { id: userId }, data: { emailVerified: true } });
+      await claimPrepaidPurchaseForUser(userId, email);
 
       // ── 3. Kill the sign-up's session ──
       // Better-Auth caches user data (including emailVerified) inside the session

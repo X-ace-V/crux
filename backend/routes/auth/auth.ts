@@ -18,9 +18,6 @@ import { warmMostRecentSessionForUser } from '../../services/browser-extension/e
 import { signLocalToken } from '../../auth/jwtKeys.js';
 import { mintBridge, consumeBridge } from '../../auth/signinBridge.js';
 import { getPublicBackendUrl } from '../../utils/publicBackendUrl.js';
-import { isEmailAllowed } from '../../auth/betaAllowlist.js';
-
-const NOT_BETA_TESTER_MESSAGE = "This email isn't on the closed-beta list. Please contact us if you should have access.";
 
 const log = createLogger('AUTH');
 
@@ -49,11 +46,6 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
       }
 
       const normalizedEmail = email.toLowerCase().trim();
-
-      if (!isEmailAllowed(normalizedEmail)) {
-        log.info(`Blocked signup attempt from non-beta email: ${normalizedEmail}`);
-        return reply.status(403).send({ code: 'NOT_BETA_TESTER', message: NOT_BETA_TESTER_MESSAGE });
-      }
 
       const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
 

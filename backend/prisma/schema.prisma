@@ -88,6 +88,28 @@ model Payment {
   @@map("payments")
 }
 
+// Purchase completed on the public landing page before a Crux account exists.
+// The verified email later claims this during signup, at which point we create
+// the normal Payment row and set User.paidAt.
+model PrepaidPurchase {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  dodoPaymentId  String?   @unique @map("dodo_payment_id")
+  amount         Int       @default(0)
+  currency       String    @default("USD")
+  status         String    @default("pending") // 'checkout_created' | 'paid' | 'claimed' | 'refunded' | 'disputed'
+  invoiceUrl     String?   @map("invoice_url")
+  rawEvent       Json?     @map("raw_event")
+  claimedUserId  String?   @map("claimed_user_id")
+  claimedAt      DateTime? @map("claimed_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@index([claimedUserId])
+  @@map("prepaid_purchases")
+}
+
 // Webhook idempotency guard. Dodo retries events up to 72h; this table's
 // UNIQUE constraint on eventId is what prevents double-processing. The
 // webhook handler's first action inside its transaction is to INSERT here;
