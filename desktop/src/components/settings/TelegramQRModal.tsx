@@ -82,7 +82,7 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
           }
         } catch (err: unknown) {
           setStatus("error");
-          setError(extractErrorMessage(err, "Failed to start Telegram bot. Check TELEGRAM_BOT_TOKEN in the backend .env."));
+          setError(extractErrorMessage(err, "Failed to start Telegram bot. Please try again."));
           return;
         }
       }

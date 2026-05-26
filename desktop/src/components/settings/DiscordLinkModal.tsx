@@ -65,7 +65,7 @@ const DiscordLinkModal = ({ isOpen, onClose, onConnected }: DiscordLinkModalProp
           await channelsApi.post("/channels/discord/connect");
         } catch {
           setStatus("bot_offline");
-          setError("Discord bot is not configured. Add DISCORD_BOT_TOKEN to your .env file.");
+          setError("Discord bot is not available. Please try again.");
           return;
         }
       }

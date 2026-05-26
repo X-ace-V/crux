@@ -44,7 +44,11 @@ import AddCustomMCPModal from "./AddCustomMCPModal";
 import EditCustomMCPModal from "./EditCustomMCPModal";
 import CustomMCPRow from "./CustomMCPRow";
 import GoogleConnectModal from "./GoogleConnectModal";
-import GoogleSetupGuideSheet from "./GoogleSetupGuideSheet";
+import ConnectorSetupGuideSheet from "./ConnectorSetupGuideSheet";
+import googleGuideUrl from "../../content/google-setup-guide.md?url";
+import whatsappGuideUrl from "../../content/whatsapp-setup-guide.md?url";
+import telegramGuideUrl from "../../content/telegram-setup-guide.md?url";
+import discordGuideUrl from "../../content/discord-setup-guide.md?url";
 
 // Labels for the per-service rows under the Google card. Order matters: this
 // is the order users see in the UI.
@@ -147,6 +151,43 @@ const MCP_ICONS: Record<string, { icon: string; iconDark?: string; bg?: string; 
   remotion: { icon: RemotionIcon },
 };
 
+type ConnectorGuideId = 'google' | 'whatsapp' | 'telegram' | 'discord';
+
+const CONNECTOR_GUIDES: Record<
+  ConnectorGuideId,
+  {
+    title: string;
+    markdownUrl: string;
+    subtitle: string;
+    ariaLabel: string;
+  }
+> = {
+  google: {
+    title: 'Setup Guide',
+    markdownUrl: googleGuideUrl,
+    subtitle: 'Set up your Google OAuth client.',
+    ariaLabel: 'Google Workspace Setup Guide',
+  },
+  whatsapp: {
+    title: 'Setup Guide',
+    markdownUrl: whatsappGuideUrl,
+    subtitle: 'Pair WhatsApp as a linked device.',
+    ariaLabel: 'WhatsApp Setup Guide',
+  },
+  telegram: {
+    title: 'Connect Guide',
+    markdownUrl: telegramGuideUrl,
+    subtitle: 'Link Telegram to the Crux bot.',
+    ariaLabel: 'Telegram Setup Guide',
+  },
+  discord: {
+    title: 'Connect Guide',
+    markdownUrl: discordGuideUrl,
+    subtitle: 'Authorize Discord for the Crux bot.',
+    ariaLabel: 'Discord Setup Guide',
+  },
+};
+
 const ConnectorsSettings = () => {
   const { theme } = useTheme();
   const isDark = theme === "dark";
@@ -194,7 +235,7 @@ const ConnectorsSettings = () => {
 
   // Google Workspace BYOK
   const [showGoogleConnect, setShowGoogleConnect] = useState(false);
-  const [showGoogleGuide, setShowGoogleGuide] = useState(false);
+  const [activeGuide, setActiveGuide] = useState<ConnectorGuideId | null>(null);
   const [googleRedirectUri, setGoogleRedirectUri] = useState<string>('');
   const [googleExpanded, setGoogleExpanded] = useState(false);
   const [googleRechecking, setGoogleRechecking] = useState(false);
@@ -615,30 +656,39 @@ const ConnectorsSettings = () => {
                 WhatsApp
               </span>
             </div>
-            <button
-              onClick={async () => {
-                if (whatsappConnected) {
-                  setWhatsappDisconnecting(true);
-                  try {
-                    await channelsApi.post("/channels/whatsapp/disconnect");
-                    setWhatsappConnected(false);
-                    broadcastChannelsChanged();
-                    showToast("Disconnected", "error");
-                  } catch {}
-                  setWhatsappDisconnecting(false);
-                } else {
-                  setShowWhatsAppQR(true);
-                }
-              }}
-              disabled={whatsappDisconnecting}
-              className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
-                whatsappConnected
-                  ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
-                  : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
-              }`}
-            >
-              {whatsappDisconnecting ? "..." : whatsappConnected ? "Disconnect" : "Connect"}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setActiveGuide('whatsapp')}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-secondary dark:text-dark-text-secondary hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
+                title="Open Setup Guide"
+              >
+                Setup Guide
+              </button>
+              <button
+                onClick={async () => {
+                  if (whatsappConnected) {
+                    setWhatsappDisconnecting(true);
+                    try {
+                      await channelsApi.post("/channels/whatsapp/disconnect");
+                      setWhatsappConnected(false);
+                      broadcastChannelsChanged();
+                      showToast("Disconnected", "error");
+                    } catch {}
+                    setWhatsappDisconnecting(false);
+                  } else {
+                    setShowWhatsAppQR(true);
+                  }
+                }}
+                disabled={whatsappDisconnecting}
+                className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
+                  whatsappConnected
+                    ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
+                    : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
+                }`}
+              >
+                {whatsappDisconnecting ? "..." : whatsappConnected ? "Disconnect" : "Connect"}
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center justify-between py-3">
@@ -656,30 +706,39 @@ const ConnectorsSettings = () => {
                 Telegram
               </span>
             </div>
-            <button
-              onClick={async () => {
-                if (telegramLinked) {
-                  setTelegramUnlinking(true);
-                  try {
-                    await channelsApi.delete("/channels/telegram/link/me");
-                    setTelegramLinked(false);
-                    broadcastChannelsChanged();
-                    showToast("Disconnected", "error");
-                  } catch {}
-                  setTelegramUnlinking(false);
-                } else {
-                  setShowTelegramQR(true);
-                }
-              }}
-              disabled={telegramUnlinking}
-              className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
-                telegramLinked
-                  ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
-                  : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
-              }`}
-            >
-              {telegramUnlinking ? "..." : telegramLinked ? "Disconnect" : "Connect"}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setActiveGuide('telegram')}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-secondary dark:text-dark-text-secondary hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
+                title="Open Setup Guide"
+              >
+                Setup Guide
+              </button>
+              <button
+                onClick={async () => {
+                  if (telegramLinked) {
+                    setTelegramUnlinking(true);
+                    try {
+                      await channelsApi.delete("/channels/telegram/link/me");
+                      setTelegramLinked(false);
+                      broadcastChannelsChanged();
+                      showToast("Disconnected", "error");
+                    } catch {}
+                    setTelegramUnlinking(false);
+                  } else {
+                    setShowTelegramQR(true);
+                  }
+                }}
+                disabled={telegramUnlinking}
+                className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
+                  telegramLinked
+                    ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
+                    : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
+                }`}
+              >
+                {telegramUnlinking ? "..." : telegramLinked ? "Disconnect" : "Connect"}
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center justify-between py-3">
@@ -697,30 +756,39 @@ const ConnectorsSettings = () => {
                 Discord
               </span>
             </div>
-            <button
-              onClick={async () => {
-                if (discordLinked) {
-                  setDiscordUnlinking(true);
-                  try {
-                    await channelsApi.delete("/channels/discord/link/me");
-                    setDiscordLinked(false);
-                    broadcastChannelsChanged();
-                    showToast("Disconnected", "error");
-                  } catch {}
-                  setDiscordUnlinking(false);
-                } else {
-                  setShowDiscordLink(true);
-                }
-              }}
-              disabled={discordUnlinking}
-              className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
-                discordLinked
-                  ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
-                  : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
-              }`}
-            >
-              {discordUnlinking ? "..." : discordLinked ? "Disconnect" : "Connect"}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setActiveGuide('discord')}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-secondary dark:text-dark-text-secondary hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
+                title="Open Setup Guide"
+              >
+                Setup Guide
+              </button>
+              <button
+                onClick={async () => {
+                  if (discordLinked) {
+                    setDiscordUnlinking(true);
+                    try {
+                      await channelsApi.delete("/channels/discord/link/me");
+                      setDiscordLinked(false);
+                      broadcastChannelsChanged();
+                      showToast("Disconnected", "error");
+                    } catch {}
+                    setDiscordUnlinking(false);
+                  } else {
+                    setShowDiscordLink(true);
+                  }
+                }}
+                disabled={discordUnlinking}
+                className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
+                  discordLinked
+                    ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
+                    : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
+                }`}
+              >
+                {discordUnlinking ? "..." : discordLinked ? "Disconnect" : "Connect"}
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -776,7 +844,7 @@ const ConnectorsSettings = () => {
                     <div className="flex items-center gap-2">
                       {isGoogle && (
                         <button
-                          onClick={() => setShowGoogleGuide(true)}
+                          onClick={() => setActiveGuide('google')}
                           className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-secondary dark:text-dark-text-secondary hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
                           title="Open Setup Guide"
                         >
@@ -895,7 +963,7 @@ const ConnectorsSettings = () => {
       <GoogleConnectModal
         isOpen={showGoogleConnect}
         onClose={() => { setShowGoogleConnect(false); setConnectingId(null); }}
-        onOpenGuide={() => setShowGoogleGuide(true)}
+        onOpenGuide={() => setActiveGuide('google')}
         onSaved={async () => {
           setShowGoogleConnect(false);
           // Keys saved — kick off OAuth immediately so the user sees the
@@ -915,11 +983,17 @@ const ConnectorsSettings = () => {
         }}
       />
 
-      <GoogleSetupGuideSheet
-        isOpen={showGoogleGuide}
-        onClose={() => setShowGoogleGuide(false)}
-        redirectUri={googleRedirectUri}
-      />
+      {activeGuide && (
+        <ConnectorSetupGuideSheet
+          isOpen={!!activeGuide}
+          onClose={() => setActiveGuide(null)}
+          title={CONNECTOR_GUIDES[activeGuide].title}
+          markdownUrl={CONNECTOR_GUIDES[activeGuide].markdownUrl}
+          subtitle={CONNECTOR_GUIDES[activeGuide].subtitle}
+          ariaLabel={CONNECTOR_GUIDES[activeGuide].ariaLabel}
+          replacements={{ REDIRECT_URI: googleRedirectUri }}
+        />
+      )}
 
       <EditCustomMCPModal
         isOpen={!!editingMcp}
