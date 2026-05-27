@@ -40,6 +40,8 @@ import {
 } from '../channels/channelProgress.js';
 
 const log = createLogger('MESSAGE');
+const isBootSessionId = (sessionId: string | null | undefined): boolean =>
+  !!sessionId && sessionId.startsWith('boot-');
 
 // Strip duplicate `{ui_card:X}` markers from a text part. Keeps the FIRST
 // occurrence of each marker id and removes any later occurrences. The model
@@ -223,6 +225,11 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
   const messageId: string = part.messageID;
   const partId: string = part.id;
   const sessionId = sessionState.sessionId;
+
+  if (isBootSessionId(sessionId)) {
+    log.debug(`Ignoring boot-session message part: ${messageId}`);
+    return;
+  }
 
   if (sessionState.messageRoles.get(messageId) === 'user') {
     return;
@@ -482,6 +489,10 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
   const info = properties.info;
   if (!info) return;
 
+  if (isBootSessionId(sessionState.sessionId)) {
+    return;
+  }
+
   if (info.id && info.role) {
     sessionState.messageRoles.set(info.id, info.role);
   }
@@ -544,6 +555,10 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
   }
 
   if (info.role === 'assistant' && info.time?.completed && info.id) {
+    if (sessionState.completedMessageIds.has(info.id)) {
+      return;
+    }
+    sessionState.completedMessageIds.add(info.id);
     markMessageComplete(info.id, sessionState);
 
     // Must capture now — nulled after logTokenDistribution() below
@@ -752,6 +767,7 @@ export const getCurrentAssistantMessageId = (sessionState: SessionState): string
 
 export const resetMessageTracking = (sessionState: SessionState): void => {
   sessionState.messageRoles.clear();
+  sessionState.completedMessageIds.clear();
   sessionState.currentAssistantMessageId = null;
   sessionState.mappingAttempted.clear();
   log.debug(`Message tracking reset for session ${sessionState.sessionId}`);

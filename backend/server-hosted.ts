@@ -284,14 +284,14 @@ const runBackgroundUserCatchUp = async (): Promise<void> => {
     return;
   }
 
-  const { runWithUserDb, closeDatabase } = await import('./services/storage/database.js');
+  const { runWithPinnedUserDb, closeDatabase } = await import('./services/storage/database.js');
   const { catchUpPendingSummaries } = await import('./services/ai/dailySummary.js');
 
   for (const username of activeUsernames) {
     const userDatabasePath = path.join(CRUX_DATA_DIR, username, USER_DATABASE_FILENAME);
     if (!fs.existsSync(userDatabasePath)) continue;
 
-    await runWithUserDb(username, () => catchUpPendingSummaries());
+    await runWithPinnedUserDb(username, () => catchUpPendingSummaries());
     closeDatabase(username);
     log.debug('Background catch-up complete for user');
   }
@@ -307,9 +307,9 @@ const runCatchUpForUser = async (username: string): Promise<void> => {
     const userDatabasePath = path.join(CRUX_DATA_DIR, username, USER_DATABASE_FILENAME);
     if (!fs.existsSync(userDatabasePath)) return;
 
-    const { runWithUserDb } = await import('./services/storage/database.js');
+    const { runWithPinnedUserDb } = await import('./services/storage/database.js');
     const { catchUpPendingSummaries } = await import('./services/ai/dailySummary.js');
-    await runWithUserDb(username, () => catchUpPendingSummaries());
+    await runWithPinnedUserDb(username, () => catchUpPendingSummaries());
     log.debug('First-login catch-up complete for user');
   } catch (err) {
     log.error('First-login catch-up failed:', err);

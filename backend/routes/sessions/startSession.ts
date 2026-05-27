@@ -10,8 +10,7 @@ import {
   canCreateNewSession,
   getSession as smGetSession,
 } from '../../services/session/sessionManager.js';
-import { globalState } from '../../state.js';
-import { startEventListener } from '../../listeners/index.js';
+import { globalState, type SessionState } from '../../state.js';
 import { generateSandboxSystemPrompt } from '../../services/session/systemPrompt.js';
 import { getAllProviderKeys } from '../../services/storage/apiKeys.js';
 import { getDynamicDefaults } from '../../config/modelConfig.js';
@@ -32,6 +31,21 @@ interface StartResult {
 // a broken state where follow-up /api/sessions/* requests would land before
 // the boot server was ready).
 const inFlightStarts = new Map<string, Promise<StartResult>>();
+
+const isBootSessionId = (sessionId: string): boolean => sessionId.startsWith('boot-');
+
+const findReusableSessionForUser = (userId: string): SessionState | null => {
+  for (const [sessionId, sessionState] of globalState.sessions) {
+    if (
+      !isBootSessionId(sessionId) &&
+      sessionState.userId === userId &&
+      !sessionState.isShuttingDown
+    ) {
+      return sessionState;
+    }
+  }
+  return null;
+};
 
 const performStart = async (userId: string, username: string): Promise<StartResult> => {
   ensureUserDataDir(username);
@@ -78,7 +92,6 @@ const performStart = async (userId: string, username: string): Promise<StartResu
   }
 
   globalState.bootSessionId = bootSessionId;
-  startEventListener(sessionState);
 
   return { sessionId: bootSessionId, username, alreadyActive: false };
 };
@@ -92,6 +105,11 @@ export const startSessionRoute = async (
 
   if (!userId || !username) {
     return reply.code(401).send({ error: 'Authentication required' });
+  }
+
+  const reusableSession = findReusableSessionForUser(userId);
+  if (reusableSession) {
+    return { sessionId: reusableSession.sessionId, username, alreadyActive: true };
   }
 
   // If a boot server already exists for this user, reuse it

@@ -29,6 +29,8 @@ import { onSessionIdle as channelOnSessionIdle } from '../channels/channelRouter
 import { createLogger } from '../utils/logger.js';
 import { event } from '../services/analytics/index.js';
 const log = createLogger('SESSION');
+const isBootSessionId = (sessionId: string | null | undefined): boolean =>
+  !!sessionId && sessionId.startsWith('boot-');
 
 export interface SessionStatusProperties {
   status?: any;
@@ -56,6 +58,10 @@ export const handleSessionStatus = (properties: SessionStatusProperties, session
   const status = properties.status || properties;
   log.debug(`(${sessionState.sessionId}): ${JSON.stringify(status)}`);
 
+  if (isBootSessionId(sessionState.sessionId)) {
+    return;
+  }
+
   // Stale diffs from previous turn must not bleed into a new session
   if (status === 'started' || status?.state === 'started') {
     sessionState.pendingDiffs = [];
@@ -78,11 +84,6 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
   }
   (sessionState as any)._idleSaving = true;
 
-  event.record('session.idle', {}, {
-    user_id: sessionState.userId,
-    session_id: sessionId,
-  });
-
   // Cancel any pending fetch-failed watchdog — OpenCode recovered naturally
   if (sessionState.fetchFailedWatchdog) {
     clearTimeout(sessionState.fetchFailedWatchdog);
@@ -91,6 +92,22 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
   // Same for the no-progress watchdog: idle means events flowed (or the prompt
   // ended) so the silence-detector is no longer needed.
   clearNoProgressWatchdog(sessionState);
+
+  if (isBootSessionId(sessionId)) {
+    log.debug(`Ignoring boot-session idle event: ${sessionId}`);
+    clearAllPendingMessages(sessionState);
+    clearAllMessageIdMappings(sessionState);
+    sessionState.pendingDiffs = [];
+    sessionState.wasCancelled = false;
+    sessionState.lastErrorDedupKey = null;
+    (sessionState as any)._idleSaving = false;
+    return;
+  }
+
+  event.record('session.idle', {}, {
+    user_id: sessionState.userId,
+    session_id: sessionId,
+  });
 
   if (sessionId) {
     const pendingMessageIds = getPendingMessageIds(sessionState);
@@ -180,6 +197,10 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
 export const handleSessionDiff = (properties: SessionDiffProperties, sessionState: SessionState): void => {
   const filePath = properties.path;
   const diffString = properties.diff;
+
+  if (isBootSessionId(sessionState.sessionId)) {
+    return;
+  }
 
   if (!filePath) {
     log.debug('File change: no path, skipping');
