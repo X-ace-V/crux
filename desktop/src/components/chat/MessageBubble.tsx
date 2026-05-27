@@ -47,15 +47,20 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
           )}
 
           {hasContent && (
-            <div className="
-              glass-surface
-              px-5 py-3 rounded-[20px] text-base font-family-satoshi
-              bg-accent-surface text-light-text-primary
-              dark:bg-accent-dark-surface dark:text-white
-              whitespace-pre-wrap
-            ">
-              {message.content}
-            </div>
+            <>
+              <div className="
+                glass-surface
+                px-5 py-3 rounded-[20px] text-base font-family-satoshi
+                bg-accent-surface text-light-text-primary
+                dark:bg-accent-dark-surface dark:text-white
+                whitespace-pre-wrap
+              ">
+                {message.content}
+              </div>
+              <div className="flex items-center justify-end px-1">
+                <CopyButton text={message.content} />
+              </div>
+            </>
           )}
         </div>
       </div>

@@ -55,6 +55,11 @@ const OverlayMessageBubble = ({ message, compact = true }: OverlayMessageBubbleP
             <p className="whitespace-pre-wrap wrap-break-word">{content}</p>
           </div>
         </div>
+        {message.content && (
+          <div className="overlay-copy-btn mt-1 flex items-center justify-end pr-1">
+            <CopyButton text={message.content} />
+          </div>
+        )}
       </div>
     );
   }
