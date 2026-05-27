@@ -159,6 +159,7 @@ const performSoftShutdown = async () => {
 
   try {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
+      try { overlayWindow.webContents.send('overlay-deactivate', { reason: 'soft-shutdown' }); } catch { /* ignore */ }
       try { overlayWindow.destroy(); } catch { /* already gone */ }
     }
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -171,6 +172,13 @@ const performSoftShutdown = async () => {
   } finally {
     backendStopping = false;
   }
+};
+
+const hideOverlayWindow = (reason = 'hide') => {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return;
+  try { overlayWindow.webContents.send('overlay-deactivate', { reason }); } catch { /* ignore */ }
+  try { overlayWindow.setIgnoreMouseEvents(true, { forward: true }); } catch { /* ignore */ }
+  try { overlayWindow.hide(); } catch { /* ignore */ }
 };
 
 const ensureBackendStarted = async () => {
@@ -204,7 +212,7 @@ const focusMainWindow = async () => {
   // showOverlayFromBackground swap so tray "Open Crux" actually swaps to
   // the desktop UI instead of stacking it underneath the overlay.
   if (overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible()) {
-    overlayWindow.hide();
+    hideOverlayWindow('focus-main');
   }
   if (!mainWindow || mainWindow.isDestroyed()) {
     // Reopen-from-tray path: backend may have been stopped on the prior
@@ -240,7 +248,7 @@ const showOverlayFromBackground = async () => {
 
   // Toggle path: overlay is up → close it and bring main back.
   if (overlayWindow && !overlayWindow.isDestroyed() && overlayWindow.isVisible()) {
-    overlayWindow.hide();
+    hideOverlayWindow('shortcut-toggle');
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (!mainWindow.isVisible()) mainWindow.show();
       mainWindow.focus();
@@ -666,7 +674,7 @@ function createWindow() {
     e.preventDefault();
     mainWindow.hide();
     if (overlayWindow && !overlayWindow.isDestroyed()) {
-      try { overlayWindow.hide(); } catch { /* ignore */ }
+      hideOverlayWindow('main-close');
     }
     if (agentWorking) {
       // Defer destruction + backend stop until the active task finishes.
@@ -749,6 +757,9 @@ function createOverlayWindow() {
 
   overlayWindow.setIgnoreMouseEvents(true, { forward: true });
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  // Keep the overlay hidden from screenshots/screen recording. Deactivation
+  // cleanup stops capture-heavy modes before hide/show transitions so the
+  // protected full-screen transparent window is less likely to get stuck.
   overlayWindow.setContentProtection(true);
 
   if (isDev) {
@@ -772,7 +783,7 @@ function createOverlayWindow() {
   overlayWindow.on('close', (e) => {
     if (!app.isQuitting) {
       e.preventDefault();
-      overlayWindow.hide();
+      hideOverlayWindow('overlay-close');
     }
   });
 
@@ -1283,7 +1294,7 @@ ipcMain.on('set-overlay-mode', (_, enabled, payload) => {
   } else {
     const sessionId = payload?.sessionId || null;
     if (overlayWindow && !overlayWindow.isDestroyed()) {
-      overlayWindow.hide();
+      hideOverlayWindow('set-overlay-mode-false');
     }
     mainWindow.show();
     mainWindow.focus();

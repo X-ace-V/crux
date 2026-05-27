@@ -21,7 +21,8 @@ import { useOverlayBlur } from '../../hooks/useOverlayBlur';
 const OverlayRoot = () => {
   const { setOverlayMode } = useEnvironment();
   const { sessionId, messages, isAgentWorking } = useCowork();
-  const { isLive: liveActive, isCursorLocked } = useLiveAssistContext();
+  const liveAssist = useLiveAssistContext();
+  const { isLive: liveActive, isCursorLocked, stop: stopLiveAssist } = liveAssist;
   const [showResponseBox, setShowResponseBox] = useState(false);
   const prevMsgCountRef = useRef(messages.length);
 
@@ -108,6 +109,19 @@ const OverlayRoot = () => {
     }
     // No cleanup needed — overlay window is destroyed, not reused
   }, []);
+
+  // Native hide paths (global shortcut, tray, desktop switch, soft-close) do
+  // not unmount this React tree because the overlay window is kept warm.
+  // Explicitly stop capture-heavy Live Assist before the full-screen native
+  // overlay is hidden so audio/screen capture cannot keep running invisibly.
+  useEffect(() => {
+    const cleanup = window.electronAPI?.onOverlayDeactivate?.(() => {
+      void stopLiveAssist();
+      window.electronAPI?.stopScreenStream?.();
+      setShowResponseBox(false);
+    });
+    return () => cleanup?.();
+  }, [stopLiveAssist]);
 
   // Electron mouse forwarding — use a global approach with MutationObserver
   // to handle both static and dynamically added interactive elements (menus, dialogs)
