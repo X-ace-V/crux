@@ -145,7 +145,7 @@ If step 3 "succeeds" but step 4 shows no change: the click hit a dead proxy elem
 ### 4.2 Fill a form
 ```
 1. chrome_get_interactive_elements      # selectors for every input
-2. (optional) recall_about_user         # pull identity to avoid asking
+2. use visible memory context           # pull identity to avoid asking
 3. chrome_fill_or_select per field      # fill, do NOT submit
 4. chrome_screenshot                    # show user what you're about to submit
 5. Confirm with the user IF the submission is orange/red tier

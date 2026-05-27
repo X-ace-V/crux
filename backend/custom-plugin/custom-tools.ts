@@ -4,8 +4,7 @@
 import type { Plugin } from '@opencode-ai/plugin';
 import { imageMessageHook } from './image-tools.js';
 import { skillsTools } from './skills-tools.js';
-import { recallTool } from './recall-tool.js';
-import { memoryTools } from './memory-tools.js';
+import { markdownMemoryTools } from './markdown-memory-tools.js';
 import { generativeUiTools } from './generative-ui-tools.js';
 import { webSearchImagesTools } from './web-search-images.js';
 import { imageGenTools } from './image-gen-tools.js';
@@ -26,8 +25,7 @@ export const CustomToolsPlugin: Plugin = async () => {
   return {
     tool: {
       ...skillsTools,
-      ...recallTool,
-      ...memoryTools,
+      ...markdownMemoryTools,
       ...generativeUiTools,
       ...(hasTavilyKey ? webSearchImagesTools : {}),
       ...(hasImageGen ? imageGenTools : {}),

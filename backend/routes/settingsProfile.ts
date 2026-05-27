@@ -3,45 +3,31 @@
 // Three UI fields (Full name is NOT here — it's sourced from the account
 // record at signup and rendered read-only by the frontend):
 //
-//   - preferredName → mirror of identity/preferred_name. Auto-filled on load
-//     from whatever is in user_facts (chat-learned or previously saved).
-//     Saving overwrites.
+//   - preferredName → USER.md key "preferred_name".
 //
-//   - workFunction / personalPreferences → user-declared signals, stored
-//     under *.declared keys so they coexist with any chat-extracted
-//     equivalents instead of clobbering them. Both the declared and the
-//     learned values flow into the always-on core block, so the agent
-//     treats them as a union of signals.
+//   - workFunction / personalPreferences → USER.md keys "work_function" and
+//     "personal_preferences".
 //
-// Writes go through upsertUserFact (confidence 1.0, source_session null) so
-// the existing conflict-resolution + semantic-dedup logic handles everything.
-// Blank fields on save are a no-op — the settings page never deletes facts.
+// Profile settings write directly to USER.md. Blank fields remain a no-op.
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import {
-  getActiveFactByKey,
-  upsertUserFact,
-  type FactCategory,
-} from '../services/storage/database.js';
-import { buildFactEmbeddingText } from '../services/ai/factExtractor.js';
-import { generateEmbedding, getEmbeddingModelName } from '../services/ai/embeddings.js';
+  ensureMarkdownMemoryFiles,
+  getKeyedMarkdownMemoryEntry,
+  upsertKeyedMarkdownMemoryEntry,
+} from '../services/memory/markdownMemory.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('SETTINGS_PROFILE');
 
-// ── Field → (category, key) mapping ──
+// ── Field → USER.md key mapping ──
 // Kept in one place so the GET and PUT handlers never drift out of sync.
 
-interface ProfileFieldSpec {
-  category: FactCategory;
-  factKey: string;
-}
-
 const PROFILE_FIELDS = {
-  preferredName: { category: 'identity', factKey: 'preferred_name' },
-  workFunction: { category: 'identity', factKey: 'job.declared' },
-  personalPreferences: { category: 'workstyle', factKey: 'prefs.user_declared' },
-} as const satisfies Record<string, ProfileFieldSpec>;
+  preferredName: 'preferred_name',
+  workFunction: 'work_function',
+  personalPreferences: 'personal_preferences',
+} as const;
 
 type ProfileFieldName = keyof typeof PROFILE_FIELDS;
 
@@ -61,12 +47,10 @@ export const getSettingsProfileRoute = async (
   if (!username) return reply.code(401).send({ error: 'Authentication required' });
 
   try {
+    ensureMarkdownMemoryFiles(username);
     const entries = await Promise.all(
-      (Object.entries(PROFILE_FIELDS) as [ProfileFieldName, ProfileFieldSpec][]).map(
-        async ([field, spec]) => {
-          const fact = await getActiveFactByKey(spec.category, spec.factKey);
-          return [field, fact?.value ?? ''] as const;
-        },
+      (Object.entries(PROFILE_FIELDS) as [ProfileFieldName, string][]).map(
+        async ([field, key]) => [field, getKeyedMarkdownMemoryEntry(username, 'user', key) ?? ''] as const,
       ),
     );
 
@@ -110,30 +94,17 @@ export const putSettingsProfileRoute = async (
   };
 
   try {
-    const embeddingModel = getEmbeddingModelName();
     let writesAttempted = 0;
     let writesSucceeded = 0;
+    ensureMarkdownMemoryFiles(username);
 
-    for (const [field, spec] of Object.entries(PROFILE_FIELDS) as [ProfileFieldName, ProfileFieldSpec][]) {
+    for (const [field, key] of Object.entries(PROFILE_FIELDS) as [ProfileFieldName, string][]) {
       const value = sanitized[field];
       if (!value) continue; // Blank = no-op. Never deletes existing facts.
       writesAttempted += 1;
 
-      const embeddingText = buildFactEmbeddingText(spec.category, spec.factKey, value);
-      const embedded = await generateEmbedding(embeddingText).catch(() => null);
-
       try {
-        await upsertUserFact({
-          category: spec.category,
-          factKey: spec.factKey,
-          value,
-          confidence: 1.0,
-          sensitivity: 'normal',
-          sourceSession: null,
-          embedding: embedded?.vector ?? null,
-          embeddingModel: embedded ? embeddingModel : null,
-          embeddingDimensions: embedded?.dimensions ?? null,
-        });
+        upsertKeyedMarkdownMemoryEntry(username, 'user', key, value);
         writesSucceeded += 1;
       } catch (error) {
         log.warn(`Failed to upsert settings field ${field}:`, error);

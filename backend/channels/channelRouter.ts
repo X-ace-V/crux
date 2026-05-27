@@ -24,6 +24,7 @@ import {
 import { getProviderKeysForChannel } from '../services/storage/apiKeys.js';
 import { getDynamicDefaults } from '../config/modelConfig.js';
 import { generateSandboxSystemPrompt } from '../services/session/systemPrompt.js';
+import { buildMarkdownMemoryPrompt, ensureMarkdownMemoryFiles } from '../services/memory/markdownMemory.js';
 import { buildConversationReplay } from '../services/session/contextReplay.js';
 import {
   getFinalText,
@@ -667,6 +668,7 @@ const firePrompt = async (
 
   sessionState.currentProvider = provider;
   sessionState.currentModel = model;
+  ensureMarkdownMemoryFiles(sessionState.username);
 
   const userMessageId = `user-${Date.now()}`;
   const assistantMessageId = `assistant-${Date.now()}`;
@@ -750,6 +752,19 @@ const firePrompt = async (
   // Await the prompt — don't fire-and-forget. This ensures busySessions is
   // cleaned up correctly and drainPromptBuffer only runs after completion.
   log.info(`${tag} → opencode prompt() session=${sessionState.sessionId} parts=${promptParts.length}`);
+  const markdownMemoryPrompt = buildMarkdownMemoryPrompt(sessionState.username);
+  if (
+    markdownMemoryPrompt &&
+    sessionState.client &&
+    sessionState.opencodeSession?.id &&
+    sessionState.lastMarkdownMemoryPrompt !== markdownMemoryPrompt
+  ) {
+    await sessionState.client.session.prompt({
+      path: { id: sessionState.opencodeSession.id },
+      body: { noReply: true, parts: [{ type: 'text', text: markdownMemoryPrompt }] },
+    });
+    sessionState.lastMarkdownMemoryPrompt = markdownMemoryPrompt;
+  }
   // Arm before send so a silently-retrying provider SDK can't leave the
   // channel session hanging forever — first session event clears it.
   armNoProgressWatchdog(sessionState);

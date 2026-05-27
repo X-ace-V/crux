@@ -104,6 +104,7 @@ export interface SessionState {
   pendingMessageIds: Set<string>;
   sdkToDbMessageId: Map<string, string>;
   messageRoles: Map<string, string>;
+  completedMessageIds: Set<string>;
   currentAssistantMessageId: string | null;
   mappingAttempted: Set<string>;
   pendingDiffs: Array<{ path: string; diffString: string | undefined; timestamp: number }>;
@@ -127,6 +128,9 @@ export interface SessionState {
   // silently retrying a 429 (or otherwise wedged) and never surfaces info.error.
   // Without this the spinner runs forever from the user's POV.
   noProgressWatchdog: NodeJS.Timeout | null;
+  // Last Markdown memory block injected into this OpenCode session.
+  // Used to avoid appending identical memory snapshots on every turn.
+  lastMarkdownMemoryPrompt: string | null;
 }
 
 // ── Event Buffer (network resilience) ──
@@ -181,6 +185,7 @@ export const createSessionState = (
   pendingMessageIds: new Set(),
   sdkToDbMessageId: new Map(),
   messageRoles: new Map(),
+  completedMessageIds: new Set(),
   currentAssistantMessageId: null,
   mappingAttempted: new Set(),
   pendingDiffs: [],
@@ -192,6 +197,7 @@ export const createSessionState = (
   isShuttingDown: false,
   lastErrorDedupKey: null,
   noProgressWatchdog: null,
+  lastMarkdownMemoryPrompt: null,
 });
 
 export const globalState: GlobalState = {

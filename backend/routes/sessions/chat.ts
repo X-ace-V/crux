@@ -11,8 +11,7 @@ import {
 } from '../../services/storage/database.js';
 import { ensureUserDataDir } from '../../services/storage/storage.js';
 import { generateTitle } from '../../services/ai/titleGenerator.js';
-import { buildPersonalContext } from '../../services/ai/contextGate.js';
-import { extractFactsFromMessage } from '../../services/ai/factExtractor.js';
+import { buildMarkdownMemoryPrompt, ensureMarkdownMemoryFiles } from '../../services/memory/markdownMemory.js';
 import { getImageAsBase64, getUploadedImage } from '../upload.js';
 import type { ChatImage } from '../../types/routes.js';
 import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../../services/storage/apiKeys.js';
@@ -347,6 +346,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
   if (chatSlug) {
     ensureUserDataDir(chatSlug);
+    ensureMarkdownMemoryFiles(chatSlug);
     // DB context is already bound by the global onRequest hook (server.ts).
   }
 
@@ -372,6 +372,12 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         reassignSessionId(bootSession.sessionId, sessionId);
         activeState = smGetSession(sessionId)!;
         log.info(`Adopted boot server as session: ${sessionId} (folder: ${activeState.sandboxPath})`);
+
+        if (!activeState.eventAbortController) {
+          startEventListener(activeState).catch((err) => {
+            log.error(`Failed to start adopted boot listener for ${sessionId}:`, err);
+          });
+        }
 
         // Insert the DB row now so file-listing / ownership checks have a
         // user_id to verify against. Without this, /api/sessions/:id/files
@@ -626,26 +632,21 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       ? generateSandboxSystemPrompt(model, provider)
       : generateSystemPrompt(activeState.folderPath!, model, provider);
 
-    // Per-message personalization gate. Runs on EVERY user turn, not just the
-    // first. Always pulls the workstyle block (tiny, shapes response style),
-    // and only pulls personal facts + past-session gists when the message is
-    // semantically relevant — code tasks and generic questions produce zero
-    // personal injection so the context stays clean. Non-blocking on failure.
-    if (message?.trim()) {
-      const personalContext = await buildPersonalContext(message, activeState.folderPath).catch(() => null);
-      if (personalContext && personalContext.composed) {
-        currentSystemPrompt = `${currentSystemPrompt}\n\n${personalContext.composed}`;
+    const markdownMemoryPrompt = buildMarkdownMemoryPrompt(chatSlug);
+    if (markdownMemoryPrompt) {
+      currentSystemPrompt = `${currentSystemPrompt}\n\n${markdownMemoryPrompt}`;
+      if (
+        activeState.client &&
+        activeState.opencodeSession?.id &&
+        activeState.lastMarkdownMemoryPrompt !== markdownMemoryPrompt
+      ) {
+        await activeState.client.session.prompt({
+          path: { id: activeState.opencodeSession.id },
+          body: { noReply: true, parts: [{ type: 'text', text: markdownMemoryPrompt }] },
+        });
+        activeState.lastMarkdownMemoryPrompt = markdownMemoryPrompt;
+        log.debug(`Markdown memory injected for session ${sessionId}`);
       }
-    }
-
-    // Inline fact extraction — fire-and-forget so the hot path isn't blocked.
-    // Catches first-person disclosures ("my name is X", "I have a daughter")
-    // the moment they happen, rather than waiting for the post-session sweep.
-    if (message?.trim() && chatSlug) {
-      const capturingUser = chatSlug;
-      extractFactsFromMessage(message, sessionId, capturingUser).catch((err) => {
-        log.debug('Inline fact extract failed (non-fatal):', err);
-      });
     }
 
     const existingSession = await getSession(sessionId);

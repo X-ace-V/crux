@@ -17,6 +17,7 @@ import {
 import { getAllProviderKeys, getProviderKey } from '../storage/apiKeys.js';
 import { buildProviderModelConfig } from '../../config/modelConfig.js';
 import { generateBrowserSystemPrompt } from './browserPrompt.js';
+import { buildMarkdownMemoryPrompt, ensureMarkdownMemoryFiles } from '../memory/markdownMemory.js';
 import { startExtensionEventListener } from './extensionEventListener.js';
 import {
   getSession as getDbSession,
@@ -373,6 +374,17 @@ async function performWarmup(
         log.info('Browser system prompt injected');
 
         if (username) {
+          ensureMarkdownMemoryFiles(username);
+          const markdownMemoryPrompt = buildMarkdownMemoryPrompt(username);
+          if (markdownMemoryPrompt) {
+            await sessionState.client!.session.prompt({
+              path: { id: sessionState.opencodeSession.id },
+              body: { noReply: true, parts: [{ type: 'text', text: markdownMemoryPrompt }] },
+            });
+            sessionState.lastMarkdownMemoryPrompt = markdownMemoryPrompt;
+            log.info('Browser Markdown memory injected');
+          }
+
           const { messages } = getMessagesPaginated(username, sessionId, 50);
           if (messages.length > 0) {
             const historyText = messages
