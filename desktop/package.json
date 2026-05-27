@@ -76,27 +76,6 @@
         "to": "backend/node_modules/file-uri-to-path"
       },
       {
-        "from": "../../opencode-cowork/backend/node_modules/@huggingface/transformers",
-        "to": "backend/node_modules/@huggingface/transformers",
-        "filter": [
-          "**/*",
-          "!dist/*.map",
-          "!dist/ort-wasm-*.wasm",
-          "!dist/ort-wasm-*.mjs",
-          "!dist/transformers.web.*",
-          "!dist/transformers.js",
-          "!dist/transformers.min.js"
-        ]
-      },
-      {
-        "from": "../../opencode-cowork/backend/node_modules/@huggingface/jinja",
-        "to": "backend/node_modules/@huggingface/jinja"
-      },
-      {
-        "from": "../../opencode-cowork/backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-common",
-        "to": "backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-common"
-      },
-      {
         "from": "../../opencode-cowork/backend/node_modules/sharp",
         "to": "backend/node_modules/sharp"
       },
@@ -145,15 +124,6 @@
           "to": "backend/node_modules/better-sqlite3"
         },
         {
-          "from": "../../opencode-cowork/backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node",
-          "to": "backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node",
-          "filter": [
-            "**/*",
-            "!bin/napi-v3/linux/**",
-            "!bin/napi-v3/win32/**"
-          ]
-        },
-        {
           "from": "../../opencode-cowork/backend/node_modules/ffprobe-static",
           "to": "backend/node_modules/ffprobe-static",
           "filter": [
@@ -188,15 +158,6 @@
         {
           "from": "native-staging/win32-x64/better-sqlite3",
           "to": "backend/node_modules/better-sqlite3"
-        },
-        {
-          "from": "../../opencode-cowork/backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node",
-          "to": "backend/node_modules/@huggingface/transformers/node_modules/onnxruntime-node",
-          "filter": [
-            "**/*",
-            "!bin/napi-v3/darwin/**",
-            "!bin/napi-v3/linux/**"
-          ]
         },
         {
           "from": "../../opencode-cowork/backend/node_modules/ffprobe-static",
