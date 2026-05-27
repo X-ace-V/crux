@@ -1,18 +1,10 @@
 // services/liveAssist/vadWorker.ts
 // Simple energy-based Voice Activity Detector. No ML, no native deps.
 //
-// We used to load Silero VAD via onnxruntime-node directly, but running
-// alongside @huggingface/transformers (which vendors its own ORT build)
-// triggered ABI mismatches that crashed the backend with Windows
-// Access Violations (exit code 0xC0000005) during InferenceSession.create.
-//
 // The energy VAD uses short-time RMS + a hysteresis state machine. It's
 // measurably less accurate than Silero on noisy inputs (will false-trigger
 // on loud background sounds, may clip the trailing edge of soft words) but
 // it's good enough for turn detection on normal meeting/interview audio.
-// Swap back to Silero once we've resolved the ORT dependency mess (probably
-// by using @huggingface/transformers' pipeline() for VAD too, so both
-// models share the same vendored ORT).
 
 import { createLogger } from '../../utils/logger.js';
 

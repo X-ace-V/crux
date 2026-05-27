@@ -28,7 +28,6 @@
     "@fastify/multipart": "^9.4.0",
     "@fastify/rate-limit": "^10.3.0",
     "@fastify/websocket": "^11.2.0",
-    "@huggingface/transformers": "^3.8.1",
     "@langchain/core": "^1.1.18",
     "@langchain/google-genai": "^2.1.14",
     "@modelcontextprotocol/sdk": "^1.27.0",

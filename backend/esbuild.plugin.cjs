@@ -8,7 +8,7 @@
 // — the imported `../utils/logger.js`, `../config.js`, `../services/skills/`
 // don't exist on disk because they're inlined into `dist-local/server.mjs`
 // (Node bundle). Plugin import fails → none of the custom tools register
-// (generate_image, recall_about_user, search_past_chats, analyze_media, etc).
+// (generate_image, memory, analyze_media, etc).
 //
 // The bundle is written next to the source so the existing
 // extraResources rule for `custom-plugin/` already ships it.
@@ -27,8 +27,6 @@ esbuild.build({
   external: [
     // Resolved by opencode at plugin load time
     '@opencode-ai/plugin',
-    // Bun-only built-in used by memory-tools' read-only sqlite
-    'bun:sqlite',
     // Plugin's HTTP fetch path uses no native deps; if anything pulls
     // better-sqlite3 we'd be in the wrong runtime — keep it external so
     // a stray import fails loud rather than ballooning the bundle.

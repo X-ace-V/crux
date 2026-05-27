@@ -5,7 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import axios from 'axios';
 import { getUserPaths } from '../../config.js';
-import { getSession, getSessionsNeedingSummary, updateSession, runWithUserDb } from '../storage/database.js';
+import { getSession, getSessionsNeedingSummary, updateSession } from '../storage/database.js';
 import { getProviderKey } from '../storage/apiKeys.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { event } from '../analytics/index.js';
@@ -255,10 +255,7 @@ const SECTION_MARKERS = {
   interactions: '## Key Interactions',
 };
 
-// Legacy markers from the old pattern-based personalization era. Recognized
-// during parsing so ancient markdown files still load, but no longer written
-// on new merges — personal facts now live in the user_facts table.
-const LEGACY_MARKERS = ['## Workstyle Patterns', '## Personal Patterns', '## User Patterns'];
+const IGNORED_PROFILE_MARKERS = ['## Workstyle Patterns', '## Personal Patterns', '## User Patterns'];
 
 const createEmptyParsedSections = (): ParsedSections => ({
   header: '',
@@ -271,7 +268,7 @@ export const parseMdFile = (content: string): ParsedSections => {
   const sections = createEmptyParsedSections();
 
   const lines = content.split('\n');
-  let currentSection: keyof ParsedSections | 'legacy_ignore' = 'header';
+  let currentSection: keyof ParsedSections | 'ignored_profile' = 'header';
 
   for (const line of lines) {
     if (line.startsWith(SECTION_MARKERS.sessions)) {
@@ -280,17 +277,15 @@ export const parseMdFile = (content: string): ParsedSections => {
     } else if (line.startsWith(SECTION_MARKERS.chats)) {
       currentSection = 'chats';
       continue;
-    } else if (LEGACY_MARKERS.some((marker) => line.startsWith(marker))) {
-      // Legacy sections from the old profile system — read past them but
-      // don't retain the content (user_facts is the new source of truth).
-      currentSection = 'legacy_ignore';
+    } else if (IGNORED_PROFILE_MARKERS.some((marker) => line.startsWith(marker))) {
+      currentSection = 'ignored_profile';
       continue;
     } else if (line.startsWith(SECTION_MARKERS.interactions)) {
       currentSection = 'interactions';
       continue;
     }
 
-    if (currentSection === 'legacy_ignore') continue;
+    if (currentSection === 'ignored_profile') continue;
     sections[currentSection] += line + '\n';
   }
 
@@ -372,32 +367,6 @@ export const selectCatchUpProvider = (username: string | null): { provider: stri
     provider: 'google',
     model: SUMMARY_MODELS.google,
   };
-};
-
-// Deep fact extraction runs after each session summary. Fire-and-forget so
-// the summary pipeline isn't blocked on another LLM round-trip.
-//
-// CRITICAL: persistFacts() touches the per-user SQLite via active(), which
-// reads username from an AsyncLocalStorage scope. The dynamic import + .then()
-// resolves on a microtask AFTER our caller's runWithUserDb() block has already
-// returned, so the ALS store is empty and active() throws "Database not
-// initialized for: <user>". Re-establish the scope here so the chain runs
-// inside its own runWithUserDb() and the connection stays bound for the
-// lifetime of the extraction (and any awaits inside it).
-const triggerDeepFactExtraction = (
-  transcript: string,
-  sessionId: string,
-  username: string,
-  provider: string,
-  model: string,
-): void => {
-  import('./factExtractor.js').then((factModule) => {
-    return runWithUserDb(username, () =>
-      factModule.extractFactsFromTranscript(transcript, sessionId, username, provider, model),
-    );
-  }).catch((error: unknown) => {
-    log.error('Deep fact extraction failed:', error);
-  });
 };
 
 // ── In-Flight Deduplication ──
@@ -579,13 +548,6 @@ export const generateSessionSummary = async (
 
     const summaryDate = formatSummaryDate(session.createdAt);
     await mergeSummaryIntoDay(summaryDate, sessionId, session.title, summaryData, username);
-    // Gist is a durable per-session retrieval artifact; failure here must not
-    // block the daily-summary or personalization pipeline.
-    const { writeSessionGist } = await import('./sessionGist.js');
-    await writeSessionGist({ session, summaryData, transcript, provider, model, username }).catch((error: unknown) => {
-      log.error(`Gist write failed for ${sessionId}:`, error);
-    });
-    triggerDeepFactExtraction(transcript, sessionId, username, provider, model);
     await clearNeedsSummaryFlag(sessionId);
 
     log.debug(`Summary complete for session ${sessionId} (date: ${summaryDate})`);
