@@ -59,10 +59,10 @@ const ChromeExtensionSetupModal = ({
 
       <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-md rounded-xl p-6 shadow-xl border bg-white dark:bg-dark-bg border-[#e0e0e0] dark:border-[#333]">
         <h3 className="text-sm font-semibold font-family-satoshi text-light-text-primary dark:text-white mb-1">
-          Connect Chrome Browser
+          Connect Chrome
         </h3>
         <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mb-5">
-          Install the Chrome extension to let Crux control your browser.
+          Install the Chrome extension to let the app use Chrome.
         </p>
 
         <div className="space-y-4 mb-6">

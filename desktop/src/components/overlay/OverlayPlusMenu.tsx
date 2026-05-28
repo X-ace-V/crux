@@ -10,6 +10,7 @@ import StitchIcon from '../../assets/stitch.svg';
 import FramerIcon from '../../assets/framer.svg';
 import RemotionIcon from '../../assets/remotion.png';
 import WebWhite from '../../assets/web-white.svg';
+import ChromeIcon from '../../assets/chrome.svg';
 import type { MCPInfo } from '../../types/cowork';
 import { fetchAvailableMCPs } from '../../api/coworkApi';
 
@@ -23,6 +24,7 @@ const MCP_ICONS: Record<string, { icon: string; bg?: string }> = {
   stitch: { icon: StitchIcon, bg: '#FFABF2' },
   framer: { icon: FramerIcon },
   remotion: { icon: RemotionIcon },
+  'chrome-browser': { icon: ChromeIcon },
 };
 
 interface OverlayPlusMenuProps {

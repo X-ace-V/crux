@@ -20,6 +20,7 @@ import FramerDarkIcon from "../../assets/framer-dark.svg";
 import RemotionIcon from "../../assets/remotion.png";
 import WebWhite from "../../assets/web-white.svg";
 import WebBlack from "../../assets/web-black.svg";
+import ChromeIcon from "../../assets/chrome.svg";
 import WhatsAppIcon from "../../assets/whatsapp.svg";
 import TelegramIcon from "../../assets/telegram.svg";
 import DiscordIcon from "../../assets/discord.svg";
@@ -149,6 +150,7 @@ const MCP_ICONS: Record<string, { icon: string; iconDark?: string; bg?: string; 
   stitch: { icon: StitchIcon, innerBg: '#FFABF2' },
   framer: { icon: FramerDarkIcon, iconDark: FramerIcon },
   remotion: { icon: RemotionIcon },
+  'chrome-browser': { icon: ChromeIcon },
 };
 
 type ConnectorGuideId = 'google' | 'whatsapp' | 'telegram' | 'discord';
@@ -577,7 +579,7 @@ const ConnectorsSettings = () => {
   };
 
   // Separate built-in connectors from user-added custom ones
-  const builtInMcps = mcps.filter((mcp) => !mcp.requiresExtension && !mcp.isCustom);
+  const builtInMcps = mcps.filter((mcp) => !mcp.isCustom);
   const customMcps = mcps.filter((mcp) => mcp.isCustom);
 
   return (

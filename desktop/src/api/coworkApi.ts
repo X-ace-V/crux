@@ -134,7 +134,9 @@ export const sendAgentMessage = async (
     mcpIds,
     imageModel,
     variant,
-  } as ChatRequest);
+  } as ChatRequest, {
+    timeout: 180000,
+  });
   return data;
 };
 
@@ -251,10 +253,10 @@ export const connectMCP = async (mcpId: string, apiKey?: string, mcpUrl?: string
     }
     // Guard against backend sending an object-shaped error payload — Error()
     // would stringify it as "[object Object]".
-    const errMsg = typeof error.error === 'string' && error.error
-      ? error.error
-      : typeof error.message === 'string' && error.message
-        ? error.message
+    const errMsg = typeof error.message === 'string' && error.message
+      ? error.message
+      : typeof error.error === 'string' && error.error
+        ? error.error
         : `Failed to connect ${mcpId}`;
     throw new Error(errMsg);
   }
@@ -303,7 +305,7 @@ export const recheckGoogleCapabilities = async (): Promise<{ capabilities: Recor
  */
 export const checkChromeBridgeHealth = async (): Promise<{ extensionConnected: boolean }> => {
   try {
-    const { data } = await api.get('/chrome-bridge/health');
+    const { data } = await api.get('/mcp/chrome-browser/health');
     return data;
   } catch {
     return { extensionConnected: false };

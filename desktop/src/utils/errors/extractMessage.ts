@@ -16,8 +16,8 @@ export const extractErrorMessage = (err: unknown, fallback = 'Something went wro
   const data = response?.data;
   if (data && typeof data === 'object') {
     const backend = data as { error?: unknown; message?: unknown };
-    if (typeof backend.error === 'string' && backend.error) return backend.error;
     if (typeof backend.message === 'string' && backend.message) return backend.message;
+    if (typeof backend.error === 'string' && backend.error) return backend.error;
   }
   if (typeof data === 'string' && data) return data;
 

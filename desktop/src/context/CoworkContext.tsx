@@ -661,6 +661,15 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
         const statusCode = (err as any)?.response?.status;
 
+        if (statusCode === 409 && (err as any)?.response?.data?.error === 'browser_busy') {
+          session.setMessages((prev) => prev.slice(0, -1));
+          if (errStoreState) {
+            errStoreState.messages = errStoreState.messages.slice(0, -1);
+          }
+          session.setError(message);
+          return;
+        }
+
         // Session limit reached (503/429): show yellow banner (same pattern as 'network'),
         // remove user message, no chat response.
         if (statusCode === 503 || statusCode === 429) {
