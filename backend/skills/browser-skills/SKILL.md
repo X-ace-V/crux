@@ -1,6 +1,6 @@
 ---
 name: browser-skills
-description: "Master playbook for the Crux browser extension agent. Teaches how to handle a live user browser safely and effectively — observation loop, reversibility ladder, selector and injection etiquette, SPA timing, recovery patterns — and routes to the specialized downstream skills (excalidraw, content-to-diagram, modify-web). Load this FIRST before any non-trivial browser task."
+description: "Master playbook for the Chrome extension agent. Teaches how to handle a live user browser safely and effectively — observation loop, reversibility ladder, selector and injection etiquette, SPA timing, recovery patterns — and routes to the specialized downstream skills (excalidraw, content-to-diagram, modify-web). Load this FIRST before any non-trivial browser task."
 tags:
   - browser
   - extension
@@ -12,14 +12,14 @@ tags:
 
 # Browser Skills — Master Playbook
 
-This is the authoritative guide for how the Crux browser extension agent operates inside the user's real Chrome browser, and the index of specialized skills available for deeper tasks. It has two jobs:
+This is the authoritative guide for how the Chrome extension agent operates inside the user's real Chrome browser, and the index of specialized skills available for deeper tasks. It has two jobs:
 
 1. **Teach the agent how to handle the browser with care** — the operating principles, patterns, and recovery recipes every browser task depends on.
 2. **Route the agent to the correct downstream skill** when the task matches a specialized domain (diagrams, content visualization, page modification).
 
 The extension prompt (`services/browser-extension/browserPrompt.ts`, Article VI) references this file as the master index. Keep the Skills table at the bottom in sync with that article.
 
-> **Tool naming.** Every `chrome_*` name below refers to the short form in Article IV of the extension prompt. The actual tool identifiers are MCP-prefixed (e.g. `mcp_chrome-browser_chrome_screenshot`) and the real list is announced in the `[System] Chrome Browser MCP connected` message. Always call tools by the exact identifier from that list.
+> **Tool naming.** Every `chrome_*` name below refers to the short form in Article IV of the extension prompt. The actual tool identifiers are MCP-prefixed (e.g. `mcp_chrome-browser_chrome_screenshot`) and the real list is announced in the `[System] Chrome connected` message. Always call tools by the exact identifier from that list.
 
 ---
 

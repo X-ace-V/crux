@@ -16,6 +16,11 @@ import { getImageAsBase64 } from '../upload.js';
 import type { ChatImage } from '../../types/routes.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { event } from '../../services/analytics/index.js';
+import {
+  acquireBrowserControl,
+  getBrowserBusyPayload,
+  releaseBrowserControl,
+} from '../../services/mcp/browserControlLock.js';
 
 const log = createLogger('EXT-CHAT');
 
@@ -85,6 +90,8 @@ export const actRoute = async (
 
   log.debug(`Extension chat: session=${sessionId}, provider=${provider}, model=${model}`);
 
+  let browserControlAcquired = false;
+
   try {
     const extensionSession = await getOrCreateExtensionSession(
       sessionId,
@@ -103,6 +110,17 @@ export const actRoute = async (
     if (!sessionState?.client || !sessionState.opencodeSession) {
       return reply.code(503).send({ error: 'Extension session is starting up. Please try again.' });
     }
+
+    const lock = acquireBrowserControl({
+      owner: 'extension',
+      sessionId,
+      requestId,
+      label: 'Chrome extension',
+    });
+    if (!lock.ok) {
+      return reply.code(409).send(getBrowserBusyPayload(lock));
+    }
+    browserControlAcquired = true;
 
     extensionSession.activeRequestId = requestId;
     extensionSession.streamBuffer = '';
@@ -210,6 +228,7 @@ export const actRoute = async (
       for (let attempt = 0; attempt <= retries; attempt++) {
         if (sessionState.isShuttingDown || !sessionState.serverProcess) {
           log.info(`Skipping prompt dispatch - session ${sessionId} was torn down before request could start`);
+          releaseBrowserControl('extension', sessionId, requestId);
           return;
         }
         try {
@@ -224,6 +243,7 @@ export const actRoute = async (
         } catch (err: any) {
           if (sessionState.isShuttingDown || !sessionState.serverProcess) {
             log.info(`Prompt aborted - session ${sessionId} shut down mid-request`);
+            releaseBrowserControl('extension', sessionId, requestId);
             return;
           }
           const isTransient = err?.message?.includes('fetch failed') || err?.cause?.code === 'ECONNREFUSED';
@@ -235,6 +255,7 @@ export const actRoute = async (
           log.error('Extension prompt error:', err);
           sendExtensionSse(sessionId, 'error', { sessionId, requestId, error: err.message });
           sendExtensionSse(sessionId, 'status', { sessionId, requestId, status: 'error' });
+          releaseBrowserControl('extension', sessionId, requestId);
         }
       }
     };
@@ -269,6 +290,9 @@ export const actRoute = async (
 
     return { requestId };
   } catch (error: unknown) {
+    if (browserControlAcquired) {
+      releaseBrowserControl('extension', sessionId, requestId);
+    }
     const msg = errMsg(error);
     log.error(`Extension chat error: ${msg}`);
     return reply.code(500).send({ error: msg });
@@ -312,6 +336,7 @@ export const cancelRoute = async (
     sendExtensionSse(sessionId, 'status', { sessionId, requestId, status: 'cancelled' });
     extensionSession.activeRequestId = null;
     extensionSession.streamBuffer = '';
+    releaseBrowserControl('extension', sessionId, requestId);
 
     log.info(`Cancel complete: session=${sessionId}`);
     return { success: true, message: 'Request cancelled' };

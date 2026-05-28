@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { useAgentAPI } from '../hooks/useAgentAPI';
 import { useAgentSSE } from '../hooks/useAgentSSE';
+import { APIError } from '../lib/api';
 import { DEFAULT_PROJECT_ID } from '../lib/constants';
 import type { Engine } from '../types/api';
 import type { Message, InlineBlock, ChatImage, ToolItem, ThinkingStep, SSEMessageData, SSEStatusData, SSEReasoningData } from '../types/chat';
@@ -79,6 +80,7 @@ interface ChatState {
   cancelling: boolean;
   activeRequestId: string | null;
   error: string | null;
+  errorTone: 'error' | 'warning' | null;
   // Block accumulation tracking
   lastBlockType: 'reasoning' | 'tools' | 'text' | null;
   frozenTextContents: string[]; // array of frozen text segments (like desktop's frozenTextContents)
@@ -93,6 +95,7 @@ const initialState: ChatState = {
   cancelling: false,
   activeRequestId: null,
   error: null,
+  errorTone: null,
   lastBlockType: null,
   frozenTextContents: [],
 };
@@ -109,7 +112,7 @@ type Action =
   | { type: 'UPDATE_REASONING'; steps: ThinkingStep[] }
   | { type: 'SET_STREAMING'; isStreaming: boolean }
   | { type: 'SET_REQUEST_ID'; requestId: string | null }
-  | { type: 'SET_ERROR'; error: string | null }
+  | { type: 'SET_ERROR'; error: string | null; tone?: 'error' | 'warning' }
   | { type: 'START_CANCEL' }
   | { type: 'MARK_COMPLETE' }
   | { type: 'LOAD_SESSION'; sessionId: string; messages: Message[] }
@@ -329,7 +332,12 @@ function reducer(state: ChatState, action: Action): ChatState {
       return { ...initialState, engines: state.engines, selectedEngine: state.selectedEngine };
 
     case 'SET_ERROR':
-      return { ...state, error: action.error, isStreaming: false };
+      return {
+        ...state,
+        error: action.error,
+        errorTone: action.error ? (action.tone || 'error') : null,
+        isStreaming: false,
+      };
 
     default:
       return state;
@@ -399,8 +407,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const handleSSEError = useCallback((data: { error: string }) => {
-    dispatch({ type: 'SET_ERROR', error: data.error });
+  const handleSSEError = useCallback((data: { error: string; code?: string }) => {
+    const isBrowserBusy = data.code === 'browser_busy' || /chrome is currently being used/i.test(data.error || '');
+    dispatch({ type: 'SET_ERROR', error: data.error, tone: isBrowserBusy ? 'warning' : 'error' });
   }, []);
 
   useAgentSSE(state.sessionId, {
@@ -575,7 +584,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       });
       dispatch({ type: 'SET_REQUEST_ID', requestId });
     } catch (err) {
-      dispatch({ type: 'SET_ERROR', error: err instanceof Error ? err.message : 'Failed to send' });
+      const message = err instanceof Error ? err.message : 'Failed to send';
+      const isBrowserBusy = err instanceof APIError && err.code === 'browser_busy';
+      dispatch({ type: 'SET_ERROR', error: message, tone: isBrowserBusy ? 'warning' : 'error' });
     } finally {
       sendingRef.current = false;
     }

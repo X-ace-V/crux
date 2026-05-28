@@ -6,6 +6,7 @@ import { loadAllSkills, loadSkill, loadSkillForSession } from '../services/skill
 import type { ToolContext } from '@opencode-ai/plugin/tool';
 import { loadCustomSkillsRegistry } from '../services/skills/customSkills.js';
 import { isExtensionOnlySkill } from '../services/skills/extensionSkills.js';
+import { browserSkillsEnabledForCurrentProcess } from '../services/mcp/browserSkillGate.js';
 import { extractErrorMessage } from './shared.js';
 import { createLogger } from '../utils/logger.js';
 
@@ -19,7 +20,9 @@ After finding a skill, use the use_skill tool to load its full instructions.`,
     args: {},
     async execute() {
       try {
-        const skills = loadAllSkills();
+        const skills = loadAllSkills(undefined, {
+          includeExtensionOnly: browserSkillsEnabledForCurrentProcess(),
+        });
 
         if (skills.length === 0) {
           return 'No skills available.';
@@ -62,11 +65,11 @@ First use find_skills to see available skills, then use this tool with the skill
         return 'Error: skill_name is required. Use find_skills to see available skills.';
       }
 
-      // Browser-extension-only skills assume a live Chrome MCP bridge that
-      // the desktop agent doesn't have. Refuse them outright so the model
-      // can't load instructions it has no way to execute.
-      if (isExtensionOnlySkill(skill_name)) {
-        return `Skill "${skill_name}" requires the Crux browser extension environment and is not available in desktop chat. Use find_skills to see skills available here.`;
+      // Browser skills require the selected Chrome MCP for this
+      // OpenCode process. The backend flips a small file-backed gate only
+      // when the user selects chrome-browser for the active chat.
+      if (isExtensionOnlySkill(skill_name) && !browserSkillsEnabledForCurrentProcess()) {
+        return `Skill "${skill_name}" requires Chrome to be connected for this chat. Select Chrome, then use find_skills again.`;
       }
 
       try {

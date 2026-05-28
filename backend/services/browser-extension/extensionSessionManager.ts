@@ -478,6 +478,10 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
     enabled: true,
     oauth: false,
     timeout: EXTENSION_MCP_TIMEOUT_MS,
+    headers: {
+      'x-crux-browser-owner': 'extension',
+      'x-crux-browser-session-id': sessionState.sessionId,
+    },
   };
 
   await sessionState.client.mcp.add({
@@ -539,7 +543,7 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
       const toolsBlock = `You MUST use these EXACT tool identifiers (copy the full string, do NOT shorten, strip prefixes, or abbreviate):\n${browserToolListBlock}\n\n`;
 
       const injection =
-        `[System] Chrome Browser MCP connected. You now have full browser control.\n\n` +
+        `[System] Chrome connected. You now have full Chrome control.\n\n` +
         toolsBlock +
         `DENIED tools (do NOT attempt to call - every attempt returns "Invalid Tool" and wastes a turn):\n` +
         `- \`bash\` - shell commands are blocked in browser mode\n` +

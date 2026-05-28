@@ -28,6 +28,7 @@ import { getCurrentAssistantMessageId, resetMessageTracking } from './messageHan
 import { onSessionIdle as channelOnSessionIdle } from '../channels/channelRouter.js';
 import { createLogger } from '../utils/logger.js';
 import { event } from '../services/analytics/index.js';
+import { releaseBrowserControl } from '../services/mcp/browserControlLock.js';
 const log = createLogger('SESSION');
 const isBootSessionId = (sessionId: string | null | undefined): boolean =>
   !!sessionId && sessionId.startsWith('boot-');
@@ -180,6 +181,7 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
 
   // Reset cancel flag AFTER all saving, not before — avoids race with message.updated errors
   sessionState.wasCancelled = false;
+  releaseBrowserControl('desktop', sessionId);
   // Clear so the next prompt's failures get a fresh banner instead of being
   // suppressed as duplicates of the prior turn's error.
   sessionState.lastErrorDedupKey = null;

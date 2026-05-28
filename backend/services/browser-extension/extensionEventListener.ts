@@ -11,6 +11,7 @@ import { getUserPaths } from '../../config.js';
 import { popLatestScreenshot, popScreenshotById } from '../../utils/screenshotCache.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { event } from '../../services/analytics/index.js';
+import { releaseBrowserControl } from '../mcp/browserControlLock.js';
 
 const log = createLogger('EXT-EVENTS');
 
@@ -464,6 +465,7 @@ function handleSessionIdle(extensionSession: ExtensionSession): void {
 
   extensionSession.activeRequestId = null;
   extensionSession.streamBuffer = '';
+  releaseBrowserControl('extension', sessionId, requestId || undefined);
 }
 
 export const startAgentEventListener = startExtensionEventListener;

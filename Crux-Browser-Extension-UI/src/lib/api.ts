@@ -3,6 +3,20 @@ import { getLocalToken, refreshLocalToken } from './localToken';
 
 type RequestTarget = 'local' | 'hosted';
 
+export class APIError extends Error {
+  status: number;
+  code?: string;
+  details?: unknown;
+
+  constructor(message: string, status: number, code?: string, details?: unknown) {
+    super(message);
+    this.name = 'APIError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
 const resolveBase = async (target: RequestTarget): Promise<string> => {
   return target === 'hosted' ? HOSTED_URL : getLocalBaseUrl();
 };
@@ -56,11 +70,17 @@ async function requestJson<T>(
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+      const message = typeof err.message === 'string' && err.message
+        ? err.message
+        : typeof err.error === 'string' && err.error
+          ? err.error
+          : `HTTP ${res.status}`;
+      const code = typeof err.error === 'string' ? err.error : undefined;
+      throw new APIError(message, res.status, code, err);
     }
     return res.json();
   } catch (err) {
-    if (target === 'local') invalidateLocalPort();
+    if (target === 'local' && !(err instanceof APIError)) invalidateLocalPort();
     throw err;
   }
 }
@@ -99,7 +119,13 @@ export async function uploadFile<T>(path: string, file: File): Promise<T> {
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || `HTTP ${res.status}`);
+    const message = typeof err.message === 'string' && err.message
+      ? err.message
+      : typeof err.error === 'string' && err.error
+        ? err.error
+        : `HTTP ${res.status}`;
+    const code = typeof err.error === 'string' ? err.error : undefined;
+    throw new APIError(message, res.status, code, err);
   }
 
   return res.json();

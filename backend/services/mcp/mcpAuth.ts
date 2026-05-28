@@ -93,6 +93,14 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     authType: 'mcp_url',
   },
   {
+    id: 'chrome-browser',
+    name: 'Chrome',
+    authType: 'none',
+    type: 'remote',
+    requiresExtension: true,
+    setupInstructions: 'Install and open the Chrome extension to control your logged-in Chrome browser.',
+  },
+  {
     id: 'gmail',
     name: 'Google Workspace',
     authType: 'custom_oauth',

@@ -12,7 +12,7 @@ import { fetchJSON } from './lib/api';
 
 function AppContent() {
   const { isAuthenticated, isLoading: authLoading } = useAuth();
-  const { messages, error, clearError } = useChat();
+  const { messages, error, errorTone, clearError } = useChat();
   const { theme } = useTheme();
   const hasMsgs = messages.length > 0;
   const errorTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -21,10 +21,10 @@ function AppContent() {
   useEffect(() => {
     clearTimeout(errorTimerRef.current);
     if (error) {
-      errorTimerRef.current = setTimeout(clearError, 3000);
+      errorTimerRef.current = setTimeout(clearError, errorTone === 'warning' ? 8000 : 3000);
     }
     return () => clearTimeout(errorTimerRef.current);
-  }, [error, clearError]);
+  }, [error, errorTone, clearError]);
 
   // Pre-spawn OpenCode + Chrome MCP the moment we know the user is authenticated,
   // mirroring the desktop app's POST /api/start-session on mount. The backend
@@ -125,11 +125,19 @@ function AppContent() {
       {hasMsgs ? <ChatView /> : <WelcomeScreen />}
 
       {error && (
-        <div className="mx-3 mb-1 px-3 py-2 text-xs rounded-lg bg-red-500/10 text-red-400 border border-red-500/20 flex items-center justify-between gap-2">
-          <span>{error}</span>
+        <div
+          className={`mx-3 mb-1 px-3 py-2 text-xs rounded-lg border flex items-center justify-between gap-2 ${
+            errorTone === 'warning'
+              ? 'bg-amber-500/10 text-amber-300 border-amber-500/25'
+              : 'bg-red-500/10 text-red-400 border-red-500/20'
+          }`}
+        >
+          <span className="leading-snug">{error}</span>
           <button
             onClick={clearError}
-            className="shrink-0 p-0.5 rounded hover:bg-red-500/20 transition-colors"
+            className={`shrink-0 p-0.5 rounded transition-colors ${
+              errorTone === 'warning' ? 'hover:bg-amber-500/20' : 'hover:bg-red-500/20'
+            }`}
             aria-label="Dismiss"
           >
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">

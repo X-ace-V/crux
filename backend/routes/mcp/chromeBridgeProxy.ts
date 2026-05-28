@@ -5,6 +5,11 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import axios from 'axios';
 import { CHROME_BRIDGE_PORT } from '../../config.js';
 import { checkBridgeHealth } from '../../services/mcp/chromeBridge.js';
+import {
+  ensureBrowserControlAccess,
+  getBrowserBusyPayload,
+  type BrowserControlOwner,
+} from '../../services/mcp/browserControlLock.js';
 import { cacheScreenshot } from '../../utils/screenshotCache.js';
 import { createLogger } from '../../utils/logger.js';
 import {
@@ -184,6 +189,26 @@ function buildToolsListSSE(requestId: any, result: any): string {
   return `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: requestId, result })}\n\n`;
 }
 
+const parseBrowserOwner = (value: unknown): BrowserControlOwner | null => {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return raw === 'desktop' || raw === 'extension' ? raw : null;
+};
+
+const parseHeaderString = (value: unknown): string => {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return typeof raw === 'string' ? raw : '';
+};
+
+const buildJsonRpcBusyResponse = (requestId: any, message: string, data: Record<string, unknown>) => ({
+  jsonrpc: '2.0',
+  id: requestId,
+  error: {
+    code: -32001,
+    message,
+    data,
+  },
+});
+
 export const chromeBridgeHealthRoute = async (
   req: FastifyRequest,
   reply: FastifyReply,
@@ -206,6 +231,22 @@ export const registerChromeMcpProxy = (fastify: import('fastify').FastifyInstanc
       let body = req.body as any;
       let isScreenshot = false;
       if (body && body.method === 'tools/call') {
+        const owner = parseBrowserOwner(req.headers['x-crux-browser-owner']);
+        const sessionId = parseHeaderString(req.headers['x-crux-browser-session-id']);
+        if (owner && sessionId) {
+          const access = ensureBrowserControlAccess({
+            owner,
+            sessionId,
+            label: owner === 'extension' ? 'Chrome extension' : 'desktop app',
+          });
+          if (!access.ok) {
+            const payload = getBrowserBusyPayload(access);
+            const rpcError = buildJsonRpcBusyResponse(body?.id, payload.message, payload);
+            reply.code(200).header('Content-Type', 'application/json');
+            return reply.send(rpcError);
+          }
+        }
+
         const toolName = body.params?.name || '';
         const toolArgs = body.params?.arguments || {};
         // `chrome_computer` is a low-level computer-use tool whose `screenshot`

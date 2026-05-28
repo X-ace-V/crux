@@ -230,6 +230,13 @@ export const getSession = (sessionId: string): SessionState | undefined => {
   return globalState.sessions.get(sessionId);
 };
 
+export const getSessionByOpencodeSessionId = (opencodeSessionId: string): SessionState | undefined => {
+  for (const [, sessionState] of globalState.sessions) {
+    if (sessionState.opencodeSession?.id === opencodeSessionId) return sessionState;
+  }
+  return undefined;
+};
+
 /** Find the unadopted boot server (created at startup, not yet claimed by a real chat). */
 export const getBootSession = (): SessionState | undefined => {
   if (!globalState.bootSessionId) return undefined;

@@ -29,6 +29,8 @@ export interface MCPInfo {
   authType?: string;
   isCustom?: boolean;
   available?: boolean;
+  requiresExtension?: boolean;
+  setupInstructions?: string;
   // BYOK-aware connectors (currently just Google Workspace) attach a per-
   // service capability map computed by preflight, so the UI can show
   // "Gmail: ok, Drive: needs setup" without a second round-trip.
@@ -56,6 +58,8 @@ export interface MCPAuthConfig {
   scopes?: string[];
   extraAuthParams?: Record<string, string>;
   tokenContentType?: 'json' | 'form';
+  requiresExtension?: boolean;
+  setupInstructions?: string;
 }
 
 // Custom MCP config stored per-user
