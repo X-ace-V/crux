@@ -39,6 +39,7 @@ import { API_BASE_URL } from '../api/axiosClient';
 import { getAvailableImageGenOptions } from '../components/chat/ModelSelectMenu';
 import * as userStorage from '../utils/userStorage';
 import { classifyError, extractErrorMessage } from '../utils/errors';
+import { setSessionBusySnapshot } from '../utils/sessionBusyEvents';
 
 const CoworkContext = createContext<CoworkContextType | null>(null);
 
@@ -417,9 +418,17 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     // isLoading is first set (before events arrive).
     if (wasAgentWorking.current && !sse.isAgentWorking && session.isLoading) {
       session.setIsLoading(false);
+      if (session.sessionId) {
+        const storeState = store.getState(session.sessionId);
+        if (storeState) {
+          storeState.isLoading = false;
+          storeState.isAgentWorking = false;
+        }
+        setSessionBusySnapshot(session.sessionId, false);
+      }
     }
     wasAgentWorking.current = sse.isAgentWorking;
-  }, [sse.isAgentWorking, session.isLoading]);
+  }, [sse.isAgentWorking, session.isLoading, session.sessionId, store]);
 
   // --- Actions ---
 
@@ -605,6 +614,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         storeState.messages = [...storeState.messages, userMessage];
         storeState.isLoading = true;
       }
+      setSessionBusySnapshot(currentSessionId, true);
       store.setSessionModel(currentSessionId, selectedModel);
 
       // Tell the Electron main process the agent is now busy. Without this,
@@ -646,6 +656,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
             storeState.messages = storeState.messages.slice(0, -1);
             storeState.isLoading = false;
           }
+          setSessionBusySnapshot(currentSessionId, false);
           return;
         }
 
@@ -658,6 +669,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           errStoreState.isLoading = false;
           errStoreState.isAgentWorking = false;
         }
+        setSessionBusySnapshot(currentSessionId, false);
 
         const statusCode = (err as any)?.response?.status;
 
@@ -727,6 +739,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       storeState.isLoading = false;
       storeState.isAgentWorking = false;
     }
+    setSessionBusySnapshot(session.sessionId, false);
 
     // Fire cancel API in background (don't block UI).
     // Silently ignore 404 — session may have been cleaned up already.
@@ -758,7 +771,15 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     if (sse.reconnectState !== 'disconnected') return;
     session.setIsLoading(false);
     sse.resetState();
-  }, [session.isLoading, sse.reconnectState]);
+    if (session.sessionId) {
+      const storeState = store.getState(session.sessionId);
+      if (storeState) {
+        storeState.isLoading = false;
+        storeState.isAgentWorking = false;
+      }
+      setSessionBusySnapshot(session.sessionId, false);
+    }
+  }, [session.isLoading, session.sessionId, sse.reconnectState, sse.resetState, store]);
 
   // --- Combine errors ---
   const combinedError = session.error || sse.error;

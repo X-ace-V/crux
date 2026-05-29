@@ -1,16 +1,42 @@
-/** Horizontally scrollable Chrome-style tab strip — direct port of the reference,
- *  themed via .crx-* CSS classes in index.css. Mouse-wheel scrolls the row
- *  horizontally, active-tab adjacency rules for separators are handled in CSS
- *  via :has() so this component just renders the list. */
-
-import { useRef, useCallback, memo } from 'react';
+import { useRef, useCallback, useEffect, useState, memo } from 'react';
 import ChromeTab from './ChromeTab';
 import { useTabs } from '../../context/TabContext';
 import plusWhite from '../../assets/plus-white.svg';
+import {
+  SESSION_BUSY_CHANGED_EVENT,
+  getSessionBusySnapshot,
+} from '../../utils/sessionBusyEvents';
 
 const TabStrip = () => {
   const { tabs, activeTabId, addTab, closeTab, switchTab } = useTabs();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [busyBySessionId, setBusyBySessionId] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const handleBusyChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ sessionId?: string; isBusy?: boolean }>).detail;
+      if (!detail?.sessionId) return;
+      setBusyBySessionId((prev) => ({
+        ...prev,
+        [detail.sessionId!]: !!detail.isBusy,
+      }));
+    };
+
+    window.addEventListener(SESSION_BUSY_CHANGED_EVENT, handleBusyChange);
+    return () => window.removeEventListener(SESSION_BUSY_CHANGED_EVENT, handleBusyChange);
+  }, []);
+
+  useEffect(() => {
+    setBusyBySessionId((prev) => {
+      const next = { ...prev };
+      for (const tab of tabs) {
+        if (tab.sessionId && getSessionBusySnapshot(tab.sessionId)) {
+          next[tab.sessionId] = true;
+        }
+      }
+      return next;
+    });
+  }, [tabs]);
 
   const handleWheel = useCallback((e: React.WheelEvent) => {
     if (scrollRef.current) {
@@ -45,6 +71,7 @@ const TabStrip = () => {
             key={tab.id}
             title={tab.title}
             isActive={tab.id === activeTabId}
+            isWorking={tab.type !== 'settings' && !!tab.sessionId && !!busyBySessionId[tab.sessionId]}
             onClick={() => switchTab(tab.id)}
             onClose={(e) => handleCloseTab(e, tab.id)}
           />

@@ -421,31 +421,33 @@ html.dark .auth-page ::selection,
   font-family: "Satoshi", sans-serif;
 }
 
-/* ===== Chrome-style tab strip =====
-   Direct port of a standalone reference (Chrome tabs playground), themed
-   to the app's existing palette (active #e5e0d2/#3b3b3b, hover #f0ebe0/
-   #212121). Lives inside the title bar via TabStrip.tsx. Tabs are anchored
-   to the bottom of the strip, the active tab has a flat-bottomed rounded
-   top with outward radial-gradient "ears" at the bottom corners, and
-   inactive tabs share a thin vertical separator between them. */
+/* ===== Title-bar tab strip ===== */
 :root {
+  --crx-strip-bg: #f6f1e7;
+  --crx-strip-border: rgba(0, 0, 0, 0.14);
   --crx-active-bg: #e5e0d2;
+  --crx-active-border: rgba(0, 0, 0, 0.14);
   --crx-inactive-hover-bg: #f0ebe0;
   --crx-text: rgba(61, 61, 58, 0.9);
-  --crx-text-muted: rgba(61, 61, 58, 0.5);
-  --crx-separator: rgba(0, 0, 0, 0.10);
+  --crx-text-muted: rgba(61, 61, 58, 0.58);
+  --crx-separator: rgba(0, 0, 0, 0.26);
   --crx-close-hover: rgba(0, 0, 0, 0.10);
   --crx-newtab-hover: rgba(0, 0, 0, 0.05);
-  --crx-tab-radius: 10px;
-  --crx-tab-height: 30px;
-  --crx-corner: 14px;
+  --crx-working: #22c55e;
+  --crx-tab-radius: 8px;
+  --crx-track-radius: 10px;
+  --crx-track-height: 28px;
+  --crx-tab-height: 24px;
 }
 .dark {
+  --crx-strip-bg: #151515;
+  --crx-strip-border: rgba(255, 255, 255, 0.10);
   --crx-active-bg: #3b3b3b;
+  --crx-active-border: rgba(255, 255, 255, 0.12);
   --crx-inactive-hover-bg: #212121;
   --crx-text: rgba(255, 255, 255, 0.9);
-  --crx-text-muted: rgba(255, 255, 255, 0.5);
-  --crx-separator: rgba(255, 255, 255, 0.12);
+  --crx-text-muted: rgba(255, 255, 255, 0.54);
+  --crx-separator: rgba(255, 255, 255, 0.22);
   --crx-close-hover: rgba(255, 255, 255, 0.15);
   --crx-newtab-hover: rgba(255, 255, 255, 0.10);
 }
@@ -453,42 +455,47 @@ html.dark .auth-page ::selection,
 .crx-strip {
   position: relative;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   flex: 1 1 auto;
   min-width: 0;
   height: 100%;
-  overflow: visible;
+  gap: 4px;
+  overflow: hidden;
+  padding: 4px 6px;
 }
 
 .crx-tabs {
   position: relative;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   min-width: 0;
   flex: 1 1 auto;
-  height: var(--crx-tab-height);
-  overflow: visible;
-  /* Inner padding so the leftmost/rightmost tab's outward "ears" have room
-     to render inside the scroll viewport instead of getting clipped at x<0
-     or x>scrollWidth. Width matches --crx-corner. */
-  padding: 0 var(--crx-corner);
+  height: var(--crx-track-height);
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid var(--crx-strip-border);
+  border-radius: var(--crx-track-radius);
+  background: var(--crx-strip-bg);
+  gap: 6px;
+  padding: 1px 3px;
 }
 
 .crx-tab {
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 22px;
+  grid-template-columns: minmax(0, 1fr) 20px;
   align-items: center;
   flex: 0 1 220px;
-  min-width: 80px;
+  min-width: 92px;
   max-width: 220px;
   height: var(--crx-tab-height);
-  margin-right: -1px;
-  padding: 0 6px 0 14px;
-  border: 0;
+  margin: 0;
+  padding: 0 5px 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--crx-tab-radius);
   outline: 0;
-  overflow: visible;
+  overflow: hidden;
   background: transparent;
   color: inherit;
   cursor: default;
@@ -500,97 +507,56 @@ html.dark .auth-page ::selection,
     max-width 180ms ease,
     min-width 180ms ease,
     transform 160ms cubic-bezier(.2, .8, .2, 1),
+    background 140ms ease,
+    border-color 140ms ease,
     opacity 120ms ease;
 }
 
 .crx-tab:not(.is-active) {
-  padding-left: 18px;
-  padding-right: 14px;
-  padding-bottom: 4px;
+  padding-left: 14px;
 }
 
-.crx-tab::before {
+.crx-tab:not(:last-child)::after {
   content: "";
   position: absolute;
-  inset: 0 6px 4px 6px;
-  z-index: -1;
-  border-radius: var(--crx-tab-radius);
-  background: transparent;
-  transition: background 140ms ease, border-radius 140ms ease, inset 140ms ease;
-}
-
-.crx-tab::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  top: 8px;
-  width: 1px;
-  height: 14px;
+  right: -4px;
+  top: 4px;
+  width: 2px;
+  height: 16px;
   background: var(--crx-separator);
+  border-radius: 999px;
   opacity: .85;
   transition: opacity 120ms ease;
 }
 
-.crx-tab:hover::before {
+.crx-tab:hover {
   background: var(--crx-inactive-hover-bg);
 }
 
 .crx-tab.is-active {
   z-index: 5;
-  padding: 0 6px 0 14px;
-}
-
-.crx-tab.is-active::before {
-  inset: 0 0 -1px 0;
   background: var(--crx-active-bg);
-  border-radius: var(--crx-tab-radius) var(--crx-tab-radius) 0 0;
+  border-color: var(--crx-active-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
-.crx-tab.is-active:hover::before {
+.crx-tab.is-active:hover {
   background: var(--crx-active-bg);
 }
 
 .crx-tab.is-active::after,
+.crx-tab:hover::after,
+.crx-tab:has(+ .crx-tab:hover)::after,
 .crx-tab:has(+ .crx-tab.is-active)::after {
   opacity: 0;
-}
-
-.crx-tab-corner {
-  position: absolute;
-  bottom: -1px;
-  width: var(--crx-corner);
-  height: var(--crx-corner);
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-
-.crx-tab.is-active .crx-tab-corner {
-  opacity: 1;
-}
-
-.crx-tab-corner.left {
-  left: calc(var(--crx-corner) * -1 + 1px);
-  background: radial-gradient(
-    circle at 0 0,
-    transparent calc(var(--crx-corner) - 1px),
-    var(--crx-active-bg) calc(var(--crx-corner) - 0.5px)
-  );
-}
-
-.crx-tab-corner.right {
-  right: calc(var(--crx-corner) * -1 + 1px);
-  background: radial-gradient(
-    circle at 100% 0,
-    transparent calc(var(--crx-corner) - 1px),
-    var(--crx-active-bg) calc(var(--crx-corner) - 0.5px)
-  );
 }
 
 .crx-tab-title {
   min-width: 0;
   overflow: hidden;
-  padding: 0 6px;
+  padding: 0 6px 0 0;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -604,6 +570,37 @@ html.dark .auth-page ::selection,
   color: var(--crx-text);
 }
 
+.crx-tab-action {
+  position: relative;
+  display: grid;
+  place-items: center;
+  justify-self: end;
+  width: 20px;
+  height: 20px;
+}
+
+.crx-working-ping {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--crx-working);
+  box-shadow:
+    0 0 0 1px rgba(8, 47, 73, 0.14),
+    0 0 10px rgba(34, 197, 94, 0.65);
+  opacity: 1;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.crx-working-ping::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: inherit;
+  border: 1px solid rgba(34, 197, 94, 0.55);
+  animation: crx-working-pulse 1.45s cubic-bezier(.22, .61, .36, 1) infinite;
+}
+
 .crx-tab-close {
   display: grid;
   place-items: center;
@@ -614,14 +611,20 @@ html.dark .auth-page ::selection,
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  opacity: .95;
+  opacity: 0;
+  pointer-events: none;
   padding: 0;
   transition: background 120ms ease, opacity 120ms ease, transform 120ms ease;
 }
 
-.crx-tab:not(.is-active):not(:hover) .crx-tab-close {
+.crx-tab:hover .crx-tab-close {
+  opacity: .95;
+  pointer-events: auto;
+}
+
+.crx-tab.is-working:hover .crx-working-ping {
   opacity: 0;
-  pointer-events: none;
+  transform: scale(.72);
 }
 
 .crx-tab-close:hover {
@@ -638,13 +641,14 @@ html.dark .auth-page ::selection,
   flex: 0 0 auto;
   width: 28px;
   height: 28px;
-  margin: 0 2px 1px 4px;
+  margin: 0 0 0 2px;
   border: 0;
   background: transparent;
   cursor: pointer;
   font: inherit;
   border-radius: 50%;
   padding: 0;
+  position: relative;
   -webkit-app-region: no-drag;
   transition: background 120ms ease, transform 120ms ease;
 }
@@ -655,6 +659,21 @@ html.dark .auth-page ::selection,
 
 .crx-newtab:active {
   transform: scale(.92);
+}
+
+@keyframes crx-working-pulse {
+  0% {
+    opacity: .9;
+    transform: scale(.45);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
 }
 
 /* Toast fade-in animation */
@@ -791,12 +810,11 @@ html.glass {
   --color-scrollbar-light: rgba(255, 255, 255, 0.20) !important;
   --color-scrollbar-dark: rgba(255, 255, 255, 0.20) !important;
 
-  /* Tab strip — neutral white-translucent active + subtler hover. Blue
-     here read as a "selected accent line" at the bottom of the tab
-     because the active-tab pseudo-element extends 1px below into the
-     transparent title bar area; neutral white reads as a normal panel
-     surface instead. */
+  /* Tab strip */
+  --crx-strip-bg: rgba(255, 255, 255, 0.045) !important;
+  --crx-strip-border: rgba(255, 255, 255, 0.11) !important;
   --crx-active-bg: rgba(255, 255, 255, 0.12) !important;
+  --crx-active-border: rgba(255, 255, 255, 0.14) !important;
   --crx-inactive-hover-bg: rgba(255, 255, 255, 0.06) !important;
   --crx-text: rgba(255, 255, 255, 0.92) !important;
   --crx-text-muted: rgba(255, 255, 255, 0.55) !important;
@@ -894,28 +912,6 @@ html.glass .shimmer {
     transparent 100%
   ) !important;
 }
-
-/* Active tab in glass mode — keep the outward "ear" corners visible
-   (that's the tab signature look), but stop both sources of the visible
-   bottom strip:
-     1. ::before's `inset: 0 0 -1px 0` — extended the bg 1px below the
-        tab body, painting a horizontal line.
-     2. .crx-tab-corner's `bottom: -1px` — the ears themselves were
-        positioned 1px below the tab, so the gradient fill extended one
-        pixel underneath even after fix #1.
-   Lifting the ears to `bottom: 0` keeps the outward curves at each
-   side of the tab but flush with the tab's bottom edge. Nothing
-   protrudes below the active tab anymore. */
-html.glass .crx-tab.is-active::before {
-  top: 0 !important;
-  right: 0 !important;
-  bottom: 0 !important;
-  left: 0 !important;
-}
-html.glass .crx-tab-corner {
-  bottom: 0 !important;
-}
-
 
 /* Chat input pill — neutralize nested fills under glass. The outer pill
    already paints one uniform translucent layer via .glass-surface;

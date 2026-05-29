@@ -11,6 +11,11 @@ import type {
   SelectedModel,
 } from '../types/cowork';
 import type { Message, ThinkingStep, InlineBlock } from '../types/chat';
+import {
+  clearSessionBusySnapshot,
+  clearSessionBusySnapshots,
+  setSessionBusySnapshot,
+} from '../utils/sessionBusyEvents';
 
 // --- Per-session live state ---
 
@@ -121,6 +126,10 @@ function createEmptyState(): SessionLiveState {
     scrollPosition: -1, // -1 means "scroll to bottom" (fresh session)
     scrollAnchor: null,
   };
+}
+
+function publishSessionBusy(sessionId: string, s: SessionLiveState): void {
+  setSessionBusySnapshot(sessionId, s.isAgentWorking || s.isLoading);
 }
 
 // --- Pure helpers (shared between store and event handlers) ---
@@ -755,6 +764,7 @@ export const useSessionStore = () => {
 
   const removeSession = useCallback((sessionId: string) => {
     mapRef.current.delete(sessionId);
+    clearSessionBusySnapshot(sessionId);
   }, []);
 
   const saveScrollPosition = useCallback((sessionId: string, position: number, anchor?: ScrollAnchor | null) => {
@@ -776,6 +786,7 @@ export const useSessionStore = () => {
   const clearAll = useCallback(() => {
     mapRef.current.clear();
     activeSessionIdRef.current = null;
+    clearSessionBusySnapshots();
   }, []);
 
   const setMessages = useCallback((sessionId: string, messages: Message[]) => {
@@ -791,6 +802,9 @@ export const useSessionStore = () => {
     const s = mapRef.current.get(sessionId);
     if (!s) return;
     Object.assign(s, partial);
+    if (partial.isLoading !== undefined || partial.isAgentWorking !== undefined) {
+      publishSessionBusy(sessionId, s);
+    }
     if (sessionId === activeSessionIdRef.current && syncRef.current) {
       const sync = syncRef.current;
       if (partial.messages !== undefined) sync.setMessages(partial.messages);
@@ -992,6 +1006,7 @@ export const useSessionStore = () => {
     }
 
     syncStreamingTextToMessages(s);
+    publishSessionBusy(sessionId, s);
     syncActiveAfterStream(sessionId, s);
   }, []);
 
@@ -1072,6 +1087,7 @@ export const useSessionStore = () => {
     syncInlineBlocksToMessages(s);
 
     syncThinkingStepsToMessages(s);
+    publishSessionBusy(sessionId, s);
     syncActiveAfterReasoning(sessionId, s);
   }, []);
 
@@ -1224,6 +1240,7 @@ export const useSessionStore = () => {
         syncInlineBlocksToMessages(sessionState);
         syncToolEventsToMessages(sessionState);
         syncMcpAppEventsToMessages(sessionState);
+        publishSessionBusy(sessionId, sessionState);
         syncActiveAfterTool(sessionId, sessionState);
         return;
       }
@@ -1258,6 +1275,7 @@ export const useSessionStore = () => {
 
     syncToolEventsToMessages(sessionState);
     syncMcpAppEventsToMessages(sessionState);
+    publishSessionBusy(sessionId, sessionState);
     syncActiveAfterTool(sessionId, sessionState);
   }, []);
 
@@ -1324,6 +1342,7 @@ export const useSessionStore = () => {
     sanitizePendingMcpApps(s);
 
     markMessageComplete(s);
+    publishSessionBusy(sessionId, s);
     syncActiveAfterIdle(sessionId, s);
   }, []);
 
@@ -1351,6 +1370,7 @@ export const useSessionStore = () => {
     // Don't add a duplicate inline block if the last block is already this agent
     const lastBlock = s.inlineBlocks[s.inlineBlocks.length - 1];
     if (lastBlock && lastBlock.type === 'agent_switch' && lastBlock.agentName === agentName) {
+      publishSessionBusy(sessionId, s);
       return;
     }
 
@@ -1365,6 +1385,7 @@ export const useSessionStore = () => {
     s.isAgentWorking = true;
 
     syncInlineBlocksToMessages(s);
+    publishSessionBusy(sessionId, s);
     syncActiveAfterStream(sessionId, s);
   }, []);
 
@@ -1392,6 +1413,7 @@ export const useSessionStore = () => {
     s.isAgentWorking = true;
 
     syncInlineBlocksToMessages(s);
+    publishSessionBusy(sessionId, s);
     syncActiveAfterStream(sessionId, s);
   }, []);
 
@@ -1399,6 +1421,8 @@ export const useSessionStore = () => {
     const s = mapRef.current.get(sessionId);
     if (!s) return;
     s.isAgentWorking = false;
+    s.isLoading = false;
+    publishSessionBusy(sessionId, s);
 
     // Stop the in-flight assistant bubble immediately. Without this, the
     // streaming cursor keeps blinking until session.idle finally arrives —
@@ -1420,6 +1444,7 @@ export const useSessionStore = () => {
 
     if (isActive(sessionId) && syncRef.current) {
       syncRef.current.setIsAgentWorking(false);
+      syncRef.current.setIsLoading(false);
       syncRef.current.setMessages(s.messages);
     }
   }, []);
@@ -1456,6 +1481,7 @@ export const useSessionStore = () => {
     s.inlineBlocks = [];
     s.lastBlockType = null;
     s.activeAgent = null;
+    publishSessionBusy(sessionId, s);
   }, []);
 
   return {
