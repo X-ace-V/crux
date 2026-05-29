@@ -8,57 +8,12 @@ import type { ExtensionSession } from './extensionState.js';
 import { sendExtensionSse } from './extensionSse.js';
 import { touchSession, savePart, nextPartOrder, updateMessageFinalText, saveUploadedImage } from './extensionDb.js';
 import { getUserPaths } from '../../config.js';
-import { popLatestScreenshot, popScreenshotById } from '../../utils/screenshotCache.js';
+import { isScreenshotTool, popScreenshotForCompletedTool } from '../../utils/screenshotCache.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { event } from '../../services/analytics/index.js';
 import { releaseBrowserControl } from '../mcp/browserControlLock.js';
 
 const log = createLogger('EXT-EVENTS');
-
-/** Pull the screenshot cache id out of the tool's output payload. The proxy
- *  (chromeBridgeProxy.ts) embeds `cacheId` in the text half of the MCP
- *  response because OpenCode strips image content but keeps text. We tolerate
- *  both shapes OpenCode hands us — a raw JSON string, and a parsed object. */
-function extractScreenshotCacheId(toolOutput: unknown): string | null {
-  if (!toolOutput) return null;
-
-  // Parsed object: { cacheId, ... } directly, or { content: [{ type: 'text', text: JSON }] }.
-  if (typeof toolOutput === 'object') {
-    const direct = (toolOutput as any).cacheId;
-    if (typeof direct === 'string' && direct.length > 0) return direct;
-    const content = (toolOutput as any).content;
-    if (Array.isArray(content)) {
-      for (const item of content) {
-        if (item?.type === 'text' && typeof item.text === 'string') {
-          try {
-            const parsed = JSON.parse(item.text);
-            if (typeof parsed?.cacheId === 'string') return parsed.cacheId;
-          } catch { /* not JSON */ }
-        }
-      }
-    }
-  }
-
-  // Raw string: could be plain JSON, or a stringified content array.
-  if (typeof toolOutput === 'string' && toolOutput.length > 0) {
-    try {
-      const parsed = JSON.parse(toolOutput);
-      if (typeof parsed?.cacheId === 'string') return parsed.cacheId;
-      if (Array.isArray(parsed?.content)) {
-        for (const item of parsed.content) {
-          if (item?.type === 'text' && typeof item.text === 'string') {
-            try {
-              const inner = JSON.parse(item.text);
-              if (typeof inner?.cacheId === 'string') return inner.cacheId;
-            } catch { /* not JSON */ }
-          }
-        }
-      }
-    } catch { /* not JSON */ }
-  }
-
-  return null;
-}
 
 function resolveDatabaseMessageId(sdkMessageId: string, extensionSession: ExtensionSession): string {
   if (sdkMessageId && extensionSession.sdkToDbMessageId.has(sdkMessageId)) {
@@ -243,21 +198,10 @@ function handlePartUpdated(eventProperties: Record<string, any>, extensionSessio
     //
     // `chrome_computer` with action='screenshot' produces the same image
     // payload — the modify-web skill bans chrome_screenshot, so this is the
-    // fallback path. Keep in sync with the proxy's isScreenshot gate.
-    const computerAction = typeof toolName === 'string' && toolName.includes('chrome_computer')
-      ? (toolInput as any)?.action
-      : undefined;
-    const isScreenshotTool = typeof toolName === 'string'
-      && (toolName.includes('chrome_screenshot') || computerAction === 'screenshot');
-    if (isScreenshotTool && toolStatus === 'completed') {
-      // Prefer id-based lookup — the proxy embeds `cacheId` in the tool
-      // output's text payload. Fall back to "latest" only when the id is
-      // missing (older proxy build, malformed output) so behavior degrades
-      // gracefully instead of breaking entirely.
-      const cacheId = extractScreenshotCacheId(toolOutput);
-      const cachedScreenshot = cacheId
-        ? popScreenshotById(cacheId) ?? popLatestScreenshot()
-        : popLatestScreenshot();
+    // fallback path. Detection + cache-pop is shared with the desktop listener
+    // (messageHandlers) via screenshotCache helpers.
+    if (isScreenshotTool(toolName, toolInput) && toolStatus === 'completed') {
+      const cachedScreenshot = popScreenshotForCompletedTool(toolName, toolInput, toolOutput);
       if (cachedScreenshot && username) {
         try {
           const { base64, mimeType } = cachedScreenshot;

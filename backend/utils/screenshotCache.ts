@@ -52,3 +52,74 @@ export function popLatestScreenshot(): { base64: string; mimeType: string; id: s
   }
   return undefined;
 }
+
+/** True when a tool call is a Chrome screenshot — the bare name, a prefixed
+ *  variant (`chrome-browser_chrome_screenshot`, `mcp_…`), or `chrome_computer`
+ *  with action='screenshot'. Keep in sync with chromeBridgeProxy's gate. */
+export function isScreenshotTool(toolName: unknown, toolInput?: unknown): boolean {
+  if (typeof toolName !== 'string') return false;
+  const computerAction = toolName.includes('chrome_computer')
+    ? (toolInput as any)?.action
+    : undefined;
+  return toolName.includes('chrome_screenshot') || computerAction === 'screenshot';
+}
+
+/** Pull the screenshot cache id the proxy embeds in the tool's text output.
+ *  The proxy embeds `cacheId` in the text half of the MCP response because
+ *  OpenCode strips image content but keeps text. Tolerates the shapes OpenCode
+ *  hands us — a raw JSON string, a parsed object, or a content-array. */
+export function extractScreenshotCacheId(toolOutput: unknown): string | null {
+  if (!toolOutput) return null;
+
+  if (typeof toolOutput === 'object') {
+    const direct = (toolOutput as any).cacheId;
+    if (typeof direct === 'string' && direct.length > 0) return direct;
+    const content = (toolOutput as any).content;
+    if (Array.isArray(content)) {
+      for (const item of content) {
+        if (item?.type === 'text' && typeof item.text === 'string') {
+          try {
+            const parsed = JSON.parse(item.text);
+            if (typeof parsed?.cacheId === 'string') return parsed.cacheId;
+          } catch { /* not JSON */ }
+        }
+      }
+    }
+  }
+
+  if (typeof toolOutput === 'string' && toolOutput.length > 0) {
+    try {
+      const parsed = JSON.parse(toolOutput);
+      if (typeof parsed?.cacheId === 'string') return parsed.cacheId;
+      if (Array.isArray(parsed?.content)) {
+        for (const item of parsed.content) {
+          if (item?.type === 'text' && typeof item.text === 'string') {
+            try {
+              const inner = JSON.parse(item.text);
+              if (typeof inner?.cacheId === 'string') return inner.cacheId;
+            } catch { /* not JSON */ }
+          }
+        }
+      }
+    } catch { /* not JSON */ }
+  }
+
+  return null;
+}
+
+/** For a COMPLETED Chrome screenshot tool, return the cached image bytes —
+ *  correlated by the embedded cacheId, falling back to the most recent. Null
+ *  when the tool isn't a screenshot or nothing was cached. Both the desktop
+ *  (messageHandlers) and extension (extensionEventListener) listeners use this. */
+export function popScreenshotForCompletedTool(
+  toolName: unknown,
+  toolInput: unknown,
+  toolOutput: unknown,
+): { base64: string; mimeType: string } | null {
+  if (!isScreenshotTool(toolName, toolInput)) return null;
+  const cacheId = extractScreenshotCacheId(toolOutput);
+  const cached = cacheId
+    ? popScreenshotById(cacheId) ?? popLatestScreenshot()
+    : popLatestScreenshot();
+  return cached ? { base64: cached.base64, mimeType: cached.mimeType } : null;
+}

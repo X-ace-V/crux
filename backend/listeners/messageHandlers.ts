@@ -28,6 +28,7 @@ import { event, errorTracker } from '../services/analytics/index.js';
 import { classifyProviderError } from '../utils/errors/providerErrors.js';
 import { logTokenDistribution } from '../utils/tokenEstimator.js';
 import { registerGeneratedImage } from '../routes/upload.js';
+import { popScreenshotForCompletedTool } from '../utils/screenshotCache.js';
 import { getUserPaths } from '../config.js';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
@@ -218,6 +219,43 @@ function persistGeneratedImage(parsed: any, sessionState: SessionState): void {
   }
 }
 
+/**
+ * Side effect: sets parsed.data.screenshotImageId for completed Chrome
+ * screenshot tools. The MCP proxy caches the base64 (OpenCode strips image
+ * output), so we pop it here, write it under image_generated/, and register
+ * it with the upload route — the same path generated images use — so the
+ * desktop chat can render an inline thumbnail + lightbox via getUploadedImageUrl.
+ * No-op for any other tool (popScreenshotForCompletedTool returns null).
+ */
+function persistToolScreenshot(
+  parsed: any,
+  toolName: string,
+  toolInput: unknown,
+  toolOutput: unknown,
+  sessionState: SessionState,
+): void {
+  const username = sessionState.username;
+  if (!username) return;
+  const shot = popScreenshotForCompletedTool(toolName, toolInput, toolOutput);
+  if (!shot) return;
+
+  try {
+    const imageId = randomUUID();
+    const { imageGeneratedPath } = getUserPaths(username);
+    if (!fs.existsSync(imageGeneratedPath)) fs.mkdirSync(imageGeneratedPath, { recursive: true });
+    const ext = shot.mimeType === 'image/png' ? '.png' : '.jpg';
+    const filename = `${imageId}${ext}`;
+    const persistentPath = `${imageGeneratedPath}/${filename}`;
+    const buffer = Buffer.from(shot.base64, 'base64');
+    fs.writeFileSync(persistentPath, buffer);
+    registerGeneratedImage(imageId, filename, persistentPath, shot.mimeType, buffer.length, username);
+    parsed.data = { ...(parsed.data || {}), screenshotImageId: imageId };
+    log.debug(`Saved tool screenshot: ${imageId} (${buffer.length} bytes)`);
+  } catch (err) {
+    log.warn('Failed to save tool screenshot:', (err as Error).message);
+  }
+}
+
 export const handleMessagePartUpdated = async (properties: MessagePartProperties, sessionState: SessionState): Promise<void> => {
   const part = properties.part;
   if (!part) return;
@@ -357,6 +395,12 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
       persistGeneratedImage(parsed, sessionState);
       // Absolute path is for the LLM's bash; frontend + DB key off imageId.
       delete parsed.data.filePath;
+    }
+
+    // Browser-automation screenshots: persist the proxy-cached image and tag
+    // parsed.data with its id so the frontend can show a thumbnail + lightbox.
+    if (status === 'completed') {
+      persistToolScreenshot(parsed, toolName, input, output, sessionState);
     }
 
     const toolPart = addToolCallPart(
