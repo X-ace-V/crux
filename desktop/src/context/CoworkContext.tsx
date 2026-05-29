@@ -864,7 +864,11 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   const { theme, surface } = useTheme();
   const isDark = theme === 'dark';
   const isGlass = surface === 'glass';
-  const channelBannerBlur = isGlass ? 'blur(20px) saturate(160%)' : undefined;
+  // No backdrop-filter on this channel-error banner: in glass the OS material
+  // (macOS vibrancy / Win11 acrylic) already blurs behind it, and mounting a
+  // new blur layer on top of it re-rasters the whole window's blur stack for a
+  // frame (visible flicker when the banner appears). Translucent bg is enough
+  // to read as glass. Solid mode had no blur here, so it's unaffected.
   const CHANNEL_LABELS: Record<string, string> = {
     whatsapp: 'WhatsApp',
     telegram: 'Telegram',
@@ -899,8 +903,6 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
               border: `1px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
               borderRadius: 10,
               color: isDark ? '#fca5a5' : '#e07070',
-              backdropFilter: channelBannerBlur,
-              WebkitBackdropFilter: channelBannerBlur,
             }}
           >
             <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

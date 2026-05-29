@@ -23,7 +23,12 @@ const ConnectionBanner = () => {
   const { theme, surface } = useTheme();
   const isDark = theme === 'dark';
   const isGlass = surface === 'glass';
-  const glassBlur = isGlass ? 'blur(20px) saturate(160%)' : undefined;
+  // No per-banner backdrop-filter: in glass the OS material (macOS vibrancy /
+  // Win11 acrylic) already blurs everything behind the window, and mounting a
+  // new blur layer on top of it re-rasters the whole window's blur stack for a
+  // frame — a full-window flicker the instant this banner appears (e.g. on a
+  // network error). The translucent background reads as glass on its own. Solid
+  // mode never had a blur here either.
 
   const isReconnecting = reconnectState === 'reconnecting';
   const isDisconnected = reconnectState === 'disconnected';
@@ -62,8 +67,6 @@ const ConnectionBanner = () => {
       border: `1px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
       borderRadius: 10,
       color: isDark ? '#fca5a5' : '#e07070',
-      backdropFilter: glassBlur,
-      WebkitBackdropFilter: glassBlur,
     },
     warning: {
       backgroundColor: isGlass
@@ -72,8 +75,6 @@ const ConnectionBanner = () => {
       border: `1px solid ${isDark ? 'rgba(202, 138, 4, 0.55)' : 'rgba(234, 179, 8, 0.50)'}`,
       borderRadius: 10,
       color: isDark ? '#fde047' : '#a16207',
-      backdropFilter: glassBlur,
-      WebkitBackdropFilter: glassBlur,
     },
   };
 

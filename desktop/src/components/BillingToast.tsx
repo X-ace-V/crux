@@ -78,7 +78,12 @@ const BillingToast = () => {
   };
 
   const style = toastStyle(toast.kind, isDark, isGlass);
-  const blur = isGlass ? 'blur(20px) saturate(160%)' : 'blur(12px)';
+  // Glass: skip the per-toast backdrop-filter — the OS material (macOS
+  // vibrancy / Win11 acrylic) already blurs behind it, and mounting a new blur
+  // layer on top of that material re-rasters the whole window's blur stack for
+  // a frame (visible flicker on toast appear). The translucent bg still reads
+  // as glass. Solid mode keeps its normal in-app blur (no OS material there).
+  const blur = isGlass ? undefined : 'blur(12px)';
 
   return (
     <div className="fixed top-0 left-0 right-0 z-9999 pointer-events-none flex flex-col items-center pt-14 px-4 animate-fade-in">

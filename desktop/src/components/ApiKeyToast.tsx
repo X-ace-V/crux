@@ -15,7 +15,10 @@ const ApiKeyToast = ({ onClose }: ApiKeyToastProps) => {
   const bgColor = isGlass
     ? 'rgba(127, 29, 29, 0.22)'
     : (isDark ? 'rgba(127, 29, 29, 0.50)' : 'rgba(255, 200, 200, 0.35)');
-  const blur = isGlass ? 'blur(20px) saturate(160%)' : undefined;
+  // No backdrop-filter: in glass the OS material (macOS vibrancy / Win11
+  // acrylic) already blurs behind it, and adding a blur layer on mount
+  // re-rasters the whole window's blur stack for a frame (visible flicker).
+  // The translucent bg reads as glass on its own. Solid mode had no blur here.
 
   return (
     <div className="fixed top-0 left-0 right-0 z-9999 pointer-events-none flex flex-col items-center pt-14 px-4 animate-fade-in">
@@ -26,8 +29,6 @@ const ApiKeyToast = ({ onClose }: ApiKeyToastProps) => {
           border: `1px solid ${isDark ? 'rgba(185, 28, 28, 0.60)' : 'rgba(248, 140, 140, 0.50)'}`,
           borderRadius: 10,
           color: isDark ? '#fca5a5' : '#e07070',
-          backdropFilter: blur,
-          WebkitBackdropFilter: blur,
         }}
       >
         <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
