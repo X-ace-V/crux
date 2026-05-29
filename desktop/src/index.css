@@ -436,7 +436,7 @@ html.dark .auth-page ::selection,
   --crx-working: #22c55e;
   --crx-tab-radius: 8px;
   --crx-track-radius: 10px;
-  --crx-track-height: 28px;
+  --crx-track-height: 30px;
   --crx-tab-height: 24px;
 }
 .dark {
@@ -477,7 +477,7 @@ html.dark .auth-page ::selection,
   border-radius: var(--crx-track-radius);
   background: var(--crx-strip-bg);
   gap: 6px;
-  padding: 1px 3px;
+  padding: 2px 3px;
 }
 
 .crx-tab {
