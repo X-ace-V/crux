@@ -709,6 +709,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                 <button
                   onClick={handleSend}
                   className={`
+                    chat-submit-button
                     w-10 h-10 rounded-full flex items-center justify-center
                     transition-colors duration-200 active:scale-95
                     ${sendButtonBg}

@@ -902,6 +902,14 @@ html.glass .pause-stop-button {
   background-color: var(--color-accent) !important;
 }
 
+html.glass .chat-submit-button.bg-accent,
+html.glass .chat-submit-button.bg-accent-dark {
+  background-color: rgba(154, 23, 48, 0.82) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 8px 22px rgba(210, 4, 45, 0.18);
+}
+
 /* Skeleton shimmer under glass — soft white sweep on the translucent
    skeleton block. Avoids the "blue accent flickering" look. */
 html.glass .shimmer {

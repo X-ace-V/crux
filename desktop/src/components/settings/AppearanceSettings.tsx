@@ -127,7 +127,7 @@ const SolidPreviewCard = ({ isDark, accent, accentSurface }: { isDark: boolean; 
 
 /* Glass preview — minimal, no literal wallpaper. A subtle cool radial
    wash on a dark base reads as "frost". Top-edge highlight + soft white
-   inner border give the glass edge. Soft-violet dot is the only accent. */
+   inner border give the glass edge. Cherry red matches Glass mode's accent. */
 const GlassPreviewCard = () => (
   <div
     className="w-full aspect-4/3 rounded-xl overflow-hidden flex relative"
@@ -150,7 +150,7 @@ const GlassPreviewCard = () => (
     <div className="flex-1 flex flex-col justify-end p-1.5 gap-1">
       <div
         className="h-1.5 w-[70%] self-end rounded-full"
-        style={{ backgroundColor: 'rgba(157, 123, 255, 0.35)' }}
+        style={{ backgroundColor: 'rgba(210, 4, 45, 0.34)' }}
       />
       <div
         className="h-3 w-full rounded-md flex items-center justify-end pr-0.5"
@@ -159,7 +159,7 @@ const GlassPreviewCard = () => (
           boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08)',
         }}
       >
-        <div className="rounded-full" style={{ width: 6, height: 6, backgroundColor: '#9D7BFF' }} />
+        <div className="rounded-full" style={{ width: 6, height: 6, backgroundColor: '#D2042D' }} />
       </div>
     </div>
   </div>
@@ -175,13 +175,7 @@ const AppearanceSettings = () => {
   const activeLightPalette = PALETTES.find((p) => p.id === paletteId) || PALETTES[0];
   const activeDarkPalette = DARK_PALETTES.find((p) => p.id === darkPaletteId) || DARK_PALETTES[0];
   const previewShades = isDark ? activeDarkPalette.dark : activeLightPalette.light;
-  // Surface-card selection ring: soft violet when Glass is active so the
-  // ring matches what the user is selecting; otherwise track the active
-  // accent. dark-default's "accent" is pure white — soften to gray so the
-  // outline is actually visible against the white card background.
-  const safeRing = isGlass
-    ? '#9D7BFF'
-    : previewShades[40] === '#FFFFFF' ? '#888888' : previewShades[40];
+  const activeRing = isDark ? 'var(--color-accent-dark)' : 'var(--color-accent)';
 
   // Dim wrapper for sections whose values Glass overrides (Color mode, both
   // accent palettes). Keeps them readable so users see what their previous
@@ -222,7 +216,7 @@ const AppearanceSettings = () => {
             <CardWrapper
               key={mode.key}
               isActive={themeMode === mode.key}
-              ringColor={isDark ? '#5A9CF8' : '#5A9CF8'}
+              ringColor={activeRing}
               onClick={() => setThemeMode(mode.key)}
               label={mode.label}
             >
@@ -240,7 +234,7 @@ const AppearanceSettings = () => {
           <CardWrapper
             key={opt.key}
             isActive={surface === opt.key}
-            ringColor={safeRing}
+            ringColor={activeRing}
             onClick={() => setSurface(opt.key)}
             label={opt.label}
           >
@@ -259,7 +253,7 @@ const AppearanceSettings = () => {
             <CardWrapper
               key={palette.id}
               isActive={paletteId === palette.id}
-              ringColor={palette.light[40]}
+              ringColor={activeRing}
               onClick={() => setPaletteId(palette.id)}
               label={palette.name}
             >
@@ -276,7 +270,7 @@ const AppearanceSettings = () => {
             <CardWrapper
               key={palette.id}
               isActive={darkPaletteId === palette.id}
-              ringColor={palette.dark[40] === '#FFFFFF' && !isDark ? '#888888' : palette.dark[40]}
+              ringColor={activeRing}
               onClick={() => setDarkPaletteId(palette.id)}
               label={palette.name}
             >
@@ -294,7 +288,7 @@ const AppearanceSettings = () => {
           <CardWrapper
             key={font.id}
             isActive={fontId === font.id}
-            ringColor={isDark ? '#5A9CF8' : '#5A9CF8'}
+            ringColor={activeRing}
             onClick={() => setFontId(font.id)}
             label={font.name}
           >
