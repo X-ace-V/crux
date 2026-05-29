@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useChat } from '../context/ChatContext';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { useBackendStatus } from '../context/BackendStatusContext';
 import ChatHistory from './ChatHistory';
 import ModelPicker from './ModelPicker';
 
@@ -9,6 +10,7 @@ export default function TopBar() {
   const { startNewChat } = useChat();
   const { theme, toggleTheme } = useTheme();
   const { signOut } = useAuth();
+  const { online } = useBackendStatus();
   const isDark = theme === 'dark';
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -62,6 +64,32 @@ export default function TopBar() {
 
           {menuOpen && (
             <div className="absolute top-full right-0 mt-1 w-44 rounded-xl shadow-lg border border-light-stroke dark:border-dark-stroke bg-light-input dark:bg-dark-input animate-fade-in z-50 py-1.5 px-1.5">
+              {/* Desktop app connection status — separated by spacing, not a
+                  hairline: a 1px line renders inconsistently (doubles) at
+                  fractional Windows display scaling, so it looked thicker than
+                  the others no matter the class. */}
+              <div className="w-full flex items-center justify-between px-2 py-1 mb-1 text-xs font-satoshi text-light-text-primary dark:text-white">
+                <span>Desktop app</span>
+                <span className="flex items-center gap-1.5">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      online === true ? 'bg-green-500' : online === false ? 'bg-red-500' : 'bg-gray-400'
+                    }`}
+                  />
+                  <span
+                    className={
+                      online === true
+                        ? 'text-green-600 dark:text-green-400'
+                        : online === false
+                          ? 'text-red-500'
+                          : 'text-light-text-secondary dark:text-dark-text-secondary'
+                    }
+                  >
+                    {online === true ? 'Connected' : online === false ? 'Disconnected' : 'Checking...'}
+                  </span>
+                </span>
+              </div>
+
               {/* Chats */}
               <button
                 onClick={() => {
@@ -101,7 +129,7 @@ export default function TopBar() {
               </button>
 
               {/* Divider */}
-              <div className="h-px bg-light-stroke dark:bg-dark-stroke my-1" />
+              <div className="h-px bg-light-stroke/50 dark:bg-dark-stroke/50 my-1" />
 
               {/* Log out */}
               <button

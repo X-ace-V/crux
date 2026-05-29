@@ -8,6 +8,7 @@ import WelcomeScreen from './components/WelcomeScreen';
 import ChatView from './components/ChatView';
 import ChatInput from './components/ChatInput';
 import CompanionBanner from './components/CompanionBanner';
+import BrowserBusyBanner from './components/BrowserBusyBanner';
 import { fetchJSON } from './lib/api';
 
 function AppContent() {
@@ -121,6 +122,7 @@ function AppContent() {
       <TopBar />
 
       <CompanionBanner />
+      <BrowserBusyBanner />
 
       {hasMsgs ? <ChatView /> : <WelcomeScreen />}
 

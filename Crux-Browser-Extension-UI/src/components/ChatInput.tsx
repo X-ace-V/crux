@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useChat } from '../context/ChatContext';
 import { useTheme } from '../context/ThemeContext';
+import { useBrowserLock } from '../context/BrowserLockContext';
 import { useAutoResize } from '../hooks/useAutoResize';
 import ModelSelector from './ModelSelector';
 
@@ -15,6 +16,7 @@ interface Props {
 export default function ChatInput({ externalFiles, onExternalFilesProcessed }: Props) {
   const { sendMessage, cancelGeneration, isStreaming, cancelling } = useChat();
   const { theme } = useTheme();
+  const { busyByDesktop } = useBrowserLock();
   const [text, setText] = useState('');
   const [images, setImages] = useState<File[]>([]);
   const [toast, setToast] = useState<string | null>(null);
@@ -65,13 +67,13 @@ export default function ChatInput({ externalFiles, onExternalFilesProcessed }: P
 
   const handleSend = useCallback(() => {
     const trimmed = text.trim();
-    if ((!trimmed && images.length === 0) || isStreaming) return;
+    if ((!trimmed && images.length === 0) || isStreaming || busyByDesktop) return;
     sendMessage(trimmed, images.length > 0 ? images : undefined);
     setText('');
     setImages([]);
     reset();
     textareaRef.current?.focus();
-  }, [text, images, isStreaming, sendMessage, reset]);
+  }, [text, images, isStreaming, busyByDesktop, sendMessage, reset]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -169,9 +171,10 @@ export default function ChatInput({ externalFiles, onExternalFilesProcessed }: P
           }}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
-          placeholder="Ask Anything"
+          disabled={busyByDesktop}
+          placeholder={busyByDesktop ? 'Chrome is being used by the desktop app' : 'Ask Anything'}
           rows={1}
-          className="w-full bg-transparent resize-none outline-none px-5 pt-3.5 pb-1 text-sm font-satoshi text-light-text-primary dark:text-white placeholder:text-light-text-secondary dark:placeholder:text-dark-text-secondary"
+          className="w-full bg-transparent resize-none outline-none px-5 pt-3.5 pb-1 text-sm font-satoshi text-light-text-primary dark:text-white placeholder:text-light-text-secondary dark:placeholder:text-dark-text-secondary disabled:cursor-not-allowed"
           style={{ minHeight: 48, maxHeight: 200 }}
         />
 
@@ -228,21 +231,21 @@ export default function ChatInput({ externalFiles, onExternalFilesProcessed }: P
             ) : (
               <button
                 onClick={handleSend}
-                disabled={!text.trim() && images.length === 0}
-                className="w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
+                disabled={(!text.trim() && images.length === 0) || busyByDesktop}
+                className="w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 style={{
-                  backgroundColor: (text.trim() || images.length > 0)
+                  backgroundColor: (text.trim() || images.length > 0) && !busyByDesktop
                     ? isDark ? '#FFFFFF' : '#b9e0a6'
                     : isDark ? '#3B3B3B' : '#E6FADE',
                 }}
-                title="Send"
+                title={busyByDesktop ? 'Chrome is being used by the desktop app' : 'Send'}
               >
                 <img
                   src="/assets/uparrow-black.svg"
                   alt="Send"
                   className="w-3.5 h-3.5"
                   style={{
-                    filter: (!text.trim() && images.length === 0) ? 'opacity(0.4)' : undefined,
+                    filter: ((!text.trim() && images.length === 0) || busyByDesktop) ? 'opacity(0.4)' : undefined,
                   }}
                 />
               </button>

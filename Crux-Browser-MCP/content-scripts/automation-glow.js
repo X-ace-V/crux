@@ -95,6 +95,7 @@
         color: #fff;
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         font-size: 14px;
+        line-height: 1;
         font-weight: 600;
         letter-spacing: 0.01em;
         cursor: pointer;

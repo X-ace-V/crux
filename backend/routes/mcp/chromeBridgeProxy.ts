@@ -8,6 +8,7 @@ import { checkBridgeHealth } from '../../services/mcp/chromeBridge.js';
 import {
   ensureBrowserControlAccess,
   getBrowserBusyPayload,
+  getBrowserControlLock,
   type BrowserControlOwner,
 } from '../../services/mcp/browserControlLock.js';
 import { cacheScreenshot } from '../../utils/screenshotCache.js';
@@ -213,11 +214,19 @@ export const chromeBridgeHealthRoute = async (
   req: FastifyRequest,
   reply: FastifyReply,
 ) => {
+  // Surface the current browser-control lock so both clients can show who
+  // holds it: the desktop app's + menu disables the chrome connector when the
+  // extension owns it, and the extension disables its composer when the
+  // desktop app owns it.
+  const lock = getBrowserControlLock();
+  const lockInfo = lock
+    ? { owner: lock.owner, sessionId: lock.sessionId, label: lock.label }
+    : null;
   try {
     const health = await checkBridgeHealth();
-    return health;
+    return { ...health, lock: lockInfo };
   } catch {
-    return { bridgeRunning: false, extensionConnected: false };
+    return { bridgeRunning: false, extensionConnected: false, lock: lockInfo };
   }
 };
 
