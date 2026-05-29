@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo, memo } from 'react';
+import { useEffect, useRef, useState, useMemo, useCallback, memo } from 'react';
 import type { Message } from '../../types/chat';
 import MessageBubble from './MessageBubble';
 import CruxLogoLoader from './CruxLogoLoader';
@@ -39,12 +39,56 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
   const isSessionSwitch = useRef(false);
   const turnRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [lastTurnMinHeight, setLastTurnMinHeight] = useState(0);
+  const pinRafRef = useRef<number | null>(null);
+  // True while the follow-up pin animation runs, so the streaming-follow below
+  // can't fight it. Bounded to the animation duration — not the whole turn.
+  const isPinningRef = useRef(false);
+
+  // Fixed-duration pin scroll. Uses easeOutCubic (fast start, gentle landing)
+  // instead of the native ease-in-out — the native curve starts slowly, which
+  // on the long travel of the first follow-up (chat scrolled near the top)
+  // reads as "stuck, then slides". A constant duration also makes every
+  // follow-up feel identical regardless of how far it has to travel.
+  const animatePinScroll = useCallback((el: HTMLDivElement, to: number) => {
+    if (pinRafRef.current !== null) cancelAnimationFrame(pinRafRef.current);
+    const target = Math.max(0, Math.min(to, el.scrollHeight - el.clientHeight));
+    const start = el.scrollTop;
+    const delta = target - start;
+    if (Math.abs(delta) < 1) {
+      isPinningRef.current = false;
+      return;
+    }
+    const duration = 320;
+    const startTime = performance.now();
+    const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+    isPinningRef.current = true;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startTime) / duration);
+      el.scrollTop = start + delta * easeOutCubic(t);
+      if (t < 1) {
+        pinRafRef.current = requestAnimationFrame(step);
+      } else {
+        pinRafRef.current = null;
+        isPinningRef.current = false;
+      }
+    };
+    pinRafRef.current = requestAnimationFrame(step);
+  }, []);
+
+  useEffect(() => () => {
+    if (pinRafRef.current !== null) cancelAnimationFrame(pinRafRef.current);
+  }, []);
 
   // Let ChatPage restore the saved scroll position before streaming resumes auto-scroll.
   useEffect(() => {
     if (prevSessionIdRef.current !== sessionId) {
       isSessionSwitch.current = true;
       isUserNearBottom.current = false;
+      if (pinRafRef.current !== null) {
+        cancelAnimationFrame(pinRafRef.current);
+        pinRafRef.current = null;
+      }
+      isPinningRef.current = false;
       prevMessageCount.current = messages.length;
       prevSessionIdRef.current = sessionId;
       requestAnimationFrame(() => {
@@ -137,23 +181,25 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
       }
 
       // Follow-up message: slide the previous conversation up and pin the new
-      // user message near the top. Two frames so the freshly-applied reserved
+      // user message near the top. One frame so the freshly-applied reserved
       // min-height is committed to layout before we measure and scroll.
       const pinKey = lastTurn.key;
+      isPinningRef.current = true; // claim immediately so streaming-follow yields
       requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          const el = scrollContainerRef?.current;
-          const turnEl = turnRefs.current.get(pinKey);
-          if (!el || !turnEl) return;
-          const target =
-            el.scrollTop +
-            (turnEl.getBoundingClientRect().top - el.getBoundingClientRect().top) -
-            TOP_PADDING;
-          el.scrollTo({ top: target, behavior: 'smooth' });
-          // The pin position coincides with the bottom of the reserved space,
-          // so let streaming output keep following from here.
-          isUserNearBottom.current = true;
-        });
+        const el = scrollContainerRef?.current;
+        const turnEl = turnRefs.current.get(pinKey);
+        if (!el || !turnEl) {
+          isPinningRef.current = false;
+          return;
+        }
+        const target =
+          el.scrollTop +
+          (turnEl.getBoundingClientRect().top - el.getBoundingClientRect().top) -
+          TOP_PADDING;
+        animatePinScroll(el, target);
+        // The pin position coincides with the bottom of the reserved space,
+        // so let streaming output keep following from here.
+        isUserNearBottom.current = true;
       });
       return;
     }
@@ -162,10 +208,11 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
     // reading the tail. While the answer is shorter than the reserved space,
     // "scroll to bottom" doesn't move anything (the user message stays pinned);
     // once it grows past the viewport the view follows and the message slides up.
-    if (isUserNearBottom.current) {
+    // Yields while a pin animation is in flight so the two don't fight.
+    if (!isPinningRef.current && isUserNearBottom.current) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, isLoading, turns, scrollContainerRef]);
+  }, [messages, isLoading, turns, scrollContainerRef, animatePinScroll]);
 
   return (
     <div className="flex-1 w-full overflow-y-auto custom-scrollbar px-4">
