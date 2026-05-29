@@ -303,12 +303,25 @@ export const recheckGoogleCapabilities = async (): Promise<{ capabilities: Recor
  * Treats any bridge error as "disconnected" so polling code can stay
  * optimistic and recover automatically when the bridge comes back.
  */
-export const checkChromeBridgeHealth = async (): Promise<{ extensionConnected: boolean }> => {
+export interface ChromeBrowserLock {
+  owner: 'desktop' | 'extension';
+  sessionId: string;
+  label: string;
+}
+
+export interface ChromeBridgeHealth {
+  bridgeRunning?: boolean;
+  extensionConnected: boolean;
+  /** Current browser-control lock holder, or null when the browser is free. */
+  lock?: ChromeBrowserLock | null;
+}
+
+export const checkChromeBridgeHealth = async (): Promise<ChromeBridgeHealth> => {
   try {
     const { data } = await api.get('/mcp/chrome-browser/health');
     return data;
   } catch {
-    return { extensionConnected: false };
+    return { extensionConnected: false, lock: null };
   }
 };
 
