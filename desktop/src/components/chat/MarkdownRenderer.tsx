@@ -8,6 +8,7 @@ import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
+import type { PluggableList } from 'unified';
 import { openExternalUrl } from '../../utils/openExternal';
 import type { McpAppData } from '../../types/chat';
 import McpAppCard from './McpAppCard';
@@ -41,6 +42,11 @@ const createNoBackgroundTheme = (theme: any) => {
 // Computed once at module load — input themes are static imports.
 const themeOneDark = createNoBackgroundTheme(oneDark);
 const themeOneLight = createNoBackgroundTheme(oneLight);
+const remarkMathPlugins: PluggableList = [
+  remarkGfm,
+  [remarkMath, { singleDollarTextMath: false }],
+  remarkBreaks,
+];
 
 const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
   const { theme } = useTheme();
@@ -200,7 +206,7 @@ const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
 
     ">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath, remarkBreaks]}
+        remarkPlugins={remarkMathPlugins}
         rehypePlugins={[rehypeKatex]}
         components={{
 
