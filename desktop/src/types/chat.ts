@@ -112,7 +112,7 @@ export interface ActiveToolCall {
 
 export type InlineBlock =
   | { type: 'reasoning'; steps: ThinkingStep[] }
-  | { type: 'tools'; items: { name: string; status: string; id: string; detail?: string; input?: Record<string, any> }[] }
+  | { type: 'tools'; items: { name: string; status: string; id: string; detail?: string; input?: Record<string, any>; screenshotImageId?: string }[] }
   | { type: 'text'; content: string; key?: string; agentName?: string; agentDisplayName?: string; agentColor?: string }
   | { type: 'agent_switch'; agentName: string; displayName: string; color: string; description?: string }
   | { type: 'mcp_card'; app: McpAppData; toolEventId: string }

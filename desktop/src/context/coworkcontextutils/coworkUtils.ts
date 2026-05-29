@@ -211,6 +211,7 @@ export const buildInlineBlocksFromParts = (
         id: part.id,
         detail,
         input: toolInput,
+        screenshotImageId: typeof pd.screenshotImageId === 'string' ? pd.screenshotImageId : undefined,
       };
       if (lastType === 'tool') {
         // Add to existing tools block
