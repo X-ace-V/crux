@@ -1,4 +1,4 @@
-import { useEffect, useRef, memo} from 'react';
+import { useEffect, useRef, useState, useMemo, memo } from 'react';
 import type { Message } from '../../types/chat';
 import MessageBubble from './MessageBubble';
 import CruxLogoLoader from './CruxLogoLoader';
@@ -14,6 +14,22 @@ interface ChatStreamProps {
   suppressInitialAutoScroll?: boolean;
 }
 
+interface Turn {
+  key: string;
+  startIndex: number;
+  messages: Message[];
+}
+
+// Where a new turn's first (user) message lands below the scroll viewport top.
+const TOP_PADDING = 32;
+// Space already reserved at the bottom of the scroll container, below the chat
+// content: ChatPage's `pb-35` (140px) clears the floating input, plus this
+// component's inner `pb-4` (16px). Reserving the active turn to
+// `clientHeight - TOP_PADDING - BOTTOM_INSET` makes "scrolled to the bottom"
+// coincide with "new user message pinned at TOP_PADDING" — so the same
+// bottom-follow that streams the answer also keeps the user message anchored.
+const BOTTOM_INSET = 156;
+
 const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId, suppressInitialAutoScroll = false }: ChatStreamProps) => {
   const bottomRef = useRef<HTMLDivElement>(null);
   const isUserNearBottom = useRef(!suppressInitialAutoScroll);
@@ -21,6 +37,8 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
   const prevMessageCount = useRef(messages.length);
   const prevSessionIdRef = useRef(sessionId);
   const isSessionSwitch = useRef(false);
+  const turnRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const [lastTurnMinHeight, setLastTurnMinHeight] = useState(0);
 
   // Let ChatPage restore the saved scroll position before streaming resumes auto-scroll.
   useEffect(() => {
@@ -37,7 +55,26 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
     }
   }, [sessionId, messages.length]);
 
+  // Track the scroll container's visible height so the last turn reserves
+  // enough room below for the new user message to anchor near the top.
+  useEffect(() => {
+    const el = scrollContainerRef?.current;
+    if (!el) {
+      setLastTurnMinHeight(0);
+      return;
+    }
+    const update = () => {
+      setLastTurnMinHeight(Math.max(0, el.clientHeight - TOP_PADDING - BOTTOM_INSET));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [scrollContainerRef]);
+
   // Follow the external scroll container so the chat view can decide when auto-scroll is still welcome.
+  // Scrolling up past the threshold (e.g. to read history) flips this false and
+  // stops the bottom-follow until the user returns to the tail.
   useEffect(() => {
     const el = scrollContainerRef?.current;
     if (!el) return;
@@ -52,7 +89,28 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
     return () => el.removeEventListener('scroll', handleScroll);
   }, [scrollContainerRef]);
 
-  // Keep new user messages visible, but do not yank the viewport away from someone reading history.
+  // Group consecutive messages into turns. A turn begins on each user message
+  // and includes every following agent message until the next user turn.
+  const turns = useMemo<Turn[]>(() => {
+    const result: Turn[] = [];
+    let current: Turn | null = null;
+    messages.forEach((msg, idx) => {
+      const messageKey = msg.messageId || `${msg.role}-${idx}`;
+      if (msg.role === 'user') {
+        if (current) result.push(current);
+        current = { key: messageKey, startIndex: idx, messages: [msg] };
+      } else if (current) {
+        current.messages.push(msg);
+      } else {
+        // Stray agent message at the very start — start a turn for it so we
+        // don't drop the message.
+        current = { key: messageKey, startIndex: idx, messages: [msg] };
+      }
+    });
+    if (current) result.push(current);
+    return result;
+  }, [messages]);
+
   useEffect(() => {
     if (skipInitialAutoScroll.current || isSessionSwitch.current) {
       skipInitialAutoScroll.current = false;
@@ -63,12 +121,51 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
     const isNewUserMessage =
       messages.length > prevMessageCount.current &&
       messages[messages.length - 1]?.role === 'user';
+    const wasEmpty = prevMessageCount.current === 0;
     prevMessageCount.current = messages.length;
 
-    if (isUserNearBottom.current || isNewUserMessage) {
+    if (isNewUserMessage) {
+      const container = scrollContainerRef?.current;
+      const lastTurn = turns[turns.length - 1];
+
+      // First-ever message in a fresh chat: keep the welcome→chat transition
+      // anchored at the bottom — there's no prior content to slide upward.
+      if (wasEmpty || turns.length <= 1 || !container || !lastTurn) {
+        bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+        isUserNearBottom.current = true;
+        return;
+      }
+
+      // Follow-up message: slide the previous conversation up and pin the new
+      // user message near the top. Two frames so the freshly-applied reserved
+      // min-height is committed to layout before we measure and scroll.
+      const pinKey = lastTurn.key;
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const el = scrollContainerRef?.current;
+          const turnEl = turnRefs.current.get(pinKey);
+          if (!el || !turnEl) return;
+          const target =
+            el.scrollTop +
+            (turnEl.getBoundingClientRect().top - el.getBoundingClientRect().top) -
+            TOP_PADDING;
+          el.scrollTo({ top: target, behavior: 'smooth' });
+          // The pin position coincides with the bottom of the reserved space,
+          // so let streaming output keep following from here.
+          isUserNearBottom.current = true;
+        });
+      });
+      return;
+    }
+
+    // Streaming continuation — keep the latest output in view while the user is
+    // reading the tail. While the answer is shorter than the reserved space,
+    // "scroll to bottom" doesn't move anything (the user message stays pinned);
+    // once it grows past the viewport the view follows and the message slides up.
+    if (isUserNearBottom.current) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, isLoading]);
+  }, [messages, isLoading, turns, scrollContainerRef]);
 
   return (
     <div className="flex-1 w-full overflow-y-auto custom-scrollbar px-4">
@@ -95,17 +192,41 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
           </div>
         ) : (
           <>
-            {messages.map((msg, index) => {
-              const messageKey = msg.messageId || `${msg.role}-${index}`;
+            {turns.map((turn, turnIdx) => {
+              const isLastTurn = turnIdx === turns.length - 1;
+              const isFirstTurn = turnIdx === 0;
+              const lastMessage = turn.messages[turn.messages.length - 1];
+              const showLoader = isLoading && isLastTurn && lastMessage.role === 'user';
+              // Reserve roughly a viewport's worth of room under the active
+              // follow-up turn so the new user message can land near the top.
+              // Skip the very first turn so a fresh chat doesn't grow a huge
+              // empty area beneath its initial answer.
+              const turnStyle =
+                isLastTurn && !isFirstTurn && lastTurnMinHeight > 0
+                  ? { minHeight: `${lastTurnMinHeight}px` }
+                  : undefined;
               return (
-                <div key={messageKey} data-chat-message-key={messageKey}>
-                  <MessageBubble message={msg} />
+                <div
+                  key={turn.key}
+                  ref={(node) => {
+                    if (node) turnRefs.current.set(turn.key, node);
+                    else turnRefs.current.delete(turn.key);
+                  }}
+                  style={turnStyle}
+                >
+                  {turn.messages.map((msg, i) => {
+                    const idx = turn.startIndex + i;
+                    const messageKey = msg.messageId || `${msg.role}-${idx}`;
+                    return (
+                      <div key={messageKey} data-chat-message-key={messageKey}>
+                        <MessageBubble message={msg} />
+                      </div>
+                    );
+                  })}
+                  {showLoader && <CruxLogoLoader />}
                 </div>
               );
             })}
-            {isLoading && messages.length > 0 && messages[messages.length - 1].role === 'user' && (
-              <CruxLogoLoader />
-            )}
           </>
         )}
 
