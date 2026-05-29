@@ -5,7 +5,6 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { signOut, getSession } from "../../api/authApi";
 import { getSettingsProfile, saveSettingsProfile } from "../../api/settingsProfileApi";
-import CatAvatar from "../../assets/cat-avatar.svg";
 import useIsMobile from "../../hooks/useIsMobile";
 import { AVATAR_OPTIONS, getAvatarGif, getStoredAvatar, setStoredAvatar } from "../../utils/avatarRegistry";
 import type { AvatarName } from "../../utils/avatarRegistry";
@@ -283,8 +282,8 @@ const GeneralSettings = () => {
               Full name
             </label>
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-white dark:bg-dark-input shrink-0">
-                <img src={CatAvatar} alt="Avatar" className="w-6 h-6" />
+              <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-accent-surface dark:bg-accent-dark-surface text-light-text-primary dark:text-white text-sm font-family-satoshi font-semibold leading-none shrink-0">
+                {fullName.trim().charAt(0).toUpperCase()}
               </div>
               <input
                 type="text"

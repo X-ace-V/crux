@@ -40,7 +40,7 @@ const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
               referrerPolicy="no-referrer"
             />
           ) : (
-            <div className="w-6.25 h-6.25 rounded-full bg-gray-300 dark:bg-gray-600 flex items-center justify-center text-gray-800 dark:text-white text-xs font-family-satoshi font-semibold leading-none">
+            <div className="w-6.25 h-6.25 rounded-full bg-accent-surface dark:bg-accent-dark-surface flex items-center justify-center text-light-text-primary dark:text-white text-xs font-family-satoshi font-semibold leading-none">
               {initial}
             </div>
           )}
