@@ -9,6 +9,7 @@ import ChatView from './components/ChatView';
 import ChatInput from './components/ChatInput';
 import CompanionBanner from './components/CompanionBanner';
 import BrowserBusyBanner from './components/BrowserBusyBanner';
+import CruxLogoLoader from './components/CruxLogoLoader';
 import { fetchJSON } from './lib/api';
 
 function AppContent() {
@@ -83,13 +84,12 @@ function AppContent() {
     setDroppedFiles(null);
   }, []);
 
-  // Auth loading spinner
+  // Auth loading splash — the panel paints white before the theme is applied,
+  // so force a black logo loader for contrast.
   if (authLoading) {
     return (
-      <div className={`h-full flex items-center justify-center ${theme === 'dark' ? 'bg-dark-bg' : 'bg-light-bg'}`}>
-        <span className="text-sm text-light-text-secondary dark:text-dark-text-secondary animate-text-shimmer">
-          Loading...
-        </span>
+      <div className="h-full flex items-center justify-center bg-light-bg">
+        <CruxLogoLoader color="#000000" size={40} />
       </div>
     );
   }

@@ -36,7 +36,14 @@ function lerp(a: number, b: number, t: number) {
   return a + (b - a) * t;
 }
 
-const CruxLogoLoader = () => {
+interface CruxLogoLoaderProps {
+  /** Override the dot color. Defaults to theme-based (white on dark, black on light). */
+  color?: string;
+  /** Rendered height in px; width scales proportionally. Defaults to 22. */
+  size?: number;
+}
+
+const CruxLogoLoader = ({ color, size = 22 }: CruxLogoLoaderProps) => {
   const svgRef = useRef<SVGSVGElement>(null);
   const circleRefs = useRef<(SVGCircleElement | null)[]>([]);
   const rafRef = useRef<number>(0);
@@ -75,14 +82,14 @@ const CruxLogoLoader = () => {
     return () => cancelAnimationFrame(rafRef.current);
   }, []);
 
-  const fillColor = isDark ? '#ffffff' : '#000000';
+  const fillColor = color ?? (isDark ? '#ffffff' : '#000000');
 
   return (
     <div className="flex items-center">
       <svg
         ref={svgRef}
-        width="16"
-        height="22"
+        width={Math.round((size * 16) / 22)}
+        height={size}
         viewBox="0 0 2480 3508"
         xmlns="http://www.w3.org/2000/svg"
       >
