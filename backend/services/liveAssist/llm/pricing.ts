@@ -55,6 +55,8 @@ const PRICES_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
   'anthropic/claude-sonnet-4.5':     { input: 3.18, output: 15.90 },
   'anthropic/claude-opus-4.7':       { input: 5.30, output: 26.50 },
   'anthropic/claude-opus-4.8':       { input: 5.30, output: 26.50 },
+  'anthropic/claude-opus-4.8-fast':  { input: 10.00, output: 50.00 },
+  'anthropic/claude-opus-4.7-fast':  { input: 30.00, output: 150.00 },
   'moonshotai/kimi-k2.6':            { input: 0.79, output: 4.92 },
   'x-ai/grok-4.3':                   { input: 1.32, output: 2.64 },
   'x-ai/grok-build-0.1':             { input: 1.06, output: 2.11 },

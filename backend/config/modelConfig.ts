@@ -72,6 +72,25 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
     temperature: true,
     limit: { context: 262144, output: 32768 },
   },
+  // Anthropic Opus -fast — OpenRouter priority/throughput routing variants of the
+  // base Opus models (same 1M-context capabilities), not in the SDK's built-in list.
+  // Opus 4.7+ rejects non-default temperature, so temperature is disabled.
+  'anthropic/claude-opus-4.8-fast': {
+    options: {},
+    tool_call: true,
+    reasoning: true,
+    attachment: true,
+    temperature: false,
+    limit: { context: 1048576, output: 65536 },
+  },
+  'anthropic/claude-opus-4.7-fast': {
+    options: {},
+    tool_call: true,
+    reasoning: true,
+    attachment: true,
+    temperature: false,
+    limit: { context: 1048576, output: 65536 },
+  },
   // Qwen 3.7 / 3.6 family (Apr–May 2026). Mirrors the qwen3.5 entries below;
   // max tiers are 1M / text-focused, dense + flash/plus tiers are multimodal.
   'qwen/qwen3.7-max': {
@@ -186,7 +205,8 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'openai/gpt-5', 'openai/gpt-5-mini', 'openai/gpt-5-nano',
     'google/gemini-3.5-flash',
     'google/gemini-3.1-flash-lite', 'google/gemini-3.1-pro-preview', 'google/gemini-3-flash-preview',
-    'anthropic/claude-opus-4.8', 'anthropic/claude-opus-4.7',
+    'anthropic/claude-opus-4.8', 'anthropic/claude-opus-4.8-fast',
+    'anthropic/claude-opus-4.7', 'anthropic/claude-opus-4.7-fast',
     'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.6', 'anthropic/claude-opus-4.5',
     'anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5',
     'x-ai/grok-4.3', 'x-ai/grok-build-0.1', 'x-ai/grok-4.20', 'x-ai/grok-4.20-multi-agent', 'x-ai/grok-4',
