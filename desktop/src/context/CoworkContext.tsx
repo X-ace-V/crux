@@ -272,6 +272,31 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     writeMcpMap(map);
   }, [session.sessionId, readMcpMap, writeMcpMap]);
 
+  // Agent self-service: when the agent activates a connector mid-turn via the
+  // use_connector tool, the backend emits `connector_activated`. We do NOT pop a
+  // toast — the agent's inline use_connector step already shows it happened.
+  // We only silently reflect it in the plus-menu selection so the connector
+  // shows as active and the user keeps it. Additive — never removes selections.
+  useEffect(() => {
+    const activated = sse.connectorActivated;
+    if (!activated) return;
+
+    // Mirror into the selection only for the session the event belongs to.
+    if (activated.sessionId === session.sessionId) {
+      setSelectedMcpIdsState((prev) => {
+        if (prev.includes(activated.id)) return prev;
+        const next = [...prev, activated.id];
+        const sid = session.sessionId || 'pending';
+        const map = readMcpMap();
+        map[sid] = next;
+        writeMcpMap(map);
+        return next;
+      });
+    }
+
+    sse.clearConnectorActivated();
+  }, [sse, session.sessionId, readMcpMap, writeMcpMap]);
+
   // When sessionId changes: migrate 'pending' entry or restore from storage for the new session
   const prevSessionIdRef = useRef<string | null>(null);
   useEffect(() => {

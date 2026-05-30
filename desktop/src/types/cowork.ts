@@ -23,6 +23,15 @@ export interface ChannelErrorPayload {
   recoverable: boolean;
 }
 
+/** Emitted when the agent auto-activates a connector mid-turn (use_connector). */
+export interface ConnectorActivatedPayload {
+  sessionId: string;
+  id: string;
+  name: string;
+  source: 'agent';
+  isCustom?: boolean;
+}
+
 export type ToolStatus = 'pending' | 'running' | 'completed' | 'error';
 export type DisplayType = 'terminal' | 'file' | 'diff' | 'list' | 'search' | 'web' | 'todo' | 'mcp_app' | 'raw' | 'default';
 

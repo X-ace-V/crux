@@ -3,6 +3,7 @@ import type {
   ToolEvent,
   FileDiff,
   ChannelErrorPayload,
+  ConnectorActivatedPayload,
   SSEAgentStreamEvent,
   SSEAgentToolEvent,
   SSEFileChangeEvent,
@@ -67,6 +68,9 @@ interface UseCoworkSSEReturn {
   /** Which session the current streaming data belongs to */
   streamingForSessionId: string | null;
   channelError: ChannelErrorPayload | null;
+  /** Last connector the agent auto-activated for the current chat (one-shot). */
+  connectorActivated: ConnectorActivatedPayload | null;
+  clearConnectorActivated: () => void;
   clearChannelError: () => void;
   clearToolEvents: () => void;
   clearFileDiffs: () => void;
@@ -106,6 +110,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
   const [streamingForSessionId, setStreamingForSessionId] = useState<string | null>(null);
   const [channelError, setChannelError] = useState<ChannelErrorPayload | null>(null);
   const channelErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [connectorActivated, setConnectorActivated] = useState<ConnectorActivatedPayload | null>(null);
 
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -336,6 +341,21 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       setSessionUpdates(data);
     });
 
+    // Agent self-service: a connector the agent activated mid-turn via the
+    // use_connector tool. Surfaced as a transient "Connected X" chip and used
+    // to reflect the connector in the plus-menu selection.
+    eventSource.addEventListener('connector_activated', (e) => {
+      trackSeq(e as MessageEvent);
+      try {
+        const data: ConnectorActivatedPayload = JSON.parse(e.data);
+        if (data && typeof data.id === 'string') {
+          setConnectorActivated(data);
+        }
+      } catch {
+        // Ignore malformed payloads.
+      }
+    });
+
     eventSource.addEventListener('channel_error', (e) => {
       trackSeq(e as MessageEvent);
       const data: ChannelErrorPayload = JSON.parse(e.data);
@@ -535,6 +555,10 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     }
   }, []);
 
+  const clearConnectorActivated = useCallback(() => {
+    setConnectorActivated(null);
+  }, []);
+
   const resetState = useCallback(() => {
     setToolEvents([]);
     setFileDiffs([]);
@@ -548,6 +572,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     setStreamingForSessionId(null);
     setIsLoading(false);
     setChannelError(null);
+    setConnectorActivated(null);
   }, []);
 
   const clearError = useCallback(() => {
@@ -583,6 +608,8 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     sessionUpdates,
     streamingForSessionId,
     channelError,
+    connectorActivated,
+    clearConnectorActivated,
     clearChannelError,
     clearToolEvents,
     clearFileDiffs,
