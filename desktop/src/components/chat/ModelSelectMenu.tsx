@@ -72,7 +72,8 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
       'openai/gpt-5', 'openai/gpt-5-mini', 'openai/gpt-5-nano',
       'google/gemini-3.5-flash',
       'google/gemini-3.1-flash-lite', 'google/gemini-3.1-pro-preview', 'google/gemini-3-flash-preview',
-      'anthropic/claude-opus-4.8', 'anthropic/claude-opus-4.7',
+      'anthropic/claude-opus-4.8', 'anthropic/claude-opus-4.8-fast',
+      'anthropic/claude-opus-4.7', 'anthropic/claude-opus-4.7-fast',
       'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.6', 'anthropic/claude-opus-4.5',
       'anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5',
       'x-ai/grok-4.3', 'x-ai/grok-build-0.1', 'x-ai/grok-4.20', 'x-ai/grok-4.20-multi-agent', 'x-ai/grok-4',
@@ -225,9 +226,11 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'google/gemini-3.1-pro-preview': { reasoning: true, vision: true },
   'google/gemini-3.1-flash-lite': { reasoning: true, vision: true },
   'google/gemini-3-flash-preview': { reasoning: true, vision: true },
-  // OpenRouter — Anthropic
+  // OpenRouter — Anthropic (-fast = OpenRouter priority/throughput routing, same capabilities)
   'anthropic/claude-opus-4.8': { reasoning: true, vision: true },
+  'anthropic/claude-opus-4.8-fast': { reasoning: true, vision: true },
   'anthropic/claude-opus-4.7': { reasoning: true, vision: true },
+  'anthropic/claude-opus-4.7-fast': { reasoning: true, vision: true },
   'anthropic/claude-sonnet-4.6': { reasoning: true, vision: true },
   'anthropic/claude-opus-4.6': { reasoning: true, vision: true },
   'anthropic/claude-opus-4.5': { reasoning: true, vision: true },
@@ -343,8 +346,10 @@ export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
   'openai/gpt-5-nano':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
 
   // ── OpenRouter — Anthropic ──
-  'anthropic/claude-opus-4.8':   { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
-  'anthropic/claude-opus-4.7':   { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
+  'anthropic/claude-opus-4.8':      { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
+  'anthropic/claude-opus-4.8-fast': { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
+  'anthropic/claude-opus-4.7':      { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
+  'anthropic/claude-opus-4.7-fast': { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
   'anthropic/claude-sonnet-4.6': { levels: ['low', 'medium', 'high'], default: 'high' },
   'anthropic/claude-opus-4.6':   { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
   'anthropic/claude-opus-4.5':   { levels: ['high', 'max'], default: 'high' },
