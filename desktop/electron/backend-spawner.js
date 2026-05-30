@@ -232,13 +232,18 @@ const launchChild = (port, target) => {
     log(`spawn error: ${err?.message || err}`);
   });
 
+  // Forward child output to our stdio in dev. Wrap in try/catch: if the parent
+  // process's stdout/stderr pipe is gone (e.g. the launcher that owned the pipe
+  // was killed while Electron stays alive), a raw write throws EPIPE
+  // synchronously and, being uncaught, crashes the whole main process. Logging
+  // is best-effort — swallow the broken-pipe error like log() already does.
   proc.stdout.on('data', (chunk) => {
     if (isPackaged()) return;
-    process.stdout.write(chunk);
+    try { process.stdout.write(chunk); } catch { /* parent stdout gone — ignore */ }
   });
   proc.stderr.on('data', (chunk) => {
     if (isPackaged()) return;
-    process.stderr.write(chunk);
+    try { process.stderr.write(chunk); } catch { /* parent stderr gone — ignore */ }
   });
 
   return proc;

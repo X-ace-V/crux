@@ -4,6 +4,29 @@ import path from 'path';
 import { execFile } from 'child_process';
 import { fileURLToPath, pathToFileURL } from 'url';
 
+// Swallow broken-pipe errors on our own stdio. When the process that owns our
+// stdout/stderr pipe goes away (e.g. a dev launcher is killed while Electron
+// keeps running), a write to that stream emits EPIPE. The write is dispatched
+// async, so the error surfaces as a stream 'error' event AND, if unhandled, as
+// a process 'uncaughtException' — which Electron turns into a fatal
+// "A JavaScript error occurred in the main process" dialog.
+//
+// Two guards, because the throw can arrive on either path:
+//   1) stream 'error' listeners stop the stream from re-emitting to process.
+//   2) an uncaughtException backstop drops EPIPE/EIO that still slip through
+//      (the async afterWriteDispatched path), while re-throwing everything else
+//      so genuine main-process crashes are NOT masked.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (err) => {
+    if (err && (err.code === 'EPIPE' || err.code === 'EIO')) return;
+    throw err;
+  });
+}
+process.on('uncaughtException', (err) => {
+  if (err && (err.code === 'EPIPE' || err.code === 'EIO')) return; // broken stdio pipe — log-only, ignore
+  throw err; // real fault — preserve Electron's default fatal behavior
+});
+
 // Override Electron's default app name (which reads package.json's "name"
 // field = "frontend") so app.getPath('userData'), the keychain entry, and
 // CRUX_DATA_DIR (which the backend-spawner derives from userData) all use
