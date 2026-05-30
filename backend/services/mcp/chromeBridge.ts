@@ -20,6 +20,15 @@ const BRIDGE_KILL_TIMEOUT_MS = 5000;
 const DEFAULT_BRIDGE_WAIT_TIMEOUT_MS = 15000;
 const DEFAULT_BRIDGE_WAIT_INTERVAL_MS = 500;
 
+// The Chrome Web Store assigns its own extension ID, distinct from the unpacked
+// dev ID that mcp-chrome-bridge bakes into the native host's allowed_origins
+// (hbdgbgagpkpjffpklnamcljpakneikee). Native messaging only accepts connections
+// from IDs listed in that manifest, so after the bridge registers we append the
+// published store ID. Both IDs stay whitelisted → dev (load-unpacked) and store
+// installs can both reach the bridge.
+const STORE_EXTENSION_ID = 'nlgckbknbgckjeoddmdojejjabmbfedk';
+const STORE_EXTENSION_ORIGIN = `chrome-extension://${STORE_EXTENSION_ID}/`;
+
 // ── Helpers ──
 
 const getNativeHostManifestPath = (): string => {
@@ -48,6 +57,28 @@ const isHealthyBridgeStatus = (statusCode: number): boolean => {
 };
 
 let hasRegisteredNativeHost = isAlreadyRegistered();
+
+/** Append the published store extension's origin to the native host's
+ *  allowed_origins. mcp-chrome-bridge only whitelists the unpacked dev ID, so
+ *  without this the Web Store build can't open a native-messaging port and
+ *  browser control silently fails. Idempotent (skips if already present) and
+ *  non-fatal — runs every boot so existing users who registered before this
+ *  change get patched too. */
+const ensureStoreOriginWhitelisted = (): void => {
+  const manifestPath = getNativeHostManifestPath();
+  try {
+    if (!fs.existsSync(manifestPath)) return;
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as { allowed_origins?: unknown };
+    const origins = Array.isArray(manifest.allowed_origins) ? (manifest.allowed_origins as string[]) : [];
+    if (origins.includes(STORE_EXTENSION_ORIGIN)) return;
+    origins.push(STORE_EXTENSION_ORIGIN);
+    manifest.allowed_origins = origins;
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    log.info('Added store extension origin to native host allowed_origins');
+  } catch (err) {
+    log.warn('Could not patch native host allowed_origins:', (err as Error)?.message);
+  }
+};
 
 // ── Public API ──
 
@@ -147,6 +178,9 @@ export const waitForBridge = async (
 
 export const startChromeBridge = async (): Promise<void> => {
   await registerNativeHost();
+  // Runs whether or not we just registered — patches both fresh manifests and
+  // ones written by older builds that predate the store extension ID.
+  ensureStoreOriginWhitelisted();
 
   // The native host's MCP HTTP server runs as a singleton transport: only one
   // client can hold an initialized MCP session at a time. When the previous
