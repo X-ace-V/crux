@@ -29,20 +29,16 @@ import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../service
 import { buildConversationReplay } from '../../services/session/contextReplay.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 import { getAgentIds, getAgentDefinition } from '../../config/agentRegistry.js';
-import { getMCPAuthConfig } from '../../services/mcp/mcpAuth.js';
 import {
-  CHROME_BROWSER_MCP_ID,
-  buildChromeBrowserConnectedPrompt,
-  connectChromeBrowserMcpForSession,
   isChromeBrowserMcp,
 } from '../../services/mcp/chromeBrowserMcp.js';
 import {
   releaseBrowserControl,
 } from '../../services/mcp/browserControlLock.js';
 import {
-  disableBrowserSkillsForSession,
-  enableBrowserSkillsForSession,
-} from '../../services/mcp/browserSkillGate.js';
+  reconcileActiveMcps,
+  connectMcpIfNeeded,
+} from '../../services/mcp/sessionMcp.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { event } from '../../services/analytics/index.js';
 import { createBreakdown, countToolTokens } from '../../utils/tokenEstimator.js';
@@ -58,149 +54,6 @@ const log = createLogger('CHAT');
 // If fetch to OpenCode fails, give it this long to recover before force-idling the session
 const FETCH_FAILED_WATCHDOG_MS = 90_000;
 
-// ── Timing ──
-const LOCAL_MCP_TIMEOUT_MS = 300_000;
-
-// Drop MCPs the user previously selected but didn't pick for *this* turn.
-// `client.mcp.disconnect` only closes the transport — the SDK keeps the tool
-// schemas in its tool list, so the LLM still sees them and can call them
-// (which silently re-opens the transport). To actually take an MCP out of
-// the LLM's view we re-`add` it with `enabled: false`. Called every chat
-// turn so the SDK state always matches the user's current selection.
-async function reconcileActiveMcps(sessionState: SessionState, requestedMcpIds: string[]): Promise<void> {
-  if (!sessionState.client) return;
-  const requested = new Set(requestedMcpIds);
-
-  for (const id of Array.from(sessionState.connectedMcpIds)) {
-    if (requested.has(id)) continue;
-
-    const authConfig = getMCPAuthConfig(id);
-    if (!authConfig) continue;
-
-    try {
-      // Close the transport first; failures here are usually "already closed".
-      await sessionState.client.mcp.disconnect({ path: { name: id } }).catch(() => {});
-
-      // Re-register with enabled:false so the SDK drops the tool schemas.
-      // We need a complete config (type + url/command) — `enabled:false` alone isn't enough.
-      const isLocal = authConfig.type === 'local';
-      const disabledConfig: any = {
-        enabled: false,
-        ...(isLocal
-          ? { type: 'local', command: authConfig.command || [] }
-          : { type: 'remote', url: authConfig.url || 'about:blank', oauth: false }),
-      };
-      await sessionState.client.mcp.add({
-        body: { name: id, config: disabledConfig },
-      });
-
-      if (isChromeBrowserMcp(id)) {
-        disableBrowserSkillsForSession(sessionState.spawnSessionId);
-        releaseBrowserControl('desktop', sessionState.sessionId);
-      }
-
-      sessionState.connectedMcpIds.delete(id);
-      sessionState.activeMcpIds.delete(id);
-      log.info(`Reconcile: disabled ${id} for this turn (not in mcpIds)`);
-    } catch (err) {
-      log.warn(`Reconcile: failed to disable ${id}: ${(err as Error)?.message}`);
-    }
-  }
-}
-
-async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Promise<void> {
-  if (!sessionState.client) return;
-
-  if (sessionState.connectedMcpIds.has(mcpId)) {
-    log.debug(`MCP ${mcpId} already connected, reusing`);
-    if (isChromeBrowserMcp(mcpId)) {
-      enableBrowserSkillsForSession(sessionState.spawnSessionId);
-    }
-    return;
-  }
-
-  if (isChromeBrowserMcp(mcpId)) {
-    const chromeTools = await connectChromeBrowserMcpForSession(sessionState, 'desktop');
-    enableBrowserSkillsForSession(sessionState.spawnSessionId);
-
-    const opcSessionId = sessionState.opencodeSession?.id;
-    if (opcSessionId) {
-      await sessionState.client.session.prompt({
-        path: { id: opcSessionId },
-        body: {
-          noReply: true,
-          parts: [{ type: 'text', text: buildChromeBrowserConnectedPrompt(chromeTools) }],
-        },
-      }).catch((err) => {
-        log.warn(`Failed to notify agent of Chrome connect:`, (err as Error)?.message);
-      });
-    }
-    return;
-  }
-
-  // MCPs aren't pre-registered at startup — added on-demand here, before connect()
-  const userId = sessionState.userId;
-  const authConfig = getMCPAuthConfig(mcpId);
-  if (authConfig) {
-    const isLocal = authConfig.type === 'local';
-    const mcpAddConfig: any = {
-      enabled: true,
-      ...(isLocal
-        ? { type: 'local', command: authConfig.command, timeout: LOCAL_MCP_TIMEOUT_MS }
-        : { type: 'remote', url: authConfig.url }),
-    };
-    if (authConfig.env && Object.keys(authConfig.env).length > 0) {
-      mcpAddConfig.environment = authConfig.env;
-    }
-    // SDK OAuth is CLI-only — inject our stored Bearer token instead
-    if ((authConfig.authType === 'custom_oauth' || authConfig.authType === 'opencode_oauth') && !isLocal && userId) {
-      mcpAddConfig.oauth = false;
-      const { getConnectorAuthData } = await import('../../services/mcp/connectors.js');
-      const authData = await getConnectorAuthData(userId, mcpId);
-      const accessToken = authData?.credentials?.accessToken as string | undefined;
-      if (accessToken) {
-        mcpAddConfig.headers = { Authorization: `Bearer ${accessToken}` };
-      }
-    } else {
-      mcpAddConfig.oauth = false;
-    }
-    await sessionState.client.mcp.add({
-      body: { name: mcpId, config: mcpAddConfig },
-    }).catch(() => {});
-  }
-
-  await sessionState.client.mcp.connect({ path: { name: mcpId } });
-  sessionState.connectedMcpIds.add(mcpId);
-  sessionState.activeMcpIds.add(mcpId);
-  log.debug(`Connected MCP on-demand: ${mcpId}`);
-
-  const opcSessionId = sessionState.opencodeSession?.id;
-  if (opcSessionId) {
-    try {
-      let toolList = '';
-      try {
-        const result = await sessionState.client.tool.ids();
-        const allTools: string[] = (result.data as string[]) || [];
-        const mcpTools = allTools.filter(toolId => toolId.startsWith(`mcp_${mcpId}_`) || toolId.startsWith(`${mcpId}_`));
-        if (mcpTools.length > 0) {
-          toolList = `\nAvailable tools:\n${mcpTools.map(tool => `- ${tool}`).join('\n')}`;
-        }
-      } catch { /* tool.ids() is experimental */ }
-
-      const mcpName = authConfig?.name || mcpId;
-      await sessionState.client.session.prompt({
-        path: { id: opcSessionId },
-        body: {
-          noReply: true,
-          parts: [{ type: 'text', text: `[System] MCP "${mcpName}" has been connected. You now have access to ${mcpName} tools.${toolList}\nUse these tools when the user asks for ${mcpName}-related tasks.` }],
-        },
-      });
-      log.debug(`Agent notified: ${mcpId} connected`);
-    } catch (err) {
-      log.warn(`Failed to notify agent of MCP connect:`, (err as Error)?.message);
-    }
-  }
-}
 
 
 interface ChatBody {
