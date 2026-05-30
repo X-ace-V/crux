@@ -15,8 +15,8 @@ const log = createLogger('MEDIA_ANALYSIS');
 const execFileAsync = promisify(execFile);
 
 // ── API Configuration ──
-const GEMINI_MODEL = 'gemini-2.5-flash-lite';
-const OPENROUTER_MODEL = 'google/gemini-2.5-flash-lite';
+const GEMINI_MODEL = 'gemini-3.1-flash-lite';
+const OPENROUTER_MODEL = 'google/gemini-3.1-flash-lite';
 const GOOGLE_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 

@@ -32,11 +32,11 @@ export const PROVIDER_ENDPOINTS: Record<string, string> = {
 };
 
 export const SUMMARY_MODELS: Record<string, string> = {
-  google: 'gemini-2.5-flash',
+  google: 'gemini-3.5-flash',
   openai: 'gpt-5-nano',
   anthropic: 'claude-haiku-4-5-20251001',
-  xai: 'grok-code-fast-1',
-  openrouter: 'google/gemini-2.5-flash-lite',
+  xai: 'grok-build-0.1',
+  openrouter: 'google/gemini-3.1-flash-lite',
 };
 
 const SUMMARY_PROVIDER_PRIORITY = ['google', 'openai', 'anthropic', 'xai', 'openrouter'] as const;

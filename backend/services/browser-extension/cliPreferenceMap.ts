@@ -9,8 +9,8 @@ const CLI_PREFERENCE_TO_PROVIDER: Record<string, ExtensionCliMapping> = {
   claude:   { provider: 'anthropic', defaultModel: 'claude-sonnet-4-6' },
   codex:    { provider: 'openai',    defaultModel: 'gpt-5.3-codex' },
   cursor:   { provider: 'openai',    defaultModel: 'gpt-5' },
-  gemini:   { provider: 'google',    defaultModel: 'gemini-2.5-flash' },
-  grok:     { provider: 'xai',       defaultModel: 'grok-4' },
+  gemini:   { provider: 'google',    defaultModel: 'gemini-3.5-flash' },
+  grok:     { provider: 'xai',       defaultModel: 'grok-4.3' },
   openrouter: { provider: 'openrouter', defaultModel: 'meta-llama/llama-4-scout:free' },
 };
 

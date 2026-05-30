@@ -65,11 +65,11 @@ Your output must be:
 // ── Provider Configuration ──
 
 const TITLE_MODELS: Record<string, string> = {
-  google: 'gemini-2.5-flash-lite',
+  google: 'gemini-3.1-flash-lite',
   openai: 'gpt-5-nano',
   anthropic: 'claude-haiku-4-5-20251001',
-  xai: 'grok-code-fast-1',
-  openrouter: 'google/gemini-2.5-flash-lite',
+  xai: 'grok-build-0.1',
+  openrouter: 'google/gemini-3.1-flash-lite',
 };
 
 const TITLE_PROVIDERS = Object.keys(TITLE_MODELS);
