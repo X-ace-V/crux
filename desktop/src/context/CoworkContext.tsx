@@ -357,13 +357,22 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
             model = { ...model, providerId: 'xai' };
             mutated = true;
           }
-          // modelName rename: legacy IDs → canonical aliases
+          // modelName rename: legacy / retired IDs → active canonical models.
+          // Targets must be models still in the catalog so a migrated selection
+          // never lands on a deprecated or retired id.
           const MODEL_NAME_MIGRATIONS: Record<string, string> = {
-            'claude-sonnet-4':   'claude-sonnet-4-0',
-            'claude-opus-4':     'claude-opus-4-0',
-            'claude-opus-4.5':   'claude-opus-4-5',
-            'grok-4-fast':       'grok-4-fast-reasoning',
-            'grok-4.1-fast':     'grok-4-fast-reasoning',
+            'claude-sonnet-4':                'claude-sonnet-4-6',
+            'claude-opus-4':                  'claude-opus-4-8',
+            'claude-opus-4.5':                'claude-opus-4-5',
+            // Grok models retired May 15, 2026 → their official redirect targets.
+            'grok-4-fast':                    'grok-4.3',
+            'grok-4.1-fast':                  'grok-4.3',
+            'grok-4-fast-reasoning':          'grok-4.3',
+            'grok-4-fast-non-reasoning':      'grok-4.3',
+            'grok-code-fast-1':               'grok-build-0.1',
+            // Gemini previews retired Mar/May 2026 → current stable lines.
+            'gemini-3-pro-preview':           'gemini-3.1-pro-preview',
+            'gemini-3.1-flash-lite-preview':  'gemini-3.1-flash-lite',
           };
           if (model.modelName && MODEL_NAME_MIGRATIONS[model.modelName]) {
             model = { ...model, modelName: MODEL_NAME_MIGRATIONS[model.modelName] };

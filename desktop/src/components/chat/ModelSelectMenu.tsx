@@ -38,6 +38,7 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
   {
     id: 'anthropic', name: 'Anthropic', darkIcon: Claude, lightIcon: Claude,
     models: [
+      'claude-opus-4-8',
       'claude-opus-4-7',
       'claude-opus-4-6', 'claude-sonnet-4-6',
       'claude-opus-4-5', 'claude-sonnet-4-5', 'claude-haiku-4-5',
@@ -48,15 +49,17 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
   {
     id: 'google', name: 'Google', darkIcon: Gemini, lightIcon: Gemini,
     models: [
-      'gemini-3.1-pro-preview', 'gemini-3-pro-preview', 'gemini-3-flash-preview',
-      'gemini-3.1-flash-lite-preview',
+      'gemini-3.5-flash',
+      'gemini-3.1-pro-preview', 'gemini-3-flash-preview',
+      'gemini-3.1-flash-lite',
     ],
   },
   {
     id: 'xai', name: 'Grok', darkIcon: GrokWhite, lightIcon: GrokBlack,
     models: [
-      'grok-4', 'grok-4-fast-reasoning', 'grok-4-fast-non-reasoning',
-      'grok-code-fast-1', 'grok-3-mini',
+      'grok-4.3', 'grok-build-0.1',
+      'grok-4.20', 'grok-4.20-multi-agent',
+      'grok-4', 'grok-3-mini',
     ],
   },
   {
@@ -67,14 +70,17 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
       'openai/gpt-5.3-codex', 'openai/gpt-5.3-chat',
       'openai/gpt-5.2-chat',
       'openai/gpt-5', 'openai/gpt-5-mini', 'openai/gpt-5-nano',
-      'google/gemini-3.1-flash-lite-preview', 'google/gemini-3.1-pro-preview', 'google/gemini-3-flash-preview', 'google/gemini-3-pro-preview',
-      'anthropic/claude-opus-4.7',
+      'google/gemini-3.5-flash',
+      'google/gemini-3.1-flash-lite', 'google/gemini-3.1-pro-preview', 'google/gemini-3-flash-preview',
+      'anthropic/claude-opus-4.8', 'anthropic/claude-opus-4.7',
       'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.6', 'anthropic/claude-opus-4.5',
       'anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5',
-      'x-ai/grok-4.1-fast', 'x-ai/grok-4-fast', 'x-ai/grok-code-fast-1', 'x-ai/grok-4',
+      'x-ai/grok-4.3', 'x-ai/grok-build-0.1', 'x-ai/grok-4.20', 'x-ai/grok-4.20-multi-agent', 'x-ai/grok-4',
       'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v3.2',
       'z-ai/glm-5.1', 'z-ai/glm-5v-turbo', 'z-ai/glm-5-turbo', 'z-ai/glm-5', 'z-ai/glm-4.7',
-      'moonshotai/kimi-k2.6', 'moonshotai/kimi-k2.5',
+      'moonshotai/kimi-k2.6', 'moonshotai/kimi-k2.5', 'moonshotai/kimi-k2-thinking',
+      'qwen/qwen3.7-max', 'qwen/qwen3.6-max-preview', 'qwen/qwen3.6-plus', 'qwen/qwen3.6-flash',
+      'qwen/qwen3.6-27b', 'qwen/qwen3.6-35b-a3b',
       'qwen/qwen3.5-9b', 'qwen/qwen3.5-35b-a3b', 'qwen/qwen3.5-27b',
       'qwen/qwen3.5-122b-a10b', 'qwen/qwen3.5-plus-02-15', 'qwen/qwen3.5-397b-a17b',
       'minimax/minimax-m2.7', 'minimax/minimax-m2.5',
@@ -176,7 +182,8 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'gpt-5': { reasoning: true, vision: true },
   'gpt-5-mini': { reasoning: true, vision: true },
   'gpt-5-nano': { reasoning: true, vision: true },
-  // Anthropic — all Claude 4.x support extended thinking + vision (4.7 uses adaptive thinking only)
+  // Anthropic — all Claude 4.x support extended thinking + vision (4.8 / 4.7 use adaptive thinking only)
+  'claude-opus-4-8': { reasoning: true, vision: true },
   'claude-opus-4-7': { reasoning: true, vision: true },
   'claude-opus-4-6': { reasoning: true, vision: true },
   'claude-sonnet-4-6': { reasoning: true, vision: true },
@@ -187,15 +194,18 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'claude-opus-4-0': { reasoning: true, vision: true },
   'claude-sonnet-4-0': { reasoning: true, vision: true },
   // Google — Gemini 3.x are thinking models with native multimodal input
+  'gemini-3.5-flash': { reasoning: true, vision: true },
   'gemini-3.1-pro-preview': { reasoning: true, vision: true },
-  'gemini-3.1-flash-lite-preview': { reasoning: true, vision: true },
-  'gemini-3-pro-preview': { reasoning: true, vision: true },
+  'gemini-3.1-flash-lite': { reasoning: true, vision: true },
   'gemini-3-flash-preview': { reasoning: true, vision: true },
-  // xAI Grok — all models have reasoning + vision except grok-code-fast-1 (text/code only)
+  // xAI Grok — all models have reasoning + vision
+  // grok-4.3: always-on reasoning + native image/video input. grok-build-0.1: agentic coding model with image input.
+  // grok-4.20: 2M context, text+image. grok-4.20-multi-agent: parallel-agent variant (effort maps to agent count).
+  'grok-4.3': { reasoning: true, vision: true },
+  'grok-build-0.1': { reasoning: true, vision: true },
+  'grok-4.20': { reasoning: true, vision: true },
+  'grok-4.20-multi-agent': { reasoning: true, vision: true },
   'grok-4': { reasoning: true, vision: true },
-  'grok-code-fast-1': { reasoning: true },
-  'grok-4-fast-reasoning': { reasoning: true, vision: true },
-  'grok-4-fast-non-reasoning': { vision: true },
   'grok-3-mini': { reasoning: true },
   // OpenRouter — OpenAI
   'openai/gpt-5.5-pro': { reasoning: true, vision: true },
@@ -211,21 +221,23 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'openai/gpt-5-mini': { reasoning: true, vision: true },
   'openai/gpt-5-nano': { reasoning: true, vision: true },
   // OpenRouter — Google
+  'google/gemini-3.5-flash': { reasoning: true, vision: true },
   'google/gemini-3.1-pro-preview': { reasoning: true, vision: true },
-  'google/gemini-3.1-flash-lite-preview': { reasoning: true, vision: true },
-  'google/gemini-3-pro-preview': { reasoning: true, vision: true },
+  'google/gemini-3.1-flash-lite': { reasoning: true, vision: true },
   'google/gemini-3-flash-preview': { reasoning: true, vision: true },
   // OpenRouter — Anthropic
+  'anthropic/claude-opus-4.8': { reasoning: true, vision: true },
   'anthropic/claude-opus-4.7': { reasoning: true, vision: true },
   'anthropic/claude-sonnet-4.6': { reasoning: true, vision: true },
   'anthropic/claude-opus-4.6': { reasoning: true, vision: true },
   'anthropic/claude-opus-4.5': { reasoning: true, vision: true },
   'anthropic/claude-haiku-4.5': { reasoning: true, vision: true },
   'anthropic/claude-sonnet-4.5': { reasoning: true, vision: true },
-  // OpenRouter — xAI (all have vision except grok-code-fast-1)
-  'x-ai/grok-4.1-fast': { reasoning: true, vision: true },
-  'x-ai/grok-4-fast': { reasoning: true, vision: true },
-  'x-ai/grok-code-fast-1': { reasoning: true },
+  // OpenRouter — xAI
+  'x-ai/grok-4.3': { reasoning: true, vision: true },
+  'x-ai/grok-build-0.1': { reasoning: true, vision: true },
+  'x-ai/grok-4.20': { reasoning: true, vision: true },
+  'x-ai/grok-4.20-multi-agent': { reasoning: true, vision: true },
   'x-ai/grok-4': { reasoning: true, vision: true },
   // OpenRouter — DeepSeek (V4 + V3.2 support thinking mode; text-only)
   'deepseek/deepseek-v4-pro': { reasoning: true },
@@ -240,9 +252,17 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   // OpenRouter — Moonshot (Kimi K2.6 + K2.5: natively multimodal with MoonViT vision encoder)
   'moonshotai/kimi-k2.6': { reasoning: true, vision: true },
   'moonshotai/kimi-k2.5': { reasoning: true, vision: true },
+  'moonshotai/kimi-k2-thinking': { reasoning: true },
   // OpenRouter — MiniMax
   'minimax/minimax-m2.7': { reasoning: true },
   'minimax/minimax-m2.5': { reasoning: true },
+  // OpenRouter — Qwen 3.7 / 3.6 (max tiers are text-only; flash/plus/dense are multimodal)
+  'qwen/qwen3.7-max': { reasoning: true },
+  'qwen/qwen3.6-max-preview': { reasoning: true },
+  'qwen/qwen3.6-plus': { reasoning: true, vision: true },
+  'qwen/qwen3.6-flash': { reasoning: true, vision: true },
+  'qwen/qwen3.6-27b': { reasoning: true, vision: true },
+  'qwen/qwen3.6-35b-a3b': { reasoning: true, vision: true },
   // OpenRouter — Qwen 3.5 (natively multimodal + reasoning by default)
   'qwen/qwen3.5-9b': { reasoning: true, vision: true },
   'qwen/qwen3.5-35b-a3b': { reasoning: true, vision: true },
@@ -289,7 +309,8 @@ export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
   'gpt-5-nano':          { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
 
   // ── Anthropic (direct) ──
-  // Claude 4.7 / 4.6 — adaptive thinking with effort levels
+  // Claude 4.8 / 4.7 / 4.6 — adaptive thinking with effort levels
+  'claude-opus-4-8':     { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
   'claude-opus-4-7':     { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
   'claude-opus-4-6':     { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
   'claude-sonnet-4-6':   { levels: ['low', 'medium', 'high'], default: 'high' },
@@ -302,10 +323,10 @@ export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
   'claude-sonnet-4-0':   { levels: ['high', 'max'], default: 'high' },
 
   // ── Google (direct) ──
+  'gemini-3.5-flash':              { levels: ['minimal', 'low', 'medium', 'high'], default: 'high' },
   'gemini-3.1-pro-preview':        { levels: ['low', 'medium', 'high'], default: 'high' },
-  'gemini-3-pro-preview':          { levels: ['low', 'high'], default: 'high' },
   'gemini-3-flash-preview':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'high' },
-  'gemini-3.1-flash-lite-preview': { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
+  'gemini-3.1-flash-lite':         { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
 
   // ── OpenRouter — OpenAI ──
   'openai/gpt-5.5-pro':       { levels: ['high', 'xhigh', 'max'], default: 'high' },
@@ -322,6 +343,7 @@ export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
   'openai/gpt-5-nano':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
 
   // ── OpenRouter — Anthropic ──
+  'anthropic/claude-opus-4.8':   { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
   'anthropic/claude-opus-4.7':   { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
   'anthropic/claude-sonnet-4.6': { levels: ['low', 'medium', 'high'], default: 'high' },
   'anthropic/claude-opus-4.6':   { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
@@ -330,10 +352,10 @@ export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
   'anthropic/claude-sonnet-4.5': { levels: ['high', 'max'], default: 'high' },
 
   // ── OpenRouter — Google ──
+  'google/gemini-3.5-flash':              { levels: ['minimal', 'low', 'medium', 'high'], default: 'high' },
   'google/gemini-3.1-pro-preview':        { levels: ['low', 'medium', 'high'], default: 'high' },
-  'google/gemini-3-pro-preview':          { levels: ['low', 'high'], default: 'high' },
   'google/gemini-3-flash-preview':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'high' },
-  'google/gemini-3.1-flash-lite-preview': { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
+  'google/gemini-3.1-flash-lite':         { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
 };
 
 /** Returns reasoning effort config for a model, or null if not supported. */
