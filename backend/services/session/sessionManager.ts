@@ -237,6 +237,20 @@ export const getSessionByOpencodeSessionId = (opencodeSessionId: string): Sessio
   return undefined;
 };
 
+/**
+ * Resolve a session from the id the opencode CHILD process knows — i.e. the
+ * value frozen into CRUX_SESSION_ID at spawn, which is `spawnSessionId`. After
+ * reassignSessionId() the map is re-keyed under the new `sessionId`, so a plain
+ * getSession(spawnId) misses. Match spawnSessionId first, then fall back to the
+ * current id (covers sessions that were never reassigned).
+ */
+export const getSessionBySpawnId = (spawnSessionId: string): SessionState | undefined => {
+  for (const [, sessionState] of globalState.sessions) {
+    if (sessionState.spawnSessionId === spawnSessionId) return sessionState;
+  }
+  return globalState.sessions.get(spawnSessionId);
+};
+
 /** Find the unadopted boot server (created at startup, not yet claimed by a real chat). */
 export const getBootSession = (): SessionState | undefined => {
   if (!globalState.bootSessionId) return undefined;
