@@ -601,8 +601,48 @@ class PDFDocument:
             align: 'left', 'center', 'right'.
             caption: Optional caption text below the image.
         """
+        # Auto-fit within the usable page area so a large image never triggers
+        # reportlab's "Flowable too large" LayoutError. Aspect ratio preserved.
+        from reportlab.lib.utils import ImageReader
+
+        page_w, page_h = self.page_size
+        avail_w = page_w - self._margins['left'] - self._margins['right']
+        avail_h = page_h - self._margins['top'] - self._margins['bottom']
+        if caption:
+            avail_h -= 0.5 * inch  # keep room for the caption on the same page
+
+        # Natural pixel size → aspect ratio (best-effort; SVG/unknown → skip)
+        try:
+            nat_w, nat_h = ImageReader(path).getSize()
+            aspect = (nat_h / nat_w) if nat_w else None
+        except Exception:
+            nat_w = nat_h = aspect = None
+
         w = width * inch if width else None
         h = height * inch if height else None
+
+        # Fill in a missing dimension from the aspect ratio
+        if w and not h and aspect:
+            h = w * aspect
+        elif h and not w and aspect:
+            w = h / aspect
+        elif not w and not h:
+            if nat_w and nat_h:
+                w, h = float(nat_w), float(nat_h)
+            else:
+                w = avail_w
+                h = avail_w * (aspect or 0.75)
+
+        # Clamp to the usable frame, preserving aspect ratio
+        if w and w > avail_w:
+            s = avail_w / w
+            w *= s
+            h = h * s if h else h
+        if h and h > avail_h:
+            s = avail_h / h
+            h *= s
+            w = w * s if w else w
+
         img = Image(path, width=w, height=h)
 
         if align == 'center':
