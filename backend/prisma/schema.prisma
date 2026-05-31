@@ -110,6 +110,20 @@ model PrepaidPurchase {
   @@map("prepaid_purchases")
 }
 
+// Pre-launch waitlist emails, imported once from the legacy waitlist DB export
+// (scripts/importWaitlist.ts). Sole purpose: at landing checkout, an email
+// found here gets the discounted price tier. Email-only by design. Stored
+// lowercased+trimmed to match normalizePurchaseEmail() — the exact value the
+// /verify lookup tests against — or the match silently misses and the
+// waitlister pays full price.
+model Waitlist {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("waitlist")
+}
+
 // Webhook idempotency guard. Dodo retries events up to 72h; this table's
 // UNIQUE constraint on eventId is what prevents double-processing. The
 // webhook handler's first action inside its transaction is to INSERT here;
