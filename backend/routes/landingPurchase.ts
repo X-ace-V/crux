@@ -174,17 +174,41 @@ export const registerLandingPurchaseRoutes = (fastify: FastifyInstance): void =>
         return;
       }
 
-      const productId = process.env.DODO_PRODUCT_ID;
+      // Pre-launch waitlist members get the discounted product. The lookup keys
+      // on the email we just OTP-verified, so the price tier is decided entirely
+      // server-side — the client can't influence which product it pays for.
+      const onWaitlist = await prisma.waitlist.findUnique({
+        where: { email },
+        select: { email: true },
+      });
+
+      const standardProductId = process.env.DODO_PRODUCT_ID;
+      const waitlistProductId = process.env.DODO_WAITLIST_PRODUCT_ID;
+      // Fall back to standard if the waitlist product isn't configured, so a
+      // missing env var degrades to full price instead of blocking the sale.
+      const productId = onWaitlist ? (waitlistProductId || standardProductId) : standardProductId;
+
       if (!productId) {
         log.error('DODO_PRODUCT_ID not set - cannot create landing checkout session');
         return reply.status(500).send({ error: 'Payments not configured' });
+      }
+      if (onWaitlist) {
+        log.info(
+          waitlistProductId
+            ? `Landing checkout for waitlist email ${email} — discounted tier`
+            : `Waitlist email ${email} but DODO_WAITLIST_PRODUCT_ID unset — charging standard price`,
+        );
       }
 
       try {
         const session = await createDodoCheckoutSession({
           productId,
           customerEmail: email,
-          metadata: { source: 'landing', landingEmail: email },
+          metadata: {
+            source: 'landing',
+            landingEmail: email,
+            tier: onWaitlist ? 'waitlist' : 'standard',
+          },
           returnUrl: `${getPublicBackendOrigin(request)}/landing/purchase/return`,
         });
 
