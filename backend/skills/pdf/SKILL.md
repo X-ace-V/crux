@@ -218,6 +218,8 @@ Full table options:
 {"type": "image", "path": "logo.png", "width": 2, "align": "center"}
 ```
 
+**Sizing:** `width`/`height` are in inches and both are optional. Images are automatically scaled to fit the usable page area with aspect ratio preserved, so a large photo will **never** overflow or fail to embed — just give the `path`. For predictable layout, set a `width` (≈4–6 for a full-width figure, 1.5–2.5 for a logo); the height follows from the aspect ratio. Supported formats: PNG, JPEG, GIF. Do not retry or fall back to describing the image — embedding works for any image size.
+
 #### Charts
 
 Bar chart:
@@ -875,6 +877,7 @@ doc.build()
 | Overlapping content | Use spacers and proper margins, never manual y-positions |
 | Text too small in tables | Default table font_size is 9pt, increase if needed |
 | Charts too large | Keep width under 6 inches for letter, 5.5 for A4 |
+| Image overflows / won't embed | Images auto-fit the page (aspect preserved) — never retry or describe instead. Optionally set `width` in inches for explicit sizing |
 
 ---
 
