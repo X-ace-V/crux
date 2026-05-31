@@ -12,6 +12,14 @@
 #                        backend repo. Generate at github.com/settings/tokens.
 #   HOSTED_JWT_SECRET  — Same value that's set in your Render env. Baked into
 #                        the local backend bundle by esbuild's `define`.
+#   MAC_CSC_LINK        — base64 of your "Developer ID Application" .p12 export
+#                        (Keychain Access → export identity → set a password →
+#                        `base64 -i cert.p12 | pbcopy`). macOS signing only.
+#   MAC_CSC_KEY_PASSWORD — the password you set when exporting that .p12.
+#   APPLE_ID            — Apple ID email used for notarization.
+#   APPLE_APP_SPECIFIC_PASSWORD — app-specific password (account.apple.com →
+#                        Sign-In & Security → App-Specific Passwords).
+#   APPLE_TEAM_ID       — Developer Team ID (QP4SWP952W).
 
 name: Release
 
@@ -123,6 +131,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
           HOSTED_JWT_SECRET: ${{ secrets.HOSTED_JWT_SECRET }}
-          # Skip Mac code signing for now — pay Apple Dev fee later, then
-          # add APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID.
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          # macOS code-signing cert (.p12). Empty on Windows so the Windows job
+          # never tries to sign with the macOS cert (it stays unsigned for now).
+          CSC_LINK: ${{ matrix.os == 'macos-latest' && secrets.MAC_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.os == 'macos-latest' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          # Notarization creds — used by electron-builder for the .app (notarize:true)
+          # and by the afterAllArtifactBuild hook for the .dmg.
+          APPLE_ID: ${{ matrix.os == 'macos-latest' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.os == 'macos-latest' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.os == 'macos-latest' && secrets.APPLE_TEAM_ID || '' }}
+          # Windows stays unsigned (no Windows cert yet); macOS signs via CSC_LINK.
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ matrix.os == 'windows-latest' && 'false' || 'true' }}

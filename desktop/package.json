@@ -23,6 +23,7 @@
   "build": {
     "appId": "com.crux.desktop",
     "productName": "Crux",
+    "afterAllArtifactBuild": "build/notarize-dmg.cjs",
     "directories": {
       "output": "release"
     },
@@ -110,6 +111,11 @@
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "category": "public.app-category.productivity",
+      "notarize": true,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Crux uses the microphone for voice input and live audio assistance.",
+        "NSCameraUsageDescription": "Crux uses the camera when you scan codes or capture video."
+      },
       "protocols": [
         {
           "name": "Crux",
