@@ -51,13 +51,21 @@ const getPublicBackendOrigin = (req: FastifyRequest): string => {
   return 'https://api.crux.org.in';
 };
 
-const getLandingPageUrl = (): string =>
-  (
-    process.env.LANDING_PAGE_URL ||
-    process.env.PUBLIC_LANDING_URL ||
-    process.env.FRONTEND_URL ||
-    'https://crux.org.in'
-  ).replace(/\/$/, '');
+const getLandingPageUrl = (): string => {
+  const raw = process.env.LANDING_PAGE_URL ?? '';
+  // LANDING_PAGE_URL may be a single URL or a comma-separated list (e.g.
+  // localhost + qunt.in). A redirect needs exactly ONE target, so we pick the
+  // first non-localhost origin (the public site) and fall back to the first
+  // entry. Trailing slashes are stripped so the appended `/?...#download` stays
+  // clean.
+  const candidates = raw
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  const isLoopback = (u: string): boolean =>
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(u);
+  return candidates.find((u) => !isLoopback(u)) ?? candidates[0] ?? '';
+};
 
 const verificationIdentifier = (email: string): string => `${LANDING_PURCHASE_PREFIX}${email}`;
 
