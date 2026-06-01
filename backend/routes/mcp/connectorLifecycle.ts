@@ -329,7 +329,12 @@ export const connectMCPRoute = async (
         enableConfig = {
           enabled: true,
           ...(isLocal
-            ? { type: 'local', command: config.command, timeout: LOCAL_MCP_TIMEOUT_MS }
+            ? {
+                type: 'local',
+                command: config.command,
+                timeout: LOCAL_MCP_TIMEOUT_MS,
+                ...(config.env ? { environment: config.env } : {}),
+              }
             : { type: 'remote', url: config.url }),
         };
 
@@ -355,7 +360,11 @@ export const connectMCPRoute = async (
           } else {
             log.warn(`${id}: no stored access token found - connection may fail`);
           }
-        } else {
+        } else if (!isLocal) {
+          // `oauth` is only valid on REMOTE mcp configs — opencode 400-rejects a
+          // local add that carries it (and then connect fails "config not
+          // found"). Local stdio servers (computer-use, gmail) take none of the
+          // auth fields; their secrets go through `environment` instead.
           enableConfig.oauth = false;
         }
       }

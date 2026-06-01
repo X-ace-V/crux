@@ -129,6 +129,20 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     command: [process.execPath, path.resolve(PROJECT_ROOT, 'google-workspace', 'dist', 'index.mjs')],
     env: { ELECTRON_RUN_AS_NODE: '1' },
   },
+  {
+    id: 'computer-use',
+    name: 'Computer Use',
+    authType: 'none',
+    type: 'local',
+    // Self-contained nut.js (mouse/keyboard) + sharp (screenshots) MCP server.
+    // Bundled to dist/index.mjs like google-workspace; native addons stay in
+    // node_modules (see esbuild.computer-use.cjs). Run via the host Node binary
+    // (Electron-as-Node when ELECTRON_RUN_AS_NODE=1; system node in dev).
+    command: [process.execPath, path.resolve(PROJECT_ROOT, 'computer-use', 'dist', 'index.mjs')],
+    env: { ELECTRON_RUN_AS_NODE: '1' },
+    setupInstructions:
+      'Lets Crux control your mouse, keyboard, and see your screen. On macOS, grant Accessibility and Screen Recording permission to Crux in System Settings → Privacy & Security.',
+  },
 ];
 
 // ── Helpers ──
