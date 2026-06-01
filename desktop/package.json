@@ -198,10 +198,12 @@
       "createStartMenuShortcut": true,
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
-      "installerHeaderIcon": "build/icon.ico"
+      "installerHeaderIcon": "build/icon.ico",
+      "artifactName": "Crux-Setup.${ext}"
     },
     "dmg": {
-      "icon": "build/icon.icns"
+      "icon": "build/icon.icns",
+      "artifactName": "Crux-${arch}.${ext}"
     },
     "publish": {
       "provider": "github",
