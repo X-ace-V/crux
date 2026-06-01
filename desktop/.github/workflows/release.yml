@@ -113,6 +113,34 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-electron-builder-
 
+      # electron-builder imports CSC_LINK into its own *temporary* keychain to
+      # sign the .app, then tears it down. The notarize-dmg.cjs hook runs a plain
+      # `security find-identity` against the default search list, so it can't see
+      # that temp keychain — hence "No Developer ID Application identity found".
+      # Import the cert into a dedicated keychain on the search list so the hook
+      # (and any standalone `security`/`codesign` call) finds the identity.
+      - name: Import code-signing certificate (macOS)
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        env:
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$MAC_CSC_LINK" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" \
+            -P "$MAC_CSC_KEY_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          # Prepend our keychain to the user search list (keep the login keychain).
+          security list-keychains -d user -s "$KEYCHAIN" \
+            $(security list-keychains -d user | sed s/\"//g)
+          rm -f "$RUNNER_TEMP/certificate.p12"
+
       - name: Build and publish to GitHub Releases
         shell: bash
         working-directory: crux-frontend-rebrand/frontend
