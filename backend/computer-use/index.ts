@@ -21,7 +21,7 @@ import {
   Button,
   Key,
 } from '@nut-tree-fork/nut-js';
-import sharp from 'sharp';
+import zlib from 'zlib';
 
 // Move/type fast — we are not animating for a human to watch.
 mouse.config.mouseSpeed = 3000;
@@ -141,24 +141,76 @@ const resolveKey = (token: string): Key => {
 const resolveButton = (b?: string): Button =>
   b === 'right' ? Button.RIGHT : b === 'middle' ? Button.MIDDLE : Button.LEFT;
 
-// nut.js grab() returns BGRA physical pixels; convert to a logical-size PNG.
+// Minimal PNG encoder (RGBA, 8-bit) using only Node's zlib — keeps the bundle
+// free of native image deps (sharp/jimp) so packaging only ships libnut.
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+const crc32 = (buf: Buffer): number => {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+const pngChunk = (type: string, data: Buffer): Buffer => {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, 'ascii');
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crc]);
+};
+const encodePng = (rgba: Buffer, w: number, h: number): Buffer => {
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // colour type RGBA
+  // 10,11,12 = compression/filter/interlace = 0
+  const stride = w * 4;
+  const raw = Buffer.alloc((stride + 1) * h);
+  for (let y = 0; y < h; y++) {
+    raw[y * (stride + 1)] = 0; // filter type 0 (none) per scanline
+    rgba.copy(raw, y * (stride + 1) + 1, y * stride, y * stride + stride);
+  }
+  const idat = zlib.deflateSync(raw);
+  return Buffer.concat([
+    sig,
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', idat),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+};
+
+// nut.js grab() returns BGRA physical pixels; convert + nearest-neighbour
+// downscale to logical pixels (so image coords == mouse coords) and PNG-encode.
 async function captureScreenshot(): Promise<{ b64: string; w: number; h: number }> {
   const img = await screen.grab();
-  const buf = Buffer.from(img.data);
-  for (let i = 0; i < buf.length; i += 4) {
-    const b = buf[i];
-    buf[i] = buf[i + 2];
-    buf[i + 2] = b; // swap B<->R: BGRA -> RGBA
+  const src = Buffer.from(img.data);
+  const pw = img.width;
+  const ph = img.height;
+  const lw = Math.max(1, Math.round(pw / (img.pixelDensity?.scaleX || 1)));
+  const lh = Math.max(1, Math.round(ph / (img.pixelDensity?.scaleY || 1)));
+  const out = Buffer.alloc(lw * lh * 4);
+  for (let y = 0; y < lh; y++) {
+    const syp = Math.min(ph - 1, Math.floor((y * ph) / lh));
+    for (let x = 0; x < lw; x++) {
+      const sxp = Math.min(pw - 1, Math.floor((x * pw) / lw));
+      const si = (syp * pw + sxp) * 4;
+      const di = (y * lw + x) * 4;
+      out[di] = src[si + 2]; // R <- B
+      out[di + 1] = src[si + 1]; // G
+      out[di + 2] = src[si]; // B <- R
+      out[di + 3] = 255; // A (opaque)
+    }
   }
-  const scaleX = img.pixelDensity?.scaleX || 1;
-  const scaleY = img.pixelDensity?.scaleY || 1;
-  const logicalW = Math.round(img.width / scaleX);
-  const logicalH = Math.round(img.height / scaleY);
-  const png = await sharp(buf, { raw: { width: img.width, height: img.height, channels: 4 } })
-    .resize(logicalW, logicalH)
-    .png()
-    .toBuffer();
-  return { b64: png.toString('base64'), w: logicalW, h: logicalH };
+  return { b64: encodePng(out, lw, lh).toString('base64'), w: lw, h: lh };
 }
 
 // ── MCP server ──
