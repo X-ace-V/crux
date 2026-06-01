@@ -23,6 +23,7 @@ import RemotionIcon from '../../assets/remotion.png';
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
 import ChromeIcon from '../../assets/chrome.svg';
+import ComputerUseIcon from '../../assets/computer-use.svg';
 import type { MCPInfo } from '../../types/cowork';
 import useIsMobile from '../../hooks/useIsMobile';
 
@@ -49,6 +50,7 @@ const MCP_ICONS: Record<string, { light: string; dark: string; bg?: string }> = 
   framer: { light: FramerDarkIcon, dark: FramerIcon },
   remotion: { light: RemotionIcon, dark: RemotionIcon },
   'chrome-browser': { light: ChromeIcon, dark: ChromeIcon },
+  'computer-use': { light: ComputerUseIcon, dark: ComputerUseIcon },
 };
 
 const CoworkPlusMenu = ({

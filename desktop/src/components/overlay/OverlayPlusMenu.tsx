@@ -11,6 +11,7 @@ import FramerIcon from '../../assets/framer.svg';
 import RemotionIcon from '../../assets/remotion.png';
 import WebWhite from '../../assets/web-white.svg';
 import ChromeIcon from '../../assets/chrome.svg';
+import ComputerUseIcon from '../../assets/computer-use.svg';
 import type { MCPInfo } from '../../types/cowork';
 import { fetchAvailableMCPs } from '../../api/coworkApi';
 
@@ -25,6 +26,7 @@ const MCP_ICONS: Record<string, { icon: string; bg?: string }> = {
   framer: { icon: FramerIcon },
   remotion: { icon: RemotionIcon },
   'chrome-browser': { icon: ChromeIcon },
+  'computer-use': { icon: ComputerUseIcon },
 };
 
 interface OverlayPlusMenuProps {

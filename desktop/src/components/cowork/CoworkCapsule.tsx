@@ -27,6 +27,7 @@ import BuildIcon from '../../assets/build.svg';
 import PlanIcon from '../../assets/plan.svg';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
 import ChromeIcon from '../../assets/chrome.svg';
+import ComputerUseIcon from '../../assets/computer-use.svg';
 
 interface CoworkCapsuleProps {
   isDark: boolean;
@@ -61,6 +62,7 @@ export const MCP_ICONS: Record<string, { light: string; dark: string; bg?: strin
   framer: { light: FramerDarkIcon, dark: FramerIcon },
   remotion: { light: RemotionIcon, dark: RemotionIcon },
   'chrome-browser': { light: ChromeIcon, dark: ChromeIcon },
+  'computer-use': { light: ComputerUseIcon, dark: ComputerUseIcon },
 };
 
 const CoworkCapsule = ({
