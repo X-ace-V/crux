@@ -297,6 +297,29 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     sse.clearConnectorActivated();
   }, [sse, session.sessionId, readMcpMap, writeMcpMap]);
 
+  // Mirror of the above: when the agent deactivates a connector mid-turn via the
+  // stop_connector tool, the backend emits `connector_deactivated`. Drop it from
+  // the plus-menu capsule so the selection reflects it's no longer active.
+  // Subtractive — only removes the one connector the event names.
+  useEffect(() => {
+    const deactivated = sse.connectorDeactivated;
+    if (!deactivated) return;
+
+    if (deactivated.sessionId === session.sessionId) {
+      setSelectedMcpIdsState((prev) => {
+        if (!prev.includes(deactivated.id)) return prev;
+        const next = prev.filter((id) => id !== deactivated.id);
+        const sid = session.sessionId || 'pending';
+        const map = readMcpMap();
+        map[sid] = next;
+        writeMcpMap(map);
+        return next;
+      });
+    }
+
+    sse.clearConnectorDeactivated();
+  }, [sse, session.sessionId, readMcpMap, writeMcpMap]);
+
   // When sessionId changes: migrate 'pending' entry or restore from storage for the new session
   const prevSessionIdRef = useRef<string | null>(null);
   useEffect(() => {

@@ -32,6 +32,13 @@ export interface ConnectorActivatedPayload {
   isCustom?: boolean;
 }
 
+export interface ConnectorDeactivatedPayload {
+  sessionId: string;
+  id: string;
+  name: string;
+  source: 'agent';
+}
+
 export type ToolStatus = 'pending' | 'running' | 'completed' | 'error';
 export type DisplayType = 'terminal' | 'file' | 'diff' | 'list' | 'search' | 'web' | 'todo' | 'mcp_app' | 'raw' | 'default';
 

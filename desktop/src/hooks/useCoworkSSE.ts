@@ -4,6 +4,7 @@ import type {
   FileDiff,
   ChannelErrorPayload,
   ConnectorActivatedPayload,
+  ConnectorDeactivatedPayload,
   SSEAgentStreamEvent,
   SSEAgentToolEvent,
   SSEFileChangeEvent,
@@ -71,6 +72,9 @@ interface UseCoworkSSEReturn {
   /** Last connector the agent auto-activated for the current chat (one-shot). */
   connectorActivated: ConnectorActivatedPayload | null;
   clearConnectorActivated: () => void;
+  /** Last connector the agent deactivated for the current chat (one-shot). */
+  connectorDeactivated: ConnectorDeactivatedPayload | null;
+  clearConnectorDeactivated: () => void;
   clearChannelError: () => void;
   clearToolEvents: () => void;
   clearFileDiffs: () => void;
@@ -111,6 +115,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
   const [channelError, setChannelError] = useState<ChannelErrorPayload | null>(null);
   const channelErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [connectorActivated, setConnectorActivated] = useState<ConnectorActivatedPayload | null>(null);
+  const [connectorDeactivated, setConnectorDeactivated] = useState<ConnectorDeactivatedPayload | null>(null);
 
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -356,6 +361,21 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
       }
     });
 
+    // Agent self-service: a connector the agent deactivated mid-turn via the
+    // stop_connector tool. Mirrors connector_activated — used to drop the chip
+    // from the plus-menu capsule so it reflects the connector is no longer live.
+    eventSource.addEventListener('connector_deactivated', (e) => {
+      trackSeq(e as MessageEvent);
+      try {
+        const data: ConnectorDeactivatedPayload = JSON.parse(e.data);
+        if (data && typeof data.id === 'string') {
+          setConnectorDeactivated(data);
+        }
+      } catch {
+        // Ignore malformed payloads.
+      }
+    });
+
     eventSource.addEventListener('channel_error', (e) => {
       trackSeq(e as MessageEvent);
       const data: ChannelErrorPayload = JSON.parse(e.data);
@@ -559,6 +579,10 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     setConnectorActivated(null);
   }, []);
 
+  const clearConnectorDeactivated = useCallback(() => {
+    setConnectorDeactivated(null);
+  }, []);
+
   const resetState = useCallback(() => {
     setToolEvents([]);
     setFileDiffs([]);
@@ -573,6 +597,7 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     setIsLoading(false);
     setChannelError(null);
     setConnectorActivated(null);
+    setConnectorDeactivated(null);
   }, []);
 
   const clearError = useCallback(() => {
@@ -610,6 +635,8 @@ export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn =
     channelError,
     connectorActivated,
     clearConnectorActivated,
+    connectorDeactivated,
+    clearConnectorDeactivated,
     clearChannelError,
     clearToolEvents,
     clearFileDiffs,
