@@ -316,11 +316,10 @@ const ConnectorsSettings = () => {
     pollingRef.current = setInterval(async () => {
       if (inFlight) return;
       attempts++;
-      if (attempts > 20) { // ~1 min — user has either signed in by now or something broke
+      if (attempts > 20) { // ~1 min — reset silently to "Connect" if not signed in by now
         if (pollingRef.current) clearInterval(pollingRef.current);
         pollingRef.current = null;
         setConnectingId(null);
-        showToast(`${mcp.name} connection timed out. Try again.`, 'error');
         return;
       }
       inFlight = true;
@@ -353,20 +352,18 @@ const ConnectorsSettings = () => {
 
   // Google Workspace specifically: BYOK + local OAuth (custom flow, not the
   // hosted-mediated one used by GitHub).
-  const handleGoogleConnect = async (mcp: MCPFullInfo) => {
+  const handleGoogleConnect = async () => {
     try {
-      // Step 1 — make sure BYOK keys exist; if not, prompt.
+      // Always open the key modal on (re)connect so the user can paste fresh
+      // Client ID / Secret. Disconnect already wipes saved keys, so the only
+      // time keys linger while disconnected is after a failed/cancelled
+      // attempt — exactly when the user needs to re-enter (previously they were
+      // stuck reusing the old, possibly-wrong keys with no way to refill).
       const status = await getGoogleByokStatus();
       setGoogleRedirectUri(status.redirectUri);
-      if (!status.hasByok) {
-        setShowGoogleConnect(true);
-        setConnectingId(null);
-        return;
-      }
-      // Step 2 — open Google OAuth using local backend (uses the BYOK keys).
-      const { authUrl } = await startGoogleOAuth();
-      openExternalUrl(authUrl);
-      pollLocalConnectUntilDone(mcp);
+      setShowGoogleConnect(true);
+      setConnectingId(null);
+      return;
     } catch (err: unknown) {
       const raw = extractErrorMessage(err, 'Could not start Google sign-in.');
       const classified = classifyError(raw);
@@ -405,7 +402,7 @@ const ConnectorsSettings = () => {
       } else {
         // Google Workspace gets its own flow — BYOK + local OAuth.
         if (mcp.id === 'gmail') {
-          await handleGoogleConnect(mcp);
+          await handleGoogleConnect();
           return;
         }
 
@@ -436,7 +433,7 @@ const ConnectorsSettings = () => {
           pollingRef.current = setInterval(async () => {
             if (inFlight) return;
             attempts++;
-            if (attempts > 40) {
+            if (attempts > 20) { // ~1 min — reset silently to "Connect"
               if (pollingRef.current) clearInterval(pollingRef.current);
               pollingRef.current = null;
               setConnectingId(null);
@@ -478,7 +475,7 @@ const ConnectorsSettings = () => {
           pollingRef.current = setInterval(async () => {
             if (inFlight) return; // skip if previous request is still pending
             attempts++;
-            if (attempts > 40) { // ~2min timeout at 3s intervals
+            if (attempts > 20) { // ~1 min — reset silently to "Connect"
               if (pollingRef.current) clearInterval(pollingRef.current);
               pollingRef.current = null;
               setConnectingId(null);
