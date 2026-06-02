@@ -277,6 +277,90 @@ export const readFileRoute = async (
   });
 };
 
+// ── PUT /api/sessions/:sessionId/file ──
+// Overwrites the text content of an existing file in the session root. Mirrors
+// readFileRoute's ownership + path-traversal checks. Refuses binary types and
+// non-existent paths — this edits files the user is already viewing, it does
+// not create new ones.
+
+export const writeFileRoute = async (
+  request: FastifyRequest<{
+    Params: { sessionId: string };
+    Body: { path?: string; content?: string };
+  }>,
+  reply: FastifyReply,
+) => {
+  const { sessionId } = request.params;
+  const { path: filePath, content } = request.body ?? {};
+
+  if (!filePath) {
+    return reply.status(400).send({ error: 'Missing "path" in body' });
+  }
+  if (typeof content !== 'string') {
+    return reply.status(400).send({ error: 'Missing or invalid "content" in body' });
+  }
+
+  // Ownership check — sessions store slug as userId
+  const dbSession = await getDbSession(sessionId);
+  const userSlug = (request as any).authUser?.slug;
+  const userCuid = (request as any).authUser?.id;
+  const fileOwnerMissing = !dbSession?.userId;
+  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
+  if (fileOwnerMissing || fileUserMismatch) {
+    return reply.status(403).send({ error: 'Access denied' });
+  }
+
+  const roots = await resolveSessionRoots(sessionId);
+  if (roots.length === 0) {
+    return reply.status(404).send({ error: 'Session not found or no directory set' });
+  }
+
+  let resolved: string | null = null;
+  let traversalRejected = 0;
+  for (const root of roots) {
+    const normalizedRoot = path.resolve(root);
+    const candidate = path.resolve(root, filePath);
+    const inside = candidate === normalizedRoot || candidate.startsWith(normalizedRoot + path.sep);
+    if (!inside) {
+      traversalRejected++;
+      continue;
+    }
+    if (fs.existsSync(candidate)) {
+      resolved = candidate;
+      break;
+    }
+  }
+
+  if (!resolved) {
+    if (traversalRejected === roots.length) {
+      return reply.status(403).send({ error: 'Path traversal not allowed' });
+    }
+    return reply.status(404).send({ error: 'File not found' });
+  }
+
+  const stats = fs.statSync(resolved);
+  if (stats.isDirectory()) {
+    return reply.status(400).send({ error: 'Path is a directory' });
+  }
+
+  const ext = path.extname(resolved).slice(1).toLowerCase();
+  if (BINARY_EXTENSIONS.has(ext)) {
+    return reply.status(415).send({ error: 'Cannot edit binary files' });
+  }
+
+  if (Buffer.byteLength(content, 'utf-8') > MAX_FILE_SIZE) {
+    return reply.status(413).send({ error: 'Content too large (>5MB)' });
+  }
+
+  try {
+    fs.writeFileSync(resolved, content, 'utf-8');
+  } catch (err) {
+    return reply.status(500).send({ error: 'Failed to write file' });
+  }
+
+  return reply.send({ success: true });
+};
+
 // ── GET /api/sessions/:sessionId/file/native-path ──
 // Returns the absolute on-disk path for a file in the session root so the
 // renderer can hand it to Electron's shell.openPath(). No content transfer,
