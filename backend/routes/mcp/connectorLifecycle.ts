@@ -22,6 +22,7 @@ import {
   isChromeBrowserMcp,
 } from '../../services/mcp/chromeBrowserMcp.js';
 import { disableBrowserSkillsForSession, enableBrowserSkillsForSession } from '../../services/mcp/browserSkillGate.js';
+import { revokeUpstreamAuth } from '../../services/mcp/revokeUpstream.js';
 import { isBridgeAlive, waitForBridge } from '../../services/mcp/chromeBridge.js';
 import { releaseBrowserControl } from '../../services/mcp/browserControlLock.js';
 
@@ -162,6 +163,9 @@ export const connectMCPRoute = async (
           code_challenge: codeChallenge,
           code_challenge_method: 'S256',
           state: statePayload,
+          // Force the account chooser so a reconnect can pick a different
+          // account instead of silently reusing the logged-in session.
+          prompt: 'select_account',
         });
         const providerAuthUrl = `${metadata.authorization_endpoint}?${params.toString()}`;
         log.debug(`${id} opencode_oauth: redirecting to authorization endpoint`);
@@ -458,8 +462,12 @@ export const disconnectMCPRoute = async (
       await notifyAgentOfToolChange(resolvedSession, id, mcpConfig?.name || id, 'disconnected');
     }
 
-    // Persist to DB even without a session — ensures reconnect on next session start
+    // Persist to DB even without a session — ensures reconnect on next session start.
+    // Revoke the provider-side grant first (best-effort) so a reconnect starts
+    // fresh instead of silently re-binding the previous account, then drop the
+    // local row (clears tokens + any BYOK keys).
     if (!sessionOnly) {
+      await revokeUpstreamAuth(userId, id);
       await disconnectConnector(userId, id);
     }
 

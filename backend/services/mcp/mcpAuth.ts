@@ -116,7 +116,10 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
       'https://www.googleapis.com/auth/spreadsheets',
       'https://www.googleapis.com/auth/presentations',
     ],
-    extraAuthParams: { access_type: 'offline', prompt: 'consent', response_type: 'code' },
+    // `select_account` makes Google show the account chooser on every connect
+    // (so a reconnect can target a different account); `consent` keeps the
+    // refresh-token grant flowing.
+    extraAuthParams: { access_type: 'offline', prompt: 'select_account consent', response_type: 'code' },
     tokenContentType: 'form',
     // Bundled .mjs run via the host's existing Node binary (process.execPath).
     // In packaged Electron that's Crux's helper binary which behaves as Node
@@ -307,6 +310,13 @@ export const generateCustomOAuthUrl = async (mcpId: string, callbackUrl: string,
     for (const [key, value] of Object.entries(config.extraAuthParams)) {
       url.searchParams.set(key, value);
     }
+  }
+
+  // Default every OAuth connector to the account chooser unless it set its own
+  // `prompt` — without this a reconnect silently re-binds whatever account the
+  // provider still has logged in, with no way to switch.
+  if (!url.searchParams.has('prompt')) {
+    url.searchParams.set('prompt', 'select_account');
   }
 
   log.debug(`Generated OAuth URL for ${mcpId}`);

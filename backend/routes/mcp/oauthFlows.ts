@@ -152,6 +152,9 @@ export const mcpOAuthStartRoute = async (
       code_challenge: codeChallenge,
       code_challenge_method: 'S256',
       state: statePayload,
+      // Force the account chooser so a reconnect can pick a different account
+      // instead of silently reusing the provider's logged-in session.
+      prompt: 'select_account',
     });
     const authUrl = `${metadata.authorization_endpoint}?${params.toString()}`;
 
