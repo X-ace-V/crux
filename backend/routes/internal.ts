@@ -13,6 +13,7 @@ import { getConnectedMCPList } from '../services/mcp/mcp.js';
 import { runWithUserDb } from '../services/storage/database.js';
 import { getMCPAuthConfig, isCustomMCP } from '../services/mcp/mcpAuth.js';
 import { connectMcpAndListTools, McpConnectError } from '../services/mcp/sessionMcp.js';
+import { notifyAgentOfToolChange } from './mcp/shared.js';
 import { sendSSE } from '../services/sse.js';
 import { event } from '../services/analytics/index.js';
 
@@ -244,5 +245,60 @@ export const activateConnectorRoute = async (
     }
     log.warn(`activateConnector ${id} failed: ${message}`);
     return reply.code(500).send({ error: 'activate_failed', message });
+  }
+};
+
+// POST /api/internal/connectors/:id/deactivate
+// Session-scoped counterpart to /activate: disconnects the connector's MCP
+// transport from THIS chat and drops it from the active set, so its tools leave
+// the model's context window once the agent is done with them. Deliberately does
+// NOT clear the user's stored credentials — the connector stays connected in
+// Settings and can be re-activated later for free.
+export const deactivateConnectorRoute = async (
+  req: FastifyRequest<{ Params: { id: string } }>,
+  reply: FastifyReply,
+) => {
+  if (!isLoopback(req)) {
+    return reply.code(403).send({ error: 'Loopback only' });
+  }
+  const { id } = req.params;
+  const { sessionState, error } = resolveSessionFromHeader(req);
+  if (error || !sessionState) {
+    return reply.code(409).send({ error: error || 'no_session' });
+  }
+
+  const authConfig = getMCPAuthConfig(id);
+  const name = authConfig?.name || id;
+
+  // Not active in this chat — nothing to free.
+  if (!sessionState.activeMcpIds.has(id)) {
+    return reply.send({ ok: true, id, name, alreadyInactive: true });
+  }
+
+  try {
+    if (sessionState.client) {
+      // Best-effort: even if the transport disconnect hiccups, we still drop it
+      // from the active set so the agent stops seeing it as available.
+      await sessionState.client.mcp.disconnect({ path: { name: id } }).catch(() => {});
+    }
+    sessionState.activeMcpIds.delete(id);
+    sessionState.connectedMcpIds.delete(id);
+
+    // Tells the model its tools are gone + invalidates the tools cache.
+    await notifyAgentOfToolChange(sessionState, id, name, 'disconnected');
+
+    sendSSE('connector_deactivated', {
+      sessionId: sessionState.sessionId,
+      id,
+      name,
+      source: 'agent',
+    });
+
+    log.info(`Agent deactivated connector ${id} for session ${sessionState.sessionId}`);
+    return reply.send({ ok: true, id, name });
+  } catch (err) {
+    const message = (err as Error)?.message || 'Failed to deactivate connector';
+    log.warn(`deactivateConnector ${id} failed: ${message}`);
+    return reply.code(500).send({ error: 'deactivate_failed', message });
   }
 };

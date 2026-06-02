@@ -38,6 +38,7 @@ import {
 import {
   reconcileActiveMcps,
   connectMcpIfNeeded,
+  buildActiveConnectorsPrompt,
 } from '../../services/mcp/sessionMcp.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { event } from '../../services/analytics/index.js';
@@ -550,6 +551,30 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         activeState.lastMarkdownMemoryPrompt = markdownMemoryPrompt;
         log.debug(`Markdown memory injected for session ${sessionId}`);
       }
+    }
+
+    // Live list of connectors already active in this chat. reconcileActiveMcps
+    // (above) keeps activeMcpIds in sync with the user's plus-menu selection
+    // every turn, so this always reflects current state — including mid-chat
+    // changes. Re-inject only when it changes, mirroring the markdown-memory
+    // pattern, so the model stops re-running find_connectors/use_connector for
+    // connectors that are already plugged in.
+    const activeConnectorsPrompt = buildActiveConnectorsPrompt(activeState);
+    if (activeConnectorsPrompt) {
+      currentSystemPrompt = `${currentSystemPrompt}\n\n${activeConnectorsPrompt}`;
+    }
+    if (
+      activeState.client &&
+      activeState.opencodeSession?.id &&
+      activeState.lastActiveConnectorsPrompt !== activeConnectorsPrompt &&
+      activeConnectorsPrompt
+    ) {
+      await activeState.client.session.prompt({
+        path: { id: activeState.opencodeSession.id },
+        body: { noReply: true, parts: [{ type: 'text', text: activeConnectorsPrompt }] },
+      });
+      activeState.lastActiveConnectorsPrompt = activeConnectorsPrompt;
+      log.debug(`Active-connectors prompt injected for session ${sessionId}`);
     }
 
     const existingSession = await getSession(sessionId);

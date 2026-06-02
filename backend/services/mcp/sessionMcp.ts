@@ -303,3 +303,31 @@ export async function connectMcpAndListTools(sessionState: SessionState, mcpId: 
   }
   return tools;
 }
+
+/**
+ * Live "which connectors are active in THIS chat" block for the system prompt.
+ * Built from sessionState.activeMcpIds each turn so the model always knows what
+ * is already plugged in (by the user or itself) and calls those tools directly
+ * instead of reflexively re-running find_connectors / use_connector. Returns ''
+ * when nothing is active (caller omits the section entirely).
+ */
+export function buildActiveConnectorsPrompt(sessionState: SessionState): string {
+  const ids = Array.from(sessionState.activeMcpIds);
+  if (ids.length === 0) return '';
+
+  const lines = ids.map((id) => {
+    const name = getMCPAuthConfig(id)?.name || id;
+    return `- ${name} (${id}) — call its tools directly (named like mcp_${id}_*)`;
+  });
+
+  return [
+    '### Active connectors in THIS chat — USE DIRECTLY',
+    'These connectors are already connected and their tools are loaded in this session.',
+    'Call their tools directly. Do NOT call find_connectors or use_connector for any of',
+    'them — they are already active. If you finish with one you activated yourself and',
+    'will not need it again, call stop_connector to free its context (never stop one the',
+    'user plugged in).',
+    '',
+    ...lines,
+  ].join('\n');
+}

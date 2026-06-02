@@ -131,6 +131,10 @@ export interface SessionState {
   // Last Markdown memory block injected into this OpenCode session.
   // Used to avoid appending identical memory snapshots on every turn.
   lastMarkdownMemoryPrompt: string | null;
+  // Last "active connectors" block injected into this OpenCode session.
+  // Re-injected only when the active connector set changes, so the model always
+  // knows which connectors are live without re-running find_connectors.
+  lastActiveConnectorsPrompt: string | null;
 }
 
 // ── Event Buffer (network resilience) ──
@@ -198,6 +202,7 @@ export const createSessionState = (
   lastErrorDedupKey: null,
   noProgressWatchdog: null,
   lastMarkdownMemoryPrompt: null,
+  lastActiveConnectorsPrompt: null,
 });
 
 export const globalState: GlobalState = {

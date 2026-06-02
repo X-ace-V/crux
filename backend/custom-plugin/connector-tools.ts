@@ -148,4 +148,50 @@ After activation, the connector's tools (e.g. mcp_<id>_*) can be called directly
       }
     },
   },
+
+  stop_connector: {
+    description: `Deactivate a connector you previously activated with use_connector, removing its tools from this chat.
+Call this once you're done using a connector and won't need it again this turn — it frees the context its tools occupy so the conversation stays lean. It is session-scoped: it does NOT log the user out or disconnect them in Settings; the connector can be re-activated later for free.
+Do NOT deactivate a connector the user manually selected for this chat (those should stay available).`,
+    args: {
+      connector_id: z.string().describe('The exact connector id to deactivate (e.g. "github", "notion")'),
+    },
+    async execute(args: { connector_id: string }, _ctx: ToolContext) {
+      const connectorId = (args.connector_id || '').trim();
+      if (!connectorId) {
+        return 'Error: connector_id is required.';
+      }
+      if (!/^[A-Za-z0-9_-]+$/.test(connectorId)) {
+        return `Invalid connector id: "${connectorId}".`;
+      }
+
+      try {
+        const { ok, status, body } = await callBackend(
+          `/api/internal/connectors/${encodeURIComponent(connectorId)}/deactivate`,
+          { method: 'POST' },
+        );
+
+        if (!ok) {
+          const msg = body?.message || `status ${status}`;
+          if (status === 404) {
+            return `Unknown connector "${connectorId}".`;
+          }
+          if (status === 409) {
+            return 'No active chat session to detach the connector from right now.';
+          }
+          return `Failed to deactivate "${connectorId}": ${msg}`;
+        }
+
+        const name = body?.name || connectorId;
+        if (body?.alreadyInactive) {
+          return `"${name}" was not active in this chat — nothing to free.`;
+        }
+        return `Deactivated "${name}" for this chat. Its tools are no longer loaded. Re-activate with use_connector if you need it again.`;
+      } catch (error) {
+        const message = extractErrorMessage(error);
+        log.error('stop_connector error:', message);
+        return `Failed to deactivate "${connectorId}": ${message}`;
+      }
+    },
+  },
 };

@@ -98,7 +98,7 @@ import { listAgentsRoute, liveAgentsRoute } from './agents.js';
 import { rl } from '../middleware/rateLimit.js';
 import { registerBrowserExtensionRoutes } from './browser-extension/index.js';
 import { flushSummariesRoute } from './dev.js';
-import { setTokenRoute, bridgeDebugRoute, listConnectorsRoute, activateConnectorRoute } from './internal.js';
+import { setTokenRoute, bridgeDebugRoute, listConnectorsRoute, activateConnectorRoute, deactivateConnectorRoute } from './internal.js';
 import {
   listTagsRoute,
   forgetSessionRoute,
@@ -255,6 +255,7 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   // Connector self-service (opencode plugin subprocess → loopback only)
   fastify.get('/api/internal/connectors', { config: { rateLimit: rl('read') } }, listConnectorsRoute);
   fastify.post('/api/internal/connectors/:id/activate', { config: { rateLimit: rl('write') } }, activateConnectorRoute);
+  fastify.post('/api/internal/connectors/:id/deactivate', { config: { rateLimit: rl('write') } }, deactivateConnectorRoute);
 
   // ── Dev escape hatches (no-op in production via NODE_ENV check inside handler) ──
   fastify.post('/api/dev/flush-summaries', { config: { rateLimit: rl('write') } }, flushSummariesRoute);
