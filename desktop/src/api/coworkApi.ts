@@ -473,6 +473,18 @@ export const fetchFileContent = async (
   return data;
 };
 
+export const saveFileContent = async (
+  sessionId: string,
+  filePath: string,
+  content: string
+): Promise<{ success: boolean }> => {
+  const { data } = await api.put(`/sessions/${sessionId}/file`, {
+    path: filePath,
+    content,
+  });
+  return data;
+};
+
 export const fetchFileNativePath = async (
   sessionId: string,
   filePath: string

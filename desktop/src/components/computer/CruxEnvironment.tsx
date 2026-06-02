@@ -17,10 +17,12 @@ import OpenEyeWhite from '../../assets/open-eye-white.svg';
 import ClosedEyeWhite from '../../assets/closed-eye-white.svg';
 import OpenEyeBlack from '../../assets/open-eye.svg';
 import ClosedEyeBlack from '../../assets/closed-eye.svg';
+import EditWhite from '../../assets/edit-white.svg';
+import EditBlack from '../../assets/edit-black.svg';
 import useIsMobile from '../../hooks/useIsMobile';
 import OpenInOfficePill, { detectOfficeVariant } from '../common/OpenInOfficePill';
 import CopyButton from '../common/CopyButton';
-import { fetchFileNativePath } from '../../api/coworkApi';
+import { fetchFileNativePath, saveFileContent } from '../../api/coworkApi';
 
 const getLanguageFromFilename = (filename: string) => {
   const ext = filename.split('.').pop()?.toLowerCase();
@@ -74,19 +76,24 @@ const CruxEnvironment = () => {
     isLoadingFile,
     truncated,
     loadFileContent,
-    setActiveFile: _setActiveFile,
+    setActiveFile,
   } = useProjectFiles();
 
   const [isPreviewMode, setIsPreviewMode] = useState(false);
   const [mobileViewerOpen, setMobileViewerOpen] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [draftContent, setDraftContent] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
   const isMobile = useIsMobile();
 
   const isDark = theme === 'dark';
   const isFolderMode = !!folderPath;
 
-  // Reset preview mode when switching files
+  // Reset preview + edit mode when switching files
   useEffect(() => {
     setIsPreviewMode(false);
+    setIsEditing(false);
+    setDraftContent('');
   }, [activeFile?.id]);
 
   // Convert flat FileEntry[] to nested FileSystemNode tree
@@ -210,6 +217,77 @@ const CruxEnvironment = () => {
     );
   };
 
+  // Editing is allowed only for in-app text-readable files (code/text). Binary
+  // formats (image/pdf/office) have no text representation to edit.
+  const isEditable = canCopy;
+  const editRelPath = activeFile?.id.startsWith('file-') ? activeFile.id.slice(5) : null;
+
+  const handleStartEdit = () => {
+    if (!activeFile) return;
+    setDraftContent(activeFile.content || '');
+    setIsPreviewMode(false);
+    setIsEditing(true);
+  };
+
+  const handleCancelEdit = () => {
+    setIsEditing(false);
+    setDraftContent('');
+  };
+
+  const handleSaveEdit = async () => {
+    if (!sessionId || !editRelPath || !activeFile) return;
+    setIsSaving(true);
+    try {
+      await saveFileContent(sessionId, editRelPath, draftContent);
+      setActiveFile({ ...activeFile, content: draftContent });
+      setIsEditing(false);
+      setDraftContent('');
+    } catch (err) {
+      console.error('[CruxEnvironment] Failed to save file:', err);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const editIcon = isDark ? EditWhite : EditBlack;
+
+  // Header actions: while editing, swap the copy/download/edit row for
+  // Save + Cancel. Shared between desktop and mobile headers.
+  const renderEditControls = () => {
+    if (isEditing) {
+      return (
+        <>
+          <button
+            onClick={handleCancelEdit}
+            disabled={isSaving}
+            className={`text-xs px-2 py-0.5 rounded ${colors.textColor} opacity-60 hover:opacity-100 transition-opacity cursor-pointer disabled:opacity-30`}
+            title="Discard changes"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleSaveEdit}
+            disabled={isSaving}
+            className="text-xs px-2 py-0.5 rounded bg-[#C96442] text-white hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+            title="Save changes"
+          >
+            {isSaving ? 'Saving…' : 'Save'}
+          </button>
+        </>
+      );
+    }
+    if (!isEditable) return null;
+    return (
+      <button onClick={handleStartEdit} className="group cursor-pointer" title="Edit file">
+        <img
+          src={editIcon}
+          alt="Edit"
+          className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity"
+        />
+      </button>
+    );
+  };
+
   // File viewer content (shared between mobile and desktop)
   const renderFileViewer = () => {
     if (isLoadingFile) {
@@ -229,6 +307,19 @@ const CruxEnvironment = () => {
             No File Selected
           </span>
         </div>
+      );
+    }
+
+    // While editing, always show the raw text editor — even for Markdown/HTML
+    // whose normal viewers render the source rather than letting you edit it.
+    if (isEditing && isEditable) {
+      return (
+        <CodeViewer
+          content={draftContent}
+          language={getLanguageFromFilename(activeFile.name)}
+          isEditing
+          onChange={setDraftContent}
+        />
       );
     }
 
@@ -300,9 +391,9 @@ const CruxEnvironment = () => {
             </div>
 
             <div className="flex items-center gap-3">
-              {renderInlineOfficePill()}
+              {!isEditing && renderInlineOfficePill()}
 
-              {canPreview && (
+              {!isEditing && canPreview && (
                 <button
                   onClick={() => setIsPreviewMode(!isPreviewMode)}
                   className="group cursor-pointer"
@@ -316,13 +407,17 @@ const CruxEnvironment = () => {
                 </button>
               )}
 
-              {canCopy && (
+              {!isEditing && canCopy && (
                 <CopyButton text={activeFile!.content || ''} />
               )}
 
-              <button className="group" title="Download">
-                <img src={downloadIcon} alt="Download" className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity cursor-pointer" />
-              </button>
+              {!isEditing && (
+                <button className="group" title="Download">
+                  <img src={downloadIcon} alt="Download" className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity cursor-pointer" />
+                </button>
+              )}
+
+              {renderEditControls()}
 
               {/* Close / back button */}
               <button
@@ -458,9 +553,9 @@ const CruxEnvironment = () => {
               </div>
 
               <div className="flex items-center gap-3">
-                {renderInlineOfficePill()}
+                {!isEditing && renderInlineOfficePill()}
 
-                {canPreview && (
+                {!isEditing && canPreview && (
                    <button
                      onClick={() => setIsPreviewMode(!isPreviewMode)}
                      className="group cursor-pointer"
@@ -474,13 +569,17 @@ const CruxEnvironment = () => {
                    </button>
                 )}
 
-                {canCopy && (
+                {!isEditing && canCopy && (
                   <CopyButton text={activeFile!.content || ''} />
                 )}
 
-                <button className="group" title="Download">
-                  <img src={downloadIcon} alt="Download" className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity cursor-pointer" />
-                </button>
+                {!isEditing && (
+                  <button className="group" title="Download">
+                    <img src={downloadIcon} alt="Download" className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity cursor-pointer" />
+                  </button>
+                )}
+
+                {renderEditControls()}
               </div>
             </div>
           )}

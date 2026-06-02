@@ -35,10 +35,11 @@ const CopyButton = ({ text, className = '' }: CopyButtonProps) => {
   }
 
   return (
-    <button 
+    <button
       onClick={handleCopy}
       className={`flex items-center justify-center transition-all duration-200 cursor-pointer ${className}`}
       aria-label={isCopied ? "Copied" : "Copy to clipboard"}
+      title={isCopied ? "Copied" : "Copy"}
     >
       <img 
         src={iconSrc} 
