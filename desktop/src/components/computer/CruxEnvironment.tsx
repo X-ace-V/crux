@@ -80,7 +80,11 @@ const CruxEnvironment = () => {
     setActiveFile,
   } = useProjectFiles();
 
-  const [isPreviewMode, setIsPreviewMode] = useState(false);
+  // previewToggle holds the user's explicit source/preview choice for ONE file
+  // (keyed by id). null = no override, use the per-type default. Deriving the
+  // mode during render — instead of an effect — avoids a one-frame flash of raw
+  // markdown before it flips to preview.
+  const [previewToggle, setPreviewToggle] = useState<{ id: string; value: boolean } | null>(null);
   const [mobileViewerOpen, setMobileViewerOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [draftContent, setDraftContent] = useState('');
@@ -90,9 +94,16 @@ const CruxEnvironment = () => {
   const isDark = theme === 'dark';
   const isFolderMode = !!folderPath;
 
-  // Reset preview + edit mode when switching files
+  // Markdown opens in rendered preview by default — raw source can't keep tables
+  // aligned in this narrow panel, and the preview fits the width. The user's
+  // toggle wins, but only while viewing the same file it was set on.
+  const isMarkdown = activeFile?.name.endsWith('.md') ?? false;
+  const isHtml = activeFile?.name.endsWith('.html') ?? false;
+  const isPreviewMode =
+    previewToggle && previewToggle.id === activeFile?.id ? previewToggle.value : isMarkdown;
+
+  // Reset edit mode when switching files
   useEffect(() => {
-    setIsPreviewMode(false);
     setIsEditing(false);
     setDraftContent('');
   }, [activeFile?.id]);
@@ -175,8 +186,6 @@ const CruxEnvironment = () => {
     return isDark ? ClosedEyeWhite : ClosedEyeBlack;
   };
 
-  const isMarkdown = activeFile?.name.endsWith('.md');
-  const isHtml = activeFile?.name.endsWith('.html');
   const canPreview = isMarkdown || isHtml;
 
   // Copy button only for text-readable files. Office (Excel/PowerPoint/Word),
@@ -226,7 +235,6 @@ const CruxEnvironment = () => {
   const handleStartEdit = () => {
     if (!activeFile) return;
     setDraftContent(activeFile.content || '');
-    setIsPreviewMode(false);
     setIsEditing(true);
   };
 
@@ -396,7 +404,7 @@ const CruxEnvironment = () => {
 
               {!isEditing && canPreview && (
                 <button
-                  onClick={() => setIsPreviewMode(!isPreviewMode)}
+                  onClick={() => activeFile && setPreviewToggle({ id: activeFile.id, value: !isPreviewMode })}
                   className="group cursor-pointer"
                   title={isPreviewMode ? "View Source" : "View Preview"}
                 >
@@ -558,7 +566,7 @@ const CruxEnvironment = () => {
 
                 {!isEditing && canPreview && (
                    <button
-                     onClick={() => setIsPreviewMode(!isPreviewMode)}
+                     onClick={() => activeFile && setPreviewToggle({ id: activeFile.id, value: !isPreviewMode })}
                      className="group cursor-pointer"
                      title={isPreviewMode ? "View Source" : "View Preview"}
                    >
