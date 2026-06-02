@@ -316,7 +316,7 @@ const ConnectorsSettings = () => {
     pollingRef.current = setInterval(async () => {
       if (inFlight) return;
       attempts++;
-      if (attempts > 20) { // ~1 min — reset silently to "Connect" if not signed in by now
+      if (attempts > 60) { // ~3 min — reset silently to "Connect" if not signed in by now
         if (pollingRef.current) clearInterval(pollingRef.current);
         pollingRef.current = null;
         setConnectingId(null);
@@ -433,7 +433,7 @@ const ConnectorsSettings = () => {
           pollingRef.current = setInterval(async () => {
             if (inFlight) return;
             attempts++;
-            if (attempts > 20) { // ~1 min — reset silently to "Connect"
+            if (attempts > 60) { // ~3 min — reset silently to "Connect"
               if (pollingRef.current) clearInterval(pollingRef.current);
               pollingRef.current = null;
               setConnectingId(null);
@@ -475,7 +475,7 @@ const ConnectorsSettings = () => {
           pollingRef.current = setInterval(async () => {
             if (inFlight) return; // skip if previous request is still pending
             attempts++;
-            if (attempts > 20) { // ~1 min — reset silently to "Connect"
+            if (attempts > 60) { // ~3 min — reset silently to "Connect"
               if (pollingRef.current) clearInterval(pollingRef.current);
               pollingRef.current = null;
               setConnectingId(null);
