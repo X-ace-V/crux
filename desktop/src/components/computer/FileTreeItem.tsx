@@ -2,22 +2,9 @@ import { useState, memo} from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import type { FileSystemNode } from '../../types/chat';
 
-import FolderIcon from '../../assets/folder.svg'; 
-import CodeWhite from '../../assets/code-white.svg'; 
-import CodeBlack from '../../assets/code-black.svg'; 
-import ImageIcon from '../../assets/image.svg'; 
-import PdfIcon from '../../assets/pdf.svg'; 
-import FileIcon from '../../assets/file.svg'; 
+import FileIcon from '../common/FileIcon';
 import ChevronDownWhite from '../../assets/chevron-down-white.svg';
 import ChevronDownBlack from '../../assets/chevron-down.svg';
-
-export const getFileIcon = (node: FileSystemNode, isDark: boolean) => {
-    if (node.type === 'folder') return FolderIcon;
-    if (node.fileType === 'code') return isDark ? CodeWhite : CodeBlack;
-    if (node.fileType === 'image') return ImageIcon;
-    if (node.fileType === 'pdf') return PdfIcon;
-    return FileIcon;
-};
 
 interface FileTreeItemProps {
   node: FileSystemNode;
@@ -48,7 +35,6 @@ const FileTreeItem = ({
     }
   };
 
-  const icon = getFileIcon(node, isDark);
   const chevronIcon = isDark ? ChevronDownWhite : ChevronDownBlack;
   const paddingLeft = `${depth * 12 + 18}px`;
 
@@ -70,7 +56,12 @@ const FileTreeItem = ({
         style={{ paddingLeft }}
       >
         <div className="flex items-center overflow-hidden">
-          <img src={icon} alt="file" className="w-4 h-4 mr-2 opacity-70 shrink-0" />
+          <FileIcon
+            name={node.name}
+            isFolder={node.type === 'folder'}
+            expanded={node.type === 'folder' && isExpanded}
+            className="w-4 h-4 mr-2"
+          />
           <span className="truncate">{node.name}</span>
         </div>
 

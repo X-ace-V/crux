@@ -3,7 +3,8 @@ import { useTheme } from '../../context/ThemeContext';
 import { useCowork } from '../../context/CoworkContext';
 import { useProjectFiles } from '../../hooks/useProjectFiles';
 import type { FileSystemNode, FileEntry } from '../../types/chat';
-import FileTreeItem, { getFileIcon } from './FileTreeItem';
+import FileTreeItem from './FileTreeItem';
+import FileIcon from '../common/FileIcon';
 import CodeViewer from './viewers/CodeViewer';
 import ImageViewer from './viewers/ImageViewer';
 import PdfViewer from './viewers/PdfViewer';
@@ -386,7 +387,7 @@ const CruxEnvironment = () => {
           {/* File header with close button */}
           <div className={`h-8.75 flex items-center justify-between px-4 ${colors.sidebarBg} border-b-[0.5px] ${colors.borderColor}`}>
             <div className="flex items-center gap-2">
-              <img src={getFileIcon(activeFile, isDark)} alt="icon" className="w-4 h-4 opacity-70" />
+              <FileIcon name={activeFile.name} className="w-4 h-4" />
               <span className={`text-sm ${colors.textColor} truncate`}>{activeFile.name}</span>
             </div>
 
@@ -548,7 +549,7 @@ const CruxEnvironment = () => {
           {activeFile && (
             <div className={`h-8.75 flex items-center justify-between px-4 ${colors.sidebarBg} border-b-[0.5px] ${colors.borderColor}`}>
               <div className="flex items-center gap-2">
-                <img src={getFileIcon(activeFile, isDark)} alt="icon" className="w-4 h-4 opacity-70" />
+                <FileIcon name={activeFile.name} className="w-4 h-4" />
                 <span className={`text-sm ${colors.textColor}`}>{activeFile.name}</span>
               </div>
 
