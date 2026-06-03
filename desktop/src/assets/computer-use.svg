@@ -1,23 +1,9 @@
-<svg id="Layer" width="512" height="512" viewBox="1.5 0.5 22 22" xmlns="http://www.w3.org/2000/svg">
+<svg id="Layer" height="512" viewBox="0 0 24 24" width="512" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="edgeGrad" x1="4" y1="3" x2="20" y2="21" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#a855f7"/>
-      <stop offset="0.5" stop-color="#c084fc"/>
+    <linearGradient id="purpleAmber" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7c3aed"/>
       <stop offset="1" stop-color="#f59e0b"/>
     </linearGradient>
-
-    <filter id="glow" x="-120%" y="-120%" width="340%" height="340%">
-      <feDropShadow dx="0" dy="0" stdDeviation="1.8" flood-color="#f59e0b" flood-opacity="0.9"/>
-      <feDropShadow dx="0" dy="0" stdDeviation="1.8" flood-color="#a855f7" flood-opacity="0.9"/>
-      <feDropShadow dx="0" dy="0" stdDeviation="0.6" flood-color="#e9d5ff" flood-opacity="0.95"/>
-    </filter>
   </defs>
-
-  <path id="cursor"
-    d="m9.448 3.487 10.887 8.989a1.82 1.82 0 0 1 -1.168 3.224h-3.91a3.67 3.67 0 0 0 -2.927 1.454l-2.356 3.117a1.83 1.83 0 0 1 -3.288-1.007l-.686-14.064a2.1 2.1 0 0 1 3.448-1.713z"
-    fill="#1a1025"
-    stroke="url(#edgeGrad)"
-    stroke-width="0.9"
-    stroke-linejoin="round"
-    filter="url(#glow)"/>
+  <path id="cursor" d="m9.448 3.487 10.887 8.989a1.82 1.82 0 0 1 -1.168 3.224h-3.91a3.67 3.67 0 0 0 -2.927 1.454l-2.356 3.117a1.83 1.83 0 0 1 -3.288-1.007l-.686-14.064a2.1 2.1 0 0 1 3.448-1.713z" fill="rgb(0,0,0)" stroke="url(#purpleAmber)" stroke-width="1.2" stroke-linejoin="round"/>
 </svg>
