@@ -7,7 +7,8 @@ import api from './axiosClient';
 export interface SettingsProfile {
   preferredName: string;
   workFunction: string;
-  personalPreferences: string;
+  /** Free-text "tell Crux about yourself" — persisted to SOUL.md. */
+  soul: string;
 }
 
 export const getSettingsProfile = async (): Promise<SettingsProfile> => {
@@ -15,7 +16,7 @@ export const getSettingsProfile = async (): Promise<SettingsProfile> => {
   return {
     preferredName: data.preferredName ?? '',
     workFunction: data.workFunction ?? '',
-    personalPreferences: data.personalPreferences ?? '',
+    soul: data.soul ?? '',
   };
 };
 

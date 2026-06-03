@@ -12,6 +12,10 @@ import type { AvatarName } from "../../utils/avatarRegistry";
 const WORK_FUNCTION_PLACEHOLDER = "Select your work function";
 type SaveStatus = "idle" | "saving" | "saved" | "error";
 
+// Mirrors SOUL_LIMIT in the backend (services/memory/markdownMemory.ts). The
+// free-text "about you" box persists to SOUL.md, which is capped at this length.
+const SOUL_MAX_CHARS = 4000;
+
 const workFunctions = [
   "Select your work function",
   "Product Management",
@@ -176,7 +180,7 @@ const GeneralSettings = () => {
         if (profile) {
           setDisplayName(profile.preferredName);
           setWorkFunction(profile.workFunction || WORK_FUNCTION_PLACEHOLDER);
-          setPreferences(profile.personalPreferences);
+          setPreferences(profile.soul);
         }
       } catch {
         // Non-fatal: leave inputs empty so the user can still type. A 401
@@ -195,7 +199,7 @@ const GeneralSettings = () => {
       await saveSettingsProfile({
         preferredName: displayName.trim(),
         workFunction: workFunction === WORK_FUNCTION_PLACEHOLDER ? "" : workFunction,
-        personalPreferences: preferences.trim(),
+        soul: preferences.trim().slice(0, SOUL_MAX_CHARS),
       });
       setSaveStatus("saved");
       // Fade the "Saved" indicator back to idle after a moment.
@@ -375,13 +379,25 @@ const GeneralSettings = () => {
             <textarea
               ref={textareaRef}
               value={preferences}
-              onChange={(e) => setPreferences(e.target.value)}
+              onChange={(e) => setPreferences(e.target.value.slice(0, SOUL_MAX_CHARS))}
               placeholder={isLoadingProfile ? "Loading..." : "e.g. I primarily code in Python (not a coding beginner)"}
               disabled={isLoadingProfile}
+              maxLength={SOUL_MAX_CHARS}
               rows={3}
               className="w-full px-4 py-3 bg-transparent text-light-text-primary dark:text-white text-sm font-family-satoshi outline-none resize-none overflow-y-auto settings-scrollbar disabled:opacity-60"
               style={{ minHeight: "80px", maxHeight: "500px" }}
             />
+            <div className="flex justify-end px-4 pb-2">
+              <span
+                className={`text-xs font-family-satoshi tabular-nums ${
+                  preferences.length >= SOUL_MAX_CHARS
+                    ? "text-red-500"
+                    : "text-light-text-secondary dark:text-dark-text-secondary"
+                }`}
+              >
+                {preferences.length} / {SOUL_MAX_CHARS}
+              </span>
+            </div>
           </div>
         </div>
 
