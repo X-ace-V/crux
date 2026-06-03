@@ -8,6 +8,7 @@ import { useTheme } from "../../context/ThemeContext";
 import WhatsAppIcon from "../../assets/whatsapp.svg";
 import TelegramIcon from "../../assets/telegram.svg";
 import DiscordIcon from "../../assets/discord.svg";
+import InfoIcon from "../../assets/i.svg";
 import WhatsAppQRModal from "./WhatsAppQRModal";
 import TelegramQRModal from "./TelegramQRModal";
 import DiscordLinkModal from "./DiscordLinkModal";
@@ -212,10 +213,7 @@ const RemoteSettings = () => {
           className="flex items-center gap-1.5 ml-14 -mt-4 mb-2 w-fit text-xs font-family-satoshi font-medium cursor-pointer hover:opacity-80 transition-opacity"
           style={{ color: '#f59e0b' }}
         >
-          <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-            <circle cx="12" cy="12" r="9" />
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 11.5v4.5M12 7.75h.01" />
-          </svg>
+          <img src={InfoIcon} alt="" className="w-3 h-3 shrink-0 self-center" />
           Which number should I connect?
         </button>
 
