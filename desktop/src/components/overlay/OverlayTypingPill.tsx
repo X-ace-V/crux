@@ -20,7 +20,7 @@ const MAX_H = 180;
 const PILL_WIDTH = 460;
 const TOGGLE_EVENT = 'crux-toggle-live-type';
 
-const OverlayTypingPill = () => {
+const OverlayTypingPill = ({ windowed = false }: { windowed?: boolean }) => {
   const liveAssist = useLiveAssistContextOptional();
   const liveActive = !!liveAssist?.isLive;
 
@@ -124,7 +124,7 @@ const OverlayTypingPill = () => {
     <div
       ref={containerRef}
       data-overlay-interactive
-      className="pointer-events-auto fixed z-10001 left-1/2 bottom-6 -translate-x-1/2 font-family-satoshi"
+      className={`pointer-events-auto z-10001 font-family-satoshi ${windowed ? 'relative' : 'fixed left-1/2 bottom-6 -translate-x-1/2'}`}
       style={{ width: PILL_WIDTH, maxWidth: 'calc(100vw - 32px)' }}
     >
       <div

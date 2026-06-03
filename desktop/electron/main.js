@@ -181,10 +181,6 @@ const performSoftShutdown = async () => {
   pendingSoftShutdown = false;
 
   try {
-    if (answerWindow && !answerWindow.isDestroyed()) {
-      try { overlayPanelWindows.delete(answerWindow); answerWindow.destroy(); } catch { /* already gone */ }
-      answerWindow = null;
-    }
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       try { overlayWindow.webContents.send('overlay-deactivate', { reason: 'soft-shutdown' }); } catch { /* ignore */ }
       try { overlayPanelWindows.delete(overlayWindow); overlayWindow.destroy(); } catch { /* already gone */ }
@@ -202,14 +198,6 @@ const performSoftShutdown = async () => {
 };
 
 const hideOverlayWindow = (reason = 'hide') => {
-  // Hide the answer surface alongside the control window — they show/hide as a
-  // unit so the overlay never leaves an orphaned panel floating.
-  answerShouldBeVisible = false;
-  if (answerWindow && !answerWindow.isDestroyed()) {
-    try { answerWindow.webContents.send('overlay-deactivate', { reason }); } catch { /* ignore */ }
-    try { answerWindow.hide(); } catch { /* ignore */ }
-    setOverlayThrottlingAllowed(answerWindow, true); // dormant while hidden
-  }
   if (!overlayWindow || overlayWindow.isDestroyed()) return;
   try { overlayWindow.webContents.send('overlay-deactivate', { reason }); } catch { /* ignore */ }
   try { overlayWindow.setIgnoreMouseEvents(true, { forward: true }); } catch { /* ignore */ }
@@ -654,17 +642,10 @@ let pendingActivation = null; // { sessionId: string | null } | null
 let activeOverlaySessionId = null; // last session the overlay was activated for
 let overlayDisplayListenersAttached = false; // attach screen.on(...) only once
 let lastOverlayRecreateAt = 0; // throttle crash-recovery recreates (anti-loop)
-// All overlay panel windows (control, answer, …). Each is a small content-sized
-// transparent click-through window; tracked so the per-window resize/move/
-// click-through IPC can target the exact window that sent the message and so we
-// never act on the main window. Phase 2 multi-window overlay.
+// Overlay panel windows (currently just the single content-sized control
+// window). Tracked so the per-window resize/move/click-through IPC can target
+// the exact window that sent a message and never act on the main window.
 const overlayPanelWindows = new Set();
-// The chat answer surface lives in its own content-sized window (panel=answer).
-// The control window (overlayWindow) owns the show/hide decision and drives this
-// window's visibility via the 'overlay:set-answer-visible' IPC.
-let answerWindow = null;
-let answerReady = false;
-let answerShouldBeVisible = false; // latest show/hide intent from the control window
 let screenStreamInterval = null; // interval ID for continuous screen capture
 
 function createWindow() {
@@ -757,14 +738,9 @@ function createWindow() {
     }
   });
 
-  // When main window closes, destroy overlay panels and quit
+  // When main window closes, destroy the overlay and quit
   mainWindow.on('closed', () => {
     mainWindow = null;
-    if (answerWindow && !answerWindow.isDestroyed()) {
-      overlayPanelWindows.delete(answerWindow);
-      answerWindow.destroy();
-      answerWindow = null;
-    }
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       overlayPanelWindows.delete(overlayWindow);
       overlayWindow.destroy();
@@ -851,19 +827,25 @@ function recreateOverlayAfterCrash(why) {
 function createOverlayWindow() {
   if (overlayWindow && !overlayWindow.isDestroyed()) return;
 
+  // Content-sized control window (Phase 2): starts small and the renderer
+  // resizes it to fit the pill/menus cluster via overlay:resize-to-content.
+  // No longer full-screen — so the control surface can't black out the desktop.
   const primaryDisplay = screen.getPrimaryDisplay();
-  const { x, y, width, height } = primaryDisplay.workArea;
+  const wa = primaryDisplay.workArea;
+  const CTRL_W = 600;
+  const CTRL_H = 160;
 
   overlayWindow = new BrowserWindow({
-    x,
-    y,
-    width,
-    height,
+    x: Math.round(wa.x + (wa.width - CTRL_W) / 2),
+    y: Math.round(wa.y + 24),
+    width: CTRL_W,
+    height: CTRL_H,
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
     alwaysOnTop: true,
     skipTaskbar: true,
+    resizable: false,
     // macOS draws a native drop shadow around the computed content bounds of
     // transparent frameless windows. With multiple floating panels (input pill,
     // bubble, portaled model menu), that bounding region grows as panels open
@@ -943,95 +925,6 @@ function createOverlayWindow() {
   // desktop window's backend requests even when the overlay is never opened.
 }
 
-// The chat answer surface (response box) in its own content-sized window. Starts
-// small + hidden; the renderer reports its real size via overlay:resize-to-content
-// and the control window toggles visibility via overlay:set-answer-visible.
-function createAnswerWindow() {
-  if (answerWindow && !answerWindow.isDestroyed()) return;
-
-  answerWindow = new BrowserWindow({
-    width: 520,
-    height: 200,
-    frame: false,
-    transparent: true,
-    backgroundColor: '#00000000',
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    hasShadow: false,
-    resizable: false,
-    show: false,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      devTools: !app.isPackaged,
-      // Dormant while hidden (default throttling); un-throttled only when shown.
-    },
-  });
-
-  overlayPanelWindows.add(answerWindow);
-  answerWindow.setIgnoreMouseEvents(true, { forward: true });
-  try { answerWindow.setAlwaysOnTop(true, 'screen-saver'); } catch { /* ignore */ }
-  try { answerWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch { /* ignore */ }
-  if (process.platform === 'darwin') {
-    try { answerWindow.setHiddenInMissionControl(true); } catch { /* older macOS */ }
-  }
-  answerWindow.setContentProtection(true);
-
-  answerWindow.webContents.on('render-process-gone', (_e, details) => {
-    if (app.isQuitting || details?.reason === 'clean-exit') return;
-    const now = Date.now();
-    if (now - lastOverlayRecreateAt < 3000) return; // anti-loop backstop (shared)
-    lastOverlayRecreateAt = now;
-    console.warn(`[Overlay] answer window gone: ${details?.reason || 'unknown'} — rebuilding`);
-    try { overlayPanelWindows.delete(answerWindow); answerWindow.destroy(); } catch { /* ignore */ }
-    answerWindow = null;
-    answerReady = false;
-    // Only rebuild if it should currently be on-screen; otherwise let it be
-    // recreated on demand next time the control asks for it.
-    if (answerShouldBeVisible) createAnswerWindow();
-  });
-
-  answerWindow.webContents.on('did-finish-load', () => {
-    answerReady = true;
-    // Load whatever session the overlay is currently on so it streams in sync
-    // with the control window.
-    try { answerWindow.webContents.send('overlay-activate', activeOverlaySessionId || null); } catch { /* ignore */ }
-    // If it was created on demand because the control wanted it shown, show it
-    // now that the renderer is ready (unless the intent flipped while loading).
-    if (answerShouldBeVisible) showAnswerWindow();
-  });
-
-  // Hide instead of close — keep warm.
-  answerWindow.on('close', (e) => {
-    if (!app.isQuitting) {
-      e.preventDefault();
-      try { answerWindow.hide(); } catch { /* ignore */ }
-    }
-  });
-
-  const answerQuery = '?overlay=true&panel=answer';
-  if (isDev) {
-    answerWindow.loadURL(`http://localhost:5173${answerQuery}`);
-  } else {
-    const fileUrl = pathToFileURL(path.join(__dirname, '../dist/index.html')).href;
-    answerWindow.loadURL(`${fileUrl}${answerQuery}`);
-  }
-}
-
-// Position the answer window below the control window's top-center on the active
-// display. Called on activation; the user can then drag it freely.
-function positionAnswerWindow() {
-  if (!answerWindow || answerWindow.isDestroyed()) return;
-  const mainBounds = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow.getBounds() : null;
-  const display = mainBounds ? screen.getDisplayMatching(mainBounds) : screen.getPrimaryDisplay();
-  const wa = display.workArea;
-  const [w] = answerWindow.getSize();
-  const x = Math.round(wa.x + (wa.width - w) / 2);
-  const y = Math.round(wa.y + 190); // below the input pill (pill sits ~30px from top)
-  answerWindow.setPosition(x, y, false);
-}
-
 function activateOverlay(sessionId) {
   if (!overlayWindow || overlayWindow.isDestroyed()) {
     // Overlay was destroyed unexpectedly, recreate
@@ -1049,19 +942,23 @@ function activateOverlay(sessionId) {
   // Remember which session is on the overlay so crash-recovery can restore it.
   activeOverlaySessionId = sessionId;
 
-  // Reposition to the display the desktop window is on. mainWindow can be
-  // null here if the user closed the desktop window (the 'closed' handler
-  // nulls it) but the overlay survived — global shortcut still fires in
-  // that case, and we'd otherwise crash on getBounds(). Fall back to the
-  // primary display when main is gone.
+  // Position the content-sized control window near the top-center of the
+  // display the desktop window is on (the renderer drives its actual size via
+  // overlay:resize-to-content). mainWindow can be null if the desktop window was
+  // closed but the overlay survived — fall back to the primary display.
   const mainBounds = (mainWindow && !mainWindow.isDestroyed())
     ? mainWindow.getBounds()
     : null;
   const display = mainBounds
     ? screen.getDisplayMatching(mainBounds)
     : screen.getPrimaryDisplay();
-  const { x, y, width, height } = display.workArea;
-  overlayWindow.setBounds({ x, y, width, height });
+  const wa = display.workArea;
+  const [cw] = overlayWindow.getSize();
+  overlayWindow.setPosition(
+    Math.round(wa.x + (wa.width - cw) / 2),
+    Math.round(wa.y + 24),
+    false,
+  );
 
   // Re-assert float-above-everything right before showing — macOS may have
   // dropped it since the last show (app/Space switch, fullscreen entry).
@@ -1073,17 +970,12 @@ function activateOverlay(sessionId) {
   overlayWindow.show();
   setOverlayThrottlingAllowed(overlayWindow, false); // active while shown
 
-  // Create the answer window NOW (hidden) when the overlay opens — NOT at boot,
-  // and NOT lazily on first response. Its chat stream (SSE) must be connected
-  // BEFORE the user prompts, or it misses the in-flight response and only shows
-  // the answer on the next turn. Stays hidden until overlay:set-answer-visible.
-  // (Boot-time creation is what caused the Settings load regression; overlay-
-  // open creation has no effect on plain desktop usage.)
-  createAnswerWindow();
-  if (answerWindow && !answerWindow.isDestroyed()) {
-    try { answerWindow.webContents.send('overlay-activate', sessionId || null); } catch { /* ignore */ }
-    positionAnswerWindow();
-  }
+  // NOTE: there is no longer a separate "answer" window. The response box now
+  // lives inside the content-sized control window cluster (OverlayRoot), so the
+  // overlay is a SINGLE window — no second app instance/SSE/session to spin up
+  // on open (that duplicate instance was overwhelming the local backend and
+  // hanging the desktop + overlay). One window also can't black out the desktop
+  // because it's content-sized.
 }
 
 // Handle app quitting — let overlay close naturally
@@ -1588,6 +1480,9 @@ ipcMain.on('set-ignore-mouse', (event, ignore, opts) => {
 ipcMain.on('overlay:resize-to-content', (event, size) => {
   const win = senderOverlayPanel(event);
   if (!win) return;
+  // Ignore content-resize for the control window while it's expanded for a
+  // full-screen modal — the fullscreen toggle owns its bounds then.
+  if (win === overlayWindow && controlIsFullscreen) return;
   const w = Math.max(1, Math.round(size?.width || 0));
   const h = Math.max(1, Math.round(size?.height || 0));
   if (w <= 1 || h <= 1) return;
@@ -1606,37 +1501,31 @@ ipcMain.on('overlay:move-by', (event, delta) => {
   win.setPosition(Math.round(x + (delta?.dx || 0)), Math.round(y + (delta?.dy || 0)), false);
 });
 
-function showAnswerWindow() {
-  if (!answerWindow || answerWindow.isDestroyed()) return;
-  // Never show the answer surface unless the control overlay is actually up —
-  // guards against a late show landing after the overlay was hidden.
-  if (!overlayWindow || overlayWindow.isDestroyed() || !overlayWindow.isVisible()) return;
-  try {
-    answerWindow.setAlwaysOnTop(true, 'screen-saver');
-    answerWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  } catch { /* ignore */ }
-  if (!answerWindow.isVisible()) answerWindow.showInactive(); // never steal focus from the pill
-  setOverlayThrottlingAllowed(answerWindow, false); // active while shown
-}
-
-// The control window owns the show/hide decision for the answer surface (based
-// on showResponseBox + message presence + live mode) and drives it here. The
-// answer window is created ON DEMAND the first time it's actually needed — so
-// an overlay session that never produces a response never spins one up. Once
-// created it stays warm (hidden) and is reused.
-ipcMain.on('overlay:set-answer-visible', (_event, visible) => {
-  answerShouldBeVisible = !!visible;
-  if (visible) {
-    if (!answerWindow || answerWindow.isDestroyed()) {
-      createAnswerWindow();   // shows itself on did-finish-load if still wanted
-      positionAnswerWindow();
-      return;
-    }
-    showAnswerWindow();
-  } else if (answerWindow && !answerWindow.isDestroyed()) {
-    try { answerWindow.hide(); } catch { /* ignore */ }
+// Full-screen modals (search, confirm dialog) render as inset-0 overlays that
+// need the whole screen to center correctly. While one is open the control
+// window temporarily expands to full-screen, then shrinks back to content-size.
+let controlIsFullscreen = false;
+ipcMain.on('overlay:control-fullscreen', (_event, full) => {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return;
+  const want = !!full;
+  if (want === controlIsFullscreen) return;
+  controlIsFullscreen = want;
+  const mainBounds = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow.getBounds() : null;
+  const display = mainBounds ? screen.getDisplayMatching(mainBounds) : screen.getPrimaryDisplay();
+  const wa = display.workArea;
+  if (want) {
+    overlayWindow.setBounds({ x: wa.x, y: wa.y, width: wa.width, height: wa.height }, false);
+  } else {
+    // Back to content-size: re-center near the top; resize-to-content then
+    // corrects the actual dimensions on the next renderer report.
+    const cw = 560;
+    overlayWindow.setBounds(
+      { x: Math.round(wa.x + (wa.width - cw) / 2), y: Math.round(wa.y + 24), width: cw, height: 160 },
+      false,
+    );
   }
 });
+
 
 // Renderer pushes its current billing.isPaid here so main-process code paths
 // (global shortcut, tray) can refuse to open overlay for unpaid users.
@@ -1690,16 +1579,6 @@ ipcMain.on('set-overlay-mode', (_, enabled, payload) => {
 // --- Overlay session update forwarding ---
 ipcMain.on('overlay-session-update', (_, sessionId) => {
   mainWindow?.webContents.send('overlay-session-update', sessionId);
-});
-
-// Control overlay window → answer window session sync. The control window owns
-// session selection/creation; mirror its sessionId into the answer window (and
-// remember it for crash-recovery) so the response box streams the same chat.
-ipcMain.on('overlay:control-session', (_event, sessionId) => {
-  activeOverlaySessionId = sessionId || null;
-  if (answerWindow && !answerWindow.isDestroyed()) {
-    try { answerWindow.webContents.send('overlay-activate', sessionId || null); } catch { /* ignore */ }
-  }
 });
 
 // Boot sequence: start the local backend child, wait for /api/health, then

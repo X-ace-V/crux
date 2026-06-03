@@ -30,8 +30,7 @@ interface ElectronAPI {
   setIgnoreMouseEvents?: (ignore: boolean, opts?: { forward?: boolean }) => void;
   resizeOverlayToContent?: (width: number, height: number) => void;
   moveOverlayBy?: (dx: number, dy: number) => void;
-  setAnswerVisible?: (visible: boolean) => void;
-  notifyControlSession?: (sessionId: string | null) => void;
+  setControlFullscreen?: (full: boolean) => void;
   setPaidStatus?: (paid: boolean) => void;
   onOverlayBlockedUnpaid?: (callback: () => void) => () => void;
   setAgentWorking?: (working: boolean) => void;

@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect, useMemo, memo} from 'react';
 import { useCowork } from '../../context/CoworkContext';
 import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
 import { useDraggable } from '../../hooks/useDraggable';
+import { useOverlayWindowDrag } from '../../hooks/useOverlayWindowDrag';
 import { useScreenStream } from '../../hooks/useScreenStream';
 import { MODEL_PROVIDERS, getReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from '../chat/ModelSelectMenu';
 import {
@@ -38,6 +39,9 @@ interface OverlayInputBoxProps {
   showResponseBox: boolean;
   onToggleResponseBox: () => void;
   onSwitchToDesktop: () => void;
+  /** Phase 2: render in flow inside the content-sized control window (no fixed
+   *  positioning; drag moves the OS window; menus open downward). */
+  windowed?: boolean;
 }
 
 const MIN_BOX_H = 48;
@@ -99,7 +103,7 @@ const LIVE_ASSIST_ARC_BACKGROUND =
  * menus and settings bar render above or below the pill depending on which
  * screen half it occupies.
  */
-const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop }: OverlayInputBoxProps) => {
+const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop, windowed = false }: OverlayInputBoxProps) => {
   // `isLoading` from useCowork() is intentionally NOT destructured: it
   // fires during the brief DB fetch when the overlay mounts / switches
   // session, which is not the same as "agent is producing a response"
@@ -178,8 +182,12 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       y: 30,
     },
   });
+  const windowDrag = useOverlayWindowDrag();
 
-  const isTopHalf = position.y < window.innerHeight / 2;
+  // Windowed: the pill sits at the top of its content-sized window, so menus
+  // always open downward (the window grows down to fit them). Legacy: flip based
+  // on which half of the screen the pill was dragged to.
+  const isTopHalf = windowed || position.y < window.innerHeight / 2;
 
   // Menus open downward when box is in top half, upward when in bottom half
   const menuDirection: 'above' | 'below' = isTopHalf ? 'below' : 'above';
@@ -591,27 +599,37 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
   // Compute top position: if in bottom half, the box grows upward (anchor bottom edge)
   // if in top half, grows downward (anchor top edge, normal flow)
-  const containerStyle: React.CSSProperties = {
-    position: 'fixed',
-    left: position.x,
-    zIndex: (isPlusMenuOpen || isModelMenuOpen || isFileMenuOpen) ? 10001 : 9999,
-    width: 520,
-  };
+  const containerStyle: React.CSSProperties = windowed
+    ? {
+        // In flow inside the content-sized control window — the OS window is
+        // what gets dragged/positioned, not this element.
+        position: 'relative',
+        zIndex: (isPlusMenuOpen || isModelMenuOpen || isFileMenuOpen) ? 10001 : 9999,
+        width: 520,
+      }
+    : {
+        position: 'fixed',
+        left: position.x,
+        zIndex: (isPlusMenuOpen || isModelMenuOpen || isFileMenuOpen) ? 10001 : 9999,
+        width: 520,
+      };
 
-  if (isTopHalf) {
-    // Anchor to top edge, grow downward
-    containerStyle.top = position.y;
-  } else {
-    // Anchor to bottom edge, grow upward
-    // position.y is the "top" from drag. Pin the bottom of the MIN_BOX_H pill.
-    // When box grows taller, it should grow upward.
-    containerStyle.top = position.y - (boxHeight - MIN_BOX_H);
+  if (!windowed) {
+    if (isTopHalf) {
+      // Anchor to top edge, grow downward
+      containerStyle.top = position.y;
+    } else {
+      // Anchor to bottom edge, grow upward
+      // position.y is the "top" from drag. Pin the bottom of the MIN_BOX_H pill.
+      // When box grows taller, it should grow upward.
+      containerStyle.top = position.y - (boxHeight - MIN_BOX_H);
+    }
   }
 
   return (
     <div
-      ref={elementRef}
-      onMouseDown={onMouseDown}
+      ref={windowed ? undefined : elementRef}
+      onMouseDown={windowed ? windowDrag : onMouseDown}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => { if (!dialogOpenRef.current) setIsHovered(false); }}
       style={containerStyle}

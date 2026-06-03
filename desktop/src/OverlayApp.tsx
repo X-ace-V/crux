@@ -6,7 +6,6 @@ import { UserProvider } from './context/UserContext';
 import { BillingProvider } from './context/BillingContext';
 import { LiveAssistProvider } from './context/LiveAssistContext';
 import OverlayRoot from './components/overlay/OverlayRoot';
-import OverlayAnswerRoot from './components/overlay/OverlayAnswerRoot';
 
 // The overlay window runs in its own Electron BrowserWindow with a
 // standalone React tree — no navigation happens here, but BillingProvider's
@@ -14,11 +13,7 @@ import OverlayAnswerRoot from './components/overlay/OverlayAnswerRoot';
 // MemoryRouter keeps everything in memory so nothing hits the URL bar, and
 // stray navigate() calls from 402 interceptors no-op visually instead of
 // crashing the overlay.
-function OverlayApp({ panel = 'control' }: { panel?: string }) {
-  // The answer window renders only the response box; the control window renders
-  // the pill + menus + everything else. Both share the same provider stack so
-  // each loads the active session (via overlay-activate) and streams it.
-  const Root = panel === 'answer' ? OverlayAnswerRoot : OverlayRoot;
+function OverlayApp() {
   return (
     <MemoryRouter>
       <ThemeProvider>
@@ -27,7 +22,7 @@ function OverlayApp({ panel = 'control' }: { panel?: string }) {
             <BillingProvider>
               <CoworkProvider>
                 <LiveAssistProvider>
-                  <Root />
+                  <OverlayRoot />
                 </LiveAssistProvider>
               </CoworkProvider>
             </BillingProvider>

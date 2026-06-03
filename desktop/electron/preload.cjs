@@ -70,11 +70,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // it to fit (content-sized panels, not full-screen), and move it for drag.
   resizeOverlayToContent: (width, height) => ipcRenderer.send('overlay:resize-to-content', { width, height }),
   moveOverlayBy: (dx, dy) => ipcRenderer.send('overlay:move-by', { dx, dy }),
-  // Control window → main → show/hide the separate answer (response box) window.
-  setAnswerVisible: (visible) => ipcRenderer.send('overlay:set-answer-visible', !!visible),
-  // Control window broadcasts its active sessionId so the answer window streams
-  // the same conversation (covers new sessions created from the overlay pill).
-  notifyControlSession: (sessionId) => ipcRenderer.send('overlay:control-session', sessionId),
+  // Control window: expand to full-screen while a full-screen modal is open.
+  setControlFullscreen: (full) => ipcRenderer.send('overlay:control-fullscreen', !!full),
 
   // Sync billing.isPaid to main so the global shortcut / tray paths can
   // gate overlay launches for unpaid users.

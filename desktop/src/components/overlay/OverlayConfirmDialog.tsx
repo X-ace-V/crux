@@ -11,7 +11,7 @@ const OverlayConfirmDialog = ({ isOpen, onConfirm, onCancel }: OverlayConfirmDia
   if (!isOpen) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-10001 flex items-center justify-center pointer-events-auto" data-overlay-interactive>
+    <div className="fixed inset-0 z-10001 flex items-center justify-center pointer-events-auto" data-overlay-interactive data-overlay-fullscreen>
       {/* Backdrop */}
       <div className="absolute inset-0 bg-black/30" onClick={onCancel} />
 

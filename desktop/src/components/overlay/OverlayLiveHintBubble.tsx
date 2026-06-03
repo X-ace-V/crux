@@ -12,6 +12,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { useLiveAssistContext } from '../../context/LiveAssistContext';
 import { useDraggable } from '../../hooks/useDraggable';
+import { useOverlayWindowDrag } from '../../hooks/useOverlayWindowDrag';
 import { PROVIDER_NAMES } from '../../lib/liveAssistProviders';
 import { setPendingOverlaySettings } from '../../lib/pendingOverlaySettings';
 import OverlayMessageBubble from './OverlayMessageBubble';
@@ -58,7 +59,7 @@ const formatUsd = (usd: number): string => {
   return `$${usd.toFixed(2)}`;
 };
 
-const OverlayLiveHintBubble = () => {
+const OverlayLiveHintBubble = ({ windowed = false }: { windowed?: boolean }) => {
   const {
     isLive,
     liveMessages,
@@ -86,7 +87,10 @@ const OverlayLiveHintBubble = () => {
   // Floors at 240 so on a tiny window the bubble is at least usable.
   const computeExpandedHeight = (): number => {
     if (typeof window === 'undefined') return EXPANDED_INNER_TARGET_HEIGHT;
-    const available = window.innerHeight - VIEWPORT_CHROME_RESERVE;
+    // In windowed mode the window IS the bubble, so clamp against the SCREEN
+    // height, not window.innerHeight (which would be circular).
+    const basis = windowed ? (window.screen?.availHeight || window.innerHeight) : window.innerHeight;
+    const available = basis - VIEWPORT_CHROME_RESERVE;
     return Math.max(240, Math.min(EXPANDED_INNER_TARGET_HEIGHT, available));
   };
   const [expandedHeight, setExpandedHeight] = useState<number>(computeExpandedHeight);
@@ -99,6 +103,7 @@ const OverlayLiveHintBubble = () => {
     initialPosition: initialBoxPosition(),
     padding: 8,
   });
+  const windowDrag = useOverlayWindowDrag();
 
   // Auto-scroll to the newest message (and as tokens stream in).
   useEffect(() => {
@@ -143,16 +148,20 @@ const OverlayLiveHintBubble = () => {
 
   return (
     <div
-      ref={elementRef}
+      ref={windowed ? undefined : elementRef}
       data-overlay-interactive
-      className="pointer-events-auto fixed z-10000 cursor-grab active:cursor-grabbing font-family-satoshi"
-      style={{
-        left: position.x,
-        top: position.y,
-        width: isExpanded ? EXPANDED_BOX_WIDTH : BOX_WIDTH,
-        maxWidth: 'calc(100vw - 32px)',
-      }}
-      onMouseDown={onMouseDown}
+      className={`pointer-events-auto z-10000 cursor-grab active:cursor-grabbing font-family-satoshi ${windowed ? 'relative' : 'fixed'}`}
+      style={
+        windowed
+          ? { width: isExpanded ? EXPANDED_BOX_WIDTH : BOX_WIDTH, maxWidth: 'calc(100vw - 32px)' }
+          : {
+              left: position.x,
+              top: position.y,
+              width: isExpanded ? EXPANDED_BOX_WIDTH : BOX_WIDTH,
+              maxWidth: 'calc(100vw - 32px)',
+            }
+      }
+      onMouseDown={windowed ? windowDrag : onMouseDown}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >

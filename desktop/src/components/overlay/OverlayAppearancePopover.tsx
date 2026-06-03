@@ -10,7 +10,7 @@ import { OVERLAY_BLUR_MAX, OVERLAY_BLUR_MIN, useOverlayBlur } from '../../hooks/
 const TOGGLE_EVENT = 'crux-toggle-overlay-appearance';
 const POPOVER_WIDTH = 340;
 
-const OverlayAppearancePopover = () => {
+const OverlayAppearancePopover = ({ windowed = false }: { windowed?: boolean }) => {
   const [blur, setBlur] = useOverlayBlur();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -54,7 +54,7 @@ const OverlayAppearancePopover = () => {
     <div
       ref={containerRef}
       data-overlay-interactive
-      className="pointer-events-auto fixed z-10001 left-1/2 bottom-6 -translate-x-1/2 font-family-satoshi"
+      className={`pointer-events-auto z-10001 font-family-satoshi ${windowed ? 'relative' : 'fixed left-1/2 bottom-6 -translate-x-1/2'}`}
       style={{ width: POPOVER_WIDTH, maxWidth: 'calc(100vw - 32px)' }}
     >
       <div className="overlay-frost border border-white/15 shadow-2xl rounded-full px-4 py-2.5 flex items-center gap-3">

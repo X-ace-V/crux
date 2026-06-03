@@ -231,6 +231,7 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
       <div
         className="fixed inset-0 z-10001 pointer-events-auto"
         data-overlay-interactive
+        data-overlay-fullscreen
         onClick={onClose}
         // Stop mousedown bubbling so the input pill's draggable doesn't
         // pick it up (defense in depth — portal already prevents it).

@@ -181,15 +181,93 @@ const OverlayRoot = () => {
     [responseSig],
   );
 
-  // Phase 2: the chat response box lives in its own window (panel=answer). The
-  // control window keeps the show/hide source of truth and drives that window's
-  // visibility here. Falls back to rendering the box locally if the separate
-  // answer window isn't available (older main process).
-  const hasAnswerWindow = typeof window !== 'undefined' && !!window.electronAPI?.setAnswerVisible;
+  // Phase 2 control window: render the pill/menus/live widgets as a content-
+  // sized vertical cluster and report its size so main shrinks the OS window to
+  // fit (never full-screen → can't black out the desktop). When the new IPC is
+  // absent (stale main process), fall back to the legacy full-screen sheet.
+  const windowed = typeof window !== 'undefined' && !!window.electronAPI?.resizeOverlayToContent;
+  const clusterRef = useRef<HTMLDivElement>(null);
+  // True while a full-screen modal (search/confirm) is open and the window is
+  // expanded to full-screen. We then anchor the widget cluster at top-CENTER so
+  // it stays where it was instead of snapping to the window's top-left corner.
+  const [fullscreenMode, setFullscreenMode] = useState(false);
   useEffect(() => {
-    if (!hasAnswerWindow) return;
-    window.electronAPI?.setAnswerVisible?.(showResponseBox && !liveActive);
-  }, [hasAnswerWindow, showResponseBox, liveActive]);
+    if (!windowed) return;
+    const el = clusterRef.current;
+    if (!el || !window.electronAPI?.resizeOverlayToContent) return;
+    const report = () => {
+      // Full-screen modals (search, confirm) need the whole screen to center
+      // correctly — expand the window instead of content-sizing it.
+      const fs = !!document.querySelector('[data-overlay-fullscreen]');
+      setFullscreenMode(fs);
+      window.electronAPI?.setControlFullscreen?.(fs);
+      if (fs) return;
+
+      const base = el.getBoundingClientRect();
+      let maxRight = base.right;
+      let maxBottom = base.bottom;
+      // Include out-of-flow menus so an open menu grows the window to fit it.
+      el.querySelectorAll('[data-overlay-interactive], [data-overlay-menu]').forEach((node) => {
+        const r = (node as HTMLElement).getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) return;
+        maxRight = Math.max(maxRight, r.right);
+        maxBottom = Math.max(maxBottom, r.bottom);
+      });
+      const w = Math.ceil(maxRight) + 8;
+      const h = Math.ceil(maxBottom) + 8;
+      if (w > 1 && h > 1) window.electronAPI?.resizeOverlayToContent?.(w, h);
+    };
+    // Coalesce bursts of mutations/resizes into one measurement per frame.
+    let raf = 0;
+    const schedule = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => { raf = 0; report(); });
+    };
+    report();
+    const ro = new ResizeObserver(schedule);
+    ro.observe(el);
+    // Observe the whole body: menus/dialogs mount without resizing the cluster,
+    // and some (confirm dialog) portal OUTSIDE the cluster — we still need to
+    // catch them to toggle full-screen / re-measure.
+    const mo = new MutationObserver(schedule);
+    mo.observe(document.body, { childList: true, subtree: true });
+    return () => { if (raf) cancelAnimationFrame(raf); ro.disconnect(); mo.disconnect(); };
+  }, [windowed]);
+
+  if (windowed) {
+    // Fullscreen (modal open): root fills the screen and is click-through; the
+    // cluster sits at top-center so it doesn't jump to the corner. Content-sized
+    // (normal): the root IS the cluster and gets measured for the window size.
+    return (
+      <div
+        ref={clusterRef}
+        id="overlay-root"
+        className={`flex flex-col items-center gap-2 font-family-satoshi ${
+          fullscreenMode ? 'fixed inset-0 pt-6 pointer-events-none' : 'relative w-fit'
+        } ${liveActive && isCursorLocked ? 'overlay-cursor-locked' : ''}`}
+        style={{ background: 'transparent', padding: fullscreenMode ? undefined : 8 }}
+      >
+        <div className="pointer-events-auto" data-overlay-interactive>
+          <OverlayInputBox
+            windowed
+            showResponseBox={showResponseBox}
+            onToggleResponseBox={handleToggleResponseBox}
+            onSwitchToDesktop={handleSwitchToDesktop}
+          />
+        </div>
+        {/* Chat answer — in the same content-sized window (no separate window,
+            so no second app instance to overwhelm the backend). */}
+        {!liveActive && (
+          <div className="pointer-events-auto" data-overlay-interactive>
+            <OverlayResponseBox isVisible={showResponseBox} windowed />
+          </div>
+        )}
+        <OverlayLiveHintBubble windowed />
+        <OverlayTypingPill windowed />
+        <OverlayAppearancePopover windowed />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -208,11 +286,9 @@ const OverlayRoot = () => {
         />
       </div>
 
-      {/* Response box — now lives in its own answer window (driven by the
-          setAnswerVisible effect above). Fallback: if that window isn't
-          available, render it locally as before. Hidden while Live Assist is
-          on so only one mode's chat ever shows. */}
-      {!hasAnswerWindow && !liveActive && (
+      {/* Response box — rendered locally (legacy full-screen path). Hidden while
+          Live Assist is on so only one mode's chat ever shows. */}
+      {!liveActive && (
         <div className="pointer-events-auto" data-overlay-interactive>
           <OverlayResponseBox isVisible={showResponseBox} />
         </div>
