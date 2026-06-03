@@ -29,7 +29,7 @@ export const MARKDOWN_MEMORY_SPECS: Record<MarkdownMemoryScope, MemoryFileSpec> 
 };
 
 const SOUL_FILENAME = 'SOUL.md';
-const SOUL_LIMIT = 4000;
+export const SOUL_LIMIT = 4000;
 
 const INJECTION_PATTERNS = [
   /ignore\s+(all\s+)?(previous|prior|above)\s+instructions/i,
@@ -106,6 +106,20 @@ export const readSoul = (username: string): string => {
   return sanitizeMemoryContent(raw, SOUL_LIMIT);
 };
 
+// SOUL.md is normally authored by the user editing the file directly, but the
+// Settings page also lets them write it. Content is stored verbatim (trimmed +
+// capped); the injection-pattern stripping happens on read in readSoul().
+export const writeSoul = (username: string, content: string): void => {
+  ensureMarkdownMemoryFiles(username);
+  const soulPath = getSoulPath(username);
+  const normalized = content.replace(/\r\n/g, '\n').replace(/\0/g, '').trim();
+  const capped = normalized.slice(0, SOUL_LIMIT);
+
+  const tmpPath = `${soulPath}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(tmpPath, capped, 'utf-8');
+  fs.renameSync(tmpPath, soulPath);
+};
+
 export const listMarkdownMemoryEntries = (
   username: string,
   scope: MarkdownMemoryScope,
@@ -170,6 +184,28 @@ export const upsertKeyedMarkdownMemoryEntry = (
   else entries.push(nextEntry);
 
   writeMarkdownMemoryEntries(username, scope, entries);
+};
+
+// Drop a keyed entry (e.g. "preferred_name: …") if present. Used by the
+// settings route to retire the legacy "personal_preferences" key once that
+// free-text has migrated into SOUL.md, so it isn't duplicated in the prompt or
+// left behind as a stale entry the agent's memory tool would list. Returns
+// true if an entry was removed. Shares the same §-separated format as the
+// agent's self-edit CRUD, so the two writers stay consistent.
+export const removeKeyedMarkdownMemoryEntry = (
+  username: string,
+  scope: MarkdownMemoryScope,
+  key: string,
+): boolean => {
+  const prefix = `${key}:`;
+  const entries = listMarkdownMemoryEntries(username, scope);
+  const nextEntries = entries.filter(
+    (entry) => !entry.toLowerCase().startsWith(prefix.toLowerCase()),
+  );
+  if (nextEntries.length === entries.length) return false;
+
+  writeMarkdownMemoryEntries(username, scope, nextEntries);
+  return true;
 };
 
 const formatSection = (

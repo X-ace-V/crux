@@ -1,20 +1,25 @@
 // routes/settingsProfile.ts
 // Narrow endpoint pair backing the General settings page's Profile section.
-// Three UI fields (Full name is NOT here — it's sourced from the account
-// record at signup and rendered read-only by the frontend):
+// (Full name is NOT here — it's sourced from the account record at signup and
+// rendered read-only by the frontend.)
 //
 //   - preferredName → USER.md key "preferred_name".
+//   - workFunction  → USER.md key "work_function".
+//   - soul          → SOUL.md (the user-authored identity/style layer). This is
+//     the free-text "tell Crux about yourself" box, capped at SOUL_LIMIT chars.
 //
-//   - workFunction / personalPreferences → USER.md keys "work_function" and
-//     "personal_preferences".
-//
-// Profile settings write directly to USER.md. Blank fields remain a no-op.
+// preferredName/workFunction write to USER.md; soul writes to SOUL.md. Blank
+// fields remain a no-op so saves never wipe existing content.
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import {
   ensureMarkdownMemoryFiles,
   getKeyedMarkdownMemoryEntry,
   upsertKeyedMarkdownMemoryEntry,
+  readSoul,
+  writeSoul,
+  removeKeyedMarkdownMemoryEntry,
+  SOUL_LIMIT,
 } from '../services/memory/markdownMemory.js';
 import { createLogger } from '../utils/logger.js';
 
@@ -22,11 +27,11 @@ const log = createLogger('SETTINGS_PROFILE');
 
 // ── Field → USER.md key mapping ──
 // Kept in one place so the GET and PUT handlers never drift out of sync.
+// (soul is handled separately — it lives in SOUL.md, not USER.md.)
 
 const PROFILE_FIELDS = {
   preferredName: 'preferred_name',
   workFunction: 'work_function',
-  personalPreferences: 'personal_preferences',
 } as const;
 
 type ProfileFieldName = keyof typeof PROFILE_FIELDS;
@@ -34,7 +39,7 @@ type ProfileFieldName = keyof typeof PROFILE_FIELDS;
 interface ProfilePayload {
   preferredName: string;
   workFunction: string;
-  personalPreferences: string;
+  soul: string;
 }
 
 // ── GET /api/settings/profile ──
@@ -57,7 +62,10 @@ export const getSettingsProfileRoute = async (
     const payload: ProfilePayload = {
       preferredName: '',
       workFunction: '',
-      personalPreferences: '',
+      // SOUL.md is the home for the free-text "about you" field. Fall back to
+      // the legacy USER.md "personal_preferences" key so users who saved before
+      // this moved to SOUL.md still see their text (and re-save migrates it).
+      soul: readSoul(username) || getKeyedMarkdownMemoryEntry(username, 'user', 'personal_preferences') || '',
     };
     for (const [field, value] of entries) {
       payload[field] = value;
@@ -74,9 +82,9 @@ export const getSettingsProfileRoute = async (
 
 const MAX_FIELD_CHARS = 500;
 
-const sanitizeField = (value: unknown): string => {
+const sanitizeField = (value: unknown, limit = MAX_FIELD_CHARS): string => {
   if (typeof value !== 'string') return '';
-  return value.trim().slice(0, MAX_FIELD_CHARS);
+  return value.trim().slice(0, limit);
 };
 
 export const putSettingsProfileRoute = async (
@@ -90,7 +98,7 @@ export const putSettingsProfileRoute = async (
   const sanitized: ProfilePayload = {
     preferredName: sanitizeField(body.preferredName),
     workFunction: sanitizeField(body.workFunction),
-    personalPreferences: sanitizeField(body.personalPreferences),
+    soul: sanitizeField(body.soul, SOUL_LIMIT),
   };
 
   try {
@@ -108,6 +116,24 @@ export const putSettingsProfileRoute = async (
         writesSucceeded += 1;
       } catch (error) {
         log.warn(`Failed to upsert settings field ${field}:`, error);
+      }
+    }
+
+    // SOUL.md write goes through its own helper (separate file, separate limit).
+    if (sanitized.soul) {
+      writesAttempted += 1;
+      try {
+        writeSoul(username, sanitized.soul);
+        writesSucceeded += 1;
+        // Migration: this free-text used to live in USER.md under
+        // "personal_preferences". Now that it's in SOUL.md, retire the legacy
+        // key so it isn't duplicated in the prompt or left as a stale entry the
+        // agent's self-edit memory tool would surface.
+        if (removeKeyedMarkdownMemoryEntry(username, 'user', 'personal_preferences')) {
+          log.info('Migrated legacy personal_preferences from USER.md to SOUL.md');
+        }
+      } catch (error) {
+        log.warn('Failed to write SOUL.md from settings:', error);
       }
     }
 
