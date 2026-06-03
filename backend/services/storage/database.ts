@@ -44,7 +44,6 @@ interface PreparedStatements {
   deleteSession: Database.Statement;
   insertMessage: Database.Statement;
   upsertPart: Database.Statement;
-  getSessionsNeedingSummary: Database.Statement;
 }
 
 interface UserDbConnection {
@@ -134,7 +133,6 @@ const createTablesOn = (database: Database.Database) => {
       sandbox_path TEXT,
       opencode_session_id TEXT,
       opencode_project_id TEXT,
-      needs_summary INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -166,7 +164,6 @@ const createTablesOn = (database: Database.Database) => {
 
     CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);
     CREATE INDEX IF NOT EXISTS idx_message_parts_message ON message_parts(session_id, message_id);
-    CREATE INDEX IF NOT EXISTS idx_sessions_needs_summary ON sessions(needs_summary) WHERE needs_summary = 1;
 
     -- ── Memory layer: per-session gists + tags + FTS5 over gists ──
     -- IMPORTANT: Memory tables are INDEPENDENT of session lifecycle. Deleting a
@@ -436,8 +433,8 @@ const migrateMemoryTablesDropCascade = (database: Database.Database): void => {
 
 const prepareStatementsOn = (database: Database.Database): PreparedStatements => ({
   insertSession: database.prepare(`
-    INSERT INTO sessions (id, user_id, title, mode, folder_path, sandbox_path, opencode_session_id, opencode_project_id, needs_summary, created_at, updated_at)
-    VALUES (@id, @userId, @title, @mode, @folderPath, @sandboxPath, @opencodeSessionId, @opencodeProjectId, @needsSummary, @createdAt, @updatedAt)
+    INSERT INTO sessions (id, user_id, title, mode, folder_path, sandbox_path, opencode_session_id, opencode_project_id, created_at, updated_at)
+    VALUES (@id, @userId, @title, @mode, @folderPath, @sandboxPath, @opencodeSessionId, @opencodeProjectId, @createdAt, @updatedAt)
   `),
   getSession: database.prepare(`SELECT * FROM sessions WHERE id = ?`),
   getAllSessions: database.prepare(`SELECT * FROM sessions ORDER BY created_at DESC`),
@@ -453,9 +450,6 @@ const prepareStatementsOn = (database: Database.Database): PreparedStatements =>
     ON CONFLICT(session_id, message_id, id) DO UPDATE SET
       data = @data, part_order = @partOrder, timestamp = @timestamp
   `),
-  getSessionsNeedingSummary: database.prepare(
-    `SELECT * FROM sessions WHERE needs_summary = 1`
-  ),
 });
 
 /**
@@ -560,7 +554,6 @@ const rowToSession = (row: any, messages: Message[]): ChatSession => ({
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   messages,
-  needsSummary: row.needs_summary === 1,
 });
 
 /**
@@ -672,7 +665,6 @@ export const createSession = async (
     sandboxPath,
     opencodeSessionId: null,
     opencodeProjectId: null,
-    needsSummary: 0,
     createdAt: now,
     updatedAt: now,
   });
@@ -752,7 +744,7 @@ export const getSessionsPaginated = async (
 
 export const updateSession = async (
   id: string,
-  updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'opencodeProjectId' | 'folderPath' | 'mode' | 'needsSummary' | 'sandboxPath'>>
+  updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'opencodeProjectId' | 'folderPath' | 'mode' | 'sandboxPath'>>
 ): Promise<ChatSession | null> => {
   const { db, stmts } = active();
   const row = stmts.getSession.get(id) as any;
@@ -767,7 +759,6 @@ export const updateSession = async (
   if (updates.opencodeProjectId !== undefined) { setClauses.push('opencode_project_id = @opcProjectId'); params.opcProjectId = updates.opencodeProjectId; }
   if (updates.folderPath !== undefined) { setClauses.push('folder_path = @folderPath'); params.folderPath = updates.folderPath; }
   if (updates.mode !== undefined) { setClauses.push('mode = @mode'); params.mode = updates.mode; }
-  if (updates.needsSummary !== undefined) { setClauses.push('needs_summary = @needsSummary'); params.needsSummary = updates.needsSummary ? 1 : 0; }
   if (updates.sandboxPath !== undefined) { setClauses.push('sandbox_path = @sandboxPath'); params.sandboxPath = updates.sandboxPath; }
 
   db.prepare(`UPDATE sessions SET ${setClauses.join(', ')} WHERE id = @id`).run(params);
@@ -1137,27 +1128,6 @@ export const updateLastEmptyAssistantMessage = async (
   });
 
   return result;
-};
-
-export const getSessionsNeedingSummary = async (): Promise<ChatSession[]> => {
-  const { stmts } = active();
-  const rows = stmts.getSessionsNeedingSummary.all() as any[];
-  // Only load session metadata — messages are loaded lazily by generateSessionSummary
-  return rows.map(row => rowToSession(row, []));
-};
-
-/**
- * Variant of getSessionsNeedingSummary that only returns sessions whose
- * `updated_at` is older than `idleSeconds` ago. Used by the periodic sweeper
- * so we never summarize a session the user is mid-typing in.
- */
-export const getIdleSessionsNeedingSummary = async (idleSeconds: number): Promise<ChatSession[]> => {
-  const { db } = active();
-  const cutoffIso = new Date(Date.now() - idleSeconds * 1000).toISOString();
-  const rows = db.prepare(
-    `SELECT * FROM sessions WHERE needs_summary = 1 AND updated_at < ?`,
-  ).all(cutoffIso) as any[];
-  return rows.map((row) => rowToSession(row, []));
 };
 
 // ── Session Gists / Tags / Memory Search ──

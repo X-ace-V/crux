@@ -44,7 +44,6 @@ export const ensureUserDataDir = (username: string): void => {
     paths.sandboxesDir,
     paths.uploadsPath,
     paths.skillsStorePath,
-    paths.dailySummariesDir,
     paths.channelsDir,
     paths.whatsappAuthDir,
   ];

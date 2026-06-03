@@ -25,8 +25,6 @@ import {
   killSessionServer,
 } from './opencode.js';
 import { getAllProviderKeys } from '../storage/apiKeys.js';
-import { generateSessionSummary } from '../ai/dailySummary.js';
-import { getSession as getDbSession } from '../storage/database.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('SESSION_MGR');
@@ -294,16 +292,6 @@ export const reassignSessionId = (oldId: string, newId: string): boolean => {
 export const stopSession = async (sessionId: string): Promise<void> => {
   const sessionState = globalState.sessions.get(sessionId);
   if (!sessionState) return;
-
-  const dbSession = await getDbSession(sessionId).catch(() => null);
-  if (dbSession?.needsSummary && sessionState.username) {
-    generateSessionSummary(
-      sessionId,
-      sessionState.currentProvider,
-      sessionState.currentModel,
-      sessionState.username,
-    ).catch(err => log.error(`Summary failed:`, err));
-  }
 
   if (sessionState.eventAbortController) {
     sessionState.eventAbortController.abort();

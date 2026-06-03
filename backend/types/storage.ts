@@ -106,7 +106,6 @@ export interface ChatSession {
   createdAt: string;
   updatedAt: string;
   messages: Message[];
-  needsSummary?: boolean;
 }
 
 // ── Channel Link Types ──

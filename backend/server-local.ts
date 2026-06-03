@@ -42,8 +42,7 @@ import { ensureCruxRootDir } from './services/storage/storage.js';
 import { initDatabase, runDbContextSync } from './services/storage/database.js';
 import { markUserActive, onUserActivated } from './services/storage/activeUsers.js';
 import { stopAllSessions, sweepStaleOpencodePorts, startPortReconciler, stopPortReconciler } from './services/session/sessionManager.js';
-import { markAllSessionsDirty } from './services/ai/dailySummary.js';
-import { startSummarySweeper, stopSummarySweeper } from './services/ai/summarySweeper.js';
+import { startMemoryMaintenance, stopMemoryMaintenance } from './services/ai/memoryMaintenance.js';
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 import { startLocalOauthDrain, stopLocalOauthDrain } from './services/mcp/localOauthDrain.js';
 import { startChannelBridgeConsumer, stopChannelBridgeConsumer } from './services/channels/bridgeConsumer.js';
@@ -293,32 +292,12 @@ const gracefulShutdown = async (signal: string) => {
   log.startup(`Received ${signal}, shutting down...`);
   event.record('server.stopped', { signal });
   stopPortReconciler();
-  stopSummarySweeper();
+  stopMemoryMaintenance();
   stopLocalOauthDrain();
   stopChannelBridgeConsumer();
   // Forwarder's onFlush dumps the in-memory buffer to the JSONL queue file
   // so nothing is lost between runs.
   await flushAnalyticsNow();
-
-  // markAllSessionsDirty touches the per-user SQLite, which requires a
-  // runWithUserDb scope — shutdown runs outside any request context, so we
-  // group sessions by their owner and wrap each group in its own scope.
-  // Unadopted boot sessions (username === null) are skipped: they have no
-  // persisted rows to mark.
-  const sessionIdsByUser = new Map<string, string[]>();
-  for (const [sessionId, state] of globalState.sessions) {
-    if (!state.username) continue;
-    const list = sessionIdsByUser.get(state.username);
-    if (list) list.push(sessionId);
-    else sessionIdsByUser.set(state.username, [sessionId]);
-  }
-  for (const [username, sessionIds] of sessionIdsByUser) {
-    try {
-      await runWithUserDb(username, () => markAllSessionsDirty(sessionIds));
-    } catch (err) {
-      log.warn(`markAllSessionsDirty failed for ${username}: ${(err as Error)?.message || err}`);
-    }
-  }
 
   await stopAllSessions();
   stopSSEHeartbeat();
@@ -399,7 +378,7 @@ try {
       .catch((err) => log.warn('live-assist startup cleanup failed', err));
   });
 
-  startSummarySweeper();
+  startMemoryMaintenance();
 } catch (err) {
   log.error('Failed to start server:', err);
   process.exit(1);

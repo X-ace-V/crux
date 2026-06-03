@@ -1,7 +1,7 @@
 // services/ai/titleGenerator.ts
 // Title generation uses cheaper provider-specific models than the daily summary flow.
 
-import { callLLM } from './dailySummary.js';
+import { callLLM } from './llmClient.js';
 import { getProviderKey } from '../storage/apiKeys.js';
 import { createLogger } from '../../utils/logger.js';
 

@@ -9,7 +9,6 @@ export const sanitizeSession = (session: ChatSession) => {
     opencodeSessionId,
     opencodeProjectId,
     sandboxPath,
-    needsSummary,
     userId,
     ...safe
   } = session as any;

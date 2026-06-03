@@ -18,7 +18,7 @@ import { getActiveUserDb, runWithUserDb } from '../storage/database.js';
 import { listActiveFacts, type UserFactRow, type FactCategory } from '../storage/database.js';
 import { LIVE_ASSIST_DEFAULT_MODEL } from './llm/modelMap.js';
 import type { LiveAssistProviderId } from './llm/types.js';
-import { callLLM } from '../ai/dailySummary.js';
+import { callLLM } from '../ai/llmClient.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('LA-PROFILE');

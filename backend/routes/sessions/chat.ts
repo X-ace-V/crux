@@ -461,9 +461,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       });
       log.debug(`System prompt re-injected for model change: ${provider}/${model}`);
     }
-    updateSession(sessionId, { needsSummary: true }).catch(err => {
-      log.error(`Failed to set needsSummary:`, err);
-    });
 
     const userMessageId = `user-${Date.now()}`;
     const assistantMessageId = `assistant-${Date.now()}`;

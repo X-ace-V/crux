@@ -38,15 +38,14 @@ import { globalState } from './state.js';
 import { ensureCruxRootDir } from './services/storage/storage.js';
 import { requireAuth } from './auth/authMiddleware.js';
 import { initDatabase, runDbContextSync } from './services/storage/database.js';
-import { markUserActive, getActiveUsers, onUserActivated } from './services/storage/activeUsers.js';
+import { markUserActive } from './services/storage/activeUsers.js';
 import {
   stopAllSessions,
   sweepStaleOpencodePorts,
   startPortReconciler,
   stopPortReconciler,
 } from './services/session/sessionManager.js';
-import { markAllSessionsDirty } from './services/ai/dailySummary.js';
-import { startSummarySweeper, stopSummarySweeper } from './services/ai/summarySweeper.js';
+import { startMemoryMaintenance, stopMemoryMaintenance } from './services/ai/memoryMaintenance.js';
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
 import { startAuthGc, stopAuthGc } from './lib/authGc.js';
@@ -67,7 +66,6 @@ const fastify = Fastify({ logger: false });
 // ── Limits ──
 const MAX_UPLOAD_SIZE_BYTES = 30 * 1024 * 1024;
 const RATE_LIMIT_FALLBACK_TTL_MS = 60000;
-const BACKGROUND_CATCH_UP_DELAY_MS = 10000;
 const USER_DATABASE_FILENAME = 'crux.db';
 
 // ── Route Checks ──
@@ -272,60 +270,6 @@ const shutdownAllAdapters = async (): Promise<void> => {
   }
 };
 
-const runBackgroundUserCatchUp = async (): Promise<void> => {
-  // Only operate on users who have authenticated this process. The previous
-  // implementation scanned CRUX_DATA_DIR and ran catch-up for every directory
-  // it found, which fired LLM calls for users who weren't using the app.
-  // First-time logins are handled by the onUserActivated listener below, so
-  // a user who logs in AFTER this initial catch-up still gets caught up.
-  const activeUsernames = getActiveUsers();
-  if (activeUsernames.length === 0) {
-    log.debug('Background catch-up: no active users yet, skipping');
-    return;
-  }
-
-  const { runWithPinnedUserDb, closeDatabase } = await import('./services/storage/database.js');
-  const { catchUpPendingSummaries } = await import('./services/ai/dailySummary.js');
-
-  for (const username of activeUsernames) {
-    const userDatabasePath = path.join(CRUX_DATA_DIR, username, USER_DATABASE_FILENAME);
-    if (!fs.existsSync(userDatabasePath)) continue;
-
-    await runWithPinnedUserDb(username, () => catchUpPendingSummaries());
-    closeDatabase(username);
-    log.debug('Background catch-up complete for user');
-  }
-  log.info('Background catch-up complete');
-};
-
-/**
- * Per-user catch-up triggered the first time a user authenticates this process.
- * Replaces the role of the boot-time filesystem scan for cold logins.
- */
-const runCatchUpForUser = async (username: string): Promise<void> => {
-  try {
-    const userDatabasePath = path.join(CRUX_DATA_DIR, username, USER_DATABASE_FILENAME);
-    if (!fs.existsSync(userDatabasePath)) return;
-
-    const { runWithPinnedUserDb } = await import('./services/storage/database.js');
-    const { catchUpPendingSummaries } = await import('./services/ai/dailySummary.js');
-    await runWithPinnedUserDb(username, () => catchUpPendingSummaries());
-    log.debug('First-login catch-up complete for user');
-  } catch (err) {
-    log.error('First-login catch-up failed:', err);
-  }
-};
-
-const scheduleBackgroundUserCatchUp = (): void => {
-  setTimeout(async () => {
-    try {
-      await runBackgroundUserCatchUp();
-    } catch (err) {
-      log.error('Background catch-up failed:', err);
-    }
-  }, BACKGROUND_CATCH_UP_DELAY_MS);
-};
-
 await fastify.register(cors, {
   origin: (origin, cb) => {
     if (isAllowedCorsOrigin(origin)) {
@@ -384,9 +328,7 @@ fastify.addHook('onRequest', (req, reply, done) => {
     if (!slug) return null;
     await initDatabase(slug);
     // Register this slug as "active in this process" so background jobs
-    // (sweeper, catch-up, TTL purge) know they're allowed to operate on it.
-    // First-time activations also trigger a one-shot per-user catch-up via
-    // the onUserActivated listener wired up below.
+    // (the memory TTL purge) know they're allowed to operate on it.
     markUserActive(slug);
     return slug;
   })()
@@ -480,12 +422,10 @@ const gracefulShutdown = async (signal: string) => {
   log.startup(`Received ${signal}, shutting down...`);
   event.record('server.stopped', { signal });
   stopPortReconciler();
-  stopSummarySweeper();
+  stopMemoryMaintenance();
   stopAnalyticsMaintenance();
   stopAuthGc();
   await flushAnalyticsNow();
-  const activeSessionIds = Array.from(globalState.sessions.keys());
-  await markAllSessionsDirty(activeSessionIds);
   await stopAllSessions();
   stopSSEHeartbeat();
   try { await shutdownAllAdapters(); } catch {}
@@ -559,18 +499,9 @@ try {
   printStartupBanner();
   log.startup(`Running on http://localhost:${PORT}`);
   event.record('server.started', { mode: NODE_ENV, version: APP_VERSION, port: PORT });
-  // Catch-up + sweeper are now gated on the active-users registry. The boot
-  // scheduleBackgroundUserCatchUp() runs 10s after boot and is a no-op until
-  // somebody logs in. First-login catch-up is wired through onUserActivated
-  // so cold logins still get drained without scanning the filesystem.
-  onUserActivated((username) => {
-    runCatchUpForUser(username).catch((err) => log.error('Per-user catch-up failed:', err));
-  });
-  scheduleBackgroundUserCatchUp();
-  // The startup catch-up only runs once; this keeps the dirty queue draining
-  // continuously as users go idle, so memory becomes searchable without
-  // requiring a hard stopSession event.
-  startSummarySweeper();
+  // Periodic background maintenance: TTL purge of the gist/embedding recall
+  // memory, gated on the active-users registry.
+  startMemoryMaintenance();
 
   // Reconnect channel adapters only on hosted — local mode never owns the
   // shared bot tokens. With CRUX_RUNTIME unset (legacy monolith dev), the

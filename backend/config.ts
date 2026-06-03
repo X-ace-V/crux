@@ -93,7 +93,6 @@ export const getUserPaths = (username: string) => {
     totalUsagePath: path.join(userDir, 'total-usage.json'),
     liveAssistTotalUsagePath: path.join(userDir, 'total-usage-live-assist.json'),
     registeredProjectsPath: path.join(userDir, 'registered-projects.json'),
-    dailySummariesDir: path.join(userDir, 'daily-summaries'),
     sandboxesDir: path.join(userDir, 'sandboxes'),
     channelsDir: path.join(userDir, 'channels'),
     whatsappAuthDir: path.join(userDir, 'channels', 'whatsapp-auth'),
