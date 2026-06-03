@@ -160,7 +160,12 @@ export async function connectMcpIfNeeded(sessionState: SessionState, mcpId: stri
       if (accessToken) {
         mcpAddConfig.headers = { Authorization: `Bearer ${accessToken}` };
       }
-    } else {
+    } else if (!isLocal) {
+      // `oauth` is only valid on REMOTE mcp configs — opencode rejects a local
+      // add that carries it (the add fails silently → connect resolves true but
+      // zero tools register). Local stdio servers (computer-use, gmail) take no
+      // auth fields; their secrets go through `environment` instead. Mirrors the
+      // guard in routes/mcp/connectorLifecycle.ts.
       mcpAddConfig.oauth = false;
     }
     // mcp.add returns a per-server status. A "failed" status (e.g. a 401 from a
