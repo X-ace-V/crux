@@ -80,6 +80,24 @@ const stripDuplicateUiCardMarkers = (text: string): string => {
   return result;
 };
 
+// The model normally emits its chain-of-thought as a structured `reasoning`
+// part (rendered as the collapsible "Thinking" chip). Occasionally — most often
+// when it continues right after a tool result — it instead leaks that same
+// thinking into the TEXT channel as literal `<thinking>…</thinking>` tags. Those
+// reach the client as ordinary answer text and render raw. Strip them here so a
+// leak never shows: complete blocks are removed outright, and a still-streaming
+// unclosed `<thinking>` is hidden until it either closes (then it's a complete
+// block we drop) or the turn ends. Idempotent — each event carries the full
+// accumulated `part.text`, so re-scanning the whole string is always stable.
+const THINKING_BLOCK_RE = /<thinking>[\s\S]*?<\/thinking>\s*/gi;
+const THINKING_OPEN_TAIL_RE = /<thinking>[\s\S]*$/i;
+const stripLeakedThinkingTags = (text: string): string => {
+  if (!text || !/<thinking>/i.test(text)) return text;
+  // Remove all closed blocks first, so any leftover open tag is necessarily the
+  // still-streaming one — drop it (and everything after) until it closes.
+  return text.replace(THINKING_BLOCK_RE, '').replace(THINKING_OPEN_TAIL_RE, '');
+};
+
 export interface MessagePartProperties {
   part?: any;
   delta?: string;
@@ -331,8 +349,8 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
     // Idempotent on every event because part.text is the full accumulated
     // string. The frontend has its own cross-block dedup as a final safety
     // net for the case where the duplicates land in two SEPARATE text parts.
-    const cleanText = stripDuplicateUiCardMarkers(part.text);
-    const cleanDelta = properties.delta ? stripDuplicateUiCardMarkers(properties.delta) : properties.delta;
+    const cleanText = stripLeakedThinkingTags(stripDuplicateUiCardMarkers(part.text));
+    const cleanDelta = properties.delta ? stripLeakedThinkingTags(stripDuplicateUiCardMarkers(properties.delta)) : properties.delta;
     const textPart = addTextPart(messageId, partId, cleanText, sessionState);
     const textJustStarted = msgState.textParts.size === 1 && isNewPart;
 
