@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import type { McpAppData } from '../../types/chat';
-import { ExcalidrawCard, CanvaCard, StitchCard, RemotionCard, GenerativeUICard, WebSearchCard, ImageGenCard } from './interactive-ui-cards';
+import { ExcalidrawCard, CanvaCard, RemotionCard, GenerativeUICard, WebSearchCard, ImageGenCard } from './interactive-ui-cards';
 
 interface McpAppCardProps {
   app: McpAppData;
@@ -17,8 +17,6 @@ function hasVisualContent(app: McpAppData): boolean {
       return !!(app.html);
     case 'canva':
       return !!(app.thumbnailUrl || (app.candidates && app.candidates.length > 0));
-    case 'stitch':
-      return !!(app.imageUrl || (app.screens && app.screens.length > 0) || app.code);
     case 'remotion':
       return !!(app.sourceCode || app.bundleUrl || app.videoUrl || (app.files && Object.keys(app.files).length > 0));
     default: {
@@ -40,7 +38,6 @@ const McpAppCard = ({ app }: McpAppCardProps) => {
   if (app.appType === 'web_search') return <WebSearchCard app={app} />;
   if (app.appType === 'generative_ui') return <GenerativeUICard app={app} />;
   if (app.appType === 'canva') return <CanvaCard app={app} />;
-  if (app.appType === 'stitch') return <StitchCard app={app} />;
   if (app.appType === 'remotion') return <RemotionCard app={app} />;
   return <ExcalidrawCard app={app} />;
 };

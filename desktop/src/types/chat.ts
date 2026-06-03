@@ -29,15 +29,6 @@ export interface CanvaCandidate {
   thumbnailUrl: string;
 }
 
-export interface StitchScreen {
-  id: string;
-  name: string;
-  imageUrl?: string;
-  codeUrl?: string;
-  width?: number;
-  height?: number;
-}
-
 export interface WebSearchResult {
   title: string;
   url: string;
@@ -54,7 +45,7 @@ export interface WebSearchImage {
 
 export interface McpAppData {
   id: string;
-  appType?: 'excalidraw' | 'canva' | 'stitch' | 'remotion' | 'generative_ui' | 'web_search' | 'image_gen';
+  appType?: 'excalidraw' | 'canva' | 'remotion' | 'generative_ui' | 'web_search' | 'image_gen';
   elements: string;   // JSON string of Excalidraw elements
   toolName: string;
   textContent?: string;
@@ -75,12 +66,8 @@ export interface McpAppData {
   viewUrl?: string;
   thumbnailUrl?: string;
   candidates?: CanvaCandidate[];
-  // Stitch-specific fields
+  // Shared image URL (image generation, web-search thumbnails, etc.)
   imageUrl?: string;
-  screens?: StitchScreen[];
-  code?: string;
-  projectUrl?: string;
-  projectId?: string;
   // Generative UI fields
   html?: string;
   description?: string;

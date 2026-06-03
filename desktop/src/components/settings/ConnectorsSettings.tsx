@@ -14,7 +14,6 @@ import Context7 from "../../assets/context7.svg";
 import CanvaIcon from "../../assets/canva.svg";
 import GoogleIcon from "../../assets/google.svg";
 import ExcalidrawIcon from "../../assets/Excalidraw.svg";
-import StitchIcon from "../../assets/stitch.svg";
 import FramerIcon from "../../assets/framer.svg";
 import FramerDarkIcon from "../../assets/framer-dark.svg";
 import RemotionIcon from "../../assets/remotion.png";
@@ -148,7 +147,6 @@ const MCP_ICONS: Record<string, { icon: string; iconDark?: string; bg?: string; 
   canva: { icon: CanvaIcon },
   gmail: { icon: GoogleIcon },
   excalidraw: { icon: ExcalidrawIcon },
-  stitch: { icon: StitchIcon, innerBg: '#FFABF2' },
   framer: { icon: FramerDarkIcon, iconDark: FramerIcon },
   remotion: { icon: RemotionIcon },
   'chrome-browser': { icon: ChromeIcon },
@@ -1015,7 +1013,7 @@ const ConnectorsSettings = () => {
             <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mb-4">
               {apiKeyMcp.authType === 'mcp_url'
                 ? 'Paste your Framer MCP URL. Install the Framer MCP plugin, then copy the URL it generates.'
-                : 'Enter your API key to connect. You can get one from stitch.withgoogle.com'}
+                : 'Enter your API key to connect.'}
             </p>
             <input
               type={apiKeyMcp.authType === 'mcp_url' ? 'text' : 'password'}

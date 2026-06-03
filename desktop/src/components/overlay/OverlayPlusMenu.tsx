@@ -6,7 +6,6 @@ import Context7 from '../../assets/context7.svg';
 import CanvaIcon from '../../assets/canva.svg';
 import GoogleIcon from '../../assets/google.svg';
 import ExcalidrawIcon from '../../assets/Excalidraw.svg';
-import StitchIcon from '../../assets/stitch.svg';
 import FramerIcon from '../../assets/framer.svg';
 import RemotionIcon from '../../assets/remotion.png';
 import WebWhite from '../../assets/web-white.svg';
@@ -22,7 +21,6 @@ const MCP_ICONS: Record<string, { icon: string; bg?: string }> = {
   canva: { icon: CanvaIcon },
   gmail: { icon: GoogleIcon },
   excalidraw: { icon: ExcalidrawIcon },
-  stitch: { icon: StitchIcon, bg: '#FFABF2' },
   framer: { icon: FramerIcon },
   remotion: { icon: RemotionIcon },
   'chrome-browser': { icon: ChromeIcon },

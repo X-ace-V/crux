@@ -1137,7 +1137,7 @@ html.glass .glass-surface .to-dark-input {
   max-height: 100px !important;
   object-fit: cover;
 }
-/* Excalidraw, Canva, Stitch card containers — reduce collapsed height */
+/* Excalidraw, Canva card containers — reduce collapsed height */
 .overlay-markdown-compact [style*="height: 350px"],
 .overlay-markdown-compact [style*="height: 320px"] {
   height: 160px !important;

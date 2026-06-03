@@ -19,7 +19,6 @@ import WebBlack from '../../assets/web-black.svg';
 import CanvaIcon from '../../assets/canva.svg';
 import GoogleIcon from '../../assets/google.svg';
 import ExcalidrawIcon from '../../assets/Excalidraw.svg';
-import StitchIcon from '../../assets/stitch.svg';
 import FramerIcon from '../../assets/framer.svg';
 import FramerDarkIcon from '../../assets/framer-dark.svg';
 import RemotionIcon from '../../assets/remotion.png';
@@ -58,7 +57,6 @@ export const MCP_ICONS: Record<string, { light: string; dark: string; bg?: strin
   canva: { light: CanvaIcon, dark: CanvaIcon },
   gmail: { light: GoogleIcon, dark: GoogleIcon },
   excalidraw: { light: ExcalidrawIcon, dark: ExcalidrawIcon },
-  stitch: { light: StitchIcon, dark: StitchIcon, bg: '#FFABF2' },
   framer: { light: FramerDarkIcon, dark: FramerIcon },
   remotion: { light: RemotionIcon, dark: RemotionIcon },
   'chrome-browser': { light: ChromeIcon, dark: ChromeIcon },
