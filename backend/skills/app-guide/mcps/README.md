@@ -8,7 +8,7 @@ The Settings tab is called **Connectors** (not "MCPs"). It also hosts the messag
 
 These ship with Crux and just need to be connected:
 
-`github`, `notion`, `context7`, `canva`, `gmail`, `excalidraw`, `stitch`, `framer`, `remotion`, `web`.
+`github`, `notion`, `context7`, `canva`, `gmail`, `excalidraw`, `framer`, `remotion`, `web`.
 
 Each uses one of these auth flows:
 
@@ -16,7 +16,7 @@ Each uses one of these auth flows:
 |-----------|----------|------------------------|
 | `opencode_oauth` | notion, canva | Browser OAuth — Crux opens a window |
 | `custom_oauth` | github, gmail | Browser OAuth via hosted backend |
-| `api_key` | stitch | API key pasted into a modal |
+| `api_key` | (custom MCPs) | API key pasted into a modal |
 | `mcp_url` | framer | Full MCP URL pasted from the source plugin |
 | `none` | context7, remotion, web, excalidraw | Nothing — direct connect |
 
@@ -28,7 +28,7 @@ Each uses one of these auth flows:
 4. Click **Connect**.
 5. Follow the flow that appears:
    - **OAuth connectors** open the provider's authorization page in your browser. Approve, and Crux finishes the connection in the background (auto-detected within ~2 minutes).
-   - **API-key connectors** show a modal — paste the key and click **Connect**. (For Stitch: get a key from `stitch.withgoogle.com`.)
+   - **API-key connectors** show a modal — paste the key and click **Connect**.
    - **MCP-URL connectors** show a modal — paste the full MCP URL from the source plugin (e.g. install the Framer MCP plugin, copy the URL it generates).
 
 To disconnect: click **Disconnect** on the same row.

@@ -401,7 +401,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
     log.debug(`Tool: ${toolName} - ${status}`);
 
     // Debug logging for MCP App responses (Excalidraw, etc.)
-    const isMcpAppTool = toolName.includes('excalidraw') || toolName === 'create_view' || toolName === 'read_me' || toolName.includes('canva') || toolName.includes('design') || toolName.includes('stitch');
+    const isMcpAppTool = toolName.includes('excalidraw') || toolName === 'create_view' || toolName === 'read_me' || toolName.includes('canva');
     if (isMcpAppTool) {
       log.debug('MCP app full part.state:', JSON.stringify(part.state, null, 2));
     }

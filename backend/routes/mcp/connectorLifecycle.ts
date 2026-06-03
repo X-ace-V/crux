@@ -309,16 +309,6 @@ export const connectMCPRoute = async (
             ...(capabilities ? { GOOGLE_WORKSPACE_CAPABILITIES: JSON.stringify(capabilities) } : {}),
           },
         };
-      } else if (id === 'stitch') {
-        const authData = await getConnectorAuthData(userId, 'stitch');
-        const stitchApiKey = authData?.credentials?.apiKey as string | undefined;
-        enableConfig = {
-          type: 'remote',
-          url: 'https://stitch.googleapis.com/mcp',
-          enabled: true,
-          oauth: false,
-          ...(stitchApiKey && { headers: { 'X-Goog-Api-Key': stitchApiKey } }),
-        };
       } else if (id === 'framer') {
         const authData = await getConnectorAuthData(userId, 'framer');
         const framerUrl = authData?.credentials?.mcpUrl as string | undefined;

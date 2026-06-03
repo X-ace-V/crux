@@ -187,9 +187,6 @@ export const addToolCallPart = (
     part.displayType = displayType;
     part.timestamp = Date.now();
 
-    if (tool.includes('stitch') && parsedData?.screens?.length > 0) {
-      log.debug(`${tool} parsedData.screens[0]:`, JSON.stringify(parsedData.screens[0] ?? null).substring(0, 200));
-    }
     log.debug(`Updated tool: ${tool} (${prevStatus} -> ${status}), hasOutput: ${Object.keys(output).length > 0}`);
   } else {
     part = {

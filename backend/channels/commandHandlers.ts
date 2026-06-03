@@ -772,14 +772,6 @@ const registerMCPWithSession = async (
           },
         },
       });
-    } else if (mcpId === 'stitch' && userId) {
-      const authData = await getConnectorAuthData(userId, 'stitch');
-      const stitchApiKey = authData?.credentials?.apiKey as string | undefined;
-      if (stitchApiKey) {
-        await client.mcp.add({
-          body: { name: 'stitch', config: { type: 'remote', url: 'https://stitch.googleapis.com/mcp', enabled: true, headers: { 'X-Goog-Api-Key': stitchApiKey }, oauth: false } },
-        });
-      }
     } else if (mcpId === 'framer' && userId) {
       const authData = await getConnectorAuthData(userId, 'framer');
       const framerUrl = authData?.credentials?.mcpUrl as string | undefined;

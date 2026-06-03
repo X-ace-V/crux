@@ -1,9 +1,8 @@
 // routes/mcp/imageProxy.ts
-// Image proxy with SSRF protection — proxies images needing auth headers (e.g. Stitch/Google).
+// Image proxy with SSRF protection — proxies remote images (e.g. web-search thumbnails).
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import axios from 'axios';
-import { getConnectorAuthData } from '../../services/mcp/connectors.js';
 import { log, IMAGE_PROXY_TIMEOUT_MS, IMAGE_CACHE_MAX_AGE_SECONDS } from './shared.js';
 import { errMsg } from '../../utils/logger.js';
 
@@ -12,7 +11,6 @@ export const mcpImageProxyRoute = async (
   req: FastifyRequest<{ Querystring: { url?: string } }>,
   reply: FastifyReply,
 ) => {
-  const userId = (req as any).authUser?.id;
   const { url } = req.query;
   if (!url) {
     return reply.code(400).send({ error: 'url query parameter required' });
@@ -60,14 +58,6 @@ export const mcpImageProxyRoute = async (
       'Sec-Fetch-Site': 'cross-site',
       ...(urlOrigin ? { 'Referer': urlOrigin + '/' } : {}),
     };
-
-    if (url.includes('googleapis.com') || url.includes('googleusercontent.com')) {
-      const authData = await getConnectorAuthData(userId, 'stitch');
-      const apiKey = authData?.credentials?.apiKey as string | undefined;
-      if (apiKey) {
-        headers['X-Goog-Api-Key'] = apiKey;
-      }
-    }
 
     const response = await axios.get(url, {
       headers,

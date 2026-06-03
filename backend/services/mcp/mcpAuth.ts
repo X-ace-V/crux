@@ -76,12 +76,6 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     authType: 'none',
   },
   {
-    id: 'stitch',
-    name: 'Stitch',
-    url: 'https://stitch.googleapis.com/mcp',
-    authType: 'api_key',
-  },
-  {
     id: 'remotion',
     name: 'Remotion Video',
     url: 'https://still-feather-l5mwy.run.mcp-use.com/mcp',

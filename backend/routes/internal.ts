@@ -105,7 +105,6 @@ const CONNECTOR_HINTS: Record<string, string> = {
   context7: 'Up-to-date library/framework documentation lookups.',
   canva: 'Create and edit Canva designs.',
   excalidraw: 'Draw and edit Excalidraw diagrams.',
-  stitch: 'Generate UI designs with Google Stitch.',
   remotion: 'Programmatic video generation with Remotion.',
   framer: 'Framer site/design operations.',
   'chrome-browser': 'Control the user\'s logged-in Chrome browser (open tabs, click, fill, extract).',
