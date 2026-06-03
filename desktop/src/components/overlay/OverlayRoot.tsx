@@ -23,8 +23,15 @@ const OverlayRoot = () => {
   const { sessionId, messages, isAgentWorking } = useCowork();
   const liveAssist = useLiveAssistContext();
   const { isLive: liveActive, isCursorLocked, stop: stopLiveAssist } = liveAssist;
-  const [showResponseBox, setShowResponseBox] = useState(false);
-  const prevMsgCountRef = useRef(messages.length);
+  // The answer surface is shown whenever the active (non-live) session has any
+  // messages — so opening the overlay on an EXISTING chat shows the whole
+  // conversation immediately, and switching sessions reflects the new one. A
+  // user collapse is remembered against the current (session, message-count)
+  // signature, so it auto-clears on a new message or a session switch (no reset
+  // effects needed — purely derived).
+  const [collapseSig, setCollapseSig] = useState<string | null>(null);
+  const responseSig = `${sessionId ?? ''}:${messages.length}`;
+  const showResponseBox = !liveActive && messages.length > 0 && collapseSig !== responseSig;
 
   // Initialize the --overlay-blur CSS variable from persisted user setting
   // on overlay mount so every frost-glass surface paints with the right
@@ -32,19 +39,6 @@ const OverlayRoot = () => {
   // of the hook to drive the slider.
   useOverlayBlur();
 
-  // Auto-open response box when new messages arrive — suppressed while Live
-  // Assist is on so the response box stays hidden and only one mode's chat
-  // is ever visible at a time.
-  useEffect(() => {
-    if (liveActive) {
-      prevMsgCountRef.current = messages.length;
-      return;
-    }
-    if (messages.length > prevMsgCountRef.current) {
-      setShowResponseBox(true);
-    }
-    prevMsgCountRef.current = messages.length;
-  }, [messages.length, liveActive]);
 
   // Mode switch plumbing. Two things happen separately:
   //   1. Backend session termination (silent, mid-LA). When the user switches
@@ -86,7 +80,7 @@ const OverlayRoot = () => {
     if (wasActive && !liveActive) {
       pendingEndSessionIdRef.current = null;
       window.dispatchEvent(new CustomEvent('cowork-new-chat'));
-      setShowResponseBox(false);
+      setCollapseSig(null); // fresh chat: cleared messages already hide the box
       return;
     }
 
@@ -118,7 +112,7 @@ const OverlayRoot = () => {
     const cleanup = window.electronAPI?.onOverlayDeactivate?.(() => {
       void stopLiveAssist();
       window.electronAPI?.stopScreenStream?.();
-      setShowResponseBox(false);
+      setCollapseSig(null); // reset override so the next open shows the chat again
     });
     return () => cleanup?.();
   }, [stopLiveAssist]);
@@ -182,7 +176,20 @@ const OverlayRoot = () => {
   // Ctrl/Cmd + \ to fire a manual Live Assist hint while live mode is active.
   useLiveAssistHotkey();
 
-  const handleToggleResponseBox = useCallback(() => setShowResponseBox(prev => !prev), []);
+  const handleToggleResponseBox = useCallback(
+    () => setCollapseSig(prev => (prev === responseSig ? null : responseSig)),
+    [responseSig],
+  );
+
+  // Phase 2: the chat response box lives in its own window (panel=answer). The
+  // control window keeps the show/hide source of truth and drives that window's
+  // visibility here. Falls back to rendering the box locally if the separate
+  // answer window isn't available (older main process).
+  const hasAnswerWindow = typeof window !== 'undefined' && !!window.electronAPI?.setAnswerVisible;
+  useEffect(() => {
+    if (!hasAnswerWindow) return;
+    window.electronAPI?.setAnswerVisible?.(showResponseBox && !liveActive);
+  }, [hasAnswerWindow, showResponseBox, liveActive]);
 
   return (
     <div
@@ -201,10 +208,11 @@ const OverlayRoot = () => {
         />
       </div>
 
-      {/* Response box — hidden while Live Assist is on so only one mode's
-          chat ever shows. cowork-new-chat fires on LA exit, so when this
-          re-renders the normal-chat state is already fresh. */}
-      {!liveActive && (
+      {/* Response box — now lives in its own answer window (driven by the
+          setAnswerVisible effect above). Fallback: if that window isn't
+          available, render it locally as before. Hidden while Live Assist is
+          on so only one mode's chat ever shows. */}
+      {!hasAnswerWindow && !liveActive && (
         <div className="pointer-events-auto" data-overlay-interactive>
           <OverlayResponseBox isVisible={showResponseBox} />
         </div>

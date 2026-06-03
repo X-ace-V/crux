@@ -46,6 +46,12 @@ const CoworkContext = createContext<CoworkContextType | null>(null);
 // Constant — overlay windows are identified by a query param, never changes at runtime
 const isOverlayWindow = typeof window !== 'undefined'
   && new URLSearchParams(window.location.search).get('overlay') === 'true';
+// Which overlay panel: 'answer' = the standalone response-box window; otherwise
+// the control window. Only the control window owns session selection.
+const overlayPanel = typeof window !== 'undefined'
+  ? (new URLSearchParams(window.location.search).get('panel') ?? 'control')
+  : 'control';
+const isAnswerPanel = overlayPanel === 'answer';
 
 // Route info bridge — decouples Cowork from react-router so it works in overlay windows too
 
@@ -212,17 +218,33 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   }, [session.sessionId, store, session.setMessages, sse.setStreamingText, sse.setCurrentMessageId, sse.setIsAgentWorking, sse.setIsThinkingComplete, sse.setThinkingStepsState, sse.setToolEventsState, sse.setFileDiffsState, sse.setStreamingForSessionId, session.setIsLoading]);
 
   // Overlay: listen for IPC activation with a sessionId each time the overlay opens
+  const lastActivatedSessionRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     if (!isOverlayWindow) return;
     const cleanup = window.electronAPI?.onOverlayActivate?.((sessionId) => {
+      const next = sessionId || null;
+      // Skip if we're already on this session — the answer window receives the
+      // control window's sessionId on every change, and resetting mid-stream
+      // would wipe a streaming response.
+      if (lastActivatedSessionRef.current === next) return;
+      lastActivatedSessionRef.current = next;
       session.resetAllState(); // Clear previous session state
-      if (sessionId) {
-        session.loadSession(sessionId);
+      if (next) {
+        session.loadSession(next);
       }
     });
     return () => cleanup?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // Stable IPC listener — session methods are ref-stable
+
+  // Control overlay window only: mirror the active session into the separate
+  // answer (response box) window so it streams the same chat — including new
+  // sessions created from the overlay pill.
+  useEffect(() => {
+    if (!isOverlayWindow || isAnswerPanel) return;
+    window.electronAPI?.notifyControlSession?.(session.sessionId ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.sessionId]);
 
   const [coworkMode, setCoworkMode] = useState<'build' | 'plan'>('build');
   const [isCancelling, setIsCancelling] = useState(false);

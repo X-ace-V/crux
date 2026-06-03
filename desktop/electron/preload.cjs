@@ -66,6 +66,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Mouse forwarding for overlay click-through
   setIgnoreMouseEvents: (ignore, opts) => ipcRenderer.send('set-ignore-mouse', ignore, opts),
 
+  // Phase 2 overlay panels: report this window's content size so main can shrink
+  // it to fit (content-sized panels, not full-screen), and move it for drag.
+  resizeOverlayToContent: (width, height) => ipcRenderer.send('overlay:resize-to-content', { width, height }),
+  moveOverlayBy: (dx, dy) => ipcRenderer.send('overlay:move-by', { dx, dy }),
+  // Control window → main → show/hide the separate answer (response box) window.
+  setAnswerVisible: (visible) => ipcRenderer.send('overlay:set-answer-visible', !!visible),
+  // Control window broadcasts its active sessionId so the answer window streams
+  // the same conversation (covers new sessions created from the overlay pill).
+  notifyControlSession: (sessionId) => ipcRenderer.send('overlay:control-session', sessionId),
+
   // Sync billing.isPaid to main so the global shortcut / tray paths can
   // gate overlay launches for unpaid users.
   setPaidStatus: (paid) => ipcRenderer.send('set-paid-status', !!paid),

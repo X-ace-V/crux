@@ -1,5 +1,6 @@
-import { useRef, useEffect, useState, memo} from 'react';
+import { useRef, useEffect, useState, memo, type CSSProperties } from 'react';
 import { useDraggable } from '../../hooks/useDraggable';
+import { useOverlayWindowDrag } from '../../hooks/useOverlayWindowDrag';
 import { useCowork } from '../../context/CoworkContext';
 import OverlayMessageBubble from './OverlayMessageBubble';
 import expandIcon from '../../assets/expand-white.svg';
@@ -12,6 +13,9 @@ import OpenRouterWhite from '../../assets/openrouter-white.svg';
 
 interface OverlayResponseBoxProps {
   isVisible: boolean;
+  /** Phase 2: render filling its own content-sized window (no fixed
+   *  positioning; drag moves the OS window; height clamps to the screen). */
+  windowed?: boolean;
 }
 
 const COLLAPSED_WIDTH = 520;
@@ -33,17 +37,21 @@ const PROVIDER_ICON: Record<string, string> = {
   openrouter: OpenRouterWhite,
 };
 
-const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
+const OverlayResponseBox = ({ isVisible, windowed = false }: OverlayResponseBoxProps) => {
   const { messages, selectedModel } = useCowork();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [isExpanded, setIsExpanded] = useState(false);
+  const windowDrag = useOverlayWindowDrag();
 
   // Viewport-clamped expanded height — responds to window resize so opening
   // the box on a short laptop screen doesn't overflow past the bottom.
-  // Floors at 240 so on a tiny window the box is at least usable.
+  // Floors at 240 so on a tiny window the box is at least usable. In windowed
+  // mode the window IS the box, so clamp against the SCREEN height instead of
+  // window.innerHeight (which would be circular).
   const computeExpandedInnerHeight = (): number => {
     if (typeof window === 'undefined') return EXPANDED_INNER_TARGET_HEIGHT;
-    const available = window.innerHeight - VIEWPORT_CHROME_RESERVE;
+    const basis = windowed ? (window.screen?.availHeight || window.innerHeight) : window.innerHeight;
+    const available = basis - VIEWPORT_CHROME_RESERVE;
     return Math.max(240, Math.min(EXPANDED_INNER_TARGET_HEIGHT, available));
   };
   const [expandedInnerHeight, setExpandedInnerHeight] = useState<number>(computeExpandedInnerHeight);
@@ -75,18 +83,17 @@ const OverlayResponseBox = ({ isVisible }: OverlayResponseBoxProps) => {
   const outerMaxHeight = isExpanded ? undefined : COLLAPSED_MAX_HEIGHT;
   const providerIcon = selectedModel ? PROVIDER_ICON[selectedModel.providerId] : null;
 
+  // Windowed: static, fills its own window, drag moves the OS window.
+  // Legacy (full-screen sheet): fixed-positioned + CSS-draggable.
+  const wrapperStyle: CSSProperties = windowed
+    ? { position: 'relative', width, maxHeight: outerMaxHeight }
+    : { position: 'fixed', left: position.x, top: position.y, zIndex: 9999, width, maxHeight: outerMaxHeight };
+
   return (
     <div
-      ref={elementRef}
-      onMouseDown={onMouseDown}
-      style={{
-        position: 'fixed',
-        left: position.x,
-        top: position.y,
-        zIndex: 9999,
-        width,
-        maxHeight: outerMaxHeight,
-      }}
+      ref={windowed ? undefined : elementRef}
+      onMouseDown={windowed ? windowDrag : onMouseDown}
+      style={wrapperStyle}
       className="
         overlay-animate-in cursor-grab active:cursor-grabbing font-family-satoshi
         overlay-frost

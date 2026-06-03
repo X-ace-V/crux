@@ -28,6 +28,10 @@ interface ElectronAPI {
   setOverlayMode?: (enabled: boolean, payload?: { sessionId?: string | null }) => void;
   onOverlayModeChanged?: (callback: (enabled: boolean) => void) => () => void;
   setIgnoreMouseEvents?: (ignore: boolean, opts?: { forward?: boolean }) => void;
+  resizeOverlayToContent?: (width: number, height: number) => void;
+  moveOverlayBy?: (dx: number, dy: number) => void;
+  setAnswerVisible?: (visible: boolean) => void;
+  notifyControlSession?: (sessionId: string | null) => void;
   setPaidStatus?: (paid: boolean) => void;
   onOverlayBlockedUnpaid?: (callback: () => void) => () => void;
   setAgentWorking?: (working: boolean) => void;
