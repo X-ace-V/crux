@@ -1,6 +1,6 @@
 /**
- * Connectors hub — manages built-in MCPs, user-added custom MCPs,
- * and messaging channel integrations (WhatsApp, Telegram, Discord).
+ * Connectors hub — manages built-in MCPs and user-added custom MCPs.
+ * Messaging channels (WhatsApp, Telegram, Discord) live in RemoteSettings.
  */
 
 import { useState, useEffect, useCallback, useRef, memo} from "react";
@@ -21,12 +21,6 @@ import WebWhite from "../../assets/web-white.svg";
 import WebBlack from "../../assets/web-black.svg";
 import ChromeIcon from "../../assets/chrome.svg";
 import ComputerUseIcon from "../../assets/computer-use.svg";
-import WhatsAppIcon from "../../assets/whatsapp.svg";
-import TelegramIcon from "../../assets/telegram.svg";
-import DiscordIcon from "../../assets/discord.svg";
-import WhatsAppQRModal from "./WhatsAppQRModal";
-import TelegramQRModal from "./TelegramQRModal";
-import DiscordLinkModal from "./DiscordLinkModal";
 import {
   fetchAllMCPs,
   connectMCP,
@@ -38,7 +32,6 @@ import {
   clearGoogleByokCredentials,
 } from "../../api/coworkApi";
 import hostedApi, { getHostedBaseUrl } from "../../api/hostedClient";
-import { channelsApi, broadcastChannelsChanged, onChannelsChanged } from '../../api/channelsClient';
 import { openExternalUrl } from "../../utils/openExternal";
 import type { MCPFullInfo, MCPStatusItem, GoogleServiceCapability } from "../../types/cowork";
 import AddCustomMCPModal from "./AddCustomMCPModal";
@@ -47,9 +40,6 @@ import CustomMCPRow from "./CustomMCPRow";
 import GoogleConnectModal from "./GoogleConnectModal";
 import ConnectorSetupGuideSheet from "./ConnectorSetupGuideSheet";
 import googleGuideUrl from "../../content/google-setup-guide.md?url";
-import whatsappGuideUrl from "../../content/whatsapp-setup-guide.md?url";
-import telegramGuideUrl from "../../content/telegram-setup-guide.md?url";
-import discordGuideUrl from "../../content/discord-setup-guide.md?url";
 
 // Labels for the per-service rows under the Google card. Order matters: this
 // is the order users see in the UI.
@@ -153,7 +143,7 @@ const MCP_ICONS: Record<string, { icon: string; iconDark?: string; bg?: string; 
   'computer-use': { icon: ComputerUseIcon },
 };
 
-type ConnectorGuideId = 'google' | 'whatsapp' | 'telegram' | 'discord';
+type ConnectorGuideId = 'google';
 
 const CONNECTOR_GUIDES: Record<
   ConnectorGuideId,
@@ -169,24 +159,6 @@ const CONNECTOR_GUIDES: Record<
     markdownUrl: googleGuideUrl,
     subtitle: 'Set up your Google OAuth client.',
     ariaLabel: 'Google Workspace Setup Guide',
-  },
-  whatsapp: {
-    title: 'Setup Guide',
-    markdownUrl: whatsappGuideUrl,
-    subtitle: 'Pair WhatsApp as a linked device.',
-    ariaLabel: 'WhatsApp Setup Guide',
-  },
-  telegram: {
-    title: 'Connect Guide',
-    markdownUrl: telegramGuideUrl,
-    subtitle: 'Link Telegram to the Crux bot.',
-    ariaLabel: 'Telegram Setup Guide',
-  },
-  discord: {
-    title: 'Connect Guide',
-    markdownUrl: discordGuideUrl,
-    subtitle: 'Authorize Discord for the Crux bot.',
-    ariaLabel: 'Discord Setup Guide',
   },
 };
 
@@ -224,17 +196,6 @@ const ConnectorsSettings = () => {
     setToast(null);
   };
 
-  // Messaging channel states
-  const [showWhatsAppQR, setShowWhatsAppQR] = useState(false);
-  const [whatsappConnected, setWhatsappConnected] = useState(false);
-  const [whatsappDisconnecting, setWhatsappDisconnecting] = useState(false);
-  const [showTelegramQR, setShowTelegramQR] = useState(false);
-  const [telegramLinked, setTelegramLinked] = useState(false);
-  const [telegramUnlinking, setTelegramUnlinking] = useState(false);
-  const [showDiscordLink, setShowDiscordLink] = useState(false);
-  const [discordLinked, setDiscordLinked] = useState(false);
-  const [discordUnlinking, setDiscordUnlinking] = useState(false);
-
   // Google Workspace BYOK
   const [showGoogleConnect, setShowGoogleConnect] = useState(false);
   const [activeGuide, setActiveGuide] = useState<ConnectorGuideId | null>(null);
@@ -256,27 +217,6 @@ const ConnectorsSettings = () => {
     }
   }, []);
 
-  const loadChannelStatus = useCallback(async () => {
-    // All three channels report PER-USER linked state. /channels/status returns
-    // the shared adapter's lifecycle (one paired device for WhatsApp, one bot
-    // process for Telegram/Discord) which is global — using it as the user's
-    // connection state made disconnect look like a no-op for the user.
-    try {
-      const { data: waData } = await channelsApi.get("/channels/whatsapp/link/me");
-      setWhatsappConnected(waData.linked ?? false);
-    } catch { /* non-critical */ }
-
-    try {
-      const { data: tgData } = await channelsApi.get("/channels/telegram/link/me");
-      setTelegramLinked(tgData.linked ?? false);
-    } catch { /* non-critical */ }
-
-    try {
-      const { data: dcData } = await channelsApi.get("/channels/discord/link/me");
-      setDiscordLinked(dcData.linked ?? false);
-    } catch { /* non-critical */ }
-  }, []);
-
   // Lazy-loaded once on mount so the Setup Guide can show the exact redirect
   // URI without a round-trip every time the sheet opens.
   useEffect(() => {
@@ -287,16 +227,10 @@ const ConnectorsSettings = () => {
 
   useEffect(() => {
     loadMCPs();
-    loadChannelStatus();
-    // Re-fetch when any other tab/page reports a channel link change so this
-    // panel doesn't show stale state after a Connect/Disconnect on the chat
-    // welcome screen.
-    const off = onChannelsChanged(() => { loadChannelStatus(); });
     return () => {
       if (pollingRef.current) clearInterval(pollingRef.current);
-      off();
     };
-  }, [loadMCPs, loadChannelStatus]);
+  }, [loadMCPs]);
 
   const getIcon = (mcpId: string) => {
     const icons = MCP_ICONS[mcpId];
@@ -634,166 +568,6 @@ const ConnectorsSettings = () => {
         </div>
       )}
 
-      {/* Messaging channels — WhatsApp, Telegram, Discord */}
-      <div className="mb-6">
-        <h3 className="text-sm font-semibold text-light-text-primary dark:text-white font-family-satoshi mb-3">
-          Apps
-        </h3>
-        <div className="flex flex-col">
-          <div className="flex items-center justify-between py-3">
-            <div className="flex items-center gap-4">
-              <div
-                className="w-10 h-10 rounded-lg flex items-center justify-center"
-                style={{
-                  backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
-                  boxShadow: !isDark ? '0 1px 4px rgba(0,0,0,0.10)' : undefined,
-                }}
-              >
-                <img src={WhatsAppIcon} alt="WhatsApp" className="w-6 h-6" />
-              </div>
-              <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
-                WhatsApp
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setActiveGuide('whatsapp')}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-secondary dark:text-dark-text-secondary hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
-                title="Open Setup Guide"
-              >
-                Setup Guide
-              </button>
-              <button
-                onClick={async () => {
-                  if (whatsappConnected) {
-                    setWhatsappDisconnecting(true);
-                    try {
-                      await channelsApi.post("/channels/whatsapp/disconnect");
-                      setWhatsappConnected(false);
-                      broadcastChannelsChanged();
-                      showToast("Disconnected", "error");
-                    } catch {}
-                    setWhatsappDisconnecting(false);
-                  } else {
-                    setShowWhatsAppQR(true);
-                  }
-                }}
-                disabled={whatsappDisconnecting}
-                className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
-                  whatsappConnected
-                    ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
-                    : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
-                }`}
-              >
-                {whatsappDisconnecting ? "..." : whatsappConnected ? "Disconnect" : "Connect"}
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between py-3">
-            <div className="flex items-center gap-4">
-              <div
-                className="w-10 h-10 rounded-lg flex items-center justify-center"
-                style={{
-                  backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
-                  boxShadow: !isDark ? '0 1px 4px rgba(0,0,0,0.10)' : undefined,
-                }}
-              >
-                <img src={TelegramIcon} alt="Telegram" className="w-6 h-6" />
-              </div>
-              <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
-                Telegram
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setActiveGuide('telegram')}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-secondary dark:text-dark-text-secondary hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
-                title="Open Setup Guide"
-              >
-                Setup Guide
-              </button>
-              <button
-                onClick={async () => {
-                  if (telegramLinked) {
-                    setTelegramUnlinking(true);
-                    try {
-                      await channelsApi.delete("/channels/telegram/link/me");
-                      setTelegramLinked(false);
-                      broadcastChannelsChanged();
-                      showToast("Disconnected", "error");
-                    } catch {}
-                    setTelegramUnlinking(false);
-                  } else {
-                    setShowTelegramQR(true);
-                  }
-                }}
-                disabled={telegramUnlinking}
-                className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
-                  telegramLinked
-                    ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
-                    : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
-                }`}
-              >
-                {telegramUnlinking ? "..." : telegramLinked ? "Disconnect" : "Connect"}
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between py-3">
-            <div className="flex items-center gap-4">
-              <div
-                className="w-10 h-10 rounded-lg flex items-center justify-center"
-                style={{
-                  backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
-                  boxShadow: !isDark ? '0 1px 4px rgba(0,0,0,0.10)' : undefined,
-                }}
-              >
-                <img src={DiscordIcon} alt="Discord" className="w-6 h-6" />
-              </div>
-              <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
-                Discord
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setActiveGuide('discord')}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-secondary dark:text-dark-text-secondary hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
-                title="Open Setup Guide"
-              >
-                Setup Guide
-              </button>
-              <button
-                onClick={async () => {
-                  if (discordLinked) {
-                    setDiscordUnlinking(true);
-                    try {
-                      await channelsApi.delete("/channels/discord/link/me");
-                      setDiscordLinked(false);
-                      broadcastChannelsChanged();
-                      showToast("Disconnected", "error");
-                    } catch {}
-                    setDiscordUnlinking(false);
-                  } else {
-                    setShowDiscordLink(true);
-                  }
-                }}
-                disabled={discordUnlinking}
-                className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
-                  discordLinked
-                    ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
-                    : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
-                }`}
-              >
-                {discordUnlinking ? "..." : discordLinked ? "Disconnect" : "Connect"}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <hr className="border-light-sidebar-stroke dark:border-dark-sidebar-stroke mb-6" />
-
       {/* Built-in MCP connectors */}
       <div className="flex flex-col">
         {loading
@@ -919,39 +693,6 @@ const ConnectorsSettings = () => {
           ))}
         </div>
       )}
-
-      <WhatsAppQRModal
-        isOpen={showWhatsAppQR}
-        onClose={() => setShowWhatsAppQR(false)}
-        onConnected={() => {
-          setWhatsappConnected(true);
-          setShowWhatsAppQR(false);
-          broadcastChannelsChanged();
-          showToast("Connected");
-        }}
-      />
-
-      <TelegramQRModal
-        isOpen={showTelegramQR}
-        onClose={() => setShowTelegramQR(false)}
-        onConnected={() => {
-          setTelegramLinked(true);
-          setShowTelegramQR(false);
-          broadcastChannelsChanged();
-          showToast("Connected");
-        }}
-      />
-
-      <DiscordLinkModal
-        isOpen={showDiscordLink}
-        onClose={() => setShowDiscordLink(false)}
-        onConnected={() => {
-          setDiscordLinked(true);
-          setShowDiscordLink(false);
-          broadcastChannelsChanged();
-          showToast("Connected");
-        }}
-      />
 
       <AddCustomMCPModal
         isOpen={showAddModal}
