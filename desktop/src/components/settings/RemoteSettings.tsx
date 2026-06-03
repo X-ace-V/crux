@@ -73,6 +73,7 @@ const RemoteSettings = () => {
   const [discordUnlinking, setDiscordUnlinking] = useState(false);
 
   const [activeGuide, setActiveGuide] = useState<RemoteGuideId | null>(null);
+  const [showWhatsappNotice, setShowWhatsappNotice] = useState(false);
 
   const loadChannelStatus = useCallback(async () => {
     // All three channels report PER-USER linked state. /channels/status returns
@@ -202,6 +203,45 @@ const RemoteSettings = () => {
             </button>
           </div>
         </div>
+
+        {/* WhatsApp security notice — amber info trigger + warning card */}
+        <button
+          onClick={() => setShowWhatsappNotice((v) => !v)}
+          aria-expanded={showWhatsappNotice}
+          aria-label="Which WhatsApp number should I connect?"
+          className="flex items-center gap-1.5 ml-14 -mt-4 mb-2 w-fit text-xs font-family-satoshi font-medium cursor-pointer hover:opacity-80 transition-opacity"
+          style={{ color: '#f59e0b' }}
+        >
+          <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+            <circle cx="12" cy="12" r="9" />
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 11.5v4.5M12 7.75h.01" />
+          </svg>
+          Which number should I connect?
+        </button>
+
+        {showWhatsappNotice && (
+          <div
+            className="relative ml-14 mb-3 rounded-xl p-4 pr-9 font-family-satoshi animate-fade-in"
+            style={{
+              backgroundColor: isDark ? 'rgba(120, 53, 15, 0.35)' : 'rgba(254, 243, 199, 0.55)',
+              border: `1px solid ${isDark ? 'rgba(245, 158, 11, 0.45)' : 'rgba(245, 158, 11, 0.55)'}`,
+              color: isDark ? '#fcd34d' : '#92400e',
+            }}
+          >
+            <button
+              onClick={() => setShowWhatsappNotice(false)}
+              aria-label="Dismiss"
+              className="absolute top-2.5 right-2.5 opacity-70 hover:opacity-100 cursor-pointer transition-opacity"
+            >
+              <svg className="w-4 h-4 rotate-45" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
+              </svg>
+            </button>
+            <p className="text-xs leading-relaxed">
+              For your safety, connect a WhatsApp number that <strong>only you use</strong>, a personal one that nobody else messages. WhatsApp has no official integration, so Crux links your account through Baileys (a linked-device session). That means anyone who messages this number is talking to your agent and could read your data. We know this isn't ideal, and we're actively working on a more secure solution and will ship it soon.
+            </p>
+          </div>
+        )}
 
         <div className="flex items-center justify-between py-3">
           <div className="flex items-center gap-4">
