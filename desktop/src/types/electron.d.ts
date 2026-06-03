@@ -1,3 +1,18 @@
+// NOTE: name this `TccPermissionStatus`, NOT `PermissionStatus` — the latter is
+// a built-in DOM interface (Permissions API). A global alias of that name makes
+// TS resolve these fields to the DOM object type, breaking string comparisons.
+/** macOS TCC permission status as reported by Electron's systemPreferences. */
+type TccPermissionStatus = 'granted' | 'denied' | 'restricted' | 'not-determined';
+
+/** Accessibility + Screen Recording grants the Computer Use MCP needs on macOS. */
+interface ComputerUsePermissions {
+  accessibility: TccPermissionStatus;
+  screenRecording: TccPermissionStatus;
+  /** Screen Recording status snapshotted at app launch — used to detect that a
+   *  mid-session grant needs a restart before it takes effect. */
+  screenRecordingAtLaunch: TccPermissionStatus;
+}
+
 /** Shape of the Electron preload bridge exposed on `window.electronAPI`. */
 interface ElectronAPI {
   platform: string;
@@ -20,6 +35,10 @@ interface ElectronAPI {
   onUpdateDownloadProgress?: (callback: (progress: { percent: number }) => void) => () => void;
   onUpdateDownloaded?: (callback: (info: { version: string | null }) => void) => () => void;
   restartToUpdate?: () => void;
+  checkComputerUsePermissions?: () => Promise<ComputerUsePermissions>;
+  requestAccessibility?: () => Promise<{ accessibility: TccPermissionStatus }>;
+  openComputerUsePermission?: (which: 'accessibility' | 'screen-recording') => void;
+  relaunchApp?: () => void;
   onOverlaySessionUpdate?: (callback: (sessionId: string) => void) => () => void;
   sendOverlaySessionUpdate?: (sessionId: string) => void;
   onOverlayActivate?: (callback: (sessionId: string | null) => void) => () => void;

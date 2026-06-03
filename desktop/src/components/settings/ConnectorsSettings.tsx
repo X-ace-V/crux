@@ -39,6 +39,7 @@ import EditCustomMCPModal from "./EditCustomMCPModal";
 import CustomMCPRow from "./CustomMCPRow";
 import GoogleConnectModal from "./GoogleConnectModal";
 import ConnectorSetupGuideSheet from "./ConnectorSetupGuideSheet";
+import ComputerUsePermissionsSheet from "./ComputerUsePermissionsSheet";
 import googleGuideUrl from "../../content/google-setup-guide.md?url";
 
 // Labels for the per-service rows under the Google card. Order matters: this
@@ -199,6 +200,12 @@ const ConnectorsSettings = () => {
   // Google Workspace BYOK
   const [showGoogleConnect, setShowGoogleConnect] = useState(false);
   const [activeGuide, setActiveGuide] = useState<ConnectorGuideId | null>(null);
+  // Set while the Computer Use macOS permission onboarding sheet is open.
+  const [computerUseMcp, setComputerUseMcp] = useState<MCPFullInfo | null>(null);
+  // True when Computer Use is connected but its macOS permissions are missing —
+  // drives a "Permissions needed" affordance on the card. Covers the case where
+  // the connector auto-reconnects at boot and never hits the connect-time gate.
+  const [computerUseNeedsPerms, setComputerUseNeedsPerms] = useState(false);
   const [googleRedirectUri, setGoogleRedirectUri] = useState<string>('');
   const [googleExpanded, setGoogleExpanded] = useState(false);
   const [googleRechecking, setGoogleRechecking] = useState(false);
@@ -224,6 +231,32 @@ const ConnectorsSettings = () => {
       .then((s) => setGoogleRedirectUri(s.redirectUri))
       .catch(() => {});
   }, []);
+
+  // macOS: flag when Computer Use is connected but its TCC permissions are
+  // missing, so the card can offer a "Permissions needed" fix even when the
+  // connector auto-reconnected at boot without passing the connect-time gate.
+  useEffect(() => {
+    const cu = mcps.find((m) => m.id === 'computer-use');
+    if (!cu?.connected || !window.electronAPI?.checkComputerUsePermissions) {
+      setComputerUseNeedsPerms(false);
+      return;
+    }
+    let cancelled = false;
+    window.electronAPI
+      .checkComputerUsePermissions()
+      .then((p) => {
+        if (cancelled) return;
+        const ready =
+          p.accessibility === 'granted' &&
+          p.screenRecording === 'granted' &&
+          p.screenRecordingAtLaunch === 'granted';
+        setComputerUseNeedsPerms(!ready);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [mcps]);
 
   useEffect(() => {
     loadMCPs();
@@ -332,6 +365,24 @@ const ConnectorsSettings = () => {
         }
         showToast(`${mcp.name} disconnected`, 'success');
       } else {
+        // Computer Use needs macOS Accessibility + Screen Recording before it
+        // can run. Hard-gate: if either is missing (or a Screen Recording grant
+        // is still pending a restart), open the onboarding sheet and let it drive
+        // the connect once both are ready. Re-entering handleToggleConnect from
+        // the sheet passes this check and falls through to the normal connect.
+        if (mcp.id === 'computer-use' && window.electronAPI?.checkComputerUsePermissions) {
+          const perms = await window.electronAPI.checkComputerUsePermissions();
+          const ready =
+            perms.accessibility === 'granted' &&
+            perms.screenRecording === 'granted' &&
+            perms.screenRecordingAtLaunch === 'granted';
+          if (!ready) {
+            setComputerUseMcp(mcp);
+            setConnectingId(null);
+            return;
+          }
+        }
+
         // Google Workspace gets its own flow — BYOK + local OAuth.
         if (mcp.id === 'gmail') {
           await handleGoogleConnect();
@@ -615,6 +666,15 @@ const ConnectorsSettings = () => {
                     </div>
 
                     <div className="flex items-center gap-2">
+                      {mcp.id === 'computer-use' && mcp.connected && computerUseNeedsPerms && (
+                        <button
+                          onClick={() => setComputerUseMcp(mcp)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-amber-500 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/10 cursor-pointer transition-colors"
+                          title="Grant macOS Accessibility and Screen Recording"
+                        >
+                          Permissions needed
+                        </button>
+                      )}
                       {isGoogle && (
                         <button
                           onClick={() => setActiveGuide('google')}
@@ -732,6 +792,23 @@ const ConnectorsSettings = () => {
           subtitle={CONNECTOR_GUIDES[activeGuide].subtitle}
           ariaLabel={CONNECTOR_GUIDES[activeGuide].ariaLabel}
           replacements={{ REDIRECT_URI: googleRedirectUri }}
+        />
+      )}
+
+      {computerUseMcp && (
+        <ComputerUsePermissionsSheet
+          isOpen={!!computerUseMcp}
+          primaryLabel={computerUseMcp.connected ? 'Done' : 'Connect'}
+          onClose={() => setComputerUseMcp(null)}
+          onConfirm={() => {
+            const mcp = computerUseMcp;
+            setComputerUseMcp(null);
+            // Already connected (fix-permissions path): perms are granted now, so
+            // just refresh status. Otherwise re-enter the connect flow — the gate
+            // passes and falls through to the normal connect path.
+            if (mcp && !mcp.connected) void handleToggleConnect(mcp);
+            else void loadMCPs();
+          }}
         />
       )}
 

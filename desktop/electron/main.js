@@ -1273,6 +1273,60 @@ ipcMain.handle('live-assist:capture-frame', async () => {
   }
 });
 
+// --- Computer Use (nut.js MCP) macOS permission onboarding ---
+// The computer-use MCP child runs as Electron-as-Node off this app bundle, so
+// it inherits Crux's TCC grants. The OS only lets the *user* grant these, so we
+// detect status here and the renderer walks them to System Settings.
+//   • Accessibility  — mouse/keyboard control; takes effect live.
+//   • Screen Recording — screenshots; macOS caches the decision at launch, so a
+//     fresh grant only registers after the app restarts.
+const SCREEN_CAPTURE_PANE =
+  'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture';
+const ACCESSIBILITY_PANE =
+  'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility';
+
+// Snapshot the Screen Recording grant at process launch. macOS only re-reads
+// the TCC decision on a new launch, so if the app started without it, a grant
+// made mid-session won't actually let us capture until restart — the renderer
+// compares this against the live status to decide when to show "Restart Crux".
+const screenRecordingAtLaunch =
+  process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted';
+
+ipcMain.handle('computer-use:check-permissions', () => {
+  if (process.platform !== 'darwin') {
+    // Windows nut.js needs no TCC; treat as ready so the gate is a no-op.
+    return { accessibility: 'granted', screenRecording: 'granted', screenRecordingAtLaunch: 'granted' };
+  }
+  return {
+    accessibility: systemPreferences.isTrustedAccessibilityClient(false)
+      ? 'granted'
+      : 'denied',
+    // 'granted' | 'denied' | 'restricted' | 'not-determined'
+    screenRecording: systemPreferences.getMediaAccessStatus('screen'),
+    screenRecordingAtLaunch,
+  };
+});
+
+// Fires the native "Crux would like to control this computer" prompt that
+// deep-links to the Accessibility pane. No-op off macOS.
+ipcMain.handle('computer-use:request-accessibility', () => {
+  if (process.platform !== 'darwin') return { accessibility: 'granted' };
+  const granted = systemPreferences.isTrustedAccessibilityClient(true);
+  return { accessibility: granted ? 'granted' : 'denied' };
+});
+
+ipcMain.on('computer-use:open-permission-settings', (_, which) => {
+  if (process.platform !== 'darwin') return;
+  shell.openExternal(which === 'screen-recording' ? SCREEN_CAPTURE_PANE : ACCESSIBILITY_PANE);
+});
+
+// Clean relaunch so a freshly-granted Screen Recording permission is picked up
+// (macOS only re-reads the TCC decision on a new process launch).
+ipcMain.on('computer-use:relaunch', () => {
+  app.relaunch();
+  app.quit();
+});
+
 // --- Overlay mouse forwarding (retargeted to overlayWindow) ---
 ipcMain.on('set-ignore-mouse', (_, ignore, opts) => {
   if (!overlayWindow || overlayWindow.isDestroyed()) return;

@@ -102,6 +102,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   restartToUpdate: () => ipcRenderer.send('restart-to-update'),
 
+  // Computer Use (nut.js MCP) macOS permission onboarding
+  checkComputerUsePermissions: () => ipcRenderer.invoke('computer-use:check-permissions'),
+  requestAccessibility: () => ipcRenderer.invoke('computer-use:request-accessibility'),
+  openComputerUsePermission: (which) =>
+    ipcRenderer.send('computer-use:open-permission-settings', which),
+  relaunchApp: () => ipcRenderer.send('computer-use:relaunch'),
+
   // Overlay session sync — desktop listens for session update from overlay
   onOverlaySessionUpdate: (callback) => {
     const handler = (_, sessionId) => callback(sessionId);
