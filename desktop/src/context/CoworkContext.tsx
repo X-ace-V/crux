@@ -670,6 +670,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       if (storeState) {
         storeState.messages = [...storeState.messages, userMessage];
         storeState.isLoading = true;
+        // New turn — lift the post-stop guard so this turn's agent events flow.
+        storeState.cancelledTurn = false;
       }
       setSessionBusySnapshot(currentSessionId, true);
       store.setSessionModel(currentSessionId, selectedModel);
@@ -790,12 +792,10 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       cancelFallbackRef.current = null;
     }
 
-    // Also update the store so it's consistent
-    const storeState = store.getState(session.sessionId);
-    if (storeState) {
-      storeState.isLoading = false;
-      storeState.isAgentWorking = false;
-    }
+    // Mark the turn cancelled in the store: this finalizes the in-flight bubble
+    // immediately AND drops any late/buffered agent events so they can't re-open
+    // it and hang the loader (the core fix for the stop-while-busy hang).
+    store.markCancelled(session.sessionId);
     setSessionBusySnapshot(session.sessionId, false);
 
     // Fire cancel API in background (don't block UI).

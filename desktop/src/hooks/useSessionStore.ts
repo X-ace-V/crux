@@ -32,6 +32,13 @@ export interface SessionLiveState {
   sessionTitle: string | null;
   isLoading: boolean;
 
+  // Set when the user cancels/stops a turn. While true, late or buffered agent
+  // events (agent_stream, agent_switch, …) are dropped instead of re-opening the
+  // finalized bubble — otherwise stragglers that arrive after the abort's
+  // session_idle resurrect `isStreaming`/`isAgentWorking` with no terminal event
+  // left to clear them, hanging the loader. Reset when the next user turn starts.
+  cancelledTurn: boolean;
+
   // SSE text accumulation: keyed by `${messageId}::${partId}` so parallel
   // subagents (each with their own messageId) accumulate independently and
   // interleaved events are idempotent — re-emitting an existing key just
@@ -114,6 +121,7 @@ function createEmptyState(): SessionLiveState {
     fileDiffs: [],
     sessionTitle: null,
     isLoading: false,
+    cancelledTurn: false,
     textParts: new Map(),
     textPartOrder: [],
     currentReasoning: null,
@@ -664,6 +672,9 @@ function markMessageComplete(s: SessionLiveState): void {
  * "this is a new turn" branches.
  */
 function reopenLastAgentMessage(s: SessionLiveState): boolean {
+  // The turn was cancelled — never resurrect a finalized bubble from a straggler
+  // event. Reopening here is what hangs the loader after a stop under load.
+  if (s.cancelledTurn) return false;
   if (s.messages.length === 0) return false;
   const lastIdx = s.messages.length - 1;
   const lastMsg = s.messages[lastIdx];
@@ -901,6 +912,9 @@ export const useSessionStore = () => {
       mapRef.current.set(sessionId, createEmptyState());
       s = mapRef.current.get(sessionId)!;
     }
+    // Turn was stopped — ignore late/buffered stream events so they can't
+    // re-arm isAgentWorking / re-open the bubble. See cancelledTurn.
+    if (s.cancelledTurn) return;
 
     // Premature-idle recovery: the agent emitted `session_idle` and got finalized,
     // but it's still streaming. Re-open the last bubble so this stream extends it
@@ -1024,6 +1038,7 @@ export const useSessionStore = () => {
       mapRef.current.set(sessionId, createEmptyState());
       s = mapRef.current.get(sessionId)!;
     }
+    if (s.cancelledTurn) return; // drop stragglers after a stop
 
     reopenLastAgentMessage(s);
 
@@ -1097,6 +1112,7 @@ export const useSessionStore = () => {
       mapRef.current.set(sessionId, createEmptyState());
       sessionState = mapRef.current.get(sessionId)!;
     }
+    if (sessionState.cancelledTurn) return; // drop stragglers after a stop
 
     reopenLastAgentMessage(sessionState);
 
@@ -1285,6 +1301,7 @@ export const useSessionStore = () => {
       mapRef.current.set(sessionId, createEmptyState());
       s = mapRef.current.get(sessionId)!;
     }
+    if (s.cancelledTurn) return; // drop stragglers after a stop
 
     if (!data.path) return;
 
@@ -1346,9 +1363,47 @@ export const useSessionStore = () => {
     syncActiveAfterIdle(sessionId, s);
   }, []);
 
+  // User stopped the turn. Close the in-flight bubble NOW (don't wait for the
+  // backend's session_idle, which can lag under load) and set cancelledTurn so
+  // any late/buffered agent events are dropped instead of resurrecting the
+  // loader. Reset when the next user message starts (see CoworkContext).
+  const markCancelled = useCallback((sessionId: string) => {
+    const s = mapRef.current.get(sessionId);
+    if (!s) return;
+
+    s.cancelledTurn = true;
+    s.isAgentWorking = false;
+    s.isLoading = false;
+    s.currentMessageId = null;
+
+    // Clear accumulation scratch so nothing bleeds into the next turn (the
+    // backend's session_idle, which normally does this, may never land here).
+    s.currentReasoning = null;
+    s.textParts.clear();
+    s.textPartOrder = [];
+    s.inlineBlocks = [];
+    s.lastBlockType = null;
+
+    // Finalize the streaming assistant bubble as interrupted (mirrors the
+    // interrupted-bubble tail in processError) so the InlineSteps loader clears.
+    if (s.messages.length > 0) {
+      const lastIndex = s.messages.length - 1;
+      const lastMsg = s.messages[lastIndex];
+      if (lastMsg.role === 'agent' && (lastMsg.isStreaming || !lastMsg.status)) {
+        s.messages = [...s.messages];
+        s.messages[lastIndex] = { ...lastMsg, isStreaming: false, status: 'interrupted' };
+      }
+    }
+
+    sanitizePendingMcpApps(s);
+    publishSessionBusy(sessionId, s);
+    syncActiveAfterIdle(sessionId, s);
+  }, []);
+
   const processThinkingComplete = useCallback((sessionId: string) => {
     const s = mapRef.current.get(sessionId);
     if (!s) return;
+    if (s.cancelledTurn) return; // drop stragglers after a stop
     s.isThinkingComplete = true;
     if (isActive(sessionId) && syncRef.current) {
       syncRef.current.setIsThinkingComplete(true);
@@ -1361,6 +1416,7 @@ export const useSessionStore = () => {
       mapRef.current.set(sessionId, createEmptyState());
       s = mapRef.current.get(sessionId)!;
     }
+    if (s.cancelledTurn) return; // drop stragglers after a stop
 
     reopenLastAgentMessage(s);
 
@@ -1395,6 +1451,7 @@ export const useSessionStore = () => {
       mapRef.current.set(sessionId, createEmptyState());
       s = mapRef.current.get(sessionId)!;
     }
+    if (s.cancelledTurn) return; // drop stragglers after a stop
 
     reopenLastAgentMessage(s);
 
@@ -1508,6 +1565,7 @@ export const useSessionStore = () => {
     processToolEvent,
     processFileChangeEvent,
     processIdleEvent,
+    markCancelled,
     processThinkingComplete,
     processAgentSwitch,
     processAgentSubtask,
