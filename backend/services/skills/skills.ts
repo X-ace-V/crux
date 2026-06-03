@@ -89,24 +89,70 @@ const resolveBundledSkillDirectory = (skillName: string): string | null => {
   return bundledSkillDirectory;
 };
 
+const slugifySkillName = (name: string): string =>
+  name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+// Resolve a CUSTOM skill (one the user uploaded or the agent authored via
+// skill_manage) directly from the user's on-disk store. This always reads the
+// registry + SKILL.md fresh — no caching — which is exactly what lets a skill
+// created mid-chat be loaded by use_skill on the very next tool call, without
+// waiting for OpenCode to re-read .opencode/skills/ on its next startup.
+const resolveCustomSkillDirectory = (skillName: string, username: string): string | null => {
+  const registry = loadCustomSkillsRegistry(username);
+  const { skillsStorePath } = getUserPaths(username);
+
+  const needle = skillName.toLowerCase();
+  const slug = slugifySkillName(skillName);
+  const match = Object.entries(registry).find(
+    ([id, config]) => id === skillName || id === slug || config.name.toLowerCase() === needle,
+  );
+  if (!match) return null;
+
+  const customSkillDirectory = path.join(skillsStorePath, match[0]);
+  return fs.existsSync(path.join(customSkillDirectory, SKILL_MARKDOWN_FILE))
+    ? customSkillDirectory
+    : null;
+};
+
 // ── Public API ──
 
-export const loadSkill = (skillName: string): Skill | null => {
+// `username` defaults to CRUX_USERNAME, which is only set inside the spawned
+// OpenCode plugin process. So custom-skill fallback activates for the agent's
+// find_skills/use_skill path, while main-backend route callers (no env) keep
+// their original bundled-only behavior unchanged.
+export const loadSkill = (
+  skillName: string,
+  username: string | undefined = process.env.CRUX_USERNAME,
+): Skill | null => {
   const bundledSkillDirectory = resolveBundledSkillDirectory(skillName);
-
-  if (!bundledSkillDirectory) {
-    log.warn(`Skill not found: ${skillName}`);
-    return null;
+  if (bundledSkillDirectory) {
+    return readSkillFromDirectory(bundledSkillDirectory, skillName);
   }
 
-  return readSkillFromDirectory(bundledSkillDirectory, skillName);
+  if (username) {
+    const customSkillDirectory = resolveCustomSkillDirectory(skillName, username);
+    if (customSkillDirectory) {
+      return readSkillFromDirectory(customSkillDirectory, skillName, true);
+    }
+  }
+
+  log.warn(`Skill not found: ${skillName}`);
+  return null;
 };
 
 // Skills are read-only templates shipped with the backend — they don't need a
 // per-session copy inside the user's project. The agent invokes scripts via the
 // absolute bundled path, which stays out of the user's file tree entirely.
-export const loadSkillForSession = (skillName: string, _sessionCwd: string): Skill | null => {
-  const sourceSkillDirectory = resolveBundledSkillDirectory(skillName);
+// Custom skills resolve from the user's store (read fresh), so a freshly
+// authored skill is immediately loadable in the same session.
+export const loadSkillForSession = (
+  skillName: string,
+  _sessionCwd: string,
+  username: string | undefined = process.env.CRUX_USERNAME,
+): Skill | null => {
+  const bundledSkillDirectory = resolveBundledSkillDirectory(skillName);
+  const sourceSkillDirectory = bundledSkillDirectory
+    ?? (username ? resolveCustomSkillDirectory(skillName, username) : null);
 
   if (!sourceSkillDirectory) {
     log.warn(`Skill not found: ${skillName}`);

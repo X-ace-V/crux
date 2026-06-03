@@ -20,7 +20,11 @@ After finding a skill, use the use_skill tool to load its full instructions.`,
     args: {},
     async execute() {
       try {
-        const skills = loadAllSkills(undefined, {
+        // CRUX_USERNAME is set in the OpenCode plugin process, so the agent's
+        // skill list includes the user's custom + agent-authored skills, read
+        // fresh from disk every call (a skill created this turn shows up now).
+        const username = process.env.CRUX_USERNAME;
+        const skills = loadAllSkills(username, {
           includeExtensionOnly: browserSkillsEnabledForCurrentProcess(),
         });
 
@@ -28,7 +32,7 @@ After finding a skill, use the use_skill tool to load its full instructions.`,
           return 'No skills available.';
         }
 
-        const registry = loadCustomSkillsRegistry();
+        const registry = loadCustomSkillsRegistry(username);
         const customScopeMap = new Map<string, string>();
         for (const config of Object.values(registry)) {
           const tag = config.scope === 'global' ? '[Custom · Global]' : '[Custom · Project]';

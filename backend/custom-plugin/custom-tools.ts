@@ -4,6 +4,7 @@
 import type { Plugin } from '@opencode-ai/plugin';
 import { imageMessageHook } from './image-tools.js';
 import { skillsTools } from './skills-tools.js';
+import { skillManageTools } from './skill-manage-tools.js';
 import { connectorTools } from './connector-tools.js';
 import { markdownMemoryTools } from './markdown-memory-tools.js';
 import { generativeUiTools } from './generative-ui-tools.js';
@@ -26,6 +27,7 @@ export const CustomToolsPlugin: Plugin = async () => {
   return {
     tool: {
       ...skillsTools,
+      ...skillManageTools,
       ...connectorTools,
       ...markdownMemoryTools,
       ...generativeUiTools,
