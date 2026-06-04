@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.51",
   "type": "module",
-  "main": "electron/main.js",
+  "main": "electron/main-boot.cjs",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -11,9 +11,11 @@
     "preview": "vite preview",
     "electron:dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
     "electron:prod": "concurrently \"vite\" \"wait-on http://localhost:5173 && NODE_ENV=production electron .\"",
-    "electron:build": "npm run prebuild:backend && npm run build && npm run rebuild:native && electron-builder && npm run rebuild:dev",
+    "electron:build": "npm run prebuild:backend && npm run bytecode:backend && npm run bytecode:electron && npm run build && npm run rebuild:native && electron-builder && npm run rebuild:dev",
     "electron:preview": "npm run build && electron .",
     "prebuild:backend": "cd ../../opencode-cowork/backend && npm run download:opencode && npm run build:local",
+    "bytecode:backend": "node scripts/bytecode-backend.cjs",
+    "bytecode:electron": "node scripts/bytecode-electron.cjs",
     "rebuild:native": "node scripts/rebuild-native.cjs",
     "rebuild:dev": "cd ../../opencode-cowork/backend && npm rebuild better-sqlite3",
     "release:patch": "npm version patch && git push --follow-tags",
@@ -23,13 +25,16 @@
   "build": {
     "appId": "com.crux.desktop",
     "productName": "Crux",
+    "afterPack": "build/fuses.cjs",
     "afterAllArtifactBuild": "build/notarize-dmg.cjs",
     "directories": {
       "output": "release"
     },
     "files": [
       "dist/**/*",
-      "electron/**/*",
+      "electron/main-boot.cjs",
+      "electron/main.jsc",
+      "electron/preload.cjs",
       "build/**/*"
     ],
     "asarUnpack": [
@@ -42,8 +47,20 @@
         "to": "package.json"
       },
       {
-        "from": "../../opencode-cowork/backend/dist-local/server.mjs",
-        "to": "backend/server.mjs"
+        "from": "../../opencode-cowork/backend/dist-local/start.cjs",
+        "to": "backend/start.cjs"
+      },
+      {
+        "from": "../../opencode-cowork/backend/dist-local/server.jsc",
+        "to": "backend/server.jsc"
+      },
+      {
+        "from": "../../opencode-cowork/backend/node_modules/bytenode",
+        "to": "backend/node_modules/bytenode",
+        "filter": [
+          "lib/**",
+          "package.json"
+        ]
       },
       {
         "from": "../../opencode-cowork/backend/custom-plugin",
@@ -54,15 +71,15 @@
       },
       {
         "from": "../../opencode-cowork/backend/google-workspace/dist",
-        "to": "google-workspace/dist"
+        "to": "google-workspace/dist",
+        "filter": [
+          "start.cjs",
+          "index.jsc"
+        ]
       },
       {
         "from": "../../opencode-cowork/backend/skills",
         "to": "skills"
-      },
-      {
-        "from": "../../opencode-cowork/backend/templates",
-        "to": "templates"
       },
       {
         "from": "../../opencode-cowork/backend/.agents",
@@ -94,7 +111,11 @@
       },
       {
         "from": "../../opencode-cowork/backend/computer-use/dist",
-        "to": "computer-use/dist"
+        "to": "computer-use/dist",
+        "filter": [
+          "start.cjs",
+          "index.jsc"
+        ]
       },
       {
         "from": "../../opencode-cowork/backend/node_modules/bindings",
@@ -237,6 +258,7 @@
     "@tailwindcss/typography": "^0.5.19",
     "@tailwindcss/vite": "^4.1.18",
     "axios": "^1.13.6",
+    "bytenode": "^1.5.7",
     "discord.js": "^14.25.1",
     "electron-audio-loopback": "^1.0.4",
     "electron-updater": "^6.8.3",
@@ -261,6 +283,7 @@
     "react-dom": "$react-dom"
   },
   "devDependencies": {
+    "@electron/fuses": "^2.0.0",
     "@electron/rebuild": "^3.7.0",
     "@eslint/js": "^9.39.1",
     "@types/node": "^24.10.1",

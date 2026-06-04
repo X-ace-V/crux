@@ -95,12 +95,13 @@ const resolveDevBackendPath = () => {
 // Resolve the command + args to spawn the backend. Returns { cmd, args, cwd }.
 const buildSpawnTarget = () => {
   if (app.isPackaged) {
-    // Packaged install: the bundled .mjs lives under extraResources alongside
-    // node_modules for the externalized native modules. We invoke Electron's
-    // own binary in node-mode (ELECTRON_RUN_AS_NODE=1) instead of shipping a
-    // separate Node runtime — saves ~50 MB and pins the Node version to
-    // whatever Electron uses.
-    const bundled = path.join(process.resourcesPath, 'backend', 'server.mjs');
+    // Packaged install: start.cjs (bytenode loader) lives under extraResources
+    // alongside server.jsc (the V8-bytecode-compiled bundle) and node_modules
+    // for the externalized native modules. We invoke Electron's own binary in
+    // node-mode (ELECTRON_RUN_AS_NODE=1) instead of shipping a separate Node
+    // runtime — saves ~50 MB and, critically, pins V8 to the exact version the
+    // bytecode was compiled with (scripts/bytecode-backend.cjs).
+    const bundled = path.join(process.resourcesPath, 'backend', 'start.cjs');
     return {
       cmd: process.execPath,
       args: [bundled],
