@@ -26,24 +26,21 @@ const fs = require('fs');
 // into the bundle.
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
-// Read HOSTED_JWT_SECRET from the build environment. Hosted (Render) signs JWTs
-// with this value; the local backend running inside Electron must verify with
-// the same value, so it has to be baked into the shipped bundle. Fail the build
-// loud if it's missing rather than ship a broken installer.
-const HOSTED_JWT_SECRET = process.env.HOSTED_JWT_SECRET;
-if (!HOSTED_JWT_SECRET || HOSTED_JWT_SECRET.length < 32) {
+// Read HOSTED_JWT_PUBLIC_KEY (base64 PEM, RS256) from the build environment.
+// Hosted (Render) signs JWTs with the matching PRIVATE key; the local backend
+// running inside Electron verifies with this PUBLIC key, so only the public key
+// is baked into the shipped bundle. It can verify but never forge — safe to
+// expose. Fail the build loud if it's missing rather than ship a broken
+// installer. (The old HS256 HOSTED_JWT_SECRET is no longer baked in — extracting
+// it could forge tokens for any user.)
+const HOSTED_JWT_PUBLIC_KEY = process.env.HOSTED_JWT_PUBLIC_KEY;
+if (!HOSTED_JWT_PUBLIC_KEY || HOSTED_JWT_PUBLIC_KEY.length < 100) {
   console.error(
-    '[esbuild.local] HOSTED_JWT_SECRET is missing or too short.\n' +
-    'Set it in backend/.env or the build shell — must match the value in your hosted backend env (Render).\n' +
-    'Generate one with: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"',
+    '[esbuild.local] HOSTED_JWT_PUBLIC_KEY is missing or too short.\n' +
+    'Set it in backend/.env (base64-encoded RS256 public-key PEM) — must match the keypair whose\n' +
+    'private key is set on your hosted backend (Render). See backend/jwt-keys.SECRET.local.txt.',
   );
   process.exit(1);
-}
-
-// Optional belt-and-suspenders: if a key.enc-style sentinel is present, log it.
-// Helps catch the case where someone copies a dev .env into a release build.
-if (HOSTED_JWT_SECRET.includes('CHANGE_ME') || HOSTED_JWT_SECRET.includes('placeholder')) {
-  console.warn('[esbuild.local] HOSTED_JWT_SECRET looks like a placeholder — verify before shipping.');
 }
 // Suppress unused-var lint for fs in case it's only used in future hooks.
 void fs;
@@ -207,13 +204,13 @@ esbuild.build({
     'ffprobe-static',
     'sharp', // transitive from some image lib if pulled
   ],
-  // Bake HOSTED_JWT_SECRET into the bundle so the shipped local backend can
+  // Bake the RS256 PUBLIC key into the bundle so the shipped local backend can
   // verify hosted-signed JWTs without requiring an env var on the user's PC.
-  // (CRUX_RUNTIME is set at runtime by the Electron spawner — no define needed,
-  // and defining it would conflict with server-local.ts's belt-and-suspenders
-  // assignment of the same var.)
+  // Only the public key ships — it cannot forge tokens. (CRUX_RUNTIME is set at
+  // runtime by the Electron spawner — no define needed, and defining it would
+  // conflict with server-local.ts's belt-and-suspenders assignment of the var.)
   define: {
-    'process.env.HOSTED_JWT_SECRET': JSON.stringify(HOSTED_JWT_SECRET),
+    'process.env.HOSTED_JWT_PUBLIC_KEY': JSON.stringify(HOSTED_JWT_PUBLIC_KEY),
     // CJS has no import.meta — substitute every `import.meta.url` with a
     // banner-injected constant that points at the bundle file itself. This
     // preserves the ESM-bundle semantics (fileURLToPath(import.meta.url)

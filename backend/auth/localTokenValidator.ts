@@ -1,7 +1,7 @@
 // auth/localTokenValidator.ts
 // Validates JWTs issued by the hosted backend via /api/local-token/issue.
 // Replaces requireAuth on local routes — no Postgres, no better-auth session
-// lookup, just a signature verify against HOSTED_JWT_SECRET (HS256).
+// lookup, just an RS256 signature verify against the baked-in public key.
 //
 // Token source, in order:
 //   1. Authorization: Bearer <jwt> header — normal request-time flow.
