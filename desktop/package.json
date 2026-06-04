@@ -17,7 +17,7 @@
     "bytecode:backend": "node scripts/bytecode-backend.cjs",
     "bytecode:electron": "node scripts/bytecode-electron.cjs",
     "rebuild:native": "node scripts/rebuild-native.cjs",
-    "rebuild:dev": "cd ../../opencode-cowork/backend && npm rebuild better-sqlite3",
+    "rebuild:dev": "cd ../../opencode-cowork/backend/node_modules/better-sqlite3 && npm run install",
     "release:patch": "npm version patch && git push --follow-tags",
     "release:minor": "npm version minor && git push --follow-tags",
     "release:major": "npm version major && git push --follow-tags"
@@ -25,6 +25,7 @@
   "build": {
     "appId": "com.crux.desktop",
     "productName": "Crux",
+    "electronLanguages": ["en", "en_GB", "en-US"],
     "afterPack": "build/fuses.cjs",
     "afterAllArtifactBuild": "build/notarize-dmg.cjs",
     "directories": {
