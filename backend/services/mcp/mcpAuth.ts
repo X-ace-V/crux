@@ -115,15 +115,13 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     // refresh-token grant flowing.
     extraAuthParams: { access_type: 'offline', prompt: 'select_account consent', response_type: 'code' },
     tokenContentType: 'form',
-    // Bundled .mjs run via the host's existing Node binary (process.execPath).
-    // In packaged Electron that's Crux's helper binary which behaves as Node
-    // when ELECTRON_RUN_AS_NODE=1 (set in env below). In dev that's the system
-    // node from `tsx watch` and the env var is a no-op. The previous
-    // `npx tsx <path-to-.ts>` form did not work in packaged installs because
-    // the Electron Resources tree carries no `googleapis` / `@modelcontextprotocol`
-    // node_modules — those are inlined into server.mjs only — so the spawned
-    // child died on import. Bundling google-workspace removes that dependency.
-    command: [process.execPath, path.resolve(PROJECT_ROOT, 'google-workspace', 'dist', 'index.mjs')],
+    // dist/start.cjs loader run via the host's existing Node binary
+    // (process.execPath). In packaged Electron that's Crux's helper binary which
+    // behaves as Node when ELECTRON_RUN_AS_NODE=1 (set in env below); the loader
+    // executes the bytenode-compiled index.jsc there. In dev (system node via
+    // `tsx watch`) the loader runs the plain index.cjs bundle instead — bytecode
+    // is V8-version-locked to Electron and would not load under dev node.
+    command: [process.execPath, path.resolve(PROJECT_ROOT, 'google-workspace', 'dist', 'start.cjs')],
     env: { ELECTRON_RUN_AS_NODE: '1' },
   },
   {
@@ -132,10 +130,10 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     authType: 'none',
     type: 'local',
     // Self-contained nut.js (mouse/keyboard) + sharp (screenshots) MCP server.
-    // Bundled to dist/index.mjs like google-workspace; native addons stay in
-    // node_modules (see esbuild.computer-use.cjs). Run via the host Node binary
-    // (Electron-as-Node when ELECTRON_RUN_AS_NODE=1; system node in dev).
-    command: [process.execPath, path.resolve(PROJECT_ROOT, 'computer-use', 'dist', 'index.mjs')],
+    // Launched via dist/start.cjs like google-workspace (bytecode in packaged,
+    // plain CJS in dev); native addons stay in node_modules
+    // (see esbuild.computer-use.cjs).
+    command: [process.execPath, path.resolve(PROJECT_ROOT, 'computer-use', 'dist', 'start.cjs')],
     env: { ELECTRON_RUN_AS_NODE: '1' },
     setupInstructions:
       'Lets Crux control your mouse, keyboard, and see your screen. On macOS, grant Accessibility and Screen Recording permission to Crux in System Settings → Privacy & Security.',

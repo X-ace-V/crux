@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // computer-use/index.ts
 // Local computer-use MCP server: lets the agent see the screen and drive the
 // real mouse/keyboard via nut.js. Mirrors the structure of google-workspace.

@@ -192,14 +192,15 @@ esbuild.build({
   bundle: true,
   platform: 'node',
   target: 'node20',
-  // ESM output: server-local.ts uses top-level await (analytics forwarder
-  // registration) and `import.meta.url` (PROJECT_ROOT resolution in env.ts).
-  // CJS would reject both. Output extension .mjs so Node always treats as ESM
-  // regardless of any sibling package.json in the installed resources dir.
-  format: 'esm',
-  outfile: path.join(__dirname, 'dist-local', 'server.mjs'),
+  // CJS output: required by bytenode (V8 bytecode compiler only supports
+  // CommonJS). server-local.ts wraps its imperative body in main() so there is
+  // no top-level await; `import.meta.url` is substituted via `define` below.
+  // Output extension .cjs so Node always treats it as CJS regardless of any
+  // sibling package.json in the installed resources dir.
+  format: 'cjs',
+  outfile: path.join(__dirname, 'dist-local', 'server.cjs'),
   sourcemap: false,
-  minify: false, // turn on once the bundle is stable; minification complicates stack traces
+  minify: true, // code protection: strip names/structure from the shipped bundle
   external: [
     // Native modules — ship as-is via electron-builder extraResources/asarUnpack
     'better-sqlite3',
@@ -213,6 +214,11 @@ esbuild.build({
   // assignment of the same var.)
   define: {
     'process.env.HOSTED_JWT_SECRET': JSON.stringify(HOSTED_JWT_SECRET),
+    // CJS has no import.meta — substitute every `import.meta.url` with a
+    // banner-injected constant that points at the bundle file itself. This
+    // preserves the ESM-bundle semantics (fileURLToPath(import.meta.url)
+    // resolved to the bundle path there too).
+    'import.meta.url': '__crux_import_meta_url',
   },
   // Physically delete every console.* and debugger statement from the bundled
   // local backend. Errors still flow to the analytics dashboard via the
@@ -221,13 +227,11 @@ esbuild.build({
   logLevel: 'info',
   plugins: [forbiddenImportsPlugin],
   banner: {
-    // ESM output + CJS dependencies (dotenv, etc.) need createRequire to satisfy
-    // their internal `require('fs')`-style calls. Without this the bundle throws
-    // 'Dynamic require of "fs" is not supported' on first hit of any CJS dep.
+    // CJS output: `require` exists natively. Inject the import.meta.url
+    // substitute used by the `define` mapping above.
     js: [
-      '// Crux local backend — bundled entry. Source: backend/server-local.ts',
-      "import { createRequire as __cruxCreateRequire } from 'module';",
-      'const require = __cruxCreateRequire(import.meta.url);',
+      '// Crux local backend — bundled entry.',
+      "const __crux_import_meta_url = require('url').pathToFileURL(__filename).href;",
     ].join('\n'),
   },
 }).catch((err) => {

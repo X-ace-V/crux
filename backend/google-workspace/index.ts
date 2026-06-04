@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // google-workspace/index.ts
 // Local Google Workspace MCP server (Gmail + Calendar + Sheets + Drive + Docs + Slides)
 

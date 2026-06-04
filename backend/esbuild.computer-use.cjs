@@ -15,16 +15,18 @@
 
 const esbuild = require('esbuild');
 const path = require('path');
+const { writeMcpLoader } = require('./esbuild.mcp-loader.cjs');
 
 esbuild.build({
   entryPoints: [path.join(__dirname, 'computer-use', 'index.ts')],
   bundle: true,
   platform: 'node',
   target: 'node20',
-  format: 'esm',
-  outfile: path.join(__dirname, 'computer-use', 'dist', 'index.mjs'),
+  // CJS for bytenode — see esbuild.google-workspace.cjs for the rationale.
+  format: 'cjs',
+  outfile: path.join(__dirname, 'computer-use', 'dist', 'index.cjs'),
   sourcemap: false,
-  minify: false,
+  minify: true, // code protection: strip names/structure from the shipped bundle
   // Bundle nut.js's ENTIRE pure-JS graph (nut-js, libnut wrapper, shared, jimp,
   // …) INTO the .mjs. The ONLY thing that can't be bundled is the prebuilt
   // native addon, which lives in the platform packages below — so packaging
@@ -35,20 +37,19 @@ esbuild.build({
     '@nut-tree-fork/libnut-linux',
   ],
   logLevel: 'info',
+  define: {
+    'import.meta.url': '__crux_import_meta_url',
+  },
   banner: {
+    // CJS output: require/__filename/__dirname exist natively (jimp needs the
+    // latter two). Inject only the import.meta.url substitute.
     js: [
-      '// Crux computer-use MCP — bundled entry. Source: backend/computer-use/index.ts',
-      "import { createRequire as __cruxCreateRequire } from 'module';",
-      "import { fileURLToPath as __cruxFileURLToPath } from 'url';",
-      "import { dirname as __cruxDirname } from 'path';",
-      'const require = __cruxCreateRequire(import.meta.url);',
-      // jimp (bundled via nut.js) references CJS __dirname/__filename at eval
-      // time. Define them so the ESM bundle doesn't ReferenceError. We don't use
-      // jimp's font/print features, so the exact path doesn't matter.
-      'const __filename = __cruxFileURLToPath(import.meta.url);',
-      'const __dirname = __cruxDirname(__filename);',
+      '// Crux computer-use MCP — bundled entry.',
+      "const __crux_import_meta_url = require('url').pathToFileURL(__filename).href;",
     ].join('\n'),
   },
+}).then(() => {
+  writeMcpLoader(path.join(__dirname, 'computer-use', 'dist'));
 }).catch((err) => {
   console.error(err);
   process.exit(1);

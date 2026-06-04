@@ -23,9 +23,10 @@ import { NODE_ENV, LOG_LEVEL, APP_VERSION } from './config/env.js';
 // even if Electron forgot to set the env var (belt + suspenders).
 process.env.CRUX_RUNTIME = 'local';
 
-// Register the analytics forwarder BEFORE anything else calls event.record().
-// The forbidden-imports plugin verifies this doesn't transitively pull Neon.
-await import('./services/analytics/forwarder.js');
+// NOTE: the analytics forwarder is dynamically imported at the top of main()
+// below — it must load AFTER the CRUX_RUNTIME assignment above and BEFORE the
+// server starts recording events. Top-level await is not allowed here anymore:
+// the local bundle is CJS so it can be compiled to V8 bytecode (bytenode).
 
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
@@ -129,6 +130,17 @@ const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: 
   else if (statusCode >= 400) httpLog.warn(logLine);
   else httpLog.debug(logLine);
 };
+
+// ── Main ──
+// Everything imperative lives in main(): the local bundle ships as CJS
+// (bytenode-compiled), and CJS forbids top-level await. Body intentionally
+// kept at original indentation to keep the diff reviewable.
+const main = async (): Promise<void> => {
+
+// Register the analytics forwarder BEFORE the server handles anything that
+// calls event.record(). Dynamic import (not static) so it loads after the
+// CRUX_RUNTIME assignment at module top-level.
+await import('./services/analytics/forwarder.js');
 
 // ── Plugins ──
 await fastify.register(cors, {
@@ -383,3 +395,7 @@ try {
   log.error('Failed to start server:', err);
   process.exit(1);
 }
+
+}; // end main()
+
+void main();

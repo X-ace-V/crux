@@ -15,6 +15,39 @@
 
 const esbuild = require('esbuild');
 const path = require('path');
+const fs = require('fs');
+
+const OUTFILE = path.join(__dirname, 'custom-plugin/custom-tools.bundle.mjs');
+
+// Post-build obfuscation pass. The plugin runs in opencode's Bun runtime
+// (JavaScriptCore) where V8 bytecode is impossible, so this file ships as
+// text — obfuscation with string-array encryption is the max protection
+// available. Strings (tool descriptions, prompts) get base64-encoded into a
+// shuffled array and decoded at runtime, so nothing readable survives a
+// plain-text scan. Heavy transforms (control-flow flattening, dead code)
+// stay OFF — they multiply size and slow Bun's plugin load.
+const obfuscate = () => {
+  const JavaScriptObfuscator = require('javascript-obfuscator');
+  const source = fs.readFileSync(OUTFILE, 'utf8');
+  const result = JavaScriptObfuscator.obfuscate(source, {
+    target: 'node',
+    compact: true,
+    identifierNamesGenerator: 'hexadecimal',
+    stringArray: true,
+    stringArrayEncoding: ['base64'],
+    stringArrayThreshold: 1,
+    stringArrayRotate: true,
+    stringArrayShuffle: true,
+    transformObjectKeys: true, // hides tool names / schema keys ({description: …})
+    splitStrings: false,
+    controlFlowFlattening: false,
+    deadCodeInjection: false,
+    selfDefending: false,   // breaks under Bun's formatter-agnostic loader
+    renameGlobals: false,   // keep exported plugin entry intact
+    sourceMap: false,
+  });
+  fs.writeFileSync(OUTFILE, result.getObfuscatedCode());
+};
 
 esbuild.build({
   entryPoints: [path.join(__dirname, 'custom-plugin/custom-tools.ts')],
@@ -36,10 +69,11 @@ esbuild.build({
   conditions: ['bun', 'node', 'default'],
   target: 'es2020',
   sourcemap: false,
-  minify: false,
+  minify: true, // code protection: this bundle ships as plain text (Bun runtime — bytecode not possible)
 }).then((result) => {
   if (result.errors.length > 0) process.exit(1);
-  console.log(`✓ custom-plugin bundled → custom-plugin/custom-tools.bundle.mjs`);
+  obfuscate();
+  console.log(`✓ custom-plugin bundled + obfuscated → custom-plugin/custom-tools.bundle.mjs`);
 }).catch((err) => {
   console.error('plugin bundle failed:', err);
   process.exit(1);

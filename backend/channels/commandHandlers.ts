@@ -757,12 +757,11 @@ const registerMCPWithSession = async (
           name: 'gmail',
           config: {
             type: 'local',
-            // Run the bundled google-workspace .mjs via the current Node-capable
-            // binary (Electron with ELECTRON_RUN_AS_NODE in packaged installs,
-            // system node in dev). The old `npx tsx <.ts>` form crashed on
-            // import in packaged Electron because googleapis / mcp-sdk aren't
-            // in Resources/backend/node_modules — they're inlined in server.mjs.
-            command: [process.execPath, path.resolve(PROJECT_ROOT, 'google-workspace', 'dist', 'index.mjs')],
+            // Run the google-workspace dist/start.cjs loader via the current
+            // Node-capable binary (Electron with ELECTRON_RUN_AS_NODE in
+            // packaged installs — executes the bytenode index.jsc; system node
+            // in dev — executes the plain index.cjs).
+            command: [process.execPath, path.resolve(PROJECT_ROOT, 'google-workspace', 'dist', 'start.cjs')],
             enabled: true,
             environment: {
               ELECTRON_RUN_AS_NODE: '1',
