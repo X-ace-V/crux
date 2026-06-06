@@ -21,7 +21,9 @@
 # Crux source lands in any layer (same posture as the desktop installer).
 # Only the RS256 PUBLIC key is baked in; it can verify tokens, never forge.
 
-ARG NODE_VERSION=20.18.1
+# 20.19 minor line: Prisma 7 requires Node >= 20.19. Build and runtime stages
+# share this tag, so bytecode compile-V8 and runtime-V8 always match.
+ARG NODE_VERSION=20.19
 
 # ── Stage 1: build — bundle + bytecode-compile ──────────────────────────────
 FROM node:${NODE_VERSION}-bookworm AS build
