@@ -4,39 +4,17 @@
 //   - Open Crux    → triggers the crux:// deep link (OS hands it to the app)
 //   - Retry        → on-demand probe without waiting for the next tick
 //   - Download     → navigates to the public download page
-//
-// Opens the deep link via a throwaway Chrome tab because setting
-// window.location.href on the sidepanel would navigate the panel itself
-// away from the app.
 
 import { useBackendStatus } from '../context/BackendStatusContext';
 import { useTheme } from '../context/ThemeContext';
+import { fireDeepLink } from '../lib/deepLink';
 
 const DOWNLOAD_URL = 'https://qunt.in/';
 const DEEP_LINK = 'crux://open';
-const DEEP_LINK_TAB_CLOSE_DELAY_MS = 400;
 
 const chromeTabs = (): any | null => (globalThis as any).chrome?.tabs || null;
 
-const openDeepLink = () => {
-  const tabs = chromeTabs();
-  if (tabs?.create) {
-    try {
-      tabs.create({ url: DEEP_LINK, active: false }, (tab: any) => {
-        // OS protocol handler takes over; the tab itself is empty. Close it
-        // so the user isn't left with a stranded blank tab if the handler
-        // doesn't fire (app not installed).
-        if (tab?.id != null) {
-          setTimeout(() => {
-            try { tabs.remove(tab.id); } catch { /* already gone */ }
-          }, DEEP_LINK_TAB_CLOSE_DELAY_MS);
-        }
-      });
-      return;
-    } catch { /* fall through */ }
-  }
-  try { window.open(DEEP_LINK, '_blank'); } catch { /* best effort */ }
-};
+const openDeepLink = () => fireDeepLink(DEEP_LINK);
 
 const openDownloadPage = () => {
   const tabs = chromeTabs();

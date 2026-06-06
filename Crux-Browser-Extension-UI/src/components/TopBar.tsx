@@ -30,8 +30,13 @@ export default function TopBar() {
   return (
     <>
       <div className="flex items-center justify-between px-3 pt-2 pb-1">
-        {/* Left: model picker */}
-        <ModelPicker />
+        {/* Left: model picker. The wrapper must always render — ModelPicker
+            returns null when the backend is down (no engines), and with a
+            single flex child justify-between would shove the action icons to
+            the LEFT edge, hanging the right-anchored menu off the panel. */}
+        <div className="flex items-center min-w-0">
+          <ModelPicker />
+        </div>
 
         {/* Right: actions */}
         <div className="flex items-center gap-1">

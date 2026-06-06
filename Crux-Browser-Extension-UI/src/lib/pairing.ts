@@ -11,10 +11,10 @@
 // the gap. Aborts cleanly when the user cancels.
 
 import { HOSTED_URL } from './constants';
+import { fireDeepLink } from './deepLink';
 
 const POLL_INTERVAL_MS = 1000;
 const MAX_POLL_DURATION_MS = 5 * 60 * 1000;
-const DEEP_LINK_TAB_CLOSE_DELAY_MS = 400;
 
 interface PairingStartResponse {
   pairingId: string;
@@ -59,26 +59,8 @@ export class PairingTimeoutError extends Error {
   }
 }
 
-const chromeTabs = (): any | null => (globalThis as any).chrome?.tabs || null;
-
 const openPairingDeepLink = (pairingId: string): void => {
-  const url = `crux://pair?id=${encodeURIComponent(pairingId)}`;
-  const tabs = chromeTabs();
-  if (tabs?.create) {
-    try {
-      tabs.create({ url, active: false }, (tab: any) => {
-        // OS takes over; the tab itself is empty — close it so the user
-        // isn't left with a stranded blank tab if the app isn't installed.
-        if (tab?.id != null) {
-          setTimeout(() => {
-            try { tabs.remove(tab.id); } catch { /* already gone */ }
-          }, DEEP_LINK_TAB_CLOSE_DELAY_MS);
-        }
-      });
-      return;
-    } catch { /* fall through */ }
-  }
-  try { window.open(url, '_blank'); } catch { /* best effort */ }
+  fireDeepLink(`crux://pair?id=${encodeURIComponent(pairingId)}`);
 };
 
 const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
