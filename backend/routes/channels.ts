@@ -205,7 +205,11 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       let botToken: string | null = bodyToken || null;
       if (!botToken) {
         const stored = await getUserChannelCredentials(user.id, 'telegram');
-        botToken = stored?.botToken ?? null;
+        // Fall back to the shared bot token from the environment (e.g. Render's
+        // TELEGRAM_BOT_TOKEN). The per-user channels refactor dropped this env
+        // fallback; restoring it lets a single deploy-wide bot serve every user
+        // who hasn't supplied their own token, so QR linking works out of the box.
+        botToken = stored?.botToken ?? process.env.TELEGRAM_BOT_TOKEN ?? null;
       }
       if (!botToken) {
         return reply.code(400).send({
@@ -418,7 +422,10 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     let token: string | null = bodyToken || null;
     if (!token) {
       const stored = await getUserChannelCredentials(user.id, 'discord');
-      token = stored?.botToken ?? null;
+      // Shared-bot fallback to the env token (e.g. Render's DISCORD_BOT_TOKEN),
+      // same rationale as Telegram — restores the deploy-wide bot the per-user
+      // refactor removed so QR/link works without each user pasting a token.
+      token = stored?.botToken ?? process.env.DISCORD_BOT_TOKEN ?? null;
     }
     if (!token) {
       return reply.code(400).send({
