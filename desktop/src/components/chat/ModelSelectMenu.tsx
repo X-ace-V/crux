@@ -84,7 +84,7 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
       'qwen/qwen3.6-27b', 'qwen/qwen3.6-35b-a3b',
       'qwen/qwen3.5-9b', 'qwen/qwen3.5-35b-a3b', 'qwen/qwen3.5-27b',
       'qwen/qwen3.5-122b-a10b', 'qwen/qwen3.5-plus-02-15', 'qwen/qwen3.5-397b-a17b',
-      'minimax/minimax-m2.7', 'minimax/minimax-m2.5',
+      'minimax/minimax-m3', 'minimax/minimax-m2.7', 'minimax/minimax-m2.5',
     ],
   },
 ];
@@ -256,7 +256,8 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'moonshotai/kimi-k2.6': { reasoning: true, vision: true },
   'moonshotai/kimi-k2.5': { reasoning: true, vision: true },
   'moonshotai/kimi-k2-thinking': { reasoning: true },
-  // OpenRouter — MiniMax
+  // OpenRouter — MiniMax (M3: natively multimodal — text/image/video input)
+  'minimax/minimax-m3': { reasoning: true, vision: true },
   'minimax/minimax-m2.7': { reasoning: true },
   'minimax/minimax-m2.5': { reasoning: true },
   // OpenRouter — Qwen 3.7 / 3.6 (max tiers are text-only; flash/plus/dense are multimodal)

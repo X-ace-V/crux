@@ -99,7 +99,7 @@ export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly
     'qwen/qwen3.6-27b', 'qwen/qwen3.6-35b-a3b',
     'qwen/qwen3.5-9b', 'qwen/qwen3.5-35b-a3b', 'qwen/qwen3.5-27b',
     'qwen/qwen3.5-122b-a10b', 'qwen/qwen3.5-plus-02-15', 'qwen/qwen3.5-397b-a17b',
-    'minimax/minimax-m2.7', 'minimax/minimax-m2.5',
+    'minimax/minimax-m3', 'minimax/minimax-m2.7', 'minimax/minimax-m2.5',
   ],
 };
 
