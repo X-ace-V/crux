@@ -32,6 +32,13 @@ export interface LocalTokenClaims {
   // needing a DB round-trip on every request. When a user pays, the
   // frontend re-issues the JWT so this flips from false → true.
   paid: boolean;
+  // Which device this token was issued for. 'cloud' tokens come only from
+  // the pairing-claim flow (routes/auth/cloudPairing.ts); everything issued
+  // by /api/local-token/issue is a desktop token. Tokens minted before this
+  // claim existed have it undefined — verify defaults those to 'desktop',
+  // so every already-shipped install keeps working unchanged. Hosted uses
+  // this to tag bridge subscribers (desktop vs cloud) for routing/failover.
+  device?: 'desktop' | 'cloud';
 }
 
 // Decode a base64-encoded PEM from the environment into a usable PEM string.
@@ -80,11 +87,12 @@ export const verifyLocalToken = (token: string): LocalTokenClaims | null => {
   try {
     const decoded = jwt.verify(token, getPublicKey(), { algorithms: ['RS256'] });
     if (typeof decoded !== 'object' || decoded === null) return null;
-    const { userId, slug, paid } = decoded as Record<string, unknown>;
+    const { userId, slug, paid, device } = decoded as Record<string, unknown>;
     if (typeof userId !== 'string' || typeof slug !== 'string') return null;
     // Older tokens (issued before the paid claim existed) default to false —
     // users must re-login or re-issue to unlock. Safe default: deny.
-    return { userId, slug, paid: paid === true };
+    // Older tokens also predate the device claim — those are all desktop.
+    return { userId, slug, paid: paid === true, device: device === 'cloud' ? 'cloud' : 'desktop' };
   } catch {
     return null;
   }

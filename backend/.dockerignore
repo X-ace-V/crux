@@ -1,0 +1,18 @@
+# Secrets — must NEVER enter the build context. The only key the image needs
+# is the RS256 PUBLIC key, passed explicitly as --build-arg HOSTED_JWT_PUBLIC_KEY.
+.env
+.env.*
+*.SECRET*
+jwt-keys.SECRET.local.txt
+
+# Build outputs and dependency trees — rebuilt inside the image
+node_modules
+dist
+dist-local
+**/dist/index.cjs
+**/*.jsc
+
+# Local dev litter
+*.log
+.DS_Store
+docker/*.md

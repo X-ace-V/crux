@@ -149,6 +149,12 @@ model ChannelLink {
   cruxUserId      String?   @map("crux_user_id")          // Linked Crux account
   status          String    @default("approved")           // 'pending' | 'approved' | 'blocked'
   sessionId       String?   @map("session_id")             // Active session binding
+  // Sticky device routing: which device (desktop|cloud) this conversation is
+  // currently glued to. Updated on every successful bridge delivery and by
+  // the /agent command; consulted first when routing the next message. null =
+  // no preference yet → default order (desktop, then cloud). Never cleared by
+  // a device merely coming online — the user decides when to switch.
+  pinnedDevice    String?   @map("pinned_device")
   createdAt       DateTime  @default(now()) @map("created_at")
   lastMessageAt   DateTime  @default(now()) @map("last_message_at")
 
@@ -156,6 +162,23 @@ model ChannelLink {
   @@index([cruxUserId])
   @@index([sessionId])
   @@map("channel_links")
+}
+
+// Latest end-to-end-encrypted config snapshot pushed by a user's desktop for
+// their cloud device (API keys today; MCP credentials later). Hosted is a
+// dumb relay + mailbox: the ciphertext is AES-256-GCM under a sync secret
+// that ONLY the desktop and the cloud container hold (established inside the
+// encrypted pairing payload — see services/cloud/pairingCrypto.ts). Hosted
+// can never decrypt it. Only the newest version is kept; the cloud applies a
+// snapshot only when version > its local version, so a stale redelivery can
+// never roll keys back.
+model CloudDeviceConfig {
+  cruxUserId  String   @id @map("crux_user_id")
+  ciphertext  String                              // "iv:tag:ciphertext" (base64 parts)
+  version     BigInt                              // monotonic, Date.now() on the desktop
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("cloud_device_configs")
 }
 
 // Per-Crux-user bot credentials for Telegram/Discord. Each user supplies

@@ -1,38 +1,63 @@
 // routes/channels/bridge.ts
-// Wire between hosted bot adapters and the user's local Crux app.
+// Wire between hosted bot adapters and the user's devices (desktop + cloud).
 //
-//   GET  /api/channels/bridge/subscribe — long-poll SSE. The local app opens
-//        this on startup with its bearer JWT; hosted streams every channel
-//        message destined for that user as a single event each.
+//   GET  /api/channels/bridge/subscribe — long-poll SSE. A device opens this
+//        on startup with its bearer JWT; hosted streams every channel
+//        message routed to that device as a single event each. The device
+//        kind (desktop|cloud) comes from the JWT's `device` claim, so both
+//        kinds can be subscribed at once — that coexistence is the failover.
 //
-//   POST /api/channels/bridge/reply — local app posts the reply (text /
-//        typing indicator / menu / file) and hosted dispatches via the real
-//        bot adapter currently connected to Discord/Telegram/WhatsApp.
+//   POST /api/channels/bridge/reply — device posts the reply (text / typing
+//        indicator / menu / file) and hosted dispatches via the real bot
+//        adapter currently connected to Discord/Telegram/WhatsApp.
 //
-// Authentication on both routes: the hosted JWT issued by /api/local-token/issue.
-// Same primitive as routes/mcp/drain.ts — local backends never carry the
-// better-auth session cookie.
+//   POST /api/channels/bridge/ack — claim ownership of a delivery before
+//        processing it. { owner: false } → the message was re-routed while
+//        in flight; the device must drop it. This is what makes failover
+//        exactly-once even when a zombie socket received the event too.
+//
+//   POST /api/channels/bridge/offline — best-effort goodbye beacon. The
+//        desktop fires this during graceful shutdown so failover to cloud is
+//        instant instead of waiting for the socket to die (~heartbeat).
+//
+//   POST /api/channels/bridge/catalog — device pushes its project + session
+//        lists so /projects and /sessions over a channel can render a merged
+//        🖥/☁️ menu without a bridge round-trip.
+//
+// Authentication on all routes: the hosted JWT issued by /api/local-token/issue
+// (desktop) or /api/cloud/pairing/claim (cloud). Same primitive as
+// routes/mcp/drain.ts — devices never carry the better-auth session cookie.
 
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { verifyLocalToken } from '../../auth/jwtKeys.js';
+import { verifyLocalToken, type LocalTokenClaims } from '../../auth/jwtKeys.js';
 import {
   drainChannelMessages,
   subscribeChannelDeliveries,
   evictSubscribersForUser,
   getSubscriberRegistry,
+  registerDeviceEventSender,
+  ackDelivery,
+  getPresence,
   type BridgedChannelMessage,
 } from '../../services/channels/bridgeQueue.js';
+import { setDeviceCatalog, clearDeviceCatalog } from '../../services/channels/catalogRegistry.js';
 import { getAdapter } from '../../channels/channelRouter.js';
 import { getLinkedDiscordByCruxUser } from '../../services/storage/channelLinks.js';
 import { getLinkedTelegramByCruxUser } from '../../services/storage/channelLinks.js';
 import { getUsersForCruxUser } from '../../channels/pairingStore.js';
+import { prisma } from '../../lib/prisma.js';
 import { rl } from '../../middleware/rateLimit.js';
 import { createLogger } from '../../utils/logger.js';
+import type { DeviceKind } from '../../config/deviceKind.js';
 import type { ChannelType, MenuItem } from '../../types/channel.js';
 
 const log = createLogger('CHAN-BRIDGE');
 
 const HEARTBEAT_INTERVAL_MS = 25_000;
+// Don't repeat the "desktop is back online" courtesy note more often than
+// this per user — flappy networks reconnect the SSE stream every few seconds
+// and the note must never become spam.
+const BACK_ONLINE_NOTE_THROTTLE_MS = 10 * 60 * 1000;
 
 const writeSse = (reply: FastifyReply, event: string, data: unknown): void => {
   reply.raw.write(`event: ${event}\n`);
@@ -47,24 +72,74 @@ const readBearer = (req: FastifyRequest): string | null => {
   return token;
 };
 
-const subscribeRoute = (req: FastifyRequest, reply: FastifyReply): void => {
+const authenticate = (req: FastifyRequest, reply: FastifyReply): LocalTokenClaims | null => {
   const token = readBearer(req);
   if (!token) {
     reply.code(401).send({ error: 'Bearer token required' });
-    return;
+    return null;
   }
   const claims = verifyLocalToken(token);
   if (!claims) {
     reply.code(401).send({ error: 'Invalid or expired token' });
-    return;
+    return null;
   }
-  const { userId } = claims;
+  return claims;
+};
 
-  // Latest-wins multi-device policy: a brand-new subscription evicts any prior
-  // listener for the same user. The previous device's SSE stream goes idle
-  // (no further messages); next message routes here. Keeps two desktops from
-  // both replying to the same DM.
-  evictSubscribersForUser(userId);
+const deviceOf = (claims: LocalTokenClaims): DeviceKind => (claims.device === 'cloud' ? 'cloud' : 'desktop');
+
+// ── "Desktop is back online" courtesy note ──
+// Fired when a desktop subscriber connects while one of the user's channel
+// conversations is pinned to cloud (i.e. cloud took over at some point). We
+// never force-switch routing — we just make sure the user KNOWS the desktop
+// option is back. Throttled hard; best-effort everywhere.
+const lastBackOnlineNote = new Map<string, number>();
+
+const maybeSendBackOnlineNote = async (cruxUserId: string): Promise<void> => {
+  const last = lastBackOnlineNote.get(cruxUserId) ?? 0;
+  if (Date.now() - last < BACK_ONLINE_NOTE_THROTTLE_MS) return;
+  // Only meaningful when the cloud device is actually carrying conversations.
+  if (!getPresence(cruxUserId).cloud) return;
+  const linked = await getUsersForCruxUser(cruxUserId);
+  const pinnedToCloud = linked.filter((u) => u.pinnedDevice === 'cloud' && u.status === 'approved');
+  if (pinnedToCloud.length === 0) return;
+  lastBackOnlineNote.set(cruxUserId, Date.now());
+  for (const user of pinnedToCloud) {
+    const adapter = getAdapter(cruxUserId, user.channelType);
+    if (!adapter) continue;
+    adapter.sendTextMessage(
+      user.channelUserId,
+      '🖥 Your desktop is back online. You\'re still talking to ☁️ Cloud — send /agent desktop anytime to switch.',
+    ).catch((err) => log.debug(`back-online note failed for ${user.channelType}:${user.channelUserId}: ${(err as Error)?.message}`));
+  }
+};
+
+// ── Cloud config catch-up ──
+// The desktop may have pushed new API keys while the cloud container was
+// offline (or hosted redeployed). On every cloud connect, hand it the latest
+// stored snapshot; the version check on the device makes redelivery harmless.
+const sendStoredConfigSnapshot = async (cruxUserId: string, reply: FastifyReply): Promise<void> => {
+  try {
+    const row = await prisma.cloudDeviceConfig.findUnique({ where: { cruxUserId } });
+    if (!row) return;
+    writeSse(reply, 'config_sync', { ciphertext: row.ciphertext, version: Number(row.version) });
+  } catch (err) {
+    log.warn(`config catch-up failed for ${cruxUserId}: ${(err as Error)?.message}`);
+  }
+};
+
+const subscribeRoute = (req: FastifyRequest, reply: FastifyReply): void => {
+  const claims = authenticate(req, reply);
+  if (!claims) return;
+  const { userId } = claims;
+  const kind = deviceOf(claims);
+  const features = { ack: /\back\b/.test(String((req.query as any)?.features ?? '')) };
+
+  // Latest-wins per (user, kind): a brand-new desktop subscription evicts the
+  // prior desktop listener but leaves a cloud one untouched (and vice versa).
+  // Two desktops still can't both reply to the same DM; a desktop + a cloud
+  // device coexisting is exactly what failover needs.
+  evictSubscribersForUser(userId, kind);
 
   reply.hijack();
 
@@ -75,19 +150,27 @@ const subscribeRoute = (req: FastifyRequest, reply: FastifyReply): void => {
     'X-Accel-Buffering': 'no',
   });
 
-  // Flush any deliveries that piled up during a brief disconnect.
-  for (const delivery of drainChannelMessages(userId)) {
+  // Flush any legacy-path deliveries that piled up during a brief disconnect.
+  for (const delivery of drainChannelMessages(userId, kind)) {
     writeSse(reply, 'channel_message', delivery);
   }
-  writeSse(reply, 'ready', { ts: Date.now() });
+  writeSse(reply, 'ready', { ts: Date.now(), device: kind });
 
-  const unsubscribe = subscribeChannelDeliveries(userId, (delivery: BridgedChannelMessage) => {
+  const unsubscribe = subscribeChannelDeliveries(userId, kind, features, (delivery: BridgedChannelMessage) => {
     try {
       writeSse(reply, 'channel_message', delivery);
     } catch (err) {
-      log.warn(`channel_message write failed for ${claims.slug}: ${(err as Error)?.message}`);
+      log.warn(`channel_message write failed for ${claims.slug}/${kind}: ${(err as Error)?.message}`);
     }
   });
+  const unregisterEvents = registerDeviceEventSender(userId, kind, (event, data) => {
+    writeSse(reply, event, data);
+  });
+
+  // Cloud device: catch up on any config (API keys) pushed while it was away.
+  if (kind === 'cloud') void sendStoredConfigSnapshot(userId, reply);
+  // Desktop device: let conversations that moved to cloud know it's back.
+  if (kind === 'desktop') void maybeSendBackOnlineNote(userId);
 
   const heartbeat = setInterval(() => {
     try { reply.raw.write(': hb\n\n'); } catch { /* socket closed */ }
@@ -96,12 +179,14 @@ const subscribeRoute = (req: FastifyRequest, reply: FastifyReply): void => {
   const teardown = () => {
     clearInterval(heartbeat);
     unsubscribe();
-    log.debug(`channel bridge stream closed for ${claims.slug}`);
+    unregisterEvents();
+    clearDeviceCatalog(userId, kind);
+    log.debug(`channel bridge stream closed for ${claims.slug}/${kind}`);
   };
   req.raw.on('close', teardown);
   req.raw.on('error', teardown);
 
-  log.info(`channel bridge stream open for ${claims.slug} (userId=${claims.userId})`);
+  log.info(`channel bridge stream open for ${claims.slug} (userId=${claims.userId} device=${kind} ack=${features.ack})`);
 };
 
 // ── Reply payloads ──
@@ -145,17 +230,8 @@ const ownsChannelUser = async (
 };
 
 const replyRoute = async (req: FastifyRequest, reply: FastifyReply): Promise<void> => {
-  const token = readBearer(req);
-  if (!token) {
-    reply.code(401).send({ error: 'Bearer token required' });
-    return;
-  }
-  const claims = verifyLocalToken(token);
-  if (!claims) {
-    log.warn('bridge reply: token verification failed');
-    reply.code(401).send({ error: 'Invalid or expired token' });
-    return;
-  }
+  const claims = authenticate(req, reply);
+  if (!claims) return;
 
   const body = req.body as ReplyBody | undefined;
   if (!body || typeof body !== 'object' || typeof body.kind !== 'string') {
@@ -237,28 +313,62 @@ const replyRoute = async (req: FastifyRequest, reply: FastifyReply): Promise<voi
   }
 };
 
+// ── Delivery ack ──
+// The consumer claims ownership BEFORE processing. { owner: false } means the
+// delivery was already re-routed (the device took too long — zombie socket,
+// machine froze) and the consumer must drop the message unprocessed.
+const ackRoute = (req: FastifyRequest, reply: FastifyReply): void => {
+  const claims = authenticate(req, reply);
+  if (!claims) return;
+  const deliveryId = (req.body as { deliveryId?: unknown } | undefined)?.deliveryId;
+  if (typeof deliveryId !== 'string' || !deliveryId) {
+    reply.code(400).send({ error: 'deliveryId required' });
+    return;
+  }
+  const result = ackDelivery(claims.userId, deviceOf(claims), deliveryId);
+  if (!result.owner) {
+    log.warn(`ack rejected for ${claims.slug}/${deviceOf(claims)} delivery=${deliveryId} (re-routed or unknown)`);
+  }
+  reply.send(result);
+};
+
+// ── Offline beacon ──
+// Best-effort goodbye fired during graceful shutdown (app quit, container
+// stop). Dropping the subscriber NOW means the next message fails over
+// instantly instead of after the ack timeout. Crashes and power cuts never
+// reach this — that's what the ack timeout is for.
+const offlineRoute = (req: FastifyRequest, reply: FastifyReply): void => {
+  const claims = authenticate(req, reply);
+  if (!claims) return;
+  const kind = deviceOf(claims);
+  evictSubscribersForUser(claims.userId, kind);
+  clearDeviceCatalog(claims.userId, kind);
+  log.info(`offline beacon from ${claims.slug}/${kind} - subscriber dropped`);
+  reply.send({ ok: true });
+};
+
+// ── Catalog push ──
+const catalogRoute = (req: FastifyRequest, reply: FastifyReply): void => {
+  const claims = authenticate(req, reply);
+  if (!claims) return;
+  setDeviceCatalog(claims.userId, deviceOf(claims), req.body);
+  reply.send({ ok: true });
+};
 
 // One-shot view of the bridge state for the calling user. Returns whether
 // THIS user's cruxUserId currently has a registered SSE listener on hosted —
 // the single fact needed to disentangle "app says offline but app is on".
 // Same JWT auth as subscribe/reply.
 const debugRoute = (req: FastifyRequest, reply: FastifyReply): void => {
-  const token = readBearer(req);
-  if (!token) {
-    reply.code(401).send({ error: 'Bearer token required' });
-    return;
-  }
-  const claims = verifyLocalToken(token);
-  if (!claims) {
-    reply.code(401).send({ error: 'Invalid or expired token' });
-    return;
-  }
+  const claims = authenticate(req, reply);
+  if (!claims) return;
   const registry = getSubscriberRegistry();
   const mine = registry.subscribers.find((s) => s.cruxUserId === claims.userId);
   reply.send({
     userId: claims.userId,
     slug: claims.slug,
     selfSubscribed: !!mine,
+    selfKinds: mine?.kinds ?? [],
     selfListenerCount: mine?.listenerCount ?? 0,
     totalSubscribers: registry.subscribers.length,
     subscribers: registry.subscribers,
@@ -269,5 +379,10 @@ const debugRoute = (req: FastifyRequest, reply: FastifyReply): void => {
 export const registerChannelBridgeRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/channels/bridge/subscribe', { config: { rateLimit: false } }, subscribeRoute);
   fastify.post('/api/channels/bridge/reply', { config: { rateLimit: rl('write') } }, replyRoute);
+  // Acks ride the message hot path — one per delivered DM — so they get the
+  // no-limit treatment subscribe has, not the write budget.
+  fastify.post('/api/channels/bridge/ack', { config: { rateLimit: false } }, ackRoute);
+  fastify.post('/api/channels/bridge/offline', { config: { rateLimit: rl('write') } }, offlineRoute);
+  fastify.post('/api/channels/bridge/catalog', { config: { rateLimit: rl('write') } }, catalogRoute);
   fastify.get('/api/channels/bridge/_debug', { config: { rateLimit: rl('read') } }, debugRoute);
 };

@@ -1,0 +1,112 @@
+# Dockerfile — Crux Cloud Agent
+# The user's self-hosted second device: the same local backend that runs
+# inside the Electron desktop app, headless on their Linux VPS, paired to
+# their account with a one-time code. Multi-arch (amd64 + arm64 — Oracle
+# Always Free ARM works).
+#
+# Build (from backend/):
+#   docker buildx build \
+#     --platform linux/amd64,linux/arm64 \
+#     --build-arg HOSTED_JWT_PUBLIC_KEY=<base64 RS256 PUBLIC pem> \
+#     -t ghcr.io/<org>/crux-cloud:latest --push .
+#
+# Run (on the user's VPS):
+#   docker run -d --name crux-cloud --restart=always \
+#     -v crux-data:/data \
+#     -e CRUX_PAIR_CODE=XXXX-XXXX-XXXX-XXXX \
+#     ghcr.io/<org>/crux-cloud:latest
+#
+# Code protection: every Crux bundle ships as V8 bytecode (.jsc) compiled in
+# the build stage with the SAME Node image the runtime uses — no readable
+# Crux source lands in any layer (same posture as the desktop installer).
+# Only the RS256 PUBLIC key is baked in; it can verify tokens, never forge.
+
+ARG NODE_VERSION=20.18.1
+
+# ── Stage 1: build — bundle + bytecode-compile ──────────────────────────────
+FROM node:${NODE_VERSION}-bookworm AS build
+WORKDIR /src
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
+  && rm -rf /var/lib/apt/lists/*
+COPY package.json package-lock.json ./
+COPY prisma ./prisma
+COPY scripts ./scripts
+RUN npm ci
+COPY . .
+ARG HOSTED_JWT_PUBLIC_KEY
+ENV HOSTED_JWT_PUBLIC_KEY=${HOSTED_JWT_PUBLIC_KEY}
+RUN npm run build:local && node docker/compile-bytecode.cjs
+
+# ── Stage 2: runtime node_modules — ONLY the bundle's externals + loader ────
+# (better-sqlite3 / ffprobe-static ship native binaries the bundle can't
+# inline; bytenode loads the .jsc). Versions are lifted from the real
+# package.json so they stay in lockstep without a second manifest.
+FROM node:${NODE_VERSION}-bookworm AS deps
+WORKDIR /deps
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
+  && rm -rf /var/lib/apt/lists/*
+COPY package.json /tmp/full-package.json
+RUN node -e "\
+  const p = require('/tmp/full-package.json'); \
+  const keep = ['better-sqlite3', 'ffprobe-static', 'bytenode']; \
+  const deps = Object.fromEntries(keep.map(k => [k, p.dependencies[k]]).filter(([,v]) => v)); \
+  require('fs').writeFileSync('package.json', JSON.stringify({ name: 'crux-cloud-runtime', private: true, dependencies: deps }, null, 2));" \
+  && npm install --omit=dev --no-audit --no-fund
+
+# ── Stage 3: opencode binary for the target arch ─────────────────────────────
+FROM debian:bookworm-slim AS opencode
+ARG TARGETARCH
+ARG OPENCODE_REPO=anomalyco/opencode
+ARG OPENCODE_TAG=v1.14.25
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates unzip \
+  && rm -rf /var/lib/apt/lists/*
+RUN ARCH=$([ "$TARGETARCH" = "arm64" ] && echo arm64 || echo x64) \
+  && curl -fsSL -o /tmp/opencode.zip \
+     "https://github.com/${OPENCODE_REPO}/releases/download/${OPENCODE_TAG}/opencode-linux-${ARCH}.zip" \
+  && mkdir -p /opt/opencode \
+  && unzip -o /tmp/opencode.zip -d /opt/opencode \
+  && chmod +x /opt/opencode/opencode \
+  && rm /tmp/opencode.zip
+
+# ── Stage 4: runtime ─────────────────────────────────────────────────────────
+FROM node:${NODE_VERSION}-bookworm-slim
+# git + ripgrep: opencode's bread and butter inside project folders.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git ripgrep \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+# PROJECT_ROOT resolution walks up to the nearest package.json — this marker
+# anchors /app exactly like backend/ is anchored in dev and in the installer.
+RUN echo '{"name":"crux-cloud","private":true}' > package.json
+
+COPY --from=deps /deps/node_modules ./node_modules
+COPY --from=build /src/dist-local/server.jsc ./dist-local/server.jsc
+COPY --from=build /src/docker/start.cjs ./start.cjs
+# Runtime resources the backend resolves via PROJECT_ROOT (same layout as the
+# desktop install): agent definitions, bundled skills, the opencode plugin
+# (obfuscated bundle), and the google-workspace MCP (bytecode + loader).
+COPY --from=build /src/.agents ./.agents
+COPY --from=build /src/skills ./skills
+COPY --from=build /src/templates ./templates
+COPY --from=build /src/custom-plugin/custom-tools.bundle.mjs ./custom-plugin/custom-tools.bundle.mjs
+COPY --from=build /src/google-workspace/dist ./google-workspace/dist
+COPY --from=opencode /opt/opencode /opt/opencode
+
+ENV NODE_ENV=production \
+    CRUX_RUNTIME=local \
+    CRUX_DEVICE_KIND=cloud \
+    CRUX_HOSTED_URL=https://api.crux.org.in \
+    CRUX_DATA_DIR=/data \
+    CRUX_OPENCODE_PATH=/opt/opencode/opencode \
+    CRUX_BACKEND_PORT=47561
+
+# Everything user-specific lives here: SQLite, models.json (synced keys),
+# device identity, project folders the agent creates.
+VOLUME /data
+
+# The backend binds 127.0.0.1 only (opencode callbacks) — nothing is, or
+# should be, exposed; the container reaches OUT to hosted over SSE. No ports.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:47561/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+ENTRYPOINT ["node", "start.cjs"]

@@ -3,21 +3,27 @@
 // (/api/channels/bridge/subscribe) and feeds them into the local channel
 // pipeline via channelRouter.enqueueBridgedMessage.
 //
-// This is the local half of the bridge. Hosted bot adapters receive a
-// Discord/Telegram/WhatsApp DM, look up which Crux user it belongs to, and
-// push it to a per-user queue. The user's local Crux app is subscribed
-// here, picks up the event, runs the AI pipeline against the user's actual
-// files / API keys / opencode session, and POSTs the response back via
-// RemoteChannelAdapter (which hits /api/channels/bridge/reply).
+// This is the device half of the bridge — it runs identically on the
+// desktop (Electron) and the cloud container (Docker on the user's VPS);
+// hosted tells the two apart by the `device` claim in the JWT.
+//
+// Delivery acks: we subscribe with ?features=ack, so every channel_message
+// carries a deliveryId that must be claimed via POST /bridge/ack BEFORE
+// processing. { owner: false } (or a failed ack call) means hosted already
+// re-routed the message to the other device — drop it unprocessed. This is
+// what keeps a desktop+cloud pair from ever double-replying to one DM.
 //
 // Lifecycle / reconnect / token rotation logic mirrors localOauthDrain.ts
 // intentionally — same primitive, just a different SSE stream and event
 // shape. Keep the two in sync if you change one.
 
-import { onBootstrapTokenChange } from '../../auth/localTokenValidator.js';
+import { onBootstrapTokenChange, getBootstrapToken } from '../../auth/localTokenValidator.js';
 import { verifyLocalToken } from '../../auth/jwtKeys.js';
 import { HOSTED_URL } from '../../config/hostedUrl.js';
+import { isCloudDevice } from '../../config/deviceKind.js';
 import { enqueueBridgedMessage } from '../../channels/channelRouter.js';
+import { schedulePushCatalog, startCatalogPush, stopCatalogPush } from '../cloud/catalogPush.js';
+import { applyConfigSync } from '../cloud/deviceSync.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import type { ChannelMessage } from '../../types/channel.js';
 
@@ -25,17 +31,24 @@ const log = createLogger('CHAN-BRIDGE-LOCAL');
 
 const INITIAL_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
+const OFFLINE_BEACON_TIMEOUT_MS = 1_500;
+// Re-push the catalog shortly after each handled message — session titles /
+// updatedAt change as conversations run.
+const POST_MESSAGE_CATALOG_DELAY_MS = 30_000;
 
 interface BridgeEvent {
   cruxUserId: string;
   username: string;
   msg: ChannelMessage;
+  deliveryId?: string;
 }
 
 let abortController: AbortController | null = null;
 let backoffMs = INITIAL_BACKOFF_MS;
 let active = false;
 let currentToken: string | null = null;
+
+const hostedUrl = (p: string): string => `${HOSTED_URL.replace(/\/$/, '')}${p}`;
 
 const parseSseChunk = (
   buffer: string,
@@ -56,6 +69,50 @@ const parseSseChunk = (
   return incomplete;
 };
 
+// ── Delivery ack ──
+// Fail-closed: if the ack call itself fails we DROP the message — hosted's
+// ack timer is already running and will re-route it; processing without a
+// confirmed claim risks a double reply from the other device.
+const claimDelivery = async (token: string, deliveryId: string): Promise<boolean> => {
+  try {
+    const response = await fetch(hostedUrl('/api/channels/bridge/ack'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ deliveryId }),
+    });
+    if (!response.ok) return false;
+    const body = await response.json() as { owner?: boolean };
+    return body.owner === true;
+  } catch (err) {
+    log.warn(`ack failed for delivery=${deliveryId}: ${errMsg(err)} - dropping (hosted will re-route)`);
+    return false;
+  }
+};
+
+const handleChannelMessage = (token: string, delivery: BridgeEvent): void => {
+  const tag = `[${delivery.msg.channelType}:${delivery.msg.rawMessageId}]`;
+  log.info(`SSE channel_message ${tag} from ${delivery.username} (cruxUser=${delivery.cruxUserId})`);
+
+  const process = () => {
+    enqueueBridgedMessage(delivery.msg, delivery.cruxUserId, delivery.username);
+    // Session list likely changes after this message — refresh the catalog.
+    schedulePushCatalog(POST_MESSAGE_CATALOG_DELAY_MS);
+  };
+
+  if (!delivery.deliveryId) {
+    // Hosted predates acks (mid-deploy window) — legacy fire-and-forget.
+    process();
+    return;
+  }
+  void claimDelivery(token, delivery.deliveryId).then((owner) => {
+    if (!owner) {
+      log.warn(`${tag} ownership denied (re-routed to the other device) - dropping`);
+      return;
+    }
+    process();
+  });
+};
+
 const consumeStream = async (token: string): Promise<void> => {
   const claims = verifyLocalToken(token);
   if (!claims) {
@@ -64,8 +121,8 @@ const consumeStream = async (token: string): Promise<void> => {
   }
 
   abortController = new AbortController();
-  const url = `${HOSTED_URL.replace(/\/$/, '')}/api/channels/bridge/subscribe`;
-  log.info(`opening channel bridge stream → ${url} as ${claims.slug} (userId=${claims.userId})`);
+  const url = hostedUrl('/api/channels/bridge/subscribe?features=ack');
+  log.info(`opening channel bridge stream → ${url} as ${claims.slug} (userId=${claims.userId} device=${claims.device ?? 'desktop'})`);
 
   const response = await fetch(url, {
     method: 'GET',
@@ -94,18 +151,25 @@ const consumeStream = async (token: string): Promise<void> => {
       buffer = parseSseChunk(buffer, (event, data) => {
         if (event === 'channel_message') {
           try {
-            const delivery: BridgeEvent = JSON.parse(data);
-            log.info(`SSE channel_message [${delivery.msg.channelType}:${delivery.msg.rawMessageId}] from ${delivery.username} (cruxUser=${delivery.cruxUserId})`);
-            // Restore Buffer instance if a fileAttachment came along — JSON
-            // serialized it as base64 (or {type: 'Buffer', data: [...]}).
-            // For the v0 wire format we don't relay binary inbound media yet,
-            // so this is a no-op guard for the typical text path.
-            enqueueBridgedMessage(delivery.msg, delivery.cruxUserId, delivery.username);
+            handleChannelMessage(token, JSON.parse(data) as BridgeEvent);
           } catch (err) {
             log.error(`failed to parse channel_message event: ${(err as Error)?.message}`);
           }
+        } else if (event === 'config_sync') {
+          // Desktop → hosted → here: E2E-encrypted API-key snapshot. Only
+          // the cloud device applies these (the desktop IS the source).
+          if (isCloudDevice()) {
+            try {
+              applyConfigSync(JSON.parse(data));
+            } catch (err) {
+              log.error(`failed to handle config_sync event: ${errMsg(err)}`);
+            }
+          }
         } else if (event === 'ready') {
           log.info('channel bridge stream ready (hosted accepted subscription)');
+          // Fresh subscription — hosted dropped our previous catalog with the
+          // old connection; push the current one.
+          schedulePushCatalog();
         }
       });
     }
@@ -136,6 +200,7 @@ const runConsumerLoop = async (token: string): Promise<void> => {
 export const startChannelBridgeConsumer = (): void => {
   if (active) return;
   active = true;
+  startCatalogPush();
 
   onBootstrapTokenChange((token) => {
     currentToken = token;
@@ -152,8 +217,31 @@ export const startChannelBridgeConsumer = (): void => {
 
 export const stopChannelBridgeConsumer = (): void => {
   active = false;
+  stopCatalogPush();
   if (abortController) {
     try { abortController.abort(); } catch { /* already aborted */ }
     abortController = null;
+  }
+};
+
+/**
+ * Best-effort "going offline" beacon, fired during graceful shutdown (app
+ * quit / container stop). Hosted drops this device's subscriber immediately
+ * so the next channel message fails over with zero wait instead of riding
+ * the ack timeout. Hard-capped — shutdown must never hang on the network.
+ */
+export const sendOfflineBeacon = async (): Promise<void> => {
+  const token = getBootstrapToken();
+  if (!token) return;
+  try {
+    await fetch(hostedUrl('/api/channels/bridge/offline'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: '{}',
+      signal: AbortSignal.timeout(OFFLINE_BEACON_TIMEOUT_MS),
+    });
+    log.info('offline beacon sent');
+  } catch {
+    /* hosted will notice via the dropped socket / ack timeout instead */
   }
 };

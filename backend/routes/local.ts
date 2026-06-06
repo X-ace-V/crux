@@ -109,10 +109,14 @@ import {
   putSettingsProfileRoute,
 } from './settingsProfile.js';
 import { getDailyActivityRoute } from './activity.js';
+import { registerCloudDeviceLocalRoutes } from './cloudDevice.js';
 
 export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   // SSE — rate limiting handled inside the handler (connection-based, not request-based)
   fastify.get('/api/events', { config: { rateLimit: false } }, eventsRoute);
+
+  // ── Cloud device (pairing code generation + status, desktop-side) ──
+  registerCloudDeviceLocalRoutes(fastify);
 
   // ── Heavy Tier ──
   // Crux Pro gate for these routes (start-session, init, chat, resume) runs

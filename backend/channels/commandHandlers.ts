@@ -92,6 +92,7 @@ export const executeCommand = async (
         { id: 'cmd:current', title: 'Current', description: 'Current provider & model' },
         { id: 'cmd:mcp list', title: 'MCP', description: 'Connect an MCP' },
         { id: 'cmd:status', title: 'Status', description: 'Session info' },
+        { id: 'cmd:agent', title: 'Agent Device', description: 'Desktop or cloud' },
         { id: 'cmd:cancel', title: 'Cancel', description: 'Cancel queued messages' },
         { id: 'cmd:session new', title: 'New Session', description: 'Start new session' },
         { id: 'cmd:exit', title: 'Exit', description: 'Exit current session' },
@@ -159,6 +160,18 @@ export const executeCommand = async (
     case 'model':
       await handleModelCommand(cmd, msg, adapter, ctx);
       break;
+
+    case 'agent': {
+      // Device routing is decided on HOSTED (hostedDeviceRouting.ts) before a
+      // message ever crosses the bridge — when /agent lands on a device, the
+      // pin already moved (menu-pick wrapper) or we're in the dev unified
+      // runtime where there's only one process. Either way: acknowledge, no-op.
+      await adapter.sendTextMessage(
+        msg.channelUserId,
+        'Device routing is handled before messages reach this agent — you\'re already talking to it. Send /agent on its own to see device status.',
+      );
+      break;
+    }
 
     case 'session': {
       if (cmd.subcommand === 'new') {

@@ -41,6 +41,7 @@ import { sendCreatedFiles } from './responseHelpers.js';
 import { setCleanupSessionQueue, resolveSlug, seedSlugCache } from './sessionHelpers.js';
 import { isExplicitHostedRuntime } from '../config/runtime.js';
 import { enqueueChannelMessage, getSubscriberRegistry } from '../services/channels/bridgeQueue.js';
+import { interceptHostedCommand, recordStickyPin, noticeFailover, offlineNoticeText } from './hostedDeviceRouting.js';
 import type {
   ChannelAdapter,
   ChannelMessage,
@@ -430,15 +431,50 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   // ── Production split-runtime fork ──
   // When this process is the hosted-only half (CRUX_RUNTIME=hosted on Render),
   // we don't have the user's files / API keys / opencode session — those live
-  // on their laptop. Bridge the message to local for processing instead. If
-  // the laptop isn't online (no SSE subscriber), tell the user via the bot
-  // adapter and stop. In dev (CRUX_RUNTIME unset → unified process) we fall
-  // through to in-process routeApprovedMessage like before.
+  // on a device the user owns: their desktop and/or their self-hosted cloud
+  // container. Bridge the message to ONE of them for processing. If neither
+  // is online (no SSE subscriber), tell the user via the bot adapter and
+  // stop. In dev (CRUX_RUNTIME unset → unified process) we fall through to
+  // in-process routeApprovedMessage like before.
   if (isExplicitHostedRuntime() && channelUser?.cruxUserId) {
-    const { delivered } = enqueueChannelMessage(channelUser.cruxUserId, slug, msg);
+    // Device-routing commands (/agent) and merged catalog menus (/projects,
+    // /sessions) are answered from hosted itself — no bridge round-trip. A
+    // menu pick comes back as `/agent <kind> /<command>`: the pin is set here
+    // and the wrapped command continues to the chosen device below.
+    const intercept = await interceptHostedCommand(msg, adapter, channelUser);
+    if (intercept.handled) {
+      log.info(`${tag} handled on hosted (device routing / merged catalog)`);
+      return;
+    }
+    if (intercept.rewrittenText) {
+      msg = { ...msg, text: intercept.rewrittenText, isCommand: true };
+    }
+
+    const pinned = intercept.pinnedOverride ?? channelUser.pinnedDevice ?? null;
+    const routedMsg = msg;
+    const { delivered, target } = enqueueChannelMessage(channelUser.cruxUserId, slug, routedMsg, {
+      pinned,
+      // Ack timeout fired seconds after delivery and the message moved to the
+      // other device: keep the pin honest and tell the user what happened —
+      // they decide if/when to switch back (we never force-switch).
+      onRerouted: (from, to) => {
+        recordStickyPin(channelUser, to);
+        noticeFailover(adapter, routedMsg, from, to);
+      },
+      // Ack timeout fired and NO other device was online — surfaces after the
+      // synchronous delivered:false window, so it sends its own notice.
+      onUndeliverable: () => {
+        adapter.sendTextMessage(routedMsg.channelUserId, offlineNoticeText())
+          .catch((err) => log.warn(`offline-notice send failed: ${(err as Error)?.message}`));
+      },
+    });
     if (delivered) {
-      log.info(`${tag} bridged → local SSE listener for ${slug}`);
-    return;
+      log.info(`${tag} bridged → ${target} SSE listener for ${slug}`);
+      // Sticky routing: the conversation follows the device that actually got
+      // the message. A device coming back online never steals it back — only
+      // the user (via /agent) or a failover moves the pin.
+      if (target) recordStickyPin(channelUser, target);
+      return;
     }
     // Print the cruxUserId we tried to deliver to AND the cruxUserIds that ARE
     // currently subscribed. If our target is missing entirely → SSE consumer
@@ -452,7 +488,7 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
     );
     await adapter.sendTextMessage(
       msg.channelUserId,
-      'Your Crux desktop app is offline. Open Crux on your computer and try again.',
+      offlineNoticeText(),
     ).catch((err) => log.warn(`offline-notice send failed: ${(err as Error)?.message}`));
     return;
   }

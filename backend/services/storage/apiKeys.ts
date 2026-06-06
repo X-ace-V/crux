@@ -59,6 +59,21 @@ const saveModels = (data: ModelsData, userId?: string): void => {
   modelsCache.delete(userId || '__global__');
 };
 
+// Fired after any user-initiated key write (save/delete) so the desktop can
+// sync the snapshot to the user's cloud device. Registered at startup by
+// server-local.ts (desktop only) — a plain callback instead of an import so
+// this storage module stays free of cloud/network dependencies (and cycles).
+type KeysChangedListener = (userId?: string) => void;
+let keysChangedListener: KeysChangedListener | null = null;
+
+export const setApiKeysChangedListener = (listener: KeysChangedListener | null): void => {
+  keysChangedListener = listener;
+};
+
+const notifyKeysChanged = (userId?: string): void => {
+  try { keysChangedListener?.(userId); } catch { /* sync must never break key saves */ }
+};
+
 export const isValidProvider = (id: string): id is ProviderId => {
   return VALID_PROVIDERS.includes(id as ProviderId);
 };
@@ -89,6 +104,7 @@ export const saveProviderKey = (providerId: string, apiKey: string, userId?: str
   };
   saveModels(data, userId);
   log.info(`Saved key for ${providerId}`);
+  notifyKeysChanged(userId);
 };
 
 export const deleteProviderKey = (providerId: string, userId?: string): boolean => {
@@ -97,7 +113,33 @@ export const deleteProviderKey = (providerId: string, userId?: string): boolean 
   delete data[providerId];
   saveModels(data, userId);
   log.info(`Deleted key for ${providerId}`);
+  notifyKeysChanged(userId);
   return true;
+};
+
+/** Raw models.json snapshot — used to build cloud-sync payloads. */
+export const getModelsSnapshot = (userId?: string): ModelsData => {
+  return { ...loadModels(userId) };
+};
+
+/**
+ * Full-replace models.json from a synced snapshot (cloud device applying a
+ * config_sync). Unknown provider ids are dropped; deletions happen naturally
+ * because the snapshot is the entire desired state. Deliberately does NOT
+ * fire the change listener — the desktop is the single writer and echoing a
+ * synced snapshot back out would loop.
+ */
+export const replaceAllProviderKeys = (
+  models: Record<string, { apiKey?: string; savedAt?: string }>,
+  userId?: string,
+): void => {
+  const data: ModelsData = {};
+  for (const [id, value] of Object.entries(models ?? {})) {
+    if (!isValidProvider(id) || !value?.apiKey) continue;
+    data[id] = { apiKey: value.apiKey, savedAt: value.savedAt || new Date().toISOString() };
+  }
+  saveModels(data, userId);
+  log.info(`Replaced provider keys from sync (${Object.keys(data).length} provider(s))`);
 };
 
 export const getAllProviderKeys = (userId?: string): Array<{ id: string; apiKey: string }> => {

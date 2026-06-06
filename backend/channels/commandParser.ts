@@ -4,7 +4,7 @@
 import type { ParsedCommand } from '../types/channel.js';
 import { getRegisteredProjects, type RegisteredProject } from '../services/skills/projectRegistry.js';
 
-const KNOWN_COMMANDS = ['start', 'help', 'status', 'mcp', 'model', 'provider', 'current', 'session', 'projects', 'sessions', 'continue', 'exit', 'cancel'];
+const KNOWN_COMMANDS = ['start', 'help', 'status', 'mcp', 'model', 'provider', 'current', 'session', 'projects', 'sessions', 'continue', 'exit', 'cancel', 'agent'];
 
 // Also matches dynamic project-name commands (e.g. /my-app) beyond the static
 // KNOWN_COMMANDS list. The slug is required for project matching — the
@@ -43,6 +43,7 @@ export const generateHelpText = (): string => {
     '/<folder-name> - Open a project session',
     '/sessions - List 10 most recent sessions',
     '/continue <title> - Resume a session (fuzzy match)',
+    '/agent [desktop|cloud] - Show or switch the device answering you',
     '/exit - Exit current session',
     '/mcp <name> - Connect an MCP (or "list")',
     '/provider [name] - Switch AI provider',

@@ -21,6 +21,13 @@ import { NODE_ENV, LOG_LEVEL, APP_VERSION } from './config/env.js';
 
 // Force runtime flag so routes/index.ts classifyRuntime() picks the right set
 // even if Electron forgot to set the env var (belt + suspenders).
+// NOTE: the cloud container also runs THIS entry with CRUX_RUNTIME=local —
+// it IS a local backend, just headless on a Linux VPS. What differs is the
+// DEVICE KIND (CRUX_DEVICE_KIND=cloud, set by the Docker image): no Chrome
+// extension bridge, ENCRYPTION_KEY self-generated instead of Electron-
+// injected, and the bootstrap token comes from cloud pairing instead of the
+// renderer's set-token call. Everything else — SQLite, opencode sessions,
+// channels bridge consumer, projects — is byte-for-byte the same code.
 process.env.CRUX_RUNTIME = 'local';
 
 // NOTE: the analytics forwarder is dynamically imported at the top of main()
@@ -46,7 +53,11 @@ import { stopAllSessions, sweepStaleOpencodePorts, startPortReconciler, stopPort
 import { startMemoryMaintenance, stopMemoryMaintenance } from './services/ai/memoryMaintenance.js';
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 import { startLocalOauthDrain, stopLocalOauthDrain } from './services/mcp/localOauthDrain.js';
-import { startChannelBridgeConsumer, stopChannelBridgeConsumer } from './services/channels/bridgeConsumer.js';
+import { startChannelBridgeConsumer, stopChannelBridgeConsumer, sendOfflineBeacon } from './services/channels/bridgeConsumer.js';
+import { isCloudDevice, getDeviceKind } from './config/deviceKind.js';
+import { prepareCloudEnvironment, activateCloudDevice, deactivateCloudDevice } from './services/cloud/cloudBootstrap.js';
+import { notifyApiKeysChanged } from './services/cloud/deviceSync.js';
+import { setApiKeysChangedListener } from './services/storage/apiKeys.js';
 import { registerAdapter } from './channels/channelRouter.js';
 import { RemoteChannelAdapter } from './channels/remoteAdapter.js';
 import { getBootstrapToken } from './auth/localTokenValidator.js';
@@ -244,6 +255,9 @@ warmUpLiveAssist();
 // Electron passes ENCRYPTION_KEY via env (per-install key from safeStorage —
 // see frontend/electron/encryption-key.js in C17). ensureEncryptionKey still
 // requires it to be present in the environment; fail fast if not.
+// The cloud container has no Electron — it generates the key once and
+// persists it in the data volume (prepareCloudEnvironment) before the check.
+if (isCloudDevice()) prepareCloudEnvironment();
 ensureEncryptionKey();
 ensureCruxRootDir();
 loadMCPAuthConfigs();
@@ -285,6 +299,13 @@ registerAdapter(new RemoteChannelAdapter({ channelType: 'telegram', ...remoteAda
 registerAdapter(new RemoteChannelAdapter({ channelType: 'whatsapp', ...remoteAdapterOpts }));
 startChannelBridgeConsumer();
 
+// Desktop owns the API keys — any save/delete pushes an E2E-encrypted
+// snapshot to the user's cloud device (no-op until they pair one). The cloud
+// device is a receiver, never a sender, so it skips the listener entirely.
+if (!isCloudDevice()) {
+  setApiKeysChangedListener((username) => notifyApiKeysChanged(username));
+}
+
 setLoggerErrorHandler((err, ctx) => {
   errorTracker.capture(err, { route: ctx.tag });
 });
@@ -303,6 +324,12 @@ const gracefulShutdown = async (signal: string) => {
   shuttingDown = true;
   log.startup(`Received ${signal}, shutting down...`);
   event.record('server.stopped', { signal });
+  // Tell hosted we're going offline BEFORE tearing anything down — the next
+  // channel message then fails over to the user's other device instantly
+  // instead of riding the ack timeout. Hard-capped at ~1.5s; never blocks
+  // shutdown on a dead network.
+  await sendOfflineBeacon();
+  deactivateCloudDevice();
   stopPortReconciler();
   stopMemoryMaintenance();
   stopLocalOauthDrain();
@@ -352,7 +379,7 @@ process.on('unhandledRejection', (reason) => {
 // ── Start Server ──
 const printStartupBanner = (): void => {
   log.startup('────────────────────────────────────');
-  log.startup(' Crux Backend (LOCAL)');
+  log.startup(` Crux Backend (LOCAL / ${getDeviceKind().toUpperCase()})`);
   log.startup(` Mode:      ${NODE_ENV}`);
   log.startup(` Log level: ${LOG_LEVEL}`);
   log.startup(` Version:   ${APP_VERSION}`);
@@ -376,10 +403,24 @@ try {
   // Pre-register the mcp-chrome-bridge native messaging host on boot so the
   // first browser-extension chat doesn't pay the ~15s registration cost on
   // the cold path. Best-effort: a failure here only means the first prompt
-  // does the registration lazily, same as before.
-  void import('./services/mcp/chromeBridge.js')
-    .then((m) => m.startChromeBridge())
-    .catch((err) => log.warn('chrome-bridge pre-register failed:', err?.message || err));
+  // does the registration lazily, same as before. Desktop-only: the cloud
+  // container has no Chrome and no native-messaging host to register
+  // (browser control stays a desktop feature for now).
+  if (!isCloudDevice()) {
+    void import('./services/mcp/chromeBridge.js')
+      .then((m) => m.startChromeBridge())
+      .catch((err) => log.warn('chrome-bridge pre-register failed:', err?.message || err));
+  }
+
+  // Cloud container: redeem the pairing code / restore the stored device
+  // identity, then install the JWT as the bootstrap token — that single call
+  // is what lights up the bridge consumer, OAuth drain and analytics
+  // forwarder, exactly like Electron's set-token does on desktop.
+  if (isCloudDevice()) {
+    void activateCloudDevice().then((ok) => {
+      if (ok) log.startup('Cloud device active - channels will route here when the desktop is offline');
+    }).catch((err) => log.error('cloud device activation failed:', err?.message || err));
+  }
 
   onUserActivated((username) => {
     // First-login per-user catch-up runs on demand in the hosted entry too;

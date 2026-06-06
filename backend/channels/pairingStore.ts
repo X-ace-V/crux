@@ -48,6 +48,7 @@ const toChannelUserFromPrisma = (row: any): ChannelUser => ({
   cruxUserId: row.cruxUserId || null,
   createdAt: new Date(row.createdAt).getTime(),
   lastMessageAt: new Date(row.lastMessageAt).getTime(),
+  pinnedDevice: row.pinnedDevice === 'cloud' || row.pinnedDevice === 'desktop' ? row.pinnedDevice : null,
 });
 
 const toChannelUserFromSqlite = (row: ChannelPairingRow): ChannelUser => ({
@@ -154,6 +155,34 @@ export const ensureApprovedUser = async (
     },
   });
   return toChannelUserFromPrisma(row);
+};
+
+// ── Device Pinning (hosted only) ──
+
+/**
+ * Persist the sticky routing pin for one channel conversation. Hosted-only:
+ * routing happens before the bridge, so the local SQLite never needs this.
+ * No-op on local runtime (defensive — callers are already hosted-gated).
+ */
+export const setPinnedDevice = async (
+  channelType: ChannelType,
+  channelUserId: string,
+  device: 'desktop' | 'cloud' | null,
+): Promise<void> => {
+  if (isLocalRuntime()) return;
+  try {
+    await prisma.channelLink.update({
+      where: { channelType_channelUserId: { channelType, channelUserId } },
+      data: { pinnedDevice: device },
+    });
+    invalidateUserCache(channelType, channelUserId);
+  } catch (err) {
+    if ((err as { code?: string })?.code === PRISMA_RECORD_NOT_FOUND) {
+      log.warn(`setPinnedDevice: no channelLink row for ${channelType}:${channelUserId}`);
+      return;
+    }
+    throw err;
+  }
 };
 
 // ── Session Binding ──

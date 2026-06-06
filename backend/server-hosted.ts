@@ -100,6 +100,15 @@ const isMcpOauthDrainRoute = (requestUrl: string): boolean => {
   return requestUrl === '/api/mcp/oauth/drain' || requestUrl.startsWith('/api/mcp/oauth/drain?');
 };
 
+// Cloud-device endpoints (pairing register/claim, token refresh, config
+// push). Same primitive as the channel bridge: the handlers verify a
+// hosted-issued JWT bearer themselves — except pairing/claim, which is
+// authenticated by the pairing-code hash it carries (the code is the
+// capability; hosted only ever stores its hash).
+const isCloudDeviceRoute = (requestUrl: string): boolean => {
+  return requestUrl.startsWith('/api/cloud/');
+};
+
 const isAnalyticsIngestRoute = (requestUrl: string): boolean => {
   return requestUrl === '/api/analytics/events'
     || requestUrl.startsWith('/api/analytics/events?')
@@ -142,6 +151,7 @@ const shouldRequireApiAuth = (requestUrl: string): boolean => {
   if (isMcpOauthCallbackRoute(requestUrl)) return false;
   if (isChannelOauthCallbackRoute(requestUrl)) return false; // discord.com → us, no cookie; state param authenticates
   if (isChannelBridgeRoute(requestUrl)) return false; // local backend uses Bearer JWT
+  if (isCloudDeviceRoute(requestUrl)) return false;  // device JWT / pairing-code hash, verified in handlers
   if (isMcpOauthDrainRoute(requestUrl)) return false; // local backend uses Bearer JWT, not session cookie
   if (isAnalyticsIngestRoute(requestUrl)) return false; // same - local forwarder uses Bearer JWT
   if (isInternalRoute(requestUrl)) return false;     // localhost-only, called by opencode plugin subprocess

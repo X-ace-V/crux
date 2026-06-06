@@ -35,6 +35,10 @@ export interface ChannelUser {
   cruxUserId: string | null;
   createdAt: number;
   lastMessageAt: number;
+  // Sticky device routing (hosted runtime only — local SQLite rows never
+  // carry this; routing is already decided by the time a message crosses the
+  // bridge). Mirrors ChannelLink.pinnedDevice in Postgres.
+  pinnedDevice?: 'desktop' | 'cloud' | null;
 }
 
 export interface PairingStoreData {

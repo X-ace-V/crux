@@ -32,8 +32,13 @@ const resolveOpencodeCmd = (): string => {
 };
 export const OPENCODE_CMD = resolveOpencodeCmd();
 
-// Multi-session port config
-export const OPENCODE_BASE_PORT = 4000;
+// Multi-session port config.
+// CRUX_OPENCODE_BASE_PORT override: two local backends on ONE machine (dev
+// testing the cloud device alongside the Electron desktop) must not share an
+// opencode port pool — the zombie-port sweeper of one instance would kill the
+// other's live opencode processes. Production never needs this (the cloud
+// device runs on its own machine/container).
+export const OPENCODE_BASE_PORT = Number(process.env.CRUX_OPENCODE_BASE_PORT) || 4000;
 export const MAX_CONCURRENT_SESSIONS = 5;
 
 // Chrome Browser MCP (mcp-chrome-bridge) configuration
@@ -54,8 +59,9 @@ export const isAllowedExtensionOrigin = (origin: string): boolean => {
   return ALLOWED_EXTENSION_IDS.has(id);
 };
 
-// Browser Extension agent — dedicated OpenCode instances for the Chrome extension sidepanel
-export const AGENT_OPENCODE_BASE_PORT = 4100;
+// Browser Extension agent — dedicated OpenCode instances for the Chrome extension sidepanel.
+// Env-overridable for the same one-machine dev coexistence reason as above.
+export const AGENT_OPENCODE_BASE_PORT = Number(process.env.CRUX_AGENT_OPENCODE_BASE_PORT) || 4100;
 export const MAX_AGENT_SESSIONS = 3;  // Browser extension: 2 active + 1 buffer for rotation
 
 export const CHROME_EXTENSION_RELEASES_URL = 'https://github.com/hangwin/mcp-chrome/releases';
