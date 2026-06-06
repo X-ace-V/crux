@@ -141,19 +141,29 @@ const refreshToken = async (): Promise<void> => {
  */
 export const activateCloudDevice = async (): Promise<boolean> => {
   let state = getCloudDeviceState();
+  const code = (process.env.CRUX_PAIR_CODE || '').trim();
 
-  if (!state) {
-    const code = (process.env.CRUX_PAIR_CODE || '').trim();
-    if (!code) {
-      log.error('Not paired: set CRUX_PAIR_CODE=<code from the Crux desktop app> and restart the container.');
-      return false;
-    }
+  // A redeemable pair code always wins over stored identity — that's how
+  // re-pairing works on a persistent data volume: restart with a fresh code
+  // and the new identity + sync secret replace the old ones, while sessions,
+  // projects and files in the data dir stay untouched. After a successful
+  // claim the code is consumed, so every LATER restart with the same env var
+  // gets a 404 here and falls back to the stored identity — by design.
+  if (code) {
     try {
       state = await claimPairing(code);
     } catch (err) {
-      log.error(`Pairing failed: ${errMsg(err)}`);
-      return false;
+      if (!state) {
+        log.error(`Pairing failed: ${errMsg(err)}`);
+        return false;
+      }
+      log.info('CRUX_PAIR_CODE not redeemable (already used or expired) - continuing with stored device identity');
     }
+  }
+
+  if (!state) {
+    log.error('Not paired: set CRUX_PAIR_CODE=<code from the Crux desktop app> and restart the container.');
+    return false;
   }
 
   if (!verifyLocalToken(state.token)) {
