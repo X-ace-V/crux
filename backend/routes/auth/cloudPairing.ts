@@ -89,6 +89,14 @@ const registerRoute = (req: FastifyRequest, reply: FastifyReply): void => {
   const claims = authenticateDevice(req, reply, 'desktop');
   if (!claims) return;
 
+  // Cloud agent is a Crux Pro feature. The JWT's paid claim is re-issued by
+  // the frontend after purchase, so this is current; the claim route below
+  // re-checks against the DB as the authoritative gate.
+  if (!claims.paid) {
+    reply.code(402).send({ error: 'Crux Pro required to pair a cloud agent' });
+    return;
+  }
+
   const body = req.body as { codeHash?: unknown; payloadCiphertext?: unknown } | undefined;
   const codeHash = typeof body?.codeHash === 'string' ? body.codeHash.toLowerCase() : '';
   const payloadCiphertext = typeof body?.payloadCiphertext === 'string' ? body.payloadCiphertext : '';
@@ -141,6 +149,13 @@ const claimRoute = async (req: FastifyRequest, reply: FastifyReply): Promise<voi
   } catch (err) {
     log.error(`claim: paid lookup failed for ${pending.slug}: ${(err as Error)?.message}`);
     reply.code(500).send({ error: 'could not complete pairing' });
+    return;
+  }
+
+  // Authoritative Pro gate (DB, not JWT) — covers refunds/disputes between
+  // code generation and the container redeeming it.
+  if (!paid) {
+    reply.code(402).send({ error: 'Crux Pro required to pair a cloud agent' });
     return;
   }
 
