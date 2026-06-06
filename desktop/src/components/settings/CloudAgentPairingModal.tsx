@@ -50,6 +50,10 @@ const CloudAgentPairingModal = ({ isOpen, onClose, onConnected }: CloudAgentPair
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const mountedRef = useRef(true);
+  // One pairing per modal open. React StrictMode double-mounts effects in dev,
+  // and every pairing/start rotates the pending secret server-side — firing it
+  // twice would display one code while a different one is registered.
+  const initedForOpenRef = useRef(false);
 
   // Refs for parent callbacks — same render-thrash guard as DiscordLinkModal.
   const onConnectedRef = useRef(onConnected);
@@ -84,9 +88,15 @@ const CloudAgentPairingModal = ({ isOpen, onClose, onConnected }: CloudAgentPair
   }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      initedForOpenRef.current = false;
+      return;
+    }
     mountedRef.current = true;
-    init();
+    if (!initedForOpenRef.current) {
+      initedForOpenRef.current = true;
+      init();
+    }
     return () => {
       mountedRef.current = false;
       stopTimers();

@@ -95,12 +95,16 @@ const RemoteSettings = () => {
 
   // null = still checking (renders a neutral pulse instead of a wrong state)
   const [cloudOnline, setCloudOnline] = useState<boolean | null>(null);
+  // 'mismatch' = container holds an old sync secret (desktop re-paired
+  // without it) — key sync is broken until the user re-pairs.
+  const [cloudSecretMismatch, setCloudSecretMismatch] = useState(false);
   const [showCloudPair, setShowCloudPair] = useState(false);
 
   const loadCloudStatus = useCallback(async () => {
     try {
       const { data } = await api.get("/cloud/status");
       setCloudOnline(data.cloudOnline ?? false);
+      setCloudSecretMismatch(data.secretStatus === "mismatch");
     } catch {
       setCloudOnline(false);
     }
@@ -221,19 +225,29 @@ const RemoteSettings = () => {
                     className={`w-2 h-2 rounded-full ${
                       cloudOnline === null
                         ? "bg-gray-400 animate-pulse"
-                        : cloudOnline
-                          ? "bg-green-500"
-                          : "bg-gray-400"
+                        : cloudOnline && cloudSecretMismatch
+                          ? "bg-amber-500"
+                          : cloudOnline
+                            ? "bg-green-500"
+                            : "bg-gray-400"
                     }`}
                   />
                   <span
                     className={
-                      cloudOnline
-                        ? "text-green-600 dark:text-green-400"
-                        : "text-light-text-secondary dark:text-dark-text-secondary"
+                      cloudOnline && cloudSecretMismatch
+                        ? "text-amber-600 dark:text-amber-400"
+                        : cloudOnline
+                          ? "text-green-600 dark:text-green-400"
+                          : "text-light-text-secondary dark:text-dark-text-secondary"
                     }
                   >
-                    {cloudOnline === null ? "Checking…" : cloudOnline ? "Online" : "Offline"}
+                    {cloudOnline === null
+                      ? "Checking…"
+                      : cloudOnline && cloudSecretMismatch
+                        ? "Re-pair needed"
+                        : cloudOnline
+                          ? "Online"
+                          : "Offline"}
                   </span>
                 </span>
               </div>
