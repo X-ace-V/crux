@@ -36,18 +36,20 @@ process.on('uncaughtException', (err) => {
 // or app.isPackaged-dependent code path.
 app.setName('Crux');
 
-// Relocate Electron/Chromium clutter into a hidden `.system/` subfolder in
-// packaged builds so the Crux root only shows the per-user data folder.
+// Relocate Electron/Chromium clutter into a hidden `.system/` subfolder so the
+// Crux root only shows the per-user data folder.
 // Capture the original userData (the Crux root) BEFORE we override it, then
 // point Electron at `<root>/.system`. All Electron-managed paths (Cache,
 // Cookies, Local Storage, Singleton*, Preferences, plus our own auth.enc /
 // key.enc / opencode-pw.enc / autolaunch-asked / preferences.json)
 // follow `userData` and move automatically. The backend's per-user dir
-// (CRUX_DATA_DIR) is pinned back to the original root via env var so
-// `<root>/<username>/` stays at the top. Gated on isPackaged so dev runs keep
-// the legacy flat layout — devs are used to it and may have local test data.
+// (CRUX_DATA_DIR) is pinned back to the original root via env var (inherited by
+// the spawned backend through process.env) so `<root>/<username>/` stays at the
+// top. Applied in dev AND packaged on every platform so the on-disk layout is
+// identical everywhere (macOS now matches Windows). The pinned root equals the
+// backend's dev-mode default, so existing per-user data stays put.
 // Must run before any app.getPath('userData') call.
-if (app.isPackaged) {
+{
   const cruxRoot = app.getPath('userData');
   const systemDir = path.join(cruxRoot, '.system');
   try { fs.mkdirSync(systemDir, { recursive: true }); } catch {}
