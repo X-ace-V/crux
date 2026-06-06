@@ -31,6 +31,7 @@ import {
   deriveKeyFromCode,
   generateSyncSecret,
   syncSecretToKey,
+  syncKeyId,
   encryptWithKey,
   decryptWithKey,
   type PairingPayload,
@@ -44,9 +45,20 @@ const PUSH_DEBOUNCE_MS = 2_000;
 const hostedUrl = (p: string): string => `${HOSTED_URL.replace(/\/$/, '')}${p}`;
 
 // ── Desktop-side state: Crux/<slug>/cloud-sync.json ──
+//
+// Two slots, and the distinction is the whole bug-class fix:
+//   syncSecret     — ACTIVE. The container that's actually paired holds this;
+//                    every config push encrypts with it.
+//   pendingSecret  — generated when a pairing code is created, NOT yet used
+//                    for pushes. Promoted to active only when the cloud
+//                    device proves it holds it (its catalog push reports a
+//                    matching keyId). Without this split, merely OPENING the
+//                    pairing modal rotated the active secret and orphaned the
+//                    running container — every later push failed to decrypt.
 
 interface DesktopSyncState {
-  syncSecret: string;
+  syncSecret: string | null;     // active
+  pendingSecret?: string | null;
   pairedAt: string;
 }
 
@@ -55,7 +67,7 @@ const desktopSyncPath = (username: string): string =>
 
 const getDesktopSyncState = (username: string): DesktopSyncState | null => {
   const state = safeReadJSON<DesktopSyncState | null>(desktopSyncPath(username), null);
-  return state?.syncSecret ? state : null;
+  return state?.syncSecret || state?.pendingSecret ? state : null;
 };
 
 // ── Cloud-side state: Crux/cloud-device.json (root — exists before any slug) ──
@@ -90,18 +102,19 @@ export interface CreatedPairing {
  * Generate a one-time pairing code for the user's VPS container. The code is
  * the root secret: hosted gets only sha256(code) + a blob encrypted under a
  * code-derived key, carrying the current API keys and a fresh long-term
- * syncSecret. Re-running replaces any previous pending pairing AND rotates
- * the syncSecret (the new container becomes the only one we sync to).
+ * syncSecret. The fresh secret stays PENDING — the active secret (and the
+ * currently-paired container's key sync) is untouched until the new
+ * container proves it claimed this pairing (see reconcileCloudSecret).
  */
 export const createCloudPairing = async (username: string): Promise<CreatedPairing> => {
   const token = getBootstrapToken();
   if (!token) throw new Error('not authenticated - no bootstrap token');
 
   const code = generatePairingCode();
-  const syncSecret = generateSyncSecret();
+  const pendingSecret = generateSyncSecret();
   const payload: PairingPayload = {
     v: 1,
-    syncSecret,
+    syncSecret: pendingSecret,
     models: getModelsSnapshot(username),
     configVersion: Date.now(),
   };
@@ -117,12 +130,52 @@ export const createCloudPairing = async (username: string): Promise<CreatedPairi
   }
   const body = await response.json() as { expiresAt?: number };
 
+  const existing = getDesktopSyncState(username);
   safeWriteJSON(desktopSyncPath(username), {
-    syncSecret,
+    syncSecret: existing?.syncSecret ?? null,
+    pendingSecret,
     pairedAt: new Date().toISOString(),
   } satisfies DesktopSyncState);
-  log.info(`cloud pairing created for ${username}`);
+  log.info(`cloud pairing created for ${username} (secret pending until claimed)`);
   return { code, expiresAt: body.expiresAt ?? Date.now() + 15 * 60 * 1000 };
+};
+
+export type CloudSecretStatus = 'match' | 'promoted' | 'mismatch' | 'no-cloud' | 'not-paired';
+
+/**
+ * Reconcile the desktop's secret slots against the keyId the cloud device
+ * reported (via its catalog push, relayed through hosted). Called from the
+ * /cloud/status route, so it runs on the Remote tab's 20s poll and the
+ * pairing modal's 3s poll.
+ *
+ *   matches pending → the new container claimed the pairing: promote pending
+ *                     to active and push a fresh snapshot with it.
+ *   matches active  → steady state.
+ *   matches neither → the container holds a secret this desktop no longer
+ *                     has (re-pair needed). Surfaced to the UI.
+ */
+export const reconcileCloudSecret = (username: string, cloudKeyId: string | null): CloudSecretStatus => {
+  const state = getDesktopSyncState(username);
+  if (!state) return 'not-paired';
+  if (!cloudKeyId) return 'no-cloud';
+
+  if (state.pendingSecret && syncKeyId(state.pendingSecret) === cloudKeyId) {
+    safeWriteJSON(desktopSyncPath(username), {
+      syncSecret: state.pendingSecret,
+      pendingSecret: null,
+      pairedAt: state.pairedAt,
+    } satisfies DesktopSyncState);
+    log.info(`cloud pairing claimed - promoted pending sync secret for ${username}`);
+    // The container only has the keys from the pairing payload; push the
+    // current snapshot under the newly-active secret right away.
+    notifyApiKeysChanged(username);
+    return 'promoted';
+  }
+  if (state.syncSecret && syncKeyId(state.syncSecret) === cloudKeyId) {
+    return 'match';
+  }
+  log.warn(`cloud device reports unknown sync keyId for ${username} - re-pair needed`);
+  return 'mismatch';
 };
 
 // ── Desktop: push on key change ──
@@ -131,7 +184,9 @@ const pushTimers = new Map<string, NodeJS.Timeout>();
 
 const pushConfigSnapshot = async (username: string): Promise<void> => {
   const state = getDesktopSyncState(username);
-  if (!state) return; // user never paired a cloud device — nothing to sync
+  // Push only under the ACTIVE secret — a pending one isn't proven claimed
+  // yet, and encrypting with it would orphan the currently-paired container.
+  if (!state?.syncSecret) return;
   const token = getBootstrapToken();
   if (!token) return;
 
@@ -193,10 +248,14 @@ export const applyConfigSync = (data: { ciphertext?: unknown; version?: unknown 
   let payload: ConfigSyncPayload;
   try {
     payload = JSON.parse(decryptWithKey(syncSecretToKey(state.syncSecret), data.ciphertext));
-  } catch (err) {
-    // Wrong syncSecret (desktop re-paired with a different container?) or a
-    // corrupt blob. Never apply something we can't authenticate.
-    log.error(`config_sync decrypt failed: ${errMsg(err)}`);
+  } catch {
+    // GCM auth failure = wrong syncSecret: the desktop re-paired (or another
+    // desktop instance pushed) and this container holds the old secret.
+    // Never apply something we can't authenticate.
+    log.error(
+      'config_sync decrypt failed: sync secret mismatch - the desktop re-paired without this ' +
+      'container. Generate a fresh pairing code in the Crux app and restart with CRUX_PAIR_CODE set.',
+    );
     return;
   }
   if (payload?.v !== 1 || typeof payload.models !== 'object') return;

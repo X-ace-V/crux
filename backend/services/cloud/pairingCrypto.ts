@@ -59,6 +59,18 @@ export const syncSecretToKey = (syncSecretHex: string): Buffer => {
   return Buffer.from(syncSecretHex, 'hex');
 };
 
+/**
+ * Public fingerprint of a sync secret. The cloud device reports its keyId
+ * via the catalog push so the desktop can tell WHICH secret the container
+ * actually holds — that's what promotes a pending (freshly generated but
+ * not yet claimed) secret to active, and what turns "decrypt failed" into
+ * a precise "you re-paired without this container" diagnosis. Safe to
+ * expose: derived via sha256, reveals nothing about the secret.
+ */
+export const syncKeyId = (syncSecretHex: string): string => {
+  return crypto.createHash('sha256').update(`crux-sync-keyid:${syncSecretHex}`).digest('hex').slice(0, 12);
+};
+
 // "iv:tag:ciphertext" (base64 parts) — same wire shape as lib/encryption.ts
 // but with an explicit caller-supplied key instead of the process-wide one.
 export const encryptWithKey = (key: Buffer, plaintext: string): string => {

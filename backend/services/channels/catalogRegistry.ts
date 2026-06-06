@@ -28,12 +28,17 @@ export interface CatalogSession {
 export interface DeviceCatalog {
   projects: CatalogProject[];
   sessions: CatalogSession[];
+  // Cloud devices only: public fingerprint of the sync secret they hold.
+  // Relayed to the desktop via /cloud/status for pairing promotion and
+  // mismatch detection (services/cloud/deviceSync.ts).
+  syncKeyId?: string;
   updatedAt: number;
 }
 
 const MAX_PROJECTS = 50;
 const MAX_SESSIONS = 10;
 const MAX_NAME_LENGTH = 120;
+const KEY_ID_RE = /^[0-9a-f]{12}$/;
 
 const catalogs = new Map<string, Map<DeviceKind, DeviceCatalog>>();
 
@@ -49,7 +54,8 @@ const sanitize = (raw: unknown): DeviceCatalog => {
     .filter((s): s is { title: string; updatedAt?: number } => !!s && typeof (s as any).title === 'string')
     .slice(0, MAX_SESSIONS)
     .map((s) => ({ title: s.title.slice(0, MAX_NAME_LENGTH), updatedAt: typeof s.updatedAt === 'number' ? s.updatedAt : 0 }));
-  return { projects, sessions, updatedAt: Date.now() };
+  const syncKeyId = typeof obj.syncKeyId === 'string' && KEY_ID_RE.test(obj.syncKeyId) ? obj.syncKeyId : undefined;
+  return { projects, sessions, syncKeyId, updatedAt: Date.now() };
 };
 
 export const setDeviceCatalog = (cruxUserId: string, kind: DeviceKind, raw: unknown): void => {

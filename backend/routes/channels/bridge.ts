@@ -40,7 +40,7 @@ import {
   getPresence,
   type BridgedChannelMessage,
 } from '../../services/channels/bridgeQueue.js';
-import { setDeviceCatalog, clearDeviceCatalog } from '../../services/channels/catalogRegistry.js';
+import { setDeviceCatalog, clearDeviceCatalog, getDeviceCatalog } from '../../services/channels/catalogRegistry.js';
 import { getAdapter } from '../../channels/channelRouter.js';
 import { getLinkedDiscordByCruxUser } from '../../services/storage/channelLinks.js';
 import { getLinkedTelegramByCruxUser } from '../../services/storage/channelLinks.js';
@@ -370,6 +370,10 @@ const debugRoute = (req: FastifyRequest, reply: FastifyReply): void => {
     selfSubscribed: !!mine,
     selfKinds: mine?.kinds ?? [],
     selfListenerCount: mine?.listenerCount ?? 0,
+    // Sync-secret fingerprint the cloud device reported with its catalog —
+    // the desktop's /cloud/status uses it to promote a pending pairing
+    // secret and to flag mismatches. null until the cloud pushes a catalog.
+    cloudSyncKeyId: getDeviceCatalog(claims.userId, 'cloud')?.syncKeyId ?? null,
     totalSubscribers: registry.subscribers.length,
     subscribers: registry.subscribers,
     queues: registry.queues,

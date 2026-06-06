@@ -17,7 +17,7 @@
 // /api/cloud/* before these handlers run.
 
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { createCloudPairing } from '../services/cloud/deviceSync.js';
+import { createCloudPairing, reconcileCloudSecret, type CloudSecretStatus } from '../services/cloud/deviceSync.js';
 import { getBootstrapToken } from '../auth/localTokenValidator.js';
 import { HOSTED_URL } from '../config/hostedUrl.js';
 import { rl } from '../middleware/rateLimit.js';
@@ -40,9 +40,11 @@ const startPairingRoute = async (req: FastifyRequest, reply: FastifyReply): Prom
   }
 };
 
-const statusRoute = async (_req: FastifyRequest, reply: FastifyReply): Promise<void> => {
+const statusRoute = async (req: FastifyRequest, reply: FastifyReply): Promise<void> => {
+  const slug = (req as any).authUser?.slug as string | undefined;
   const token = getBootstrapToken();
   let cloudOnline = false;
+  let secretStatus: CloudSecretStatus = 'not-paired';
   if (token) {
     try {
       const response = await fetch(`${HOSTED_URL.replace(/\/$/, '')}/api/channels/bridge/_debug`, {
@@ -50,12 +52,17 @@ const statusRoute = async (_req: FastifyRequest, reply: FastifyReply): Promise<v
         signal: AbortSignal.timeout(5_000),
       });
       if (response.ok) {
-        const body = await response.json() as { selfKinds?: string[] };
+        const body = await response.json() as { selfKinds?: string[]; cloudSyncKeyId?: string | null };
         cloudOnline = !!body.selfKinds?.includes('cloud');
+        // Reconcile secret slots against what the container actually holds:
+        // promotes a freshly-claimed pending secret (then pushes the current
+        // keys under it), and flags mismatches for the UI. Piggybacks on the
+        // existing status polls (20s tab / 3s pairing modal) — no extra wire.
+        if (slug) secretStatus = reconcileCloudSecret(slug, body.cloudSyncKeyId ?? null);
       }
     } catch { /* hosted unreachable — report offline */ }
   }
-  reply.send({ cloudOnline });
+  reply.send({ cloudOnline, secretStatus });
 };
 
 export const registerCloudDeviceLocalRoutes = (fastify: FastifyInstance): void => {

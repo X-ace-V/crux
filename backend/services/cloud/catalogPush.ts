@@ -15,8 +15,11 @@
 import { getBootstrapToken } from '../../auth/localTokenValidator.js';
 import { verifyLocalToken } from '../../auth/jwtKeys.js';
 import { HOSTED_URL } from '../../config/hostedUrl.js';
+import { isCloudDevice } from '../../config/deviceKind.js';
 import { getRegisteredProjects } from '../skills/projectRegistry.js';
 import { getAllSessions, runWithUserDb } from '../storage/database.js';
+import { getCloudDeviceState } from '../cloud/deviceSync.js';
+import { syncKeyId } from '../cloud/pairingCrypto.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 
 const log = createLogger('CATALOG-PUSH');
@@ -49,10 +52,18 @@ const buildAndPush = async (): Promise<void> => {
     log.debug(`session catalog unavailable: ${errMsg(err)}`);
   }
 
+  // The cloud device advertises which sync secret it holds (public keyId
+  // fingerprint) — the desktop reads it back via /cloud/status to promote a
+  // freshly-claimed pairing secret and to detect secret mismatches.
+  const cloudKeyId = isCloudDevice() ? (() => {
+    const state = getCloudDeviceState();
+    return state?.syncSecret ? syncKeyId(state.syncSecret) : undefined;
+  })() : undefined;
+
   const response = await fetch(`${HOSTED_URL.replace(/\/$/, '')}/api/channels/bridge/catalog`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ projects, sessions }),
+    body: JSON.stringify({ projects, sessions, syncKeyId: cloudKeyId }),
   });
   if (!response.ok) throw new Error(`catalog push returned ${response.status}`);
   log.debug(`catalog pushed (${projects.length} project(s), ${sessions.length} session(s))`);
