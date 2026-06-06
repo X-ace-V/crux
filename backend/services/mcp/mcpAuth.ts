@@ -5,7 +5,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import axios from 'axios';
 import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } from './connectors.js';
-import { getUserPaths, CRUX_DATA_DIR } from '../../config.js';
+import { getUserPaths, getUserDataDir } from '../../config.js';
+import { resolveUserSlug } from '../../lib/userSlug.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 import { getAnySessionWithClient } from '../session/sessionManager.js';
 import { createLogger } from '../../utils/logger.js';
@@ -174,8 +175,11 @@ const buildCustomOAuthState = (mcpId: string, userId?: string): string => {
   })).toString('base64');
 };
 
-const getGoogleWorkspaceTempPaths = (): { oauthKeysPath: string; credentialsPath: string } => {
-  const googleWorkspaceTempDir = path.join(CRUX_DATA_DIR, 'google-workspace');
+// Credentials live INSIDE the per-user slug folder (Crux/<slug>/google-workspace/)
+// so each user's OAuth keys/tokens stay isolated, instead of a single shared
+// Crux/google-workspace/ at the root.
+const getGoogleWorkspaceTempPaths = (username: string): { oauthKeysPath: string; credentialsPath: string } => {
+  const googleWorkspaceTempDir = path.join(getUserDataDir(username), 'google-workspace');
   if (!fs.existsSync(googleWorkspaceTempDir)) {
     fs.mkdirSync(googleWorkspaceTempDir, { recursive: true });
   }
@@ -439,7 +443,8 @@ export const hasGoogleWorkspaceCredentials = async (userId: string): Promise<boo
 
 export const getGoogleWorkspaceCredentialPaths = async (userId: string): Promise<{ oauthKeysPath: string; credentialsPath: string }> => {
   const authData = await getConnectorAuthData(userId, GOOGLE_CONNECTOR_ID);
-  const { oauthKeysPath, credentialsPath } = getGoogleWorkspaceTempPaths();
+  const slug = await resolveUserSlug(userId);
+  const { oauthKeysPath, credentialsPath } = getGoogleWorkspaceTempPaths(slug);
 
   if (authData?.oauthKeys) {
     fs.writeFileSync(oauthKeysPath, JSON.stringify(authData.oauthKeys, null, 2));
