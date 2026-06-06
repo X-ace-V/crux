@@ -134,6 +134,12 @@ function handlePartUpdated(eventProperties: Record<string, any>, extensionSessio
 
     sendExtensionSse(sessionId, 'message', {
       id: updatedPart.messageID || updatedPart.id,
+      // Identifies the individual text part within the message. The sidepanel
+      // keys its text blocks on this — a new partId starts a new block, the
+      // same partId replaces that block's content. Without it the client has
+      // to infer part boundaries from character offsets, which mis-slices
+      // multi-part (text → tools → text) responses.
+      partId: updatedPart.id,
       sessionId,
       role: 'assistant',
       content: updatedPart.text,

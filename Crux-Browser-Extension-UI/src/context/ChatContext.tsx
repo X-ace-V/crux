@@ -83,7 +83,6 @@ interface ChatState {
   errorTone: 'error' | 'warning' | null;
   // Block accumulation tracking
   lastBlockType: 'reasoning' | 'tools' | 'text' | null;
-  frozenTextContents: string[]; // array of frozen text segments (like desktop's frozenTextContents)
 }
 
 const initialState: ChatState = {
@@ -97,7 +96,6 @@ const initialState: ChatState = {
   error: null,
   errorTone: null,
   lastBlockType: null,
-  frozenTextContents: [],
 };
 
 // ── Actions ──
@@ -107,7 +105,7 @@ type Action =
   | { type: 'SET_ENGINE'; engineId: string; modelId: string }
   | { type: 'ADD_USER_MESSAGE'; message: Message }
   | { type: 'START_ASSISTANT'; id: string }
-  | { type: 'UPDATE_TEXT'; content: string }
+  | { type: 'UPDATE_TEXT'; content: string; partId?: string }
   | { type: 'UPSERT_TOOL'; tool: ToolItem }
   | { type: 'UPDATE_REASONING'; steps: ThinkingStep[] }
   | { type: 'SET_STREAMING'; isStreaming: boolean }
@@ -127,21 +125,6 @@ function updateLastAssistant(messages: Message[], updater: (msg: Message) => Mes
     }
   }
   return result;
-}
-
-/** Freeze current text content into frozenTextContents array when transitioning away from text */
-function freezeText(state: ChatState): string[] {
-  if (state.lastBlockType !== 'text') return state.frozenTextContents;
-
-  const lastMsg = state.messages[state.messages.length - 1];
-  if (!lastMsg || lastMsg.role !== 'assistant') return state.frozenTextContents;
-
-  const frozenTotal = state.frozenTextContents.join('');
-  const currentTextContent = lastMsg.content.slice(frozenTotal.length);
-  if (currentTextContent) {
-    return [...state.frozenTextContents, currentTextContent];
-  }
-  return state.frozenTextContents;
 }
 
 function reducer(state: ChatState, action: Action): ChatState {
@@ -170,40 +153,50 @@ function reducer(state: ChatState, action: Action): ChatState {
         messages: [...state.messages, msg],
         isStreaming: true,
         lastBlockType: null,
-        frozenTextContents: [],
       };
     }
 
     case 'UPDATE_TEXT': {
-      const fullText = action.content;
-      const isNewTextBlock = state.lastBlockType !== 'text';
-      const frozenTotal = state.frozenTextContents.join('');
-      const currentText = fullText.slice(frozenTotal.length);
-
+      // `content` is the accumulated text of ONE part (the backend streams
+      // per-part snapshots) and `partId` identifies that part. Same part →
+      // replace the last text block's content; different part (or first text
+      // after tools/reasoning) → start a new block. Keying on the part keeps
+      // multi-part (text → tools → text) responses intact — the previous
+      // character-offset slicing chopped the head off later parts.
       const msgs = updateLastAssistant(state.messages, (m) => {
         const blocks = [...(m.inlineBlocks || [])];
+        const lastIdx = blocks.length - 1;
+        const last = lastIdx >= 0 ? blocks[lastIdx] : null;
 
-        if (isNewTextBlock) {
-          // Create NEW text block (after reasoning/tools)
-          blocks.push({ type: 'text', content: currentText });
+        const isSamePart = last && last.type === 'text' && (
+          action.partId && last.partId
+            ? last.partId === action.partId
+            // No part ids (older backend): fall back to block-type adjacency
+            : state.lastBlockType === 'text'
+        );
+
+        if (isSamePart && last.type === 'text') {
+          blocks[lastIdx] = { type: 'text', content: action.content, partId: action.partId ?? last.partId };
         } else {
-          // Update LAST text block
-          const lastIdx = blocks.length - 1;
-          if (lastIdx >= 0 && blocks[lastIdx].type === 'text') {
-            blocks[lastIdx] = { type: 'text', content: currentText };
-          } else {
-            blocks.push({ type: 'text', content: currentText });
-          }
+          // The backend's completion event replays the last text part's content
+          // without a partId. If that text already lives in an earlier block
+          // (message ended with tools), pushing it again would duplicate it.
+          const isReplay = blocks.some((b) => b.type === 'text' && b.content === action.content);
+          if (isReplay) return m;
+          blocks.push({ type: 'text', content: action.content, partId: action.partId });
         }
+
+        // m.content feeds the copy button — join every text block so earlier
+        // parts aren't lost when a later part streams in.
+        const fullText = blocks
+          .flatMap((b) => (b.type === 'text' ? [b.content] : []))
+          .join('\n\n');
         return { ...m, content: fullText, inlineBlocks: blocks };
       });
       return { ...state, messages: msgs, lastBlockType: 'text' };
     }
 
     case 'UPSERT_TOOL': {
-      // Freeze current text if transitioning from text to tools
-      const frozen = freezeText(state);
-
       const msgs = updateLastAssistant(state.messages, (m) => {
         const blocks = [...(m.inlineBlocks || [])];
 
@@ -248,13 +241,10 @@ function reducer(state: ChatState, action: Action): ChatState {
         }
         return { ...m, inlineBlocks: blocks };
       });
-      return { ...state, messages: msgs, lastBlockType: 'tools', frozenTextContents: frozen };
+      return { ...state, messages: msgs, lastBlockType: 'tools' };
     }
 
     case 'UPDATE_REASONING': {
-      // Freeze current text if transitioning from text to reasoning
-      const frozen = freezeText(state);
-
       const msgs = updateLastAssistant(state.messages, (m) => {
         const blocks = [...(m.inlineBlocks || [])];
 
@@ -284,7 +274,7 @@ function reducer(state: ChatState, action: Action): ChatState {
         }
         return { ...m, inlineBlocks: blocks };
       });
-      return { ...state, messages: msgs, lastBlockType: 'reasoning', frozenTextContents: frozen };
+      return { ...state, messages: msgs, lastBlockType: 'reasoning' };
     }
 
     case 'SET_STREAMING':
@@ -311,8 +301,7 @@ function reducer(state: ChatState, action: Action): ChatState {
         isStreaming: false,
         cancelling: false,
         lastBlockType: null,
-        frozenTextContents: [],
-      };
+            };
     }
 
     case 'LOAD_SESSION':
@@ -325,8 +314,7 @@ function reducer(state: ChatState, action: Action): ChatState {
         activeRequestId: null,
         error: null,
         lastBlockType: null,
-        frozenTextContents: [],
-      };
+            };
 
     case 'RESET':
       return { ...initialState, engines: state.engines, selectedEngine: state.selectedEngine };
@@ -389,7 +377,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     } else if (data.role === 'assistant' && data.content !== undefined) {
       if (data.content.trim() === lastUserMsgRef.current.trim()) return;
       if (data.isFinal && !data.content) return;
-      dispatch({ type: 'UPDATE_TEXT', content: data.content });
+      dispatch({ type: 'UPDATE_TEXT', content: data.content, partId: data.partId });
     }
   }, []);
 

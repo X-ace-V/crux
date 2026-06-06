@@ -17,7 +17,9 @@ export interface Message {
 }
 
 export type InlineBlock =
-  | { type: 'text'; content: string }
+  // partId ties a text block to the backend part that streams it — same part
+  // replaces the block's content, a new part starts a new block.
+  | { type: 'text'; content: string; partId?: string }
   | { type: 'tools'; items: ToolItem[] }
   | { type: 'reasoning'; steps: ThinkingStep[] };
 
@@ -65,6 +67,8 @@ export interface SSEEvent {
 
 export interface SSEMessageData {
   id?: string;
+  /** Id of the text part this update belongs to (see InlineBlock.partId). */
+  partId?: string;
   sessionId?: string;
   role?: 'user' | 'assistant';
   content?: string;
