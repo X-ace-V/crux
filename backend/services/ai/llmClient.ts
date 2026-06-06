@@ -67,11 +67,20 @@ const callOpenAICompatibleProvider = async (
   maxTokens: number = DEFAULT_MAX_TOKENS,
 ): Promise<string | null> => {
   try {
-    log.debug(`Calling: ${endpoint} model=${model} max_tokens=${maxTokens}`);
+    // OpenAI's gpt-5 / o-series reasoning models reject the classic chat params:
+    // `max_tokens` must be `max_completion_tokens`, and `temperature` only
+    // accepts the default (1) — sending 0.3 returns a 400. They also burn tokens
+    // on hidden reasoning before emitting any content, so a tight budget leaves
+    // `message.content` empty. Branch on those models: switch the token param,
+    // drop the custom temperature, and floor the budget so a title survives.
+    const isOpenAIReasoning = /^(gpt-5|o\d)/.test(model);
+    const tokenParams = isOpenAIReasoning
+      ? { max_completion_tokens: Math.max(maxTokens, 256) }
+      : { max_tokens: maxTokens, temperature: 0.3 };
+    log.debug(`Calling: ${endpoint} model=${model} ${JSON.stringify(tokenParams)}`);
     const { data: responseData } = await axios.post(endpoint, {
       model,
-      max_tokens: maxTokens,
-      temperature: 0.3,
+      ...tokenParams,
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userContent },
