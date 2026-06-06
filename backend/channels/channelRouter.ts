@@ -69,8 +69,14 @@ const traceTag = (msg: ChannelMessage): string => {
 // run their own isolated adapter instance (their own bot / their own phone
 // pair). LOCAL runtime registers its RemoteChannelAdapter proxies under the
 // LOCAL_OWNER sentinel — the local installation only ever has one user.
+//
+// SHARED_OWNER holds the deploy-wide bot (TELEGRAM_BOT_TOKEN /
+// DISCORD_BOT_TOKEN env): Telegram allows exactly one getUpdates poller per
+// token, so one instance serves every user — per-user isolation lives in the
+// ChannelLink layer, not in the adapter instance.
 
 export const LOCAL_OWNER = '__local__';
+export const SHARED_OWNER = '__shared__';
 
 const adapterKey = (ownerCruxUserId: string, channelType: ChannelType): string =>
   `${ownerCruxUserId}:${channelType}`;
@@ -180,18 +186,27 @@ export const registerAdapter = (adapter: ChannelAdapter): void => {
 };
 
 // Returns the adapter for the given (Crux owner, channel) pair. Falls back to
-// the LOCAL_OWNER-registered adapter for the same channelType so callers that
-// don't know about per-user keying (legacy paths, local bridge consumer) still
-// resolve correctly when running in local mode.
+// the SHARED_OWNER deploy-wide bot, then to the LOCAL_OWNER-registered adapter
+// for the same channelType so callers that don't know about per-user keying
+// (legacy paths, local bridge consumer) still resolve correctly.
 export const getAdapter = (
   ownerCruxUserId: string,
   channelType: ChannelType,
 ): ChannelAdapter | undefined => {
   return (
     adapters.get(adapterKey(ownerCruxUserId, channelType)) ??
+    adapters.get(adapterKey(SHARED_OWNER, channelType)) ??
     adapters.get(adapterKey(LOCAL_OWNER, channelType))
   );
 };
+
+// Exact-key lookup — no shared/local fallback. Use where owner identity
+// matters: shutting down "the user's adapter" via the fallback would tear
+// down the shared bot for everyone.
+export const getOwnedAdapter = (
+  ownerCruxUserId: string,
+  channelType: ChannelType,
+): ChannelAdapter | undefined => adapters.get(adapterKey(ownerCruxUserId, channelType));
 
 export const removeAdapter = (
   ownerCruxUserId: string,

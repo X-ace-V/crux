@@ -55,7 +55,7 @@ import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit
 import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
 import { TelegramService } from './channels/telegram/telegramService.js';
 import { DiscordService } from './channels/discord/discordService.js';
-import { registerAdapter } from './channels/channelRouter.js';
+import { registerAdapter, SHARED_OWNER } from './channels/channelRouter.js';
 import { getCorsOrigins } from './utils/corsOrigins.js';
 
 const log = createLogger('SERVER');
@@ -208,34 +208,89 @@ const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: 
 // per-user encrypted bot tokens in user_channel_credentials. Failures are
 // logged but never crash boot — a single bad user shouldn't block startup.
 
+// ── Shared deploy-wide bots ──
+// One TELEGRAM_BOT_TOKEN / DISCORD_BOT_TOKEN env token serves every user
+// through a single instance registered under SHARED_OWNER — Telegram allows
+// exactly one getUpdates poller per token, so a second instance on the same
+// token kills the first with a 409 Conflict. Per-user isolation is unaffected:
+// inbound routing resolves the Crux user from ChannelLink, not from the
+// adapter's owner.
+
+const sharedEnvToken = (envVar: 'TELEGRAM_BOT_TOKEN' | 'DISCORD_BOT_TOKEN'): string | null =>
+  (process.env[envVar] || '').trim() || null;
+
+const startSharedChannelAdapters = async (): Promise<void> => {
+  const telegramToken = sharedEnvToken('TELEGRAM_BOT_TOKEN');
+  if (telegramToken) {
+    try {
+      const service = new TelegramService(telegramToken, SHARED_OWNER, '', { suppressInitErrors: true });
+      await service.initialize();
+      registerAdapter(service);
+      log.info('Shared Telegram bot started (deploy-wide token)');
+    } catch (err) {
+      log.warn(`Shared Telegram bot failed to start: ${(err as Error)?.message}`);
+    }
+  }
+
+  const discordToken = sharedEnvToken('DISCORD_BOT_TOKEN');
+  if (discordToken) {
+    try {
+      const service = new DiscordService(discordToken, SHARED_OWNER, '', { suppressInitErrors: true });
+      await service.initialize();
+      registerAdapter(service);
+      log.info('Shared Discord bot started (deploy-wide token)');
+    } catch (err) {
+      log.warn(`Shared Discord bot failed to start: ${(err as Error)?.message}`);
+    }
+  }
+};
+
 const reconnectPreviouslyConnectedAdapters = async (): Promise<void> => {
-  const { listConnectedUsers } = await import('./services/storage/userChannelCredentials.js');
+  const { listConnectedUsers, markUserChannelConnected } =
+    await import('./services/storage/userChannelCredentials.js');
 
-  // Telegram + Discord — bring back every user whose stored creds were last
-  // known connected.
-  const telegramRows = await listConnectedUsers('telegram').catch(() => []);
-  for (const row of telegramRows) {
-    try {
-      const service = new TelegramService(row.botToken, row.cruxUserId, '', { suppressInitErrors: true });
-      await service.initialize();
-      registerAdapter(service);
-      log.info(`Telegram bot resurrected for user=${row.cruxUserId}`);
-    } catch (err) {
-      log.warn(`Telegram resurrect failed for user=${row.cruxUserId}: ${(err as Error)?.message}`);
+  // A token may only run one instance. Rows holding the shared env token are
+  // legacy artifacts of the old per-user env fallback — the SHARED_OWNER
+  // singleton owns that token now, so mark them disconnected (self-heal)
+  // instead of resurrecting a conflicting poller. The same dedupe applies to
+  // a token duplicated across users: first row (most recent boot order) wins.
+  const resurrectChannel = async (
+    channelType: 'telegram' | 'discord',
+    sharedToken: string | null,
+    startAdapter: (botToken: string, cruxUserId: string) => Promise<void>,
+  ): Promise<void> => {
+    const rows = await listConnectedUsers(channelType).catch(() => []);
+    const startedTokens = new Set<string>(sharedToken ? [sharedToken] : []);
+    for (const row of rows) {
+      if (startedTokens.has(row.botToken)) {
+        await markUserChannelConnected(row.cruxUserId, channelType, null, false).catch(() => {});
+        log.info(
+          `Skipping ${channelType} resurrect for user=${row.cruxUserId}: token already running ` +
+          `(${row.botToken === sharedToken ? 'shared deploy bot' : 'duplicate across users'}) - row marked disconnected`,
+        );
+        continue;
+      }
+      try {
+        await startAdapter(row.botToken, row.cruxUserId);
+        startedTokens.add(row.botToken);
+        log.info(`${channelType === 'telegram' ? 'Telegram' : 'Discord'} bot resurrected for user=${row.cruxUserId}`);
+      } catch (err) {
+        log.warn(`${channelType === 'telegram' ? 'Telegram' : 'Discord'} resurrect failed for user=${row.cruxUserId}: ${(err as Error)?.message}`);
+      }
     }
-  }
+  };
 
-  const discordRows = await listConnectedUsers('discord').catch(() => []);
-  for (const row of discordRows) {
-    try {
-      const service = new DiscordService(row.botToken, row.cruxUserId, '', { suppressInitErrors: true });
-      await service.initialize();
-      registerAdapter(service);
-      log.info(`Discord bot resurrected for user=${row.cruxUserId}`);
-    } catch (err) {
-      log.warn(`Discord resurrect failed for user=${row.cruxUserId}: ${(err as Error)?.message}`);
-    }
-  }
+  await resurrectChannel('telegram', sharedEnvToken('TELEGRAM_BOT_TOKEN'), async (botToken, cruxUserId) => {
+    const service = new TelegramService(botToken, cruxUserId, '', { suppressInitErrors: true });
+    await service.initialize();
+    registerAdapter(service);
+  });
+
+  await resurrectChannel('discord', sharedEnvToken('DISCORD_BOT_TOKEN'), async (botToken, cruxUserId) => {
+    const service = new DiscordService(botToken, cruxUserId, '', { suppressInitErrors: true });
+    await service.initialize();
+    registerAdapter(service);
+  });
 
   // WhatsApp resurrects per-user from the filesystem auth dirs that survived
   // the last shutdown. Each dir name is a cruxUserId.
@@ -516,8 +571,10 @@ try {
   // Reconnect channel adapters only on hosted — local mode never owns the
   // shared bot tokens. With CRUX_RUNTIME unset (legacy monolith dev), the
   // helper isHostedRuntime() returns true so behavior matches today.
+  // Shared bots MUST start before per-user resurrection so the shared token
+  // is claimed when the dedupe check runs.
   if (isHostedRuntime()) {
-    reconnectPreviouslyConnectedAdapters();
+    startSharedChannelAdapters().then(() => reconnectPreviouslyConnectedAdapters());
   }
 } catch (err) {
   log.error('Failed to start server:', err);

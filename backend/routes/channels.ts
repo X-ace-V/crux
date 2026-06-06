@@ -2,7 +2,7 @@
 // Admin REST API for managing messaging channel integrations
 
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { getAdapter, registerAdapter, removeAdapter } from '../channels/channelRouter.js';
+import { getAdapter, getOwnedAdapter, registerAdapter, removeAdapter, SHARED_OWNER } from '../channels/channelRouter.js';
 import {
   getUsersForCruxUser,
   invalidateUserCacheByCruxUser,
@@ -202,14 +202,14 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       }
 
       const { botToken: bodyToken } = (req.body as any) || {};
+      const sharedToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim() || null;
       let botToken: string | null = bodyToken || null;
       if (!botToken) {
         const stored = await getUserChannelCredentials(user.id, 'telegram');
         // Fall back to the shared bot token from the environment (e.g. Render's
-        // TELEGRAM_BOT_TOKEN). The per-user channels refactor dropped this env
-        // fallback; restoring it lets a single deploy-wide bot serve every user
-        // who hasn't supplied their own token, so QR linking works out of the box.
-        botToken = stored?.botToken ?? process.env.TELEGRAM_BOT_TOKEN ?? null;
+        // TELEGRAM_BOT_TOKEN) so a single deploy-wide bot serves every user
+        // who hasn't supplied their own token and QR linking works out of the box.
+        botToken = stored?.botToken ?? sharedToken;
       }
       if (!botToken) {
         return reply.code(400).send({
@@ -217,7 +217,20 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
         });
       }
 
-      const existing = getAdapter(user.id, 'telegram') as TelegramService | undefined;
+      // Shared deploy-wide bot: the SHARED_OWNER singleton (started at boot)
+      // already polls this token — a second instance would 409 it. Nothing
+      // per-user to start or persist; the user links against the shared bot.
+      if (sharedToken && botToken === sharedToken) {
+        const shared = getOwnedAdapter(SHARED_OWNER, 'telegram') as TelegramService | undefined;
+        if (!shared?.isConnected()) {
+          return reply.code(503).send({ error: 'Shared Telegram bot is not running - check TELEGRAM_BOT_TOKEN on the server.' });
+        }
+        return { status: 'connected', botUsername: shared.getBotUsername() };
+      }
+
+      // Owner-strict lookup — getAdapter's shared fallback would report the
+      // deploy bot as "already_connected" and silently ignore the user's own token.
+      const existing = getOwnedAdapter(user.id, 'telegram') as TelegramService | undefined;
       if (existing?.isConnected()) {
         return { status: 'already_connected', botUsername: existing.getBotUsername() };
       }
@@ -336,7 +349,10 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     { preHandler: requireAuth, config: { rateLimit: rl('write') } },
     async (req, _reply) => {
       const user = (req as any).authUser;
-      const adapter = getAdapter(user.id, 'telegram');
+      // Owner-strict — the shared fallback would hand back the deploy-wide
+      // bot here and one user's unlink would kill it for everyone. Shared-bot
+      // users disconnect by dropping their ChannelLink row below.
+      const adapter = getOwnedAdapter(user.id, 'telegram');
       if (adapter) {
         try { await adapter.shutdown(); } catch { /* ignore */ }
         removeAdapter(user.id, 'telegram');
@@ -419,13 +435,14 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     if (!user?.id) return reply.code(401).send({ error: 'Authentication required' });
 
     const { botToken: bodyToken } = (req.body as any) || {};
+    const sharedToken = (process.env.DISCORD_BOT_TOKEN || '').trim() || null;
     let token: string | null = bodyToken || null;
     if (!token) {
       const stored = await getUserChannelCredentials(user.id, 'discord');
       // Shared-bot fallback to the env token (e.g. Render's DISCORD_BOT_TOKEN),
-      // same rationale as Telegram — restores the deploy-wide bot the per-user
-      // refactor removed so QR/link works without each user pasting a token.
-      token = stored?.botToken ?? process.env.DISCORD_BOT_TOKEN ?? null;
+      // same rationale as Telegram — a deploy-wide bot serves users who
+      // haven't pasted their own token.
+      token = stored?.botToken ?? sharedToken;
     }
     if (!token) {
       return reply.code(400).send({
@@ -433,7 +450,20 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       });
     }
 
-    const existing = getAdapter(user.id, 'discord');
+    // Shared deploy-wide bot — same single-instance rule as Telegram: the
+    // SHARED_OWNER singleton already runs this token; nothing per-user to
+    // start or persist.
+    if (sharedToken && token === sharedToken) {
+      const shared = getOwnedAdapter(SHARED_OWNER, 'discord') as DiscordService | undefined;
+      if (!shared?.isConnected()) {
+        return reply.code(503).send({ error: 'Shared Discord bot is not running - check DISCORD_BOT_TOKEN on the server.' });
+      }
+      return { success: true, status: 'connected', botUsername: shared.getBotUsername() };
+    }
+
+    // Owner-strict — the shared fallback would report the deploy bot as
+    // "already_connected" and silently ignore the user's own token.
+    const existing = getOwnedAdapter(user.id, 'discord');
     if (existing?.isConnected()) {
       return { success: true, status: 'already_connected', botUsername: (existing as DiscordService).getBotUsername() };
     }
@@ -463,15 +493,20 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     preHandler: requireAuth, config: { rateLimit: rl('write') },
   }, async (req: FastifyRequest, _reply: FastifyReply) => {
     const user = (req as any).authUser;
-    const discord = user?.id ? getAdapter(user.id, 'discord') : undefined;
-    if (!discord) {
+    if (!user?.id) {
       return { success: true, status: 'not_connected' };
     }
 
-    try {
-      await discord.shutdown();
-    } catch { /* ignore */ }
-    removeAdapter(user.id, 'discord');
+    // Owner-strict — never tear down the SHARED_OWNER deploy bot on a user
+    // disconnect. Shared-bot users have no owned instance; their disconnect
+    // is the credential/link cleanup below.
+    const discord = getOwnedAdapter(user.id, 'discord');
+    if (discord) {
+      try {
+        await discord.shutdown();
+      } catch { /* ignore */ }
+      removeAdapter(user.id, 'discord');
+    }
     await deleteUserChannelCredentials(user.id, 'discord');
     const discordSlug = user?.slug;
     if (discordSlug) clearDiscordConfig(discordSlug);
