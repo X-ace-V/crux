@@ -19,6 +19,7 @@ const ERROR_MESSAGES: Record<ChannelErrorCode, { message: string; recoverable: b
   SESSION_FAILED:        { message: 'Failed to initialize AI session',         recoverable: true },
   BOT_POLLING_ERROR:     { message: 'Bot polling error',                       recoverable: true },
   INIT_FAILED:           { message: 'Failed to initialize channel',            recoverable: false },
+  SESSION_REPLACED:      { message: 'Session taken over by another device',    recoverable: false },
 };
 
 export const sendChannelError = (

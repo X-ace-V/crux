@@ -29,6 +29,7 @@ import path from 'path';
 import {
   PORT,
   CRUX_DATA_DIR,
+  getUserPaths,
   isAllowedExtensionOrigin,
 } from './config.js';
 import { registerRoutes } from './routes/index.js';
@@ -203,10 +204,11 @@ const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: 
 // "connected" so messages keep flowing through a server restart without the
 // user having to log back in and re-supply their bot token.
 //
-// WhatsApp resurrects from CRUX_DATA_DIR/whatsapp-auth/<userId>/ if present
-// (Baileys auto-pulls creds from disk). Telegram/Discord resurrect from
-// per-user encrypted bot tokens in user_channel_credentials. Failures are
-// logged but never crash boot — a single bad user shouldn't block startup.
+// WhatsApp resurrects from each user's own slug dir (Crux/<slug>/channels/
+// whatsapp-auth — Baileys auto-pulls creds from disk). Telegram/Discord
+// resurrect from per-user encrypted bot tokens in user_channel_credentials.
+// Failures are logged but never crash boot — a single bad user shouldn't
+// block startup.
 
 // ── Shared deploy-wide bots ──
 // One TELEGRAM_BOT_TOKEN / DISCORD_BOT_TOKEN env token serves every user
@@ -292,39 +294,93 @@ const reconnectPreviouslyConnectedAdapters = async (): Promise<void> => {
     registerAdapter(service);
   });
 
-  // WhatsApp resurrects per-user from the filesystem auth dirs that survived
-  // the last shutdown. Each dir name is a cruxUserId.
   try {
-    const fs = await import('fs');
-    const path = await import('path');
-    const root = path.join(CRUX_DATA_DIR, 'whatsapp-auth');
-    if (fs.existsSync(root)) {
-      const entries = fs.readdirSync(root, { withFileTypes: true });
-      for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
-        const cruxUserId = entry.name;
-        try {
-          const { WhatsAppService } = await import('./channels/whatsapp/whatsappService.js');
-          const service = new WhatsAppService(cruxUserId);
-          await service.initialize();
-          // initialize() returns before the first 'open' event — without this
-          // gate, registerAdapter would expose a not-yet-connected adapter to
-          // /api/channels/status and the bridge route. Register either way so
-          // in-service reconnect owns recovery, but log the discrepancy.
-          const opened = await service.whenConnected();
-          registerAdapter(service);
-          log.info(
-            opened
-              ? `WhatsApp resurrected for user=${cruxUserId}`
-              : `WhatsApp resurrect for user=${cruxUserId}: registered without confirmed open - reconnect will continue in background`,
-          );
-        } catch (err) {
-          log.warn(`WhatsApp resurrect failed for user=${cruxUserId}: ${(err as Error)?.message}`);
-        }
-      }
-    }
+    await migrateLegacyWhatsAppAuthDirs();
+    await resurrectWhatsAppAdapters();
   } catch (err) {
     log.warn('WhatsApp resurrect sweep failed:', (err as Error)?.message);
+  }
+};
+
+// ── WhatsApp auth-dir migration ──
+// Pairings used to live at CRUX_DATA_DIR/whatsapp-auth/<cruxUserId> — outside
+// the owning user's slug dir and keyed by a volatile identity (a cloud
+// re-pair rotates the cruxUserId and orphans the phone pairing). Move each
+// legacy dir into Crux/<slug>/channels/whatsapp-auth; empty leftovers (auth
+// wiped after a logout) are deleted, unresolvable owners are left in place so
+// no pairing data is ever destroyed silently.
+const migrateLegacyWhatsAppAuthDirs = async (): Promise<void> => {
+  const legacyRoot = path.join(CRUX_DATA_DIR, 'whatsapp-auth');
+  if (!fs.existsSync(legacyRoot)) return;
+  const { resolveSlug } = await import('./channels/sessionHelpers.js');
+
+  for (const entry of fs.readdirSync(legacyRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const legacyDir = path.join(legacyRoot, entry.name);
+    if (fs.readdirSync(legacyDir).length === 0) {
+      fs.rmdirSync(legacyDir);
+      continue;
+    }
+    const slug = await resolveSlug(entry.name); // legacy dir name is a cruxUserId
+    if (!slug) {
+      log.warn(`whatsapp-auth migration: no slug resolves for owner=${entry.name} - leaving ${legacyDir} in place`);
+      continue;
+    }
+    const targetDir = getUserPaths(slug).whatsappAuthDir;
+    if (fs.existsSync(targetDir)) {
+      log.warn(`whatsapp-auth migration: ${slug} already has an auth dir - leaving legacy copy at ${legacyDir}`);
+      continue;
+    }
+    fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+    fs.renameSync(legacyDir, targetDir);
+    log.info(`whatsapp-auth migrated into slug dir for ${slug} (was owner=${entry.name})`);
+  }
+
+  if (fs.readdirSync(legacyRoot).length === 0) fs.rmdirSync(legacyRoot);
+};
+
+const resurrectWhatsAppAdapters = async (): Promise<void> => {
+  const { WhatsAppService } = await import('./channels/whatsapp/whatsappService.js');
+  const { prisma } = await import('./lib/prisma.js');
+
+  for (const entry of fs.readdirSync(CRUX_DATA_DIR, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+    const slug = entry.name;
+    const authDir = getUserPaths(slug).whatsappAuthDir;
+    if (!fs.existsSync(authDir)) continue;
+
+    // creds.json is Baileys' completed-pairing marker. A dir without it is a
+    // QR session that never finished — resurrecting it just emits a QR nobody
+    // is watching and keeps the dir alive forever. Clean it up instead.
+    if (!fs.existsSync(path.join(authDir, 'creds.json'))) {
+      fs.rmSync(authDir, { recursive: true, force: true });
+      log.info(`WhatsApp: removed credential-less auth dir for ${slug} (pairing never completed)`);
+      continue;
+    }
+
+    const userRecord = await prisma.user.findUnique({ where: { slug }, select: { id: true } });
+    if (!userRecord) {
+      log.warn(`WhatsApp resurrect skipped for ${slug}: no user record for slug`);
+      continue;
+    }
+
+    try {
+      const service = new WhatsAppService(userRecord.id, slug);
+      await service.initialize();
+      // initialize() returns before the first 'open' event — without this
+      // gate, registerAdapter would expose a not-yet-connected adapter to
+      // /api/channels/status and the bridge route. Register either way so
+      // in-service reconnect owns recovery, but log the discrepancy.
+      const opened = await service.whenConnected();
+      registerAdapter(service);
+      log.info(
+        opened
+          ? `WhatsApp resurrected for ${slug}`
+          : `WhatsApp resurrect for ${slug}: registered without confirmed open - reconnect will continue in background`,
+      );
+    } catch (err) {
+      log.warn(`WhatsApp resurrect failed for ${slug}: ${(err as Error)?.message}`);
+    }
   }
 };
 

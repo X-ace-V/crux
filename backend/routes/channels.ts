@@ -100,8 +100,14 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     { preHandler: requireAuth, config: { rateLimit: rl('write') } },
     async (req: FastifyRequest, reply: FastifyReply) => {
       const userId = (req as any).authUser?.id;
+      const userSlug = (req as any).authUser?.slug;
       if (!userId) {
         return reply.code(401).send({ error: 'Authentication required' });
+      }
+      if (!userSlug) {
+        // Auth state lives in Crux/<slug>/channels/whatsapp-auth — without a
+        // slug there is nowhere safe to persist the phone pairing.
+        return reply.code(500).send({ error: 'Account has no slug - cannot store WhatsApp pairing' });
       }
 
       setPendingClaim(userId);
@@ -120,7 +126,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       }
 
       try {
-        const whatsapp = new WhatsAppService(userId);
+        const whatsapp = new WhatsAppService(userId, userSlug);
         registerAdapter(whatsapp);
         await whatsapp.initialize();
         return { status: 'waiting_for_scan' };

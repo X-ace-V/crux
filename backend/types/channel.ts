@@ -104,7 +104,8 @@ export type ChannelErrorCode =
   | 'RATE_LIMITED'
   | 'SESSION_FAILED'
   | 'BOT_POLLING_ERROR'
-  | 'INIT_FAILED';
+  | 'INIT_FAILED'
+  | 'SESSION_REPLACED';
 
 export interface ChannelErrorPayload {
   code: ChannelErrorCode;

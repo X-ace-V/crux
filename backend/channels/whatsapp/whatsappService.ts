@@ -1,28 +1,34 @@
 // channels/whatsapp/whatsappService.ts
 // WhatsApp adapter using Baileys (WhiskeySockets/Baileys).
 // One instance per Crux user — each user pairs their own phone and gets an
-// isolated auth dir at CRUX_DATA_DIR/whatsapp-auth/<cruxUserId>/.
+// isolated auth dir inside their own slug folder:
+// Crux/<slug>/channels/whatsapp-auth/ (getUserPaths). Keyed by slug, not
+// cruxUserId — identity rotation (local cuid → cloud-paired id) must not
+// orphan the phone pairing.
 
 import fs from 'fs';
-import path from 'path';
-import { CRUX_DATA_DIR } from '../../config.js';
+import { getUserPaths } from '../../config.js';
 import { sendSSE } from '../../services/sse.js';
+import { ensureApprovedUser } from '../pairingStore.js';
 import { sendChannelError } from '../errors/channelErrors.js';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../../types/channel.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('WHATSAPP');
 
-const WHATSAPP_AUTH_ROOT = path.join(CRUX_DATA_DIR, 'whatsapp-auth');
-
-const whatsappAuthDirFor = (cruxUserId: string): string =>
-  path.join(WHATSAPP_AUTH_ROOT, cruxUserId);
-
 // ── Reconnect Configuration ──
 const LOGOUT_RECONNECT_DELAY_MS = 1_500;
 const RECONNECT_BASE_DELAY_MS = 1_000;
 const RECONNECT_BACKOFF_MULTIPLIER = 1.5;
 const MAX_RECONNECT_DELAY_MS = 30_000;
+// Baileys kills the socket with stream error 515 right after a successful QR
+// pairing — a restart is mandatory and the creds are already saved, so
+// reconnect near-instantly instead of burning a backoff slot.
+const PAIRING_RESTART_DELAY_MS = 500;
+// An unscanned QR cycle (~6 rotations, ~2 min) closes with 408. Keep cycling
+// only while the QR endpoint is actually being polled (modal open) — without
+// this gate the adapter spins QR codes into the void for 10 backoff rounds.
+const QR_VIEWER_STALE_MS = 90_000;
 
 // ── Liveness Configuration ──
 // Baileys lands in a zombie state on NAT idle-eviction / OS sleep-resume /
@@ -76,6 +82,16 @@ const loadBaileys = async () => {
   downloadMediaMessage = baileys.downloadMediaMessage;
 };
 
+// WhatsApp's lid addressing hides phone numbers: remoteJid arrives as
+// '...@lid' with the real '...@s.whatsapp.net' jid in remoteJidAlt. All
+// channel-link rows are keyed by phone jid, so resolve to it — otherwise a
+// linked sender on a lid chat looks like a stranger and gets dropped.
+const resolveSenderJid = (key: { remoteJid?: string | null; remoteJidAlt?: string | null }): string => {
+  const remoteJid = key.remoteJid || '';
+  if (remoteJid.endsWith('@lid') && key.remoteJidAlt) return key.remoteJidAlt;
+  return remoteJid;
+};
+
 const mimeToExt = (mimetype: string): string => {
   const map: Record<string, string> = {
     'image/jpeg': 'jpg',
@@ -107,6 +123,7 @@ export class WhatsAppService implements ChannelAdapter {
   private socket: any = null;
   private connected = false;
   private currentQR: string | null = null;
+  private lastQrFetchAt = 0;
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 10;
   private shuttingDown = false;
@@ -124,12 +141,15 @@ export class WhatsAppService implements ChannelAdapter {
   // Menu lifecycle: sendMenu() stores items → numbered text reply triggers onButtonPress → any other message clears
   private pendingMenus = new Map<string, MenuItem[]>();
 
-  constructor(ownerCruxUserId: string) {
+  constructor(ownerCruxUserId: string, slug: string) {
     if (!ownerCruxUserId) {
       throw new Error('WhatsAppService requires a Crux user id (each user pairs their own phone)');
     }
+    if (!slug) {
+      throw new Error('WhatsAppService requires the user slug - auth state lives in the user\'s own data dir');
+    }
     this.ownerCruxUserId = ownerCruxUserId;
-    this.authDir = whatsappAuthDirFor(ownerCruxUserId);
+    this.authDir = getUserPaths(slug).whatsappAuthDir;
   }
 
   isConnected(): boolean {
@@ -142,6 +162,9 @@ export class WhatsAppService implements ChannelAdapter {
   }
 
   getQR(): string | null {
+    // Polled by the /qr route while the connect modal is open — the freshness
+    // of this timestamp is what keeps unscanned-QR regeneration alive.
+    this.lastQrFetchAt = Date.now();
     return this.currentQR;
   }
 
@@ -253,6 +276,7 @@ export class WhatsAppService implements ChannelAdapter {
       }
 
       if (connection === 'close') {
+        const wasAwaitingQrScan = this.currentQR !== null;
         this.connected = false;
         this.currentQR = null;
         this.initializing = false;
@@ -265,6 +289,47 @@ export class WhatsAppService implements ChannelAdapter {
         const reason = lastDisconnect?.error?.output?.payload?.error;
 
         log.info(`Connection closed: ${reason || statusCode || 'unknown'}`);
+
+        if (statusCode === DisconnectReason?.restartRequired) {
+          // Stream error 515 — fired by WhatsApp right after a successful QR
+          // scan; the pairing IS complete and creds are saved, the socket just
+          // has to be rebuilt. Not a failure: skip the backoff ladder.
+          log.info('Pairing complete - restarting socket (Baileys 515)');
+          this.reconnectAttempts = 0;
+          this.scheduleReconnect(PAIRING_RESTART_DELAY_MS);
+          return;
+        }
+
+        if (wasAwaitingQrScan && statusCode === DisconnectReason?.timedOut) {
+          // Unscanned QR cycle expired. Regenerate only while the connect
+          // modal is still polling /qr — otherwise stop instead of spinning
+          // QR codes (and reconnect attempts) into the void.
+          if (Date.now() - this.lastQrFetchAt < QR_VIEWER_STALE_MS) {
+            log.info('QR expired unscanned - generating a fresh one (viewer still polling)');
+            this.reconnectAttempts = 0;
+            this.scheduleReconnect(RECONNECT_BASE_DELAY_MS);
+          } else {
+            log.info('QR expired with no active viewer - pausing pairing until the next connect');
+            sendSSE('whatsapp_status', { status: 'qr_timeout', ownerCruxUserId: this.ownerCruxUserId });
+            sendChannelError('whatsapp', 'QR_TIMEOUT');
+            this.resetAfterTerminalFailure();
+          }
+          return;
+        }
+
+        if (statusCode === DisconnectReason?.connectionReplaced) {
+          // Another socket opened this same WhatsApp session — a second
+          // process sharing the data dir (Electron app + dev server) or a
+          // copied auth dir on another device. Retrying here starts a
+          // kick-each-other loop that ends with WhatsApp invalidating the
+          // session entirely (401 + auth wipe) — stand down and let the
+          // other instance keep it.
+          log.warn(`Session replaced by another instance (owner=${this.ownerCruxUserId}) - not reconnecting`);
+          sendSSE('whatsapp_status', { status: 'replaced', ownerCruxUserId: this.ownerCruxUserId });
+          sendChannelError('whatsapp', 'SESSION_REPLACED');
+          this.resetAfterTerminalFailure();
+          return;
+        }
 
         if (statusCode === DisconnectReason?.loggedOut) {
           log.info('Logged out. Clearing auth and generating fresh QR...');
@@ -301,6 +366,7 @@ export class WhatsAppService implements ChannelAdapter {
         log.info(`Connected successfully (owner=${this.ownerCruxUserId})`);
         sendSSE('whatsapp_status', { status: 'connected', ownerCruxUserId: this.ownerCruxUserId });
         this.startLivenessProbe();
+        this.registerOwnerLink();
         this.drainFirstConnectResolvers(true);
       }
     });
@@ -320,7 +386,7 @@ export class WhatsAppService implements ChannelAdapter {
         // Skip group messages (only handle DMs)
         if (msg.key.remoteJid?.endsWith('@g.us')) continue;
 
-        const channelUserId = msg.key.remoteJid!;
+        const channelUserId = resolveSenderJid(msg.key);
         const displayName =
           msg.pushName || channelUserId.split('@')[0];
 
@@ -446,6 +512,28 @@ export class WhatsAppService implements ChannelAdapter {
       this.currentQR = null;
     }
     this.clearAuthState();
+  }
+
+  // The completed phone pairing is the durable "WhatsApp is linked" fact —
+  // before this row existed, /link/me rode on the in-memory 5-minute
+  // pendingClaim, so the UI flipped to Disconnected on claim expiry while the
+  // socket was perfectly healthy, and channel_link stayed empty until the
+  // first inbound DM happened to decrypt. The first-SENDER auto-link
+  // (pendingClaim consume in CHANNEL_AUTH) is unchanged.
+  private registerOwnerLink(): void {
+    const rawJid: string = this.socket?.user?.id || '';
+    if (!rawJid) return;
+    // Own jid carries a device suffix ('9191...:5@s.whatsapp.net') — strip it
+    // so the link row matches the bare jid inbound messages use.
+    const phoneNumber = rawJid.split('@')[0].split(':')[0];
+    const ownJid = `${phoneNumber}@s.whatsapp.net`;
+    const displayName = this.socket?.user?.name || phoneNumber;
+    ensureApprovedUser('whatsapp', ownJid, displayName, this.ownerCruxUserId)
+      .then(() => {
+        sendSSE('whatsapp_linked', { ownerCruxUserId: this.ownerCruxUserId, displayName });
+        log.info(`Owner link ensured for ${displayName} (owner=${this.ownerCruxUserId})`);
+      })
+      .catch((err) => log.warn(`Owner link upsert failed: ${(err as Error)?.message}`));
   }
 
   private scheduleReconnect(delay: number): void {
