@@ -220,7 +220,13 @@ esbuild.build({
   // Physically delete every console.* and debugger statement from the bundled
   // local backend. Errors still flow to the analytics dashboard via the
   // forwarder; no log strings ship to the user's PC.
-  drop: ['console', 'debugger'],
+  //
+  // Exception: the cloud Docker image (CRUX_BUNDLE_KEEP_LOGS=1, set in the
+  // Dockerfile build stage). `docker logs` is the ONLY diagnostic surface a
+  // headless VPS user has — pairing failures, bridge status, key-sync results
+  // all have to be visible there. Logic stays bytecode-protected either way;
+  // this only keeps the log strings.
+  drop: process.env.CRUX_BUNDLE_KEEP_LOGS === '1' ? ['debugger'] : ['console', 'debugger'],
   logLevel: 'info',
   plugins: [forbiddenImportsPlugin],
   banner: {

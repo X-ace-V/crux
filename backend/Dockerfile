@@ -37,6 +37,9 @@ RUN npm ci
 COPY . .
 ARG HOSTED_JWT_PUBLIC_KEY
 ENV HOSTED_JWT_PUBLIC_KEY=${HOSTED_JWT_PUBLIC_KEY}
+# Keep log output in the cloud bundle — docker logs is the operator's only
+# diagnostic surface (the desktop installer build still strips console.*).
+ENV CRUX_BUNDLE_KEEP_LOGS=1
 RUN npm run build:local && node docker/compile-bytecode.cjs
 
 # ── Stage 2: runtime node_modules — ONLY the bundle's externals + loader ────
