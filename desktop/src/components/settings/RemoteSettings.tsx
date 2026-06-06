@@ -9,20 +9,30 @@ import WhatsAppIcon from "../../assets/whatsapp.svg";
 import TelegramIcon from "../../assets/telegram.svg";
 import DiscordIcon from "../../assets/discord.svg";
 import InfoIcon from "../../assets/i.svg";
+import CloudAgentIcon from "../../assets/cloud-agent.svg";
 import WhatsAppQRModal from "./WhatsAppQRModal";
 import TelegramQRModal from "./TelegramQRModal";
 import DiscordLinkModal from "./DiscordLinkModal";
+import CloudAgentPairingModal, { CLOUD_AGENT_DOCKER_IMAGE } from "./CloudAgentPairingModal";
 import ConnectorSetupGuideSheet from "./ConnectorSetupGuideSheet";
 import { channelsApi, broadcastChannelsChanged, onChannelsChanged } from "../../api/channelsClient";
+import api from "../../api/axiosClient";
 import whatsappGuideUrl from "../../content/whatsapp-setup-guide.md?url";
 import telegramGuideUrl from "../../content/telegram-setup-guide.md?url";
 import discordGuideUrl from "../../content/discord-setup-guide.md?url";
+import cloudAgentGuideUrl from "../../content/cloud-agent-setup-guide.md?url";
 
-type RemoteGuideId = 'whatsapp' | 'telegram' | 'discord';
+type RemoteGuideId = 'whatsapp' | 'telegram' | 'discord' | 'cloud';
+
+// Cloud-agent status can flip without any user action in this window (the
+// container on the VPS starts/stops) — refresh it on a slow cadence while
+// the tab is open. Channel link states only change via user flows, so they
+// keep their event-driven refresh.
+const CLOUD_STATUS_POLL_MS = 20_000;
 
 const REMOTE_GUIDES: Record<
   RemoteGuideId,
-  { title: string; markdownUrl: string; subtitle: string; ariaLabel: string }
+  { title: string; markdownUrl: string; subtitle: string; ariaLabel: string; replacements?: Record<string, string> }
 > = {
   whatsapp: {
     title: 'Setup Guide',
@@ -41,6 +51,13 @@ const REMOTE_GUIDES: Record<
     markdownUrl: discordGuideUrl,
     subtitle: 'Authorize Discord for the Crux bot.',
     ariaLabel: 'Discord Setup Guide',
+  },
+  cloud: {
+    title: 'Setup Guide',
+    markdownUrl: cloudAgentGuideUrl,
+    subtitle: 'Run Crux 24/7 on your own server.',
+    ariaLabel: 'Cloud Agent Setup Guide',
+    replacements: { dockerImage: CLOUD_AGENT_DOCKER_IMAGE },
   },
 };
 
@@ -75,6 +92,25 @@ const RemoteSettings = () => {
 
   const [activeGuide, setActiveGuide] = useState<RemoteGuideId | null>(null);
   const [showWhatsappNotice, setShowWhatsappNotice] = useState(false);
+
+  // null = still checking (renders a neutral pulse instead of a wrong state)
+  const [cloudOnline, setCloudOnline] = useState<boolean | null>(null);
+  const [showCloudPair, setShowCloudPair] = useState(false);
+
+  const loadCloudStatus = useCallback(async () => {
+    try {
+      const { data } = await api.get("/cloud/status");
+      setCloudOnline(data.cloudOnline ?? false);
+    } catch {
+      setCloudOnline(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCloudStatus();
+    const timer = setInterval(loadCloudStatus, CLOUD_STATUS_POLL_MS);
+    return () => clearInterval(timer);
+  }, [loadCloudStatus]);
 
   const loadChannelStatus = useCallback(async () => {
     // All three channels report PER-USER linked state. /channels/status returns
@@ -152,6 +188,77 @@ const RemoteSettings = () => {
         <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
           Connect Crux to messaging channels so you can chat with it from WhatsApp, Telegram, or Discord.
         </p>
+      </div>
+
+      {/* ── Always-on Cloud Agent ── the user's self-hosted second device.
+          Distinct card (not a plain channel row): it's what keeps every row
+          below working when this computer is off. */}
+      <div
+        className="rounded-xl p-4 mb-5 font-family-satoshi"
+        style={{
+          backgroundColor: isDark ? 'rgba(99, 102, 241, 0.07)' : 'rgba(99, 102, 241, 0.05)',
+          border: `1px solid ${isDark ? 'rgba(99, 102, 241, 0.35)' : 'rgba(99, 102, 241, 0.30)'}`,
+        }}
+      >
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <div
+              className="w-10 h-10 rounded-lg flex items-center justify-center"
+              style={{
+                backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
+                boxShadow: !isDark ? '0 1px 4px rgba(0,0,0,0.10)' : undefined,
+              }}
+            >
+              <img src={CloudAgentIcon} alt="Cloud Agent" className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium text-light-text-primary dark:text-white">
+                  Always-on Cloud Agent
+                </span>
+                <span className="flex items-center gap-1.5 text-xs">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      cloudOnline === null
+                        ? "bg-gray-400 animate-pulse"
+                        : cloudOnline
+                          ? "bg-green-500"
+                          : "bg-gray-400"
+                    }`}
+                  />
+                  <span
+                    className={
+                      cloudOnline
+                        ? "text-green-600 dark:text-green-400"
+                        : "text-light-text-secondary dark:text-dark-text-secondary"
+                    }
+                  >
+                    {cloudOnline === null ? "Checking…" : cloudOnline ? "Online" : "Offline"}
+                  </span>
+                </span>
+              </div>
+              <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary mt-0.5">
+                Keeps the channels below working 24/7 when this computer is off — on your own server.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0 ml-3">
+            <button
+              onClick={() => setActiveGuide('cloud')}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-secondary dark:text-dark-text-secondary hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
+              title="Open Setup Guide"
+            >
+              Setup Guide
+            </button>
+            <button
+              onClick={() => setShowCloudPair(true)}
+              className="w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
+              title={cloudOnline ? "Pair a new server (rotates the sync secret)" : "Pair your server"}
+            >
+              {cloudOnline ? "Re-pair" : "Pair Device"}
+            </button>
+          </div>
+        </div>
       </div>
 
       <div className="flex flex-col">
@@ -375,6 +482,20 @@ const RemoteSettings = () => {
         }}
       />
 
+      <CloudAgentPairingModal
+        isOpen={showCloudPair}
+        onClose={() => {
+          setShowCloudPair(false);
+          // Closing mid-pair is fine — the code stays valid; the status poll
+          // flips the card to Online whenever the container claims it.
+          loadCloudStatus();
+        }}
+        onConnected={() => {
+          setCloudOnline(true);
+          showToast("Cloud agent connected");
+        }}
+      />
+
       {activeGuide && (
         <ConnectorSetupGuideSheet
           isOpen={!!activeGuide}
@@ -383,6 +504,7 @@ const RemoteSettings = () => {
           markdownUrl={REMOTE_GUIDES[activeGuide].markdownUrl}
           subtitle={REMOTE_GUIDES[activeGuide].subtitle}
           ariaLabel={REMOTE_GUIDES[activeGuide].ariaLabel}
+          replacements={REMOTE_GUIDES[activeGuide].replacements}
         />
       )}
     </div>
