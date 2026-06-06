@@ -12,8 +12,7 @@
 import { useBackendStatus } from '../context/BackendStatusContext';
 import { useTheme } from '../context/ThemeContext';
 
-// TODO(release): replace with the real marketing/download URL.
-const DOWNLOAD_URL = 'https://crux.org.in';
+const DOWNLOAD_URL = 'https://qunt.in/';
 const DEEP_LINK = 'crux://open';
 const DEEP_LINK_TAB_CLOSE_DELAY_MS = 400;
 

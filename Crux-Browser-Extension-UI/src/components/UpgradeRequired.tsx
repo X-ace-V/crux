@@ -10,7 +10,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 
 const DEEP_LINK = 'crux://open';
-const DOWNLOAD_URL = 'https://crux.org.in';
+const DOWNLOAD_URL = 'https://qunt.in/';
 const DEEP_LINK_TAB_CLOSE_DELAY_MS = 400;
 
 const chromeTabs = (): any | null => (globalThis as any).chrome?.tabs || null;

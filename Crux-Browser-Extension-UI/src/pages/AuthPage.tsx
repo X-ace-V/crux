@@ -222,7 +222,7 @@ export default function AuthPage() {
           <p className="text-xs text-black/60 font-satoshi mt-6 text-center">
             Don't have the desktop app?{' '}
             <a
-              href="https://crux.org.in"
+              href="https://qunt.in/"
               target="_blank"
               rel="noreferrer"
               className="underline hover:text-black cursor-pointer"
