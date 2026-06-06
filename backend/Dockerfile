@@ -58,15 +58,17 @@ FROM debian:bookworm-slim AS opencode
 ARG TARGETARCH
 ARG OPENCODE_REPO=anomalyco/opencode
 ARG OPENCODE_TAG=v1.14.25
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates unzip \
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
+# Linux CLI assets ship as .tar.gz (zip is mac/windows only) with the bare
+# `opencode` binary at the archive root.
 RUN ARCH=$([ "$TARGETARCH" = "arm64" ] && echo arm64 || echo x64) \
-  && curl -fsSL -o /tmp/opencode.zip \
-     "https://github.com/${OPENCODE_REPO}/releases/download/${OPENCODE_TAG}/opencode-linux-${ARCH}.zip" \
+  && curl -fsSL -o /tmp/opencode.tar.gz \
+     "https://github.com/${OPENCODE_REPO}/releases/download/${OPENCODE_TAG}/opencode-linux-${ARCH}.tar.gz" \
   && mkdir -p /opt/opencode \
-  && unzip -o /tmp/opencode.zip -d /opt/opencode \
+  && tar -xzf /tmp/opencode.tar.gz -C /opt/opencode \
   && chmod +x /opt/opencode/opencode \
-  && rm /tmp/opencode.zip
+  && rm /tmp/opencode.tar.gz
 
 # ── Stage 4: runtime ─────────────────────────────────────────────────────────
 FROM node:${NODE_VERSION}-bookworm-slim
