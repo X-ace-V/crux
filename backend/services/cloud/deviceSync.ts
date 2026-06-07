@@ -144,6 +144,17 @@ export const createCloudPairing = async (username: string): Promise<CreatedPairi
 export type CloudSecretStatus = 'match' | 'promoted' | 'mismatch' | 'no-cloud' | 'not-paired';
 
 /**
+ * Whether a generated pairing code is still waiting to be claimed. The
+ * pairing modal uses this to know when a (re-)pair completed: pending
+ * exists from code generation until SOME status poll promotes it — so
+ * "pending gone + cloud online" is a race-proof success signal even when
+ * the Remote tab's own poll did the promotion.
+ */
+export const hasPendingCloudSecret = (username: string): boolean => {
+  return !!getDesktopSyncState(username)?.pendingSecret;
+};
+
+/**
  * Reconcile the desktop's secret slots against the keyId the cloud device
  * reported (via its catalog push, relayed through hosted). Called from the
  * /cloud/status route, so it runs on the Remote tab's 20s poll and the

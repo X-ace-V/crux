@@ -17,7 +17,7 @@
 // /api/cloud/* before these handlers run.
 
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { createCloudPairing, reconcileCloudSecret, type CloudSecretStatus } from '../services/cloud/deviceSync.js';
+import { createCloudPairing, reconcileCloudSecret, hasPendingCloudSecret, type CloudSecretStatus } from '../services/cloud/deviceSync.js';
 import { getBootstrapToken } from '../auth/localTokenValidator.js';
 import { HOSTED_URL } from '../config/hostedUrl.js';
 import { rl } from '../middleware/rateLimit.js';
@@ -62,7 +62,12 @@ const statusRoute = async (req: FastifyRequest, reply: FastifyReply): Promise<vo
       }
     } catch { /* hosted unreachable — report offline */ }
   }
-  reply.send({ cloudOnline, secretStatus });
+  // pendingPairing: a generated code not yet claimed. The pairing modal's
+  // success condition is "pending gone AND cloud online" — cloudOnline alone
+  // is true the whole time during a re-pair (the OLD container is still
+  // connected) and would close the modal before the user can copy the
+  // command.
+  reply.send({ cloudOnline, secretStatus, pendingPairing: slug ? hasPendingCloudSecret(slug) : false });
 };
 
 export const registerCloudDeviceLocalRoutes = (fastify: FastifyInstance): void => {
