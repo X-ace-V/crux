@@ -194,14 +194,16 @@ const RemoteSettings = () => {
         </p>
       </div>
 
-      {/* ── Always-on Cloud Agent ── the user's self-hosted second device.
-          Distinct card (not a plain channel row): it's what keeps every row
-          below working when this computer is off. */}
+      {/* ── Crux Cloud ── the user's self-hosted second device. Distinct card
+          (not a plain channel row): it's what keeps every row below working
+          when this computer is off. Tinted with the user's chosen accent
+          (same opacities regardless of palette; glass mode's locked accent
+          flows through the same vars). */}
       <div
         className="rounded-xl p-4 mb-5 font-family-satoshi"
         style={{
-          backgroundColor: isDark ? 'rgba(99, 102, 241, 0.07)' : 'rgba(99, 102, 241, 0.05)',
-          border: `1px solid ${isDark ? 'rgba(99, 102, 241, 0.35)' : 'rgba(99, 102, 241, 0.30)'}`,
+          backgroundColor: `color-mix(in srgb, ${isDark ? 'var(--color-accent-dark)' : 'var(--color-accent)'} ${isDark ? '7%' : '5%'}, transparent)`,
+          border: `1px solid color-mix(in srgb, ${isDark ? 'var(--color-accent-dark)' : 'var(--color-accent)'} ${isDark ? '35%' : '30%'}, transparent)`,
         }}
       >
         <div className="flex items-center justify-between">
@@ -218,7 +220,7 @@ const RemoteSettings = () => {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-medium text-light-text-primary dark:text-white">
-                  Always-on Cloud Agent
+                  Crux Cloud
                 </span>
                 <span className="flex items-center gap-1.5 text-xs">
                   <span
@@ -252,7 +254,7 @@ const RemoteSettings = () => {
                 </span>
               </div>
               <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary mt-0.5">
-                Keeps the channels below working 24/7 when this computer is off — on your own server.
+                Keeps your channels working 24/7 when this computer is off.
               </p>
             </div>
           </div>
@@ -506,7 +508,7 @@ const RemoteSettings = () => {
         }}
         onConnected={() => {
           setCloudOnline(true);
-          showToast("Cloud agent connected");
+          showToast("Crux Cloud connected");
         }}
       />
 

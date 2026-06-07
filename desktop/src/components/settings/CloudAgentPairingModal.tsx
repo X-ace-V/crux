@@ -1,16 +1,17 @@
 /**
- * Cloud Agent pairing modal — generates a one-time pairing code on the local
- * backend, shows the complete `docker run` command (code embedded, one
- * copy-paste), and polls until the container claims the code and comes
- * online. Mirrors DiscordLinkModal's state machine + polling pattern.
+ * Crux Cloud pairing modal — generates a one-time pairing code on the local
+ * backend and shows the complete `docker run` command (code embedded, one
+ * copy-paste). Polls until the container claims the code, then CLOSES
+ * ITSELF: the Remote card flips to Online and a toast confirms. No success
+ * screen, no extra click. Mirrors DiscordLinkModal's state machine pattern.
  */
 
 import { useState, useEffect, useRef, useCallback, memo } from "react";
+import { useTheme } from "../../context/ThemeContext";
 import CloudAgentIcon from "../../assets/cloud-agent.svg";
 import CopyButton from "../common/CopyButton";
 import api from "../../api/axiosClient";
 
-const ACCENT = "#6366f1";
 const POLL_INTERVAL = 3000;
 
 // Single source for the published image name — also passed into the setup
@@ -31,7 +32,7 @@ interface CloudAgentPairingModalProps {
   onConnected: () => void;
 }
 
-type ModalStatus = "loading" | "ready" | "expired" | "online" | "error";
+type ModalStatus = "loading" | "ready" | "expired" | "error";
 
 const formatRemaining = (ms: number): string => {
   const total = Math.max(0, Math.floor(ms / 1000));
@@ -41,6 +42,13 @@ const formatRemaining = (ms: number): string => {
 };
 
 const CloudAgentPairingModal = ({ isOpen, onClose, onConnected }: CloudAgentPairingModalProps) => {
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
+  // The user's chosen accent drives the decorative chrome (spinner, pulse
+  // dot). Buttons stay in the app's neutral bordered style: dark-default's
+  // accent is pure white, so accent-filled buttons would lose their labels.
+  const accent = isDark ? "var(--color-accent-dark)" : "var(--color-accent)";
+
   const [status, setStatus] = useState<ModalStatus>("loading");
   const [error, setError] = useState<string | null>(null);
   const [code, setCode] = useState<string>("");
@@ -104,7 +112,8 @@ const CloudAgentPairingModal = ({ isOpen, onClose, onConnected }: CloudAgentPair
   }, [isOpen, init]);
 
   // While the command is showing: poll for the container coming online and
-  // tick the expiry countdown.
+  // tick the expiry countdown. On success the modal dismisses itself — the
+  // toast + card state in RemoteSettings are the confirmation.
   useEffect(() => {
     if (status !== "ready") {
       stopTimers();
@@ -116,8 +125,9 @@ const CloudAgentPairingModal = ({ isOpen, onClose, onConnected }: CloudAgentPair
       try {
         const { data } = await api.get("/cloud/status");
         if (data?.cloudOnline) {
-          setStatus("online");
+          stopTimers();
           onConnectedRef.current();
+          onCloseRef.current();
         }
       } catch { /* ignore — next poll retries */ }
     }, POLL_INTERVAL);
@@ -154,10 +164,10 @@ const CloudAgentPairingModal = ({ isOpen, onClose, onConnected }: CloudAgentPair
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3 mb-5">
-          <img src={CloudAgentIcon} alt="Cloud Agent" className="w-7 h-7" />
+          <img src={CloudAgentIcon} alt="Crux Cloud" className="w-7 h-7" />
           <div>
             <h2 className="text-lg font-semibold text-light-text-primary dark:text-white font-family-satoshi">
-              Pair Cloud Agent
+              Pair Crux Cloud
             </h2>
             <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
               Run Crux 24/7 on your own Linux server
@@ -170,7 +180,7 @@ const CloudAgentPairingModal = ({ isOpen, onClose, onConnected }: CloudAgentPair
             <div className="w-full py-16 rounded-xl bg-white dark:bg-[#2a2a2a] flex items-center justify-center">
               <div
                 className="w-8 h-8 border-2 rounded-full animate-spin"
-                style={{ borderColor: "rgba(0,0,0,0.1)", borderTopColor: ACCENT }}
+                style={{ borderColor: "rgba(0,0,0,0.1)", borderTopColor: accent }}
               />
             </div>
           )}
@@ -178,9 +188,9 @@ const CloudAgentPairingModal = ({ isOpen, onClose, onConnected }: CloudAgentPair
           {status === "ready" && (
             <div className="w-full space-y-4">
               <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
-                Run this on your server — that's the whole setup. Your API keys
-                travel encrypted; the code works once and expires in{" "}
-                <span className="font-semibold" style={{ color: ACCENT }}>{formatRemaining(remainingMs)}</span>.
+                Run this on your server. That's the whole setup: your API keys
+                travel encrypted, and the code works once and expires in{" "}
+                <span className="font-semibold text-light-text-primary dark:text-white">{formatRemaining(remainingMs)}</span>.
               </p>
 
               <div className="relative rounded-xl bg-[#0d0d0d] dark:bg-[#1a1a1a] border border-light-sidebar-stroke dark:border-dark-sidebar-stroke p-4 pr-10">
@@ -193,16 +203,16 @@ const CloudAgentPairingModal = ({ isOpen, onClose, onConnected }: CloudAgentPair
               <div className="flex items-center gap-2.5 py-1">
                 <div
                   className="w-2 h-2 rounded-full animate-pulse"
-                  style={{ backgroundColor: ACCENT }}
+                  style={{ backgroundColor: accent }}
                 />
                 <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
-                  Waiting for your server to connect… this updates automatically.
+                  Waiting for your server to connect. This closes by itself once it's online.
                 </p>
               </div>
 
               <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
                 Don't have Docker yet? Open the <span className="font-medium">Setup Guide</span> for
-                a 2-minute walkthrough (works on any Linux VPS — including free tiers).
+                a 2-minute walkthrough. It works on any Linux VPS, including free tiers.
               </p>
             </div>
           )}
@@ -214,31 +224,15 @@ const CloudAgentPairingModal = ({ isOpen, onClose, onConnected }: CloudAgentPair
                   <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
                 <p className="text-xs text-amber-600 dark:text-amber-400 font-family-satoshi text-center">
-                  This pairing code expired. Generate a fresh one — the old code is now useless.
+                  This pairing code expired. Generate a fresh one; the old code is now useless.
                 </p>
               </div>
               <button
                 onClick={init}
-                className="w-full py-3 rounded-xl text-white text-sm font-semibold font-family-satoshi cursor-pointer hover:opacity-90 transition-colors"
-                style={{ backgroundColor: ACCENT }}
+                className="w-full py-3 rounded-xl text-sm font-semibold font-family-satoshi cursor-pointer transition-colors border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-gray-50 dark:hover:bg-[#2a2a2a]"
               >
                 Generate New Code
               </button>
-            </div>
-          )}
-
-          {status === "online" && (
-            <div className="w-full py-10 rounded-xl flex flex-col items-center justify-center gap-3" style={{ backgroundColor: `${ACCENT}15` }}>
-              <svg className="w-12 h-12" fill="none" viewBox="0 0 24 24" stroke={ACCENT} strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-              </svg>
-              <p className="text-sm font-medium font-family-satoshi" style={{ color: ACCENT }}>
-                Cloud agent online!
-              </p>
-              <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi text-center px-6">
-                Your channels now keep working when this computer is off.
-                Send <span className="font-mono">/agent</span> in any chat to switch devices.
-              </p>
             </div>
           )}
 
@@ -254,8 +248,7 @@ const CloudAgentPairingModal = ({ isOpen, onClose, onConnected }: CloudAgentPair
               </div>
               <button
                 onClick={init}
-                className="w-full py-3 rounded-xl text-white text-sm font-semibold font-family-satoshi cursor-pointer hover:opacity-90 transition-colors"
-                style={{ backgroundColor: ACCENT }}
+                className="w-full py-3 rounded-xl text-sm font-semibold font-family-satoshi cursor-pointer transition-colors border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-gray-50 dark:hover:bg-[#2a2a2a]"
               >
                 Try Again
               </button>
@@ -268,7 +261,7 @@ const CloudAgentPairingModal = ({ isOpen, onClose, onConnected }: CloudAgentPair
             onClick={onClose}
             className="px-5 py-2.5 rounded-xl text-sm font-medium border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors font-family-satoshi"
           >
-            {status === "online" ? "Done" : "Close"}
+            Close
           </button>
         </div>
       </div>
