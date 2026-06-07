@@ -109,7 +109,7 @@ const maybeSendBackOnlineNote = async (cruxUserId: string): Promise<void> => {
     if (!adapter) continue;
     adapter.sendTextMessage(
       user.channelUserId,
-      '🖥 Your desktop is back online. You\'re still talking to ☁️ Cloud — send /agent desktop anytime to switch.',
+      '🖥 Your desktop is back online. You\'re still talking to ☁️ Cloud. Send /agent desktop anytime to switch.',
     ).catch((err) => log.debug(`back-online note failed for ${user.channelType}:${user.channelUserId}: ${(err as Error)?.message}`));
   }
 };

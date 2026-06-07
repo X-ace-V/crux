@@ -168,7 +168,7 @@ export const executeCommand = async (
       // runtime where there's only one process. Either way: acknowledge, no-op.
       await adapter.sendTextMessage(
         msg.channelUserId,
-        'Device routing is handled before messages reach this agent — you\'re already talking to it. Send /agent on its own to see device status.',
+        'Device routing is handled before messages reach this agent, so you\'re already talking to it. Send /agent on its own to see device status.',
       );
       break;
     }

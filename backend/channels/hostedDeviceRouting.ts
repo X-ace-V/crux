@@ -82,16 +82,16 @@ const handleAgentCommand = async (
 
   const kind = parseDeviceWord(subcommand);
   if (!kind) {
-    await adapter.sendTextMessage(msg.channelUserId, 'Usage: /agent desktop — or — /agent cloud');
+    await adapter.sendTextMessage(msg.channelUserId, 'Usage: /agent desktop or /agent cloud');
     return { handled: true };
   }
 
   if (!presence[kind]) {
     await adapter.sendTextMessage(
       msg.channelUserId,
-      `${DEVICE_LABELS[kind]} is offline right now — pin not changed. ` +
+      `${DEVICE_LABELS[kind]} is offline right now, pin not changed. ` +
       (kind === 'cloud'
-        ? 'Start your cloud agent container and try again.'
+        ? 'Start your Crux Cloud container and try again.'
         : 'Open Crux on your computer and try again.'),
     );
     return { handled: true };
@@ -127,7 +127,7 @@ const collectOnlineCatalogs = (cruxUserId: string): OnlineCatalogs => {
 };
 
 const legacyNote = (kind: DeviceKind): string =>
-  `${DEVICE_LABELS[kind]} is online but its app version doesn't share lists yet — send /agent ${kind} first, then re-run the command there.`;
+  `${DEVICE_LABELS[kind]} is online but its app version doesn't share lists yet. Send /agent ${kind} first, then re-run the command there.`;
 
 const handleProjectsCommand = async (
   msg: ChannelMessage,
@@ -164,7 +164,7 @@ const handleProjectsCommand = async (
     return { handled: true };
   }
 
-  const body = ['Pick a project — it opens on the device shown.', ...notes].join('\n');
+  const body = ['Pick a project. It opens on the device shown.', ...notes].join('\n');
   await adapter.sendMenu(msg.channelUserId, 'Project Folders', body, 'Open', items);
   return { handled: true };
 };
@@ -201,7 +201,7 @@ const handleSessionsCommand = async (
     return { handled: true };
   }
 
-  const body = ['Pick a session to resume — it continues on the device shown.', ...notes].join('\n');
+  const body = ['Pick a session to resume. It continues on the device shown.', ...notes].join('\n');
   await adapter.sendMenu(msg.channelUserId, 'Recent Sessions', body, 'Resume', items);
   return { handled: true };
 };
@@ -262,11 +262,11 @@ export const noticeFailover = (
 ): void => {
   adapter.sendTextMessage(
     msg.channelUserId,
-    `⚠️ ${DEVICE_LABELS[from]} didn't respond — ${DEVICE_LABELS[to]} took over this conversation. ` +
+    `⚠️ ${DEVICE_LABELS[from]} didn't respond, so ${DEVICE_LABELS[to]} took over this conversation. ` +
     `Send /agent ${from} to switch back once it's online.`,
   ).catch((err) => log.warn(`failover notice failed: ${(err as Error)?.message}`));
 };
 
 export const offlineNoticeText = (): string =>
-  'Your Crux is offline — no desktop or cloud agent is connected. ' +
-  'Open Crux on your computer (or start your cloud agent) and try again.';
+  'Your Crux is offline: no desktop or Crux Cloud device is connected. ' +
+  'Open Crux on your computer (or start your Crux Cloud container) and try again.';
