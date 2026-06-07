@@ -81,8 +81,16 @@ RUN ARCH=$([ "$TARGETARCH" = "arm64" ] && echo arm64 || echo x64) \
 # ── Stage 4: runtime ─────────────────────────────────────────────────────────
 FROM node:${NODE_VERSION}-bookworm-slim
 # git + ripgrep: opencode's bread and butter inside project folders.
+# python3 + pip + venv: several skills execute Python; the desktop borrows the
+# user's system Python, the container ships its own (bookworm → 3.11).
+# python-is-python3: skills that invoke plain `python` resolve too.
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git ripgrep \
+    python3 python3-pip python3-venv python-is-python3 \
   && rm -rf /var/lib/apt/lists/*
+
+# Debian blocks direct pip installs into the system environment (PEP 668).
+# This container IS the disposable environment — let the agent pip install.
+ENV PIP_BREAK_SYSTEM_PACKAGES=1
 
 WORKDIR /app
 # PROJECT_ROOT resolution walks up to the nearest package.json — this marker
