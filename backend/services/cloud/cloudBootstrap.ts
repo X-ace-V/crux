@@ -37,6 +37,7 @@ import {
   type PairingPayload,
 } from './pairingCrypto.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
+import { opsLog } from '../../utils/opsLog.js';
 
 const log = createLogger('CLOUD-BOOT');
 
@@ -111,6 +112,7 @@ const claimPairing = async (code: string): Promise<CloudDeviceState> => {
   };
   saveCloudDeviceState(state);
   log.startup(`Paired as cloud device for ${body.slug}`);
+  opsLog('paired to your Crux account');
   return state;
 };
 
@@ -155,6 +157,7 @@ export const activateCloudDevice = async (): Promise<boolean> => {
     } catch (err) {
       if (!state) {
         log.error(`Pairing failed: ${errMsg(err)}`);
+        opsLog('pairing code invalid or expired - generate a fresh one in the Crux app and restart');
         return false;
       }
       log.info('CRUX_PAIR_CODE not redeemable (already used or expired) - continuing with stored device identity');
@@ -163,6 +166,7 @@ export const activateCloudDevice = async (): Promise<boolean> => {
 
   if (!state) {
     log.error('Not paired: set CRUX_PAIR_CODE=<code from the Crux desktop app> and restart the container.');
+    opsLog('not paired: set CRUX_PAIR_CODE=<code from the Crux app> and restart');
     return false;
   }
 
@@ -170,6 +174,7 @@ export const activateCloudDevice = async (): Promise<boolean> => {
     // Expired or unverifiable (e.g. container archived for >90 days). A
     // refresh needs a valid token, so the only way back is re-pairing.
     log.error('Stored device token is expired or invalid - re-pair: generate a new code in the Crux desktop app and restart with CRUX_PAIR_CODE set.');
+    opsLog('device token expired - generate a fresh pairing code in the Crux app and restart');
     return false;
   }
 

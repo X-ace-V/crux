@@ -37,9 +37,12 @@ RUN npm ci
 COPY . .
 ARG HOSTED_JWT_PUBLIC_KEY
 ENV HOSTED_JWT_PUBLIC_KEY=${HOSTED_JWT_PUBLIC_KEY}
-# Keep log output in the cloud bundle — docker logs is the operator's only
-# diagnostic surface (the desktop installer build still strips console.*).
-ENV CRUX_BUNDLE_KEEP_LOGS=1
+# console.* stays STRIPPED from this bundle (same as the desktop installer):
+# internal logs narrate system structure and are developer-only — they reach
+# the analytics dashboard via the forwarder. What a self-hosting user sees in
+# `docker logs` is the curated operator log (utils/opsLog.ts): server-health
+# lines written via process.stdout, which the strip cannot touch. For a
+# verbose debugging image, build with CRUX_BUNDLE_KEEP_LOGS=1.
 RUN npm run build:local && node docker/compile-bytecode.cjs
 
 # ── Stage 2: runtime node_modules — ONLY the bundle's externals + loader ────
@@ -99,12 +102,7 @@ COPY --from=build /src/custom-plugin/custom-tools.bundle.mjs ./custom-plugin/cus
 COPY --from=build /src/google-workspace/dist ./google-workspace/dist
 COPY --from=opencode /opt/opencode /opt/opencode
 
-# LOG_LEVEL=info (production default is warn): docker logs is the operator's
-# only window into a headless box — pairing results, bridge status and key
-# sync confirmations must be visible. Logs carry status lines and counts
-# only; key values, tokens and secrets are never printed anywhere.
 ENV NODE_ENV=production \
-    LOG_LEVEL=info \
     CRUX_RUNTIME=local \
     CRUX_DEVICE_KIND=cloud \
     CRUX_HOSTED_URL=https://api.crux.org.in \

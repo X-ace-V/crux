@@ -25,9 +25,14 @@ import { enqueueBridgedMessage } from '../../channels/channelRouter.js';
 import { schedulePushCatalog, startCatalogPush, stopCatalogPush } from '../cloud/catalogPush.js';
 import { applyConfigSync } from '../cloud/deviceSync.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
+import { opsLog } from '../../utils/opsLog.js';
 import type { ChannelMessage } from '../../types/channel.js';
 
 const log = createLogger('CHAN-BRIDGE-LOCAL');
+
+// Operator-log state: announce connected/lost only on TRANSITIONS, never per
+// retry — the reconnect loop runs on a backoff and would spam docker logs.
+let opsConnected = false;
 
 const INITIAL_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
@@ -167,6 +172,10 @@ const consumeStream = async (token: string): Promise<void> => {
           }
         } else if (event === 'ready') {
           log.info('channel bridge stream ready (hosted accepted subscription)');
+          if (!opsConnected) {
+            opsConnected = true;
+            opsLog('connected - ready to receive messages');
+          }
           // Fresh subscription — hosted dropped our previous catalog with the
           // old connection; push the current one.
           schedulePushCatalog();
@@ -183,6 +192,10 @@ const runConsumerLoop = async (token: string): Promise<void> => {
     try {
       await consumeStream(token);
       log.warn('channel bridge stream closed by remote - reconnecting');
+      if (opsConnected) {
+        opsConnected = false;
+        opsLog('connection lost - retrying');
+      }
     } catch (err: any) {
       if (err?.name === 'AbortError') {
         log.debug('channel bridge stream aborted (token change or shutdown)');
@@ -190,6 +203,10 @@ const runConsumerLoop = async (token: string): Promise<void> => {
       }
       const cause = err?.cause ? ` (cause: ${err.cause?.code || errMsg(err.cause)})` : '';
       log.warn(`channel bridge stream error: ${errMsg(err)}${cause}; reconnecting in ${backoffMs}ms`);
+      if (opsConnected) {
+        opsConnected = false;
+        opsLog('connection lost - retrying');
+      }
     }
     if (!active || token !== currentToken) return;
     await new Promise((resolve) => setTimeout(resolve, backoffMs));

@@ -55,6 +55,7 @@ import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 import { startLocalOauthDrain, stopLocalOauthDrain } from './services/mcp/localOauthDrain.js';
 import { startChannelBridgeConsumer, stopChannelBridgeConsumer, sendOfflineBeacon } from './services/channels/bridgeConsumer.js';
 import { isCloudDevice, getDeviceKind } from './config/deviceKind.js';
+import { opsLog } from './utils/opsLog.js';
 import { prepareCloudEnvironment, activateCloudDevice, deactivateCloudDevice } from './services/cloud/cloudBootstrap.js';
 import { notifyApiKeysChanged } from './services/cloud/deviceSync.js';
 import { setApiKeysChangedListener } from './services/storage/apiKeys.js';
@@ -398,6 +399,11 @@ try {
   startSSEHeartbeat();
   printStartupBanner();
   log.startup(`Running on http://127.0.0.1:${PORT}`);
+  // Cloud container: the internal logger is console-based and stripped from
+  // shipped bundles; this curated line (and its siblings in cloudBootstrap /
+  // bridgeConsumer / deviceSync) is all a self-hosting user sees in
+  // `docker logs` — server health only, no internals.
+  opsLog(`cloud agent v${APP_VERSION} started`);
   event.record('server.started', { mode: NODE_ENV, version: APP_VERSION, port: PORT, runtime: 'local' });
 
   // Pre-register the mcp-chrome-bridge native messaging host on boot so the

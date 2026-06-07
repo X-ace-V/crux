@@ -38,6 +38,7 @@ import {
   type ConfigSyncPayload,
 } from './pairingCrypto.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
+import { opsLog } from '../../utils/opsLog.js';
 
 const log = createLogger('DEVICE-SYNC');
 
@@ -256,6 +257,7 @@ export const applyConfigSync = (data: { ciphertext?: unknown; version?: unknown 
       'config_sync decrypt failed: sync secret mismatch - the desktop re-paired without this ' +
       'container. Generate a fresh pairing code in the Crux app and restart with CRUX_PAIR_CODE set.',
     );
+    opsLog('key sync secret outdated - generate a fresh pairing code in the Crux app and restart with it');
     return;
   }
   if (payload?.v !== 1 || typeof payload.models !== 'object') return;
@@ -265,4 +267,5 @@ export const applyConfigSync = (data: { ciphertext?: unknown; version?: unknown 
   replaceAllProviderKeys(payload.models, state.slug);
   saveCloudDeviceState({ ...state, lastConfigVersion: version });
   log.info(`config_sync v${version} applied for ${state.slug} (${Object.keys(payload.models).length} provider(s))`);
+  opsLog(`API keys synced from desktop (${Object.keys(payload.models).length} provider(s))`);
 };
