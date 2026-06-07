@@ -1,7 +1,7 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "0.0.51",
+  "version": "0.0.52",
   "type": "module",
   "main": "electron/main-boot.cjs",
   "scripts": {
@@ -25,7 +25,11 @@
   "build": {
     "appId": "com.crux.desktop",
     "productName": "Crux",
-    "electronLanguages": ["en", "en_GB", "en-US"],
+    "electronLanguages": [
+      "en",
+      "en_GB",
+      "en-US"
+    ],
     "afterPack": "build/fuses.cjs",
     "afterAllArtifactBuild": "build/notarize-dmg.cjs",
     "directories": {
