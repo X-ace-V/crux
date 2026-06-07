@@ -99,7 +99,12 @@ COPY --from=build /src/custom-plugin/custom-tools.bundle.mjs ./custom-plugin/cus
 COPY --from=build /src/google-workspace/dist ./google-workspace/dist
 COPY --from=opencode /opt/opencode /opt/opencode
 
+# LOG_LEVEL=info (production default is warn): docker logs is the operator's
+# only window into a headless box — pairing results, bridge status and key
+# sync confirmations must be visible. Logs carry status lines and counts
+# only; key values, tokens and secrets are never printed anywhere.
 ENV NODE_ENV=production \
+    LOG_LEVEL=info \
     CRUX_RUNTIME=local \
     CRUX_DEVICE_KIND=cloud \
     CRUX_HOSTED_URL=https://api.crux.org.in \
