@@ -8,7 +8,7 @@ You bring the server. Crux never sees or stores your API keys: they travel to yo
 
 - Any Linux server with Docker. A $5/month VPS is plenty (Hetzner, DigitalOcean, etc.).
 - Free option: Oracle Cloud "Always Free" gives you a 4-core ARM server at no cost. Tip: convert the account to Pay-As-You-Go after signup. You still pay $0 within free limits, but Oracle stops reclaiming idle machines.
-- 1 GB RAM and ~2 GB disk are enough.
+- RAM: 2 GB is recommended. 1 GB servers (like the AWS free tier) work too, but you must add swap first; see the one-time fix in Step 1. Disk: ~4 GB free is enough.
 
 ## Step 1. Install Docker on the server
 
@@ -19,6 +19,20 @@ curl -fsSL https://get.docker.com | sh
 ```
 
 If you already have Docker, skip this.
+
+### Only 1 GB of RAM? Add swap (one time, free)
+
+On small servers the AI engine can run out of memory and replies will fail. Give Linux a 2 GB safety buffer on disk:
+
+```
+sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+```
+
+The last line makes it survive server reboots. This costs nothing; it uses the disk you already have. Servers with 2 GB+ RAM can skip this.
 
 ## Step 2. Generate a pairing code in Crux
 
