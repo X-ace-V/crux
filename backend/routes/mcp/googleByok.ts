@@ -159,7 +159,7 @@ export const recheckGoogleCapabilitiesRoute = async (
   if (!accessToken) {
     return reply.code(400).send({
       error: 'not_connected',
-      message: 'Connect Google first — there is no access token to check against.',
+      message: 'Connect Google first. There is no access token to check against.',
     });
   }
 
