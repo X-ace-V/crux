@@ -124,7 +124,12 @@ const CloudAgentPairingModal = ({ isOpen, onClose, onConnected }: CloudAgentPair
       if (!mountedRef.current) return;
       try {
         const { data } = await api.get("/cloud/status");
-        if (data?.cloudOnline) {
+        // Success = THIS pairing was claimed (pending secret promoted) and
+        // the container is connected. cloudOnline alone is not enough: during
+        // a re-pair the OLD container is online the whole time and the modal
+        // would close before the user could copy the new command.
+        const claimed = data?.pendingPairing === false || data?.secretStatus === "promoted";
+        if (data?.cloudOnline && claimed) {
           stopTimers();
           onConnectedRef.current();
           onCloseRef.current();
