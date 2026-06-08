@@ -24,7 +24,6 @@ import FramerDarkIcon from '../../assets/framer-dark.svg';
 import RemotionIcon from '../../assets/remotion.png';
 import BuildIcon from '../../assets/build.svg';
 import PlanIcon from '../../assets/plan.svg';
-import WorkspaceWhite from '../../assets/workspace-white.svg';
 import ChromeIcon from '../../assets/chrome.svg';
 import ComputerUseIcon from '../../assets/computer-use.svg';
 
@@ -38,15 +37,7 @@ interface CoworkCapsuleProps {
   // 1 → single icon (today's look). 2+ → stacked overlapping icons.
   // Removal is handled by toggling in the + menu (not via a per-icon X).
   selectedMcpIds: string[];
-  folderName: string | null;
-  isFolderConnecting: boolean;
-  onConnectFolder: () => void;
-  onDisconnectFolder: () => void;
 }
-
-// Approx CSS filter chain that tints a white SVG to #016fd6.
-const FOLDER_BLUE_FILTER =
-  'brightness(0) saturate(100%) invert(31%) sepia(90%) saturate(2174%) hue-rotate(196deg) brightness(94%) contrast(101%)';
 
 /** Light/dark icon pairs for each supported MCP — exported so other components can reuse. */
 export const MCP_ICONS: Record<string, { light: string; dark: string; bg?: string }> = {
@@ -70,15 +61,9 @@ const CoworkCapsule = ({
   onTogglePlusMenu,
   isPlusMenuOpen,
   selectedMcpIds,
-  folderName,
-  isFolderConnecting,
-  onConnectFolder,
-  onDisconnectFolder,
 }: CoworkCapsuleProps) => {
   const [isExpanded, setIsExpanded] = useState(false);
-  const [isHoveringFolder, setIsHoveringFolder] = useState(false);
 
-  const isFolderConnected = !!folderName;
   const mcpCount = selectedMcpIds.length;
   // Cap how many icons we actually render in the stack — beyond this we show "+N".
   const MAX_VISIBLE_STACK = 3;
@@ -93,21 +78,20 @@ const CoworkCapsule = ({
 
   const bgClass = isExpanded ? (isDark ? 'bg-accent-dark-surface' : 'bg-accent-tint') : 'bg-transparent';
   const dividerColor = isDark ? 'bg-white' : 'bg-black';
-  const hoverCircleBg = isDark ? 'bg-[#212121]' : 'bg-[#FFFFFF]';
 
   const plusIcon = isDark ? PlusWhite : PlusBlack;
 
   // Width hugs the content + a small buffer so the right edge doesn't stretch
-  // past the folder icon. Stack-button width formula in the JSX is
+  // past the mode toggle. Stack-button width formula in the JSX is
   // `28 + (visibleCount-1)*14 + (hidden?22:0)`; these constants are that plus
-  // the three fixed 40px buttons, three ~1px dividers, and a 3-4px buffer.
+  // the two fixed 40px buttons (+ / mode), their ~1px dividers, and a 3-4px buffer.
   const getWidthClass = () => {
     if (!isExpanded) return 'w-10';
-    if (mcpCount === 0) return 'w-[125px]';
-    if (mcpCount === 1) return 'w-[155px]';
-    if (mcpCount === 2) return 'w-[168px]';
-    if (hiddenMcpCount > 0) return 'w-[204px]'; // 3 visible + "+N" badge
-    return 'w-[182px]'; // exactly 3 icons, no hidden badge
+    if (mcpCount === 0) return 'w-[84px]';
+    if (mcpCount === 1) return 'w-[114px]';
+    if (mcpCount === 2) return 'w-[127px]';
+    if (hiddenMcpCount > 0) return 'w-[163px]'; // 3 visible + "+N" badge
+    return 'w-[141px]'; // exactly 3 icons, no hidden badge
   };
 
   const contentOpacity = isExpanded ? 'opacity-100 delay-100' : 'opacity-0 duration-200';
@@ -129,23 +113,6 @@ const CoworkCapsule = ({
     e.stopPropagation();
     onTogglePlusMenu();
   };
-
-  const handleFolderClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (isFolderConnecting) return;
-    if (isFolderConnected) {
-      // Connected + hovered = X visible → click disconnects. Otherwise no-op (hover-only X).
-      if (isHoveringFolder) onDisconnectFolder();
-    } else {
-      onConnectFolder();
-    }
-  };
-
-  const folderTitle = isFolderConnecting
-    ? 'Connecting...'
-    : isFolderConnected
-      ? folderName!
-      : 'Connect workspace';
 
   return (
     <div className={`
@@ -249,38 +216,6 @@ const CoworkCapsule = ({
                 className={mode === 'build' ? 'w-4.5 h-4.5' : 'w-4 h-4'}
                 style={isDark ? undefined : { filter: 'invert(1)' }}
               />
-            </button>
-          </div>
-
-          <div className={`w-[0.5px] h-5 ${dividerColor} shrink-0`} />
-
-          {/* Workspace / folder slot — click to connect, hover X to disconnect when connected */}
-          <div className="w-10 h-full flex items-center justify-center shrink-0">
-            <button
-              onClick={handleFolderClick}
-              onMouseEnter={() => setIsHoveringFolder(true)}
-              onMouseLeave={() => setIsHoveringFolder(false)}
-              title={folderTitle}
-              className={`w-full h-full flex items-center justify-center hover:opacity-70 transition-opacity duration-200 ${isFolderConnecting ? 'cursor-default' : 'cursor-pointer'}`}
-            >
-              {isFolderConnected && isHoveringFolder ? (
-                <div className={`w-6.25 h-6.25 rounded-full flex items-center justify-center ${hoverCircleBg}`}>
-                  <img src={plusIcon} alt="Disconnect" className="w-5 h-5 transform rotate-45" />
-                </div>
-              ) : (
-                <img
-                  src={WorkspaceWhite}
-                  alt="Workspace"
-                  className="w-4.5 h-4.5"
-                  style={
-                    isFolderConnected
-                      ? { filter: FOLDER_BLUE_FILTER }
-                      : isFolderConnecting
-                        ? (isDark ? { opacity: 0.5 } : { filter: 'invert(1)', opacity: 0.5 })
-                        : (isDark ? undefined : { filter: 'invert(1)' })
-                  }
-                />
-              )}
             </button>
           </div>
 

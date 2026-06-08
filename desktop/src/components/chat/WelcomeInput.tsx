@@ -21,6 +21,7 @@ import LocalWhite from '../../assets/local-white.svg';
 import LocalBlack from '../../assets/local-black.svg';
 import CloudWhite from '../../assets/cloud-white.svg';
 import CloudBlack from '../../assets/cloud-black.svg';
+import WorkspaceWhite from '../../assets/workspace-white.svg';
 import { useCowork } from '../../context/CoworkContext';
 import { useCloudStatus } from '../../hooks/useCloudStatus';
 import { useUser } from '../../context/UserContext';
@@ -103,6 +104,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isEffortMenuOpen, setIsEffortMenuOpen] = useState(false);
   const [isRuntimeMenuOpen, setIsRuntimeMenuOpen] = useState(false);
+  const [isHoveringFolder, setIsHoveringFolder] = useState(false);
   const effortBtnRef = useRef<HTMLButtonElement>(null);
   const [reasoningEffort, setReasoningEffortRaw] = useState<ReasoningEffort>('none');
   const [showWhatsAppQR, setShowWhatsAppQR] = useState(false);
@@ -641,10 +643,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   onTogglePlusMenu={handleTogglePlusMenu}
                   isPlusMenuOpen={isCoworkPlusMenuOpen}
                   selectedMcpIds={selectedMcpIds}
-                  folderName={selectedFolder?.name ?? null}
-                  isFolderConnecting={!!coworkContext?.isInitializing}
-                  onConnectFolder={handleFolderSelect}
-                  onDisconnectFolder={clearFolder}
                 />
               )}
             </div>
@@ -744,8 +742,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
               the curvy input box (same width, a touch lighter). Always present.
               When a cloud is connected it's an interactive Local/Cloud selector
               (locked once the chat has messages); otherwise it just shows Local. */}
-          <div className="flex items-center h-8 px-4 shrink-0">
-            <div className="relative">
+          <div className="flex items-center gap-3 h-8 px-4 shrink-0 max-w-full">
+            <div className="relative shrink-0">
               {cloudOnline ? (
                 <>
                   <button
@@ -815,6 +813,53 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                 </div>
               )}
             </div>
+
+            {/* Thin divider for a little breathing room between runtime and folder. */}
+            <div className="w-px h-4 shrink-0 bg-light-text-secondary/30 dark:bg-dark-text-secondary/30" />
+
+            {/* Workspace folder — click to connect; when connected shows the
+                (truncated) folder name and turns into a cross on hover to disconnect.
+                min-w-0 + truncate let the name absorb width on narrow screens so the
+                strip never overflows past the box edge. */}
+            <button
+              type="button"
+              onMouseEnter={() => setIsHoveringFolder(true)}
+              onMouseLeave={() => setIsHoveringFolder(false)}
+              onClick={() => {
+                if (coworkContext?.isInitializing) return;
+                if (selectedFolder) clearFolder();
+                else handleFolderSelect();
+              }}
+              disabled={!!coworkContext?.isInitializing}
+              title={coworkContext?.isInitializing
+                ? 'Connecting…'
+                : selectedFolder
+                  ? (isHoveringFolder ? 'Disconnect folder' : selectedFolder.name)
+                  : 'Connect a folder'}
+              className={`flex items-center gap-1.5 min-w-0 transition-opacity duration-200 ${
+                coworkContext?.isInitializing ? 'cursor-default opacity-60' : 'cursor-pointer hover:opacity-70'
+              }`}
+            >
+              {selectedFolder && isHoveringFolder ? (
+                <svg className="w-4 h-4 shrink-0 text-light-text-primary dark:text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              ) : (
+                <img
+                  src={WorkspaceWhite}
+                  alt="Workspace"
+                  className="w-4 h-4 shrink-0"
+                  style={isDark ? undefined : { filter: 'invert(1)' }}
+                />
+              )}
+              <span className={`text-sm font-family-satoshi text-light-text-primary dark:text-white truncate ${isMobile ? 'max-w-[110px]' : 'max-w-[180px]'}`}>
+                {coworkContext?.isInitializing
+                  ? 'Connecting…'
+                  : selectedFolder
+                    ? (isHoveringFolder ? 'Disconnect folder' : selectedFolder.name)
+                    : 'Connect a folder'}
+              </span>
+            </button>
           </div>
 
         </div>
