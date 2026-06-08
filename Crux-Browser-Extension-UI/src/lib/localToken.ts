@@ -144,13 +144,3 @@ export const clearLocalToken = async (): Promise<void> => {
   cachedToken = null;
   await removeFromStorage();
 };
-
-/** Install a token minted by some path other than /api/local-token/issue —
- *  currently only the desktop pairing flow (Option B). Caller is trusted to
- *  have verified the token's provenance; we just cache + persist it so the
- *  next /agent/* request carries it. */
-export const setLocalToken = async (token: string): Promise<void> => {
-  if (typeof token !== 'string' || token.length === 0) return;
-  cachedToken = token;
-  await writeToStorage(token);
-};
