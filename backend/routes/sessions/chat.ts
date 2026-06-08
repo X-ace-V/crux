@@ -69,6 +69,7 @@ interface ChatBody {
   mcpIds?: string[];
   imageModel?: string;  // 'gemini' | 'openai' - user's preferred image gen model
   variant?: string;     // Reasoning effort level - passed to OpenCode session.prompt()
+  runtime?: 'local' | 'cloud'; // Where to run this chat; only honored when the session row is first created
 }
 
 async function buildPromptParts(
@@ -215,6 +216,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     mcpIds = [],
     imageModel,
     variant,
+    runtime = 'local',
   } = req.body;
 
   if (!sessionId) {
@@ -279,7 +281,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         // returns 403 ("file owner missing") on adopted sessions until the
         // first message gets persisted.
         try {
-          await createSession(sessionId, 'sandbox', null, activeState.sandboxPath, chatSlug || null);
+          await createSession(sessionId, 'sandbox', null, activeState.sandboxPath, chatSlug || null, null, runtime);
         } catch (err) {
           // Race: another concurrent request may have inserted the row first.
           // Fail-soft — the row exists, that's all we cared about.
@@ -384,7 +386,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       const mode = activeState.isSandboxMode ? 'sandbox' : 'opencode';
       log.info(`[chat-debug] Creating DB session row id=${sessionId} mode=${mode} username=${activeState.username} sandboxPath=${activeState.sandboxPath}`);
       try {
-        session = await createSession(sessionId, mode, activeState.folderPath, activeState.sandboxPath, activeState.username);
+        session = await createSession(sessionId, mode, activeState.folderPath, activeState.sandboxPath, activeState.username, null, runtime);
         log.info(`[chat-debug] DB session row created OK: id=${sessionId}`);
       } catch (err) {
         log.error(`[chat-debug] DB session row INSERT FAILED for id=${sessionId}:`, err);

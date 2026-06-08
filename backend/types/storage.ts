@@ -106,6 +106,9 @@ export interface ChatSession {
   // Remote channel this session was started from; NULL for app-created sessions.
   // Immutable origin — not the channel of the latest message.
   originChannel: 'whatsapp' | 'telegram' | 'discord' | null;
+  // Where the session executes: 'local' (this device) or 'cloud' (paired VPS).
+  // Immutable; chosen when the chat's first message is sent.
+  runtime: 'local' | 'cloud';
   createdAt: string;
   updatedAt: string;
   messages: Message[];

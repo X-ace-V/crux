@@ -134,6 +134,7 @@ const createTablesOn = (database: Database.Database) => {
       opencode_session_id TEXT,
       opencode_project_id TEXT,
       origin_channel TEXT,
+      runtime TEXT NOT NULL DEFAULT 'local',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -345,6 +346,16 @@ const createTablesOn = (database: Database.Database) => {
     // Column already exists — ignore
   }
 
+  // Migration: add runtime — where a session executes, 'local' (this device)
+  // or 'cloud' (the user's paired VPS). Stamped once at creation; immutable.
+  // Existing rows default to 'local'.
+  try {
+    database.exec(`ALTER TABLE sessions ADD COLUMN runtime TEXT NOT NULL DEFAULT 'local'`);
+    log.info('Added runtime column to sessions table');
+  } catch {
+    // Column already exists — ignore
+  }
+
   // Index on user_id (must come after ALTER in case column was just added)
   database.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);`);
 
@@ -444,8 +455,8 @@ const migrateMemoryTablesDropCascade = (database: Database.Database): void => {
 
 const prepareStatementsOn = (database: Database.Database): PreparedStatements => ({
   insertSession: database.prepare(`
-    INSERT INTO sessions (id, user_id, title, mode, folder_path, sandbox_path, opencode_session_id, opencode_project_id, origin_channel, created_at, updated_at)
-    VALUES (@id, @userId, @title, @mode, @folderPath, @sandboxPath, @opencodeSessionId, @opencodeProjectId, @originChannel, @createdAt, @updatedAt)
+    INSERT INTO sessions (id, user_id, title, mode, folder_path, sandbox_path, opencode_session_id, opencode_project_id, origin_channel, runtime, created_at, updated_at)
+    VALUES (@id, @userId, @title, @mode, @folderPath, @sandboxPath, @opencodeSessionId, @opencodeProjectId, @originChannel, @runtime, @createdAt, @updatedAt)
   `),
   getSession: database.prepare(`SELECT * FROM sessions WHERE id = ?`),
   getAllSessions: database.prepare(`SELECT * FROM sessions ORDER BY created_at DESC`),
@@ -563,6 +574,7 @@ const rowToSession = (row: any, messages: Message[]): ChatSession => ({
   opencodeSessionId: row.opencode_session_id,
   opencodeProjectId: row.opencode_project_id,
   originChannel: row.origin_channel ?? null,
+  runtime: row.runtime ?? 'local',
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   messages,
@@ -668,7 +680,10 @@ export const createSession = async (
   // Remote channel the session was started from (telegram/whatsapp/discord).
   // Stamped once here; never overwritten when the chat is later resumed from a
   // different channel. NULL for sessions created in the app.
-  originChannel: 'whatsapp' | 'telegram' | 'discord' | null = null
+  originChannel: 'whatsapp' | 'telegram' | 'discord' | null = null,
+  // Where this session executes: 'local' (this device) or 'cloud' (paired VPS).
+  // Stamped once here; immutable for the life of the session.
+  runtime: 'local' | 'cloud' = 'local'
 ): Promise<ChatSession> => {
   const { stmts } = active();
   const now = new Date().toISOString();
@@ -682,6 +697,7 @@ export const createSession = async (
     opencodeSessionId: null,
     opencodeProjectId: null,
     originChannel,
+    runtime,
     createdAt: now,
     updatedAt: now,
   });
@@ -691,6 +707,7 @@ export const createSession = async (
     id, userId, title: null, mode, folderPath, sandboxPath,
     opencodeSessionId: null, opencodeProjectId: null,
     originChannel,
+    runtime,
     createdAt: now, updatedAt: now, messages: [],
   };
 };
