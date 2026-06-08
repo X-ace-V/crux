@@ -2,6 +2,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { globalState } from '../../state.js';
 import { sendSSE } from '../../services/sse.js';
+import { relayChatToCloud, registerPendingCloudChat } from '../../services/cloud/remoteChatRelay.js';
 import {
   getSession,
   createSession,
@@ -245,6 +246,47 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     ensureUserDataDir(chatSlug);
     ensureMarkdownMemoryFiles(chatSlug);
     // DB context is already bound by the global onRequest hook (server.ts).
+  }
+
+  // ── Cloud runtime: relay to the paired cloud device instead of running
+  // OpenCode locally. The session's stored runtime wins; a brand-new chat
+  // trusts the request body. The cloud runs the turn and the reply streams
+  // back through the desktop's bridge consumer (handleRemoteChatReplyOnDesktop).
+  {
+    const existingForRuntime = await getSession(sessionId);
+    const effectiveRuntime = existingForRuntime?.runtime ?? runtime;
+    if (effectiveRuntime === 'cloud') {
+      if (!existingForRuntime) {
+        try {
+          await createSession(sessionId, 'sandbox', null, null, chatSlug || null, null, 'cloud');
+        } catch { /* race: another request inserted the row first */ }
+      }
+      const userMessageId = `user-${Date.now()}`;
+      const assistantMessageId = `assistant-${Date.now()}`;
+      await addMessages(sessionId, [
+        {
+          id: userMessageId,
+          role: 'user',
+          content: message,
+          ...(hasImages && { images: images!.map((img) => ({ id: img.id, name: img.name })) }),
+        },
+        { id: assistantMessageId, role: 'assistant', finalText: '', parts: [] },
+      ]);
+      const requestId = `rc-${Date.now()}-${userMessageId}`;
+      registerPendingCloudChat(requestId, { sessionId, assistantMessageId, username: chatSlug || '' });
+      const { delivered, reason } = await relayChatToCloud({ requestId, sessionId, message, model, provider, images });
+      if (!delivered) {
+        sendSSE('error', {
+          sessionId,
+          message: reason === 'cloud-offline'
+            ? 'Your Crux Cloud is offline. Start your cloud device and try again.'
+            : 'Could not reach your Crux Cloud.',
+        });
+        sendSSE('session_idle', { idle: true, sessionId });
+        return reply.send({ status: 'cloud_unreachable', reason });
+      }
+      return reply.send({ status: 'relayed', runtime: 'cloud' });
+    }
   }
 
   // ── Session Resolution ──

@@ -21,6 +21,7 @@ import { analyticsEventsRoute, analyticsErrorsRoute } from './analytics.js';
 import { registerChannelRoutes } from './channels.js';
 import { registerChannelBridgeRoutes } from './channels/bridge.js';
 import { registerCloudDeviceRoutes } from './auth/cloudPairing.js';
+import { registerCloudRelayRoutes } from './cloud/relay.js';
 import { registerPairRoutes } from './pair.js';
 import { registerBillingRoutes } from './billing.js';
 import { registerLandingPurchaseRoutes } from './landingPurchase.js';
@@ -63,6 +64,10 @@ export const registerHostedRoutes = (fastify: FastifyInstance): void => {
   // ── Cloud device — pairing (desktop registers, VPS container claims),
   // device-JWT refresh, and the E2E-encrypted config relay (key sync). ──
   registerCloudDeviceRoutes(fastify);
+
+  // ── Cloud chat relay — desktop sends a prompt to its paired cloud device and
+  // gets the reply back, both hops via the bridge's per-device SSE delivery. ──
+  registerCloudRelayRoutes(fastify);
 
   // ── Billing (Dodo checkout + webhook) ──
   registerBillingRoutes(fastify);
