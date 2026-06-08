@@ -952,7 +952,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
     sessionsNeedingTitle.add(sessionId);
 
     // DB context is already bound by handleIncomingMessage's runWithUserDb wrapper.
-    await dbCreateSession(sessionId, 'sandbox', null, sessionState.sandboxPath, resolvedUsername);
+    await dbCreateSession(sessionId, 'sandbox', null, sessionState.sandboxPath, resolvedUsername, msg.channelType);
 
     if (sessionState.client && sessionState.opencodeSession && provider && model) {
       sessionState.currentProvider = provider;

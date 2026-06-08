@@ -133,6 +133,7 @@ const createTablesOn = (database: Database.Database) => {
       sandbox_path TEXT,
       opencode_session_id TEXT,
       opencode_project_id TEXT,
+      origin_channel TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -334,6 +335,16 @@ const createTablesOn = (database: Database.Database) => {
     // Column already exists — ignore
   }
 
+  // Migration: add origin_channel so the sidebar can badge sessions that
+  // started from a remote channel (telegram/whatsapp/discord). NULL for
+  // app-created sessions. Stamped once at creation; never updated.
+  try {
+    database.exec(`ALTER TABLE sessions ADD COLUMN origin_channel TEXT`);
+    log.info('Added origin_channel column to sessions table');
+  } catch {
+    // Column already exists — ignore
+  }
+
   // Index on user_id (must come after ALTER in case column was just added)
   database.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);`);
 
@@ -433,8 +444,8 @@ const migrateMemoryTablesDropCascade = (database: Database.Database): void => {
 
 const prepareStatementsOn = (database: Database.Database): PreparedStatements => ({
   insertSession: database.prepare(`
-    INSERT INTO sessions (id, user_id, title, mode, folder_path, sandbox_path, opencode_session_id, opencode_project_id, created_at, updated_at)
-    VALUES (@id, @userId, @title, @mode, @folderPath, @sandboxPath, @opencodeSessionId, @opencodeProjectId, @createdAt, @updatedAt)
+    INSERT INTO sessions (id, user_id, title, mode, folder_path, sandbox_path, opencode_session_id, opencode_project_id, origin_channel, created_at, updated_at)
+    VALUES (@id, @userId, @title, @mode, @folderPath, @sandboxPath, @opencodeSessionId, @opencodeProjectId, @originChannel, @createdAt, @updatedAt)
   `),
   getSession: database.prepare(`SELECT * FROM sessions WHERE id = ?`),
   getAllSessions: database.prepare(`SELECT * FROM sessions ORDER BY created_at DESC`),
@@ -551,6 +562,7 @@ const rowToSession = (row: any, messages: Message[]): ChatSession => ({
   sandboxPath: row.sandbox_path,
   opencodeSessionId: row.opencode_session_id,
   opencodeProjectId: row.opencode_project_id,
+  originChannel: row.origin_channel ?? null,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   messages,
@@ -652,7 +664,11 @@ export const createSession = async (
   mode: 'sandbox' | 'opencode',
   folderPath: string | null = null,
   sandboxPath: string | null = null,
-  userId: string | null = null
+  userId: string | null = null,
+  // Remote channel the session was started from (telegram/whatsapp/discord).
+  // Stamped once here; never overwritten when the chat is later resumed from a
+  // different channel. NULL for sessions created in the app.
+  originChannel: 'whatsapp' | 'telegram' | 'discord' | null = null
 ): Promise<ChatSession> => {
   const { stmts } = active();
   const now = new Date().toISOString();
@@ -665,6 +681,7 @@ export const createSession = async (
     sandboxPath,
     opencodeSessionId: null,
     opencodeProjectId: null,
+    originChannel,
     createdAt: now,
     updatedAt: now,
   });
@@ -673,6 +690,7 @@ export const createSession = async (
   return {
     id, userId, title: null, mode, folderPath, sandboxPath,
     opencodeSessionId: null, opencodeProjectId: null,
+    originChannel,
     createdAt: now, updatedAt: now, messages: [],
   };
 };

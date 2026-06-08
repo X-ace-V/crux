@@ -103,6 +103,9 @@ export interface ChatSession {
   sandboxPath: string | null;
   opencodeSessionId: string | null;
   opencodeProjectId: string | null;
+  // Remote channel this session was started from; NULL for app-created sessions.
+  // Immutable origin — not the channel of the latest message.
+  originChannel: 'whatsapp' | 'telegram' | 'discord' | null;
   createdAt: string;
   updatedAt: string;
   messages: Message[];

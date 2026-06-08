@@ -72,6 +72,7 @@ export const listSessionsRoute = async (
       messageCount: dbSession.messageCount ?? 0,
       firstMessage: dbSession.firstMessage ?? null,
       isActive: !!smGetSession(dbSession.id),
+      originChannel: dbSession.originChannel ?? null,
     }));
 
     const nextCursor = hasMore && sessionList.length > 0

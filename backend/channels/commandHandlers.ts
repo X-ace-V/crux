@@ -394,7 +394,7 @@ const handleDynamicProjectCommand = async (
     });
 
     // DB context is already bound by handleIncomingMessage's runWithUserDb wrapper.
-    await dbCreateSession(sessionId, 'opencode', project.path, null, cruxUsername);
+    await dbCreateSession(sessionId, 'opencode', project.path, null, cruxUsername, msg.channelType);
     markSessionNeedsTitle(sessionId);
 
     const storedKeys = getProviderKeysForChannel(cruxUsername);
