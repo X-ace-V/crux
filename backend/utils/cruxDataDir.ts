@@ -4,12 +4,14 @@ import os from 'os';
 import path from 'path';
 
 // Resolve the root directory used for per-user storage. Order:
-//   1. CRUX_DATA_DIR — explicit override. Electron's backend-spawner sets this
-//      to app.getPath('userData') so installer-app data lives under
-//      %APPDATA%\Crux (Win) / ~/Library/Application Support/Crux (mac) /
-//      ~/.config/Crux (Linux), the platform-conventional location.
-//   2. OS default per-platform — used by `tsx` dev runs and any code path
-//      that isn't spawned by Electron.
+//   1. CRUX_DATA_DIR — explicit override. Electron's main process sets this to
+//      the single shared Crux root (identical in dev and packaged) and the
+//      backend spawner forwards it. See electron/main.js resolveCruxRoot().
+//   2. OS default per-platform (below) — used by `tsx`/standalone runs not
+//      spawned by Electron. MUST stay byte-for-byte equivalent to
+//      resolveCruxRoot() so spawned and standalone backends never diverge:
+//        Windows: %LOCALAPPDATA%\Crux    mac: ~/Library/Application Support/Crux
+//        Linux:   ~/.local/share/crux
 export const getCruxDataDir = (): string => {
   if (process.env.CRUX_DATA_DIR) return process.env.CRUX_DATA_DIR;
 
