@@ -54,6 +54,20 @@ export const MCP_ICONS: Record<string, { light: string; dark: string; bg?: strin
   'computer-use': { light: ComputerUseIcon, dark: ComputerUseIcon },
 };
 
+// Crescent overlap for the MCP stack. Instead of stacking full discs with a
+// drawn ring, each icon that sits behind another has a circular bite cut out of
+// it — matching the next icon's circle plus a hair of gap — so the stack
+// interlocks like the "N sources" avatar style (crescent + full circle).
+// Returns a mask that carves the next icon's circle (positioned via its negative
+// left margin) out of the current `iconD`-wide icon, leaving a crescent. Exported
+// so the overlay's identical stack can reuse it. Shared by [[OverlayInputBox]].
+const STACK_ICON = 22;        // icon diameter (px) in the cowork pill
+export const crescentMask = (iconD: number, nextMarginLeft: number, gap = 1.5) => {
+  const cutCx = iconD + nextMarginLeft + iconD / 2; // next icon's center in this icon's coords
+  const r = iconD / 2 + gap;
+  return `radial-gradient(circle at ${cutCx}px ${iconD / 2}px, transparent ${r}px, #000 ${r + 1}px)`;
+};
+
 const CoworkCapsule = ({
   isDark,
   mode,
@@ -164,6 +178,13 @@ const CoworkCapsule = ({
                   {visibleMcpIds.map((mcpId, idx) => {
                     const mcpConfig = MCP_ICONS[mcpId];
                     const icon = getMcpIcon(mcpId);
+                    const isLastIcon = idx === visibleMcpIds.length - 1;
+                    // This icon is overlapped (and so gets a crescent bite) when
+                    // another icon follows it, or when the "+N" badge follows the
+                    // last icon. The frontmost element stays a full circle.
+                    const overlappedByNext = !isLastIcon || hiddenMcpCount > 0;
+                    const nextMarginLeft = isLastIcon ? -6 : -8; // badge overlaps by -6, icons by -8
+                    const mask = overlappedByNext ? crescentMask(STACK_ICON, nextMarginLeft) : undefined;
                     return (
                       <span
                         key={mcpId}
@@ -173,9 +194,8 @@ const CoworkCapsule = ({
                           width: 22,
                           height: 22,
                           backgroundColor: mcpConfig?.bg ?? (isDark ? '#212121' : '#FFFFFF'),
-                          // Outline so overlapping icons read as separate.
-                          boxShadow: `0 0 0 1.5px ${isDark ? '#1a1a1a' : '#ffffff'}`,
                           zIndex: idx,
+                          ...(mask ? { maskImage: mask, WebkitMaskImage: mask } : {}),
                         }}
                       >
                         <img src={icon} alt={mcpId} className="w-3.5 h-3.5" />
@@ -189,7 +209,6 @@ const CoworkCapsule = ({
                         marginLeft: -6,
                         width: 22,
                         height: 22,
-                        boxShadow: `0 0 0 1.5px ${isDark ? '#1a1a1a' : '#ffffff'}`,
                         zIndex: visibleMcpIds.length,
                       }}
                     >

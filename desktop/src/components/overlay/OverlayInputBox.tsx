@@ -17,7 +17,7 @@ import type { ChatImage } from '../../types/cowork';
 import type { Attachment } from '../../types/chat';
 import { getItem as getUserStorage, setItem as setUserStorage } from '../../utils/userStorage';
 
-import { MCP_ICONS } from '../cowork/CoworkCapsule';
+import { MCP_ICONS, crescentMask } from '../cowork/CoworkCapsule';
 import { getToolDisplayLabel } from '../cowork/tools/getToolDisplayLabel';
 import { disconnectMCP, connectMCP } from '../../api/coworkApi';
 import PlusWhite from '../../assets/plus-white.svg';
@@ -821,6 +821,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                           {visibleMcpIds.map((mcpId, idx) => {
                             const cfg = MCP_ICONS[mcpId];
                             const icon = cfg ? cfg.dark : PlusWhite;
+                            const isLastIcon = idx === visibleMcpIds.length - 1;
+                            // Crescent bite when another icon — or the "+N" badge — sits in front.
+                            const overlappedByNext = !isLastIcon || hiddenMcpCount > 0;
+                            const nextMarginLeft = isLastIcon ? -6 : -8;
+                            const mask = overlappedByNext ? crescentMask(18, nextMarginLeft) : undefined;
                             return (
                               <span
                                 key={mcpId}
@@ -830,8 +835,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                                   width: 18,
                                   height: 18,
                                   backgroundColor: cfg?.bg ?? 'rgba(255,255,255,0.12)',
-                                  boxShadow: '0 0 0 1.5px rgba(20,20,20,0.6)',
                                   zIndex: idx,
+                                  ...(mask ? { maskImage: mask, WebkitMaskImage: mask } : {}),
                                 }}
                               >
                                 <img src={icon} alt={mcpId} className="w-3 h-3" />
@@ -845,7 +850,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                                 marginLeft: -6,
                                 width: 18,
                                 height: 18,
-                                boxShadow: '0 0 0 1.5px rgba(20,20,20,0.6)',
                                 zIndex: visibleMcpIds.length,
                               }}
                             >
