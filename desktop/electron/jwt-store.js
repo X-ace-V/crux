@@ -1,6 +1,6 @@
 // electron/jwt-store.js
 // Persists the hosted-issued JWT in the OS keychain via Electron's
-// safeStorage API. Wraps a JSON file at %APPDATA%\Crux\auth.enc that
+// safeStorage API. Wraps a JSON file (auth.enc) under Electron's userData that
 // holds the encrypted blob — encryption is keyed to the user's OS
 // account (DPAPI on Windows, Keychain on macOS, libsecret on Linux),
 // so copying auth.enc to another machine yields nothing useful.

@@ -176,12 +176,11 @@ const launchChild = (port, target) => {
     CRUX_BACKEND_PORT: String(port),
     CRUX_HOSTED_URL: process.env.CRUX_HOSTED_URL
       || (app.isPackaged ? 'https://api.crux.org.in' : 'http://localhost:3000'),
-    // CRUX_DATA_DIR is intentionally NOT overridden in dev — the backend's
-    // built-in OS-default (%LOCALAPPDATA%\Crux on Windows) keeps existing
-    // dev installs and their chat history intact. Packaged builds DO get
-    // app.getPath('userData') so installer apps land in the platform-
-    // conventional location.
-    ...(app.isPackaged ? { CRUX_DATA_DIR: process.env.CRUX_DATA_DIR || app.getPath('userData') } : {}),
+    // CRUX_DATA_DIR is set by electron/main.js to the single shared Crux root
+    // (identical in dev and packaged) and already inherited above via
+    // ...process.env. Forward it explicitly so the backend never falls back to
+    // its own resolver — dev and packaged can't diverge.
+    ...(process.env.CRUX_DATA_DIR ? { CRUX_DATA_DIR: process.env.CRUX_DATA_DIR } : {}),
     // CRUX_OPENCODE_PATH is set in packaged installs only — points at the
     // platform-specific binary shipped via extraResources. In dev the backend
     // falls back to its PATH lookup (whatever the developer has installed

@@ -1,5 +1,6 @@
 import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen, desktopCapturer, session, systemPreferences } from 'electron';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { execFile } from 'child_process';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -27,39 +28,60 @@ process.on('uncaughtException', (err) => {
   throw err; // real fault — preserve Electron's default fatal behavior
 });
 
-// Override Electron's default app name (which reads package.json's "name"
-// field = "frontend") so app.getPath('userData'), the keychain entry, and
-// CRUX_DATA_DIR (which the backend-spawner derives from userData) all use
-// "Crux" — matches the backend's dev-mode hardcoded fallback in
-// utils/cruxDataDir.ts and unifies dev + packaged data paths under
-// ~/Library/Application Support/Crux/. Must run before any app.getPath()
-// or app.isPackaged-dependent code path.
+// Keep the app name "Crux" (package.json's "name" is "frontend"). This drives
+// the safeStorage keychain account and the Windows AppUserModelID — kept stable
+// across dev and packaged so both share the same encryption-key account. The
+// on-disk DATA location is NOT derived from this anymore; it's resolved
+// explicitly by resolveCruxRoot() below so dev and packaged land in the exact
+// same place. Must run before any app.getPath()/app.isPackaged-dependent path.
 app.setName('Crux');
 
-// Relocate Electron/Chromium clutter into a hidden `.system/` subfolder so the
-// Crux root only shows the per-user data folder.
-// Capture the original userData (the Crux root) BEFORE we override it, then
-// point Electron at `<root>/.system`. All Electron-managed paths (Cache,
-// Cookies, Local Storage, Singleton*, Preferences, plus our own auth.enc /
-// key.enc / opencode-pw.enc / autolaunch-asked / preferences.json)
-// follow `userData` and move automatically. The backend's per-user dir
-// (CRUX_DATA_DIR) is pinned back to the original root via env var (inherited by
-// the spawned backend through process.env) so `<root>/<username>/` stays at the
-// top. Applied in dev AND packaged on every platform so the on-disk layout is
-// identical everywhere (macOS now matches Windows). The pinned root equals the
-// backend's dev-mode default, so existing per-user data stays put.
+// The single Crux data root, shared by dev AND packaged builds. Mirrors
+// backend/utils/cruxDataDir.ts EXACTLY — keep the two in sync. We use the OS
+// "local" (non-roaming) app-data dir so databases/caches don't roam:
+//   Windows: %LOCALAPPDATA%\Crux               (AppData\Local\Crux)
+//   macOS:   ~/Library/Application Support/Crux
+//   Linux:   ~/.local/share/crux
+const resolveCruxRoot = () => {
+  switch (process.platform) {
+    case 'win32': {
+      const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+      return path.join(localAppData, 'Crux');
+    }
+    case 'darwin':
+      return path.join(os.homedir(), 'Library', 'Application Support', 'Crux');
+    default:
+      return path.join(os.homedir(), '.local', 'share', 'crux');
+  }
+};
+
+// Anchor BOTH Electron (userData) and the spawned backend (CRUX_DATA_DIR) at the
+// same root so the desktop UI and the remote channels always read/write ONE
+// store — no dev/prod split. The only difference between modes is cosmetic:
+// packaged builds tuck Electron/Chromium clutter (Cache, Cookies, Local Storage,
+// Singleton*, Preferences, plus our auth.enc / key.enc / opencode-pw.enc /
+// autolaunch-asked / preferences.json) into a hidden `.system/` subfolder so the
+// installed data dir stays clean; in dev we skip `.system` and let Electron write
+// loose in the root. CRUX_DATA_DIR always points at the root (inherited by the
+// backend via process.env) so `<root>/<username>/` sits at the top in both modes.
 // Must run before any app.getPath('userData') call.
 {
-  const cruxRoot = app.getPath('userData');
-  const systemDir = path.join(cruxRoot, '.system');
-  try { fs.mkdirSync(systemDir, { recursive: true }); } catch {}
-  app.setPath('userData', systemDir);
-  process.env.CRUX_DATA_DIR = process.env.CRUX_DATA_DIR || cruxRoot;
-  if (process.platform === 'darwin') {
-    // Belt-and-suspenders: dot-prefix already hides from Finder, but `chflags
-    // hidden` makes it stick even with "Show Hidden Files" toggled.
-    execFile('/usr/bin/chflags', ['hidden', systemDir], () => {});
+  const cruxRoot = resolveCruxRoot();
+  let userDataDir = cruxRoot;
+  if (app.isPackaged) {
+    const systemDir = path.join(cruxRoot, '.system');
+    try { fs.mkdirSync(systemDir, { recursive: true }); } catch {}
+    userDataDir = systemDir;
+    if (process.platform === 'darwin') {
+      // dot-prefix already hides from Finder; `chflags hidden` makes it stick
+      // even with "Show Hidden Files" toggled.
+      execFile('/usr/bin/chflags', ['hidden', systemDir], () => {});
+    }
+  } else {
+    try { fs.mkdirSync(cruxRoot, { recursive: true }); } catch {}
   }
+  app.setPath('userData', userDataDir);
+  process.env.CRUX_DATA_DIR = process.env.CRUX_DATA_DIR || cruxRoot;
 }
 
 // Silence chatty logging in shipped builds. console.error stays so legitimate

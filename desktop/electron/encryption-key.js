@@ -10,7 +10,8 @@
 //   - Encode as hex (the format ensureEncryptionKey expects)
 //   - Encrypt the hex string with safeStorage (DPAPI on Windows / Keychain
 //     on macOS / libsecret on Linux — keyed to the OS user account)
-//   - Write the encrypted blob to %APPDATA%\Crux\key.enc
+//   - Write the encrypted blob to key.enc under Electron's userData dir
+//     (the Crux root in dev, <root>/.system in packaged — see main.js)
 //
 // On subsequent launches: read + decrypt the blob, return the hex string.
 //
@@ -41,7 +42,7 @@ const safeStorageReady = () => {
  *
  * If safeStorage is unavailable (some Linux desktops without libsecret), we
  * still generate a key but write it in cleartext. Better than crashing —
- * the file is in the user's own home dir (%APPDATA%) so OS-level perms
+ * the file is under the user's own local app-data dir so OS-level perms
  * already restrict access.
  */
 export const getOrCreateEncryptionKey = () => {
