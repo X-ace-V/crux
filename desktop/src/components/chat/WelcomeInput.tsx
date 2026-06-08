@@ -437,20 +437,17 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     const EXPANSION_THRESHOLD = 30;
     const MIN_BOX = 120;
     const MAX_BOX = 350;
-    // Extra row for the Local/Cloud selector, shown only when a cloud is connected.
-    const RUNTIME_ROW_HEIGHT = 36;
-    const runtimeRow = cloudOnline ? RUNTIME_ROW_HEIGHT : 0;
 
     const fileHeight = selectedFiles.length > 0 ? FILE_ROW_HEIGHT : 0;
 
     // Ignore small scroll-height fluctuations until the textarea genuinely expands.
     const textareaHeight = contentHeight > MIN_TEXTAREA + EXPANSION_THRESHOLD ? contentHeight : MIN_TEXTAREA;
 
-    const totalNeeded = textareaHeight + fileHeight + TOOLBAR_HEIGHT + runtimeRow;
-    const minRequired = (selectedFiles.length > 0 ? MIN_TEXTAREA + FILE_ROW_HEIGHT + TOOLBAR_HEIGHT : MIN_BOX) + runtimeRow;
+    const totalNeeded = textareaHeight + fileHeight + TOOLBAR_HEIGHT;
+    const minRequired = selectedFiles.length > 0 ? MIN_TEXTAREA + FILE_ROW_HEIGHT + TOOLBAR_HEIGHT : MIN_BOX;
 
     setBoxHeight(Math.min(Math.max(totalNeeded, minRequired), MAX_BOX));
-  }, [inputText, selectedFiles, cloudOnline]);
+  }, [inputText, selectedFiles]);
 
   const handleSend = () => {
     if (!canSend) return;
@@ -541,7 +538,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         )
       )}
 
-      <div className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'}`}>
+      <div className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'} ${cloudOnline ? 'mt-8' : ''}`}>
         <CoworkPlusMenu
           isOpen={isCoworkPlusMenuOpen}
           onClose={handleClosePlusMenu}
@@ -573,22 +570,25 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         {selectedAvatar && (
           <div
             className="absolute w-full px-8 z-20"
-            style={{ bottom: `${boxHeight}px` }}
+            style={{ bottom: `${cloudOnline ? boxHeight + 32 : boxHeight}px` }}
           >
             <AvatarBuddy avatarName={selectedAvatar} state={avatarState} />
           </div>
         )}
 
         <div
-          style={{ height: `${boxHeight}px` }}
+          style={{ height: `${cloudOnline ? boxHeight + 32 : boxHeight}px` }}
           className={`
-            glass-surface
-            absolute bottom-0 w-full rounded-[30px] z-10 flex flex-col overflow-hidden
+            absolute bottom-0 w-full z-10 flex flex-col
             transition-all duration-100 ease-out
-            bg-light-input dark:bg-dark-input
-            ${!isDark ? 'border border-accent/40' : ''}
+            ${cloudOnline ? 'rounded-t-[30px] rounded-b-[24px] bg-[#e4e4e4] dark:bg-[#191919]' : ''}
           `}
         >
+          <div className={`
+            glass-surface relative flex-1 min-h-0 w-full rounded-[30px] flex flex-col overflow-hidden
+            bg-light-input dark:bg-dark-input
+            ${!isDark ? 'border border-accent/40' : ''}
+          `}>
           {selectedFiles.length > 0 && (
             <div className="w-full overflow-hidden">
               <FileAttachmentRow
@@ -738,12 +738,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             </div>
 
           </div>
+          </div>
 
-          {/* Local/Cloud runtime selector — its own row below the controls,
-              bottom-left. Only when a cloud is connected; locked once the chat
-              has messages. */}
+          {/* Local/Cloud strip — sits on the less-rounded extension layer below
+              the curvy input box (same width, a touch lighter). Only when a
+              cloud is connected; locked once the chat has messages. */}
           {cloudOnline && (
-            <div className="flex items-center px-3.5 pb-2.5 -mt-0.5 shrink-0 z-30 bg-light-input dark:bg-dark-input">
+            <div className="flex items-center h-8 px-4 shrink-0">
               <div className="relative">
                 <button
                   type="button"
