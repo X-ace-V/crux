@@ -581,6 +581,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         <div
           style={{ height: `${boxHeight + 32}px` }}
           className={`
+            welcome-extension
             absolute bottom-0 w-full z-10 flex flex-col
             transition-all duration-100 ease-out
             rounded-t-[30px] rounded-b-[24px] bg-[#e4e4e4] dark:bg-[#191919]
