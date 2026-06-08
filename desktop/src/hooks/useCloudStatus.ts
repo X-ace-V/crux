@@ -1,0 +1,42 @@
+import { useState, useEffect, useCallback } from 'react';
+import api from '../api/axiosClient';
+
+// Polls the backend for whether the user's paired Crux Cloud (self-hosted on a
+// VPS) is connected/online. Drives the Local/Cloud selector visibility in the
+// chat input box — the selector only appears when a cloud is connected.
+//
+// `cloudOnline` mirrors GET /api/cloud/status → { cloudOnline } (true when the
+// container has reported itself to the hosted bridge). Same endpoint/cadence
+// RemoteSettings already uses.
+const CLOUD_STATUS_POLL_MS = 20_000;
+
+export interface CloudStatus {
+  cloudOnline: boolean;
+  loading: boolean;
+}
+
+export const useCloudStatus = (): CloudStatus => {
+  const [cloudOnline, setCloudOnline] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    try {
+      const { data } = await api.get('/cloud/status');
+      setCloudOnline(!!data?.cloudOnline);
+    } catch {
+      setCloudOnline(false);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+    const timer = setInterval(load, CLOUD_STATUS_POLL_MS);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  return { cloudOnline, loading };
+};
+
+export default useCloudStatus;

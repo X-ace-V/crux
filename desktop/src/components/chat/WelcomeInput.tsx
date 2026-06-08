@@ -17,7 +17,12 @@ import FileAttachmentRow from '../uploads/FileAttachmentRow';
 import WhatsAppIcon from '../../assets/whatsapp.svg';
 import TelegramIcon from '../../assets/telegram.svg';
 import DiscordIcon from '../../assets/discord.svg';
+import LocalWhite from '../../assets/local-white.svg';
+import LocalBlack from '../../assets/local-black.svg';
+import CloudWhite from '../../assets/cloud-white.svg';
+import CloudBlack from '../../assets/cloud-black.svg';
 import { useCowork } from '../../context/CoworkContext';
+import { useCloudStatus } from '../../hooks/useCloudStatus';
 import { useUser } from '../../context/UserContext';
 import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP } from '../../api/coworkApi';
 import { extractErrorMessage } from '../../utils/errors';
@@ -69,6 +74,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const isResuming = coworkContext?.isResuming ?? false;
   const isAgentWorking = coworkContext?.isAgentWorking ?? false;
 
+  // Local/Cloud execution selector. Only shown when a Crux Cloud is connected.
+  // Selectable while the chat is empty; locked once the first message is sent.
+  const runtime = coworkContext?.runtime ?? 'local';
+  const setRuntime = coworkContext?.setRuntime ?? (() => {});
+  const isSessionEmpty = (coworkContext?.messages?.length ?? 0) === 0;
+  const { cloudOnline } = useCloudStatus();
+
   // Return focus after the assistant finishes so keyboard users can continue typing immediately.
   const wasAgentWorkingRef = useRef(false);
   useEffect(() => {
@@ -90,6 +102,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [isCoworkPlusMenuOpen, setIsCoworkPlusMenuOpen] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isEffortMenuOpen, setIsEffortMenuOpen] = useState(false);
+  const [isRuntimeMenuOpen, setIsRuntimeMenuOpen] = useState(false);
   const effortBtnRef = useRef<HTMLButtonElement>(null);
   const [reasoningEffort, setReasoningEffortRaw] = useState<ReasoningEffort>('none');
   const [showWhatsAppQR, setShowWhatsAppQR] = useState(false);
@@ -630,6 +643,71 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   onConnectFolder={handleFolderSelect}
                   onDisconnectFolder={clearFolder}
                 />
+              )}
+
+              {/* Local/Cloud runtime selector — only when a cloud is connected.
+                  Locked (disabled) once the chat has messages. */}
+              {cloudOnline && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => { if (isSessionEmpty) setIsRuntimeMenuOpen((o) => !o); }}
+                    disabled={!isSessionEmpty}
+                    title={isSessionEmpty
+                      ? 'Choose where this chat runs'
+                      : `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'} — locked for this chat`}
+                    className={`flex items-center gap-1.5 h-9 px-2.5 rounded-full transition-colors duration-200 ${
+                      isSessionEmpty
+                        ? 'cursor-pointer hover:bg-accent-tint dark:hover:bg-accent-dark-tint'
+                        : 'cursor-default opacity-80'
+                    }`}
+                  >
+                    <img
+                      src={runtime === 'cloud'
+                        ? (isDark ? CloudWhite : CloudBlack)
+                        : (isDark ? LocalWhite : LocalBlack)}
+                      alt={runtime === 'cloud' ? 'Cloud' : 'Local'}
+                      className="w-4.5 h-4.5"
+                    />
+                    <span className="text-sm font-family-satoshi text-light-text-primary dark:text-white capitalize">
+                      {runtime}
+                    </span>
+                    {isSessionEmpty && (
+                      <svg className="w-3 h-3 shrink-0 text-light-text-secondary dark:text-dark-text-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="m6 9 6 6 6-6" />
+                      </svg>
+                    )}
+                  </button>
+
+                  {isRuntimeMenuOpen && isSessionEmpty && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setIsRuntimeMenuOpen(false)} />
+                      <div className="absolute bottom-full left-0 mb-2 z-50 min-w-36 rounded-xl border border-light-sidebar-stroke dark:border-dark-sidebar-stroke bg-light-input dark:bg-dark-input shadow-xl py-1">
+                        {(['local', 'cloud'] as const).map((opt) => (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => { setRuntime(opt); setIsRuntimeMenuOpen(false); }}
+                            className={`w-full flex items-center gap-2 px-3 py-1.5 text-sm font-family-satoshi cursor-pointer transition-colors hover:bg-accent-hover dark:hover:bg-accent-dark-tint ${
+                              runtime === opt
+                                ? 'text-light-text-primary dark:text-white'
+                                : 'text-light-text-secondary dark:text-dark-text-secondary'
+                            }`}
+                          >
+                            <img
+                              src={opt === 'cloud'
+                                ? (isDark ? CloudWhite : CloudBlack)
+                                : (isDark ? LocalWhite : LocalBlack)}
+                              alt={opt}
+                              className="w-4 h-4"
+                            />
+                            <span className="capitalize">{opt}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
               )}
             </div>
 

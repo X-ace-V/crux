@@ -8,6 +8,9 @@ import deleteIcon from '../../assets/delete.svg';
 import telegramIcon from '../../assets/telegram.svg';
 import whatsappIcon from '../../assets/whatsapp.svg';
 import discordIcon from '../../assets/discord.svg';
+import cloudWhite from '../../assets/cloud-white.svg';
+import cloudBlack from '../../assets/cloud-black.svg';
+import { useTheme } from '../../context/ThemeContext';
 
 interface ChatSession {
   id: string;
@@ -17,6 +20,7 @@ interface ChatSession {
   createdAt?: string;
   updatedAt?: string;
   originChannel?: 'telegram' | 'whatsapp' | 'discord' | null;
+  runtime?: 'local' | 'cloud';
 }
 
 const PAGE_SIZE = 20;
@@ -30,6 +34,8 @@ const CHANNEL_ICONS: Record<string, { src: string; label: string }> = {
 };
 
 const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
+  const { theme } = useTheme();
+  const isDark = theme === 'dark';
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -211,7 +217,14 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
           ) : (
             <>
               {sessions.map((session) => {
+                // Badge priority: remote channel origin wins; otherwise a cloud
+                // runtime shows the cloud icon; plain local chats show nothing.
                 const channel = session.originChannel ? CHANNEL_ICONS[session.originChannel] : undefined;
+                const badgeSrc = channel ? channel.src
+                  : session.runtime === 'cloud' ? (isDark ? cloudWhite : cloudBlack)
+                  : undefined;
+                const badgeAlt = channel ? channel.label : 'Cloud';
+                const badgeTitle = channel ? `Started from ${channel.label}` : 'Cloud chat';
                 return (
                   <div
                     key={session.id}
@@ -225,13 +238,13 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
                     `}
                   >
                     <span className="truncate flex-1 font-family-satoshi">{session.title || 'New conversation'}</span>
-                    {/* Origin-channel badge — where this chat started. Only the three
-                        known channels render; app-created chats show nothing. */}
-                    {channel && (
+                    {/* Origin badge — channel icon for channel chats, cloud icon
+                        for cloud-runtime chats, nothing for plain local chats. */}
+                    {badgeSrc && (
                       <img
-                        src={channel.src}
-                        alt={channel.label}
-                        title={`Started from ${channel.label}`}
+                        src={badgeSrc}
+                        alt={badgeAlt}
+                        title={badgeTitle}
                         className="ml-1 shrink-0 w-4 h-4"
                       />
                     )}

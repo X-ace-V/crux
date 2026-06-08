@@ -203,6 +203,7 @@ export interface ChatRequest {
   mcpIds?: string[];
   imageModel?: string;
   variant?: string;
+  runtime?: 'local' | 'cloud';
 }
 
 export interface ChatResponse {
@@ -277,6 +278,7 @@ export interface ChatSessionFull {
   isSandbox?: boolean;
   createdAt: string;
   updatedAt: string;
+  runtime?: 'local' | 'cloud';
   messages: StoredMessage[];
 }
 

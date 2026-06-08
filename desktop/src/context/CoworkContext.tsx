@@ -648,6 +648,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         store.initSession(currentSessionId);
         store.setActiveSessionId(currentSessionId);
         store.setSessionModel(currentSessionId, selectedModel);
+        // Pin this new session's runtime so a tab-switch restore shows it correctly.
+        session.rememberRuntime(currentSessionId, session.runtime);
 
         if (!isOverlayMode) {
           session.navigate(`/c/${currentSessionId}`, { replace: true });
@@ -700,7 +702,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
           images,
           mcpIds,
           selectedImageModel || undefined,
-          variant
+          variant,
+          session.runtime
         );
       } catch (err: unknown) {
         // Send failed before SSE could ever confirm — clear the busy flag
@@ -783,7 +786,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         }
       }
     },
-    [session.sessionId, coworkMode, selectedModel, selectedImageModel, session.navigate, isOverlayMode, store, availableProviders, showApiKeyError, isPaid, promptUpgrade]
+    [session.sessionId, session.runtime, session.rememberRuntime, coworkMode, selectedModel, selectedImageModel, session.navigate, isOverlayMode, store, availableProviders, showApiKeyError, isPaid, promptUpgrade]
   );
 
   const cancelGeneration = useCallback(async () => {
@@ -887,6 +890,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     isResuming: session.isResuming,
     coworkMode,
     setCoworkMode,
+    runtime: session.runtime,
+    setRuntime: session.setRuntime,
     selectedMcpIds: selectedMcpIdsState,
     toggleSelectedMcp,
     clearSelectedMcps,
@@ -918,6 +923,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     sse.manualReconnect, sse.streamingText, sse.currentMessageId, sse.toolEvents,
     sse.fileDiffs, sse.thinkingSteps, sse.clearToolEvents, sse.clearFileDiffs,
     sessionScopedIsAgentWorking, isCancelling, coworkMode, setCoworkMode,
+    session.runtime, session.setRuntime,
     selectedMcpIdsState, toggleSelectedMcp, clearSelectedMcps,
     selectedModel, setSelectedModel, availableProviders, refreshProviders,
     selectedImageModel, setSelectedImageModel, connectFolder, disconnectFolder,

@@ -122,7 +122,8 @@ export const sendAgentMessage = async (
   images?: ChatImage[],
   mcpIds?: string[],
   imageModel?: string,
-  variant?: string
+  variant?: string,
+  runtime?: 'local' | 'cloud'
 ): Promise<ChatResponse> => {
   const { data } = await api.post('/chat', {
     message,
@@ -134,6 +135,7 @@ export const sendAgentMessage = async (
     mcpIds,
     imageModel,
     variant,
+    runtime,
   } as ChatRequest, {
     timeout: 180000,
   });

@@ -48,6 +48,11 @@ interface SSEDeps {
   isOverlayMode: boolean;
 }
 
+// Per-session execution runtime ('local' | 'cloud'), cached module-side so it
+// survives instant tab switches restored from the in-memory store (which does
+// not carry it). Populated on DB load and when a new session is first sent.
+const sessionRuntimeMap = new Map<string, 'local' | 'cloud'>();
+
 export const useCoworkSession = (sse: SSEDeps) => {
   const { urlSessionId, navigate, locationPathname, isOverlayMode } = sse;
 
@@ -61,6 +66,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isResuming, setIsResuming] = useState(false);
+  const [runtime, setRuntime] = useState<'local' | 'cloud'>('local');
 
   const lastLoadedSessionRef = useRef<string | null>(null);
   const isCurrentlyLoadingRef = useRef(false);
@@ -75,6 +81,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
     setFolderPath(null);
     setFolderName(null);
     setMessages([]);
+    setRuntime('local');
     setError(null);
     setIsLoading(false);
     sse.clearToolEvents();
@@ -114,6 +121,11 @@ export const useCoworkSession = (sse: SSEDeps) => {
         setSessionId(id);
         setSessionTitle(session.title);
         setFolderPath(session.folderPath);
+
+        // Lock the input box to the session's stored runtime (immutable origin).
+        const loadedRuntime: 'local' | 'cloud' = session.runtime === 'cloud' ? 'cloud' : 'local';
+        setRuntime(loadedRuntime);
+        sessionRuntimeMap.set(id, loadedRuntime);
 
         // Dispatch title event so tabs update atomically (sessionId + title paired)
         if (session.title) {
@@ -485,6 +497,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
     setSessionId(id);
     setSessionTitle(storeState.sessionTitle);
     setMessages(storeState.messages);
+    setRuntime(sessionRuntimeMap.get(id) ?? 'local');
     setIsLoading(false);
 
     // Restore per-session model selection so the UI shows the correct model
@@ -580,6 +593,10 @@ export const useCoworkSession = (sse: SSEDeps) => {
     return () => window.removeEventListener('cowork-new-chat', handleNewChat);
   }, [resetAllState]);
 
+  const rememberRuntime = useCallback((id: string, r: 'local' | 'cloud') => {
+    sessionRuntimeMap.set(id, r);
+  }, []);
+
   return {
     sessionId,
     setSessionId,
@@ -597,6 +614,9 @@ export const useCoworkSession = (sse: SSEDeps) => {
     isLoading,
     setIsLoading,
     isResuming,
+    runtime,
+    setRuntime,
+    rememberRuntime,
 
     error,
     setError,
