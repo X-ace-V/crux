@@ -437,17 +437,20 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     const EXPANSION_THRESHOLD = 30;
     const MIN_BOX = 120;
     const MAX_BOX = 350;
+    // Extra row for the Local/Cloud selector, shown only when a cloud is connected.
+    const RUNTIME_ROW_HEIGHT = 36;
+    const runtimeRow = cloudOnline ? RUNTIME_ROW_HEIGHT : 0;
 
     const fileHeight = selectedFiles.length > 0 ? FILE_ROW_HEIGHT : 0;
 
     // Ignore small scroll-height fluctuations until the textarea genuinely expands.
     const textareaHeight = contentHeight > MIN_TEXTAREA + EXPANSION_THRESHOLD ? contentHeight : MIN_TEXTAREA;
 
-    const totalNeeded = textareaHeight + fileHeight + TOOLBAR_HEIGHT;
-    const minRequired = selectedFiles.length > 0 ? MIN_TEXTAREA + FILE_ROW_HEIGHT + TOOLBAR_HEIGHT : MIN_BOX;
+    const totalNeeded = textareaHeight + fileHeight + TOOLBAR_HEIGHT + runtimeRow;
+    const minRequired = (selectedFiles.length > 0 ? MIN_TEXTAREA + FILE_ROW_HEIGHT + TOOLBAR_HEIGHT : MIN_BOX) + runtimeRow;
 
     setBoxHeight(Math.min(Math.max(totalNeeded, minRequired), MAX_BOX));
-  }, [inputText, selectedFiles]);
+  }, [inputText, selectedFiles, cloudOnline]);
 
   const handleSend = () => {
     if (!canSend) return;
@@ -644,71 +647,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   onDisconnectFolder={clearFolder}
                 />
               )}
-
-              {/* Local/Cloud runtime selector — only when a cloud is connected.
-                  Locked (disabled) once the chat has messages. */}
-              {cloudOnline && (
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => { if (isSessionEmpty) setIsRuntimeMenuOpen((o) => !o); }}
-                    disabled={!isSessionEmpty}
-                    title={isSessionEmpty
-                      ? 'Choose where this chat runs'
-                      : `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'} — locked for this chat`}
-                    className={`flex items-center gap-1.5 h-9 px-2.5 rounded-full transition-colors duration-200 ${
-                      isSessionEmpty
-                        ? 'cursor-pointer hover:bg-accent-tint dark:hover:bg-accent-dark-tint'
-                        : 'cursor-default opacity-80'
-                    }`}
-                  >
-                    <img
-                      src={runtime === 'cloud'
-                        ? (isDark ? CloudWhite : CloudBlack)
-                        : (isDark ? LocalWhite : LocalBlack)}
-                      alt={runtime === 'cloud' ? 'Cloud' : 'Local'}
-                      className="w-4.5 h-4.5"
-                    />
-                    <span className="text-sm font-family-satoshi text-light-text-primary dark:text-white capitalize">
-                      {runtime}
-                    </span>
-                    {isSessionEmpty && (
-                      <svg className="w-3 h-3 shrink-0 text-light-text-secondary dark:text-dark-text-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="m6 9 6 6 6-6" />
-                      </svg>
-                    )}
-                  </button>
-
-                  {isRuntimeMenuOpen && isSessionEmpty && (
-                    <>
-                      <div className="fixed inset-0 z-40" onClick={() => setIsRuntimeMenuOpen(false)} />
-                      <div className="absolute bottom-full left-0 mb-2 z-50 min-w-36 rounded-xl border border-light-sidebar-stroke dark:border-dark-sidebar-stroke bg-light-input dark:bg-dark-input shadow-xl py-1">
-                        {(['local', 'cloud'] as const).map((opt) => (
-                          <button
-                            key={opt}
-                            type="button"
-                            onClick={() => { setRuntime(opt); setIsRuntimeMenuOpen(false); }}
-                            className={`w-full flex items-center gap-2 px-3 py-1.5 text-sm font-family-satoshi cursor-pointer transition-colors hover:bg-accent-hover dark:hover:bg-accent-dark-tint ${
-                              runtime === opt
-                                ? 'text-light-text-primary dark:text-white'
-                                : 'text-light-text-secondary dark:text-dark-text-secondary'
-                            }`}
-                          >
-                            <img
-                              src={opt === 'cloud'
-                                ? (isDark ? CloudWhite : CloudBlack)
-                                : (isDark ? LocalWhite : LocalBlack)}
-                              alt={opt}
-                              className="w-4 h-4"
-                            />
-                            <span className="capitalize">{opt}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
             </div>
 
             <div className="flex items-center gap-1.25">
@@ -800,6 +738,66 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             </div>
 
           </div>
+
+          {/* Local/Cloud runtime selector — its own row below the controls,
+              bottom-left. Only when a cloud is connected; locked once the chat
+              has messages. */}
+          {cloudOnline && (
+            <div className="flex items-center px-3.5 pb-2.5 -mt-0.5 shrink-0 z-30 bg-light-input dark:bg-dark-input">
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => { if (isSessionEmpty) setIsRuntimeMenuOpen((o) => !o); }}
+                  disabled={!isSessionEmpty}
+                  title={isSessionEmpty
+                    ? 'Choose where this chat runs'
+                    : `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'} — locked for this chat`}
+                  className={`flex items-center gap-1.5 transition-opacity duration-200 ${
+                    isSessionEmpty ? 'cursor-pointer hover:opacity-70' : 'cursor-default opacity-90'
+                  }`}
+                >
+                  <img
+                    src={runtime === 'cloud' ? (isDark ? CloudWhite : CloudBlack) : (isDark ? LocalWhite : LocalBlack)}
+                    alt={runtime === 'cloud' ? 'Cloud' : 'Local'}
+                    className="w-4 h-4"
+                  />
+                  <span className="text-sm font-family-satoshi text-light-text-primary dark:text-white capitalize">
+                    {runtime}
+                  </span>
+                  {isSessionEmpty && (
+                    <svg className="w-3 h-3 shrink-0 text-light-text-secondary dark:text-dark-text-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  )}
+                </button>
+
+                {isRuntimeMenuOpen && isSessionEmpty && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setIsRuntimeMenuOpen(false)} />
+                    <div className="absolute bottom-full left-0 mb-2 z-50 min-w-36 rounded-xl border border-light-sidebar-stroke dark:border-dark-sidebar-stroke bg-light-input dark:bg-dark-input shadow-xl py-1">
+                      {(['local', 'cloud'] as const).map((opt) => (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => { setRuntime(opt); setIsRuntimeMenuOpen(false); }}
+                          className={`w-full flex items-center gap-2 px-3 py-1.5 text-sm font-family-satoshi cursor-pointer transition-colors hover:bg-accent-hover dark:hover:bg-accent-dark-tint ${
+                            runtime === opt ? 'text-light-text-primary dark:text-white' : 'text-light-text-secondary dark:text-dark-text-secondary'
+                          }`}
+                        >
+                          <img
+                            src={opt === 'cloud' ? (isDark ? CloudWhite : CloudBlack) : (isDark ? LocalWhite : LocalBlack)}
+                            alt={opt}
+                            className="w-4 h-4"
+                          />
+                          <span className="capitalize">{opt}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
 
         </div>
       </div>
