@@ -538,7 +538,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         )
       )}
 
-      <div className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'} ${cloudOnline ? 'mt-8' : ''}`}>
+      <div className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'} mt-8`}>
         <CoworkPlusMenu
           isOpen={isCoworkPlusMenuOpen}
           onClose={handleClosePlusMenu}
@@ -570,18 +570,18 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         {selectedAvatar && (
           <div
             className="absolute w-full px-8 z-20"
-            style={{ bottom: `${cloudOnline ? boxHeight + 32 : boxHeight}px` }}
+            style={{ bottom: `${boxHeight + 32}px` }}
           >
             <AvatarBuddy avatarName={selectedAvatar} state={avatarState} />
           </div>
         )}
 
         <div
-          style={{ height: `${cloudOnline ? boxHeight + 32 : boxHeight}px` }}
+          style={{ height: `${boxHeight + 32}px` }}
           className={`
             absolute bottom-0 w-full z-10 flex flex-col
             transition-all duration-100 ease-out
-            ${cloudOnline ? 'rounded-t-[30px] rounded-b-[24px] bg-[#e4e4e4] dark:bg-[#191919]' : ''}
+            rounded-t-[30px] rounded-b-[24px] bg-[#e4e4e4] dark:bg-[#191919]
           `}
         >
           <div className={`
@@ -741,64 +741,81 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           </div>
 
           {/* Local/Cloud strip — sits on the less-rounded extension layer below
-              the curvy input box (same width, a touch lighter). Only when a
-              cloud is connected; locked once the chat has messages. */}
-          {cloudOnline && (
-            <div className="flex items-center h-8 px-4 shrink-0">
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => { if (isSessionEmpty) setIsRuntimeMenuOpen((o) => !o); }}
-                  disabled={!isSessionEmpty}
-                  title={isSessionEmpty
-                    ? 'Choose where this chat runs'
-                    : `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'} — locked for this chat`}
-                  className={`flex items-center gap-1.5 transition-opacity duration-200 ${
-                    isSessionEmpty ? 'cursor-pointer hover:opacity-70' : 'cursor-default opacity-90'
-                  }`}
+              the curvy input box (same width, a touch lighter). Always present.
+              When a cloud is connected it's an interactive Local/Cloud selector
+              (locked once the chat has messages); otherwise it just shows Local. */}
+          <div className="flex items-center h-8 px-4 shrink-0">
+            <div className="relative">
+              {cloudOnline ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => { if (isSessionEmpty) setIsRuntimeMenuOpen((o) => !o); }}
+                    disabled={!isSessionEmpty}
+                    title={isSessionEmpty
+                      ? 'Choose where this chat runs'
+                      : `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'} — locked for this chat`}
+                    className={`flex items-center gap-1.5 transition-opacity duration-200 ${
+                      isSessionEmpty ? 'cursor-pointer hover:opacity-70' : 'cursor-default opacity-90'
+                    }`}
+                  >
+                    <img
+                      src={runtime === 'cloud' ? (isDark ? CloudWhite : CloudBlack) : (isDark ? LocalWhite : LocalBlack)}
+                      alt={runtime === 'cloud' ? 'Cloud' : 'Local'}
+                      className="w-4 h-4"
+                    />
+                    <span className="text-sm font-family-satoshi text-light-text-primary dark:text-white capitalize">
+                      {runtime}
+                    </span>
+                    {isSessionEmpty && (
+                      <svg className="w-3 h-3 shrink-0 text-light-text-secondary dark:text-dark-text-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="m6 9 6 6 6-6" />
+                      </svg>
+                    )}
+                  </button>
+
+                  {isRuntimeMenuOpen && isSessionEmpty && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setIsRuntimeMenuOpen(false)} />
+                      <div className="absolute bottom-full left-0 mb-2 z-50 min-w-36 rounded-xl border border-light-sidebar-stroke dark:border-dark-sidebar-stroke bg-light-input dark:bg-dark-input shadow-xl py-1">
+                        {(['local', 'cloud'] as const).map((opt) => (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => { setRuntime(opt); setIsRuntimeMenuOpen(false); }}
+                            className={`w-full flex items-center gap-2 px-3 py-1.5 text-sm font-family-satoshi cursor-pointer transition-colors hover:bg-accent-hover dark:hover:bg-accent-dark-tint ${
+                              runtime === opt ? 'text-light-text-primary dark:text-white' : 'text-light-text-secondary dark:text-dark-text-secondary'
+                            }`}
+                          >
+                            <img
+                              src={opt === 'cloud' ? (isDark ? CloudWhite : CloudBlack) : (isDark ? LocalWhite : LocalBlack)}
+                              alt={opt}
+                              className="w-4 h-4"
+                            />
+                            <span className="capitalize">{opt}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </>
+              ) : (
+                <div
+                  className="flex items-center gap-1.5 cursor-default opacity-90"
+                  title="Running on Local"
                 >
                   <img
-                    src={runtime === 'cloud' ? (isDark ? CloudWhite : CloudBlack) : (isDark ? LocalWhite : LocalBlack)}
-                    alt={runtime === 'cloud' ? 'Cloud' : 'Local'}
+                    src={isDark ? LocalWhite : LocalBlack}
+                    alt="Local"
                     className="w-4 h-4"
                   />
                   <span className="text-sm font-family-satoshi text-light-text-primary dark:text-white capitalize">
-                    {runtime}
+                    local
                   </span>
-                  {isSessionEmpty && (
-                    <svg className="w-3 h-3 shrink-0 text-light-text-secondary dark:text-dark-text-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="m6 9 6 6 6-6" />
-                    </svg>
-                  )}
-                </button>
-
-                {isRuntimeMenuOpen && isSessionEmpty && (
-                  <>
-                    <div className="fixed inset-0 z-40" onClick={() => setIsRuntimeMenuOpen(false)} />
-                    <div className="absolute bottom-full left-0 mb-2 z-50 min-w-36 rounded-xl border border-light-sidebar-stroke dark:border-dark-sidebar-stroke bg-light-input dark:bg-dark-input shadow-xl py-1">
-                      {(['local', 'cloud'] as const).map((opt) => (
-                        <button
-                          key={opt}
-                          type="button"
-                          onClick={() => { setRuntime(opt); setIsRuntimeMenuOpen(false); }}
-                          className={`w-full flex items-center gap-2 px-3 py-1.5 text-sm font-family-satoshi cursor-pointer transition-colors hover:bg-accent-hover dark:hover:bg-accent-dark-tint ${
-                            runtime === opt ? 'text-light-text-primary dark:text-white' : 'text-light-text-secondary dark:text-dark-text-secondary'
-                          }`}
-                        >
-                          <img
-                            src={opt === 'cloud' ? (isDark ? CloudWhite : CloudBlack) : (isDark ? LocalWhite : LocalBlack)}
-                            alt={opt}
-                            className="w-4 h-4"
-                          />
-                          <span className="capitalize">{opt}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
+                </div>
+              )}
             </div>
-          )}
+          </div>
 
         </div>
       </div>
