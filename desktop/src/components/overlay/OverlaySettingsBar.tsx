@@ -1,6 +1,7 @@
 import { useState, memo} from 'react';
 import { useCowork } from '../../context/CoworkContext';
 import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
+import { useCloudStatus } from '../../hooks/useCloudStatus';
 import NewChatWhite from '../../assets/new-chat-white.svg';
 import OpenEyeWhite from '../../assets/open-eye-white.svg';
 import TabIcon from '../../assets/tab.svg';
@@ -13,8 +14,13 @@ import PlanIcon from '../../assets/plan.svg';
 import StreamWhite from '../../assets/stream-white.svg';
 import PersonaIcon from '../../assets/persona.svg';
 import CursorIcon from '../../assets/cursor.svg';
+import LocalWhite from '../../assets/local-white.svg';
+import CloudWhite from '../../assets/cloud-white.svg';
 import OverlayConfirmDialog from './OverlayConfirmDialog';
 import OverlaySearchModal from './OverlaySearchModal';
+
+// Blue tint used across this bar to mark an active/selected control.
+const BLUE_FILTER = 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)';
 
 interface OverlaySettingsBarProps {
   isVisible: boolean;
@@ -41,9 +47,18 @@ const OverlaySettingsBar = ({
   position = 'below',
   onDialogChange,
 }: OverlaySettingsBarProps) => {
-  const { coworkMode, setCoworkMode, isFolderConnected, connectFolder, disconnectFolder, isAgentWorking } = useCowork();
+  const { coworkMode, setCoworkMode, isFolderConnected, connectFolder, disconnectFolder, isAgentWorking, runtime, setRuntime, messages } = useCowork();
   const liveAssist = useLiveAssistContextOptional();
+  const { cloudOnline } = useCloudStatus();
   const [showConfirm, setShowConfirm] = useState(false);
+
+  // Runtime (local/cloud) is selectable only while the chat is empty; once the
+  // session has messages it's pinned to its origin — switching needs a new chat.
+  const isSessionEmpty = (messages?.length ?? 0) === 0;
+  const handleRuntimeSelect = (r: 'local' | 'cloud') => {
+    if (!isSessionEmpty) return; // locked for this session
+    setRuntime(r);
+  };
 
   const liveActive = liveAssist?.isLive ?? false;
   const liveState = liveAssist?.state ?? 'idle';
@@ -290,6 +305,43 @@ const OverlaySettingsBar = ({
               alt="Workspace"
               className="w-4 h-4"
               style={isFolderConnected ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : undefined}
+            />
+          </button>
+        )}
+
+        {/* Local / Cloud runtime — hidden in live mode. Local is always shown
+            (default); Cloud appears only when a Crux Cloud is online. Blue marks
+            the active runtime; locked once the session has messages. */}
+        {!liveActive && (
+          <button
+            onClick={() => handleRuntimeSelect('local')}
+            className={`${iconBtnClass} ${!isSessionEmpty ? 'cursor-not-allowed hover:bg-transparent' : ''}`}
+            title={!isSessionEmpty
+              ? `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'} — start a new chat to switch`
+              : 'Run on this device (Local)'}
+          >
+            <img
+              src={LocalWhite}
+              alt="Local"
+              className="w-4 h-4"
+              style={runtime === 'local' ? { filter: BLUE_FILTER } : { opacity: 0.5 }}
+            />
+          </button>
+        )}
+
+        {!liveActive && cloudOnline && (
+          <button
+            onClick={() => handleRuntimeSelect('cloud')}
+            className={`${iconBtnClass} ${!isSessionEmpty ? 'cursor-not-allowed hover:bg-transparent' : ''}`}
+            title={!isSessionEmpty
+              ? `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'} — start a new chat to switch`
+              : 'Run on your Crux Cloud'}
+          >
+            <img
+              src={CloudWhite}
+              alt="Cloud"
+              className="w-4 h-4"
+              style={runtime === 'cloud' ? { filter: BLUE_FILTER } : { opacity: 0.5 }}
             />
           </button>
         )}
