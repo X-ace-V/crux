@@ -57,31 +57,24 @@ const resolveCruxRoot = () => {
 
 // Anchor BOTH Electron (userData) and the spawned backend (CRUX_DATA_DIR) at the
 // same root so the desktop UI and the remote channels always read/write ONE
-// store — no dev/prod split. The only difference between modes is cosmetic:
-// packaged builds tuck Electron/Chromium clutter (Cache, Cookies, Local Storage,
-// Singleton*, Preferences, plus our auth.enc / key.enc / opencode-pw.enc /
-// autolaunch-asked / preferences.json) into a hidden `.system/` subfolder so the
-// installed data dir stays clean; in dev we skip `.system` and let Electron write
-// loose in the root. CRUX_DATA_DIR always points at the root (inherited by the
-// backend via process.env) so `<root>/<username>/` sits at the top in both modes.
-// Must run before any app.getPath('userData') call.
+// store — no dev/prod split. Electron/Chromium clutter (Cache, Cookies, Local
+// Storage, Network, GPUCache, Preferences, plus our auth.enc / key.enc /
+// opencode-pw.enc / preferences.json) is tucked into a hidden `.system/`
+// subfolder in BOTH dev and packaged so the Crux root only shows the per-user
+// data folder — identical on-disk layout everywhere. CRUX_DATA_DIR points at the
+// root (inherited by the backend via process.env) so `<root>/<username>/` sits
+// at the top. Must run before any app.getPath('userData') call.
 {
   const cruxRoot = resolveCruxRoot();
-  let userDataDir = cruxRoot;
-  if (app.isPackaged) {
-    const systemDir = path.join(cruxRoot, '.system');
-    try { fs.mkdirSync(systemDir, { recursive: true }); } catch {}
-    userDataDir = systemDir;
-    if (process.platform === 'darwin') {
-      // dot-prefix already hides from Finder; `chflags hidden` makes it stick
-      // even with "Show Hidden Files" toggled.
-      execFile('/usr/bin/chflags', ['hidden', systemDir], () => {});
-    }
-  } else {
-    try { fs.mkdirSync(cruxRoot, { recursive: true }); } catch {}
-  }
-  app.setPath('userData', userDataDir);
+  const systemDir = path.join(cruxRoot, '.system');
+  try { fs.mkdirSync(systemDir, { recursive: true }); } catch {}
+  app.setPath('userData', systemDir);
   process.env.CRUX_DATA_DIR = process.env.CRUX_DATA_DIR || cruxRoot;
+  if (process.platform === 'darwin') {
+    // dot-prefix already hides from Finder; `chflags hidden` makes it stick
+    // even with "Show Hidden Files" toggled.
+    execFile('/usr/bin/chflags', ['hidden', systemDir], () => {});
+  }
 }
 
 // Silence chatty logging in shipped builds. console.error stays so legitimate

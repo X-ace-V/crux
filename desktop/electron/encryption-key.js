@@ -11,7 +11,7 @@
 //   - Encrypt the hex string with safeStorage (DPAPI on Windows / Keychain
 //     on macOS / libsecret on Linux — keyed to the OS user account)
 //   - Write the encrypted blob to key.enc under Electron's userData dir
-//     (the Crux root in dev, <root>/.system in packaged — see main.js)
+//     (the hidden <root>/.system subfolder in dev and packaged — see main.js)
 //
 // On subsequent launches: read + decrypt the blob, return the hex string.
 //
