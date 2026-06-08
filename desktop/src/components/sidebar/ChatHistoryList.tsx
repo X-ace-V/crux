@@ -5,6 +5,9 @@ import { useTabs } from '../../context/TabContext';
 import { deleteSessionApi } from '../../api/coworkApi';
 import api from '../../api/axiosClient';
 import deleteIcon from '../../assets/delete.svg';
+import telegramIcon from '../../assets/telegram.svg';
+import whatsappIcon from '../../assets/whatsapp.svg';
+import discordIcon from '../../assets/discord.svg';
 
 interface ChatSession {
   id: string;
@@ -13,9 +16,18 @@ interface ChatSession {
   created_at?: string;
   createdAt?: string;
   updatedAt?: string;
+  originChannel?: 'telegram' | 'whatsapp' | 'discord' | null;
 }
 
 const PAGE_SIZE = 20;
+
+// Remote-channel origin badge. Only these three render an icon; any other
+// value (or null, for app-created chats) shows nothing.
+const CHANNEL_ICONS: Record<string, { src: string; label: string }> = {
+  telegram: { src: telegramIcon, label: 'Telegram' },
+  whatsapp: { src: whatsappIcon, label: 'WhatsApp' },
+  discord: { src: discordIcon, label: 'Discord' },
+};
 
 const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -198,28 +210,41 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
             <div className="text-sm font-family-satoshi text-[#808080] px-2 py-2">No chats yet</div>
           ) : (
             <>
-              {sessions.map((session) => (
-                <div
-                  key={session.id}
-                  onClick={() => handleSessionClick(session)}
-                  className={`
-                    group flex items-center text-left text-sm px-2 py-2 rounded-lg transition-colors cursor-pointer
-                    ${activeSessionId === session.id
-                      ? 'bg-accent dark:bg-accent-dark-hover text-gray-900 dark:text-white'
-                      : 'text-gray-700 dark:text-gray-300 hover:bg-accent-hover dark:hover:bg-accent-dark-tint'
-                    }
-                  `}
-                >
-                  <span className="truncate flex-1 font-family-satoshi">{session.title || 'New conversation'}</span>
-                  <button
-                    onClick={(e) => handleDeleteClick(e, session)}
-                    className="ml-1 shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
-                    title="Delete chat"
+              {sessions.map((session) => {
+                const channel = session.originChannel ? CHANNEL_ICONS[session.originChannel] : undefined;
+                return (
+                  <div
+                    key={session.id}
+                    onClick={() => handleSessionClick(session)}
+                    className={`
+                      group flex items-center text-left text-sm px-2 py-2 rounded-lg transition-colors cursor-pointer
+                      ${activeSessionId === session.id
+                        ? 'bg-accent dark:bg-accent-dark-hover text-gray-900 dark:text-white'
+                        : 'text-gray-700 dark:text-gray-300 hover:bg-accent-hover dark:hover:bg-accent-dark-tint'
+                      }
+                    `}
                   >
-                    <img src={deleteIcon} alt="Delete" className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                    <span className="truncate flex-1 font-family-satoshi">{session.title || 'New conversation'}</span>
+                    {/* Origin-channel badge — where this chat started. Only the three
+                        known channels render; app-created chats show nothing. */}
+                    {channel && (
+                      <img
+                        src={channel.src}
+                        alt={channel.label}
+                        title={`Started from ${channel.label}`}
+                        className="ml-1 shrink-0 w-4 h-4"
+                      />
+                    )}
+                    <button
+                      onClick={(e) => handleDeleteClick(e, session)}
+                      className="ml-1 shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+                      title="Delete chat"
+                    >
+                      <img src={deleteIcon} alt="Delete" className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
               {/* Sentinel for infinite scroll */}
               <div ref={sentinelRef} className="h-1" />
               {isLoadingMore && (

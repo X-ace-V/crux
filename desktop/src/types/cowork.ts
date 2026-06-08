@@ -220,6 +220,8 @@ export interface ChatSessionSummary {
   messageCount: number;
   firstMessage?: string | null;
   isActive?: boolean;
+  // Remote channel this chat started from; absent/null for app-created chats.
+  originChannel?: 'telegram' | 'whatsapp' | 'discord' | null;
 }
 
 export interface StoredMessage {
