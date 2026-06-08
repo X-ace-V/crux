@@ -340,6 +340,18 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
     ensureApprovedUser('telegram', msg.channelUserId, msg.displayName, linked.userId).catch(() => {});
     return true;
   },
+  email: async (msg) => {
+    // EmailService already verified the sender (From === owner's verified
+    // address + SPF/DKIM/DMARC) before emitting, and stamped the mailbox owner
+    // as ownerCruxUserId. channelUserId is the per-thread key, so each thread
+    // gets its own approved pairing row → its own resolveSession/binding.
+    if (!msg.ownerCruxUserId) {
+      log.warn(`Email message without ownerCruxUserId - dropping (thread=${msg.channelUserId})`);
+      return false;
+    }
+    await ensureApprovedUser('email', msg.channelUserId, msg.displayName, msg.ownerCruxUserId);
+    return true;
+  },
   whatsapp: async (msg) => {
     const user = await getUser('whatsapp', msg.channelUserId);
 

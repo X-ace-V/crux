@@ -294,6 +294,28 @@ const reconnectPreviouslyConnectedAdapters = async (): Promise<void> => {
     registerAdapter(service);
   });
 
+  // ── Email (BYOK mailbox per user) ──
+  // Re-open an IMAP IDLE listener for every account that was connected at last
+  // shutdown. One bad account never blocks the others or boot. Dynamic imports
+  // keep imapflow/mailparser out of code paths that don't touch email.
+  try {
+    const { listConnectedEmailAccounts } = await import('./services/storage/emailAccounts.js');
+    const { EmailService } = await import('./channels/email/emailService.js');
+    const accounts = await listConnectedEmailAccounts().catch(() => []);
+    for (const account of accounts) {
+      try {
+        const service = new EmailService(account, { suppressInitErrors: true });
+        await service.initialize();
+        registerAdapter(service);
+        log.info(`Email channel resurrected for user=${account.cruxUserId}`);
+      } catch (err) {
+        log.warn(`Email resurrect failed for user=${account.cruxUserId}: ${(err as Error)?.message}`);
+      }
+    }
+  } catch (err) {
+    log.warn('Email resurrect sweep failed:', (err as Error)?.message);
+  }
+
   try {
     await migrateLegacyWhatsAppAuthDirs();
     await resurrectWhatsAppAdapters();

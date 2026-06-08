@@ -680,7 +680,7 @@ export const createSession = async (
   // Remote channel the session was started from (telegram/whatsapp/discord).
   // Stamped once here; never overwritten when the chat is later resumed from a
   // different channel. NULL for sessions created in the app.
-  originChannel: 'whatsapp' | 'telegram' | 'discord' | null = null,
+  originChannel: 'whatsapp' | 'telegram' | 'discord' | 'email' | null = null,
   // Where this session executes: 'local' (this device) or 'cloud' (paired VPS).
   // Stamped once here; immutable for the life of the session.
   runtime: 'local' | 'cloud' = 'local'

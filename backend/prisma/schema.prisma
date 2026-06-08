@@ -203,3 +203,41 @@ model UserChannelCredentials {
   @@index([cruxUserId])
   @@map("user_channel_credentials")
 }
+
+// Per-Crux-user EMAIL channel (BYOK): the user provisions a dedicated mailbox
+// for their agent and supplies IMAP+SMTP credentials. Crux runs an IMAP IDLE
+// listener per connected account on the hosted half (24/7), bridging inbound
+// mail to whichever device (desktop|cloud) is online — same path as the bot
+// channels. Only the owner's own verified address may talk to the agent.
+//
+// `secretEnc` is the mailbox password / app-password, AES-256-GCM encrypted
+// with the same envelope as bot tokens (lib/encryption). Never stored raw.
+model EmailAccount {
+  id              String    @id @default(cuid())
+  cruxUserId      String    @unique @map("crux_user_id")
+  agentAddress    String    @map("agent_address")        // the agent's dedicated mailbox
+  ownerAddress    String    @map("owner_address")         // ONLY sender allowed to talk to the agent
+  imapHost        String    @map("imap_host")
+  imapPort        Int       @map("imap_port")
+  smtpHost        String    @map("smtp_host")
+  smtpPort        Int       @map("smtp_port")
+  secretEnc       String    @map("secret_enc")            // "iv:tag:ciphertext"
+  verified        Boolean   @default(false)               // owner-address handshake completed
+  verifyCodeHash  String?   @map("verify_code_hash")      // sha256 of the one-time confirmation code
+  verifyExpiresAt DateTime? @map("verify_expires_at")
+  connected       Boolean   @default(false)               // last known state — drives lazy resurrect
+  lastSeenUid     Int       @default(0) @map("last_seen_uid") // IMAP UID high-watermark for catch-up
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@map("email_accounts")
+}
+
+// No EmailThread / EmailMessage tables by design. The email channelUserId is the
+// thread key, derived purely from the inbound mail's headers (References root,
+// falling back to In-Reply-To, then the message's own Message-ID) — so a reply
+// resolves to its thread with NO lookup table. Reply context (subject, last
+// Message-ID, References) is held in memory by the EmailService instance that
+// both receives and sends; the reply recipient is always the owner's address
+// stored above. Per-conversation data therefore stays on the user's device
+// (local SQLite, like all chats), keeping the hosted DB to one row per user.

@@ -298,6 +298,7 @@ const remoteAdapterOpts = {
 registerAdapter(new RemoteChannelAdapter({ channelType: 'discord',  ...remoteAdapterOpts }));
 registerAdapter(new RemoteChannelAdapter({ channelType: 'telegram', ...remoteAdapterOpts }));
 registerAdapter(new RemoteChannelAdapter({ channelType: 'whatsapp', ...remoteAdapterOpts }));
+registerAdapter(new RemoteChannelAdapter({ channelType: 'email',    ...remoteAdapterOpts }));
 startChannelBridgeConsumer();
 
 // Desktop owns the API keys — any save/delete pushes an E2E-encrypted

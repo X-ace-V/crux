@@ -1,6 +1,9 @@
 // routes/channels.ts
 // Admin REST API for managing messaging channel integrations
 
+import crypto from 'crypto';
+import nodemailer from 'nodemailer';
+import { ImapFlow } from 'imapflow';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { getAdapter, getOwnedAdapter, registerAdapter, removeAdapter, SHARED_OWNER } from '../channels/channelRouter.js';
 import {
@@ -32,6 +35,17 @@ import {
   markUserChannelConnected,
   deleteUserChannelCredentials,
 } from '../services/storage/userChannelCredentials.js';
+import { EmailService } from '../channels/email/emailService.js';
+import {
+  saveEmailAccount,
+  getEmailAccount,
+  getEmailAccountPublic,
+  getEmailVerifyState,
+  markEmailVerified,
+  markEmailConnected,
+  deleteEmailAccount,
+  hashVerifyCode,
+} from '../services/storage/emailAccounts.js';
 import { createLogger, errMsg } from '../utils/logger.js';
 import { rl } from '../middleware/rateLimit.js';
 import { authSuccessRedirect, authErrorRedirect } from '../utils/authPages.js';
@@ -54,6 +68,8 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       const whatsapp = userId ? getAdapter(userId, 'whatsapp') : undefined;
       const telegram = userId ? (getAdapter(userId, 'telegram') as TelegramService | undefined) : undefined;
       const discord = userId ? (getAdapter(userId, 'discord') as DiscordService | undefined) : undefined;
+      const emailAdapter = userId ? (getOwnedAdapter(userId, 'email') as EmailService | undefined) : undefined;
+      const emailAccount = userId ? await getEmailAccountPublic(userId) : null;
       return {
         whatsapp: {
           enabled: !!whatsapp,
@@ -67,6 +83,12 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
           enabled: !!discord,
           connected: discord?.isConnected() ?? false,
           botUsername: discord?.getBotUsername?.() ?? null,
+        },
+        email: {
+          enabled: !!emailAccount,
+          connected: emailAdapter?.isConnected() ?? false,
+          verified: emailAccount?.verified ?? false,
+          agentAddress: emailAdapter?.getAgentAddress?.() ?? emailAccount?.agentAddress ?? null,
         },
       };
     },
@@ -648,6 +670,151 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     return { success: result };
   });
 
+  // ── Email Connect (BYOK mailbox) ──
+  // The user provisions a dedicated mailbox for their agent and supplies its
+  // IMAP+SMTP credentials. We validate both, store them encrypted, then email a
+  // one-time code to the user's OWN address — the only sender ever allowed to
+  // talk to the agent. Verifying that code (below) starts the IMAP listener.
+  fastify.post('/api/channels/email/connect', {
+    preHandler: requireAuth, config: { rateLimit: rl('write') },
+  }, async (req: FastifyRequest, reply: FastifyReply) => {
+    const user = (req as any).authUser;
+    if (!user?.id) return reply.code(401).send({ error: 'Authentication required' });
+
+    const b = (req.body as any) || {};
+    const agentAddress = String(b.agentAddress || '').trim();
+    const ownerAddress = String(b.ownerAddress || '').trim();
+    const imapHost = String(b.imapHost || '').trim();
+    const smtpHost = String(b.smtpHost || '').trim();
+    const imapPort = Number(b.imapPort) || 993;
+    const smtpPort = Number(b.smtpPort) || 465;
+    const password = String(b.password || '');
+
+    const isEmail = (s: string): boolean => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s);
+    if (!isEmail(agentAddress) || !isEmail(ownerAddress)) {
+      return reply.code(400).send({ error: 'agentAddress and ownerAddress must be valid email addresses.' });
+    }
+    if (!imapHost || !smtpHost || !password) {
+      return reply.code(400).send({ error: 'imapHost, smtpHost and password are required.' });
+    }
+
+    // 1) Validate IMAP login before storing anything.
+    const imap = new ImapFlow({
+      host: imapHost, port: imapPort, secure: imapPort === 993,
+      auth: { user: agentAddress, pass: password }, logger: false,
+    });
+    try {
+      await imap.connect();
+      await imap.logout();
+    } catch (err) {
+      return reply.code(400).send({ error: `IMAP login failed: ${errMsg(err)}` });
+    }
+
+    // 2) Store the account (unverified) with a fresh confirmation code.
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    await saveEmailAccount(
+      user.id,
+      { agentAddress, ownerAddress, imapHost, imapPort, smtpHost, smtpPort, secret: password },
+      hashVerifyCode(code),
+      expiresAt,
+    );
+
+    // 3) Email the code from the agent mailbox to the owner — proves the owner
+    // controls that address AND validates the SMTP credentials in one step.
+    try {
+      const transport = nodemailer.createTransport({
+        host: smtpHost, port: smtpPort, secure: smtpPort === 465,
+        auth: { user: agentAddress, pass: password },
+      });
+      await transport.sendMail({
+        from: agentAddress,
+        to: ownerAddress,
+        subject: 'Crux - Confirm your agent email',
+        text: `Your Crux agent email confirmation code is: ${code}\n\nEnter it in Crux to finish connecting. This code expires in 10 minutes.`,
+      });
+    } catch (err) {
+      await deleteEmailAccount(user.id).catch(() => {});
+      return reply.code(400).send({ error: `SMTP send failed: ${errMsg(err)}` });
+    }
+
+    log.info(`Email connect: verification code sent for owner=${user.id}`);
+    return { status: 'verification_sent', ownerAddress };
+  });
+
+  // ── Email Verify ──
+  // Confirms the owner controls ownerAddress, then opens the IMAP IDLE listener.
+  fastify.post('/api/channels/email/verify', {
+    preHandler: requireAuth, config: { rateLimit: rl('write') },
+  }, async (req: FastifyRequest, reply: FastifyReply) => {
+    const user = (req as any).authUser;
+    if (!user?.id) return reply.code(401).send({ error: 'Authentication required' });
+    const code = String(((req.body as any) || {}).code || '').trim();
+    if (!code) return reply.code(400).send({ error: 'code is required' });
+
+    const state = await getEmailVerifyState(user.id);
+    if (!state || !state.verifyCodeHash) {
+      return reply.code(400).send({ error: 'No pending email verification. Connect first.' });
+    }
+    if (state.verifyExpiresAt && state.verifyExpiresAt.getTime() < Date.now()) {
+      return reply.code(410).send({ error: 'Verification code expired. Reconnect to get a new one.' });
+    }
+    if (hashVerifyCode(code) !== state.verifyCodeHash) {
+      return reply.code(400).send({ error: 'Incorrect code.' });
+    }
+
+    await markEmailVerified(user.id);
+
+    const account = await getEmailAccount(user.id);
+    if (!account) return reply.code(500).send({ error: 'Account missing after verification.' });
+
+    // Drop a stale adapter from a prior attempt before re-creating.
+    const existing = getOwnedAdapter(user.id, 'email');
+    if (existing) { try { await existing.shutdown(); } catch { /* ignore */ } removeAdapter(user.id, 'email'); }
+
+    try {
+      const service = new EmailService(account);
+      registerAdapter(service);
+      await service.initialize();
+      await markEmailConnected(user.id, true);
+      log.info(`Email channel connected for owner=${user.id}`);
+      return { status: 'connected', agentAddress: account.agentAddress };
+    } catch (err) {
+      removeAdapter(user.id, 'email');
+      await markEmailConnected(user.id, false).catch(() => {});
+      return reply.code(500).send({ error: `Failed to start email listener: ${errMsg(err)}` });
+    }
+  });
+
+  // ── Email Status (per-user) ──
+  fastify.get('/api/channels/email/link/me', {
+    preHandler: requireAuth, config: { rateLimit: rl('read') },
+  }, async (req: FastifyRequest, _reply: FastifyReply) => {
+    const user = (req as any).authUser;
+    const account = user?.id ? await getEmailAccountPublic(user.id) : null;
+    const adapter = user?.id ? (getOwnedAdapter(user.id, 'email') as EmailService | undefined) : undefined;
+    return {
+      linked: !!account?.verified,
+      connected: adapter?.isConnected() ?? false,
+      agentAddress: account?.agentAddress ?? null,
+      ownerAddress: account?.ownerAddress ?? null,
+    };
+  });
+
+  // ── Email Disconnect ──
+  fastify.post('/api/channels/email/disconnect', {
+    preHandler: requireAuth, config: { rateLimit: rl('write') },
+  }, async (req: FastifyRequest, _reply: FastifyReply) => {
+    const user = (req as any).authUser;
+    if (!user?.id) return { success: true };
+    const adapter = getOwnedAdapter(user.id, 'email');
+    if (adapter) { try { await adapter.shutdown(); } catch { /* ignore */ } removeAdapter(user.id, 'email'); }
+    await deleteEmailAccount(user.id);
+    sendSSE('email_status', { status: 'disconnected', ownerCruxUserId: user.id });
+    log.info(`Email disconnected for owner=${user.id}`);
+    return { success: true };
+  });
+
   // ── Config ──
   // Channels are per-user, bring-your-own-credentials. Reports availability
   // as a capability flag (always true for hosted-multi-user) — the per-user
@@ -657,6 +824,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       whatsappEnabled: true,
       telegramEnabled: true,
       discordEnabled: true,
+      emailEnabled: true,
     };
   });
 };

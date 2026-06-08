@@ -3,7 +3,7 @@
 
 // ── Core Channel Types ──
 
-export type ChannelType = 'whatsapp' | 'telegram' | 'discord';
+export type ChannelType = 'whatsapp' | 'telegram' | 'discord' | 'email';
 
 export type UserStatus = 'pending' | 'approved' | 'blocked';
 
