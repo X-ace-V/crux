@@ -8,6 +8,7 @@ import deleteIcon from '../../assets/delete.svg';
 import telegramIcon from '../../assets/telegram.svg';
 import whatsappIcon from '../../assets/whatsapp.svg';
 import discordIcon from '../../assets/discord.svg';
+import emailIcon from '../../assets/email-channel.svg';
 import cloudWhite from '../../assets/cloud-white.svg';
 import cloudBlack from '../../assets/cloud-black.svg';
 import { useTheme } from '../../context/ThemeContext';
@@ -19,18 +20,19 @@ interface ChatSession {
   created_at?: string;
   createdAt?: string;
   updatedAt?: string;
-  originChannel?: 'telegram' | 'whatsapp' | 'discord' | null;
+  originChannel?: 'telegram' | 'whatsapp' | 'discord' | 'email' | null;
   runtime?: 'local' | 'cloud';
 }
 
 const PAGE_SIZE = 20;
 
-// Remote-channel origin badge. Only these three render an icon; any other
-// value (or null, for app-created chats) shows nothing.
+// Remote-channel origin badge. Only these render an icon; any other value (or
+// null, for app-created chats) shows nothing.
 const CHANNEL_ICONS: Record<string, { src: string; label: string }> = {
   telegram: { src: telegramIcon, label: 'Telegram' },
   whatsapp: { src: whatsappIcon, label: 'WhatsApp' },
   discord: { src: discordIcon, label: 'Discord' },
+  email: { src: emailIcon, label: 'Email' },
 };
 
 const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {

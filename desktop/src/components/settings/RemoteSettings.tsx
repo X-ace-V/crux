@@ -8,11 +8,13 @@ import { useTheme } from "../../context/ThemeContext";
 import WhatsAppIcon from "../../assets/whatsapp.svg";
 import TelegramIcon from "../../assets/telegram.svg";
 import DiscordIcon from "../../assets/discord.svg";
+import EmailIcon from "../../assets/email-channel.svg";
 import InfoIcon from "../../assets/i.svg";
 import CloudAgentIcon from "../../assets/cloud-agent.svg";
 import WhatsAppQRModal from "./WhatsAppQRModal";
 import TelegramQRModal from "./TelegramQRModal";
 import DiscordLinkModal from "./DiscordLinkModal";
+import EmailConnectModal from "./EmailConnectModal";
 import CloudAgentPairingModal, { CLOUD_AGENT_DOCKER_IMAGE } from "./CloudAgentPairingModal";
 import ConnectorSetupGuideSheet from "./ConnectorSetupGuideSheet";
 import { channelsApi, broadcastChannelsChanged, onChannelsChanged } from "../../api/channelsClient";
@@ -89,6 +91,9 @@ const RemoteSettings = () => {
   const [showDiscordLink, setShowDiscordLink] = useState(false);
   const [discordLinked, setDiscordLinked] = useState(false);
   const [discordUnlinking, setDiscordUnlinking] = useState(false);
+  const [showEmailConnect, setShowEmailConnect] = useState(false);
+  const [emailLinked, setEmailLinked] = useState(false);
+  const [emailDisconnecting, setEmailDisconnecting] = useState(false);
 
   const [activeGuide, setActiveGuide] = useState<RemoteGuideId | null>(null);
   const [showWhatsappNotice, setShowWhatsappNotice] = useState(false);
@@ -134,6 +139,11 @@ const RemoteSettings = () => {
     try {
       const { data: dcData } = await channelsApi.get("/channels/discord/link/me");
       setDiscordLinked(dcData.linked ?? false);
+    } catch { /* non-critical */ }
+
+    try {
+      const { data: emData } = await channelsApi.get("/channels/email/link/me");
+      setEmailLinked(emData.linked ?? false);
     } catch { /* non-critical */ }
   }, []);
 
@@ -190,7 +200,7 @@ const RemoteSettings = () => {
           Remote
         </h2>
         <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
-          Connect Crux to messaging channels so you can chat with it from WhatsApp, Telegram, or Discord.
+          Connect Crux to messaging channels so you can chat with it from WhatsApp, Telegram, Discord, or Email.
         </p>
       </div>
 
@@ -463,6 +473,49 @@ const RemoteSettings = () => {
             </button>
           </div>
         </div>
+
+        <div className="flex items-center justify-between py-3">
+          <div className="flex items-center gap-4">
+            <div
+              className="w-10 h-10 rounded-lg flex items-center justify-center"
+              style={{
+                backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
+                boxShadow: !isDark ? '0 1px 4px rgba(0,0,0,0.10)' : undefined,
+              }}
+            >
+              <img src={EmailIcon} alt="Email" className="w-6 h-6" />
+            </div>
+            <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
+              Email
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={async () => {
+                if (emailLinked) {
+                  setEmailDisconnecting(true);
+                  try {
+                    await channelsApi.post("/channels/email/disconnect");
+                    setEmailLinked(false);
+                    broadcastChannelsChanged();
+                    showToast("Disconnected", "error");
+                  } catch {}
+                  setEmailDisconnecting(false);
+                } else {
+                  setShowEmailConnect(true);
+                }
+              }}
+              disabled={emailDisconnecting}
+              className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
+                emailLinked
+                  ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
+                  : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
+              }`}
+            >
+              {emailDisconnecting ? "..." : emailLinked ? "Disconnect" : "Connect"}
+            </button>
+          </div>
+        </div>
       </div>
 
       <WhatsAppQRModal
@@ -493,6 +546,16 @@ const RemoteSettings = () => {
         onConnected={() => {
           setDiscordLinked(true);
           setShowDiscordLink(false);
+          broadcastChannelsChanged();
+          showToast("Connected");
+        }}
+      />
+
+      <EmailConnectModal
+        isOpen={showEmailConnect}
+        onClose={() => setShowEmailConnect(false)}
+        onConnected={() => {
+          setEmailLinked(true);
           broadcastChannelsChanged();
           showToast("Connected");
         }}

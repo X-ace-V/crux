@@ -943,6 +943,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     whatsapp: 'WhatsApp',
     telegram: 'Telegram',
     discord: 'Discord',
+    email: 'Email',
   };
   const channelLabel = sse.channelError ? (CHANNEL_LABELS[sse.channelError.channel] ?? 'Channel') : '';
 
