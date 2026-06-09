@@ -4,11 +4,14 @@ import { useParams } from 'react-router-dom';
 import { useTabs } from '../../context/TabContext';
 import { deleteSessionApi } from '../../api/coworkApi';
 import api from '../../api/axiosClient';
+import { channelsApi } from '../../api/channelsClient';
 import deleteIcon from '../../assets/delete.svg';
 import telegramIcon from '../../assets/telegram.svg';
 import whatsappIcon from '../../assets/whatsapp.svg';
 import discordIcon from '../../assets/discord.svg';
 import emailIcon from '../../assets/email-channel.svg';
+import gmailIcon from '../../assets/gmail.svg';
+import outlookIcon from '../../assets/outlook.svg';
 import cloudWhite from '../../assets/cloud-white.svg';
 import cloudBlack from '../../assets/cloud-black.svg';
 import { useTheme } from '../../context/ThemeContext';
@@ -49,6 +52,25 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const { tabs, switchTab, addTab, closeTab } = useTabs();
   const hasFetchedRef = useRef(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  // Email origin badge is provider-specific: each user has one agent mailbox,
+  // so detect Gmail/Outlook from its address once (only when an email-origin
+  // chat exists) and show that icon; any other provider keeps the generic one.
+  const [emailProvider, setEmailProvider] = useState<'gmail' | 'outlook' | 'other' | null>(null);
+  useEffect(() => {
+    if (emailProvider || !sessions.some((s) => s.originChannel === 'email')) return;
+    let cancelled = false;
+    channelsApi.get('/channels/email/link/me')
+      .then(({ data }: { data: { agentAddress?: string | null } }) => {
+        if (cancelled) return;
+        const domain = (data?.agentAddress?.split('@')[1] || '').toLowerCase();
+        if (domain === 'gmail.com' || domain === 'googlemail.com') setEmailProvider('gmail');
+        else if (['outlook.com', 'hotmail.com', 'live.com', 'msn.com'].includes(domain)) setEmailProvider('outlook');
+        else setEmailProvider('other');
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [sessions, emailProvider]);
 
   // Fetch sessions only once on first expand (not on every toggle or route change)
   useEffect(() => {
@@ -221,7 +243,11 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
               {sessions.map((session) => {
                 // Badge priority: remote channel origin wins; otherwise a cloud
                 // runtime shows the cloud icon; plain local chats show nothing.
-                const channel = session.originChannel ? CHANNEL_ICONS[session.originChannel] : undefined;
+                const channel = session.originChannel === 'email'
+                  ? (emailProvider === 'gmail' ? { src: gmailIcon, label: 'Gmail' }
+                    : emailProvider === 'outlook' ? { src: outlookIcon, label: 'Outlook' }
+                    : CHANNEL_ICONS.email)
+                  : session.originChannel ? CHANNEL_ICONS[session.originChannel] : undefined;
                 const badgeSrc = channel ? channel.src
                   : session.runtime === 'cloud' ? (isDark ? cloudWhite : cloudBlack)
                   : undefined;
