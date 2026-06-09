@@ -65,7 +65,7 @@ RUN node -e "\
 FROM debian:bookworm-slim AS opencode
 ARG TARGETARCH
 ARG OPENCODE_REPO=anomalyco/opencode
-ARG OPENCODE_TAG=v1.14.25
+ARG OPENCODE_TAG=v1.16.2
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 # Linux CLI assets ship as .tar.gz (zip is mac/windows only) with the bare

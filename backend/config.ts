@@ -2,6 +2,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { getCruxDataDir as resolveCruxDataDir } from './utils/cruxDataDir.js';
 
 export const PORT = Number(process.env.PORT) || 3000;
@@ -23,11 +24,23 @@ export const IS_WINDOWS = PLATFORM === 'win32';
 //      extraResources (resources/opencode/<platform>-<arch>/opencode[.exe]).
 //      Letting the parent process resolve the path keeps the backend
 //      runtime-agnostic (no Electron-specific code here).
-//   2. PATH lookup — used by `tsx` dev runs and standalone hosted deployments
-//      that have opencode installed globally.
+//   2. Local/desktop dev (CRUX_RUNTIME=local): the bundled fork binary under
+//      resources/opencode — so dev runs the EXACT version the installer ships
+//      instead of whatever opencode happens to be on the developer's PATH (a
+//      Homebrew opencode is the upstream build, not our anomalyco fork). Scoped
+//      to local so the hosted server keeps its own PATH-installed opencode.
+//   3. PATH lookup — used by hosted deployments with opencode installed globally.
 const resolveOpencodeCmd = (): string => {
   const explicit = process.env.CRUX_OPENCODE_PATH;
   if (explicit && fs.existsSync(explicit)) return explicit;
+
+  if (process.env.CRUX_RUNTIME === 'local') {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const binaryName = IS_WINDOWS ? 'opencode.exe' : 'opencode';
+    const bundled = path.join(here, '..', 'resources', 'opencode', `${PLATFORM}-${process.arch}`, binaryName);
+    if (fs.existsSync(bundled)) return bundled;
+  }
+
   return IS_WINDOWS ? 'opencode.cmd' : 'opencode';
 };
 export const OPENCODE_CMD = resolveOpencodeCmd();
