@@ -239,7 +239,7 @@ export const buildAgentConfig = (cwd?: string): Record<string, AgentConfig> => {
   }
 
   for (const [id, agentConfig] of Object.entries(config)) {
-    log.debug(`Config for "${id}": mode=${agentConfig.mode}, steps=${agentConfig.steps ?? '-'}, permission=${JSON.stringify(agentConfig.permission ?? {})}, prompt=${agentConfig.prompt ? agentConfig.prompt.substring(0, 60) + '...' : 'none'}`);
+    log.debug(`Config for "${id}": mode=${agentConfig.mode}, steps=${agentConfig.steps ?? '-'}, permission=${JSON.stringify(agentConfig.permission ?? {})}, hasPrompt=${!!agentConfig.prompt}`);
   }
 
   return config;

@@ -313,7 +313,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
   if (part.type === 'reasoning' && part.text) {
     const reasoningPart = addReasoningPart(messageId, partId, part.text, sessionState);
 
-    log.debug(`Reasoning: ${part.text.substring(0, 50)}...`);
+    log.debug(`Reasoning (len=${part.text.length})`);
 
     if (sessionId) {
       savePartToDatabase(sessionId, messageId, {
@@ -354,7 +354,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
     const textPart = addTextPart(messageId, partId, cleanText, sessionState);
     const textJustStarted = msgState.textParts.size === 1 && isNewPart;
 
-    log.debug(`Text: ${cleanText.substring(0, 50)}...`);
+    log.debug(`Text (len=${cleanText.length})`);
 
     if (sessionId) {
       savePartToDatabase(sessionId, messageId, {
@@ -530,7 +530,7 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
   else if (part.type === 'subtask') {
     const agentName = part.agent || 'unknown';
     const description = part.description || '';
-    log.debug(`Subtask dispatched to ${agentName}: ${description.substring(0, 80)}`);
+    log.debug(`Subtask dispatched to ${agentName} (len=${description.length})`);
 
     onChannelAgentSwitch(sessionState, agentName, description);
 

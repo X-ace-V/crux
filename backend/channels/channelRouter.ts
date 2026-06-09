@@ -410,7 +410,11 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
 
 const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   const tag = traceTag(msg);
-  log.info(`${tag} hosted intake from user=${msg.channelUserId} text=${(msg.text ?? '').slice(0, 60)}`);
+  // Never log message content OR the raw channelUserId here — hosted is
+  // multi-tenant, and channelUserId is PII for some channels (a WhatsApp phone
+  // number). The trace tag correlates this message's pipeline; the resolved
+  // internal cruxUserId is logged once auth passes. Content → length only.
+  log.info(`${tag} hosted intake (len=${(msg.text ?? '').length})`);
     // Telegram message_ids are per-chat integers, not globally unique — keying
   // on rawMessageId alone collides across users at scale and silently drops messages.
   const dedupKey = `${msg.channelType}:${msg.channelUserId}:${msg.rawMessageId}`;

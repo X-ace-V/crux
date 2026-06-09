@@ -632,7 +632,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       await ensureApprovedUser('discord', discordUserId, displayName, userId);
 
       sendSSE('discord_linked', { discordUserId, displayName, ownerCruxUserId: userId });
-      log.info(`Discord OAuth linked: ${displayName} (${discordUserId}) -> Crux user ${userId}`);
+      log.info(`Discord OAuth linked for Crux user ${userId}`);
 
       // Show success page that auto-closes (modal polls /link/me to detect)
       return reply.redirect(authSuccessRedirect());

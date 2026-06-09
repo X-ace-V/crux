@@ -670,7 +670,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         },
       })
       .then((response: any) => {
-        log.debug('Prompt response:', JSON.stringify(response).substring(0, 200));
+        log.debug('Prompt response received');
 
         // Extract final text for DB persistence only.
         // Do NOT send SSE events here — the event listener already streamed

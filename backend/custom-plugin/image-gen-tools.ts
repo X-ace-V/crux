@@ -448,7 +448,7 @@ what was generated/changed in plain text.`,
 
       const preferredModel = getPreferredImageModel();
       const isEdit = inputImages.length > 0;
-      log.info(`Image ${isEdit ? 'edit' : 'gen'}: "${prompt.substring(0, 80)}..." (${aspect_ratio}, inputs=${inputImages.length}) [preferred: ${preferredModel}]`);
+      log.info(`Image ${isEdit ? 'edit' : 'gen'}: (len=${prompt.length}, ${aspect_ratio}, inputs=${inputImages.length}) [preferred: ${preferredModel}]`);
 
       // Pre-allocate the result imageId — used as the temp filename and
       // returned to the LLM so follow-up turns can reference it.

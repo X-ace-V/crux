@@ -84,7 +84,7 @@ export const telegramAuthEntryRoute = async (
     }
 
     sendSSE('telegram_linked', { linkToken: token, telegramUserId, ownerCruxUserId: user.id });
-    log.info(`Telegram linked: ${link.telegramDisplayName || telegramUserId} -> ${user.id}`);
+    log.info(`Telegram linked for Crux user ${user.id}`);
 
     return reply.redirect(authSuccessRedirect({
       type: 'telegram-link',

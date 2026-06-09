@@ -130,7 +130,7 @@ function handlePartUpdated(eventProperties: Record<string, any>, extensionSessio
       targetMessage.isStreaming = true;
     }
 
-    log.debug(`Text event: ${updatedPart.text.substring(0, 80)}...`);
+    log.debug(`Text event (len=${updatedPart.text.length})`);
 
     sendExtensionSse(sessionId, 'message', {
       id: updatedPart.messageID || updatedPart.id,
@@ -295,7 +295,7 @@ function handlePartUpdated(eventProperties: Record<string, any>, extensionSessio
   }
 
   else if (updatedPart.type === 'reasoning' && updatedPart.text) {
-    log.debug(`Reasoning event: ${updatedPart.text.substring(0, 80)}...`);
+    log.debug(`Reasoning event (len=${updatedPart.text.length})`);
 
     const reasoningId = updatedPart.id || `reasoning-${Date.now()}`;
 
@@ -333,7 +333,7 @@ function handleMessageUpdated(eventProperties: Record<string, any>, extensionSes
 
   if (messageInfo.role === 'assistant' && messageInfo.time?.completed) {
     const finalContent = extensionSession.streamBuffer;
-    log.info(`Message complete: ${finalContent.substring(0, 80)}...`);
+    log.info(`Message complete (len=${finalContent.length})`);
 
     const sdkMessageId = messageInfo.id || '';
     const dbMessageId = resolveDatabaseMessageId(sdkMessageId, extensionSession);

@@ -155,11 +155,11 @@ export class DiscordService implements ChannelAdapter {
       const isDM = !message.guild;
 
       if (!isDM) {
-        log.debug(`Ignoring guild message from ${displayName} (${userId})`);
+        log.debug(`Ignoring guild message from user ${userId}`);
         return;
       }
 
-      log.debug(`DM received from ${displayName} (${userId})`);
+      log.debug(`DM received from user ${userId}`);
 
       // Gate behind auth — only linked users can chat
       const linked = await getLinkedDiscordUser(userId);
@@ -215,7 +215,7 @@ export class DiscordService implements ChannelAdapter {
         ownerCruxUserId: this.ownerCruxUserId,
       };
 
-      log.debug(`Message from ${displayName} (${userId}): ${text.substring(0, 50)}${text.length > 50 ? '...' : ''}`);
+      log.debug(`Message received from user ${userId} (len=${text.length})`);
       this.onMessage(channelMsg);
     });
 

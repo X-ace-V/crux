@@ -148,7 +148,7 @@ export class TelegramService implements ChannelAdapter {
           sendSSE('telegram_linked', { linkToken: token, telegramUserId });
 
           ctx.reply('Connected to Crux AI! You can start chatting now.').catch(() => {});
-          log.info(`Deep-link paired: ${displayName} (${telegramUserId}) via token ${token}`);
+          log.info(`Deep-link paired: user ${telegramUserId}`);
         } catch (err) {
           log.error('Deep-link /start failed:', err);
           ctx.reply('Something went wrong. Please try again from the web interface.').catch(() => {});
@@ -180,7 +180,7 @@ export class TelegramService implements ChannelAdapter {
       sendSSE('telegram_unlinked', { telegramUserId });
 
       ctx.reply('Your Crux account has been unlinked. Send any message to link again.').catch(() => {});
-      log.info(`User ${displayName} (${telegramUserId}) unlinked via /logout`);
+      log.info(`User ${telegramUserId} unlinked via /logout`);
     });
 
     // Handle text messages (gated by auth)
@@ -207,9 +207,7 @@ export class TelegramService implements ChannelAdapter {
         ownerCruxUserId: this.ownerCruxUserId,
       };
 
-      log.debug(
-        `Message from ${displayName} (${userId}): ${text.substring(0, 50)}${text.length > 50 ? '...' : ''}`,
-      );
+      log.debug(`Message received (len=${text.length})`);
       this.onMessage(channelMsg);
     });
 
@@ -430,7 +428,7 @@ export class TelegramService implements ChannelAdapter {
       log.error(`Failed to send auth prompt to ${telegramUserId}: ${errMsg(err)}`);
     });
 
-    log.debug(`Auth prompt sent to ${displayName} (${telegramUserId})`);
+    log.debug(`Auth prompt sent to user ${telegramUserId}`);
   }
 
   async shutdown(): Promise<void> {

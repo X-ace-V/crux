@@ -1,6 +1,7 @@
 // services/email/mailer.ts
 import nodemailer from 'nodemailer';
 import { createLogger } from '../../utils/logger.js';
+import { maskEmail } from '../../utils/redact.js';
 
 const log = createLogger('MAILER');
 
@@ -51,7 +52,7 @@ if (DEV_MODE_LOG_ONLY) {
 
 export const sendVerificationLinkEmail = async (to: string, link: string): Promise<void> => {
   if (DEV_MODE_LOG_ONLY || !transporter) {
-    log.info(`[DEV] Verification link for ${to}: ${link}`);
+    log.info(`[DEV] Verification link for ${maskEmail(to)}: ${link}`);
     return;
   }
 
@@ -87,7 +88,7 @@ export const sendVerificationLinkEmail = async (to: string, link: string): Promi
       subject: 'Crux - Verify Your Email',
       html,
     });
-    log.info(`Verification email sent to ${to}`);
+    log.info(`Verification email sent to ${maskEmail(to)}`);
   } catch (err: any) {
     log.error('Failed to send verification email:', err.message);
     throw new Error('Failed to send verification email');
@@ -96,7 +97,7 @@ export const sendVerificationLinkEmail = async (to: string, link: string): Promi
 
 export const sendOtpEmail = async (to: string, otp: string): Promise<void> => {
   if (DEV_MODE_LOG_ONLY || !transporter) {
-    log.info(`[DEV] Password-reset OTP for ${to}: ${otp}`);
+    log.info(`[DEV] Password-reset OTP for ${maskEmail(to)}: ${otp}`);
     return;
   }
 
@@ -128,7 +129,7 @@ export const sendOtpEmail = async (to: string, otp: string): Promise<void> => {
       subject: 'Crux - Password Reset Code',
       html,
     });
-    log.info(`OTP email sent to ${to}`);
+    log.info(`OTP email sent to ${maskEmail(to)}`);
   } catch (err: any) {
     log.error('Failed to send OTP email:', err.message);
     throw new Error('Failed to send verification email');
@@ -137,7 +138,7 @@ export const sendOtpEmail = async (to: string, otp: string): Promise<void> => {
 
 export const sendSignupOtpEmail = async (to: string, otp: string): Promise<void> => {
   if (DEV_MODE_LOG_ONLY || !transporter) {
-    log.info(`[DEV] Signup OTP for ${to}: ${otp}`);
+    log.info(`[DEV] Signup OTP for ${maskEmail(to)}: ${otp}`);
     return;
   }
 
@@ -169,7 +170,7 @@ export const sendSignupOtpEmail = async (to: string, otp: string): Promise<void>
       subject: 'Crux - Verification Code',
       html,
     });
-    log.info(`Signup OTP email sent to ${to}`);
+    log.info(`Signup OTP email sent to ${maskEmail(to)}`);
   } catch (err: any) {
     log.error('Failed to send signup OTP email:', err.message);
     throw new Error('Failed to send verification email');
@@ -178,7 +179,7 @@ export const sendSignupOtpEmail = async (to: string, otp: string): Promise<void>
 
 export const sendPurchaseOtpEmail = async (to: string, otp: string): Promise<void> => {
   if (DEV_MODE_LOG_ONLY || !transporter) {
-    log.info(`[DEV] Landing purchase OTP for ${to}: ${otp}`);
+    log.info(`[DEV] Landing purchase OTP for ${maskEmail(to)}: ${otp}`);
     return;
   }
 
@@ -210,7 +211,7 @@ export const sendPurchaseOtpEmail = async (to: string, otp: string): Promise<voi
       subject: 'Crux - Purchase Verification Code',
       html,
     });
-    log.info(`Purchase OTP email sent to ${to}`);
+    log.info(`Purchase OTP email sent to ${maskEmail(to)}`);
   } catch (err: any) {
     log.error('Failed to send purchase OTP email:', err.message);
     throw new Error('Failed to send verification email');

@@ -421,9 +421,9 @@ export class WhatsAppService implements ChannelAdapter {
             text = caption || (audioMsg ? 'Sent a voice message' : videoMsg ? 'Sent a video' : `Sent a file: ${filename}`);
             fileAttachment = { buffer, mimetype, filename };
 
-            log.debug(`Media received from ${displayName}: ${filename} (${mimetype})`);
+            log.debug(`Media received: ${filename} (${mimetype})`);
           } catch (err) {
-            log.error(`Failed to download media from ${displayName}:`, err);
+            log.error('Failed to download media:', err);
             sendChannelError('whatsapp', 'MEDIA_DOWNLOAD_FAILED');
           }
         }
@@ -458,7 +458,7 @@ export class WhatsAppService implements ChannelAdapter {
           ownerCruxUserId: this.ownerCruxUserId,
         };
 
-        log.debug(`Message from ${displayName}: ${text.substring(0, 50)}${text.length > 50 ? '...' : ''}`);
+        log.debug(`Message received (len=${text.length})`);
 
         if (this.onMessage) {
           this.onMessage(channelMsg);
@@ -531,7 +531,7 @@ export class WhatsAppService implements ChannelAdapter {
     ensureApprovedUser('whatsapp', ownJid, displayName, this.ownerCruxUserId)
       .then(() => {
         sendSSE('whatsapp_linked', { ownerCruxUserId: this.ownerCruxUserId, displayName });
-        log.info(`Owner link ensured for ${displayName} (owner=${this.ownerCruxUserId})`);
+        log.info(`Owner link ensured (owner=${this.ownerCruxUserId})`);
       })
       .catch((err) => log.warn(`Owner link upsert failed: ${(err as Error)?.message}`));
   }

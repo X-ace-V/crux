@@ -30,6 +30,7 @@ import {
   stripQuotedReply,
   htmlToText,
 } from './emailParse.js';
+import { maskEmail } from '../../utils/redact.js';
 
 const log = createLogger('EMAIL');
 
@@ -138,7 +139,7 @@ export class EmailService implements ChannelAdapter {
 
     this.connected = true;
     this.reconnectAttempts = 0;
-    log.info(`Email channel connected: ${this.account.agentAddress} (owner=${this.account.cruxUserId})`);
+    log.info(`Email channel connected: ${maskEmail(this.account.agentAddress)} (owner=${this.account.cruxUserId})`);
     sendSSE('email_status', { status: 'connected', agentAddress: this.account.agentAddress, ownerCruxUserId: this.account.cruxUserId });
 
     await this.processNew().catch((err) => log.warn(`initial processNew failed: ${errMsg(err)}`));
@@ -192,7 +193,7 @@ export class EmailService implements ChannelAdapter {
     // Only the owner's own verified address may talk to the agent — anyone else
     // emailing this mailbox is ignored (the agent exposes the owner's data).
     if (from !== this.ownerAddrNorm) {
-      log.info(`drop uid=${msg.uid}: sender ${from || '<none>'} is not the owner`);
+      log.info(`drop uid=${msg.uid}: sender ${maskEmail(from)} is not the owner`);
       void this.markSeen(msg.uid);
       return;
     }
@@ -249,7 +250,7 @@ export class EmailService implements ChannelAdapter {
       ownerCruxUserId: this.account.cruxUserId,
     };
 
-    log.info(`inbound ${isNew ? 'NEW' : 'reply'} thread=${threadKey.slice(0, 24)} from=${from}`);
+    log.info(`inbound ${isNew ? 'NEW' : 'reply'} thread=${threadKey.slice(0, 24)} from=${maskEmail(from)}`);
     void this.markSeen(msg.uid);
     this.onMessage?.(channelMsg);
   }
@@ -328,7 +329,7 @@ export class EmailService implements ChannelAdapter {
       attachments: parts.attachments,
     });
 
-    log.info(`reply sent → ${this.account.ownerAddress} (thread=${threadKey.slice(0, 24)})`);
+    log.info(`reply sent → ${maskEmail(this.account.ownerAddress)} (thread=${threadKey.slice(0, 24)})`);
   }
 
   async shutdown(): Promise<void> {
@@ -341,7 +342,7 @@ export class EmailService implements ChannelAdapter {
     this.threadCtx.clear();
     await markEmailConnected(this.account.cruxUserId, false).catch(() => {});
     sendSSE('email_status', { status: 'disconnected', ownerCruxUserId: this.account.cruxUserId });
-    log.info(`Email channel shut down for ${this.account.agentAddress}`);
+    log.info(`Email channel shut down for ${maskEmail(this.account.agentAddress)}`);
   }
 }
 
