@@ -25,7 +25,7 @@ import WorkspaceWhite from '../../assets/workspace-white.svg';
 import { useCowork } from '../../context/CoworkContext';
 import { useCloudStatus } from '../../hooks/useCloudStatus';
 import { useUser } from '../../context/UserContext';
-import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP } from '../../api/coworkApi';
+import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP, fetchSkillProjects } from '../../api/coworkApi';
 import { extractErrorMessage } from '../../utils/errors';
 import type { ChatImage, MCPInfo } from '../../types/cowork';
 import useIsMobile from '../../hooks/useIsMobile';
@@ -56,6 +56,10 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const isMobile = useIsMobile();
+  // Strip menus (Local/Cloud, Workspace) open downward when the input box is
+  // centered on the welcome screen (room below) and upward in chat mode where
+  // the box is pinned to the bottom (room above).
+  const menuDropClass = isChatMode ? 'bottom-full mb-2' : 'top-full mt-2';
   const { user } = useUser();
   const firstName = user?.name?.split(' ')[0] || 'there';
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -104,7 +108,12 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isEffortMenuOpen, setIsEffortMenuOpen] = useState(false);
   const [isRuntimeMenuOpen, setIsRuntimeMenuOpen] = useState(false);
-  const [isHoveringFolder, setIsHoveringFolder] = useState(false);
+  // Workspace picker: a dropdown of folders the user has connected before
+  // (derived from their past chats) for one-click reconnect without the OS
+  // native folder dialog.
+  const [isWorkspaceMenuOpen, setIsWorkspaceMenuOpen] = useState(false);
+  const [recentFolders, setRecentFolders] = useState<{ path: string; name: string }[]>([]);
+  const [folderSearch, setFolderSearch] = useState('');
   const effortBtnRef = useRef<HTMLButtonElement>(null);
   const [reasoningEffort, setReasoningEffortRaw] = useState<ReasoningEffort>('none');
   const [showWhatsAppQR, setShowWhatsAppQR] = useState(false);
@@ -523,6 +532,69 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     }
   };
 
+  // Compare folder paths irrespective of separator style — the backend registry
+  // normalizes to forward slashes, while a freshly-picked folder may still carry
+  // Windows backslashes.
+  const normalizePath = (p: string) => p.replace(/\\/g, '/');
+
+  // The list of folders the user has connected before comes from the backend's
+  // persisted project registry (written on every folder connect, survives chat
+  // deletion + restarts), so it reliably shows every connected folder.
+  const loadRecentFolders = useCallback(async () => {
+    try {
+      const projects = await fetchSkillProjects();
+      const folders = projects.map((p) => ({ path: p.path, name: p.name }));
+      // Surface the active folder even if the registry write hasn't landed yet
+      // (e.g. just connected and the list is still loading).
+      if (selectedFolder && !folders.some((f) => normalizePath(f.path) === normalizePath(selectedFolder.path))) {
+        folders.unshift({ path: selectedFolder.path, name: selectedFolder.name });
+      }
+      setRecentFolders(folders);
+    } catch (err) {
+      console.error('[WelcomeInput] Failed to load connected folders:', err);
+    }
+  }, [selectedFolder?.path, selectedFolder?.name]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Refresh the list (and clear any stale search) each time the menu opens.
+  useEffect(() => {
+    if (isWorkspaceMenuOpen) {
+      loadRecentFolders();
+      setFolderSearch('');
+    }
+  }, [isWorkspaceMenuOpen, loadRecentFolders]);
+
+  const filteredFolders = useMemo(() => {
+    const q = folderSearch.trim().toLowerCase();
+    if (!q) return recentFolders;
+    return recentFolders.filter(
+      (f) => f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q)
+    );
+  }, [recentFolders, folderSearch]);
+
+  const handleSelectRecentFolder = useCallback(
+    async (folder: { path: string; name: string }) => {
+      setIsWorkspaceMenuOpen(false);
+      // Already the active workspace — nothing to do.
+      if (selectedFolder && normalizePath(selectedFolder.path) === normalizePath(folder.path)) return;
+      if (coworkContext) {
+        await coworkContext.connectFolder(folder.path, folder.name);
+      } else {
+        setLocalSelectedFolder(folder);
+      }
+    },
+    [selectedFolder?.path, coworkContext]
+  );
+
+  const handleConnectNewFolder = useCallback(async () => {
+    setIsWorkspaceMenuOpen(false);
+    await handleFolderSelect();
+  }, [handleFolderSelect]);
+
+  const handleDisconnectFromMenu = useCallback(() => {
+    setIsWorkspaceMenuOpen(false);
+    clearFolder();
+  }, [clearFolder]);
+
   return (
     <div className={`flex flex-col items-center w-full px-4 ${isMobile && !isChatMode ? 'h-full' : ''}`}>
 
@@ -540,7 +612,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         )
       )}
 
-      <div className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'} mt-8`}>
+      <div className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'} mt-8 ${(isWorkspaceMenuOpen || isRuntimeMenuOpen) ? 'z-30' : ''}`}>
         <CoworkPlusMenu
           isOpen={isCoworkPlusMenuOpen}
           onClose={handleClosePlusMenu}
@@ -776,14 +848,14 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   {isRuntimeMenuOpen && isSessionEmpty && (
                     <>
                       <div className="fixed inset-0 z-40" onClick={() => setIsRuntimeMenuOpen(false)} />
-                      <div className="absolute bottom-full left-0 mb-2 z-50 min-w-36 rounded-xl border border-light-sidebar-stroke dark:border-dark-sidebar-stroke bg-light-input dark:bg-dark-input shadow-xl py-1">
+                      <div className={`absolute ${menuDropClass} left-0 z-50 min-w-36 rounded-xl py-1.5 px-1.5 shadow-lg border-[0.5px] bg-white dark:bg-[#212121] border-[#C0B6B6]/10 dark:border-[#3E3939]/10`}>
                         {(['local', 'cloud'] as const).map((opt) => (
                           <button
                             key={opt}
                             type="button"
                             onClick={() => { setRuntime(opt); setIsRuntimeMenuOpen(false); }}
-                            className={`w-full flex items-center gap-2 px-3 py-1.5 text-sm font-family-satoshi cursor-pointer transition-colors hover:bg-accent-hover dark:hover:bg-accent-dark-tint ${
-                              runtime === opt ? 'text-light-text-primary dark:text-white' : 'text-light-text-secondary dark:text-dark-text-secondary'
+                            className={`w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi cursor-pointer text-[#3D3D3A] dark:text-white hover:bg-accent-tint dark:hover:bg-accent-dark-tint ${
+                              runtime === opt ? 'bg-accent-tint dark:bg-accent-dark-surface' : ''
                             }`}
                           >
                             <img
@@ -791,7 +863,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                               alt={opt}
                               className="w-4 h-4"
                             />
-                            <span className="capitalize">{opt}</span>
+                            <span className="capitalize flex-1 text-left">{opt}</span>
                           </button>
                         ))}
                       </div>
@@ -815,52 +887,128 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
               )}
             </div>
 
-            {/* Thin divider for a little breathing room between runtime and folder. */}
-            <div className="w-px h-4 shrink-0 bg-light-text-secondary/30 dark:bg-dark-text-secondary/30" />
-
-            {/* Workspace folder — click to connect; when connected shows the
-                (truncated) folder name and turns into a cross on hover to disconnect.
-                min-w-0 + truncate let the name absorb width on narrow screens so the
-                strip never overflows past the box edge. */}
-            <button
-              type="button"
-              onMouseEnter={() => setIsHoveringFolder(true)}
-              onMouseLeave={() => setIsHoveringFolder(false)}
-              onClick={() => {
-                if (coworkContext?.isInitializing) return;
-                if (selectedFolder) clearFolder();
-                else handleFolderSelect();
-              }}
-              disabled={!!coworkContext?.isInitializing}
-              title={coworkContext?.isInitializing
-                ? 'Connecting…'
-                : selectedFolder
-                  ? (isHoveringFolder ? 'Disconnect folder' : selectedFolder.name)
-                  : 'Connect a folder'}
-              className={`flex items-center gap-1.5 min-w-0 transition-opacity duration-200 ${
-                coworkContext?.isInitializing ? 'cursor-default opacity-60' : 'cursor-pointer hover:opacity-70'
-              }`}
-            >
-              {selectedFolder && isHoveringFolder ? (
-                <svg className="w-4 h-4 shrink-0 text-light-text-primary dark:text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M18 6 6 18M6 6l12 12" />
-                </svg>
-              ) : (
+            {/* Workspace folder selector — opens a dropdown of folders the user
+                has connected before for one-click reconnect (no OS dialog), plus
+                actions to pick a brand-new folder or disconnect the current one.
+                min-w-0 + truncate let the name absorb width on narrow screens so
+                the strip never overflows past the box edge. */}
+            <div className="relative shrink-0 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (coworkContext?.isInitializing) return;
+                  setIsWorkspaceMenuOpen((o) => !o);
+                }}
+                disabled={!!coworkContext?.isInitializing}
+                title={coworkContext?.isInitializing
+                  ? 'Connecting…'
+                  : selectedFolder ? selectedFolder.name : 'Workspace'}
+                className={`flex items-center gap-1.5 min-w-0 transition-opacity duration-200 ${
+                  coworkContext?.isInitializing ? 'cursor-default opacity-60' : 'cursor-pointer hover:opacity-70'
+                }`}
+              >
                 <img
                   src={WorkspaceWhite}
                   alt="Workspace"
                   className="w-4 h-4 shrink-0"
                   style={isDark ? undefined : { filter: 'invert(1)' }}
                 />
+                <span className={`text-sm font-family-satoshi text-light-text-primary dark:text-white truncate ${isMobile ? 'max-w-[110px]' : 'max-w-[180px]'}`}>
+                  {coworkContext?.isInitializing
+                    ? 'Connecting…'
+                    : selectedFolder ? selectedFolder.name : 'Workspace'}
+                </span>
+                <svg
+                  className={`w-3 h-3 shrink-0 text-light-text-secondary dark:text-dark-text-secondary transition-transform duration-200 ${isWorkspaceMenuOpen ? 'rotate-180' : ''}`}
+                  viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+
+              {isWorkspaceMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setIsWorkspaceMenuOpen(false)} />
+                  <div className={`absolute ${menuDropClass} left-0 z-50 w-60 max-h-80 flex flex-col rounded-xl py-1.5 px-1.5 shadow-lg border-[0.5px] bg-white dark:bg-[#212121] border-[#C0B6B6]/10 dark:border-[#3E3939]/10`}>
+                    {recentFolders.length > 4 && (
+                      <div className="px-1 pt-0.5 pb-1.5 shrink-0">
+                        <input
+                          value={folderSearch}
+                          onChange={(e) => setFolderSearch(e.target.value)}
+                          placeholder="Search folders"
+                          autoFocus
+                          className="w-full px-2.5 py-1.5 rounded-lg text-xs font-family-satoshi outline-none bg-black/[0.04] dark:bg-white/[0.06] text-[#3D3D3A] dark:text-white placeholder-[#3D3D3A]/50 dark:placeholder-white/40"
+                        />
+                      </div>
+                    )}
+
+                    <div className="overflow-y-auto custom-scrollbar min-h-0">
+                      {filteredFolders.length === 0 ? (
+                        <div className="px-2 py-2 text-xs font-family-satoshi text-[#3D3D3A]/60 dark:text-white/50">
+                          {recentFolders.length === 0 ? 'No folders connected yet' : 'No matches'}
+                        </div>
+                      ) : (
+                        filteredFolders.map((f) => {
+                          const isActive = !!selectedFolder && normalizePath(selectedFolder.path) === normalizePath(f.path);
+                          return (
+                            <button
+                              key={f.path}
+                              type="button"
+                              onClick={() => handleSelectRecentFolder(f)}
+                              title={f.path}
+                              className={`w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi cursor-pointer text-[#3D3D3A] dark:text-white hover:bg-accent-tint dark:hover:bg-accent-dark-tint ${
+                                isActive ? 'bg-accent-tint dark:bg-accent-dark-surface' : ''
+                              }`}
+                            >
+                              <img
+                                src={WorkspaceWhite}
+                                alt=""
+                                className="w-4 h-4 shrink-0"
+                                style={isDark ? undefined : { filter: 'invert(1)' }}
+                              />
+                              <span className="truncate flex-1 text-left">{f.name}</span>
+                              {isActive && (
+                                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className="shrink-0">
+                                  <path d="M2 6.5L4.5 9L10 3.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+                                </svg>
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <div className="my-1 h-px shrink-0 bg-[#C0B6B6]/15 dark:bg-[#3E3939]/40" />
+
+                    <button
+                      type="button"
+                      onClick={handleConnectNewFolder}
+                      className="w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi cursor-pointer text-[#3D3D3A] dark:text-white hover:bg-accent-tint dark:hover:bg-accent-dark-tint shrink-0"
+                    >
+                      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />
+                        <path d="M12 10v6M9 13h6" />
+                      </svg>
+                      <span>Connect new folder</span>
+                    </button>
+
+                    {selectedFolder && (
+                      <button
+                        type="button"
+                        onClick={handleDisconnectFromMenu}
+                        className="w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi cursor-pointer text-[#3D3D3A]/70 dark:text-white/60 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/10 shrink-0"
+                      >
+                        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />
+                          <path d="M9 13h6" />
+                        </svg>
+                        <span>Disconnect folder</span>
+                      </button>
+                    )}
+                  </div>
+                </>
               )}
-              <span className={`text-sm font-family-satoshi text-light-text-primary dark:text-white truncate ${isMobile ? 'max-w-[110px]' : 'max-w-[180px]'}`}>
-                {coworkContext?.isInitializing
-                  ? 'Connecting…'
-                  : selectedFolder
-                    ? (isHoveringFolder ? 'Disconnect folder' : selectedFolder.name)
-                    : 'Connect a folder'}
-              </span>
-            </button>
+            </div>
           </div>
 
         </div>

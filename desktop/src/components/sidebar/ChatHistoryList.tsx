@@ -12,9 +12,7 @@ import discordIcon from '../../assets/discord.svg';
 import emailIcon from '../../assets/email-channel.svg';
 import gmailIcon from '../../assets/gmail.svg';
 import outlookIcon from '../../assets/outlook.svg';
-import cloudWhite from '../../assets/cloud-white.svg';
-import cloudBlack from '../../assets/cloud-black.svg';
-import { useTheme } from '../../context/ThemeContext';
+import cloudAgent from '../../assets/cloud-agent.svg';
 
 interface ChatSession {
   id: string;
@@ -39,8 +37,6 @@ const CHANNEL_ICONS: Record<string, { src: string; label: string }> = {
 };
 
 const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -249,7 +245,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
                     : CHANNEL_ICONS.email)
                   : session.originChannel ? CHANNEL_ICONS[session.originChannel] : undefined;
                 const badgeSrc = channel ? channel.src
-                  : session.runtime === 'cloud' ? (isDark ? cloudWhite : cloudBlack)
+                  : session.runtime === 'cloud' ? cloudAgent
                   : undefined;
                 const badgeAlt = channel ? channel.label : 'Cloud';
                 const badgeTitle = channel ? `Started from ${channel.label}` : 'Cloud chat';
