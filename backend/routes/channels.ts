@@ -639,8 +639,18 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       sendSSE('discord_linked', { discordUserId, displayName, ownerCruxUserId: userId });
       log.info(`Discord OAuth linked for Crux user ${userId}`);
 
-      // Show success page that auto-closes (modal polls /link/me to detect)
-      return reply.redirect(authSuccessRedirect());
+      // Unlike Telegram's t.me link, Discord has no obvious "open the bot"
+      // path after linking — users are left unable to find the bot. Surface
+      // the bot id so the success page can render a deep-link straight into
+      // the bot DM (https://discord.com/users/<botId>). getAdapter covers both
+      // bring-your-own and the shared deploy-wide bot.
+      const discordAdapter = getAdapter(userId, 'discord') as DiscordService | undefined;
+      return reply.redirect(authSuccessRedirect({
+        type: 'discord-link',
+        displayName,
+        botId: discordAdapter?.getBotId?.() || '',
+        botUsername: discordAdapter?.getBotUsername?.() || '',
+      }));
     } catch (err) {
       log.error('Discord OAuth callback failed:', (err as Error)?.message);
       return reply.redirect(authErrorRedirect('Could not complete Discord authorization. Please try again.'));
