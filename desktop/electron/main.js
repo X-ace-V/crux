@@ -665,6 +665,26 @@ let lastOverlayRecreateAt = 0; // throttle crash-recovery recreates (anti-loop)
 const overlayPanelWindows = new Set();
 let screenStreamInterval = null; // interval ID for continuous screen capture
 
+// preload.cjs exposes a powerful electronAPI (JWT, screen capture, native file
+// open) to whatever origin the WebContents ends up on. Pinning both windows to
+// their own bundled content is what stops a stray navigation (dropped link,
+// redirect, window.open) from handing that surface to a remote origin.
+function isAppOrigin(targetUrl) {
+  return isDev ? targetUrl.startsWith('http://localhost:5173') : targetUrl.startsWith('file://');
+}
+
+function applyNavigationGuards(win) {
+  win.webContents.on('will-navigate', (event, targetUrl) => {
+    if (isAppOrigin(targetUrl)) return;
+    event.preventDefault();
+    if (/^https?:\/\//i.test(targetUrl)) shell.openExternal(targetUrl);
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+}
+
 function createWindow() {
   // Window is created with a translucent backgroundColor so the renderer can
   // toggle Glass mode at runtime via setBackgroundMaterial (Win11) /
@@ -764,6 +784,8 @@ function createWindow() {
       overlayWindow = null;
     }
   });
+
+  applyNavigationGuards(mainWindow);
 
   if (isDev) {
     mainWindow.loadURL('http://localhost:5173');
@@ -911,6 +933,8 @@ function createOverlayWindow() {
     console.warn('[Overlay] renderer unresponsive');
   });
 
+  applyNavigationGuards(overlayWindow);
+
   if (isDev) {
     overlayWindow.loadURL('http://localhost:5173?overlay=true');
   } else {
@@ -1017,13 +1041,18 @@ app.whenReady().then(() => {
     onShowMain: focusMainWindow,
   });
 
-  // Grant microphone permission for STT
+  // Only the bundled app renderer gets sensitive permissions; remote content
+  // (e.g. the OAuth popup) is denied outright. `media` = mic for STT;
+  // `display-capture` pairs with setDisplayMediaRequestHandler for live assist.
+  const APP_GRANTED_PERMISSIONS = new Set(['media', 'display-capture']);
+  const isPermissionAllowed = (permission, origin) =>
+    APP_GRANTED_PERMISSIONS.has(permission) && isAppOrigin(origin || '');
+
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
-    if (permission === 'media') {
-      callback(true);
-      return;
-    }
-    callback(true);
+    callback(isPermissionAllowed(permission, webContents?.getURL?.()));
+  });
+  session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
+    return isPermissionAllowed(permission, requestingOrigin || webContents?.getURL?.());
   });
 
   // Request macOS system-level microphone access
