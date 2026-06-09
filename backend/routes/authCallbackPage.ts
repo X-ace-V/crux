@@ -16,8 +16,9 @@
 //   type       = 'email-verify' | 'signup-continue' | 'telegram-link' | 'signin' | omitted
 //   token      = signup-continue completion token (browser→Electron handoff)
 //   bridge     = signin bridge id (browser→Electron handoff for Google OAuth)
-//   displayName = telegram-link display name for tailored copy
+//   displayName = telegram-link / discord-link display name for tailored copy
 //   botUsername = telegram-link bot handle, drives the Open Telegram CTA
+//   botId       = discord-link bot id, drives the Open Discord CTA
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 
@@ -32,11 +33,12 @@ const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2480 3508
 interface CallbackParams {
   status: 'success' | 'error';
   message?: string;
-  type?: 'email-verify' | 'signup-continue' | 'telegram-link' | 'telegram-deeplink' | 'signin' | 'payment' | string;
+  type?: 'email-verify' | 'signup-continue' | 'telegram-link' | 'telegram-deeplink' | 'discord-link' | 'signin' | 'payment' | string;
   token?: string;
   bridge?: string;
   displayName?: string;
   botUsername?: string;
+  botId?: string;
   paymentId?: string;
 }
 
@@ -67,6 +69,17 @@ const resolveCopy = (p: CallbackParams): { heading: string; subtitle: string } =
       };
     }
     return { heading: 'Couldn\'t Link Telegram', subtitle: p.message || 'Something went wrong while linking your Telegram account. Please try again from the bot.' };
+  }
+
+  if (p.type === 'discord-link') {
+    if (isSuccess) {
+      const name = p.displayName ? `"${p.displayName}"` : 'your account';
+      return {
+        heading: 'Discord Linked',
+        subtitle: `Crux is now connected to ${name}. Open Discord and message the bot to start chatting.`,
+      };
+    }
+    return { heading: 'Couldn\'t Link Discord', subtitle: p.message || 'Something went wrong while linking your Discord account. Please try again.' };
   }
 
   if (p.type === 'telegram-deeplink') {
@@ -144,6 +157,14 @@ const renderPage = (p: CallbackParams): string => {
     ? `<a class="btn" href="https://t.me/${escapeHtml(p.botUsername)}">Open Telegram</a>`
     : '';
 
+  // discord-link success: render an Open Discord CTA deep-linking to the bot's
+  // user profile (https://discord.com/users/<botId>), from which the user can
+  // open a DM. Discord has no t.me-style direct-chat link, so the profile page
+  // is the closest "take me to the bot" path after OAuth linking.
+  const discordCta = (p.type === 'discord-link' && isSuccess && p.botId)
+    ? `<a class="btn" href="https://discord.com/users/${escapeHtml(p.botId)}">Open Discord</a>`
+    : '';
+
   // Auto-close timing — matches the React page. Browser tabs opened from a
   // bot link or OAuth popup are transient; the user's real session is the
   // Electron app, polling /link/me to detect connection. Errors stay open
@@ -152,6 +173,7 @@ const renderPage = (p: CallbackParams): string => {
   // telegram-link success stays open so the user can hit the Open Telegram CTA.
   const autoCloseMs = isSuccess
     ? (p.type === 'telegram-link' ? null
+      : p.type === 'discord-link' ? null
       : p.type === 'telegram-deeplink' ? 2500
       : p.type === 'signin' ? 2500
       : p.type === 'payment' ? 2500
@@ -194,6 +216,7 @@ const renderPage = (p: CallbackParams): string => {
     <h1>${escapeHtml(heading)}</h1>
     <p class="sub${isSuccess ? '' : ' err'}">${escapeHtml(subtitle)}</p>
     ${telegramCta}
+    ${discordCta}
   </main>
 <script>
 ${signupHandoffScript}
@@ -231,6 +254,7 @@ export const authCallbackPageRoute = async (
     bridge: q.bridge,
     displayName: q.displayName,
     botUsername: q.botUsername,
+    botId: q.botId,
     paymentId: q.payment_id,
   };
   reply
