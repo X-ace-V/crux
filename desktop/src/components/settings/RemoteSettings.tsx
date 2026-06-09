@@ -22,9 +22,10 @@ import api from "../../api/axiosClient";
 import whatsappGuideUrl from "../../content/whatsapp-setup-guide.md?url";
 import telegramGuideUrl from "../../content/telegram-setup-guide.md?url";
 import discordGuideUrl from "../../content/discord-setup-guide.md?url";
+import emailGuideUrl from "../../content/email-setup-guide.md?url";
 import cloudAgentGuideUrl from "../../content/cloud-agent-setup-guide.md?url";
 
-type RemoteGuideId = 'whatsapp' | 'telegram' | 'discord' | 'cloud';
+type RemoteGuideId = 'whatsapp' | 'telegram' | 'discord' | 'email' | 'cloud';
 
 // Cloud-agent status can flip without any user action in this window (the
 // container on the VPS starts/stops) — refresh it on a slow cadence while
@@ -53,6 +54,12 @@ const REMOTE_GUIDES: Record<
     markdownUrl: discordGuideUrl,
     subtitle: 'Authorize Discord for the Crux bot.',
     ariaLabel: 'Discord Setup Guide',
+  },
+  email: {
+    title: 'Connect Guide',
+    markdownUrl: emailGuideUrl,
+    subtitle: 'Give your agent its own mailbox.',
+    ariaLabel: 'Email Setup Guide',
   },
   cloud: {
     title: 'Setup Guide',
@@ -490,6 +497,13 @@ const RemoteSettings = () => {
             </span>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => setActiveGuide('email')}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-secondary dark:text-dark-text-secondary hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
+              title="Open Setup Guide"
+            >
+              Setup Guide
+            </button>
             <button
               onClick={async () => {
                 if (emailLinked) {

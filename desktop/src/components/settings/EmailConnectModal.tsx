@@ -15,8 +15,6 @@ import EmailIcon from "../../assets/email-channel.svg";
 import { channelsApi } from "../../api/channelsClient";
 import { extractErrorMessage } from "../../utils/errors";
 
-const EMAIL_BLUE = "#4F86EC";
-
 interface EmailConnectModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -125,7 +123,7 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
   };
 
   const inputClass =
-    "w-full px-3 py-2 rounded-lg text-sm font-family-satoshi bg-white dark:bg-[#2a2a2a] border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white outline-none focus:border-[#4F86EC]";
+    "w-full px-3 py-2 rounded-lg text-sm font-family-satoshi bg-white dark:bg-[#2a2a2a] border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white outline-none focus:border-[#999] dark:focus:border-[#777] transition-colors";
   const labelClass = "block text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mb-1";
 
   return (
@@ -172,7 +170,7 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
             </div>
 
             <button type="button" onClick={() => setShowAdvanced((v) => !v)}
-              className="text-xs font-medium font-family-satoshi cursor-pointer hover:underline" style={{ color: EMAIL_BLUE }}>
+              className="text-xs font-medium font-family-satoshi cursor-pointer text-light-text-secondary dark:text-dark-text-secondary hover:text-light-text-primary dark:hover:text-white transition-colors">
               {showAdvanced ? "Hide" : "Advanced"} (IMAP/SMTP servers)
             </button>
 
@@ -215,12 +213,12 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
 
         {step === "done" && (
           <div className="py-6 flex flex-col items-center justify-center gap-3">
-            <div className="w-16 h-16 rounded-full flex items-center justify-center" style={{ backgroundColor: `${EMAIL_BLUE}1a` }}>
-              <svg className="w-9 h-9" fill="none" viewBox="0 0 24 24" stroke={EMAIL_BLUE} strokeWidth={2.5}>
+            <div className="w-16 h-16 rounded-full flex items-center justify-center bg-green-500/10">
+              <svg className="w-9 h-9 text-green-600 dark:text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
               </svg>
             </div>
-            <p className="text-sm font-medium font-family-satoshi" style={{ color: EMAIL_BLUE }}>Connected!</p>
+            <p className="text-sm font-medium font-family-satoshi text-green-600 dark:text-green-400">Connected!</p>
             <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi text-center">
               Email <strong>{agentAddress}</strong> from <strong>{ownerAddress}</strong> to give the agent a task. Reply on a thread to continue that chat.
             </p>
@@ -238,16 +236,14 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
           </button>
           {step === "form" && (
             <button onClick={submitConnect} disabled={busy}
-              className="px-5 py-2.5 rounded-xl text-sm font-medium text-white cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-family-satoshi"
-              style={{ backgroundColor: EMAIL_BLUE }}>
-              {busy ? "Checking…" : "Send code"}
+              className="px-5 py-2.5 rounded-xl text-sm font-medium bg-black text-white dark:bg-white dark:text-black cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed font-family-satoshi">
+              {busy ? "Checking..." : "Send code"}
             </button>
           )}
           {step === "code" && (
             <button onClick={submitVerify} disabled={busy}
-              className="px-5 py-2.5 rounded-xl text-sm font-medium text-white cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-family-satoshi"
-              style={{ backgroundColor: EMAIL_BLUE }}>
-              {busy ? "Verifying…" : "Verify & connect"}
+              className="px-5 py-2.5 rounded-xl text-sm font-medium bg-black text-white dark:bg-white dark:text-black cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed font-family-satoshi">
+              {busy ? "Verifying..." : "Verify & connect"}
             </button>
           )}
         </div>
