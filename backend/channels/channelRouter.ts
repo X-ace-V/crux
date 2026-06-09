@@ -182,7 +182,7 @@ export const registerAdapter = (adapter: ChannelAdapter): void => {
     enqueueMessage(synthetic);
   };
 
-  log.info(`Registered adapter: ${adapter.channelType} (owner=${adapter.ownerCruxUserId})`);
+  log.debug(`Registered adapter: ${adapter.channelType} (owner=${adapter.ownerCruxUserId})`);
 };
 
 // Returns the adapter for the given (Crux owner, channel) pair. Falls back to

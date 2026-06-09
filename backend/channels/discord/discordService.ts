@@ -141,7 +141,8 @@ export class DiscordService implements ChannelAdapter {
     };
     if (this.ownerUsername) saveDiscordConfig(this.ownerUsername, config);
 
-    log.info(`Bot started: ${this.botUsername} (${this.botId}) (owner=${this.ownerCruxUserId})`);
+    if (this.suppressInitErrors) log.debug(`Bot started: ${this.botUsername} (${this.botId}) (owner=${this.ownerCruxUserId})`);
+    else log.info(`Bot started: ${this.botUsername} (${this.botId}) (owner=${this.ownerCruxUserId})`);
     sendSSE('discord_status', { status: 'connected', botUsername: this.botUsername, ownerCruxUserId: this.ownerCruxUserId });
   }
 

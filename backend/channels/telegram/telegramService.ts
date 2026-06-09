@@ -124,7 +124,8 @@ export class TelegramService implements ChannelAdapter {
     };
     if (this.ownerUsername) saveTelegramConfig(this.ownerUsername, config);
 
-    log.info(`Bot started: @${this.botUsername} (owner=${this.ownerCruxUserId})`);
+    if (this.suppressInitErrors) log.debug(`Bot started: @${this.botUsername} (owner=${this.ownerCruxUserId})`);
+    else log.info(`Bot started: @${this.botUsername} (owner=${this.ownerCruxUserId})`);
     sendSSE('telegram_status', { status: 'connected', botUsername: this.botUsername, ownerCruxUserId: this.ownerCruxUserId });
   }
 

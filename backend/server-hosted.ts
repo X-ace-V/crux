@@ -263,23 +263,25 @@ const reconnectPreviouslyConnectedAdapters = async (): Promise<void> => {
   ): Promise<void> => {
     const rows = await listConnectedUsers(channelType).catch(() => []);
     const startedTokens = new Set<string>(sharedToken ? [sharedToken] : []);
+    const label = channelType === 'telegram' ? 'Telegram' : 'Discord';
+    let connected = 0, skipped = 0, failed = 0;
     for (const row of rows) {
       if (startedTokens.has(row.botToken)) {
         await markUserChannelConnected(row.cruxUserId, channelType, null, false).catch(() => {});
-        log.info(
-          `Skipping ${channelType} resurrect for user=${row.cruxUserId}: token already running ` +
-          `(${row.botToken === sharedToken ? 'shared deploy bot' : 'duplicate across users'}) - row marked disconnected`,
-        );
+        skipped++;
         continue;
       }
       try {
         await startAdapter(row.botToken, row.cruxUserId);
         startedTokens.add(row.botToken);
-        log.info(`${channelType === 'telegram' ? 'Telegram' : 'Discord'} bot resurrected for user=${row.cruxUserId}`);
+        connected++;
       } catch (err) {
-        log.warn(`${channelType === 'telegram' ? 'Telegram' : 'Discord'} resurrect failed for user=${row.cruxUserId}: ${(err as Error)?.message}`);
+        failed++;
+        log.warn(`${label} resurrect failed for user=${row.cruxUserId}: ${(err as Error)?.message}`);
       }
     }
+    // One summary line instead of one per account; hosted may serve thousands.
+    if (rows.length) log.info(`${label} resurrect: ${connected} connected, ${skipped} skipped, ${failed} failed`);
   };
 
   await resurrectChannel('telegram', sharedEnvToken('TELEGRAM_BOT_TOKEN'), async (botToken, cruxUserId) => {
@@ -302,16 +304,19 @@ const reconnectPreviouslyConnectedAdapters = async (): Promise<void> => {
     const { listConnectedEmailAccounts } = await import('./services/storage/emailAccounts.js');
     const { EmailService } = await import('./channels/email/emailService.js');
     const accounts = await listConnectedEmailAccounts().catch(() => []);
+    let connected = 0, failed = 0;
     for (const account of accounts) {
       try {
         const service = new EmailService(account, { suppressInitErrors: true });
         await service.initialize();
         registerAdapter(service);
-        log.info(`Email channel resurrected for user=${account.cruxUserId}`);
+        connected++;
       } catch (err) {
+        failed++;
         log.warn(`Email resurrect failed for user=${account.cruxUserId}: ${(err as Error)?.message}`);
       }
     }
+    if (accounts.length) log.info(`Email resurrect: ${connected} connected, ${failed} failed`);
   } catch (err) {
     log.warn('Email resurrect sweep failed:', (err as Error)?.message);
   }
@@ -365,6 +370,7 @@ const resurrectWhatsAppAdapters = async (): Promise<void> => {
   const { WhatsAppService } = await import('./channels/whatsapp/whatsappService.js');
   const { prisma } = await import('./lib/prisma.js');
 
+  let connected = 0, pending = 0, failed = 0, total = 0;
   for (const entry of fs.readdirSync(CRUX_DATA_DIR, { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
     const slug = entry.name;
@@ -376,7 +382,7 @@ const resurrectWhatsAppAdapters = async (): Promise<void> => {
     // is watching and keeps the dir alive forever. Clean it up instead.
     if (!fs.existsSync(path.join(authDir, 'creds.json'))) {
       fs.rmSync(authDir, { recursive: true, force: true });
-      log.info(`WhatsApp: removed credential-less auth dir for ${slug} (pairing never completed)`);
+      log.debug(`WhatsApp: removed credential-less auth dir for ${slug} (pairing never completed)`);
       continue;
     }
 
@@ -386,24 +392,22 @@ const resurrectWhatsAppAdapters = async (): Promise<void> => {
       continue;
     }
 
+    total++;
     try {
       const service = new WhatsAppService(userRecord.id, slug);
       await service.initialize();
-      // initialize() returns before the first 'open' event — without this
-      // gate, registerAdapter would expose a not-yet-connected adapter to
-      // /api/channels/status and the bridge route. Register either way so
-      // in-service reconnect owns recovery, but log the discrepancy.
+      // initialize() returns before the first 'open' event; register either
+      // way so in-service reconnect owns recovery, then tally the outcome.
       const opened = await service.whenConnected();
       registerAdapter(service);
-      log.info(
-        opened
-          ? `WhatsApp resurrected for ${slug}`
-          : `WhatsApp resurrect for ${slug}: registered without confirmed open - reconnect will continue in background`,
-      );
+      if (opened) connected++; else pending++;
     } catch (err) {
+      failed++;
       log.warn(`WhatsApp resurrect failed for ${slug}: ${(err as Error)?.message}`);
     }
   }
+  // One summary line instead of one per account; hosted may serve thousands.
+  if (total) log.info(`WhatsApp resurrect: ${connected} connected, ${pending} pending reconnect, ${failed} failed`);
 };
 
 const shutdownAllAdapters = async (): Promise<void> => {

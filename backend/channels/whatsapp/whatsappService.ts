@@ -363,7 +363,7 @@ export class WhatsAppService implements ChannelAdapter {
         this.currentQR = null;
         this.reconnectAttempts = 0;
         this.initializing = false;
-        log.info(`Connected successfully (owner=${this.ownerCruxUserId})`);
+        log.debug(`Connected successfully (owner=${this.ownerCruxUserId})`);
         sendSSE('whatsapp_status', { status: 'connected', ownerCruxUserId: this.ownerCruxUserId });
         this.startLivenessProbe();
         this.registerOwnerLink();

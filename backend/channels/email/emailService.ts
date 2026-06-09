@@ -139,7 +139,8 @@ export class EmailService implements ChannelAdapter {
 
     this.connected = true;
     this.reconnectAttempts = 0;
-    log.info(`Email channel connected: ${maskEmail(this.account.agentAddress)} (owner=${this.account.cruxUserId})`);
+    if (this.suppressInitErrors) log.debug(`Email channel connected: ${maskEmail(this.account.agentAddress)} (owner=${this.account.cruxUserId})`);
+    else log.info(`Email channel connected: ${maskEmail(this.account.agentAddress)} (owner=${this.account.cruxUserId})`);
     sendSSE('email_status', { status: 'connected', agentAddress: this.account.agentAddress, ownerCruxUserId: this.account.cruxUserId });
 
     await this.processNew().catch((err) => log.warn(`initial processNew failed: ${errMsg(err)}`));
