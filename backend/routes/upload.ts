@@ -135,6 +135,20 @@ export const uploadImageRoute = async (
       ? (sessionIdField as any).value as string
       : undefined;
     const sessionState = sessionId ? smGetSession(sessionId) : undefined;
+
+    // A client-supplied sessionId must belong to the caller — otherwise an authed
+    // user could target another user's sandbox by guessing their sessionId.
+    // Sessions store slug as userId; authUser carries both slug and cuid.
+    if (sessionState) {
+      const userSlug = (req as any).authUser?.slug;
+      const userCuid = (req as any).authUser?.id;
+      const sessionOwnerMismatch = sessionState.userId && userSlug
+        && sessionState.userId !== userSlug && sessionState.userId !== userCuid;
+      if (sessionOwnerMismatch) {
+        return reply.code(403).send({ error: 'Access denied' });
+      }
+    }
+
     // If no sessionId (new chat) or session is sandbox mode → allow all file types
     // New chats always start in sandbox mode, so default to permissive
     const isSandbox = sessionId
@@ -220,9 +234,17 @@ export const uploadImageRoute = async (
     }
 
     if (isSandbox && sessionState?.sandboxPath) {
-      // Sandbox mode: also write to sandbox directory so the agent can access the file
-      fs.mkdirSync(sessionState.sandboxPath, { recursive: true });
-      sandboxFilePath = path.join(sessionState.sandboxPath, data.filename);
+      // Sandbox mode: also write to sandbox directory so the agent can access the file.
+      // basename() strips any directory parts from the client filename; the
+      // containment check is belt-and-suspenders against traversal escaping the sandbox.
+      const sandboxRoot = path.resolve(sessionState.sandboxPath);
+      const candidate = path.resolve(sandboxRoot, path.basename(data.filename));
+      const insideSandbox = candidate === sandboxRoot || candidate.startsWith(sandboxRoot + path.sep);
+      if (!insideSandbox) {
+        return reply.code(400).send({ error: 'Invalid filename' });
+      }
+      fs.mkdirSync(sandboxRoot, { recursive: true });
+      sandboxFilePath = candidate;
       fs.writeFileSync(sandboxFilePath, buffer);
       log.debug(`Saved to sandbox: ${sandboxFilePath}`);
     }

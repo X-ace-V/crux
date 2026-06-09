@@ -2,9 +2,12 @@
 // Image proxy with SSRF protection — proxies remote images (e.g. web-search thumbnails).
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import axios from 'axios';
+import axios, { type AxiosResponse } from 'axios';
 import { log, IMAGE_PROXY_TIMEOUT_MS, IMAGE_CACHE_MAX_AGE_SECONDS } from './shared.js';
 import { errMsg } from '../../utils/logger.js';
+import { assertPublicHttpUrl, SsrfBlockedError } from '../../lib/ssrfGuard.js';
+
+const MAX_PROXY_REDIRECTS = 5;
 
 // GET /api/mcp/image-proxy
 export const mcpImageProxyRoute = async (
@@ -14,30 +17,6 @@ export const mcpImageProxyRoute = async (
   const { url } = req.query;
   if (!url) {
     return reply.code(400).send({ error: 'url query parameter required' });
-  }
-
-  // SSRF protection: block private/internal IPs and non-HTTP schemes
-  try {
-    const parsedUrl = new URL(url);
-    if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
-      return reply.code(400).send({ error: 'Only HTTP/HTTPS URLs are allowed' });
-    }
-    const hostname = parsedUrl.hostname;
-    const isBlockedHost =
-      hostname === 'localhost' ||
-      hostname === '[::1]' ||
-      /^127\./.test(hostname) ||
-      /^10\./.test(hostname) ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(hostname) ||
-      /^192\.168\./.test(hostname) ||
-      /^169\.254\./.test(hostname) ||
-      /^0\./.test(hostname) ||
-      hostname === 'metadata.google.internal';
-    if (isBlockedHost) {
-      return reply.code(403).send({ error: 'Requests to internal addresses are not allowed' });
-    }
-  } catch {
-    return reply.code(400).send({ error: 'Invalid URL' });
   }
 
   try {
@@ -59,16 +38,34 @@ export const mcpImageProxyRoute = async (
       ...(urlOrigin ? { 'Referer': urlOrigin + '/' } : {}),
     };
 
-    const response = await axios.get(url, {
-      headers,
-      responseType: 'stream',
-      validateStatus: () => true,
-      timeout: IMAGE_PROXY_TIMEOUT_MS,
-      maxRedirects: 10,
-    });
+    // Follow redirects manually so each hop is SSRF-checked — axios's own
+    // redirect-following would chase a 3xx into internal space unvalidated.
+    let currentUrl = url;
+    let response: AxiosResponse | undefined;
+    for (let hop = 0; hop <= MAX_PROXY_REDIRECTS; hop++) {
+      await assertPublicHttpUrl(currentUrl);
+      const hopResponse = await axios.get(currentUrl, {
+        headers,
+        responseType: 'stream',
+        validateStatus: () => true,
+        timeout: IMAGE_PROXY_TIMEOUT_MS,
+        maxRedirects: 0,
+      });
+      response = hopResponse;
 
-    if (response.status < 200 || response.status >= 300) {
-      return reply.code(response.status).send({ error: `Upstream returned ${response.status}` });
+      const isRedirect = hopResponse.status >= 300 && hopResponse.status < 400;
+      const location = hopResponse.headers['location'] as string | undefined;
+      if (!isRedirect || !location) break;
+
+      hopResponse.data?.destroy?.(); // release the redirect response socket before the next hop
+      if (hop === MAX_PROXY_REDIRECTS) {
+        return reply.code(502).send({ error: 'Too many redirects' });
+      }
+      currentUrl = new URL(location, currentUrl).toString();
+    }
+
+    if (!response || response.status < 200 || response.status >= 300) {
+      return reply.code(response?.status ?? 502).send({ error: `Upstream returned ${response?.status ?? 'no response'}` });
     }
 
     const contentType = (response.headers['content-type'] as string) || 'image/png';
@@ -80,6 +77,9 @@ export const mcpImageProxyRoute = async (
 
     return reply.send(response.data);
   } catch (err: unknown) {
+    if (err instanceof SsrfBlockedError) {
+      return reply.code(403).send({ error: err.message });
+    }
     log.error(`Image proxy error: ${errMsg(err)}`);
     return reply.code(500).send({ error: 'Failed to proxy image' });
   }

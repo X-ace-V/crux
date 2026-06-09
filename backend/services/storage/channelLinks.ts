@@ -8,11 +8,15 @@
 // made the per-user SQLite module transitively depend on Prisma and broke
 // the local bundle. Extracted here so database.ts stays SQLite-only.
 
+import crypto from 'crypto';
 import { prisma } from '../../lib/prisma.js';
 import type { TelegramLink, DiscordLink } from '../../types/storage.js';
 
-const generateLinkToken = (): string =>
-  Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+// Link tokens are the capability to bind a channel account to a Crux account, so
+// they must be unguessable. Math.random() leaks its PRNG state across draws and
+// is predictable — use CSPRNG bytes, matching pair.ts / forgotPassword.ts.
+const LINK_TOKEN_BYTES = 32;
+const generateLinkToken = (): string => crypto.randomBytes(LINK_TOKEN_BYTES).toString('hex');
 
 const PENDING_PREFIX = 'pending:';
 

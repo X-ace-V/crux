@@ -13,6 +13,7 @@ import {
 import { TelegramService } from '../channels/telegram/telegramService.js';
 import { sendSSE } from '../services/sse.js';
 import { requireAuth } from '../auth/authMiddleware.js';
+import { signChannelOAuthState, verifyChannelOAuthState } from '../auth/channelOAuthState.js';
 import {
   createTelegramLink,
   getTelegramLinkByToken,
@@ -566,7 +567,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     if (!clientId) return reply.code(500).send({ error: 'DISCORD_CLIENT_ID not configured' });
 
     const redirectUri = `${getPublicBackendUrl()}/api/channels/discord/oauth/callback`;
-    const state = Buffer.from(JSON.stringify({ userId, ts: Date.now() })).toString('base64');
+    const state = signChannelOAuthState(userId);
 
     const params = new URLSearchParams({
       client_id: clientId,
@@ -589,16 +590,11 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       return reply.redirect(authErrorRedirect(oauthError || 'Missing authorization code'));
     }
 
-    let userId: string;
-    try {
-      const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
-      userId = decoded.userId;
-      const tokenAge = Date.now() - decoded.ts;
-      if (tokenAge > LINK_TOKEN_TTL_MS) {
-        return reply.redirect(authErrorRedirect('Link expired. Please try again.'));
-      }
-    } catch {
-      return reply.redirect(authErrorRedirect('Invalid request.'));
+    // verifyChannelOAuthState rejects forged/tampered/expired state — its
+    // signature is what binds this callback to the user who started the flow.
+    const userId = verifyChannelOAuthState(stateParam);
+    if (!userId) {
+      return reply.redirect(authErrorRedirect('Invalid or expired link. Please try again.'));
     }
 
     const clientId = process.env.DISCORD_CLIENT_ID!;

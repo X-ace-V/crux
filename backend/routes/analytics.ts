@@ -13,8 +13,9 @@
 //
 // Auth: Bearer JWT (same HOSTED_JWT_SECRET the local-token endpoint uses).
 // The local backend attaches its JWT on every batch POST; hosted verifies
-// signature and extracts userId → any missing user_id on an event gets
-// stamped with the token's userId as a last-ditch attribution.
+// signature and extracts userId → every event is attributed to the token's
+// own userId. Client-supplied user_id is ignored so a token cannot write
+// events against another user.
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { dispatchEvent } from '../services/analytics/collector.js';
@@ -68,7 +69,9 @@ export const analyticsEventsRoute = async (
     const event: PendingEvent = {
       type: String(e.type ?? 'unknown'),
       level: (e.level === 'warn' || e.level === 'error') ? e.level : 'info',
-      user_id: (e.user_id as string | null | undefined) ?? claims.userId,
+      // Always the token's own user — never honor a client-supplied user_id,
+      // or any valid token could attribute events to other users.
+      user_id: claims.userId,
       session_id: (e.session_id as string | null | undefined) ?? null,
       request_id: (e.request_id as string | null | undefined) ?? null,
       payload: (e.payload && typeof e.payload === 'object') ? (e.payload as Record<string, unknown>) : {},
