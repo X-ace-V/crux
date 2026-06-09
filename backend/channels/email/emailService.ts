@@ -283,7 +283,7 @@ export class EmailService implements ChannelAdapter {
     // (e.g. /sessions); the user replies with the shown command to pick one.
     const lines = [title, '', body, ''];
     items.forEach((item, i) => {
-      lines.push(`${i + 1}. ${item.title}${item.description ? ` — ${item.description}` : ''}`);
+      lines.push(`${i + 1}. ${item.title}${item.description ? ` - ${item.description}` : ''}`);
     });
     lines.push('', 'Reply with the command for the item you want.');
     const text = lines.join('\n');
