@@ -23,9 +23,10 @@ import {
   unlinkWhatsAppByCruxUser,
   getLinkedDiscordByCruxUser,
   unlinkDiscordByCruxUser,
+  unlinkEmailByCruxUser,
 } from '../services/storage/channelLinks.js';
 import { ensureApprovedUser } from '../channels/pairingStore.js';
-import { WhatsAppService } from '../channels/whatsapp/whatsappService.js';
+import { WhatsAppService, wipeWhatsAppAuthState } from '../channels/whatsapp/whatsappService.js';
 import { setPendingClaim, clearPendingClaimFor, hasPendingClaimFor } from '../channels/whatsapp/pendingClaim.js';
 import { DiscordService } from '../channels/discord/discordService.js';
 import { clearDiscordConfig } from '../channels/discord/discordConfig.js';
@@ -204,6 +205,10 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
         }
         removeAdapter(user.id, 'whatsapp');
       }
+      // Wipe the on-disk pairing by slug regardless of whether an adapter was
+      // loaded — otherwise leftover creds.json silently re-pairs the old phone
+      // on the next connect/boot and the user can't switch numbers.
+      if (user.slug) wipeWhatsAppAuthState(user.slug);
       const removed = await unlinkWhatsAppByCruxUser(user.id);
       invalidateUserCacheByCruxUser(user.id);
       clearPendingClaimFor(user.id);
@@ -810,6 +815,8 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     const adapter = getOwnedAdapter(user.id, 'email');
     if (adapter) { try { await adapter.shutdown(); } catch { /* ignore */ } removeAdapter(user.id, 'email'); }
     await deleteEmailAccount(user.id);
+    await unlinkEmailByCruxUser(user.id);
+    invalidateUserCacheByCruxUser(user.id);
     sendSSE('email_status', { status: 'disconnected', ownerCruxUserId: user.id });
     log.info(`Email disconnected for owner=${user.id}`);
     return { success: true };

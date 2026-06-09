@@ -16,6 +16,21 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('WHATSAPP');
 
+// Delete a user's on-disk pairing by slug. Used on disconnect so a reconnect
+// always starts from a fresh QR — robust even when no adapter is loaded in
+// memory (adapter.logout() only wipes when the adapter exists in this process).
+export const wipeWhatsAppAuthState = (slug: string): void => {
+  try {
+    const dir = getUserPaths(slug).whatsappAuthDir;
+    if (fs.existsSync(dir)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      log.info(`Auth state wiped for slug=${slug}`);
+    }
+  } catch (err) {
+    log.warn(`Failed to wipe WhatsApp auth for slug=${slug}: ${(err as Error)?.message}`);
+  }
+};
+
 // ── Reconnect Configuration ──
 const LOGOUT_RECONNECT_DELAY_MS = 1_500;
 const RECONNECT_BASE_DELAY_MS = 1_000;

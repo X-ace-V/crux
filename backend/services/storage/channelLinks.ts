@@ -123,19 +123,21 @@ export const getLinkedTelegramByCruxUser = async (cruxUserId: string): Promise<T
 };
 
 export const unlinkTelegramByCruxUser = async (cruxUserId: string): Promise<boolean> => {
-  // Read the row first so we can drop telegramLinkCache (keyed by telegramUserId)
-  // alongside the Postgres delete. Without this, the bot's auth check keeps
-  // returning the cached link for up to 30s and accepts messages from a user
-  // who just clicked Disconnect.
-  const row = await prisma.channelLink.findFirst({
-    where: { channelType: 'telegram', cruxUserId, status: 'approved' },
+  // Full purge so a reconnect starts clean: delete EVERY telegram row for this
+  // user (any status, including in-flight pending tokens), and drop the
+  // per-telegram-user auth cache for each so the bot stops accepting the old
+  // account immediately instead of within the 30s cache window.
+  const rows = await prisma.channelLink.findMany({
+    where: { channelType: 'telegram', cruxUserId },
     select: { channelUserId: true },
   });
-  if (row?.channelUserId) {
-    telegramLinkCache.delete(row.channelUserId);
+  for (const r of rows) {
+    if (r.channelUserId && !r.channelUserId.startsWith(PENDING_PREFIX)) {
+      telegramLinkCache.delete(r.channelUserId);
+    }
   }
   const result = await prisma.channelLink.deleteMany({
-    where: { channelType: 'telegram', cruxUserId, status: 'approved' },
+    where: { channelType: 'telegram', cruxUserId },
   });
   return result.count > 0;
 };
@@ -157,8 +159,19 @@ export const getLinkedWhatsAppByCruxUser = async (cruxUserId: string): Promise<{
 };
 
 export const unlinkWhatsAppByCruxUser = async (cruxUserId: string): Promise<boolean> => {
+  // Full purge (any status) so disconnect leaves nothing behind to auto-relink.
   const result = await prisma.channelLink.deleteMany({
-    where: { channelType: 'whatsapp', cruxUserId, status: 'approved' },
+    where: { channelType: 'whatsapp', cruxUserId },
+  });
+  return result.count > 0;
+};
+
+// Email disconnect: drop every email link row for this user (channelUserId is
+// the per-thread key) so no old thread can resolve after disconnect. The
+// EmailAccount credentials row is deleted separately by the route.
+export const unlinkEmailByCruxUser = async (cruxUserId: string): Promise<boolean> => {
+  const result = await prisma.channelLink.deleteMany({
+    where: { channelType: 'email', cruxUserId },
   });
   return result.count > 0;
 };
@@ -294,14 +307,16 @@ export const unlinkDiscordByCruxUser = async (cruxUserId: string): Promise<boole
   // Mirror the telegram path: discordLinkCache is keyed by discordUserId, so a
   // delete-by-cruxUserId leaves the per-discord-user cache entry alive for up
   // to 30s and the bot keeps replying after the user clicks Disconnect.
-  const row = await prisma.channelLink.findFirst({
-    where: { channelType: 'discord', cruxUserId, status: 'approved' },
+  const rows = await prisma.channelLink.findMany({
+    where: { channelType: 'discord', cruxUserId },
     select: { channelUserId: true },
   });
-  if (row?.channelUserId) {
-    discordLinkCache.delete(row.channelUserId);
+  for (const r of rows) {
+    if (r.channelUserId && !r.channelUserId.startsWith('pending:')) {
+      discordLinkCache.delete(r.channelUserId);
+    }
   }
-  const result = await prisma.channelLink.deleteMany({ where: { channelType: 'discord', cruxUserId, status: 'approved' } });
+  const result = await prisma.channelLink.deleteMany({ where: { channelType: 'discord', cruxUserId } });
   return result.count > 0;
 };
 
