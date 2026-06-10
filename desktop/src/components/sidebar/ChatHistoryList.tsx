@@ -237,18 +237,16 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
           ) : (
             <>
               {sessions.map((session) => {
-                // Badge priority: remote channel origin wins; otherwise a cloud
-                // runtime shows the cloud icon; plain local chats show nothing.
+                // Badges: cloud-runtime chats show the cloud icon; channel-started
+                // chats show their channel icon beside it (so a Telegram chat that
+                // ran on the cloud shows cloud + Telegram). Plain local chats show
+                // nothing.
                 const channel = session.originChannel === 'email'
                   ? (emailProvider === 'gmail' ? { src: gmailIcon, label: 'Gmail' }
                     : emailProvider === 'outlook' ? { src: outlookIcon, label: 'Outlook' }
                     : CHANNEL_ICONS.email)
                   : session.originChannel ? CHANNEL_ICONS[session.originChannel] : undefined;
-                const badgeSrc = channel ? channel.src
-                  : session.runtime === 'cloud' ? cloudAgent
-                  : undefined;
-                const badgeAlt = channel ? channel.label : 'Cloud';
-                const badgeTitle = channel ? `Started from ${channel.label}` : 'Cloud chat';
+                const isCloud = session.runtime === 'cloud';
                 return (
                   <div
                     key={session.id}
@@ -262,13 +260,19 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
                     `}
                   >
                     <span className="truncate flex-1 font-family-satoshi">{session.title || 'New conversation'}</span>
-                    {/* Origin badge — channel icon for channel chats, cloud icon
-                        for cloud-runtime chats, nothing for plain local chats. */}
-                    {badgeSrc && (
+                    {isCloud && (
                       <img
-                        src={badgeSrc}
-                        alt={badgeAlt}
-                        title={badgeTitle}
+                        src={cloudAgent}
+                        alt="Cloud"
+                        title="Cloud chat"
+                        className="ml-1 shrink-0 w-4 h-4"
+                      />
+                    )}
+                    {channel && (
+                      <img
+                        src={channel.src}
+                        alt={channel.label}
+                        title={`Started from ${channel.label}`}
                         className="ml-1 shrink-0 w-4 h-4"
                       />
                     )}
