@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen, desktopCapturer, session, systemPreferences } from 'electron';
+import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen, desktopCapturer, session, systemPreferences, clipboard } from 'electron';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -1083,6 +1083,15 @@ app.whenReady().then(() => {
       callback({ requestHeaders: details.requestHeaders });
     });
   }
+});
+
+// Clipboard — packaged builds load the renderer over file://, which is NOT a
+// secure context, so `navigator.clipboard` is undefined and every Copy button
+// fails silently. Route writes through the main process where the native
+// `clipboard` module always works, regardless of context or platform.
+ipcMain.handle('clipboard:write-text', (_, text) => {
+  clipboard.writeText(String(text ?? ''));
+  return true;
 });
 
 // Backend discovery — renderer needs the dynamically-chosen local port +

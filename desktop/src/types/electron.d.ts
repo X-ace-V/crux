@@ -17,6 +17,8 @@ interface ComputerUsePermissions {
 interface ElectronAPI {
   platform: string;
   selectFolder: () => Promise<{ path: string; name: string } | null>;
+  /** Native clipboard write via main process — works in file:// (non-secure) builds. */
+  copyText?: (text: string) => Promise<boolean>;
   minimizeWindow: () => void;
   maximizeWindow: () => void;
   closeWindow: () => void;

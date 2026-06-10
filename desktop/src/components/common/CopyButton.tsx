@@ -1,5 +1,6 @@
 import { useState, memo} from 'react';
 import { useTheme } from '../../context/ThemeContext';
+import { copyToClipboard } from '../../utils/clipboard';
 
 import CopyBlack from '../../assets/copy.svg';
 import CopyWhite from '../../assets/copy-white.svg';
@@ -17,13 +18,13 @@ const CopyButton = ({ text, className = '' }: CopyButtonProps) => {
   const [isCopied, setIsCopied] = useState(false);
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setIsCopied(true);
-      setTimeout(() => setIsCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy!', err);
+    const copied = await copyToClipboard(text);
+    if (!copied) {
+      console.error('Failed to copy to clipboard');
+      return;
     }
+    setIsCopied(true);
+    setTimeout(() => setIsCopied(false), 2000);
   };
 
   // Logic to determine which icon to show

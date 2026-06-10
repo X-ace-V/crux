@@ -6,6 +6,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
   selectFolder: () => ipcRenderer.invoke('select-folder'),
 
+  // Native clipboard write — packaged builds run over file:// (non-secure
+  // context) where `navigator.clipboard` is unavailable, so Copy buttons must
+  // go through the main process. See clipboard util for the fallback chain.
+  copyText: (text) => ipcRenderer.invoke('clipboard:write-text', text),
+
   // Backend discovery — renderer reads the local backend port at startup
   // (it changes between launches if the default 47561 is taken) and the
   // hosted base URL (localhost:3000 in dev, https://api.crux.org.in in prod).
