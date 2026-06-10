@@ -42,7 +42,7 @@
     "@types/bcryptjs": "^2.4.6",
     "adm-zip": "^0.5.16",
     "axios": "^1.13.6",
-    "baileys": "^7.0.0-rc.9",
+    "baileys": "^7.0.0-rc13",
     "bcryptjs": "^3.0.3",
     "better-auth": "^1.4.19",
     "better-sqlite3": "^12.8.0",
