@@ -198,8 +198,11 @@ const CloudAgentPairingModal = ({ isOpen, onClose, onConnected }: CloudAgentPair
                 <span className="font-semibold text-light-text-primary dark:text-white">{formatRemaining(remainingMs)}</span>.
               </p>
 
-              <div className="relative rounded-xl bg-[#0d0d0d] dark:bg-[#1a1a1a] border border-light-sidebar-stroke dark:border-dark-sidebar-stroke p-4 pr-10">
-                <pre className="text-xs leading-relaxed text-[#e2e8f0] font-mono whitespace-pre-wrap break-all select-all">
+              {/* Theme-aware code block — CopyButton picks its icon by theme
+                  (black in light, white in dark), so the background must
+                  follow the theme too or the icon disappears into it. */}
+              <div className="relative rounded-xl bg-white dark:bg-[#1a1a1a] border border-light-sidebar-stroke dark:border-dark-sidebar-stroke p-4 pr-10">
+                <pre className="text-xs leading-relaxed text-light-text-primary dark:text-[#e2e8f0] font-mono whitespace-pre-wrap break-all select-all">
                   {dockerCommand}
                 </pre>
                 <CopyButton text={dockerCommand} className="absolute top-3 right-3" />

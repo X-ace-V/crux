@@ -8,6 +8,9 @@
  *      lets the user override host/port for custom providers.
  *   2. The backend emails a one-time code from the mailbox to the owner; the
  *      user enters it here to finish connecting and start the IMAP listener.
+ *
+ * On success the modal closes itself — the Remote card flips to Connected and
+ * a toast confirms. No success screen (same pattern as CloudAgentPairingModal).
  */
 
 import { useState, useEffect, useRef, memo } from "react";
@@ -21,7 +24,7 @@ interface EmailConnectModalProps {
   onConnected: () => void;
 }
 
-type Step = "form" | "code" | "done";
+type Step = "form" | "code";
 
 // Best-effort IMAP/SMTP defaults from the mailbox domain. Editable under
 // Advanced for anything we don't recognize.
@@ -113,8 +116,8 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
     setBusy(true);
     try {
       await channelsApi.post("/channels/email/verify", { code: code.trim() });
-      setStep("done");
       onConnectedRef.current();
+      onCloseRef.current();
     } catch (err) {
       setError(extractErrorMessage(err, "That code didn't work. Check it and try again."));
     } finally {
@@ -211,20 +214,6 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
           </div>
         )}
 
-        {step === "done" && (
-          <div className="py-6 flex flex-col items-center justify-center gap-3">
-            <div className="w-16 h-16 rounded-full flex items-center justify-center bg-green-500/10">
-              <svg className="w-9 h-9 text-green-600 dark:text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-              </svg>
-            </div>
-            <p className="text-sm font-medium font-family-satoshi text-green-600 dark:text-green-400">Connected!</p>
-            <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi text-center">
-              Email <strong>{agentAddress}</strong> from <strong>{ownerAddress}</strong> to give the agent a task. Reply on a thread to continue that chat.
-            </p>
-          </div>
-        )}
-
         {error && (
           <p className="mt-3 text-xs text-red-600 dark:text-red-400 font-family-satoshi">{error}</p>
         )}
@@ -232,7 +221,7 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
         <div className="flex justify-end gap-2 mt-5">
           <button onClick={onClose}
             className="px-5 py-2.5 rounded-xl text-sm font-medium border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors font-family-satoshi">
-            {step === "done" ? "Done" : "Cancel"}
+            Cancel
           </button>
           {step === "form" && (
             <button onClick={submitConnect} disabled={busy}
