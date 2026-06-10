@@ -22,7 +22,7 @@ export const CustomToolsPlugin: Plugin = async () => {
   const hasTavilyKey = !!process.env.TAVILY_API_KEY;
   const hasMediaAnalysis = hasGeminiKey || hasOpenRouterKey;
   const hasImageGen = hasGeminiKey || hasOpenAIKey || hasOpenRouterKey;
-  log.info(`Image vision: enabled (auto-injects via chat.message hook) | Image gen: ${hasImageGen ? 'enabled' : 'disabled (no GEMINI/OPENAI/OPENROUTER key)'} | Web search: ${hasTavilyKey ? 'enabled' : 'disabled (no key - fallback active)'} | Media analysis: ${hasMediaAnalysis ? 'enabled' : 'disabled (no GEMINI/OPENROUTER key)'}`);
+  log.info(`Image vision: enabled (auto-injects via chat.message hook) | Image gen: ${hasImageGen ? 'enabled' : 'key-pending (registered; self-guards at call time)'} | Web search: ${hasTavilyKey ? 'enabled' : 'key-pending (registered; self-guards at call time)'} | Media analysis: ${hasMediaAnalysis ? 'enabled' : 'key-pending (registered; self-guards at call time)'}`);
 
   return {
     tool: {
@@ -31,9 +31,16 @@ export const CustomToolsPlugin: Plugin = async () => {
       ...connectorTools,
       ...markdownMemoryTools,
       ...generativeUiTools,
-      ...(hasTavilyKey ? webSearchImagesTools : {}),
-      ...(hasImageGen ? imageGenTools : {}),
-      ...(hasMediaAnalysis ? mediaAnalysisTools : {}),
+      // Always register — never gate on a key at load time. The plugin reads
+      // env ONCE at subprocess spawn, so a key added mid-session (or a key
+      // store repointed by a data-dir move) would otherwise drop the tool from
+      // the model's tool list, surfacing as a confusing "invalid tool
+      // 'generate_image'" instead of a usable tool. Each tool self-guards on
+      // its API key inside execute() and returns an actionable "add a key"
+      // message when absent, so always-on is strictly safer than gating.
+      ...webSearchImagesTools,
+      ...imageGenTools,
+      ...mediaAnalysisTools,
     },
 
     'chat.message': imageMessageHook,

@@ -276,7 +276,12 @@ export const getSkillContentRoute = async (
   reply: FastifyReply
 ) => {
   const { name } = req.params;
-  const skill = loadSkill(name);
+  // Pass the authenticated user's slug — without it loadSkill falls back to
+  // CRUX_USERNAME (only set inside the opencode subprocess, never here), so the
+  // custom-skill branch is skipped and the user's own skills 404 with "Failed
+  // to load skill content" even though the SKILL.md exists in their store.
+  const username = (req as any).authUser?.slug;
+  const skill = loadSkill(name, username);
 
   if (!skill) {
     return reply.code(404).send({ error: `Skill not found: ${name}` });

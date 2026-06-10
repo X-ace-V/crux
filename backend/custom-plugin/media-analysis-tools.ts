@@ -242,6 +242,13 @@ IMPORTANT: Pass the absolute file path to the media file on disk.`,
       const geminiKey = process.env.GEMINI_API_KEY;
       const openrouterKey = process.env.OPENROUTER_API_KEY;
 
+      if (!geminiKey && !openrouterKey) {
+        return JSON.stringify({
+          success: false,
+          error: `Media analysis requires a Google (Gemini) or OpenRouter API key, which is not configured. Tell the user they can add one in Settings → Keys to enable ${mediaType} analysis.`,
+        });
+      }
+
       let analysis: string | null = null;
       let usedProvider = 'none';
 
