@@ -16,6 +16,11 @@ import McpAppCard from './McpAppCard';
 interface MarkdownRendererProps {
   content: string;
   mcpApps?: McpAppData[];
+  // While the turn streams, an unresolved {ui_card:X} marker shows a loading
+  // shimmer. Once streaming ends, a marker whose card never arrived (tool
+  // errored, marker_id mismatch, turn cut short) is dropped instead of leaving
+  // the shimmer stuck forever as a blank box.
+  isStreaming?: boolean;
 }
 
 // Inline UI cards are referenced from markdown via {ui_card:markerId}.
@@ -48,7 +53,7 @@ const remarkMathPlugins: PluggableList = [
   remarkBreaks,
 ];
 
-const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
+const MarkdownRenderer = ({ content, mcpApps, isStreaming = false }: MarkdownRendererProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
@@ -84,11 +89,16 @@ const MarkdownRenderer = ({ content, mcpApps }: MarkdownRendererProps) => {
       }
 
       if (!renderedMarkers.has(markerId)) {
-        if (app) {
+        // A generative_ui card needs its html to actually render — an app entry
+        // with empty html is still mid-flight and would paint a blank iframe.
+        const appReady = app && (app.appType !== 'generative_ui' || !!app.html);
+        if (appReady) {
           segments.push({ type: 'card', app });
-        } else {
+        } else if (isStreaming) {
           segments.push({ type: 'shimmer' });
         }
+        // Streaming done + no ready card → drop the marker (render nothing)
+        // rather than leaving a permanently stuck shimmer.
         renderedMarkers.add(markerId);
       }
 

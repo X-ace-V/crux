@@ -260,11 +260,11 @@ const AgentSwitchSection = ({
   );
 };
 
-const TextSection = ({ content, mcpApps }: { content: string; mcpApps?: McpAppData[] }) => {
+const TextSection = ({ content, mcpApps, isStreaming }: { content: string; mcpApps?: McpAppData[]; isStreaming?: boolean }) => {
   if (!content) return null;
   return (
     <div className="animate-fade-in">
-      <MarkdownRenderer content={content} mcpApps={mcpApps} />
+      <MarkdownRenderer content={content} mcpApps={mcpApps} isStreaming={isStreaming} />
     </div>
   );
 };
@@ -370,7 +370,7 @@ const InlineSteps = ({ blocks, isStreaming = false, mcpApps, webSearchApps }: In
                   {block.agentDisplayName || block.agentName}
                 </div>
               )}
-              <TextSection content={block.content} mcpApps={mcpApps} />
+              <TextSection content={block.content} mcpApps={mcpApps} isStreaming={isStreaming} />
             </div>
           );
         }

@@ -133,7 +133,7 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
 
             {message.content && (
               <div className="animate-fade-in">
-                <MarkdownRenderer content={message.content} />
+                <MarkdownRenderer content={message.content} mcpApps={message.mcpApps} isStreaming={message.isStreaming} />
               </div>
             )}
 
