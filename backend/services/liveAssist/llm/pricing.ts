@@ -29,6 +29,7 @@ const PRICES_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
   'claude-sonnet-4-5':  { input: 3.00, output: 15.00 },
   'claude-opus-4-7':    { input: 5.00, output: 25.00 },
   'claude-opus-4-8':    { input: 5.00, output: 25.00 },
+  'claude-fable-5':     { input: 10.00, output: 50.00 },
 
   // xAI Grok
   'grok-4':                    { input: 3.00, output: 15.00 },
@@ -55,6 +56,7 @@ const PRICES_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
   'anthropic/claude-sonnet-4.5':     { input: 3.18, output: 15.90 },
   'anthropic/claude-opus-4.7':       { input: 5.30, output: 26.50 },
   'anthropic/claude-opus-4.8':       { input: 5.30, output: 26.50 },
+  'anthropic/claude-fable-5':        { input: 10.60, output: 53.00 },
   'anthropic/claude-opus-4.8-fast':  { input: 10.00, output: 50.00 },
   'anthropic/claude-opus-4.7-fast':  { input: 30.00, output: 150.00 },
   'moonshotai/kimi-k2.6':            { input: 0.79, output: 4.92 },

@@ -72,6 +72,26 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
     temperature: true,
     limit: { context: 262144, output: 32768 },
   },
+  // Anthropic Fable 5 — flagship tier above Opus (most capable). 1M context,
+  // 128K output. Brand-new, so not in the SDK's built-in list yet → needs an
+  // entry. Adaptive-thinking only and rejects sampling params, so temperature
+  // is disabled (same request surface as Opus 4.7/4.8).
+  'claude-fable-5': {
+    options: {},
+    tool_call: true,
+    reasoning: true,
+    attachment: true,
+    temperature: false,
+    limit: { context: 1048576, output: 131072 },
+  },
+  'anthropic/claude-fable-5': {
+    options: {},
+    tool_call: true,
+    reasoning: true,
+    attachment: true,
+    temperature: false,
+    limit: { context: 1048576, output: 131072 },
+  },
   // Anthropic Opus -fast — OpenRouter priority/throughput routing variants of the
   // base Opus models (same 1M-context capabilities), not in the SDK's built-in list.
   // Opus 4.7+ rejects non-default temperature, so temperature is disabled.
@@ -179,6 +199,7 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'gemini-2.5-pro', 'gemini-2.5-flash',
   ],
   anthropic: [
+    'claude-fable-5',
     'claude-opus-4-8',
     'claude-opus-4-7',
     'claude-opus-4-6', 'claude-sonnet-4-6',
@@ -205,6 +226,7 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'openai/gpt-5', 'openai/gpt-5-mini', 'openai/gpt-5-nano',
     'google/gemini-3.5-flash',
     'google/gemini-3.1-flash-lite', 'google/gemini-3.1-pro-preview', 'google/gemini-3-flash-preview',
+    'anthropic/claude-fable-5',
     'anthropic/claude-opus-4.8', 'anthropic/claude-opus-4.8-fast',
     'anthropic/claude-opus-4.7', 'anthropic/claude-opus-4.7-fast',
     'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.6', 'anthropic/claude-opus-4.5',
