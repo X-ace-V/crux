@@ -7,7 +7,7 @@ import { OPENCODE_CMD, CRUX_DATA_DIR } from '../../config.js';
 import { globalState, SessionState, OpencodeClient } from '../../state.js';
 import { sendSSE } from '../sse.js';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { buildMCPConfig } from '../mcp/mcp.js';
 import { buildProviderModelConfig } from '../../config/modelConfig.js';
 import { getAllProviderKeys } from '../storage/apiKeys.js';
@@ -56,8 +56,11 @@ const isElectronPackaged = !!(process as any).resourcesPath;
 const CUSTOM_PLUGIN_URL = ((): string => {
   const sourcePath = path.resolve(PROJECT_ROOT, 'custom-plugin/custom-tools.ts');
   const bundlePath = path.resolve(PROJECT_ROOT, 'custom-plugin/custom-tools.bundle.mjs');
-  if (isElectronPackaged) return `file://${bundlePath}`;
-  return fs.existsSync(sourcePath) ? `file://${sourcePath}` : `file://${bundlePath}`;
+  // pathToFileURL, not `file://${p}` — on Windows the latter yields a malformed
+  // `file://C:\…` (backslashes, missing slash) that the Bun plugin loader can't
+  // resolve, so the plugin silently fails to load on Windows builds.
+  if (isElectronPackaged) return pathToFileURL(bundlePath).href;
+  return fs.existsSync(sourcePath) ? pathToFileURL(sourcePath).href : pathToFileURL(bundlePath).href;
 })();
 const BACKEND_SOURCE_DIRECTORY = PROJECT_ROOT;
 const BACKEND_SOURCE_DIRECTORY_PATTERN = new RegExp(

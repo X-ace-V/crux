@@ -69,7 +69,10 @@ esbuild.build({
   conditions: ['bun', 'node', 'default'],
   target: 'es2020',
   sourcemap: false,
-  minify: true, // code protection: this bundle ships as plain text (Bun runtime — bytecode not possible)
+  // NEVER add esbuild minify here — obfuscating minified output produces a
+  // `new X()` that Bun/JavaScriptCore rejects ("function is not a constructor"),
+  // crashing the whole plugin so every custom tool reads as "invalid". The
+  // obfuscator's compact:true already minifies, so minify buys nothing.
 }).then((result) => {
   if (result.errors.length > 0) process.exit(1);
   obfuscate();
