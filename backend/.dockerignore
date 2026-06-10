@@ -5,11 +5,15 @@
 *.SECRET*
 jwt-keys.SECRET.local.txt
 
-# Build outputs and dependency trees — rebuilt inside the image
+# Build outputs and dependency trees — rebuilt inside the image.
+# Exclude EVERY bundle artifact so a stale local build (e.g. an old esbuild
+# .mjs) can't be dragged in by `COPY . .` and shipped as readable source —
+# the image must contain only the .jsc bytecode compiled inside the build stage.
 node_modules
 dist
 dist-local
 **/dist/index.cjs
+**/dist/index.mjs
 **/*.jsc
 
 # Local dev litter
