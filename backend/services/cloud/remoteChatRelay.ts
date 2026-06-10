@@ -12,7 +12,7 @@
 import { getBootstrapToken } from '../../auth/localTokenValidator.js';
 import { HOSTED_URL } from '../../config/hostedUrl.js';
 import { sendSSE } from '../sse.js';
-import { runWithPinnedUserDb, getSession, updateAssistantMessage } from '../storage/database.js';
+import { runWithPinnedUserDb, getSession, updateAssistantMessage, updateSession } from '../storage/database.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 
 const log = createLogger('REMOTE-CHAT');
@@ -67,6 +67,7 @@ export const handleRemoteChatReplyOnDesktop = async (data: {
   status: 'done' | 'error';
   text?: string;
   error?: string;
+  title?: string;
 }): Promise<void> => {
   const pending = pendingDesktop.get(data.requestId);
   pendingDesktop.delete(data.requestId);
@@ -86,6 +87,16 @@ export const handleRemoteChatReplyOnDesktop = async (data: {
     }
     const text = data.text ?? '';
     await updateAssistantMessage(sessionId, assistantMessageId, text).catch(() => {});
+    // Title generated on the cloud device — mirror it into the local session
+    // row so the sidebar/tab pick it up like a local chat. Replies carry the
+    // title on every turn; only persist/announce an actual change.
+    if (data.title) {
+      const localSession = await getSession(sessionId).catch(() => null);
+      if (localSession && localSession.title !== data.title) {
+        await updateSession(sessionId, { title: data.title }).catch(() => {});
+        sendSSE('session_updated', { sessionId, title: data.title });
+      }
+    }
     const partId = `${assistantMessageId}-text`;
     sendSSE('agent_stream', {
       id: partId,
@@ -164,6 +175,7 @@ export const relayReplyToDesktop = async (payload: {
   status: 'done' | 'error';
   text?: string;
   error?: string;
+  title?: string;
 }): Promise<void> => {
   const token = getBootstrapToken();
   if (!token) return;
@@ -189,14 +201,31 @@ export const remoteChatOnSessionIdle = async (sessionId: string, username: strin
   if (!pending) return;
   pendingCloud.delete(sessionId);
   try {
-    const text = await runWithPinnedUserDb(username, async () => {
-      const session = await getSession(sessionId);
+    const { text, title } = await runWithPinnedUserDb(username, async () => {
+      let session = await getSession(sessionId);
+      // Title generation is fired alongside the first turn and races it; on a
+      // fast first reply give it a short grace window so this reply carries
+      // the title back to the desktop. Only on the first turn (≤2 messages) —
+      // a long-lived titleless session must not delay every reply.
+      for (let i = 0; session && !session.title && session.messages.length <= 2 && i < 8; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        session = await getSession(sessionId);
+      }
       const lastAssistant = session
         ? [...session.messages].reverse().find((m) => m.role === 'assistant')
         : null;
-      return (lastAssistant?.content || (lastAssistant as { finalText?: string })?.finalText || '').trim();
+      return {
+        text: (lastAssistant?.content || (lastAssistant as { finalText?: string })?.finalText || '').trim(),
+        title: session?.title ?? null,
+      };
     });
-    await relayReplyToDesktop({ requestId: pending.requestId, sessionId, status: 'done', text });
+    await relayReplyToDesktop({
+      requestId: pending.requestId,
+      sessionId,
+      status: 'done',
+      text,
+      ...(title ? { title } : {}),
+    });
   } catch (err) {
     await relayReplyToDesktop({ requestId: pending.requestId, sessionId, status: 'error', error: errMsg(err) });
   }

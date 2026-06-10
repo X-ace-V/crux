@@ -141,6 +141,15 @@ export const createCloudPairing = async (username: string): Promise<CreatedPairi
   return { code, expiresAt: body.expiresAt ?? Date.now() + 15 * 60 * 1000 };
 };
 
+/**
+ * Whether this desktop has an ACTIVE cloud pairing (a container proved it
+ * holds the sync secret at some point). Used to skip cloud round-trips
+ * entirely for users who never paired a cloud device.
+ */
+export const hasActiveCloudPairing = (username: string): boolean => {
+  return !!getDesktopSyncState(username)?.syncSecret;
+};
+
 export type CloudSecretStatus = 'match' | 'promoted' | 'mismatch' | 'no-cloud' | 'not-paired';
 
 /**

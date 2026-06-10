@@ -14,12 +14,26 @@ import { stopSession as smStopSession, getSession as smGetSession, stopUserSessi
 import { getUserPaths } from '../../config.js';
 import { createLogger } from '../../utils/logger.js';
 import { sanitizeSession } from '../../utils/sanitizeResponse.js';
+import { isCloudDevice } from '../../config/deviceKind.js';
+import { hasActiveCloudPairing } from '../../services/cloud/deviceSync.js';
+import {
+  queryCloudSessions,
+  queryCloudSessionDetail,
+  queryCloudSessionDelete,
+} from '../../services/cloud/remoteQueryRelay.js';
 
 const log = createLogger('SESSIONS');
 
 // ── Pagination ──
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
+
+// Desktop only: whether session reads should also consult the paired cloud
+// device. Channel-started chats (telegram/whatsapp/discord/email) live ONLY in
+// the cloud device's DB when the user runs in cloud mode — without the merge
+// they'd be invisible in the app.
+const cloudMergeEnabled = (username: string | undefined): username is string =>
+  !!username && !isCloudDevice() && hasActiveCloudPairing(username);
 
 // Sends 403/404 directly and returns null if ownership check fails
 const verifyOwnership = async (
@@ -62,7 +76,7 @@ export const listSessionsRoute = async (
 
     const { sessions, hasMore } = await getSessionsPaginated(rawLimit, username, cursor, search);
 
-    const sessionList = sessions.map((dbSession: any) => ({
+    let sessionList = sessions.map((dbSession: any) => ({
       id: dbSession.id,
       title: dbSession.title,
       mode: dbSession.mode,
@@ -76,9 +90,49 @@ export const listSessionsRoute = async (
       runtime: dbSession.runtime ?? 'local',
     }));
 
+    // Cursor must come from the LOCAL page — merged-in cloud sessions are not
+    // part of the local pagination sequence.
     const nextCursor = hasMore && sessionList.length > 0
       ? sessionList[sessionList.length - 1].createdAt
       : null;
+
+    // First page only: merge in sessions living on the paired cloud device.
+    // Cloud-only entries (channel chats, chats from another desktop) are
+    // appended as runtime:'cloud'; entries that also exist locally adopt the
+    // cloud copy's title/originChannel, which only the cloud device knows.
+    if (!cursor && cloudMergeEnabled(username)) {
+      const cloudSessions = await queryCloudSessions({ limit: rawLimit, search });
+      if (cloudSessions?.length) {
+        const localById = new Map(sessionList.map((s) => [s.id, s]));
+        const cloudOnly: typeof sessionList = [];
+        for (const cs of cloudSessions) {
+          const local = localById.get(cs.id);
+          if (local) {
+            if (!local.title && cs.title) local.title = cs.title;
+            if (!local.originChannel && cs.originChannel) local.originChannel = cs.originChannel;
+            local.runtime = 'cloud';
+          } else {
+            cloudOnly.push({
+              id: cs.id,
+              title: cs.title,
+              mode: cs.mode as any,
+              folderPath: cs.folderPath,
+              createdAt: cs.createdAt,
+              updatedAt: cs.updatedAt,
+              messageCount: cs.messageCount ?? 0,
+              firstMessage: cs.firstMessage ?? null,
+              isActive: false,
+              originChannel: cs.originChannel ?? null,
+              runtime: 'cloud',
+            });
+          }
+        }
+        if (cloudOnly.length) {
+          sessionList = [...sessionList, ...cloudOnly]
+            .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+        }
+      }
+    }
 
     return { sessions: sessionList, nextCursor, hasMore };
   } catch (error) {
@@ -135,6 +189,17 @@ export const getSessionRoute = async (
   const { id } = req.params;
 
   try {
+    // Cloud-runtime sessions: the cloud device's copy is the source of truth
+    // (it holds the full history, including turns made from remote channels —
+    // the local row is just a relay stub, or absent for channel-started
+    // chats). Fall back to the local copy when the cloud is unreachable.
+    const username = (req as any).authUser?.slug;
+    const local = await getSession(id);
+    if ((!local || local.runtime === 'cloud') && cloudMergeEnabled(username)) {
+      const remote = await queryCloudSessionDetail(id);
+      if (remote) return { session: { ...remote, runtime: 'cloud' } };
+    }
+
     const session = await verifyOwnership(req, reply, id);
     if (!session) return;
 
@@ -184,6 +249,20 @@ export const deleteSessionRoute = async (
   const { id } = req.params;
 
   try {
+    // Cloud-runtime sessions also (or only) exist on the cloud device —
+    // relay the delete there. Cloud-only sessions (channel chats) have no
+    // local row at all; the relay result is the whole operation.
+    const username = (req as any).authUser?.slug;
+    const localForDelete = await getSession(id);
+    if ((!localForDelete || localForDelete.runtime === 'cloud') && cloudMergeEnabled(username)) {
+      const remoteDeleted = await queryCloudSessionDelete(id);
+      if (!localForDelete) {
+        if (remoteDeleted) return { success: true };
+        return reply.code(502).send({ error: 'Could not reach your Crux Cloud to delete this chat' });
+      }
+      // Local stub exists too — continue with the normal local cleanup below.
+    }
+
     const owned = await verifyOwnership(req, reply, id);
     if (!owned) return;
 
@@ -289,6 +368,16 @@ export const getMessagesRoute = async (
   const { id } = req.params;
 
   try {
+    // Same cloud-first rule as getSessionRoute — see the comment there.
+    const username = (req as any).authUser?.slug;
+    const local = await getSession(id);
+    if ((!local || local.runtime === 'cloud') && cloudMergeEnabled(username)) {
+      const remote = await queryCloudSessionDetail(id);
+      if (remote && Array.isArray((remote as any).messages)) {
+        return { messages: (remote as any).messages };
+      }
+    }
+
     const session = await verifyOwnership(req, reply, id);
     if (!session) return;
 

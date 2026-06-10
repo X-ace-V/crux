@@ -25,6 +25,7 @@ import { enqueueBridgedMessage } from '../../channels/channelRouter.js';
 import { schedulePushCatalog, startCatalogPush, stopCatalogPush } from '../cloud/catalogPush.js';
 import { applyConfigSync } from '../cloud/deviceSync.js';
 import { handleRemoteChatOnCloud, handleRemoteChatReplyOnDesktop } from '../cloud/remoteChatRelay.js';
+import { handleRemoteQueryOnCloud, handleRemoteQueryReplyOnDesktop } from '../cloud/remoteQueryRelay.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { opsLog } from '../../utils/opsLog.js';
 import type { ChannelMessage } from '../../types/channel.js';
@@ -187,6 +188,24 @@ const consumeStream = async (token: string): Promise<void> => {
               void handleRemoteChatReplyOnDesktop(JSON.parse(data));
             } catch (err) {
               log.error(`failed to handle remote_chat_reply event: ${errMsg(err)}`);
+            }
+          }
+        } else if (event === 'remote_query') {
+          // Desktop → cloud session query (list/detail/delete) — cloud answers.
+          if (isCloudDevice()) {
+            try {
+              void handleRemoteQueryOnCloud(JSON.parse(data));
+            } catch (err) {
+              log.error(`failed to handle remote_query event: ${errMsg(err)}`);
+            }
+          }
+        } else if (event === 'remote_query_reply') {
+          // Cloud → desktop query result — settles the desktop's pending promise.
+          if (!isCloudDevice()) {
+            try {
+              handleRemoteQueryReplyOnDesktop(JSON.parse(data));
+            } catch (err) {
+              log.error(`failed to handle remote_query_reply event: ${errMsg(err)}`);
             }
           }
         } else if (event === 'ready') {

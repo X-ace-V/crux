@@ -1,0 +1,212 @@
+// services/cloud/remoteQueryRelay.ts
+// Generic desktop → cloud request/response relay over the channels bridge
+// (hosted half: routes/cloud/relay.ts). Same transport as remoteChatRelay,
+// but bidirectionally correlated: the desktop registers a pending promise
+// keyed by requestId, hosted pushes 'remote_query' to the cloud device, the
+// cloud answers via POST /api/cloud/relay/query-reply, hosted pushes
+// 'remote_query_reply' back, and the bridge consumer settles the promise.
+//
+// Every helper resolves to null (never throws) on offline / timeout /
+// cloud-side error — callers treat null as "cloud unavailable" and fall back
+// to local data.
+//
+// Query kinds served by the cloud device:
+//   sessions_list  — paginated session summaries (sidebar merge)
+//   session_detail — one session incl. full message history
+//   session_delete — stop + remove a session (sidebar delete button)
+
+import fs from 'fs';
+import path from 'path';
+import { getBootstrapToken } from '../../auth/localTokenValidator.js';
+import { HOSTED_URL } from '../../config/hostedUrl.js';
+import {
+  runWithPinnedUserDb,
+  getSessionsPaginated,
+  getSession,
+  deleteSession,
+} from '../storage/database.js';
+import { getSession as smGetSession, stopSession as smStopSession } from '../session/sessionManager.js';
+import { sanitizeSession } from '../../utils/sanitizeResponse.js';
+import { getUserPaths } from '../../config.js';
+import { createLogger, errMsg } from '../../utils/logger.js';
+
+const log = createLogger('REMOTE-QUERY');
+
+const hostedUrl = (p: string): string => `${HOSTED_URL.replace(/\/$/, '')}${p}`;
+
+type QueryKind = 'sessions_list' | 'session_detail' | 'session_delete';
+
+// ── Desktop side ───────────────────────────────────────────────────────────
+
+interface PendingQuery {
+  resolve: (value: unknown) => void;
+  timer: NodeJS.Timeout;
+}
+const pendingQueries = new Map<string, PendingQuery>();
+let querySeq = 0;
+
+const settleQuery = (requestId: string, value: unknown): void => {
+  const pending = pendingQueries.get(requestId);
+  if (!pending) return;
+  pendingQueries.delete(requestId);
+  clearTimeout(pending.timer);
+  pending.resolve(value);
+};
+
+/** Bridge consumer (desktop): a query reply arrived — settle the pending promise. */
+export const handleRemoteQueryReplyOnDesktop = (data: {
+  requestId: string;
+  ok: boolean;
+  result?: unknown;
+}): void => {
+  settleQuery(data.requestId, data.ok ? (data.result ?? null) : null);
+};
+
+const queryCloud = async (kind: QueryKind, params: unknown, timeoutMs: number): Promise<unknown> => {
+  const token = getBootstrapToken();
+  if (!token) return null;
+  const requestId = `rq-${Date.now()}-${++querySeq}`;
+
+  const promise = new Promise<unknown>((resolve) => {
+    const timer = setTimeout(() => settleQuery(requestId, null), timeoutMs);
+    timer.unref?.();
+    pendingQueries.set(requestId, { resolve, timer });
+  });
+
+  try {
+    const res = await fetch(hostedUrl('/api/cloud/relay/query'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ requestId, kind, params }),
+      signal: AbortSignal.timeout(Math.min(timeoutMs, 5_000)),
+    });
+    const body = res.ok ? await res.json() as { delivered?: boolean } : { delivered: false };
+    // Cloud offline / not delivered — don't sit on the timeout, fail fast.
+    if (!body.delivered) settleQuery(requestId, null);
+  } catch (err) {
+    log.warn(`relay query ${kind} failed: ${errMsg(err)}`);
+    settleQuery(requestId, null);
+  }
+  return promise;
+};
+
+export interface CloudSessionSummary {
+  id: string;
+  title: string | null;
+  mode: string;
+  folderPath: string | null;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+  firstMessage: string | null;
+  originChannel: string | null;
+}
+
+/** Desktop: list sessions stored on the paired cloud device. */
+export const queryCloudSessions = (
+  params: { limit: number; cursor?: string; search?: string },
+): Promise<CloudSessionSummary[] | null> =>
+  queryCloud('sessions_list', params, 6_000) as Promise<CloudSessionSummary[] | null>;
+
+/** Desktop: fetch one cloud session with its full message history. */
+export const queryCloudSessionDetail = (sessionId: string): Promise<Record<string, unknown> | null> =>
+  queryCloud('session_detail', { sessionId }, 10_000) as Promise<Record<string, unknown> | null>;
+
+/** Desktop: delete a session on the cloud device. Resolves false when unreachable. */
+export const queryCloudSessionDelete = async (sessionId: string): Promise<boolean> => {
+  const result = await queryCloud('session_delete', { sessionId }, 10_000) as { success?: boolean } | null;
+  return !!result?.success;
+};
+
+// ── Cloud side ─────────────────────────────────────────────────────────────
+
+const SESSIONS_LIST_MAX = 100;
+
+const runSessionsList = async (
+  username: string,
+  params: { limit?: number; cursor?: string; search?: string },
+): Promise<CloudSessionSummary[]> => {
+  const limit = Math.min(Math.max(Number(params?.limit) || 20, 1), SESSIONS_LIST_MAX);
+  const { sessions } = await getSessionsPaginated(
+    limit,
+    username,
+    typeof params?.cursor === 'string' ? params.cursor : undefined,
+    typeof params?.search === 'string' ? params.search : undefined,
+  );
+  return sessions.map((s) => ({
+    id: s.id,
+    title: s.title,
+    mode: s.mode,
+    folderPath: s.folderPath,
+    createdAt: s.createdAt,
+    updatedAt: s.updatedAt,
+    messageCount: s.messageCount ?? 0,
+    firstMessage: s.firstMessage ?? null,
+    originChannel: s.originChannel ?? null,
+  }));
+};
+
+const runSessionDetail = async (username: string, params: { sessionId?: string }): Promise<unknown> => {
+  const sessionId = params?.sessionId;
+  if (!sessionId || typeof sessionId !== 'string') return null;
+  const session = await getSession(sessionId);
+  if (!session || session.userId !== username) return null;
+  return sanitizeSession(session);
+};
+
+const runSessionDelete = async (username: string, params: { sessionId?: string }): Promise<{ success: boolean }> => {
+  const sessionId = params?.sessionId;
+  if (!sessionId || typeof sessionId !== 'string') return { success: false };
+  const session = await getSession(sessionId);
+  if (!session || session.userId !== username) return { success: false };
+
+  const sandboxPath = smGetSession(sessionId)?.sandboxPath ?? session.sandboxPath ?? null;
+  if (smGetSession(sessionId)) {
+    await smStopSession(sessionId).catch((err) => log.warn(`stop before delete failed: ${errMsg(err)}`));
+  }
+  const resolvedSandbox = sandboxPath ?? path.join(getUserPaths(username).sandboxesDir, sessionId);
+  if (resolvedSandbox && fs.existsSync(resolvedSandbox)) {
+    try { fs.rmSync(resolvedSandbox, { recursive: true, force: true }); } catch { /* best-effort */ }
+  }
+  const deleted = await deleteSession(sessionId);
+  return { success: deleted };
+};
+
+/** Bridge consumer (cloud): run a relayed query and POST the reply back. */
+export const handleRemoteQueryOnCloud = async (data: {
+  requestId: string;
+  username: string;
+  kind: QueryKind;
+  params?: unknown;
+}): Promise<void> => {
+  const token = getBootstrapToken();
+  if (!token || !data?.requestId || !data?.username) return;
+
+  let ok = false;
+  let result: unknown = null;
+  try {
+    result = await runWithPinnedUserDb(data.username, async () => {
+      const params = (data.params ?? {}) as any;
+      switch (data.kind) {
+        case 'sessions_list': return runSessionsList(data.username, params);
+        case 'session_detail': return runSessionDetail(data.username, params);
+        case 'session_delete': return runSessionDelete(data.username, params);
+        default: throw new Error(`unknown query kind: ${data.kind}`);
+      }
+    });
+    ok = true;
+  } catch (err) {
+    log.error(`remote query ${data.kind} failed for ${data.username}: ${errMsg(err)}`);
+  }
+
+  try {
+    await fetch(hostedUrl('/api/cloud/relay/query-reply'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ requestId: data.requestId, ok, result }),
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch (err) {
+    log.warn(`relay query-reply failed: ${errMsg(err)}`);
+  }
+};

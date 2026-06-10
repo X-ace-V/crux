@@ -80,6 +80,9 @@ interface RelayReplyBody {
   status: 'done' | 'error';
   text?: string;
   error?: string;
+  // Session title generated on the cloud device (first turn) — the desktop
+  // mirrors it into its local session row so the sidebar/tab update.
+  title?: string;
 }
 
 const relayReplyRoute = (req: FastifyRequest<{ Body: RelayReplyBody }>, reply: FastifyReply): void => {
@@ -96,12 +99,70 @@ const relayReplyRoute = (req: FastifyRequest<{ Body: RelayReplyBody }>, reply: F
     status: body.status === 'error' ? 'error' : 'done',
     text: body.text ?? '',
     error: body.error ?? '',
+    ...(body.title ? { title: body.title } : {}),
   });
   log.info(`relay/reply ${claims.slug}: session=${body.sessionId} status=${body.status} → desktop (delivered=${delivered})`);
+  reply.send({ delivered });
+};
+
+// ── Desktop → Cloud: generic correlated query (session list/detail/delete) ──
+// Same trust model as relay/chat: the JWT's userId scopes delivery, and the
+// cloud handler re-checks ownership against the slug we stamp here — the
+// device never trusts a slug from the desktop's request body.
+interface RelayQueryBody {
+  requestId: string;
+  kind: string;
+  params?: unknown;
+}
+
+const relayQueryRoute = (req: FastifyRequest<{ Body: RelayQueryBody }>, reply: FastifyReply): void => {
+  const claims = authenticate(req, reply);
+  if (!claims) return;
+  const body = req.body;
+  if (!body?.requestId || !body?.kind) {
+    reply.code(400).send({ error: 'requestId and kind required' });
+    return;
+  }
+  if (!getPresence(claims.userId).cloud) {
+    reply.send({ delivered: false, reason: 'cloud-offline' });
+    return;
+  }
+  const delivered = sendDeviceEvent(claims.userId, 'cloud', 'remote_query', {
+    requestId: body.requestId,
+    username: claims.slug,
+    kind: body.kind,
+    params: body.params ?? {},
+  });
+  log.info(`relay/query ${claims.slug}: ${body.kind} → cloud (delivered=${delivered})`);
+  reply.send({ delivered });
+};
+
+// ── Cloud → Desktop: the query result ──
+interface RelayQueryReplyBody {
+  requestId: string;
+  ok?: boolean;
+  result?: unknown;
+}
+
+const relayQueryReplyRoute = (req: FastifyRequest<{ Body: RelayQueryReplyBody }>, reply: FastifyReply): void => {
+  const claims = authenticate(req, reply);
+  if (!claims) return;
+  const body = req.body;
+  if (!body?.requestId) {
+    reply.code(400).send({ error: 'requestId required' });
+    return;
+  }
+  const delivered = sendDeviceEvent(claims.userId, 'desktop', 'remote_query_reply', {
+    requestId: body.requestId,
+    ok: !!body.ok,
+    result: body.result ?? null,
+  });
   reply.send({ delivered });
 };
 
 export const registerCloudRelayRoutes = (fastify: FastifyInstance): void => {
   fastify.post('/api/cloud/relay/chat', { config: { rateLimit: false } }, relayChatRoute);
   fastify.post('/api/cloud/relay/reply', { config: { rateLimit: false } }, relayReplyRoute);
+  fastify.post('/api/cloud/relay/query', { config: { rateLimit: false } }, relayQueryRoute);
+  fastify.post('/api/cloud/relay/query-reply', { config: { rateLimit: false } }, relayQueryReplyRoute);
 };
