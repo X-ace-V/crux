@@ -8,7 +8,7 @@ import McpAppCard from './McpAppCard';
 import FileAttachmentGrid from '../uploads/FileAttachmentGrid';
 import OpenInOfficePill from '../common/OpenInOfficePill';
 import { useCowork } from '../../context/CoworkContext';
-import { fetchFileNativePath } from '../../api/coworkApi';
+import { fetchFileNativePath, downloadSessionFile } from '../../api/coworkApi';
 import { stripDuplicateUiCardMarkers } from './stripDuplicateMarkers';
 import { collectOfficeFiles, type OfficeFileRef } from './officeFileCollector';
 
@@ -20,7 +20,7 @@ interface MessageBubbleProps {
 
 const MessageBubble = ({ message }: MessageBubbleProps) => {
   const isUser = message.role === 'user';
-  const { sessionId } = useCowork();
+  const { sessionId, runtime } = useCowork();
 
   // Strip duplicate `{ui_card:X}` markers across all text blocks of this
   // message before rendering. This is the frontend safety net for cases
@@ -157,6 +157,15 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
               absolutePath={f.isAbsolute ? f.path : null}
               variant={f.variant}
               size="sm"
+              // Cloud: the file lives on the remote device — there's no local
+              // path to open, so the pill downloads it instead (then the user
+              // opens it from their machine).
+              downloadMode={runtime === 'cloud'}
+              onDownload={() => {
+                if (!sessionId) return;
+                const lookup = f.isAbsolute ? (f.path.split(/[\\/]/).pop() || f.path) : f.path;
+                return downloadSessionFile(sessionId, lookup);
+              }}
               // Always pass a resolver so the pill has a fallback when an
               // absolute capture is truncated (regex can't span unquoted
               // spaces, e.g. paths through "Application Support"). For

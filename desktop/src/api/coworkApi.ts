@@ -497,6 +497,52 @@ export const fetchFileNativePath = async (
   return data;
 };
 
+const filenameFromDisposition = (cd: string | undefined, fallback: string): string => {
+  const m = cd ? /filename="?([^"]+)"?/i.exec(cd) : null;
+  return m?.[1] || fallback;
+};
+
+// Save bytes to the user's machine via the browser's download mechanism (works
+// in the Electron renderer without any native IPC). Used for cloud files whose
+// bytes live on the cloud device — the backend route proxies them here.
+const triggerBrowserDownload = (data: ArrayBuffer, filename: string, mimeType: string): void => {
+  const blob = new Blob([data], { type: mimeType || 'application/octet-stream' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+/** Download a single file (any type, incl. office) from a session. */
+export const downloadSessionFile = async (sessionId: string, filePath: string): Promise<void> => {
+  const res = await api.get(`/sessions/${sessionId}/file/download`, {
+    params: { path: filePath },
+    responseType: 'arraybuffer',
+  });
+  const fallback = filePath.split('/').pop() || 'download';
+  triggerBrowserDownload(
+    res.data,
+    filenameFromDisposition(res.headers['content-disposition'] as string | undefined, fallback),
+    (res.headers['content-type'] as string | undefined) || 'application/octet-stream',
+  );
+};
+
+/** Download the whole session workspace as a zip. */
+export const downloadSessionZip = async (sessionId: string): Promise<void> => {
+  const res = await api.get(`/sessions/${sessionId}/files/zip`, {
+    responseType: 'arraybuffer',
+  });
+  triggerBrowserDownload(
+    res.data,
+    filenameFromDisposition(res.headers['content-disposition'] as string | undefined, `crux-workspace-${sessionId.slice(0, 8)}.zip`),
+    'application/zip',
+  );
+};
+
 // Usage
 
 export interface InputBreakdown {

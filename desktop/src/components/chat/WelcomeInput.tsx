@@ -896,15 +896,17 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
               <button
                 type="button"
                 onClick={() => {
-                  if (coworkContext?.isInitializing) return;
+                  if (coworkContext?.isInitializing || runtime === 'cloud') return;
                   setIsWorkspaceMenuOpen((o) => !o);
                 }}
-                disabled={!!coworkContext?.isInitializing}
-                title={coworkContext?.isInitializing
-                  ? 'Connecting…'
-                  : selectedFolder ? selectedFolder.name : 'Workspace'}
+                disabled={!!coworkContext?.isInitializing || runtime === 'cloud'}
+                title={runtime === 'cloud'
+                  ? "Workspace folders aren't available in Cloud mode"
+                  : coworkContext?.isInitializing
+                    ? 'Connecting…'
+                    : selectedFolder ? selectedFolder.name : 'Workspace'}
                 className={`flex items-center gap-1.5 min-w-0 transition-opacity duration-200 ${
-                  coworkContext?.isInitializing ? 'cursor-default opacity-60' : 'cursor-pointer hover:opacity-70'
+                  (coworkContext?.isInitializing || runtime === 'cloud') ? 'cursor-default opacity-40' : 'cursor-pointer hover:opacity-70'
                 }`}
               >
                 <img

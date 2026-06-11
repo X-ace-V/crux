@@ -23,7 +23,8 @@ import EditBlack from '../../assets/edit-black.svg';
 import useIsMobile from '../../hooks/useIsMobile';
 import OpenInOfficePill, { detectOfficeVariant } from '../common/OpenInOfficePill';
 import CopyButton from '../common/CopyButton';
-import { fetchFileNativePath, saveFileContent } from '../../api/coworkApi';
+import ZipIcon from '../../assets/file-icons/zip.svg';
+import { fetchFileNativePath, saveFileContent, downloadSessionFile, downloadSessionZip } from '../../api/coworkApi';
 
 const getLanguageFromFilename = (filename: string) => {
   const ext = filename.split('.').pop()?.toLowerCase();
@@ -69,7 +70,7 @@ const determineFileType = (filename: string): FileSystemNode['fileType'] => {
  */
 const CruxEnvironment = () => {
   const { theme } = useTheme();
-  const { sessionId, folderPath, folderName } = useCowork();
+  const { sessionId, folderPath, folderName, runtime } = useCowork();
   const {
     files,
     activeFile,
@@ -89,6 +90,7 @@ const CruxEnvironment = () => {
   const [isEditing, setIsEditing] = useState(false);
   const [draftContent, setDraftContent] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [isZipping, setIsZipping] = useState(false);
   const isMobile = useIsMobile();
 
   const isDark = theme === 'dark';
@@ -197,6 +199,7 @@ const CruxEnvironment = () => {
     typeof activeFile.content === 'string';
 
   const hasFiles = files.length > 0;
+  const fileCount = files.filter(f => !f.isDirectory).length;
 
   const headerTitle = isFolderMode && folderName ? folderName : 'CRUX Environment';
 
@@ -218,6 +221,8 @@ const CruxEnvironment = () => {
         absolutePath={null}
         variant={inlineOfficeVariant}
         size="sm"
+        downloadMode={runtime === 'cloud'}
+        onDownload={() => { if (sessionId && inlineOfficeRelPath) return downloadSessionFile(sessionId, inlineOfficeRelPath); }}
         onBeforeOpen={async () => {
           if (!sessionId || !inlineOfficeRelPath) return null;
           const { absolutePath } = await fetchFileNativePath(sessionId, inlineOfficeRelPath);
@@ -255,6 +260,33 @@ const CruxEnvironment = () => {
       console.error('[CruxEnvironment] Failed to save file:', err);
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  // Download the currently-open file. Works in cloud mode too — the backend
+  // proxies the bytes from the cloud device, then we save them via the browser.
+  const handleDownloadFile = async () => {
+    if (!sessionId || !activeFile) return;
+    const relPath = activeFile.id.startsWith('file-') ? activeFile.id.slice(5) : null;
+    if (!relPath) return;
+    try {
+      await downloadSessionFile(sessionId, relPath);
+    } catch (err) {
+      console.error('[CruxEnvironment] Failed to download file:', err);
+    }
+  };
+
+  // Cloud only: zip the whole workspace (everything the agent created on the
+  // cloud device) and download it so the user has a local copy.
+  const handleDownloadZip = async () => {
+    if (!sessionId || isZipping) return;
+    setIsZipping(true);
+    try {
+      await downloadSessionZip(sessionId);
+    } catch (err) {
+      console.error('[CruxEnvironment] Failed to download workspace zip:', err);
+    } finally {
+      setIsZipping(false);
     }
   };
 
@@ -362,6 +394,8 @@ const CruxEnvironment = () => {
               <OpenInOfficePill
                 absolutePath={null}
                 variant={variant}
+                downloadMode={runtime === 'cloud'}
+                onDownload={() => { if (sessionId && relPath) return downloadSessionFile(sessionId, relPath); }}
                 onBeforeOpen={async () => {
                   if (!sessionId || !relPath) return null;
                   const { absolutePath } = await fetchFileNativePath(sessionId, relPath);
@@ -421,7 +455,7 @@ const CruxEnvironment = () => {
               )}
 
               {!isEditing && (
-                <button className="group" title="Download">
+                <button onClick={handleDownloadFile} className="group" title="Download">
                   <img src={downloadIcon} alt="Download" className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity cursor-pointer" />
                 </button>
               )}
@@ -492,11 +526,22 @@ const CruxEnvironment = () => {
         </div>
 
         {/* Bottom strip */}
-        <div className={`h-7.5 shrink-0 flex items-center px-4 ${colors.bottomStrip} border-t-[0.5px] ${colors.borderColor}`}>
-          {hasFiles && (
-            <span className={`text-xs ${colors.textColor} opacity-60`}>
-              {files.filter(f => !f.isDirectory).length} files
-            </span>
+        <div className={`h-7.5 shrink-0 flex items-center justify-between px-4 ${colors.bottomStrip} border-t-[0.5px] ${colors.borderColor}`}>
+          <span className={`text-xs ${colors.textColor} opacity-60`}>
+            {hasFiles ? `${files.filter(f => !f.isDirectory).length} files` : ''}
+          </span>
+          {runtime === 'cloud' && fileCount > 1 && (
+            <button
+              onClick={handleDownloadZip}
+              disabled={isZipping}
+              title="Download all files as a zip"
+              className="group flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <img src={ZipIcon} alt="Download zip" className="w-4 h-4 opacity-70 group-hover:opacity-100 transition-opacity" />
+              <span className={`text-xs ${colors.textColor} opacity-60 group-hover:opacity-100 transition-opacity`}>
+                {isZipping ? 'Zipping…' : 'Download all'}
+              </span>
+            </button>
           )}
         </div>
       </div>
@@ -583,7 +628,7 @@ const CruxEnvironment = () => {
                 )}
 
                 {!isEditing && (
-                  <button className="group" title="Download">
+                  <button onClick={handleDownloadFile} className="group" title="Download">
                     <img src={downloadIcon} alt="Download" className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity cursor-pointer" />
                   </button>
                 )}
@@ -602,11 +647,22 @@ const CruxEnvironment = () => {
       </div>
 
       {/* 3. BOTTOM STRIP */}
-      <div className={`h-7.5 shrink-0 flex items-center px-4 ${colors.bottomStrip} border-t-[0.5px] ${colors.borderColor}`}>
-        {hasFiles && (
-          <span className={`text-xs ${colors.textColor} opacity-60`}>
-            {files.filter(f => !f.isDirectory).length} files
-          </span>
+      <div className={`h-7.5 shrink-0 flex items-center justify-between px-4 ${colors.bottomStrip} border-t-[0.5px] ${colors.borderColor}`}>
+        <span className={`text-xs ${colors.textColor} opacity-60`}>
+          {hasFiles ? `${files.filter(f => !f.isDirectory).length} files` : ''}
+        </span>
+        {runtime === 'cloud' && fileCount > 1 && (
+          <button
+            onClick={handleDownloadZip}
+            disabled={isZipping}
+            title="Download all files as a zip"
+            className="group flex items-center gap-1 cursor-pointer disabled:opacity-50"
+          >
+            <img src={ZipIcon} alt="Download zip" className="w-4 h-4 opacity-70 group-hover:opacity-100 transition-opacity" />
+            <span className={`text-xs ${colors.textColor} opacity-60 group-hover:opacity-100 transition-opacity`}>
+              {isZipping ? 'Zipping…' : 'Download all'}
+            </span>
+          </button>
         )}
       </div>
 
