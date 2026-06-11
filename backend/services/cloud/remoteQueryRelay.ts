@@ -30,7 +30,7 @@ import {
 } from '../storage/database.js';
 import { getSession as smGetSession, stopSession as smStopSession } from '../session/sessionManager.js';
 import { sanitizeSession } from '../../utils/sanitizeResponse.js';
-import { listSessionFileEntries, readSessionFileContent, writeSessionFileContent, readSessionFileRaw, zipSessionFiles } from '../../routes/files.js';
+import { listSessionFileEntries, readSessionFileContent, writeSessionFileContent, readSessionFileRaw, zipSessionFiles, createSessionFile, createSessionFolder, renameSessionEntry, deleteSessionEntry } from '../../routes/files.js';
 import { getImageAsBase64 } from '../../routes/upload.js';
 import { getUserPaths } from '../../config.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
@@ -48,6 +48,9 @@ type QueryKind =
   | 'file_write'
   | 'file_download'
   | 'files_zip'
+  | 'fs_create'
+  | 'fs_rename'
+  | 'fs_delete'
   | 'image_content';
 
 // ── Desktop side ───────────────────────────────────────────────────────────
@@ -181,6 +184,29 @@ export const queryCloudFilesZip = (
 ): Promise<ZipResult | null> =>
   queryCloud('files_zip', { sessionId }, 25_000) as Promise<ZipResult | null>;
 
+/** Desktop: create a file/folder on a cloud session. null = cloud unreachable. */
+export const queryCloudCreate = (
+  sessionId: string,
+  filePath: string,
+  kind: 'file' | 'folder',
+): Promise<{ ok: boolean; status: number; error: string } | null> =>
+  queryCloud('fs_create', { sessionId, path: filePath, kind }, 10_000) as Promise<{ ok: boolean; status: number; error: string } | null>;
+
+/** Desktop: rename a file/folder on a cloud session. null = cloud unreachable. */
+export const queryCloudRename = (
+  sessionId: string,
+  from: string,
+  to: string,
+): Promise<{ ok: boolean; status: number; error: string } | null> =>
+  queryCloud('fs_rename', { sessionId, from, to }, 10_000) as Promise<{ ok: boolean; status: number; error: string } | null>;
+
+/** Desktop: delete a file/folder on a cloud session. null = cloud unreachable. */
+export const queryCloudDelete = (
+  sessionId: string,
+  filePath: string,
+): Promise<{ ok: boolean; status: number; error: string } | null> =>
+  queryCloud('fs_delete', { sessionId, path: filePath }, 10_000) as Promise<{ ok: boolean; status: number; error: string } | null>;
+
 // ── Cloud side ─────────────────────────────────────────────────────────────
 
 const SESSIONS_LIST_MAX = 100;
@@ -313,6 +339,57 @@ const runFilesZip = async (username: string, params: { sessionId?: string }): Pr
   return result;
 };
 
+const runFsCreate = async (
+  username: string,
+  params: { sessionId?: string; path?: string; kind?: 'file' | 'folder' },
+): Promise<unknown> => {
+  const sessionId = params?.sessionId;
+  const filePath = params?.path;
+  if (!sessionId || typeof sessionId !== 'string' || !filePath || typeof filePath !== 'string') {
+    return { ok: false, status: 400, error: 'Missing path' };
+  }
+  const session = await getSession(sessionId);
+  if (!session || session.userId !== username) return { ok: false, status: 403, error: 'Access denied' };
+  const result = params?.kind === 'folder'
+    ? await createSessionFolder(sessionId, filePath)
+    : await createSessionFile(sessionId, filePath);
+  if (result.ok) log.info(`fs_create ${sessionId}: ${params?.kind ?? 'file'} ${filePath}`);
+  return result;
+};
+
+const runFsRename = async (
+  username: string,
+  params: { sessionId?: string; from?: string; to?: string },
+): Promise<unknown> => {
+  const sessionId = params?.sessionId;
+  const from = params?.from;
+  const to = params?.to;
+  if (
+    !sessionId || typeof sessionId !== 'string' ||
+    !from || typeof from !== 'string' || !to || typeof to !== 'string'
+  ) {
+    return { ok: false, status: 400, error: 'Missing from/to' };
+  }
+  const session = await getSession(sessionId);
+  if (!session || session.userId !== username) return { ok: false, status: 403, error: 'Access denied' };
+  const result = await renameSessionEntry(sessionId, from, to);
+  if (result.ok) log.info(`fs_rename ${sessionId}: ${from} -> ${to}`);
+  return result;
+};
+
+const runFsDelete = async (username: string, params: { sessionId?: string; path?: string }): Promise<unknown> => {
+  const sessionId = params?.sessionId;
+  const filePath = params?.path;
+  if (!sessionId || typeof sessionId !== 'string' || !filePath || typeof filePath !== 'string') {
+    return { ok: false, status: 400, error: 'Missing path' };
+  }
+  const session = await getSession(sessionId);
+  if (!session || session.userId !== username) return { ok: false, status: 403, error: 'Access denied' };
+  const result = await deleteSessionEntry(sessionId, filePath);
+  if (result.ok) log.info(`fs_delete ${sessionId}: ${filePath}`);
+  return result;
+};
+
 const runImageContent = async (username: string, params: { imageId?: string }): Promise<unknown> => {
   const imageId = params?.imageId;
   if (!imageId || typeof imageId !== 'string') return null;
@@ -343,6 +420,9 @@ export const handleRemoteQueryOnCloud = async (data: {
         case 'file_write': return runFileWrite(data.username, params);
         case 'file_download': return runFileDownload(data.username, params);
         case 'files_zip': return runFilesZip(data.username, params);
+        case 'fs_create': return runFsCreate(data.username, params);
+        case 'fs_rename': return runFsRename(data.username, params);
+        case 'fs_delete': return runFsDelete(data.username, params);
         case 'image_content': return runImageContent(data.username, params);
         default: throw new Error(`unknown query kind: ${data.kind}`);
       }

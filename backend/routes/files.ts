@@ -14,6 +14,9 @@ import {
   queryCloudFileWrite,
   queryCloudFilesZip,
   queryCloudFileDownload,
+  queryCloudCreate,
+  queryCloudRename,
+  queryCloudDelete,
 } from '../services/cloud/remoteQueryRelay.js';
 
 // Desktop only: should this read also consult the paired cloud device? Cloud /
@@ -651,4 +654,230 @@ export const zipFilesRoute = async (
   const zipped = await zipSessionFiles(sessionId);
   if (!zipped.ok) return reply.status(zipped.status).send({ error: zipped.error });
   return sendZip(zipped.base64, zipped.filename);
+};
+
+// ── Create file / folder (manual, from the Explorer) ──
+
+type CreateResult = { ok: true } | { ok: false; status: number; error: string };
+
+const isValidEntryName = (name: string): boolean =>
+  !!name && !name.includes('\0') && name !== '.' && name !== '..';
+
+// Resolve a NEW entry path against the session's primary root (connected folder
+// if any, else the sandbox) with a traversal guard + per-segment validation.
+async function resolveNewEntryPath(
+  sessionId: string,
+  relPath: string,
+): Promise<{ ok: true; abs: string } | { ok: false; status: number; error: string }> {
+  const roots = await resolveSessionRoots(sessionId);
+  if (roots.length === 0) return { ok: false, status: 404, error: 'Session not found or no directory set' };
+
+  const root = roots[0];
+  const normalizedRoot = path.resolve(root);
+  const candidate = path.resolve(root, relPath);
+  const inside = candidate === normalizedRoot || candidate.startsWith(normalizedRoot + path.sep);
+  if (!inside) return { ok: false, status: 403, error: 'Path traversal not allowed' };
+  if (candidate === normalizedRoot) return { ok: false, status: 400, error: 'Invalid name' };
+
+  const segments = relPath.split(/[\\/]/).filter(Boolean);
+  if (segments.length === 0 || !segments.every(isValidEntryName)) {
+    return { ok: false, status: 400, error: 'Invalid name' };
+  }
+  return { ok: true, abs: candidate };
+}
+
+export async function createSessionFile(sessionId: string, relPath: string): Promise<CreateResult> {
+  const resolved = await resolveNewEntryPath(sessionId, relPath);
+  if (!resolved.ok) return resolved;
+  if (fs.existsSync(resolved.abs)) {
+    return { ok: false, status: 409, error: 'A file or folder with that name already exists' };
+  }
+  try {
+    fs.mkdirSync(path.dirname(resolved.abs), { recursive: true });
+    fs.writeFileSync(resolved.abs, '', { flag: 'wx' });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'EEXIST') {
+      return { ok: false, status: 409, error: 'A file or folder with that name already exists' };
+    }
+    return { ok: false, status: 500, error: 'Failed to create file' };
+  }
+  return { ok: true };
+}
+
+export async function createSessionFolder(sessionId: string, relPath: string): Promise<CreateResult> {
+  const resolved = await resolveNewEntryPath(sessionId, relPath);
+  if (!resolved.ok) return resolved;
+  if (fs.existsSync(resolved.abs)) {
+    return { ok: false, status: 409, error: 'A file or folder with that name already exists' };
+  }
+  try {
+    fs.mkdirSync(resolved.abs, { recursive: true });
+  } catch {
+    return { ok: false, status: 500, error: 'Failed to create folder' };
+  }
+  return { ok: true };
+}
+
+// POST /api/sessions/:sessionId/{file,folder}/create  body: { path }
+const makeCreateRoute = (kind: 'file' | 'folder') => async (
+  request: FastifyRequest<{ Params: { sessionId: string }; Body: { path?: string } }>,
+  reply: FastifyReply,
+) => {
+  const { sessionId } = request.params;
+  const relPath = request.body?.path;
+  if (!relPath || typeof relPath !== 'string') {
+    return reply.status(400).send({ error: 'Missing "path" in body' });
+  }
+
+  const userSlug = (request as any).authUser?.slug;
+  const dbSession = await getDbSession(sessionId);
+
+  // Cloud session: create on the cloud device.
+  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
+    const remote = await queryCloudCreate(sessionId, relPath, kind);
+    if (remote) {
+      if (remote.ok) return reply.send({ success: true });
+      return reply.status(remote.status).send({ error: remote.error });
+    }
+  }
+
+  const userCuid = (request as any).authUser?.id;
+  const fileOwnerMissing = !dbSession?.userId;
+  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
+  if (fileOwnerMissing || fileUserMismatch) return reply.status(403).send({ error: 'Access denied' });
+
+  const result = kind === 'file'
+    ? await createSessionFile(sessionId, relPath)
+    : await createSessionFolder(sessionId, relPath);
+  if (!result.ok) return reply.status(result.status).send({ error: result.error });
+  return reply.send({ success: true });
+};
+
+export const createFileRoute = makeCreateRoute('file');
+export const createFolderRoute = makeCreateRoute('folder');
+
+// ── Rename a file/folder ──
+
+export async function renameSessionEntry(
+  sessionId: string,
+  fromRel: string,
+  toRel: string,
+): Promise<CreateResult> {
+  const roots = await resolveSessionRoots(sessionId);
+  if (roots.length === 0) return { ok: false, status: 404, error: 'Session not found or no directory set' };
+
+  const root = roots[0];
+  const normalizedRoot = path.resolve(root);
+  const fromAbs = path.resolve(root, fromRel);
+  const toAbs = path.resolve(root, toRel);
+  const fromInside = fromAbs === normalizedRoot || fromAbs.startsWith(normalizedRoot + path.sep);
+  const toInside = toAbs === normalizedRoot || toAbs.startsWith(normalizedRoot + path.sep);
+  if (!fromInside || !toInside) return { ok: false, status: 403, error: 'Path traversal not allowed' };
+  if (toAbs === normalizedRoot) return { ok: false, status: 400, error: 'Invalid name' };
+
+  const segments = toRel.split(/[\\/]/).filter(Boolean);
+  if (segments.length === 0 || !segments.every(isValidEntryName)) {
+    return { ok: false, status: 400, error: 'Invalid name' };
+  }
+
+  if (!fs.existsSync(fromAbs)) return { ok: false, status: 404, error: 'File not found' };
+  // Allow a pure case-change rename on case-insensitive filesystems (from === to
+  // by inode); otherwise reject an existing target.
+  if (fs.existsSync(toAbs) && path.resolve(fromAbs) !== path.resolve(toAbs)) {
+    return { ok: false, status: 409, error: 'A file or folder with that name already exists' };
+  }
+  try {
+    fs.mkdirSync(path.dirname(toAbs), { recursive: true });
+    fs.renameSync(fromAbs, toAbs);
+  } catch {
+    return { ok: false, status: 500, error: 'Failed to rename' };
+  }
+  return { ok: true };
+}
+
+// POST /api/sessions/:sessionId/entry/rename  body: { from, to }
+export const renameEntryRoute = async (
+  request: FastifyRequest<{ Params: { sessionId: string }; Body: { from?: string; to?: string } }>,
+  reply: FastifyReply,
+) => {
+  const { sessionId } = request.params;
+  const from = request.body?.from;
+  const to = request.body?.to;
+  if (!from || !to || typeof from !== 'string' || typeof to !== 'string') {
+    return reply.status(400).send({ error: 'Missing "from" or "to" in body' });
+  }
+
+  const userSlug = (request as any).authUser?.slug;
+  const dbSession = await getDbSession(sessionId);
+
+  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
+    const remote = await queryCloudRename(sessionId, from, to);
+    if (remote) {
+      if (remote.ok) return reply.send({ success: true });
+      return reply.status(remote.status).send({ error: remote.error });
+    }
+  }
+
+  const userCuid = (request as any).authUser?.id;
+  const fileOwnerMissing = !dbSession?.userId;
+  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
+  if (fileOwnerMissing || fileUserMismatch) return reply.status(403).send({ error: 'Access denied' });
+
+  const result = await renameSessionEntry(sessionId, from, to);
+  if (!result.ok) return reply.status(result.status).send({ error: result.error });
+  return reply.send({ success: true });
+};
+
+// ── Delete a file/folder ──
+
+export async function deleteSessionEntry(sessionId: string, relPath: string): Promise<CreateResult> {
+  const roots = await resolveSessionRoots(sessionId);
+  if (roots.length === 0) return { ok: false, status: 404, error: 'Session not found or no directory set' };
+
+  const root = roots[0];
+  const normalizedRoot = path.resolve(root);
+  const candidate = path.resolve(root, relPath);
+  // Must be strictly INSIDE the root — never the root itself.
+  if (!candidate.startsWith(normalizedRoot + path.sep)) {
+    return { ok: false, status: 403, error: 'Path traversal not allowed' };
+  }
+  if (!fs.existsSync(candidate)) return { ok: false, status: 404, error: 'File not found' };
+  try {
+    fs.rmSync(candidate, { recursive: true, force: true });
+  } catch {
+    return { ok: false, status: 500, error: 'Failed to delete' };
+  }
+  return { ok: true };
+}
+
+// POST /api/sessions/:sessionId/entry/delete  body: { path }
+export const deleteEntryRoute = async (
+  request: FastifyRequest<{ Params: { sessionId: string }; Body: { path?: string } }>,
+  reply: FastifyReply,
+) => {
+  const { sessionId } = request.params;
+  const relPath = request.body?.path;
+  if (!relPath || typeof relPath !== 'string') {
+    return reply.status(400).send({ error: 'Missing "path" in body' });
+  }
+
+  const userSlug = (request as any).authUser?.slug;
+  const dbSession = await getDbSession(sessionId);
+
+  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
+    const remote = await queryCloudDelete(sessionId, relPath);
+    if (remote) {
+      if (remote.ok) return reply.send({ success: true });
+      return reply.status(remote.status).send({ error: remote.error });
+    }
+  }
+
+  const userCuid = (request as any).authUser?.id;
+  const fileOwnerMissing = !dbSession?.userId;
+  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
+  if (fileOwnerMissing || fileUserMismatch) return reply.status(403).send({ error: 'Access denied' });
+
+  const result = await deleteSessionEntry(sessionId, relPath);
+  if (!result.ok) return reply.status(result.status).send({ error: result.error });
+  return reply.send({ success: true });
 };

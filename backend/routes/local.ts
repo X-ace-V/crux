@@ -93,7 +93,7 @@ import {
   getLiveSessionRoute,
   deleteLiveSessionRoute,
 } from './liveAssistSessions.js';
-import { listFilesRoute, readFileRoute, writeFileRoute, fileNativePathRoute, downloadFileRoute, zipFilesRoute } from './files.js';
+import { listFilesRoute, readFileRoute, writeFileRoute, fileNativePathRoute, downloadFileRoute, zipFilesRoute, createFileRoute, createFolderRoute, renameEntryRoute, deleteEntryRoute } from './files.js';
 import { listAgentsRoute, liveAgentsRoute } from './agents.js';
 import { rl } from '../middleware/rateLimit.js';
 import { registerBrowserExtensionRoutes } from './browser-extension/index.js';
@@ -235,6 +235,10 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/sessions/:sessionId/files/zip', { config: { rateLimit: rl('read') } }, zipFilesRoute);
   fastify.get('/api/sessions/:sessionId/file', { config: { rateLimit: rl('read') } }, readFileRoute);
   fastify.put('/api/sessions/:sessionId/file', { config: { rateLimit: rl('write') } }, writeFileRoute);
+  fastify.post('/api/sessions/:sessionId/file/create', { config: { rateLimit: rl('write') } }, createFileRoute);
+  fastify.post('/api/sessions/:sessionId/folder/create', { config: { rateLimit: rl('write') } }, createFolderRoute);
+  fastify.post('/api/sessions/:sessionId/entry/rename', { config: { rateLimit: rl('write') } }, renameEntryRoute);
+  fastify.post('/api/sessions/:sessionId/entry/delete', { config: { rateLimit: rl('write') } }, deleteEntryRoute);
   fastify.get('/api/sessions/:sessionId/file/download', { config: { rateLimit: rl('read') } }, downloadFileRoute);
   fastify.get('/api/sessions/:sessionId/file/native-path', { config: { rateLimit: rl('read') } }, fileNativePathRoute);
 
