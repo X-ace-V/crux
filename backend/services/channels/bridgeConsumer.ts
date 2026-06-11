@@ -24,7 +24,7 @@ import { isCloudDevice } from '../../config/deviceKind.js';
 import { enqueueBridgedMessage } from '../../channels/channelRouter.js';
 import { schedulePushCatalog, startCatalogPush, stopCatalogPush } from '../cloud/catalogPush.js';
 import { applyConfigSync } from '../cloud/deviceSync.js';
-import { handleRemoteChatOnCloud, handleRemoteChatReplyOnDesktop } from '../cloud/remoteChatRelay.js';
+import { handleRemoteChatOnCloud, handleRemoteChatReplyOnDesktop, handleRemoteChatEventOnDesktop } from '../cloud/remoteChatRelay.js';
 import { handleRemoteQueryOnCloud, handleRemoteQueryReplyOnDesktop } from '../cloud/remoteQueryRelay.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { opsLog } from '../../utils/opsLog.js';
@@ -188,6 +188,16 @@ const consumeStream = async (token: string): Promise<void> => {
               void handleRemoteChatReplyOnDesktop(JSON.parse(data));
             } catch (err) {
               log.error(`failed to handle remote_chat_reply event: ${errMsg(err)}`);
+            }
+          }
+        } else if (event === 'remote_chat_event') {
+          // Cloud → desktop live event stream (tool cards, streaming, files,
+          // image cards) — only the desktop re-emits it.
+          if (!isCloudDevice()) {
+            try {
+              handleRemoteChatEventOnDesktop(JSON.parse(data));
+            } catch (err) {
+              log.error(`failed to handle remote_chat_event event: ${errMsg(err)}`);
             }
           }
         } else if (event === 'remote_query') {

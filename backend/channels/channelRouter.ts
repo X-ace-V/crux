@@ -40,6 +40,7 @@ import { executeCommand } from './commandHandlers.js';
 import { sendCreatedFiles } from './responseHelpers.js';
 import { setCleanupSessionQueue, resolveSlug, seedSlugCache } from './sessionHelpers.js';
 import { isExplicitHostedRuntime } from '../config/runtime.js';
+import { isCloudDevice } from '../config/deviceKind.js';
 import { enqueueChannelMessage, getSubscriberRegistry } from '../services/channels/bridgeQueue.js';
 import { interceptHostedCommand, recordStickyPin, noticeFailover, offlineNoticeText } from './hostedDeviceRouting.js';
 import type {
@@ -968,7 +969,13 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
     sessionsNeedingTitle.add(sessionId);
 
     // DB context is already bound by handleIncomingMessage's runWithUserDb wrapper.
-    await dbCreateSession(sessionId, 'sandbox', null, sessionState.sandboxPath, resolvedUsername, msg.channelType);
+    // Stamp runtime by device: a channel chat created on the cloud container is a
+    // 'cloud' session, so the desktop classifies it correctly (cloud-first reads,
+    // file/image proxy) when it surfaces in the merged sidebar.
+    await dbCreateSession(
+      sessionId, 'sandbox', null, sessionState.sandboxPath, resolvedUsername, msg.channelType,
+      isCloudDevice() ? 'cloud' : 'local',
+    );
 
     if (sessionState.client && sessionState.opencodeSession && provider && model) {
       sessionState.currentProvider = provider;

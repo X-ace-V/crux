@@ -5,6 +5,14 @@ import path from 'path';
 import ignore from 'ignore';
 import { getSession } from '../services/session/sessionManager.js';
 import { getSession as getDbSession } from '../services/storage/database.js';
+import { isCloudDevice } from '../config/deviceKind.js';
+import { hasActiveCloudPairing } from '../services/cloud/deviceSync.js';
+import { queryCloudFileList, queryCloudFileContent, queryCloudFileWrite } from '../services/cloud/remoteQueryRelay.js';
+
+// Desktop only: should this read also consult the paired cloud device? Cloud /
+// channel-started sessions hold their files on the cloud device, not here.
+const cloudConsult = (username: string | undefined): username is string =>
+  !!username && !isCloudDevice() && hasActiveCloudPairing(username);
 
 // Directories always excluded from listing — harness-owned dirs (.crux-*) are
 // kept here as a belt-and-braces guard in case legacy copies still exist in a
@@ -92,34 +100,19 @@ async function resolveSessionRoots(sessionId: string): Promise<string[]> {
   return [];
 }
 
-// ── GET /api/sessions/:sessionId/files ──
+// ── Reusable cores (shared by the HTTP routes and the cloud query relay) ──
 
-export const listFilesRoute = async (
-  request: FastifyRequest<{ Params: { sessionId: string } }>,
-  reply: FastifyReply,
-) => {
-  const { sessionId } = request.params;
-
-  // Ownership check — sessions store slug as userId
-  const dbSession = await getDbSession(sessionId);
-  const userSlug = (request as any).authUser?.slug;
-  const userCuid = (request as any).authUser?.id;
-  const fileOwnerMissing = !dbSession?.userId;
-  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
-  if (fileOwnerMissing || fileUserMismatch) {
-    return reply.status(403).send({ error: 'Access denied' });
-  }
-
+// Walk a session's roots and return the deduped file list. Returns null when the
+// session has no resolvable / existing directory. No ownership/HTTP concerns —
+// callers handle those.
+export async function listSessionFileEntries(
+  sessionId: string,
+): Promise<{ files: FileEntry[]; truncated: boolean } | null> {
   const roots = await resolveSessionRoots(sessionId);
-
-  if (roots.length === 0) {
-    return reply.status(404).send({ error: 'Session not found or no directory set' });
-  }
+  if (roots.length === 0) return null;
 
   const existingRoots = roots.filter((root) => fs.existsSync(root));
-  if (existingRoots.length === 0) {
-    return reply.status(404).send({ error: 'Directory does not exist' });
-  }
+  if (existingRoots.length === 0) return null;
 
   // Walk each root, dedup by relativePath so a file present in both folder
   // and sandbox shows up once (folder wins — first in `existingRoots`).
@@ -158,10 +151,41 @@ export const listFilesRoute = async (
     }
   }
 
-  return reply.send({
-    files,
-    truncated,
-  });
+  return { files, truncated };
+}
+
+// ── GET /api/sessions/:sessionId/files ──
+
+export const listFilesRoute = async (
+  request: FastifyRequest<{ Params: { sessionId: string } }>,
+  reply: FastifyReply,
+) => {
+  const { sessionId } = request.params;
+  const userSlug = (request as any).authUser?.slug;
+  const dbSession = await getDbSession(sessionId);
+
+  // Cloud-runtime / cloud-only sessions: files live on the paired cloud device.
+  // Proxy the listing there. Fall through to local handling only if the cloud
+  // is unreachable AND a local copy exists.
+  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
+    const remote = await queryCloudFileList(sessionId);
+    if (remote) return reply.send(remote);
+  }
+
+  // Ownership check — sessions store slug as userId
+  const userCuid = (request as any).authUser?.id;
+  const fileOwnerMissing = !dbSession?.userId;
+  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
+  if (fileOwnerMissing || fileUserMismatch) {
+    return reply.status(403).send({ error: 'Access denied' });
+  }
+
+  const result = await listSessionFileEntries(sessionId);
+  if (!result) {
+    return reply.status(404).send({ error: 'Session not found or no directory set' });
+  }
+
+  return reply.send(result);
 };
 
 // ── GET /api/sessions/:sessionId/file ──
@@ -195,30 +219,19 @@ const MIME_TYPES: Record<string, string> = {
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
-export const readFileRoute = async (
-  request: FastifyRequest<{ Params: { sessionId: string }; Querystring: { path?: string } }>,
-  reply: FastifyReply,
-) => {
-  const { sessionId } = request.params;
-  const filePath = (request.query as { path?: string }).path;
+type ReadFileResult =
+  | { ok: true; content: string; encoding: 'base64' | 'utf-8'; mimeType: string }
+  | { ok: false; status: number; error: string };
 
-  if (!filePath) {
-    return reply.status(400).send({ error: 'Missing "path" query parameter' });
-  }
-
-  // Ownership check — sessions store slug as userId
-  const dbSession = await getDbSession(sessionId);
-  const userSlug = (request as any).authUser?.slug;
-  const userCuid = (request as any).authUser?.id;
-  const fileOwnerMissing = !dbSession?.userId;
-  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
-  if (fileOwnerMissing || fileUserMismatch) {
-    return reply.status(403).send({ error: 'Access denied' });
-  }
-
+// Resolve + read one file within a session's roots. Shared by the HTTP route and
+// the cloud query relay. No ownership/HTTP concerns — callers handle those.
+export async function readSessionFileContent(
+  sessionId: string,
+  filePath: string,
+): Promise<ReadFileResult> {
   const roots = await resolveSessionRoots(sessionId);
   if (roots.length === 0) {
-    return reply.status(404).send({ error: 'Session not found or no directory set' });
+    return { ok: false, status: 404, error: 'Session not found or no directory set' };
   }
 
   // Try each root. Per-root traversal check; we only escalate to 403 when
@@ -242,38 +255,66 @@ export const readFileRoute = async (
 
   if (!resolved) {
     if (traversalRejected === roots.length) {
-      return reply.status(403).send({ error: 'Path traversal not allowed' });
+      return { ok: false, status: 403, error: 'Path traversal not allowed' };
     }
-    return reply.status(404).send({ error: 'File not found' });
+    return { ok: false, status: 404, error: 'File not found' };
   }
 
   const stats = fs.statSync(resolved);
   if (stats.isDirectory()) {
-    return reply.status(400).send({ error: 'Path is a directory' });
+    return { ok: false, status: 400, error: 'Path is a directory' };
   }
-
   if (stats.size > MAX_FILE_SIZE) {
-    return reply.status(413).send({ error: 'File too large (>5MB)' });
+    return { ok: false, status: 413, error: 'File too large (>5MB)' };
   }
 
   const ext = path.extname(resolved).slice(1).toLowerCase();
-  const isBinary = BINARY_EXTENSIONS.has(ext);
-
-  if (isBinary) {
+  if (BINARY_EXTENSIONS.has(ext)) {
     const buffer = fs.readFileSync(resolved);
     const mimeType = MIME_TYPES[ext] || 'application/octet-stream';
-    return reply.send({
-      content: buffer.toString('base64'),
-      encoding: 'base64',
-      mimeType,
-    });
+    return { ok: true, content: buffer.toString('base64'), encoding: 'base64', mimeType };
   }
 
   const content = fs.readFileSync(resolved, 'utf-8');
+  return { ok: true, content, encoding: 'utf-8', mimeType: 'text/plain' };
+}
+
+export const readFileRoute = async (
+  request: FastifyRequest<{ Params: { sessionId: string }; Querystring: { path?: string } }>,
+  reply: FastifyReply,
+) => {
+  const { sessionId } = request.params;
+  const filePath = (request.query as { path?: string }).path;
+
+  if (!filePath) {
+    return reply.status(400).send({ error: 'Missing "path" query parameter' });
+  }
+
+  const userSlug = (request as any).authUser?.slug;
+  const dbSession = await getDbSession(sessionId);
+
+  // Cloud-runtime / cloud-only sessions: read the file from the cloud device.
+  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
+    const remote = await queryCloudFileContent(sessionId, filePath);
+    if (remote) return reply.send(remote);
+  }
+
+  // Ownership check — sessions store slug as userId
+  const userCuid = (request as any).authUser?.id;
+  const fileOwnerMissing = !dbSession?.userId;
+  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
+  if (fileOwnerMissing || fileUserMismatch) {
+    return reply.status(403).send({ error: 'Access denied' });
+  }
+
+  const result = await readSessionFileContent(sessionId, filePath);
+  if (!result.ok) {
+    return reply.status(result.status).send({ error: result.error });
+  }
   return reply.send({
-    content,
-    encoding: 'utf-8',
-    mimeType: 'text/plain',
+    content: result.content,
+    encoding: result.encoding,
+    mimeType: result.mimeType,
   });
 };
 
@@ -283,36 +324,17 @@ export const readFileRoute = async (
 // non-existent paths — this edits files the user is already viewing, it does
 // not create new ones.
 
-export const writeFileRoute = async (
-  request: FastifyRequest<{
-    Params: { sessionId: string };
-    Body: { path?: string; content?: string };
-  }>,
-  reply: FastifyReply,
-) => {
-  const { sessionId } = request.params;
-  const { path: filePath, content } = request.body ?? {};
-
-  if (!filePath) {
-    return reply.status(400).send({ error: 'Missing "path" in body' });
-  }
-  if (typeof content !== 'string') {
-    return reply.status(400).send({ error: 'Missing or invalid "content" in body' });
-  }
-
-  // Ownership check — sessions store slug as userId
-  const dbSession = await getDbSession(sessionId);
-  const userSlug = (request as any).authUser?.slug;
-  const userCuid = (request as any).authUser?.id;
-  const fileOwnerMissing = !dbSession?.userId;
-  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
-  if (fileOwnerMissing || fileUserMismatch) {
-    return reply.status(403).send({ error: 'Access denied' });
-  }
-
+// Overwrite an existing text file within a session's roots. Shared by the HTTP
+// route and the cloud query relay. No ownership/HTTP concerns — callers handle
+// those.
+export async function writeSessionFileContent(
+  sessionId: string,
+  filePath: string,
+  content: string,
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   const roots = await resolveSessionRoots(sessionId);
   if (roots.length === 0) {
-    return reply.status(404).send({ error: 'Session not found or no directory set' });
+    return { ok: false, status: 404, error: 'Session not found or no directory set' };
   }
 
   let resolved: string | null = null;
@@ -333,31 +355,77 @@ export const writeFileRoute = async (
 
   if (!resolved) {
     if (traversalRejected === roots.length) {
-      return reply.status(403).send({ error: 'Path traversal not allowed' });
+      return { ok: false, status: 403, error: 'Path traversal not allowed' };
     }
-    return reply.status(404).send({ error: 'File not found' });
+    return { ok: false, status: 404, error: 'File not found' };
   }
 
   const stats = fs.statSync(resolved);
   if (stats.isDirectory()) {
-    return reply.status(400).send({ error: 'Path is a directory' });
+    return { ok: false, status: 400, error: 'Path is a directory' };
   }
 
   const ext = path.extname(resolved).slice(1).toLowerCase();
   if (BINARY_EXTENSIONS.has(ext)) {
-    return reply.status(415).send({ error: 'Cannot edit binary files' });
+    return { ok: false, status: 415, error: 'Cannot edit binary files' };
   }
 
   if (Buffer.byteLength(content, 'utf-8') > MAX_FILE_SIZE) {
-    return reply.status(413).send({ error: 'Content too large (>5MB)' });
+    return { ok: false, status: 413, error: 'Content too large (>5MB)' };
   }
 
   try {
     fs.writeFileSync(resolved, content, 'utf-8');
-  } catch (err) {
-    return reply.status(500).send({ error: 'Failed to write file' });
+  } catch {
+    return { ok: false, status: 500, error: 'Failed to write file' };
   }
 
+  return { ok: true };
+}
+
+export const writeFileRoute = async (
+  request: FastifyRequest<{
+    Params: { sessionId: string };
+    Body: { path?: string; content?: string };
+  }>,
+  reply: FastifyReply,
+) => {
+  const { sessionId } = request.params;
+  const { path: filePath, content } = request.body ?? {};
+
+  if (!filePath) {
+    return reply.status(400).send({ error: 'Missing "path" in body' });
+  }
+  if (typeof content !== 'string') {
+    return reply.status(400).send({ error: 'Missing or invalid "content" in body' });
+  }
+
+  const userSlug = (request as any).authUser?.slug;
+  const dbSession = await getDbSession(sessionId);
+
+  // Cloud-runtime / cloud-only sessions: the file lives on the cloud device, so
+  // relay the write there.
+  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
+    const result = await queryCloudFileWrite(sessionId, filePath, content);
+    if (result) {
+      if (result.ok) return reply.send({ success: true });
+      return reply.status(result.status).send({ error: result.error });
+    }
+    // Cloud unreachable — fall through to local handling.
+  }
+
+  // Ownership check — sessions store slug as userId
+  const userCuid = (request as any).authUser?.id;
+  const fileOwnerMissing = !dbSession?.userId;
+  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
+  if (fileOwnerMissing || fileUserMismatch) {
+    return reply.status(403).send({ error: 'Access denied' });
+  }
+
+  const result = await writeSessionFileContent(sessionId, filePath, content);
+  if (!result.ok) {
+    return reply.status(result.status).send({ error: result.error });
+  }
   return reply.send({ success: true });
 };
 

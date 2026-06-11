@@ -11,7 +11,8 @@
 
 import { getBootstrapToken } from '../../auth/localTokenValidator.js';
 import { HOSTED_URL } from '../../config/hostedUrl.js';
-import { sendSSE } from '../sse.js';
+import { sendSSE, setSseForwarder } from '../sse.js';
+import { isCloudDevice } from '../../config/deviceKind.js';
 import { runWithPinnedUserDb, getSession, updateAssistantMessage, updateSession } from '../storage/database.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 
@@ -25,9 +26,33 @@ const loopbackUrl = (p: string): string => `http://127.0.0.1:${process.env.CRUX_
 interface PendingDesktopChat { sessionId: string; assistantMessageId: string; username: string; }
 const pendingDesktop = new Map<string, PendingDesktopChat>();
 
+// Desktop: requestIds that have delivered ≥1 live event from the cloud. When a
+// request is in here, the final remote_chat_reply must NOT re-synthesize the
+// turn (the live events already rendered it) — it only closes out the turn.
+const liveStreamedRequests = new Set<string>();
+
 /** Desktop: remember a relayed turn so the matching reply can be rendered. */
 export const registerPendingCloudChat = (requestId: string, info: PendingDesktopChat): void => {
   pendingDesktop.set(requestId, info);
+};
+
+/**
+ * Desktop: a live event arrived from the cloud mid-turn. Re-emit it verbatim on
+ * this device's own SSE stream so the renderer consumes it exactly like a local
+ * turn — tool cards, reasoning, real streaming text, file changes, image cards.
+ * No messageId remap: the assistant bubble adopts whatever id the stream carries
+ * (the desktop's POST only got {status:'relayed'}, never a fixed id), and a
+ * reload pulls the same history from the cloud, so the two always agree.
+ */
+export const handleRemoteChatEventOnDesktop = (data: {
+  requestId: string;
+  sessionId: string;
+  eventType: string;
+  data?: unknown;
+}): void => {
+  if (!data?.eventType) return;
+  if (data.requestId) liveStreamedRequests.add(data.requestId);
+  sendSSE(data.eventType, (data.data ?? {}) as unknown);
 };
 
 /** Desktop → hosted: forward the prompt to the user's cloud device. */
@@ -71,6 +96,10 @@ export const handleRemoteChatReplyOnDesktop = async (data: {
 }): Promise<void> => {
   const pending = pendingDesktop.get(data.requestId);
   pendingDesktop.delete(data.requestId);
+  // Did live events already render this turn? If so we skip synthesis and only
+  // close it out — the cloud's session_idle is the single event NOT forwarded
+  // (its pendingCloud entry is cleared just before that event fires).
+  const live = liveStreamedRequests.delete(data.requestId);
   const sessionId = pending?.sessionId ?? data.sessionId;
   const username = pending?.username;
   if (!username) {
@@ -86,17 +115,30 @@ export const handleRemoteChatReplyOnDesktop = async (data: {
       return;
     }
     const text = data.text ?? '';
+    // Persist the final text to the local stub — this is the offline fallback
+    // copy (when the cloud is reachable, reload pulls the full history from it).
     await updateAssistantMessage(sessionId, assistantMessageId, text).catch(() => {});
     // Title generated on the cloud device — mirror it into the local session
     // row so the sidebar/tab pick it up like a local chat. Replies carry the
-    // title on every turn; only persist/announce an actual change.
+    // title on every turn; only persist/announce an actual change. When live,
+    // the forwarded session_updated already updated the UI — just persist.
     if (data.title) {
       const localSession = await getSession(sessionId).catch(() => null);
       if (localSession && localSession.title !== data.title) {
         await updateSession(sessionId, { title: data.title }).catch(() => {});
-        sendSSE('session_updated', { sessionId, title: data.title });
+        if (!live) sendSSE('session_updated', { sessionId, title: data.title });
       }
     }
+
+    if (live) {
+      // Live events already streamed the text, tool cards and message_complete.
+      // Only the closing session_idle is missing — emit it to stop the spinner.
+      sendSSE('session_idle', { idle: true, sessionId });
+      return;
+    }
+
+    // Fallback: no live events arrived (bridge slow/unavailable). Synthesize the
+    // whole turn from the final text, exactly as the original text-only relay.
     const partId = `${assistantMessageId}-text`;
     sendSSE('agent_stream', {
       id: partId,
@@ -124,6 +166,89 @@ export const handleRemoteChatReplyOnDesktop = async (data: {
 // ── Cloud side ─────────────────────────────────────────────────────────────
 
 const pendingCloud = new Map<string, { requestId: string }>(); // keyed by sessionId
+
+// ── Cloud → desktop live event forwarding ──
+// Event types we never forward — local-only noise the desktop renderer either
+// ignores or generates itself.
+const NON_FORWARDED_EVENTS = new Set(['log', 'system', 'replay_complete', 'replay_stale']);
+
+interface ForwardItem { requestId: string; sessionId: string; eventType: string; data: unknown; }
+let forwardQueue: ForwardItem[] = [];
+let flushingForward = false;
+
+/**
+ * Drain the forward queue FIFO so the desktop receives events in order. Streaming
+ * text snapshots (agent_stream/agent_reasoning carry the FULL accumulated text)
+ * are coalesced on enqueue, so a slow uplink collapses the backlog instead of
+ * piling up — keeping live streaming close to real time.
+ */
+const flushForwardQueue = async (): Promise<void> => {
+  if (flushingForward) return;
+  flushingForward = true;
+  try {
+    while (forwardQueue.length) {
+      const item = forwardQueue.shift()!;
+      const token = getBootstrapToken();
+      if (!token) continue;
+      try {
+        await fetch(hostedUrl('/api/cloud/relay/event'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify(item),
+          signal: AbortSignal.timeout(10_000),
+        });
+      } catch (err) {
+        log.debug(`relay event ${item.eventType} failed: ${errMsg(err)}`);
+      }
+    }
+  } finally {
+    flushingForward = false;
+  }
+};
+
+const enqueueForward = (item: ForwardItem): void => {
+  // Coalesce a still-queued older snapshot of the same streaming part — only the
+  // latest full-text value matters for display.
+  if (item.eventType === 'agent_stream' || item.eventType === 'agent_reasoning') {
+    const partId = (item.data as { id?: string } | null)?.id;
+    if (partId) {
+      const idx = forwardQueue.findIndex(
+        (q) => q.eventType === item.eventType && (q.data as { id?: string } | null)?.id === partId,
+      );
+      if (idx >= 0) {
+        forwardQueue[idx] = item;
+        void flushForwardQueue();
+        return;
+      }
+    }
+  }
+  forwardQueue.push(item);
+  void flushForwardQueue();
+};
+
+/** Cloud SSE forwarder: mirror in-flight remote-chat events back to the desktop. */
+const cloudEventForwarder = (eventType: string, eventData: unknown): void => {
+  if (NON_FORWARDED_EVENTS.has(eventType)) return;
+  const sessionId = (eventData as { sessionId?: string } | null)?.sessionId;
+  if (!sessionId) return;
+  const pending = pendingCloud.get(sessionId);
+  if (!pending) return;
+  enqueueForward({ requestId: pending.requestId, sessionId, eventType, data: eventData });
+};
+
+/** Best-effort wait for the forward queue to drain (capped) before the reply. */
+const waitForForwardIdle = async (): Promise<void> => {
+  for (let i = 0; i < 60 && (flushingForward || forwardQueue.length > 0); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+};
+
+// On the cloud device only, mirror the full SSE stream of in-flight remote chats
+// back to the desktop. On the desktop pendingCloud is always empty (so the
+// forwarder is a no-op there), but we keep registration cloud-only to be sure.
+if (isCloudDevice()) {
+  setSseForwarder(cloudEventForwarder);
+}
 
 /**
  * Cloud: a prompt arrived from the desktop. Run it through the local chat
@@ -219,6 +344,9 @@ export const remoteChatOnSessionIdle = async (sessionId: string, username: strin
         title: session?.title ?? null,
       };
     });
+    // Let any in-flight forwarded events land before the closing reply, so the
+    // desktop doesn't get session_idle ahead of the last streaming chunk.
+    await waitForForwardIdle();
     await relayReplyToDesktop({
       requestId: pending.requestId,
       sessionId,

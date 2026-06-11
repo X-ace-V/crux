@@ -14,6 +14,9 @@
 //   sessions_list  — paginated session summaries (sidebar merge)
 //   session_detail — one session incl. full message history
 //   session_delete — stop + remove a session (sidebar delete button)
+//   file_list      — Computer panel: list a cloud session's project files
+//   file_content   — Computer panel: read one file (text or base64 binary)
+//   image_content  — serve a generated/uploaded image's bytes by id
 
 import fs from 'fs';
 import path from 'path';
@@ -27,6 +30,8 @@ import {
 } from '../storage/database.js';
 import { getSession as smGetSession, stopSession as smStopSession } from '../session/sessionManager.js';
 import { sanitizeSession } from '../../utils/sanitizeResponse.js';
+import { listSessionFileEntries, readSessionFileContent, writeSessionFileContent } from '../../routes/files.js';
+import { getImageAsBase64 } from '../../routes/upload.js';
 import { getUserPaths } from '../../config.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 
@@ -34,7 +39,14 @@ const log = createLogger('REMOTE-QUERY');
 
 const hostedUrl = (p: string): string => `${HOSTED_URL.replace(/\/$/, '')}${p}`;
 
-type QueryKind = 'sessions_list' | 'session_detail' | 'session_delete';
+type QueryKind =
+  | 'sessions_list'
+  | 'session_detail'
+  | 'session_delete'
+  | 'file_list'
+  | 'file_content'
+  | 'file_write'
+  | 'image_content';
 
 // ── Desktop side ───────────────────────────────────────────────────────────
 
@@ -118,6 +130,35 @@ export const queryCloudSessionDelete = async (sessionId: string): Promise<boolea
   return !!result?.success;
 };
 
+export interface CloudFileEntry { path: string; size: number; isDirectory: boolean; }
+
+/** Desktop: list a cloud session's project files (Computer panel). */
+export const queryCloudFileList = (
+  sessionId: string,
+): Promise<{ files: CloudFileEntry[]; truncated: boolean } | null> =>
+  queryCloud('file_list', { sessionId }, 8_000) as Promise<{ files: CloudFileEntry[]; truncated: boolean } | null>;
+
+/** Desktop: read one file from a cloud session (text or base64 binary). */
+export const queryCloudFileContent = (
+  sessionId: string,
+  filePath: string,
+): Promise<{ content: string; encoding: string; mimeType: string } | null> =>
+  queryCloud('file_content', { sessionId, path: filePath }, 10_000) as Promise<{ content: string; encoding: string; mimeType: string } | null>;
+
+/** Desktop: overwrite a file on a cloud session. null = cloud unreachable. */
+export const queryCloudFileWrite = (
+  sessionId: string,
+  filePath: string,
+  content: string,
+): Promise<{ ok: boolean; status: number; error: string } | null> =>
+  queryCloud('file_write', { sessionId, path: filePath, content }, 10_000) as Promise<{ ok: boolean; status: number; error: string } | null>;
+
+/** Desktop: fetch a generated/uploaded image's bytes from the cloud device. */
+export const queryCloudImage = (
+  imageId: string,
+): Promise<{ data: string; mimeType: string } | null> =>
+  queryCloud('image_content', { imageId }, 10_000) as Promise<{ data: string; mimeType: string } | null>;
+
 // ── Cloud side ─────────────────────────────────────────────────────────────
 
 const SESSIONS_LIST_MAX = 100;
@@ -172,6 +213,66 @@ const runSessionDelete = async (username: string, params: { sessionId?: string }
   return { success: deleted };
 };
 
+const runFileList = async (username: string, params: { sessionId?: string }): Promise<unknown> => {
+  const sessionId = params?.sessionId;
+  if (!sessionId || typeof sessionId !== 'string') return null;
+  // Ownership: only serve files for a session this user actually owns.
+  const session = await getSession(sessionId);
+  if (!session || session.userId !== username) {
+    log.warn(`file_list: session ${sessionId} not owned by ${username} (found=${!!session}, owner=${session?.userId ?? 'none'})`);
+    return null;
+  }
+  const result = await listSessionFileEntries(sessionId);
+  log.info(`file_list ${sessionId}: ${result ? `${result.files.length} files` : 'no roots/dir'}`);
+  return result;
+};
+
+const runFileContent = async (
+  username: string,
+  params: { sessionId?: string; path?: string },
+): Promise<unknown> => {
+  const sessionId = params?.sessionId;
+  const filePath = params?.path;
+  if (!sessionId || typeof sessionId !== 'string' || !filePath || typeof filePath !== 'string') return null;
+  const session = await getSession(sessionId);
+  if (!session || session.userId !== username) return null;
+  const result = await readSessionFileContent(sessionId, filePath);
+  if (!result.ok) return null;
+  return { content: result.content, encoding: result.encoding, mimeType: result.mimeType };
+};
+
+const runFileWrite = async (
+  username: string,
+  params: { sessionId?: string; path?: string; content?: string },
+): Promise<unknown> => {
+  const sessionId = params?.sessionId;
+  const filePath = params?.path;
+  const content = params?.content;
+  if (
+    !sessionId || typeof sessionId !== 'string' ||
+    !filePath || typeof filePath !== 'string' ||
+    typeof content !== 'string'
+  ) {
+    return { ok: false, status: 400, error: 'Missing path or content' };
+  }
+  const session = await getSession(sessionId);
+  if (!session || session.userId !== username) {
+    return { ok: false, status: 403, error: 'Access denied' };
+  }
+  const result = await writeSessionFileContent(sessionId, filePath, content);
+  if (result.ok) {
+    log.info(`file_write ${sessionId}: ${filePath} (${Buffer.byteLength(content, 'utf-8')} bytes)`);
+    return { ok: true, status: 200, error: '' };
+  }
+  return { ok: false, status: result.status, error: result.error };
+};
+
+const runImageContent = async (username: string, params: { imageId?: string }): Promise<unknown> => {
+  const imageId = params?.imageId;
+  if (!imageId || typeof imageId !== 'string') return null;
+  return getImageAsBase64(imageId, username);
+};
+
 /** Bridge consumer (cloud): run a relayed query and POST the reply back. */
 export const handleRemoteQueryOnCloud = async (data: {
   requestId: string;
@@ -191,6 +292,10 @@ export const handleRemoteQueryOnCloud = async (data: {
         case 'sessions_list': return runSessionsList(data.username, params);
         case 'session_detail': return runSessionDetail(data.username, params);
         case 'session_delete': return runSessionDelete(data.username, params);
+        case 'file_list': return runFileList(data.username, params);
+        case 'file_content': return runFileContent(data.username, params);
+        case 'file_write': return runFileWrite(data.username, params);
+        case 'image_content': return runImageContent(data.username, params);
         default: throw new Error(`unknown query kind: ${data.kind}`);
       }
     });

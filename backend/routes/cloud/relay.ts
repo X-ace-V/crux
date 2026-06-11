@@ -73,6 +73,38 @@ const relayChatRoute = (req: FastifyRequest<{ Body: RelayChatBody }>, reply: Fas
   reply.send({ delivered });
 };
 
+// ── Cloud → Desktop: live event forwarding ──
+// The cloud relays its full SSE event stream for an in-flight remote chat so
+// the desktop renders tool cards, reasoning, real streaming, file changes and
+// image cards exactly like a local turn — instead of only the final text. Each
+// event is pushed straight through as 'remote_chat_event'; the desktop re-emits
+// it on its own SSE stream unchanged.
+interface RelayEventBody {
+  requestId: string;
+  sessionId: string;
+  eventType: string;
+  data?: unknown;
+  seq?: number;
+}
+
+const relayEventRoute = (req: FastifyRequest<{ Body: RelayEventBody }>, reply: FastifyReply): void => {
+  const claims = authenticate(req, reply);
+  if (!claims) return;
+  const body = req.body;
+  if (!body?.eventType || !body?.sessionId) {
+    reply.code(400).send({ error: 'eventType and sessionId required' });
+    return;
+  }
+  const delivered = sendDeviceEvent(claims.userId, 'desktop', 'remote_chat_event', {
+    requestId: body.requestId,
+    sessionId: body.sessionId,
+    eventType: body.eventType,
+    data: body.data ?? null,
+    seq: body.seq,
+  });
+  reply.send({ delivered });
+};
+
 // ── Cloud → Desktop: deliver the assistant reply (or an error) back ──
 interface RelayReplyBody {
   requestId: string;
@@ -160,9 +192,15 @@ const relayQueryReplyRoute = (req: FastifyRequest<{ Body: RelayQueryReplyBody }>
   reply.send({ delivered });
 };
 
+// Relay replies/events carry base64 file + image bytes (and file_change diffs),
+// which blow past Fastify's 1 MB default. 32 MB covers generated images and the
+// 5 MB file-read cap (base64-inflated) with headroom.
+const RELAY_BODY_LIMIT = 32 * 1024 * 1024;
+
 export const registerCloudRelayRoutes = (fastify: FastifyInstance): void => {
-  fastify.post('/api/cloud/relay/chat', { config: { rateLimit: false } }, relayChatRoute);
-  fastify.post('/api/cloud/relay/reply', { config: { rateLimit: false } }, relayReplyRoute);
-  fastify.post('/api/cloud/relay/query', { config: { rateLimit: false } }, relayQueryRoute);
-  fastify.post('/api/cloud/relay/query-reply', { config: { rateLimit: false } }, relayQueryReplyRoute);
+  fastify.post('/api/cloud/relay/chat', { config: { rateLimit: false }, bodyLimit: RELAY_BODY_LIMIT }, relayChatRoute);
+  fastify.post('/api/cloud/relay/reply', { config: { rateLimit: false }, bodyLimit: RELAY_BODY_LIMIT }, relayReplyRoute);
+  fastify.post('/api/cloud/relay/event', { config: { rateLimit: false }, bodyLimit: RELAY_BODY_LIMIT }, relayEventRoute);
+  fastify.post('/api/cloud/relay/query', { config: { rateLimit: false }, bodyLimit: RELAY_BODY_LIMIT }, relayQueryRoute);
+  fastify.post('/api/cloud/relay/query-reply', { config: { rateLimit: false }, bodyLimit: RELAY_BODY_LIMIT }, relayQueryReplyRoute);
 };

@@ -61,6 +61,18 @@ const pruneEventBuffer = (): void => {
 
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
+// ── External forwarder hook ──
+// The cloud device registers a forwarder so the FULL event stream of a
+// desktop→cloud remote chat can be relayed back over the bridge (not just the
+// final text). It runs on every sendSSE; the forwarder itself decides which
+// events to forward (only those belonging to an active remote_chat session).
+// Fire-and-forget: it must never throw or block the local broadcast.
+type SseForwarder = (eventType: string, eventData: unknown) => void;
+let sseForwarder: SseForwarder | null = null;
+export const setSseForwarder = (fn: SseForwarder | null): void => {
+  sseForwarder = fn;
+};
+
 // ── Public API ──
 
 export const sendSSE = (eventType: string, eventData: unknown): void => {
@@ -76,6 +88,13 @@ export const sendSSE = (eventType: string, eventData: unknown): void => {
     eventData,
     timestamp: Date.now(),
   });
+
+  // Mirror to the cloud→desktop forwarder BEFORE the local-clients early-return:
+  // the headless cloud container usually has no SSE clients of its own, but it
+  // still needs to relay these events back to the user's desktop.
+  if (sseForwarder) {
+    try { sseForwarder(eventType, eventData); } catch (err) { log.debug('sse forwarder error:', err); }
+  }
 
   if (!hasConnectedSseClients()) {
     log.debug('No response stream available (buffered as seq %d)', seq);
