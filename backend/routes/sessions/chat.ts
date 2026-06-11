@@ -299,9 +299,19 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     // 1) Unadopted boot server (no DB record) → adopt it
     // 2) All servers are already adopted → spawn a new one
 
+    // A resumed session already has files in its stored sandbox. Reuse it so the
+    // new turn writes ALONGSIDE the existing files instead of spawning a fresh
+    // throwaway sandbox (which strands the originals — the bug that made
+    // cloud-mode sessions "lose" their earlier files on the next message; local
+    // dodges it via the resume route, which already reuses the sandbox).
+    const priorSession = await getSession(sessionId);
+    const priorSandbox = priorSession?.sandboxPath ?? null;
+
+    // Skip boot-adopt for resumed sessions: the pre-warmed boot server has a
+    // DIFFERENT sandbox, so adopting it would strand the session's files too.
     // claimBootSession atomically grabs and clears the boot pointer so concurrent
     // requests can't race to adopt the same server across await boundaries.
-    const bootSession = claimBootSession();
+    const bootSession = priorSandbox ? null : claimBootSession();
 
     if (bootSession) {
       const bootHasDb = await getSession(bootSession.sessionId);
@@ -361,6 +371,8 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           sandboxMode: true,
           provider,
           model,
+          // Reuse the resumed session's sandbox so earlier files aren't stranded.
+          sandboxPath: priorSandbox ?? undefined,
         });
 
         if (newState.client && newState.opencodeSession) {
