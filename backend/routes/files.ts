@@ -5,9 +5,16 @@ import path from 'path';
 import ignore from 'ignore';
 import { getSession } from '../services/session/sessionManager.js';
 import { getSession as getDbSession } from '../services/storage/database.js';
+import AdmZip from 'adm-zip';
 import { isCloudDevice } from '../config/deviceKind.js';
 import { hasActiveCloudPairing } from '../services/cloud/deviceSync.js';
-import { queryCloudFileList, queryCloudFileContent, queryCloudFileWrite } from '../services/cloud/remoteQueryRelay.js';
+import {
+  queryCloudFileList,
+  queryCloudFileContent,
+  queryCloudFileWrite,
+  queryCloudFilesZip,
+  queryCloudFileDownload,
+} from '../services/cloud/remoteQueryRelay.js';
 
 // Desktop only: should this read also consult the paired cloud device? Cloud /
 // channel-started sessions hold their files on the cloud device, not here.
@@ -486,4 +493,162 @@ export const fileNativePathRoute = async (
   }
 
   return reply.send({ absolutePath: resolved });
+};
+
+// ── Raw download + zip ──
+// Kept under 24 MB so the base64-encoded payload fits the 32 MB cloud relay body
+// limit when proxied from the cloud device.
+const DOWNLOAD_MAX_SIZE = 24 * 1024 * 1024;
+
+const DOWNLOAD_MIME: Record<string, string> = {
+  ...MIME_TYPES,
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  xls: 'application/vnd.ms-excel',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  doc: 'application/msword',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  ppt: 'application/vnd.ms-powerpoint',
+  csv: 'text/csv',
+  txt: 'text/plain',
+  json: 'application/json',
+  zip: 'application/zip',
+};
+
+// Read one file as raw bytes (base64) for download — covers every type incl.
+// office/binary (unlike readSessionFileContent, which is preview-oriented and
+// reads non-binary types as utf-8). Shared by the HTTP route and the relay.
+export async function readSessionFileRaw(
+  sessionId: string,
+  filePath: string,
+): Promise<
+  | { ok: true; base64: string; mimeType: string; filename: string }
+  | { ok: false; status: number; error: string }
+> {
+  const roots = await resolveSessionRoots(sessionId);
+  if (roots.length === 0) return { ok: false, status: 404, error: 'Session not found or no directory set' };
+
+  let resolved: string | null = null;
+  let traversalRejected = 0;
+  for (const root of roots) {
+    const normalizedRoot = path.resolve(root);
+    const candidate = path.resolve(root, filePath);
+    const inside = candidate === normalizedRoot || candidate.startsWith(normalizedRoot + path.sep);
+    if (!inside) { traversalRejected++; continue; }
+    if (fs.existsSync(candidate)) { resolved = candidate; break; }
+  }
+  if (!resolved) {
+    if (traversalRejected === roots.length) return { ok: false, status: 403, error: 'Path traversal not allowed' };
+    return { ok: false, status: 404, error: 'File not found' };
+  }
+
+  const stats = fs.statSync(resolved);
+  if (stats.isDirectory()) return { ok: false, status: 400, error: 'Path is a directory' };
+  if (stats.size > DOWNLOAD_MAX_SIZE) return { ok: false, status: 413, error: 'File too large to download (>24MB)' };
+
+  const buffer = fs.readFileSync(resolved);
+  const ext = path.extname(resolved).slice(1).toLowerCase();
+  return {
+    ok: true,
+    base64: buffer.toString('base64'),
+    mimeType: DOWNLOAD_MIME[ext] || 'application/octet-stream',
+    filename: path.basename(resolved),
+  };
+}
+
+// Zip every (non-directory) file in the session's roots, preserving structure.
+// Returns base64 of the zip. Capped so the proxied base64 fits the relay limit.
+export async function zipSessionFiles(
+  sessionId: string,
+): Promise<{ ok: true; base64: string; filename: string } | { ok: false; status: number; error: string }> {
+  const listed = await listSessionFileEntries(sessionId);
+  if (!listed) return { ok: false, status: 404, error: 'Session not found or no directory set' };
+  const fileEntries = listed.files.filter((f) => !f.isDirectory);
+  if (fileEntries.length === 0) return { ok: false, status: 404, error: 'No files to download' };
+
+  const roots = await resolveSessionRoots(sessionId);
+  const zip = new AdmZip();
+  let total = 0;
+  for (const entry of fileEntries) {
+    for (const root of roots) {
+      const normalizedRoot = path.resolve(root);
+      const candidate = path.resolve(root, entry.path);
+      const inside = candidate === normalizedRoot || candidate.startsWith(normalizedRoot + path.sep);
+      if (!inside || !fs.existsSync(candidate)) continue;
+      total += fs.statSync(candidate).size;
+      if (total > DOWNLOAD_MAX_SIZE) {
+        return { ok: false, status: 413, error: 'Workspace too large to zip (>24MB)' };
+      }
+      const dir = path.dirname(entry.path);
+      zip.addLocalFile(candidate, dir === '.' ? '' : dir);
+      break;
+    }
+  }
+
+  const buffer = zip.toBuffer();
+  return { ok: true, base64: buffer.toString('base64'), filename: `crux-workspace-${sessionId.slice(0, 8)}.zip` };
+}
+
+// ── GET /api/sessions/:sessionId/file/download?path= ── (raw bytes, attachment)
+export const downloadFileRoute = async (
+  request: FastifyRequest<{ Params: { sessionId: string }; Querystring: { path?: string } }>,
+  reply: FastifyReply,
+) => {
+  const { sessionId } = request.params;
+  const filePath = (request.query as { path?: string }).path;
+  if (!filePath) return reply.status(400).send({ error: 'Missing "path" query parameter' });
+
+  const userSlug = (request as any).authUser?.slug;
+  const dbSession = await getDbSession(sessionId);
+
+  const sendBytes = (base64: string, mimeType: string, filename: string) =>
+    reply
+      .header('Content-Type', mimeType)
+      .header('Content-Disposition', `attachment; filename="${filename.replace(/"/g, '')}"`)
+      .send(Buffer.from(base64, 'base64'));
+
+  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
+    const remote = await queryCloudFileDownload(sessionId, filePath);
+    if (remote && remote.ok) return sendBytes(remote.base64, remote.mimeType, remote.filename);
+    if (remote && !remote.ok) return reply.status(remote.status).send({ error: remote.error });
+  }
+
+  const userCuid = (request as any).authUser?.id;
+  const fileOwnerMissing = !dbSession?.userId;
+  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
+  if (fileOwnerMissing || fileUserMismatch) return reply.status(403).send({ error: 'Access denied' });
+
+  const raw = await readSessionFileRaw(sessionId, filePath);
+  if (!raw.ok) return reply.status(raw.status).send({ error: raw.error });
+  return sendBytes(raw.base64, raw.mimeType, raw.filename);
+};
+
+// ── GET /api/sessions/:sessionId/files/zip ── (whole workspace as a zip)
+export const zipFilesRoute = async (
+  request: FastifyRequest<{ Params: { sessionId: string } }>,
+  reply: FastifyReply,
+) => {
+  const { sessionId } = request.params;
+  const userSlug = (request as any).authUser?.slug;
+  const dbSession = await getDbSession(sessionId);
+
+  const sendZip = (base64: string, filename: string) =>
+    reply
+      .header('Content-Type', 'application/zip')
+      .header('Content-Disposition', `attachment; filename="${filename}"`)
+      .send(Buffer.from(base64, 'base64'));
+
+  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
+    const remote = await queryCloudFilesZip(sessionId);
+    if (remote && remote.ok) return sendZip(remote.base64, remote.filename);
+    if (remote && !remote.ok) return reply.status(remote.status).send({ error: remote.error });
+  }
+
+  const userCuid = (request as any).authUser?.id;
+  const fileOwnerMissing = !dbSession?.userId;
+  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
+  if (fileOwnerMissing || fileUserMismatch) return reply.status(403).send({ error: 'Access denied' });
+
+  const zipped = await zipSessionFiles(sessionId);
+  if (!zipped.ok) return reply.status(zipped.status).send({ error: zipped.error });
+  return sendZip(zipped.base64, zipped.filename);
 };

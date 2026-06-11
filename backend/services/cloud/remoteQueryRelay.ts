@@ -30,7 +30,7 @@ import {
 } from '../storage/database.js';
 import { getSession as smGetSession, stopSession as smStopSession } from '../session/sessionManager.js';
 import { sanitizeSession } from '../../utils/sanitizeResponse.js';
-import { listSessionFileEntries, readSessionFileContent, writeSessionFileContent } from '../../routes/files.js';
+import { listSessionFileEntries, readSessionFileContent, writeSessionFileContent, readSessionFileRaw, zipSessionFiles } from '../../routes/files.js';
 import { getImageAsBase64 } from '../../routes/upload.js';
 import { getUserPaths } from '../../config.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
@@ -46,6 +46,8 @@ type QueryKind =
   | 'file_list'
   | 'file_content'
   | 'file_write'
+  | 'file_download'
+  | 'files_zip'
   | 'image_content';
 
 // ── Desktop side ───────────────────────────────────────────────────────────
@@ -159,6 +161,26 @@ export const queryCloudImage = (
 ): Promise<{ data: string; mimeType: string } | null> =>
   queryCloud('image_content', { imageId }, 10_000) as Promise<{ data: string; mimeType: string } | null>;
 
+type DownloadResult =
+  | { ok: true; base64: string; mimeType: string; filename: string }
+  | { ok: false; status: number; error: string };
+type ZipResult =
+  | { ok: true; base64: string; filename: string }
+  | { ok: false; status: number; error: string };
+
+/** Desktop: download one file's raw bytes from a cloud session. */
+export const queryCloudFileDownload = (
+  sessionId: string,
+  filePath: string,
+): Promise<DownloadResult | null> =>
+  queryCloud('file_download', { sessionId, path: filePath }, 20_000) as Promise<DownloadResult | null>;
+
+/** Desktop: zip a cloud session's whole workspace and pull it back. */
+export const queryCloudFilesZip = (
+  sessionId: string,
+): Promise<ZipResult | null> =>
+  queryCloud('files_zip', { sessionId }, 25_000) as Promise<ZipResult | null>;
+
 // ── Cloud side ─────────────────────────────────────────────────────────────
 
 const SESSIONS_LIST_MAX = 100;
@@ -267,6 +289,30 @@ const runFileWrite = async (
   return { ok: false, status: result.status, error: result.error };
 };
 
+const runFileDownload = async (
+  username: string,
+  params: { sessionId?: string; path?: string },
+): Promise<unknown> => {
+  const sessionId = params?.sessionId;
+  const filePath = params?.path;
+  if (!sessionId || typeof sessionId !== 'string' || !filePath || typeof filePath !== 'string') {
+    return { ok: false, status: 400, error: 'Missing path' };
+  }
+  const session = await getSession(sessionId);
+  if (!session || session.userId !== username) return { ok: false, status: 403, error: 'Access denied' };
+  return readSessionFileRaw(sessionId, filePath);
+};
+
+const runFilesZip = async (username: string, params: { sessionId?: string }): Promise<unknown> => {
+  const sessionId = params?.sessionId;
+  if (!sessionId || typeof sessionId !== 'string') return { ok: false, status: 400, error: 'Missing sessionId' };
+  const session = await getSession(sessionId);
+  if (!session || session.userId !== username) return { ok: false, status: 403, error: 'Access denied' };
+  const result = await zipSessionFiles(sessionId);
+  if (result.ok) log.info(`files_zip ${sessionId}: ${Math.round(result.base64.length / 1366)}KB`);
+  return result;
+};
+
 const runImageContent = async (username: string, params: { imageId?: string }): Promise<unknown> => {
   const imageId = params?.imageId;
   if (!imageId || typeof imageId !== 'string') return null;
@@ -295,6 +341,8 @@ export const handleRemoteQueryOnCloud = async (data: {
         case 'file_list': return runFileList(data.username, params);
         case 'file_content': return runFileContent(data.username, params);
         case 'file_write': return runFileWrite(data.username, params);
+        case 'file_download': return runFileDownload(data.username, params);
+        case 'files_zip': return runFilesZip(data.username, params);
         case 'image_content': return runImageContent(data.username, params);
         default: throw new Error(`unknown query kind: ${data.kind}`);
       }
