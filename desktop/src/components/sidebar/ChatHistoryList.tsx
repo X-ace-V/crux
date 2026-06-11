@@ -13,6 +13,7 @@ import emailIcon from '../../assets/email-channel.svg';
 import gmailIcon from '../../assets/gmail.svg';
 import outlookIcon from '../../assets/outlook.svg';
 import cloudAgent from '../../assets/cloud-agent.svg';
+import { useCloudStatus } from '../../hooks/useCloudStatus';
 
 interface ChatSession {
   id: string;
@@ -46,6 +47,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const [hasMore, setHasMore] = useState(false);
   const { sessionId: activeSessionId } = useParams<{ sessionId: string }>();
   const { tabs, switchTab, addTab, closeTab } = useTabs();
+  const { cloudOnline, loading: cloudStatusLoading } = useCloudStatus();
   const hasFetchedRef = useRef(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
@@ -289,15 +291,21 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
                     : CHANNEL_ICONS.email)
                   : session.originChannel ? CHANNEL_ICONS[session.originChannel] : undefined;
                 const isCloud = session.runtime === 'cloud';
+                // A cloud chat whose history lives on the now-offline cloud can't be
+                // opened/resumed — grey it out and block the click until it's back.
+                const cloudOffline = isCloud && !cloudStatusLoading && !cloudOnline;
                 return (
                   <div
                     key={session.id}
-                    onClick={() => handleSessionClick(session)}
+                    onClick={() => { if (!cloudOffline) handleSessionClick(session); }}
+                    title={cloudOffline ? 'Crux Cloud is offline. Start your cloud device to open this chat' : undefined}
                     className={`
-                      group flex items-center text-left text-sm px-2 py-2 rounded-lg transition-colors cursor-pointer
-                      ${activeSessionId === session.id
-                        ? 'bg-accent dark:bg-accent-dark-hover text-gray-900 dark:text-white'
-                        : 'text-gray-700 dark:text-gray-300 hover:bg-accent-hover dark:hover:bg-accent-dark-tint'
+                      group flex items-center text-left text-sm px-2 py-2 rounded-lg transition-colors
+                      ${cloudOffline
+                        ? 'opacity-40 cursor-not-allowed text-gray-700 dark:text-gray-300'
+                        : activeSessionId === session.id
+                          ? 'cursor-pointer bg-accent dark:bg-accent-dark-hover text-gray-900 dark:text-white'
+                          : 'cursor-pointer text-gray-700 dark:text-gray-300 hover:bg-accent-hover dark:hover:bg-accent-dark-tint'
                       }
                     `}
                   >
@@ -318,13 +326,15 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
                         className="ml-1 shrink-0 w-4 h-4"
                       />
                     )}
-                    <button
-                      onClick={(e) => handleDeleteClick(e, session)}
-                      className="ml-1 shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
-                      title="Delete chat"
-                    >
-                      <img src={deleteIcon} alt="Delete" className="w-4 h-4" />
-                    </button>
+                    {!cloudOffline && (
+                      <button
+                        onClick={(e) => handleDeleteClick(e, session)}
+                        className="ml-1 shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+                        title="Delete chat"
+                      >
+                        <img src={deleteIcon} alt="Delete" className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 );
               })}

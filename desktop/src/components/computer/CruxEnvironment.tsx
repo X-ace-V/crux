@@ -429,7 +429,7 @@ const CruxEnvironment = () => {
         const oldExt = node.name.split('.').pop()?.toLowerCase() || '';
         const newExt = newName.split('.').pop()?.toLowerCase() || '';
         if (oldExt !== newExt) {
-          setRenameError("Can't change this file's type — only its name");
+          setRenameError("You can rename this file but not change its type");
           return;
         }
       }
