@@ -112,6 +112,48 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
     };
   }, []);
 
+  // Re-merge the first page when the app regains focus/visibility. Sessions
+  // started on the paired cloud device (remote channels: Telegram/WhatsApp/
+  // Discord/Email, or another device) only surface through the backend's cloud
+  // merge — without this they'd never appear until the app restarts. Merge by id
+  // so scrolled-in pages and active rows aren't clobbered.
+  useEffect(() => {
+    if (!isExpanded) return;
+    let cancelled = false;
+    const refreshFirstPage = async () => {
+      try {
+        const { data } = await api.get('/sessions', { params: { limit: PAGE_SIZE } });
+        if (cancelled) return;
+        const page = (data.sessions || []).map((s: ChatSession) => ({
+          ...s,
+          created_at: s.createdAt,
+          title: s.title || 'New conversation',
+        }));
+        setSessions(prev => {
+          const prevIds = new Set(prev.map(s => s.id));
+          const fresh = page.filter((s: ChatSession) => !prevIds.has(s.id));
+          // Enrich existing rows too — the cloud merge fills in originChannel /
+          // runtime / title that the local copy may be missing.
+          const updated = prev.map(s => {
+            const match = page.find((p: ChatSession) => p.id === s.id);
+            return match ? { ...s, ...match } : s;
+          });
+          return fresh.length > 0 ? [...fresh, ...updated] : updated;
+        });
+      } catch {
+        // best-effort — the next focus retries
+      }
+    };
+    const onVisible = () => { if (!document.hidden) refreshFirstPage(); };
+    window.addEventListener('focus', refreshFirstPage);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', refreshFirstPage);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [isExpanded]);
+
   // Close modal on Escape key
   useEffect(() => {
     if (!deleteTarget) return;

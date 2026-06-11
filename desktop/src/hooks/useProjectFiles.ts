@@ -138,7 +138,16 @@ export const useProjectFiles = () => {
 
   // Agent-done refresh: when isAgentWorking transitions true→false
   useEffect(() => {
+    // Agent activity proves the session exists. Cloud sessions 404 briefly right
+    // after the relay (the remote session is created a moment after the prompt
+    // is sent); without clearing this latch, that transient 404 would
+    // permanently stop file polling and the Computer panel would stay empty for
+    // the whole session even after files are created.
+    if (isAgentWorking) {
+      sessionGoneRef.current = false;
+    }
     if (prevAgentWorkingRef.current && !isAgentWorking) {
+      sessionGoneRef.current = false;
       refreshFiles();
     }
     prevAgentWorkingRef.current = isAgentWorking;
