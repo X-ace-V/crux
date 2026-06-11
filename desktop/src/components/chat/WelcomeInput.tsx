@@ -825,7 +825,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                     disabled={!isSessionEmpty}
                     title={isSessionEmpty
                       ? 'Choose where this chat runs'
-                      : `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'} — locked for this chat`}
+                      : `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'}, locked for this chat`}
                     className={`flex items-center gap-1.5 transition-opacity duration-200 ${
                       isSessionEmpty ? 'cursor-pointer hover:opacity-70' : 'cursor-default opacity-90'
                     }`}

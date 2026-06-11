@@ -196,16 +196,11 @@ const OpenInOfficePill = ({ absolutePath, variant, size = 'md', onBeforeOpen, do
           ${style.border} ${style.text} ${style.bgHover}
           ${busy ? 'opacity-60 cursor-wait' : ''}
         `}
-        title={downloadMode ? `Cloud file — download, then open in ${APP_NAME[variant]}` : (absolutePath || undefined)}
+        title={downloadMode ? `Download to open in ${APP_NAME[variant]}` : (absolutePath || undefined)}
       >
         <img src={style.icon} alt="" className={`${iconSize} shrink-0`} />
         <span>{label}</span>
       </button>
-      {downloadMode && !busy && status !== 'error' && (
-        <span className="text-[11px] text-light-text-tertiary dark:text-dark-text-tertiary font-family-satoshi opacity-70">
-          Opens in {APP_NAME[variant]} after download
-        </span>
-      )}
       {status === 'error' && errorMsg && (
         <div className="flex items-center gap-2 text-[11px] text-light-text-tertiary dark:text-dark-text-tertiary font-family-satoshi">
           <span className="opacity-80">{errorMsg}</span>

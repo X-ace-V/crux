@@ -317,7 +317,7 @@ const OverlaySettingsBar = ({
             onClick={() => handleRuntimeSelect('local')}
             className={`${iconBtnClass} ${!isSessionEmpty ? 'cursor-not-allowed hover:bg-transparent' : ''}`}
             title={!isSessionEmpty
-              ? `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'} — start a new chat to switch`
+              ? `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'}, start a new chat to switch`
               : 'Run on this device (Local)'}
           >
             <img
@@ -334,7 +334,7 @@ const OverlaySettingsBar = ({
             onClick={() => handleRuntimeSelect('cloud')}
             className={`${iconBtnClass} ${!isSessionEmpty ? 'cursor-not-allowed hover:bg-transparent' : ''}`}
             title={!isSessionEmpty
-              ? `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'} — start a new chat to switch`
+              ? `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'}, start a new chat to switch`
               : 'Run on your Crux Cloud'}
           >
             <img
