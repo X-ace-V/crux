@@ -497,6 +497,43 @@ export const fetchFileNativePath = async (
   return data;
 };
 
+/** Create an empty file at `path` (relative to the session root). */
+export const createSessionFile = async (
+  sessionId: string,
+  filePath: string
+): Promise<{ success: boolean }> => {
+  const { data } = await api.post(`/sessions/${sessionId}/file/create`, { path: filePath });
+  return data;
+};
+
+/** Create a folder at `path` (relative to the session root). */
+export const createSessionFolder = async (
+  sessionId: string,
+  folderPath: string
+): Promise<{ success: boolean }> => {
+  const { data } = await api.post(`/sessions/${sessionId}/folder/create`, { path: folderPath });
+  return data;
+};
+
+/** Rename/move a file or folder from `from` to `to` (both relative to root). */
+export const renameSessionEntry = async (
+  sessionId: string,
+  from: string,
+  to: string
+): Promise<{ success: boolean }> => {
+  const { data } = await api.post(`/sessions/${sessionId}/entry/rename`, { from, to });
+  return data;
+};
+
+/** Delete a file or folder at `path` (relative to root). */
+export const deleteSessionEntry = async (
+  sessionId: string,
+  filePath: string
+): Promise<{ success: boolean }> => {
+  const { data } = await api.post(`/sessions/${sessionId}/entry/delete`, { path: filePath });
+  return data;
+};
+
 const filenameFromDisposition = (cd: string | undefined, fallback: string): string => {
   const m = cd ? /filename="?([^"]+)"?/i.exec(cd) : null;
   return m?.[1] || fallback;

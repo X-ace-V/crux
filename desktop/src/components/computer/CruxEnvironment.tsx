@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo, memo} from 'react';
+import { useState, useEffect, useMemo, useRef, memo} from 'react';
+import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { useCowork } from '../../context/CoworkContext';
 import { useProjectFiles } from '../../hooks/useProjectFiles';
@@ -10,21 +11,24 @@ import ImageViewer from './viewers/ImageViewer';
 import PdfViewer from './viewers/PdfViewer';
 import HtmlViewer from './viewers/HtmlViewer';
 import MarkdownViewer from './viewers/MarkdownViewer';
-import DownloadWhite from '../../assets/download-white.svg';
-import DownloadBlack from '../../assets/download.svg';
 import FileExplorerIcon from '../../assets/file-explorer.svg';
 import SleepingCat from '../../assets/sleeping-cat-gray.svg';
 import OpenEyeWhite from '../../assets/open-eye-white.svg';
 import ClosedEyeWhite from '../../assets/closed-eye-white.svg';
 import OpenEyeBlack from '../../assets/open-eye.svg';
 import ClosedEyeBlack from '../../assets/closed-eye.svg';
-import EditWhite from '../../assets/edit-white.svg';
-import EditBlack from '../../assets/edit-black.svg';
 import useIsMobile from '../../hooks/useIsMobile';
 import OpenInOfficePill, { detectOfficeVariant } from '../common/OpenInOfficePill';
 import CopyButton from '../common/CopyButton';
 import ZipIcon from '../../assets/file-icons/zip.svg';
-import { fetchFileNativePath, saveFileContent, downloadSessionFile, downloadSessionZip } from '../../api/coworkApi';
+import AddFileWhite from '../../assets/add-file-white.svg';
+import AddFileBlack from '../../assets/add-file-black.svg';
+import AddFolderWhite from '../../assets/add-folder-white.svg';
+import AddFolderBlack from '../../assets/add-folder-black.svg';
+import FileTreeCreateInput from './FileTreeCreateInput';
+import type { CreatingState } from './FileTreeItem';
+import FileTreeRowMenu, { type AnchorRect } from './FileTreeRowMenu';
+import { fetchFileNativePath, saveFileContent, downloadSessionFile, downloadSessionZip, createSessionFile, createSessionFolder, renameSessionEntry, deleteSessionEntry } from '../../api/coworkApi';
 
 const getLanguageFromFilename = (filename: string) => {
   const ext = filename.split('.').pop()?.toLowerCase();
@@ -79,6 +83,7 @@ const CruxEnvironment = () => {
     truncated,
     loadFileContent,
     setActiveFile,
+    refreshFiles,
   } = useProjectFiles();
 
   // previewToggle holds the user's explicit source/preview choice for ONE file
@@ -91,6 +96,18 @@ const CruxEnvironment = () => {
   const [draftContent, setDraftContent] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [isZipping, setIsZipping] = useState(false);
+  // Explorer tree: lifted expansion + selection, and inline create state.
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [creating, setCreating] = useState<CreatingState | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [renamingNodeId, setRenamingNodeId] = useState<string | null>(null);
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ node: FileSystemNode; anchor: AnchorRect } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<FileSystemNode | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  // A just-created file we want to open straight into the editor (focused).
+  const autoEditPathRef = useRef<string | null>(null);
   const isMobile = useIsMobile();
 
   const isDark = theme === 'dark';
@@ -104,11 +121,31 @@ const CruxEnvironment = () => {
   const isPreviewMode =
     previewToggle && previewToggle.id === activeFile?.id ? previewToggle.value : isMarkdown;
 
-  // Reset edit mode when switching files
+  // Reset edit mode when switching files — EXCEPT for a file we just created,
+  // which opens straight into the editor (focused) so the user can type at once.
   useEffect(() => {
-    setIsEditing(false);
-    setDraftContent('');
+    if (autoEditPathRef.current && activeFile?.id === `file-${autoEditPathRef.current}`) {
+      autoEditPathRef.current = null;
+      setDraftContent(activeFile.content || '');
+      setIsEditing(true);
+    } else {
+      setIsEditing(false);
+      setDraftContent('');
+    }
   }, [activeFile?.id]);
+
+  // Reset tree UI state (expansion/selection/in-progress create) on session switch
+  // — folder ids and selection from another session don't apply here.
+  useEffect(() => {
+    setExpandedIds(new Set());
+    setSelectedNodeId(null);
+    setCreating(null);
+    setCreateError(null);
+    setRenamingNodeId(null);
+    setRenameError(null);
+    setRowMenu(null);
+    setDeleteTarget(null);
+  }, [sessionId]);
 
   // Convert flat FileEntry[] to nested FileSystemNode tree
   const fileTree = useMemo(() => {
@@ -179,7 +216,8 @@ const CruxEnvironment = () => {
     textColor: isDark ? 'text-white' : 'text-black',
   };
 
-  const downloadIcon = isDark ? DownloadWhite : DownloadBlack;
+  const addFileIcon = isDark ? AddFileWhite : AddFileBlack;
+  const addFolderIcon = isDark ? AddFolderWhite : AddFolderBlack;
 
   const getEyeIcon = () => {
     if (isPreviewMode) {
@@ -263,19 +301,6 @@ const CruxEnvironment = () => {
     }
   };
 
-  // Download the currently-open file. Works in cloud mode too — the backend
-  // proxies the bytes from the cloud device, then we save them via the browser.
-  const handleDownloadFile = async () => {
-    if (!sessionId || !activeFile) return;
-    const relPath = activeFile.id.startsWith('file-') ? activeFile.id.slice(5) : null;
-    if (!relPath) return;
-    try {
-      await downloadSessionFile(sessionId, relPath);
-    } catch (err) {
-      console.error('[CruxEnvironment] Failed to download file:', err);
-    }
-  };
-
   // Cloud only: zip the whole workspace (everything the agent created on the
   // cloud device) and download it so the user has a local copy.
   const handleDownloadZip = async () => {
@@ -290,7 +315,305 @@ const CruxEnvironment = () => {
     }
   };
 
-  const editIcon = isDark ? EditWhite : EditBlack;
+  // ── Explorer tree: expansion, selection, and create-in-place ──
+  const handleToggleExpand = (id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  const handleSelectNode = (node: FileSystemNode) => {
+    setSelectedNodeId(node.id);
+  };
+
+  // Where a new file/folder lands, from the current selection (VS Code rule):
+  // selected folder → inside it; selected file → its parent; nothing → root.
+  const targetDir = (): string => {
+    if (!selectedNodeId) return '';
+    if (selectedNodeId.startsWith('folder-')) return selectedNodeId.slice('folder-'.length);
+    if (selectedNodeId.startsWith('file-')) {
+      return selectedNodeId.slice('file-'.length).split('/').slice(0, -1).join('/');
+    }
+    return '';
+  };
+
+  const beginCreate = (type: 'file' | 'folder', parentPathOverride?: string) => {
+    const parentPath = parentPathOverride !== undefined ? parentPathOverride : targetDir();
+    setCreateError(null);
+    setCreating({ type, parentPath });
+    // Open the target folder so the inline input is visible.
+    if (parentPath) setExpandedIds((prev) => new Set(prev).add(`folder-${parentPath}`));
+  };
+
+  const handleCancelCreate = () => {
+    setCreating(null);
+    setCreateError(null);
+  };
+
+  const handleSubmitCreate = async (rawName: string) => {
+    if (!creating || !sessionId) return;
+    const name = rawName.trim().replace(/^[/\\]+|[/\\]+$/g, '');
+    if (!name) { handleCancelCreate(); return; }
+    const fullPath = creating.parentPath ? `${creating.parentPath}/${name}` : name;
+    const isFolder = creating.type === 'folder';
+    const leaf = fullPath.split('/').pop() || fullPath;
+
+    // Only text/code files can be created here — binary types (pdf/office/image)
+    // have no in-app editor, and an empty/invalid one crashes their viewer.
+    if (!isFolder) {
+      const ft = determineFileType(leaf);
+      if (ft !== 'code' && ft !== 'text') {
+        setCreateError('Only text and code files can be created here');
+        return;
+      }
+    }
+
+    setCreateError(null);
+    try {
+      if (isFolder) await createSessionFolder(sessionId, fullPath);
+      else await createSessionFile(sessionId, fullPath);
+      await refreshFiles();
+      setCreating(null);
+      if (isFolder) {
+        setSelectedNodeId(`folder-${fullPath}`);
+        setExpandedIds((prev) => new Set(prev).add(`folder-${fullPath}`));
+      } else {
+        // Open the brand-new file straight into the editor, focused.
+        setSelectedNodeId(`file-${fullPath}`);
+        autoEditPathRef.current = fullPath;
+        setActiveFile({ id: `file-${fullPath}`, name: leaf, type: 'file', fileType: determineFileType(leaf), content: '' });
+      }
+    } catch (err: any) {
+      setCreateError(err?.response?.data?.error || 'Could not create');
+    }
+  };
+
+  // Click the empty area of the Explorer → deselect, so the next create targets
+  // the project root (matches VS Code).
+  const handleTreeBackgroundClick = (e: React.MouseEvent) => {
+    if (e.target === e.currentTarget) setSelectedNodeId(null);
+  };
+
+  const handleBeginRename = (node: FileSystemNode) => {
+    setRenameError(null);
+    setRenamingNodeId(node.id);
+  };
+
+  const handleCancelRename = () => {
+    setRenamingNodeId(null);
+    setRenameError(null);
+  };
+
+  const handleSubmitRename = async (node: FileSystemNode, rawName: string) => {
+    if (!sessionId) return;
+    const newName = rawName.trim();
+    const oldRel = node.id.startsWith('folder-') ? node.id.slice('folder-'.length) : node.id.slice('file-'.length);
+    if (!newName || newName === node.name) { handleCancelRename(); return; }
+    if (/[\\/]/.test(newName)) { setRenameError('Name cannot contain slashes'); return; }
+
+    // File-type rules: an editable file may change its type only to ANOTHER
+    // editable type; a binary file (pdf/office/image) may be renamed but must
+    // keep its extension (changing it could yield an uneditable/crashing file).
+    if (node.type === 'file') {
+      const oldType = determineFileType(node.name);
+      const newType = determineFileType(newName);
+      const oldEditable = oldType === 'code' || oldType === 'text';
+      if (oldEditable) {
+        if (newType !== 'code' && newType !== 'text') {
+          setRenameError('Can only rename to a text or code file');
+          return;
+        }
+      } else {
+        const oldExt = node.name.split('.').pop()?.toLowerCase() || '';
+        const newExt = newName.split('.').pop()?.toLowerCase() || '';
+        if (oldExt !== newExt) {
+          setRenameError("Can't change this file's type — only its name");
+          return;
+        }
+      }
+    }
+
+    const parentDir = oldRel.split('/').slice(0, -1).join('/');
+    const newRel = parentDir ? `${parentDir}/${newName}` : newName;
+    setRenameError(null);
+    try {
+      await renameSessionEntry(sessionId, oldRel, newRel);
+      await refreshFiles();
+      setRenamingNodeId(null);
+      const newId = node.type === 'folder' ? `folder-${newRel}` : `file-${newRel}`;
+      setSelectedNodeId(newId);
+      if (node.type === 'folder') {
+        setExpandedIds((prev) => {
+          if (!prev.has(node.id)) return prev;
+          const next = new Set(prev);
+          next.delete(node.id);
+          next.add(newId);
+          return next;
+        });
+      } else if (activeFile?.id === node.id) {
+        // The open file was renamed — reload it under the new path.
+        loadFileContent(newRel);
+      }
+    } catch (err: any) {
+      setRenameError(err?.response?.data?.error || 'Could not rename');
+    }
+  };
+
+  // ── Row actions menu (kebab) ──
+  const handleOpenMenu = (node: FileSystemNode, anchor: AnchorRect) => {
+    setRowMenu({ node, anchor });
+  };
+
+  // Edit from the menu: open the file (loading its content) straight into the
+  // editor. If it's already open, just flip into edit mode.
+  const handleEditFromMenu = (node: FileSystemNode) => {
+    const rel = node.id.slice('file-'.length);
+    setSelectedNodeId(node.id);
+    if (activeFile?.id === node.id) {
+      handleStartEdit();
+    } else {
+      autoEditPathRef.current = rel;
+      loadFileContent(rel);
+    }
+  };
+
+  const handleDownloadNode = (node: FileSystemNode) => {
+    if (!sessionId) return;
+    const rel = node.id.slice('file-'.length);
+    downloadSessionFile(sessionId, rel).catch((err) => console.error('[CruxEnvironment] download failed:', err));
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || !sessionId) return;
+    setIsDeleting(true);
+    const isFolder = deleteTarget.type === 'folder';
+    const rel = isFolder ? deleteTarget.id.slice('folder-'.length) : deleteTarget.id.slice('file-'.length);
+    try {
+      await deleteSessionEntry(sessionId, rel);
+      await refreshFiles();
+      // Clear the viewer if the open file was deleted (or lived inside a deleted folder).
+      if (activeFile && (activeFile.id === deleteTarget.id || activeFile.id.startsWith(`file-${rel}/`))) {
+        setActiveFile(null);
+        setIsEditing(false);
+        setDraftContent('');
+      }
+      if (selectedNodeId === deleteTarget.id) setSelectedNodeId(null);
+      setDeleteTarget(null);
+    } catch (err) {
+      console.error('[CruxEnvironment] delete failed:', err);
+      setDeleteTarget(null);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const folderPathOf = (node: FileSystemNode): string =>
+    node.id.startsWith('folder-') ? node.id.slice('folder-'.length) : '';
+
+  const isEditableFileNode = (node: FileSystemNode): boolean => {
+    if (node.type !== 'file') return false;
+    const ft = determineFileType(node.name);
+    return ft === 'code' || ft === 'text';
+  };
+
+  // Row actions menu + delete confirmation — both portaled, mounted in each layout.
+  const renderRowMenuAndModal = () => (
+    <>
+      {rowMenu && (
+        <FileTreeRowMenu
+          node={rowMenu.node}
+          anchor={rowMenu.anchor}
+          isEditableFile={isEditableFileNode(rowMenu.node)}
+          onClose={() => setRowMenu(null)}
+          onEdit={() => handleEditFromMenu(rowMenu.node)}
+          onDownload={() => handleDownloadNode(rowMenu.node)}
+          onRename={() => handleBeginRename(rowMenu.node)}
+          onDelete={() => setDeleteTarget(rowMenu.node)}
+          onNewFile={() => beginCreate('file', folderPathOf(rowMenu.node))}
+          onNewFolder={() => beginCreate('folder', folderPathOf(rowMenu.node))}
+        />
+      )}
+      {deleteTarget && createPortal(
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/40" onClick={() => !isDeleting && setDeleteTarget(null)} />
+          <div className="relative z-10 w-full max-w-sm rounded-2xl p-5 bg-white dark:bg-[#212121] border-[0.5px] border-[#C0B6B6]/15 dark:border-[#3E3939]/30 shadow-xl">
+            <p className="text-sm font-semibold font-family-satoshi text-light-text-primary dark:text-white text-center mb-2">
+              Delete "{deleteTarget.name}"?
+            </p>
+            <p className="text-xs font-family-satoshi text-light-text-secondary dark:text-white/60 text-center mb-4">
+              {deleteTarget.type === 'folder'
+                ? 'This permanently deletes the folder and everything inside it.'
+                : 'This permanently deletes the file.'}
+            </p>
+            <div className="flex items-center justify-center gap-3">
+              <button
+                onClick={() => setDeleteTarget(null)}
+                disabled={isDeleting}
+                className="px-4 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmDelete}
+                disabled={isDeleting}
+                className="px-4 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
+              >
+                {isDeleting ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+
+  // Shared props for every FileTreeItem (mobile + desktop).
+  const treeItemProps = {
+    activeFileId: activeFile?.id || null,
+    onSelect: handleNodeSelect,
+    expandedIds,
+    onToggleExpand: handleToggleExpand,
+    selectedNodeId,
+    onSelectNode: handleSelectNode,
+    creating,
+    createError,
+    onSubmitCreate: handleSubmitCreate,
+    onCancelCreate: handleCancelCreate,
+    renamingNodeId,
+    renameError,
+    onOpenMenu: handleOpenMenu,
+    onSubmitRename: handleSubmitRename,
+    onCancelRename: handleCancelRename,
+  };
+
+  const renderNewEntryActions = () => (
+    sessionId ? (
+      <div className="flex items-center gap-2 normal-case">
+        <button onClick={() => beginCreate('file')} title="New File" className="group cursor-pointer">
+          <img src={addFileIcon} alt="New File" className="w-4 h-4 opacity-60 group-hover:opacity-100 transition-opacity" />
+        </button>
+        <button onClick={() => beginCreate('folder')} title="New Folder" className="group cursor-pointer">
+          <img src={addFolderIcon} alt="New Folder" className="w-4 h-4 opacity-60 group-hover:opacity-100 transition-opacity" />
+        </button>
+      </div>
+    ) : null
+  );
+
+  const renderRootCreateInput = () => (
+    creating && creating.parentPath === '' ? (
+      <FileTreeCreateInput
+        type={creating.type}
+        depth={0}
+        error={createError}
+        onSubmit={handleSubmitCreate}
+        onCancel={handleCancelCreate}
+      />
+    ) : null
+  );
+
 
   // Header actions: while editing, swap the copy/download/edit row for
   // Save + Cancel. Shared between desktop and mobile headers.
@@ -301,7 +624,7 @@ const CruxEnvironment = () => {
           <button
             onClick={handleCancelEdit}
             disabled={isSaving}
-            className={`text-xs px-2 py-0.5 rounded ${colors.textColor} opacity-60 hover:opacity-100 transition-opacity cursor-pointer disabled:opacity-30`}
+            className="px-3 py-1 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
             title="Discard changes"
           >
             Cancel
@@ -309,7 +632,7 @@ const CruxEnvironment = () => {
           <button
             onClick={handleSaveEdit}
             disabled={isSaving}
-            className="text-xs px-2 py-0.5 rounded bg-[#C96442] text-white hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+            className="px-3 py-1 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-[#C96442] text-[#C96442] hover:bg-[#C96442]/10"
             title="Save changes"
           >
             {isSaving ? 'Saving…' : 'Save'}
@@ -317,16 +640,8 @@ const CruxEnvironment = () => {
         </>
       );
     }
-    if (!isEditable) return null;
-    return (
-      <button onClick={handleStartEdit} className="group cursor-pointer" title="Edit file">
-        <img
-          src={editIcon}
-          alt="Edit"
-          className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity"
-        />
-      </button>
-    );
+    // Edit is triggered from the row's actions menu now, not the header.
+    return null;
   };
 
   // File viewer content (shared between mobile and desktop)
@@ -454,11 +769,6 @@ const CruxEnvironment = () => {
                 <CopyButton text={activeFile!.content || ''} />
               )}
 
-              {!isEditing && (
-                <button onClick={handleDownloadFile} className="group" title="Download">
-                  <img src={downloadIcon} alt="Download" className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity cursor-pointer" />
-                </button>
-              )}
 
               {renderEditControls()}
 
@@ -495,13 +805,17 @@ const CruxEnvironment = () => {
         </div>
 
         {/* Explorer header */}
-        <div className={`h-8.75 shrink-0 px-4 flex items-center text-xs font-bold tracking-wider ${colors.explorerBg} ${colors.textColor} opacity-80 uppercase border-b-[0.5px] ${colors.borderColor}`}>
-          <img src={FileExplorerIcon} alt="" className="w-5 h-5 mr-2" />
-          {isFolderMode ? 'Project Files' : 'Explorer'}
+        <div className={`h-8.75 shrink-0 px-4 flex items-center justify-between text-xs font-bold tracking-wider ${colors.explorerBg} ${colors.textColor} uppercase border-b-[0.5px] ${colors.borderColor}`}>
+          <div className="flex items-center opacity-80">
+            <img src={FileExplorerIcon} alt="" className="w-5 h-5 mr-2" />
+            {isFolderMode ? 'Project Files' : 'Explorer'}
+          </div>
+          {renderNewEntryActions()}
         </div>
 
         {/* File tree */}
-        <div className={`flex-1 overflow-y-auto py-2 custom-scrollbar ${colors.sidebarBg}`}>
+        <div className={`flex-1 overflow-y-auto py-2 custom-scrollbar ${colors.sidebarBg}`} onClick={handleTreeBackgroundClick}>
+          {renderRootCreateInput()}
           {isLoading && !hasFiles ? (
             <div className="flex flex-col items-center justify-center h-full">
               <div className="animate-spin w-5 h-5 border-2 border-gray-300 border-t-gray-600 dark:border-gray-600 dark:border-t-gray-300 rounded-full"></div>
@@ -509,21 +823,18 @@ const CruxEnvironment = () => {
             </div>
           ) : hasFiles ? (
             fileTree.map((node) => (
-              <FileTreeItem
-                key={node.id}
-                node={node}
-                activeFileId={activeFile?.id || null}
-                onSelect={handleNodeSelect}
-              />
+              <FileTreeItem key={node.id} node={node} {...treeItemProps} />
             ))
-          ) : (
+          ) : !creating ? (
             <div className="flex flex-col items-center justify-center h-full px-4">
               <span className="text-[#808080] text-xs text-center italic">
                 No files yet
               </span>
             </div>
-          )}
+          ) : null}
         </div>
+
+        {renderRowMenuAndModal()}
 
         {/* Bottom strip */}
         <div className={`h-7.5 shrink-0 flex items-center justify-between px-4 ${colors.bottomStrip} border-t-[0.5px] ${colors.borderColor}`}>
@@ -565,12 +876,16 @@ const CruxEnvironment = () => {
 
         {/* Left: Explorer */}
         <div className={`w-50 flex flex-col shrink-0 ${colors.sidebarBg} border-r-[0.5px] ${colors.borderColor}`}>
-          <div className={`h-8.75 shrink-0 px-4 flex items-center text-xs font-bold tracking-wider ${colors.explorerBg} ${colors.textColor} opacity-80 uppercase border-b-[0.5px] ${colors.borderColor}`}>
-            <img src={FileExplorerIcon} alt="" className="w-5 h-5 mr-2" />
-            {isFolderMode ? 'Project Files' : 'Explorer'}
+          <div className={`h-8.75 shrink-0 px-4 flex items-center justify-between text-xs font-bold tracking-wider ${colors.explorerBg} ${colors.textColor} uppercase border-b-[0.5px] ${colors.borderColor}`}>
+            <div className="flex items-center opacity-80">
+              <img src={FileExplorerIcon} alt="" className="w-5 h-5 mr-2" />
+              {isFolderMode ? 'Project Files' : 'Explorer'}
+            </div>
+            {renderNewEntryActions()}
           </div>
 
-          <div className="flex-1 overflow-y-auto py-2 custom-scrollbar">
+          <div className="flex-1 overflow-y-auto py-2 custom-scrollbar" onClick={handleTreeBackgroundClick}>
+            {renderRootCreateInput()}
             {isLoading && !hasFiles ? (
               <div className="flex flex-col items-center justify-center h-full">
                 <div className="animate-spin w-5 h-5 border-2 border-gray-300 border-t-gray-600 dark:border-gray-600 dark:border-t-gray-300 rounded-full"></div>
@@ -578,20 +893,15 @@ const CruxEnvironment = () => {
               </div>
             ) : hasFiles ? (
               fileTree.map((node) => (
-                <FileTreeItem
-                  key={node.id}
-                  node={node}
-                  activeFileId={activeFile?.id || null}
-                  onSelect={handleNodeSelect}
-                />
+                <FileTreeItem key={node.id} node={node} {...treeItemProps} />
               ))
-            ) : (
+            ) : !creating ? (
               <div className="flex flex-col items-center justify-center h-full px-4">
                 <span className="text-[#808080] text-xs text-center italic">
                   No files yet
                 </span>
               </div>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -627,11 +937,6 @@ const CruxEnvironment = () => {
                   <CopyButton text={activeFile!.content || ''} />
                 )}
 
-                {!isEditing && (
-                  <button onClick={handleDownloadFile} className="group" title="Download">
-                    <img src={downloadIcon} alt="Download" className="w-4 h-4 opacity-50 group-hover:opacity-100 transition-opacity cursor-pointer" />
-                  </button>
-                )}
 
                 {renderEditControls()}
               </div>
@@ -645,6 +950,8 @@ const CruxEnvironment = () => {
 
         </div>
       </div>
+
+      {renderRowMenuAndModal()}
 
       {/* 3. BOTTOM STRIP */}
       <div className={`h-7.5 shrink-0 flex items-center justify-between px-4 ${colors.bottomStrip} border-t-[0.5px] ${colors.borderColor}`}>
