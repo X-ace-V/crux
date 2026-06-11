@@ -31,9 +31,52 @@ const pendingDesktop = new Map<string, PendingDesktopChat>();
 // turn (the live events already rendered it) — it only closes out the turn.
 const liveStreamedRequests = new Set<string>();
 
+// Desktop: if the cloud stops sending events/reply for a turn (it went offline
+// mid-response), the chat spinner would otherwise hang forever. A heartbeat
+// timeout — re-armed on every forwarded event — surfaces a disconnect error and
+// ends the turn. Long but bounded, so a legitimately slow turn won't false-trip.
+const PENDING_IDLE_TIMEOUT_MS = 180_000;
+const pendingTimers = new Map<string, NodeJS.Timeout>();
+
+const clearPendingTimeout = (requestId: string): void => {
+  const t = pendingTimers.get(requestId);
+  if (t) { clearTimeout(t); pendingTimers.delete(requestId); }
+};
+
+const failPendingChat = (requestId: string): void => {
+  clearPendingTimeout(requestId);
+  const pending = pendingDesktop.get(requestId);
+  if (!pending) return;
+  pendingDesktop.delete(requestId);
+  liveStreamedRequests.delete(requestId);
+  log.warn(`remote chat ${requestId} idle-timed-out — assuming the cloud disconnected`);
+  sendSSE('error', {
+    sessionId: pending.sessionId,
+    message: 'Crux Cloud disconnected. The response did not complete. Start your cloud device and try again.',
+  });
+  sendSSE('session_idle', { idle: true, sessionId: pending.sessionId });
+};
+
+/** (Re)arm the idle timeout for an in-flight turn — only while it's still pending. */
+const armPendingTimeout = (requestId: string): void => {
+  if (!pendingDesktop.has(requestId)) return;
+  clearPendingTimeout(requestId);
+  const t = setTimeout(() => failPendingChat(requestId), PENDING_IDLE_TIMEOUT_MS);
+  t.unref?.();
+  pendingTimers.set(requestId, t);
+};
+
 /** Desktop: remember a relayed turn so the matching reply can be rendered. */
 export const registerPendingCloudChat = (requestId: string, info: PendingDesktopChat): void => {
   pendingDesktop.set(requestId, info);
+  armPendingTimeout(requestId);
+};
+
+/** Desktop: abandon a pending turn (e.g. the relay never delivered) — no error. */
+export const cancelPendingCloudChat = (requestId: string): void => {
+  clearPendingTimeout(requestId);
+  pendingDesktop.delete(requestId);
+  liveStreamedRequests.delete(requestId);
 };
 
 /**
@@ -51,7 +94,10 @@ export const handleRemoteChatEventOnDesktop = (data: {
   data?: unknown;
 }): void => {
   if (!data?.eventType) return;
-  if (data.requestId) liveStreamedRequests.add(data.requestId);
+  if (data.requestId) {
+    liveStreamedRequests.add(data.requestId);
+    armPendingTimeout(data.requestId); // heartbeat: the turn is still alive
+  }
   sendSSE(data.eventType, (data.data ?? {}) as unknown);
 };
 
@@ -96,6 +142,7 @@ export const handleRemoteChatReplyOnDesktop = async (data: {
 }): Promise<void> => {
   const pending = pendingDesktop.get(data.requestId);
   pendingDesktop.delete(data.requestId);
+  clearPendingTimeout(data.requestId);
   // Did live events already render this turn? If so we skip synthesis and only
   // close it out — the cloud's session_idle is the single event NOT forwarded
   // (its pendingCloud entry is cleared just before that event fires).

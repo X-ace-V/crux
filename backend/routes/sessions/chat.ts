@@ -2,7 +2,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { globalState } from '../../state.js';
 import { sendSSE } from '../../services/sse.js';
-import { relayChatToCloud, registerPendingCloudChat } from '../../services/cloud/remoteChatRelay.js';
+import { relayChatToCloud, registerPendingCloudChat, cancelPendingCloudChat } from '../../services/cloud/remoteChatRelay.js';
 import {
   getSession,
   createSession,
@@ -276,6 +276,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       registerPendingCloudChat(requestId, { sessionId, assistantMessageId, username: chatSlug || '' });
       const { delivered, reason } = await relayChatToCloud({ requestId, sessionId, message, model, provider, images });
       if (!delivered) {
+        cancelPendingCloudChat(requestId);
         sendSSE('error', {
           sessionId,
           message: reason === 'cloud-offline'
