@@ -1132,6 +1132,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         direction={menuDirection}
         selectedImageModel={selectedImageModel}
         onSelectImageModel={setSelectedImageModel}
+        selectedTtsVoice={liveActive && liveAssist ? liveAssist.ttsVoice : undefined}
+        onSelectTtsVoice={liveActive && liveAssist ? liveAssist.setTtsVoice : undefined}
       />
 
       {effortConfig && (

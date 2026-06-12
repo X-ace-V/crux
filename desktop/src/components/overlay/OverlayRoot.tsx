@@ -213,6 +213,15 @@ const OverlayRoot = () => {
         maxRight = Math.max(maxRight, r.right);
         maxBottom = Math.max(maxBottom, r.bottom);
       });
+      // Hover submenus (model list, TTS voices) portal to <body> — outside
+      // the cluster — and open to the RIGHT of the menu. Measure them too or
+      // the content-sized window clips them at its old right edge.
+      document.querySelectorAll('[data-overlay-submenu]').forEach((node) => {
+        const r = (node as HTMLElement).getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) return;
+        maxRight = Math.max(maxRight, r.right);
+        maxBottom = Math.max(maxBottom, r.bottom);
+      });
       const w = Math.ceil(maxRight) + 8;
       const h = Math.ceil(maxBottom) + 8;
       if (w > 1 && h > 1) window.electronAPI?.resizeOverlayToContent?.(w, h);

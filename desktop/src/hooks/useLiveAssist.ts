@@ -19,6 +19,7 @@ import { isLiveAssistProvider, type LiveAssistProviderId } from '../lib/liveAssi
 import { ScreenCaptureLoop } from '../lib/screenCaptureLoop';
 import { compositeAnnotations, type AnnotationsPayload } from '../lib/annotationRender';
 import { TtsPlayer } from '../lib/ttsPlayer';
+import { DEFAULT_TTS_VOICE, isKnownTtsVoice } from '../lib/ttsVoices';
 import { fetchProviders } from '../api/coworkApi';
 import { extractErrorMessage } from '../utils/errors';
 import {
@@ -34,6 +35,7 @@ import type { Message } from '../types/chat';
 
 const CURSOR_LOCK_STORAGE_KEY = 'la_cursor_locked';
 const TTS_STORAGE_KEY = 'la_tts_enabled';
+const TTS_VOICE_STORAGE_KEY = 'la_tts_voice';
 
 export type LiveAssistState = 'idle' | 'connecting' | 'listening' | 'thinking' | 'reconnecting' | 'stopped';
 export type ResolvedSource = 'user-pref' | 'main-agent-mirror' | 'auto-cheapest' | 'only-key';
@@ -129,6 +131,10 @@ export interface UseLiveAssistReturn {
   ttsEnabled: boolean;
   /** Flip voice responses on/off. Persisted per user; cuts playback on off. */
   toggleTts: () => void;
+  /** Active Aura voice id (defaults to DEFAULT_TTS_VOICE). */
+  ttsVoice: string;
+  /** Pick an Aura voice. Persisted per user; applies from the next reply. */
+  setTtsVoice: (voiceId: string) => void;
   start: () => Promise<void>;
   stop: () => Promise<void>;
   toggle: () => Promise<void>;
@@ -202,14 +208,33 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const [ttsEnabled, setTtsEnabled] = useState<boolean>(() => getUserStorage(TTS_STORAGE_KEY) === '1');
   const ttsEnabledRef = useRef(ttsEnabled);
   ttsEnabledRef.current = ttsEnabled;
+  const readStoredVoice = (): string => {
+    const v = getUserStorage(TTS_VOICE_STORAGE_KEY) || '';
+    return isKnownTtsVoice(v) ? v : DEFAULT_TTS_VOICE;
+  };
+  const [ttsVoice, setTtsVoiceState] = useState<string>(readStoredVoice);
+  const ttsVoiceRef = useRef(ttsVoice);
+  ttsVoiceRef.current = ttsVoice;
   useEffect(() => {
     const refresh = () => {
       const v = getUserStorage(TTS_STORAGE_KEY) === '1';
       setTtsEnabled(v);
       ttsEnabledRef.current = v;
+      const voice = readStoredVoice();
+      setTtsVoiceState(voice);
+      ttsVoiceRef.current = voice;
     };
     window.addEventListener('user-storage-ready', refresh);
     return () => window.removeEventListener('user-storage-ready', refresh);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const setTtsVoice = useCallback((voiceId: string): void => {
+    const voice = isKnownTtsVoice(voiceId) ? voiceId : DEFAULT_TTS_VOICE;
+    setTtsVoiceState(voice);
+    ttsVoiceRef.current = voice;
+    setUserStorage(TTS_VOICE_STORAGE_KEY, voice);
+    clientRef.current?.setTtsVoice(voice);
   }, []);
 
   const playerRef = useRef<TtsPlayer | null>(null);
@@ -661,8 +686,9 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
       captureSystemAudio: Boolean(startRes.hasLoopback),
       mainAgentProviderId,
     });
-    // Push the persisted voice preference so the session starts with it.
+    // Push the persisted voice preferences so the session starts with them.
     client.setTts(ttsEnabledRef.current);
+    client.setTtsVoice(ttsVoiceRef.current);
 
     // Bring up the 1 fps screen-capture loop. Frames only ship when their
     // perceptual hash changes meaningfully. Backend caches one frame and
@@ -904,7 +930,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     newSession, resumeSession, listSessions, deleteSession,
     sendTypedMessage, toggleAudioPause, toggleBubbleHidden,
     clearAnnotations, isMarkingScreen,
-    ttsEnabled, toggleTts,
+    ttsEnabled, toggleTts, ttsVoice, setTtsVoice,
     dismissError, refreshKeyAvailability,
   };
 };

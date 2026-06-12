@@ -231,6 +231,11 @@ export class LiveAssistClient {
     this.sendJson({ type: 'set-tts', enabled });
   }
 
+  /** Aura voice pick from the model menu. Sent on connect and on change. */
+  setTtsVoice(voice: string): void {
+    this.sendJson({ type: 'set-tts-voice', voice });
+  }
+
   /** Barge-in: user spoke over the assistant's voice — kill server-side
    *  synthesis (local playback is stopped by the caller). */
   ttsInterrupt(): void {

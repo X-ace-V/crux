@@ -4,6 +4,8 @@ import { MODEL_PROVIDERS, displayModelName, GROUP_LABELS, getModelGroup, getAvai
 import type { SelectedModel } from '../../types/cowork';
 
 import ImageGenWhite from '../../assets/image-gen-white.svg';
+import DeepgramIcon from '../../assets/deepgram.svg';
+import { TTS_VOICES, DEFAULT_TTS_VOICE } from '../../lib/ttsVoices';
 
 interface OverlayModelMenuProps {
   isOpen: boolean;
@@ -25,6 +27,13 @@ interface OverlayModelMenuProps {
   defaultModelByProvider?: Record<string, string>;
   /** Optional: extra "Use default" entry below the model list. */
   onClearSelection?: () => void;
+  /**
+   * Live Assist only: render a Deepgram entry whose hover submenu lists the
+   * Aura TTS voices. selectedTtsVoice gets the highlight; picking one calls
+   * onSelectTtsVoice.
+   */
+  selectedTtsVoice?: string | null;
+  onSelectTtsVoice?: (voiceId: string) => void;
 }
 
 const OverlayModelMenu = ({
@@ -38,6 +47,8 @@ const OverlayModelMenu = ({
   selectedImageModel,
   onSelectImageModel,
   customProviders,
+  selectedTtsVoice,
+  onSelectTtsVoice,
 }: OverlayModelMenuProps) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [hoveredProvider, setHoveredProvider] = useState<string | null>(null);
@@ -69,13 +80,13 @@ const OverlayModelMenu = ({
       zIndex: 10003,
     };
 
-    // Horizontal: right if space, otherwise left
-    const spaceRight = window.innerWidth - menuRect.right;
-    if (spaceRight >= 192 + gap) {
-      style.left = menuRect.right + gap;
-    } else {
-      style.left = Math.max(edgePad, menuRect.left - 192 - gap);
-    }
+    // Horizontal: ALWAYS to the right of the menu. In the content-sized
+    // overlay window the window itself grows to fit (OverlayRoot measures
+    // [data-overlay-submenu] portals), so "no space on the right" is never
+    // true in practice — flipping left only made submenus cover the menu.
+    // Clamp against the physical screen as the one real limit.
+    const screenW = window.screen?.availWidth || window.innerWidth;
+    style.left = Math.min(menuRect.right + gap, screenW - 192 - edgePad);
 
     // Vertical: bottom-align with hovered row, but never overlap the title bar
     const titleBarHeight = 40;
@@ -119,6 +130,9 @@ const OverlayModelMenu = ({
   // Image-gen submenu only makes sense in normal mode.
   const imageGenOptions = customProviders ? [] : getAvailableImageGenOptions(availableProviderIds || []);
   const showImageGenSelector = imageGenOptions.length >= 2 && !!onSelectImageModel;
+  // Voice submenu (Live Assist): Deepgram entry listing the Aura TTS voices.
+  const showTtsVoiceSelector = !!onSelectTtsVoice;
+  const activeTtsVoice = selectedTtsVoice || DEFAULT_TTS_VOICE;
 
   const menuWidth = 176; // w-44 = 11rem = 176px
   const clampedLeft = Math.min(anchorRect.left, window.innerWidth - menuWidth - 8);
@@ -152,8 +166,10 @@ const OverlayModelMenu = ({
     );
   }
 
-  // Single provider with models: show model list directly
-  const singleProvider = filteredProviders.length === 1 ? filteredProviders[0] : null;
+  // Single provider with models: show model list directly. Skipped when the
+  // voice selector is on — the provider-list layout is needed for the
+  // Deepgram entry, and it handles a single provider fine via hover.
+  const singleProvider = filteredProviders.length === 1 && !showTtsVoiceSelector ? filteredProviders[0] : null;
   if (singleProvider && singleProvider.models && singleProvider.models.length > 0) {
     return (
       <>
@@ -205,12 +221,13 @@ const OverlayModelMenu = ({
 
   // Multiple providers: show provider list with hover sub-menus (portal for sub-menu)
   const isHoveringImageGen = hoveredProvider === '__image_gen__';
-  const hoveredProviderData = (hoveredProvider && !isHoveringImageGen)
+  const isHoveringTtsVoice = hoveredProvider === '__tts_voice__';
+  const hoveredProviderData = (hoveredProvider && !isHoveringImageGen && !isHoveringTtsVoice)
     ? filteredProviders.find(p => p.id === hoveredProvider)
     : null;
   const showSubMenu = hoveredProviderData?.models && hoveredProviderData.models.length > 0;
 
-  const subMenuPortal = (showSubMenu || isHoveringImageGen) ? createPortal(
+  const subMenuPortal = (showSubMenu || isHoveringImageGen || isHoveringTtsVoice) ? createPortal(
     <div
       data-overlay-submenu
       data-overlay-interactive
@@ -220,10 +237,38 @@ const OverlayModelMenu = ({
         overlay-frost
         border border-white/20 overflow-y-auto custom-scrollbar
       "
-      onMouseEnter={() => keepHover(isHoveringImageGen ? '__image_gen__' : hoveredProviderData!.id)}
+      onMouseEnter={() => keepHover(isHoveringImageGen ? '__image_gen__' : isHoveringTtsVoice ? '__tts_voice__' : hoveredProviderData!.id)}
       onMouseLeave={clearHoverWithDelay}
     >
-      {isHoveringImageGen ? (
+      {isHoveringTtsVoice ? (
+        TTS_VOICES.map((voice) => {
+          const isSelected = activeTtsVoice === voice.id;
+          const isDefault = voice.id === DEFAULT_TTS_VOICE;
+          return (
+            <button
+              key={voice.id}
+              onClick={() => {
+                onSelectTtsVoice?.(voice.id);
+                onClose();
+              }}
+              className={`
+                w-full px-2 py-1.5 rounded-lg text-left font-family-satoshi transition-colors cursor-pointer
+                ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
+              `}
+            >
+              <div className="flex items-center gap-1">
+                <span className="flex-1 truncate text-xs">{voice.name}{isDefault ? ' ★' : ''}</span>
+                {isSelected && (
+                  <svg className="w-3 h-3 shrink-0 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                  </svg>
+                )}
+              </div>
+              <div className="text-[9px] text-white/45 truncate">{voice.tagline}</div>
+            </button>
+          );
+        })
+      ) : isHoveringImageGen ? (
         imageGenOptions.map((opt) => {
           const isSelected = selectedImageModel === opt.id;
           return (
@@ -326,6 +371,28 @@ const OverlayModelMenu = ({
           </div>
         );
       })}
+
+      {/* Voice entry (Live Assist) — Deepgram Aura voices for spoken replies */}
+      {showTtsVoiceSelector && (
+        <div
+          className="relative"
+          onMouseEnter={(e) => handleProviderHover('__tts_voice__', e)}
+          onMouseLeave={clearHoverWithDelay}
+        >
+          <button
+            className={`
+              w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
+              text-white hover:bg-white/10 cursor-pointer
+            `}
+          >
+            <img src={DeepgramIcon} alt="Deepgram" className="w-4 h-4 rounded" />
+            <span className="flex-1 text-left">Voice</span>
+            <svg className="w-3 h-3 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
+      )}
 
       {/* Image Gen entry */}
       {showImageGenSelector && (
