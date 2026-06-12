@@ -33,7 +33,9 @@ import {
   getMCPAuthConfig,
   hasGoogleWorkspaceCredentials,
   getGoogleWorkspaceCredentialPaths,
+  isCloudCapableConnector,
 } from '../services/mcp/mcpAuth.js';
+import { isCloudDevice } from '../config/deviceKind.js';
 import {
   markConnectorConnected,
   getConnectorAuthData,
@@ -660,6 +662,13 @@ const handleMcpCommand = async (
   const authConfig = getMCPAuthConfig(mcpId);
   if (!authConfig) {
     await adapter.sendTextMessage(msg.channelUserId, `MCP "${mcpId}" not found. Try /mcp list.`);
+    return;
+  }
+
+  // Machine-bound connectors (computer-use, Chrome) can't run on the cloud
+  // device that serves channels 24/7 — they only work on your desktop.
+  if (isCloudDevice() && !isCloudCapableConnector(mcpId)) {
+    await adapter.sendTextMessage(msg.channelUserId, `*${authConfig.name}* only works on your desktop, not the cloud device.`);
     return;
   }
 

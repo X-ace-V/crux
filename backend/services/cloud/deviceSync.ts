@@ -23,6 +23,7 @@ import path from 'path';
 import { CRUX_DATA_DIR, getUserPaths } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 import { getModelsSnapshot, replaceAllProviderKeys } from '../storage/apiKeys.js';
+import { getConnectorsSnapshot, applyConnectorsSnapshot } from '../mcp/connectors.js';
 import { HOSTED_URL } from '../../config/hostedUrl.js';
 import { getBootstrapToken } from '../../auth/localTokenValidator.js';
 import {
@@ -118,6 +119,7 @@ export const createCloudPairing = async (username: string): Promise<CreatedPairi
     syncSecret: pendingSecret,
     models: getModelsSnapshot(username),
     configVersion: Date.now(),
+    connectors: await getConnectorsSnapshot(username),
   };
   const payloadCiphertext = encryptWithKey(deriveKeyFromCode(code), JSON.stringify(payload));
 
@@ -215,6 +217,7 @@ const pushConfigSnapshot = async (username: string): Promise<void> => {
     v: 1,
     models: getModelsSnapshot(username),
     version: Date.now(),
+    connectors: await getConnectorsSnapshot(username),
   };
   const ciphertext = encryptWithKey(syncSecretToKey(state.syncSecret), JSON.stringify(payload));
 
@@ -226,16 +229,18 @@ const pushConfigSnapshot = async (username: string): Promise<void> => {
   if (!response.ok) {
     throw new Error(`config push returned ${response.status}`);
   }
-  log.info(`config snapshot pushed for ${username} (v${payload.version})`);
+  log.info(`config snapshot pushed for ${username} (v${payload.version}, ${payload.connectors?.length ?? 0} connector(s))`);
 };
 
 /**
- * Debounced key-change hook — registered as the apiKeys change listener on
- * desktop. Saving three keys in a row produces one push. Failures are logged
- * and dropped: the next change (or the catch-up snapshot the cloud pulls on
- * its next connect) repairs any gap.
+ * Debounced "config changed, push to the cloud device" hook. Coalesces a burst
+ * of changes (several keys saved, or a connector connect that writes a row then
+ * marks it connected) into one full-snapshot push. The snapshot always carries
+ * BOTH API keys and connectors, so either kind of change re-pushes the current
+ * truth. Failures are logged and dropped: the next change (or the catch-up
+ * snapshot the cloud pulls on its next connect) repairs any gap.
  */
-export const notifyApiKeysChanged = (username?: string): void => {
+const scheduleConfigPush = (username?: string): void => {
   if (!username) return;
   const existing = pushTimers.get(username);
   if (existing) clearTimeout(existing);
@@ -246,6 +251,18 @@ export const notifyApiKeysChanged = (username?: string): void => {
   timer.unref?.();
   pushTimers.set(username, timer);
 };
+
+/** Registered as the apiKeys change listener on desktop. */
+export const notifyApiKeysChanged = (username?: string): void => scheduleConfigPush(username);
+
+/**
+ * Called whenever the desktop's MCP connector state changes (OAuth token
+ * arrives, connect / disconnect, custom MCP add / update / remove). Pushes the
+ * fresh connector snapshot to the cloud device so "connect once, works on both"
+ * holds. No-op on the cloud device and for users who never paired a cloud
+ * device (pushConfigSnapshot self-guards on the active sync secret).
+ */
+export const notifyConnectorsChanged = (username?: string): void => scheduleConfigPush(username);
 
 // ── Cloud: apply received snapshots ──
 
@@ -288,4 +305,13 @@ export const applyConfigSync = (data: { ciphertext?: unknown; version?: unknown 
   saveCloudDeviceState({ ...state, lastConfigVersion: version });
   log.info(`config_sync v${version} applied for ${state.slug} (${Object.keys(payload.models).length} provider(s))`);
   opsLog(`API keys synced from desktop (${Object.keys(payload.models).length} provider(s))`);
+
+  // Connectors (config + creds) ride the same envelope. Best-effort + async —
+  // a failure here never blocks the (already-applied) API-key sync; the next
+  // push or reconnect catch-up repairs it.
+  if (Array.isArray(payload.connectors)) {
+    applyConnectorsSnapshot(state.slug, payload.connectors)
+      .then(() => opsLog(`connectors synced from desktop (${payload.connectors!.length})`))
+      .catch((err) => log.warn(`connector sync apply failed: ${errMsg(err)}`));
+  }
 };

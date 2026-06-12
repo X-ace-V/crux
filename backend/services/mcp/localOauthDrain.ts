@@ -20,6 +20,7 @@
 
 import { runWithUserDb } from '../storage/database.js';
 import { saveConnectorAuthData, markConnectorConnected } from './connectors.js';
+import { notifyConnectorsChanged } from '../cloud/deviceSync.js';
 import { onBootstrapTokenChange } from '../../auth/localTokenValidator.js';
 import { verifyLocalToken } from '../../auth/jwtKeys.js';
 import { HOSTED_URL } from '../../config/hostedUrl.js';
@@ -45,6 +46,8 @@ const persistDelivery = async (slug: string, userId: string, delivery: DeliveryE
     await saveConnectorAuthData(userId, delivery.mcpId, delivery.payload);
     await markConnectorConnected(userId, delivery.mcpId, delivery.accountEmail ?? undefined);
   });
+  // Mirror the freshly-stored connector to the paired cloud device.
+  notifyConnectorsChanged(slug);
   log.info(`stored OAuth delivery for ${delivery.mcpId} (user ${slug})`);
 };
 

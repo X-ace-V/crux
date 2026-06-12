@@ -93,6 +93,9 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     authType: 'none',
     type: 'remote',
     requiresExtension: true,
+    // Drives the user's logged-in Chrome via the desktop extension bridge —
+    // there is no extension to talk to from a headless cloud container.
+    localOnly: true,
     setupInstructions: 'Install and open the Chrome extension to control your logged-in Chrome browser.',
   },
   {
@@ -130,6 +133,9 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     name: 'Computer Use',
     authType: 'none',
     type: 'local',
+    // Controls the user's physical mouse/keyboard/screen. On a cloud container
+    // it would drive the container, not the user's PC — so never sync/run there.
+    localOnly: true,
     // Self-contained nut.js (mouse/keyboard) + sharp (screenshots) MCP server.
     // Launched via dist/start.cjs like google-workspace (bytecode in packaged,
     // plain CJS in dev); native addons stay in node_modules
@@ -211,6 +217,9 @@ const toRuntimeMcpAuthConfig = (customMcpConfig: CustomMCPConfig): MCPAuthConfig
     clientSecret: customMcpConfig.clientSecret,
     command: customMcpConfig.command,
     env: customMcpConfig.env,
+    // A custom stdio MCP runs an arbitrary binary on the user's machine — the
+    // cloud container won't have it. Remote (URL) custom MCPs are cloud-capable.
+    localOnly: customMcpConfig.type === 'local',
   };
 };
 
@@ -243,6 +252,49 @@ export const MCP_AUTH_CONFIGS = new Proxy({} as Record<string, MCPAuthConfig>, {
 
 export const getMCPAuthConfig = (mcpId: string): MCPAuthConfig | null => {
   return runtimeMcpAuthConfigs[mcpId] || null;
+};
+
+// Connectors that physically belong on the desktop and must never sync to or
+// run on the cloud device — independent of the (lazily-loaded) runtime config,
+// so the gate is correct even before a custom MCP is registered in memory.
+const HARD_LOCAL_ONLY_IDS = new Set(['computer-use', 'chrome-browser']);
+
+/**
+ * Whether a connector can run on the cloud device. False for machine-bound
+ * connectors (computer-use, Chrome extension, local-stdio custom MCPs); true
+ * for everything remote/credential-based (GitHub, Notion, Canva, Google, …).
+ * Single source of truth used by the sync snapshot, the connect guards, and
+ * the channel /mcp command.
+ */
+export const isCloudCapableConnector = (mcpId: string): boolean => {
+  if (HARD_LOCAL_ONLY_IDS.has(mcpId)) return false;
+  const cfg = runtimeMcpAuthConfigs[mcpId];
+  if (!cfg) return false;
+  if (cfg.localOnly) return false;
+  if (cfg.requiresExtension) return false;
+  return true;
+};
+
+/**
+ * Persist a custom MCP definition received from the desktop via config sync
+ * (cloud device only). Writes the per-user store and registers it in the
+ * runtime map so getMCPAuthConfig() resolves it when a chat connects.
+ */
+export const upsertSyncedCustomMCP = (username: string, def: CustomMCPConfig): void => {
+  const stored = loadStoredCustomMCPs(username);
+  stored[def.id] = def;
+  saveStoredCustomMCPs(username, stored);
+  runtimeMcpAuthConfigs[def.id] = toRuntimeMcpAuthConfig(def);
+};
+
+/** Drop a custom MCP definition the desktop no longer has (cloud apply). */
+export const removeSyncedCustomMCP = (username: string, id: string): void => {
+  const stored = loadStoredCustomMCPs(username);
+  if (stored[id]) {
+    delete stored[id];
+    saveStoredCustomMCPs(username, stored);
+  }
+  delete runtimeMcpAuthConfigs[id];
 };
 
 export const getAllMCPConfigs = (): Record<string, MCPAuthConfig> => runtimeMcpAuthConfigs;

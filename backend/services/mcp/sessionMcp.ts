@@ -8,7 +8,8 @@
 // and the "you now have these tools" agent notification all live here.
 
 import type { SessionState } from '../../state.js';
-import { getMCPAuthConfig } from './mcpAuth.js';
+import { getMCPAuthConfig, isCloudCapableConnector } from './mcpAuth.js';
+import { isCloudDevice } from '../../config/deviceKind.js';
 import {
   buildChromeBrowserConnectedPrompt,
   connectChromeBrowserMcpForSession,
@@ -109,6 +110,14 @@ export async function reconcileActiveMcps(sessionState: SessionState, requestedM
 
 export async function connectMcpIfNeeded(sessionState: SessionState, mcpId: string): Promise<void> {
   if (!sessionState.client) return;
+
+  // Machine-bound connectors (computer-use, Chrome) only work on the desktop.
+  // On the cloud device, skip silently so a selection carried over from the
+  // desktop UI never tries to spawn them in the headless container.
+  if (isCloudDevice() && !isCloudCapableConnector(mcpId)) {
+    log.info(`Skipping ${mcpId} on cloud device (machine-bound, desktop-only)`);
+    return;
+  }
 
   if (sessionState.connectedMcpIds.has(mcpId)) {
     log.debug(`MCP ${mcpId} already connected, reusing`);

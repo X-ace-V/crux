@@ -25,6 +25,7 @@ import { HOSTED_URL } from '../../config/hostedUrl.js';
 import { setBootstrapToken } from '../../auth/localTokenValidator.js';
 import { verifyLocalToken } from '../../auth/jwtKeys.js';
 import { replaceAllProviderKeys } from '../storage/apiKeys.js';
+import { applyConnectorsSnapshot } from '../mcp/connectors.js';
 import {
   getCloudDeviceState,
   saveCloudDeviceState,
@@ -102,6 +103,17 @@ const claimPairing = async (code: string): Promise<CloudDeviceState> => {
   // identity. From here on, config_sync keeps the keys current.
   fs.mkdirSync(getUserPaths(body.slug).userDir, { recursive: true });
   replaceAllProviderKeys(payload.models ?? {}, body.slug);
+
+  // Seed cloud-capable MCP connectors (config + creds) from the same payload so
+  // a freshly paired container can use them immediately. Best-effort: a failure
+  // here doesn't block pairing — the first config_sync push backfills them.
+  if (Array.isArray(payload.connectors) && payload.connectors.length > 0) {
+    try {
+      await applyConnectorsSnapshot(body.slug, payload.connectors);
+    } catch (err) {
+      log.warn(`initial connector seed failed: ${errMsg(err)}`);
+    }
+  }
 
   const state: CloudDeviceState = {
     token: body.token,

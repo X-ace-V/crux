@@ -8,7 +8,9 @@ import { fileURLToPath } from 'url';
 import axios from 'axios';
 import { getSession as smGetSession, getAnySessionWithClient } from '../../services/session/sessionManager.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../../services/mcp/connectors.js';
-import { getMCPAuthConfig, isCustomMCP, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, generateCustomOAuthUrl, hasGoogleByokCredentials, getGoogleCapabilities } from '../../services/mcp/mcpAuth.js';
+import { getMCPAuthConfig, isCustomMCP, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, generateCustomOAuthUrl, hasGoogleByokCredentials, getGoogleCapabilities, isCloudCapableConnector } from '../../services/mcp/mcpAuth.js';
+import { notifyConnectorsChanged } from '../../services/cloud/deviceSync.js';
+import { isCloudDevice } from '../../config/deviceKind.js';
 import { log, MCP_URL_PROBE_TIMEOUT_MS, LOCAL_MCP_TIMEOUT_MS, notifyAgentOfToolChange } from './shared.js';
 import { errMsg } from '../../utils/logger.js';
 import type { MCPParams } from '../../types/routes.js';
@@ -43,6 +45,15 @@ export const connectMCPRoute = async (
   const config = getMCPAuthConfig(id);
   if (!config) {
     return reply.code(404).send({ error: `Unknown MCP: ${id}` });
+  }
+
+  // Machine-bound connectors (computer-use, Chrome) physically belong on the
+  // desktop — refuse them on the cloud device even if a stale client offers them.
+  if (isCloudDevice() && !isCloudCapableConnector(id)) {
+    return reply.code(400).send({
+      error: 'local_only',
+      message: `${config.name} only works on your desktop, not the cloud device.`,
+    });
   }
 
   // ── Auth Checks (no session required) ──
@@ -210,6 +221,7 @@ export const connectMCPRoute = async (
 
   if (!client || !resolvedSession) {
     await markConnectorConnected(userId, id);
+    notifyConnectorsChanged(username);
     log.info(`${id}: auth complete, marked connected (will auto-connect when session starts)`);
     return { success: true, mcpId: id, connected: {}, pending: true };
   }
@@ -377,6 +389,7 @@ export const connectMCPRoute = async (
     activeSession.activeMcpIds.add(id);
     activeSession.connectedMcpIds.add(id);
     await markConnectorConnected(userId, id);
+    notifyConnectorsChanged(username);
 
     log.info(`Connected: ${id} (active MCP)`);
     log.debug(`Connect result:`, JSON.stringify(result.data));
@@ -459,6 +472,8 @@ export const disconnectMCPRoute = async (
     if (!sessionOnly) {
       await revokeUpstreamAuth(userId, id);
       await disconnectConnector(userId, id);
+      // Propagate the disconnect to the paired cloud device (drops its copy).
+      notifyConnectorsChanged(username);
     }
 
     log.info(`Disconnected: ${id}`);

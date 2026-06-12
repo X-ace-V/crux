@@ -15,6 +15,7 @@
 // keeping hosted a blind mailbox forever.
 
 import crypto from 'crypto';
+import type { ConnectorSyncEntry } from '../mcp/connectors.js';
 
 // No 0/O/1/I/L/U — the user hand-types this code into a terminal.
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
@@ -99,6 +100,7 @@ export interface PairingPayload {
   syncSecret: string;                       // hex — long-term config_sync key
   models: Record<string, { apiKey: string; savedAt: string }>;  // models.json snapshot
   configVersion: number;                    // baseline for config_sync versioning
+  connectors?: ConnectorSyncEntry[];        // cloud-capable MCP connectors (config + creds)
 }
 
 // Recurring, encrypted with syncSecret. Full-replace semantics: the cloud
@@ -108,4 +110,5 @@ export interface ConfigSyncPayload {
   v: 1;
   models: Record<string, { apiKey: string; savedAt: string }>;
   version: number;
+  connectors?: ConnectorSyncEntry[];        // cloud-capable MCP connectors (config + creds)
 }

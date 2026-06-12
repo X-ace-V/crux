@@ -31,6 +31,9 @@ export interface MCPInfo {
   available?: boolean;
   requiresExtension?: boolean;
   setupInstructions?: string;
+  // True for machine-bound connectors that can't run on the cloud device. The
+  // plus menu hides these when the chat runtime is 'cloud'.
+  localOnly?: boolean;
   // BYOK-aware connectors (currently just Google Workspace) attach a per-
   // service capability map computed by preflight, so the UI can show
   // "Gmail: ok, Drive: needs setup" without a second round-trip.
@@ -60,6 +63,11 @@ export interface MCPAuthConfig {
   tokenContentType?: 'json' | 'form';
   requiresExtension?: boolean;
   setupInstructions?: string;
+  // Machine-bound connectors (computer-use, Chrome extension, any local-stdio
+  // custom MCP) that act on the user's physical PC. NEVER synced to or run on
+  // the cloud device — they only make sense on the desktop. See
+  // isCloudCapableConnector() in mcpAuth.ts.
+  localOnly?: boolean;
 }
 
 // Custom MCP config stored per-user
