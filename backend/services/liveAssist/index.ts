@@ -43,7 +43,7 @@ import type { LlmUsage } from './annotations/grounding.js';
 import { AnnotationTurnRunner, type ClientFrame } from './annotations/turnRunner.js';
 import { summarizeBlocksForHistory } from './annotations/summarize.js';
 import { LIVE_ASSIST_GROUNDING_MODEL } from './llm/modelMap.js';
-import { TtsTurnStreamer } from './tts/streamer.js';
+import { TtsTurnStreamer, DEFAULT_TTS_VOICE, sanitizeTtsVoice } from './tts/streamer.js';
 
 // "Visual" turn detection: words/phrases that suggest the user is asking
 // about something on their screen. When the current turn matches, we attach
@@ -150,9 +150,10 @@ export class LiveAssistSession {
   private loadedHistory: LiveAssistMessage[] = [];
   private titleGenerated = false;
   private audioPaused = false;
-  // Voice responses (TTS). Renderer-owned preference, pushed over WS; the
+  // Voice responses (TTS). Renderer-owned preferences, pushed over WS; the
   // active streamer is tracked so toggling off mid-reply cuts synthesis.
   private ttsEnabled = false;
+  private ttsVoice: string = DEFAULT_TTS_VOICE;
   private activeTts: TtsTurnStreamer | null = null;
   // Per-session persona, session-scoped. Loaded from DB on resume, cleared
   // on new session. Injected into the system prompt at dispatch time.
@@ -408,6 +409,14 @@ export class LiveAssistSession {
       this.activeTts?.cancel();
       this.activeTts = null;
     }
+  }
+
+  /**
+   * Renderer's voice pick from the Deepgram entry in the model menu. Takes
+   * effect on the NEXT turn — an in-flight reply keeps its voice.
+   */
+  setTtsVoice(voice: unknown): void {
+    this.ttsVoice = sanitizeTtsVoice(voice);
   }
 
   /**
@@ -998,7 +1007,7 @@ export class LiveAssistSession {
       const dgKey = getProviderKey('deepgram', this.deps.userId);
       if (dgKey) {
         this.activeTts?.cancel();
-        tts = new TtsTurnStreamer({ apiKey: dgKey, turnId, send: (m) => this.deps.send(m) });
+        tts = new TtsTurnStreamer({ apiKey: dgKey, turnId, voice: this.ttsVoice, send: (m) => this.deps.send(m) });
         this.activeTts = tts;
       }
     }

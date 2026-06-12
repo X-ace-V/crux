@@ -187,6 +187,11 @@ export const registerLiveAssistRoute = (fastify: FastifyInstance): void => {
           // stopped playback; this kills the synthesis stream server-side.
           session.interruptTts();
           break;
+        case 'set-tts-voice':
+          // Voice picked in the model menu's Deepgram entry. Sanitized inside;
+          // applies from the next turn.
+          session.setTtsVoice(msg.voice);
+          break;
         case 'persona-edit-start':
           // User opened the persona editor inside the input pill. Suppress
           // hint dispatch until `persona-edit-end` arrives.

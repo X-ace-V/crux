@@ -19,10 +19,16 @@ import { createLogger } from '../../../utils/logger.js';
 
 const log = createLogger('LIVE-TTS');
 
-/** Aura-2 voice. Single hardcoded default for v1 — make it a pref later. */
-export const TTS_MODEL = 'aura-2-thalia-en';
+/** Default Aura-2 voice when the user hasn't picked one in the voice menu. */
+export const DEFAULT_TTS_VOICE = 'aura-2-thalia-en';
+// Renderer sends voices from a fixed catalog; this is the server-side
+// defense so an arbitrary WS payload can't smuggle URL params.
+const VOICE_PATTERN = /^aura-2-[a-z]+-[a-z]{2}$/;
+export const sanitizeTtsVoice = (voice: unknown): string =>
+  typeof voice === 'string' && VOICE_PATTERN.test(voice) ? voice : DEFAULT_TTS_VOICE;
 const SAMPLE_RATE = 24_000;
-const WS_URL = `wss://api.deepgram.com/v1/speak?model=${encodeURIComponent(TTS_MODEL)}&encoding=linear16&sample_rate=${SAMPLE_RATE}`;
+const wsUrlFor = (voice: string): string =>
+  `wss://api.deepgram.com/v1/speak?model=${encodeURIComponent(voice)}&encoding=linear16&sample_rate=${SAMPLE_RATE}`;
 /** Renderer switches to raw-PCM scheduling when it sees this mime. */
 export const TTS_PCM_MIME = `audio/pcm16;rate=${SAMPLE_RATE}`;
 // Force a chunk boundary on pathological run-on text (Aura caps at 2000).
@@ -37,6 +43,8 @@ export type TtsOutbound =
 export interface TtsTurnStreamerDeps {
   apiKey: string;
   turnId: string;
+  /** Aura voice model id; falls back to DEFAULT_TTS_VOICE when invalid/absent. */
+  voice?: string;
   send: (msg: TtsOutbound) => void;
 }
 
@@ -75,7 +83,7 @@ export class TtsTurnStreamer {
   constructor(deps: TtsTurnStreamerDeps) {
     this.deps = deps;
     // Connect immediately — the handshake overlaps the LLM's first tokens.
-    this.ws = new WebSocket(WS_URL, {
+    this.ws = new WebSocket(wsUrlFor(sanitizeTtsVoice(deps.voice)), {
       headers: { Authorization: `Token ${deps.apiKey}` },
     });
     this.ws.on('open', () => {
