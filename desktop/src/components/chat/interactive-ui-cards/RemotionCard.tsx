@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, memo} from 'react';
+import { useState, useEffect, useMemo, useRef, memo } from 'react';
 import { useTheme } from '../../../context/ThemeContext';
 import api from '../../../api/axiosClient';
 import { extractErrorMessage } from '../../../utils/errors';
@@ -16,13 +16,17 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
   // Cache the compiled player markup returned by the backend.
   const [playerHtml, setPlayerHtml] = useState<string | null>(null);
   const [compileLoading, setCompileLoading] = useState(false);
-  const [compileError, setCompileError] = useState<string | null>(null);
+  // 'compile' = backend esbuild failure; 'runtime' = error reported by the player iframe.
+  const [playerError, setPlayerError] = useState<{ stage: 'compile' | 'runtime'; message: string } | null>(null);
   const [retryKey, setRetryKey] = useState(0);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
   const sourceCode = app.sourceCode || '';
   const renderStatus = app.renderStatus || 'pending';
   const hasFiles = !!(app.files && Object.keys(app.files).length > 0);
   const hasSource = sourceCode.length > 0 || hasFiles;
+  // The tool itself failed — don't compile a preview from its inputs, show the failure.
+  const renderFailed = renderStatus === 'error';
 
   // Include render metadata so dimension or timing changes trigger a fresh compile.
   const compilationKey = useMemo(() => {
@@ -32,16 +36,16 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
 
   // Compile through the backend whenever the visible player inputs change.
   useEffect(() => {
-    if (!hasSource) {
+    if (!hasSource || renderFailed) {
       setPlayerHtml(null);
       setCompileLoading(false);
-      setCompileError(null);
+      setPlayerError(null);
       return;
     }
 
     setPlayerHtml(null);
     setCompileLoading(true);
-    setCompileError(null);
+    setPlayerError(null);
 
     const controller = new AbortController();
 
@@ -65,12 +69,30 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
         // Ignore requests canceled by effect cleanup when inputs change mid-compile.
         if (err.name === 'AbortError' || err.code === 'ERR_CANCELED') return;
         console.error('[Remotion] Compile failed:', err);
-        setCompileError(extractErrorMessage(err, 'Compilation failed'));
+        setPlayerError({ stage: 'compile', message: extractErrorMessage(err, 'Compilation failed') });
         setCompileLoading(false);
       });
 
     return () => controller.abort();
-  }, [compilationKey, retryKey]);
+  }, [compilationKey, retryKey, renderFailed]);
+
+  // The player iframe postMessages every failure (runtime errors, package load
+  // failures, composition crashes) — replace the player with an error state
+  // instead of leaving a broken video with a warning overlay.
+  useEffect(() => {
+    const handlePlayerMessage = (event: MessageEvent) => {
+      if (event.source !== iframeRef.current?.contentWindow) return;
+      if (event.data?.type !== 'remotion-player-error') return;
+      console.error('[Remotion] Player runtime error:', event.data.message);
+      setPlayerHtml(null);
+      setPlayerError({
+        stage: 'runtime',
+        message: typeof event.data.message === 'string' ? event.data.message : 'Video failed to render',
+      });
+    };
+    window.addEventListener('message', handlePlayerMessage);
+    return () => window.removeEventListener('message', handlePlayerMessage);
+  }, []);
 
   useEffect(() => {
     if (!expanded) return;
@@ -105,14 +127,14 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
               </span>
             </div>
           )}
-          {compileError && (
+          {playerError && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 z-10">
               <img src={RemotionIcon} alt="Remotion" className="w-12 h-12 opacity-50 rounded-lg" />
               <span className={`text-sm font-family-satoshi ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
-                Compilation failed
+                {playerError.stage === 'compile' ? 'Compilation failed' : 'Video failed to render'}
               </span>
               <span className={`text-xs font-family-satoshi max-w-xs text-center ${isDark ? 'text-gray-500' : 'text-gray-400'}`}>
-                {compileError}
+                {playerError.message}
               </span>
               <button
                 onClick={handleRetryCompile}
@@ -122,13 +144,13 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
               </button>
             </div>
           )}
-          {!hasSource && !compileLoading && !compileError && (
+          {(!hasSource || renderFailed) && !compileLoading && !playerError && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
               <img src={RemotionIcon} alt="Remotion" className="w-12 h-12 opacity-50 rounded-lg" />
               <span className={`text-sm font-family-satoshi ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
-                {renderStatus === 'error' ? 'Video creation failed' : 'No source code available'}
+                {renderFailed ? 'Video creation failed' : 'No source code available'}
               </span>
-              {renderStatus === 'error' && app.textContent && (
+              {renderFailed && app.textContent && (
                 <span className={`text-xs font-family-satoshi max-w-xs text-center ${isDark ? 'text-gray-500' : 'text-gray-400'}`}>
                   {app.textContent.slice(0, 200)}
                 </span>
@@ -137,6 +159,7 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
           )}
           {playerHtml && (
             <iframe
+              ref={iframeRef}
               srcDoc={playerHtml}
               sandbox="allow-scripts allow-same-origin"
               className="w-full h-full border-0"
