@@ -177,6 +177,11 @@ export const registerLiveAssistRoute = (fastify: FastifyInstance): void => {
         case 'resume-audio':
           session.setAudioPaused(false);
           break;
+        case 'set-tts':
+          // Renderer's "hear responses" toggle — also sent right after connect
+          // so a session starts with the persisted preference.
+          session.setTtsEnabled(msg.enabled === true);
+          break;
         case 'persona-edit-start':
           // User opened the persona editor inside the input pill. Suppress
           // hint dispatch until `persona-edit-end` arrives.

@@ -42,6 +42,7 @@ import type { AnnotationPrimitive } from './annotations/types.js';
 import type { LlmUsage } from './annotations/grounding.js';
 import { AnnotationTurnRunner, type ClientFrame } from './annotations/turnRunner.js';
 import { LIVE_ASSIST_GROUNDING_MODEL } from './llm/modelMap.js';
+import { TtsTurnStreamer } from './tts/streamer.js';
 
 // "Visual" turn detection: words/phrases that suggest the user is asking
 // about something on their screen. When the current turn matches, we attach
@@ -104,7 +105,11 @@ export type LiveAssistOutbound =
   // UI elements precisely).
   | { type: 'ground-frame-request'; turnId: string }
   // Progress breadcrumbs for the UI (safe to ignore).
-  | { type: 'annotation-status'; turnId: string; phase: 'grounding' | 'drawn' | 'verifying' | 'verified' | 'corrected' | 'failed' };
+  | { type: 'annotation-status'; turnId: string; phase: 'grounding' | 'drawn' | 'verifying' | 'verified' | 'corrected' | 'failed' }
+  // Spoken response (TTS). Ordered audio chunks per sentence; tts-end marks
+  // the last chunk of a turn. Only sent while the renderer has voice enabled.
+  | { type: 'tts-chunk'; turnId: string; seq: number; audioBase64: string; mime: string }
+  | { type: 'tts-end'; turnId: string };
 
 // Retryable error codes — transient stuff that's likely to clear up if we wait.
 // 4xx (auth / model-not-found / quota) are NOT retried because retrying won't
@@ -144,6 +149,10 @@ export class LiveAssistSession {
   private loadedHistory: LiveAssistMessage[] = [];
   private titleGenerated = false;
   private audioPaused = false;
+  // Voice responses (TTS). Renderer-owned preference, pushed over WS; the
+  // active streamer is tracked so toggling off mid-reply cuts synthesis.
+  private ttsEnabled = false;
+  private activeTts: TtsTurnStreamer | null = null;
   // Per-session persona, session-scoped. Loaded from DB on resume, cleared
   // on new session. Injected into the system prompt at dispatch time.
   private currentPersona: string | null = null;
@@ -388,6 +397,19 @@ export class LiveAssistSession {
   }
 
   /**
+   * Renderer's voice-responses toggle. Turning it off cancels any in-flight
+   * synthesis immediately so no stale audio chunks land after the click.
+   */
+  setTtsEnabled(enabled: boolean): void {
+    if (this.ttsEnabled === enabled) return;
+    this.ttsEnabled = enabled;
+    if (!enabled) {
+      this.activeTts?.cancel();
+      this.activeTts = null;
+    }
+  }
+
+  /**
    * Renderer typed text in the input pill and hit send. Treat it as a USER
    * turn that bypasses the quiet window — dispatch immediately. If a hint is
    * already streaming, it queues onto nextTurnQueue like any other transcript.
@@ -611,6 +633,8 @@ export class LiveAssistSession {
     this.nextTurnQueue = [];
     this.mode = 'idle';
     this.frameStore.clear();
+    this.activeTts?.cancel();
+    this.activeTts = null;
     // Unblock any in-flight frame waiter so its pipeline exits.
     for (const waiter of this.frameWaiters.values()) waiter(null);
     this.frameWaiters.clear();
@@ -954,6 +978,19 @@ export class LiveAssistSession {
       onBlock: (block) => runner.addBlock(block),
     });
 
+    // Voice responses: sentence-stream the visible answer through Deepgram
+    // Aura (same key STT already requires) so speech starts on the first
+    // sentence. A previous turn's voice is cut — new answer wins.
+    let tts: TtsTurnStreamer | null = null;
+    if (this.ttsEnabled) {
+      const dgKey = getProviderKey('deepgram', this.deps.userId);
+      if (dgKey) {
+        this.activeTts?.cancel();
+        tts = new TtsTurnStreamer({ apiKey: dgKey, turnId, send: (m) => this.deps.send(m) });
+        this.activeTts = tts;
+      }
+    }
+
     try {
       let lastUsage: { inputTokens: number; outputTokens: number } | null = null;
       let stopReason = 'unknown';
@@ -996,6 +1033,7 @@ export class LiveAssistSession {
               sendHintStartOnce();
               textAccum += visible;
               this.deps.send({ type: 'hint-token', text: visible });
+              tts?.feed(visible);
             } else if (chunk.type === 'usage') {
               lastUsage = { inputTokens: chunk.inputTokens, outputTokens: chunk.outputTokens };
             } else if (chunk.type === 'done') {
@@ -1049,7 +1087,10 @@ export class LiveAssistSession {
         sendHintStartOnce();
         textAccum += tail;
         this.deps.send({ type: 'hint-token', text: tail });
+        tts?.feed(tail);
       }
+      // Flush the last (possibly unterminated) sentence into synthesis.
+      tts?.finish();
       // Blocks already started processing mid-stream; finish() just awaits
       // them and runs the single end-of-turn verification round.
       // Fire-and-forget — the next queued turn must never wait on it.
@@ -1110,6 +1151,7 @@ export class LiveAssistSession {
         await this.persistTurnAndMaybeTitle(userText, trimmed);
       }
     } catch (err) {
+      tts?.cancel();
       if (err instanceof LiveAssistError) {
         // Surface the provider-side failure in logs so e.g. a 400/404 from
         // OpenAI shows up instead of silently being sent to the UI where
