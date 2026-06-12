@@ -193,7 +193,7 @@ export async function connectMcpIfNeeded(sessionState: SessionState, mcpId: stri
       log.warn(`MCP ${mcpId} failed to connect: ${errText}${authExpired ? ' (auth expired)' : ''}`);
       throw new McpConnectError(
         authExpired
-          ? `${authConfig.name || mcpId} rejected the connection — its authorization has expired or been revoked.`
+          ? `${authConfig.name || mcpId} rejected the connection - its authorization has expired or been revoked.`
           : `${authConfig.name || mcpId} failed to connect: ${errText}`,
         authExpired,
       );
