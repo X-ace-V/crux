@@ -289,19 +289,25 @@ export const buildPlayerHTML = async (
 
   <script>
     window.__REMOTION_META__ = ${metaJson};
-    window.onerror = function(msg, src, line, col, err) {
+    // Every failure path funnels here: show the error in-frame AND notify the
+    // parent card via postMessage so it can replace the player with an error state.
+    window.__reportRemotionError = function(msg) {
+      var text = String(msg);
       document.getElementById('root').innerHTML =
-        '<div class="error">Runtime error:<br><br>' + msg + '</div>';
+        '<div class="error">' + text.replace(/\\n/g, '<br>') + '</div>';
+      try { parent.postMessage({ type: 'remotion-player-error', message: text }, '*'); } catch (e) {}
+    };
+    window.onerror = function(msg, src, line, col, err) {
+      window.__reportRemotionError('Runtime error:\\n\\n' + msg);
     };
     window.onunhandledrejection = function(e) {
-      document.getElementById('root').innerHTML =
-        '<div class="error">Promise error:<br><br>' + (e.reason?.message || e.reason || 'Unknown') + '</div>';
+      window.__reportRemotionError('Promise error:\\n\\n' + (e.reason?.message || e.reason || 'Unknown'));
     };
   </script>
 
   <script type="module">
     const root = document.getElementById('root');
-    const showError = (msg) => { root.innerHTML = '<div class="error">' + msg + '</div>'; };
+    const reportError = window.__reportRemotionError;
 
     // Phase 1: Load core modules via import map (bare specifier imports)
     // ?external= makes esm.sh emit bare specifiers → import map resolves them
@@ -317,7 +323,7 @@ export const buildPlayerHTML = async (
         import('@remotion/player'),
       ]);
     } catch (err) {
-      showError('Failed to load core modules:<br><br>' + (err.message || err));
+      reportError('Failed to load core modules:\\n\\n' + (err.message || err));
       throw err;
     }
 
@@ -327,14 +333,22 @@ export const buildPlayerHTML = async (
     if (extraPkgs.length > 0) {
       const el = root.querySelector('.loading');
       if (el) el.textContent = 'Loading ' + extraPkgs.length + ' extra packages...';
+      // A package the bundle requires but can't load means a broken video —
+      // fail hard instead of substituting an empty module.
+      const failedPkgs = [];
       const loaded = await Promise.all(
         extraPkgs.map(pkg =>
           import(pkg).catch(err => {
-            console.warn('[Remotion] Failed to load ' + pkg + ':', err);
-            return {};
+            console.error('[Remotion] Failed to load ' + pkg + ':', err);
+            failedPkgs.push(pkg);
+            return null;
           })
         )
       );
+      if (failedPkgs.length > 0) {
+        reportError('Failed to load required packages:\\n\\n' + failedPkgs.join(', '));
+        throw new Error('Required packages failed to load: ' + failedPkgs.join(', '));
+      }
       extraPkgs.forEach((pkg, i) => { extraModules[pkg] = loaded[i]; });
     }
 
@@ -359,7 +373,7 @@ export const buildPlayerHTML = async (
     try {
       ${bundle}
     } catch (err) {
-      showError('Bundle execution error:<br><br>' + err.message);
+      reportError('Bundle execution error:\\n\\n' + err.message);
       throw err;
     }
 
@@ -370,12 +384,23 @@ export const buildPlayerHTML = async (
       || null;
 
     if (!Comp) {
-      showError('No Remotion component found.<br>Make sure your code has a default export.');
+      reportError('No Remotion component found.\\nMake sure your code has a default export.');
     } else {
       const Player = RemotionPlayer.Player || RemotionPlayer.default?.Player;
       if (!Player) {
-        showError('Remotion Player export not found.<br><br>Keys: ' + Object.keys(RemotionPlayer).join(', '));
+        reportError('Remotion Player export not found.\\n\\nKeys: ' + Object.keys(RemotionPlayer).join(', '));
       } else {
+        // The Player's built-in error boundary would show a ⚠ overlay on a
+        // broken-but-mounted player — escalate to a hard error instead.
+        let compositionErrorReported = false;
+        const errorFallback = (info) => {
+          if (!compositionErrorReported) {
+            compositionErrorReported = true;
+            const message = (info && info.error && info.error.message) || 'Unknown error';
+            setTimeout(() => reportError('Video render error:\\n\\n' + message), 0);
+          }
+          return null;
+        };
         try {
           const meta = window.__REMOTION_META__ || {};
           const createRoot = ReactDOM.createRoot || ReactDOM.default?.createRoot;
@@ -391,11 +416,12 @@ export const buildPlayerHTML = async (
               autoPlay: true,
               loop: true,
               acknowledgeRemotionLicense: true,
+              errorFallback: errorFallback,
               style: { width: '100%', height: '100%' },
             })
           );
         } catch (err) {
-          showError('Render error:<br><br>' + err.message);
+          reportError('Render error:\\n\\n' + err.message);
         }
       }
     }
