@@ -66,11 +66,10 @@ export const resolveProvider = (
   if (prefs?.explicitProvider && isLiveAssistProvider(prefs.explicitProvider)) {
     const id = prefs.explicitProvider as LiveAssistProviderId;
     if (available.includes(id)) {
-      const model = prefs.explicitModel && isModelSupportedForProvider(id, prefs.explicitModel)
-        ? prefs.explicitModel
-        : defaultModelFor(id);
+      const explicitModel = !!(prefs.explicitModel && isModelSupportedForProvider(id, prefs.explicitModel));
+      const model = explicitModel ? prefs.explicitModel! : defaultModelFor(id);
       const key = getProviderKey(id, userId)!;
-      return { providerId: id, modelId: model, apiKey: key, source: 'user-pref' };
+      return { providerId: id, modelId: model, apiKey: key, source: 'user-pref', modelExplicit: explicitModel };
     }
     // Pref points at a provider whose key was deleted — fall through to
     // step 3+. We deliberately don't error: silently degrade is friendlier.

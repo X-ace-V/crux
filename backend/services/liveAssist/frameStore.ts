@@ -20,6 +20,10 @@ export interface CachedFrame {
   capturedAt: number;       // Date.now()
   /** True if the renderer flagged this frame as containing sensitive content (banking, password fields). */
   sensitive?: boolean;
+  /** Electron display id the frame was captured from — annotations are
+   *  rendered onto this display so multi-monitor marks land where the
+   *  model actually looked. */
+  displayId?: string;
 }
 
 export class FrameStore {

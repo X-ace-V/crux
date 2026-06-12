@@ -27,6 +27,22 @@ export const LIVE_ASSIST_DEFAULT_MODEL: Record<LiveAssistProviderId, string> = {
 };
 
 /**
+ * Default model for annotation grounding/verification calls — locating UI
+ * elements on a screenshot needs stronger spatial reasoning than the cheap
+ * conversational defaults have, and Gemini flash models are actually trained
+ * for bounding-box grounding. ONLY applies when the user has not explicitly
+ * picked a model (ResolvedProvider.modelExplicit) — an explicit pick is used
+ * for grounding as-is, the user's choice wins.
+ */
+export const LIVE_ASSIST_GROUNDING_MODEL: Record<LiveAssistProviderId, string> = {
+  google:     'gemini-3-flash-preview',
+  openrouter: 'google/gemini-3-flash-preview',
+  openai:     'gpt-5-mini',
+  xai:        'grok-4.3',
+  anthropic:  'claude-haiku-4-5',
+};
+
+/**
  * The full list of models a user can pick in live-assist mode. This mirrors
  * the normal overlay's MODEL_PROVIDERS (see frontend ModelSelectMenu.tsx)
  * so the live-assist picker shows the same options as the rest of the app.

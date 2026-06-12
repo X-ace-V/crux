@@ -49,19 +49,20 @@ export class AnthropicAdapter implements LLMClient {
     type AnthropicContentBlock =
       | { type: 'text'; text: string }
       | { type: 'image'; source: { type: 'base64'; media_type: string; data: string } };
+    const userText = req.rawUserText ?? buildUserText(req.transcripts, req.triggerReason);
     const userContent: AnthropicContentBlock[] = req.frameJpegBase64
       ? [
           { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: req.frameJpegBase64 } },
-          { type: 'text', text: buildUserText(req.transcripts, req.triggerReason) },
+          { type: 'text', text: userText },
         ]
       : [
-          { type: 'text', text: buildUserText(req.transcripts, req.triggerReason) },
+          { type: 'text', text: userText },
         ];
 
     const body = {
       model: req.modelId,
       max_tokens: req.maxOutputTokens,
-      system: buildSystemPrompt(req.customPersona, req.userAbout),
+      system: req.systemPromptOverride ?? buildSystemPrompt(req.customPersona, req.userAbout),
       stream: true,
       temperature: 0.7,
       messages: [

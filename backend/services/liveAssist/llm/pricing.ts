@@ -10,6 +10,7 @@ const PRICES_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
   'gemini-2.5-pro':        { input: 1.25, output: 10.00 },
   'gemini-3.5-flash':      { input: 1.50, output: 9.00 },
   'gemini-3.1-flash-lite': { input: 0.10, output: 0.40 },
+  'gemini-3-flash-preview': { input: 0.50, output: 3.00 },
 
   // OpenAI
   'gpt-5-nano-2025-08-07': { input: 0.15, output: 0.60 },
@@ -52,6 +53,7 @@ const PRICES_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
   'google/gemini-2.5-flash':         { input: 0.32, output: 2.65 },
   'google/gemini-3.5-flash':         { input: 1.59, output: 9.54 },
   'google/gemini-3.1-flash-lite':    { input: 0.11, output: 0.42 },
+  'google/gemini-3-flash-preview':   { input: 0.53, output: 3.18 },
   'anthropic/claude-haiku-4.5':      { input: 1.06, output: 5.30 },
   'anthropic/claude-sonnet-4.5':     { input: 3.18, output: 15.90 },
   'anthropic/claude-opus-4.7':       { input: 5.30, output: 26.50 },

@@ -61,40 +61,70 @@ export class GoogleAdapter implements LLMClient {
     // and text live in the SAME parts array (one user turn). ~258 tokens per
     // image regardless of size, so the cost is fixed.
     const userParts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [
-      { text: buildUserText(req.transcripts, req.triggerReason) },
+      { text: req.rawUserText ?? buildUserText(req.transcripts, req.triggerReason) },
     ];
     if (req.frameJpegBase64) {
       userParts.push({ inlineData: { mimeType: 'image/jpeg', data: req.frameJpegBase64 } });
     }
 
-    const body = {
-      systemInstruction: { parts: [{ text: buildSystemPrompt(req.customPersona, req.userAbout) }] },
+    // Latency-critical calls (annotation grounding) suppress thinking — it
+    // adds seconds and grounding is perception, not reasoning. Gemini 3 uses
+    // thinkingLevel; older flash models use thinkingBudget: 0.
+    const thinkingConfig: Record<string, unknown> | null = req.minimizeLatency
+      ? (/gemini-3/i.test(req.modelId) ? { thinkingLevel: 'low' } : { thinkingBudget: 0 })
+      : null;
+
+    const makeBody = (withThinkingConfig: boolean) => ({
+      systemInstruction: { parts: [{ text: req.systemPromptOverride ?? buildSystemPrompt(req.customPersona, req.userAbout) }] },
       contents: [{ role: 'user', parts: userParts }],
       generationConfig: {
         maxOutputTokens: req.maxOutputTokens,
         temperature: 0.7,
+        ...(withThinkingConfig && thinkingConfig ? { thinkingConfig } : {}),
       },
-    };
+    });
 
-    let res: AxiosResponse<NodeJS.ReadableStream>;
-    try {
-      res = await axios.post(url, body, {
+    const post = async (b: unknown): Promise<AxiosResponse<NodeJS.ReadableStream>> => {
+      return axios.post(url, b, {
         responseType: 'stream',
         timeout: REQUEST_TIMEOUT_MS,
         signal,
         validateStatus: () => true,
         headers: { 'Content-Type': 'application/json' },
       });
+    };
+
+    let res: AxiosResponse<NodeJS.ReadableStream>;
+    try {
+      res = await post(makeBody(true));
     } catch (err) {
       throw mapProviderError('google', err);
     }
 
     if (res.status < 200 || res.status >= 300) {
-      const bodyText = await readAll(res.data).catch(() => '');
-      log.warn(`HTTP ${res.status} body: ${bodyText.slice(0, 500)}`);
-      let parsed: unknown = bodyText;
-      try { parsed = JSON.parse(bodyText); } catch { /* keep raw */ }
-      throw mapProviderError('google', new Error(`HTTP ${res.status}`), res.status, parsed);
+      let bodyText = await readAll(res.data).catch(() => '');
+      // If the model rejected our thinkingConfig shape, retry once without it
+      // — slower is better than broken, and field names vary across Gemini
+      // generations.
+      if (res.status === 400 && thinkingConfig && /think/i.test(bodyText)) {
+        log.warn(`thinkingConfig rejected by ${req.modelId}, retrying without it`);
+        try {
+          res = await post(makeBody(false));
+        } catch (err) {
+          throw mapProviderError('google', err);
+        }
+        if (res.status >= 200 && res.status < 300) {
+          bodyText = '';
+        } else {
+          bodyText = await readAll(res.data).catch(() => '');
+        }
+      }
+      if (res.status < 200 || res.status >= 300) {
+        log.warn(`HTTP ${res.status} body: ${bodyText.slice(0, 500)}`);
+        let parsed: unknown = bodyText;
+        try { parsed = JSON.parse(bodyText); } catch { /* keep raw */ }
+        throw mapProviderError('google', new Error(`HTTP ${res.status}`), res.status, parsed);
+      }
     }
 
     let usage: { inputTokens: number; outputTokens: number } | null = null;

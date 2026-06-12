@@ -26,6 +26,9 @@ const log = createLogger('LIVE-ASSIST-WS');
 // Upper bound on queued outbound messages — if the socket is backed up,
 // we'd rather drop transcripts than blow main-process memory.
 const MAX_OUTBOUND_QUEUE = 200;
+// Sanity cap on renderer-supplied full-res / composite frames (~9MB of
+// base64) so a buggy client can't balloon memory.
+const MAX_CLIENT_FRAME_CHARS = 12_000_000;
 
 type WSClient = {
   send: (data: string) => void;
@@ -114,7 +117,32 @@ export const registerLiveAssistRoute = (fastify: FastifyInstance): void => {
             height: typeof msg.height === 'number' ? msg.height : 0,
             capturedAt: typeof msg.capturedAt === 'number' ? msg.capturedAt : Date.now(),
             sensitive: msg.sensitive === true,
+            displayId: typeof msg.displayId === 'string' ? msg.displayId : undefined,
           });
+          break;
+        }
+        case 'verify-frame': {
+          // Renderer's answer to a verify-request: a fresh capture with the
+          // current annotation marks composited onto it. Empty string means
+          // the renderer couldn't produce one — the pipeline skips verifying.
+          if (typeof msg.turnId !== 'string') return;
+          const jpeg = typeof msg.jpegBase64 === 'string' && msg.jpegBase64.length <= MAX_CLIENT_FRAME_CHARS
+            ? msg.jpegBase64 : '';
+          session.ingestVerifyFrame(msg.turnId, jpeg);
+          break;
+        }
+        case 'ground-frame': {
+          // Renderer's answer to a ground-frame-request: a full-resolution
+          // capture for the annotation grounding pass. Empty string → the
+          // backend falls back to the cached stream frame.
+          if (typeof msg.turnId !== 'string') return;
+          const jpeg = typeof msg.jpegBase64 === 'string' && msg.jpegBase64.length <= MAX_CLIENT_FRAME_CHARS
+            ? msg.jpegBase64 : '';
+          session.ingestGroundFrame(
+            msg.turnId,
+            jpeg,
+            typeof msg.displayId === 'string' ? msg.displayId : undefined,
+          );
           break;
         }
         case 'set-context': {

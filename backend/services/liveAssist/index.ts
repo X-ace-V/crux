@@ -37,6 +37,11 @@ import type { TriggerReason, TranscriptLine } from './llm/types.js';
 import { runWithUserDb } from '../storage/database.js';
 import { generateTitle } from '../ai/titleGenerator.js';
 import { recordLiveAssistHint } from '../usage/liveAssistUsage.js';
+import { StreamFenceFilter } from './annotations/fenceFilter.js';
+import type { AnnotationPrimitive } from './annotations/types.js';
+import type { LlmUsage } from './annotations/grounding.js';
+import { AnnotationTurnRunner, type ClientFrame } from './annotations/turnRunner.js';
+import { LIVE_ASSIST_GROUNDING_MODEL } from './llm/modelMap.js';
 
 // "Visual" turn detection: words/phrases that suggest the user is asking
 // about something on their screen. When the current turn matches, we attach
@@ -61,7 +66,7 @@ export type LiveAssistOutbound =
   | { type: 'error'; code: string; message: string; terminal: boolean; providerId?: string; retryAfterMs?: number }
   | { type: 'provider-resolved'; providerId: string; modelId: string; source: string }
   | { type: 'frame-ack'; hash: string; ageMs: number }
-  | { type: 'hint-start'; providerId: string; modelId: string; source: string; triggerReason: TriggerReason; usedFrame: boolean }
+  | { type: 'hint-start'; providerId: string; modelId: string; source: string; triggerReason: TriggerReason; usedFrame: boolean; turnId: string }
   | { type: 'hint-token'; text: string }
   | { type: 'hint-end'; usd: number; inputTokens: number; outputTokens: number; stopReason: string }
   | { type: 'cost'; usdSession: number }
@@ -83,7 +88,23 @@ export type LiveAssistOutbound =
   // least VAD's MIN_SILENCE_TO_END_MS. Drives the input pill's "Listening…"
   // text + halo glow on the frontend — Deepgram transcripts are too late
   // (post-utterance) to use for a real-time signal.
-  | { type: 'vad'; active: boolean };
+  | { type: 'vad'; active: boolean }
+  // On-screen annotations. `annotations` replaces whatever is currently
+  // drawn (mode is always replace — a correction round re-sends the full
+  // set). displayId targets the monitor the grounded frame came from;
+  // undefined → renderer draws on the cursor's display.
+  | { type: 'annotations'; turnId: string; displayId?: string; items: AnnotationPrimitive[]; ttlMs: number }
+  | { type: 'annotations-clear' }
+  // Verification round-trip: backend asks the renderer for a fresh frame
+  // with the current marks composited onto it (the annotation overlay is
+  // content-protected, so a plain capture can't see its own marks).
+  | { type: 'verify-request'; turnId: string }
+  // Grounding round-trip: backend asks for a fresh FULL-RESOLUTION capture
+  // (the 1fps stream frame is a 720p thumbnail — too blurry to locate small
+  // UI elements precisely).
+  | { type: 'ground-frame-request'; turnId: string }
+  // Progress breadcrumbs for the UI (safe to ignore).
+  | { type: 'annotation-status'; turnId: string; phase: 'grounding' | 'drawn' | 'verifying' | 'verified' | 'corrected' | 'failed' };
 
 // Retryable error codes — transient stuff that's likely to clear up if we wait.
 // 4xx (auth / model-not-found / quota) are NOT retried because retrying won't
@@ -244,6 +265,7 @@ export class LiveAssistSession {
     this.personaEditing = false;
     await this.reloadUserAbout();
     this.deps.send({ type: 'cost', usdSession: 0 });
+    this.deps.send({ type: 'annotations-clear' });
     this.publishSessionReady();
   }
 
@@ -273,6 +295,7 @@ export class LiveAssistSession {
       this.usdSession = 0;
       await this.reloadUserAbout();
       this.deps.send({ type: 'cost', usdSession: 0 });
+      this.deps.send({ type: 'annotations-clear' });
       this.publishSessionReady();
     } catch (err) {
       log.warn(`resume failed for ${sessionId}`, err);
@@ -588,6 +611,9 @@ export class LiveAssistSession {
     this.nextTurnQueue = [];
     this.mode = 'idle';
     this.frameStore.clear();
+    // Unblock any in-flight frame waiter so its pipeline exits.
+    for (const waiter of this.frameWaiters.values()) waiter(null);
+    this.frameWaiters.clear();
     try { this.micVad.reset(); } catch { /* ignore */ }
     try { this.sysVad.reset(); } catch { /* ignore */ }
     this.micSpeaking = false;
@@ -718,6 +744,67 @@ export class LiveAssistSession {
     });
   }
 
+  // ── on-screen annotations ──
+
+  // Pending client-frame waiters (verify composites + HD grounding frames),
+  // keyed by `<kind>:<turnId>`. The renderer answers each request; a timeout
+  // resolves null so a dead renderer can't hang the pipeline.
+  private frameWaiters = new Map<string, (frame: ClientFrame | null) => void>();
+
+  private resolveClientFrame(key: string, frame: ClientFrame | null): void {
+    const waiter = this.frameWaiters.get(key);
+    if (!waiter) return;
+    this.frameWaiters.delete(key);
+    waiter(frame);
+  }
+
+  /** WS handler: renderer answered a verify-request with a composited frame. */
+  ingestVerifyFrame(turnId: string, jpegBase64: string): void {
+    const valid = typeof jpegBase64 === 'string' && jpegBase64.length > 100;
+    this.resolveClientFrame(`v:${turnId}`, valid ? { jpegBase64 } : null);
+  }
+
+  /** WS handler: renderer answered a ground-frame-request with a full-res capture. */
+  ingestGroundFrame(turnId: string, jpegBase64: string, displayId?: string): void {
+    const valid = typeof jpegBase64 === 'string' && jpegBase64.length > 100;
+    this.resolveClientFrame(`g:${turnId}`, valid ? { jpegBase64, displayId } : null);
+  }
+
+  private waitForClientFrame(key: string, timeoutMs: number): Promise<ClientFrame | null> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.frameWaiters.delete(key);
+        resolve(null);
+      }, timeoutMs);
+      this.frameWaiters.set(key, (frame) => {
+        clearTimeout(timer);
+        resolve(frame);
+      });
+    });
+  }
+
+  /** Meter a grounding/verification call into the session + lifetime totals. */
+  private addAnnotationCost(resolved: ResolvedProvider, usage: LlmUsage | null): void {
+    if (!usage) return;
+    const usd = estimateHintCostUsd(resolved.modelId, usage.inputTokens, usage.outputTokens);
+    this.usdSession += usd;
+    this.deps.send({ type: 'cost', usdSession: this.usdSession });
+    try {
+      recordLiveAssistHint(
+        {
+          modelId: resolved.modelId,
+          providerId: resolved.providerId,
+          costUsd: usd,
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+        },
+        this.deps.userId,
+      );
+    } catch (err) {
+      log.warn('failed to record annotation usage', err);
+    }
+  }
+
   // ── internals ──
 
   /**
@@ -813,6 +900,10 @@ export class LiveAssistSession {
 
     log.info(`[dispatch] → ${resolved.providerId}/${resolved.modelId} reason=${reason} turn=${turn.length} prior=${priorContext.length} visual=${looksVisual} frame=${usedFrame ? 'attached' : 'no'}: ${turn.map(t => `[${t.stream}]${t.text.slice(0, 40)}`).join(' | ')}`);
 
+    // Id ties this turn's annotation pipeline (grounding → draw → verify)
+    // to its WS messages so a late verify-frame can't land on a newer turn.
+    const turnId = `t${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`;
+
     // hint-start used to fire upfront, but with retries we don't want a
     // dangling streaming bubble if every attempt fails. Defer it until the
     // first successful token (or first usage event) actually shows up — by
@@ -829,8 +920,39 @@ export class LiveAssistSession {
         source: resolved.source,
         triggerReason,
         usedFrame,
+        turnId,
       });
     };
+
+    // Grounding/verification default to a model picked for spatial accuracy
+    // rather than the cheap conversational default — UNLESS the user
+    // explicitly chose a model, in which case their choice is used for
+    // everything, grounding included.
+    const groundingResolved: ResolvedProvider = resolved.modelExplicit
+      ? resolved
+      : { ...resolved, modelId: LIVE_ASSIST_GROUNDING_MODEL[resolved.providerId] ?? resolved.modelId };
+
+    // Annotation orchestrator for this turn. Blocks are handed to it the
+    // moment the fence filter completes them MID-STREAM, and the full-res
+    // grounding frame is prefetched as soon as an ```annotate fence opens —
+    // grounding overlaps the text streaming so marks land near the words.
+    const runner = new AnnotationTurnRunner({
+      turnId,
+      frame: usedFrame ? cachedFrame! : null,
+      groundingResolved,
+      send: (msg) => this.deps.send(msg),
+      waitForClientFrame: (key, timeoutMs) => this.waitForClientFrame(key, timeoutMs),
+      addCost: (r, usage) => this.addAnnotationCost(r, usage),
+      isClosed: () => this.closed,
+      log: { info: (m) => log.info(m), warn: (m, e) => log.warn(m, e) },
+    });
+
+    // Strips ```draw / ```annotate blocks from the visible stream and feeds
+    // them to the runner as they complete.
+    const fence = new StreamFenceFilter({
+      onBlockStart: (tag) => { if (tag === 'annotate') runner.prefetchGroundFrame(); },
+      onBlock: (block) => runner.addBlock(block),
+    });
 
     try {
       let lastUsage: { inputTokens: number; outputTokens: number } | null = null;
@@ -866,12 +988,14 @@ export class LiveAssistSession {
           )) {
             if (chunk.type === 'token') {
               if (chunk.text.length === 0) continue;
-              if (!streamingStarted) {
-                streamingStarted = true;
-                sendHintStartOnce();
-              }
-              textAccum += chunk.text;
-              this.deps.send({ type: 'hint-token', text: chunk.text });
+              // Any token (even one swallowed by the fence filter) means the
+              // stream committed — retrying now would duplicate output.
+              streamingStarted = true;
+              const visible = fence.feed(chunk.text);
+              if (visible.length === 0) continue;
+              sendHintStartOnce();
+              textAccum += visible;
+              this.deps.send({ type: 'hint-token', text: visible });
             } else if (chunk.type === 'usage') {
               lastUsage = { inputTokens: chunk.inputTokens, outputTokens: chunk.outputTokens };
             } else if (chunk.type === 'done') {
@@ -915,6 +1039,22 @@ export class LiveAssistSession {
           // switched provider) while we were waiting.
           this.publishResolved();
         }
+      }
+
+      // Emit whatever the fence filter was still holding back (trailing text
+      // or a suffix that looked like it might become a fence). flush() also
+      // fires onBlock for an unterminated trailing block.
+      const tail = fence.flush();
+      if (tail.length > 0) {
+        sendHintStartOnce();
+        textAccum += tail;
+        this.deps.send({ type: 'hint-token', text: tail });
+      }
+      // Blocks already started processing mid-stream; finish() just awaits
+      // them and runs the single end-of-turn verification round.
+      // Fire-and-forget — the next queued turn must never wait on it.
+      if (runner.hasWork()) {
+        void runner.finish().catch((err) => log.warn('[annotate] pipeline failed', err));
       }
 
       const trimmed = textAccum.trim();

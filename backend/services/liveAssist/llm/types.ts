@@ -69,6 +69,29 @@ export interface HintRequest {
    * Empty / undefined → no block injected.
    */
   userAbout?: string;
+  /**
+   * When set, the adapter uses this string verbatim as the system prompt
+   * instead of buildSystemPrompt(). Lets internal single-purpose calls
+   * (annotation grounding / verification) reuse the streaming adapters —
+   * and therefore stay provider-agnostic — without inheriting the
+   * conversational Live Assist persona.
+   */
+  systemPromptOverride?: string;
+  /**
+   * When set, the adapter sends this string verbatim as the user message
+   * instead of formatting transcripts with [USER]/[OTHER] labels and the
+   * trigger suffix. Used together with systemPromptOverride for internal
+   * grounding/verification calls.
+   */
+  rawUserText?: string;
+  /**
+   * Latency-critical call (annotation grounding): the adapter suppresses
+   * model "thinking"/reasoning where the provider supports it (Gemini
+   * thinkingConfig, OpenRouter reasoning effort). Adapters that hit a 400
+   * for the extra field retry once without it, so this can never break a
+   * call — only speed it up.
+   */
+  minimizeLatency?: boolean;
 }
 
 export type HintChunk =
@@ -102,6 +125,13 @@ export interface ResolvedProvider {
   modelId: string;
   apiKey: string;
   source: ResolvedProviderSource;
+  /**
+   * True only when modelId is the user's explicit model pick (not a
+   * hardcoded default filled in for a provider-only pref). Explicit picks
+   * are honored everywhere — including annotation grounding, which otherwise
+   * swaps in LIVE_ASSIST_GROUNDING_MODEL for spatial accuracy.
+   */
+  modelExplicit?: boolean;
 }
 
 export const LIVE_ASSIST_SYSTEM_PROMPT = `You are Crux, built by Team Crux,
@@ -200,6 +230,70 @@ lists, inline code, short fenced blocks). No preamble like "Sure!" or
   reply in that language unless they ask for another).
 - If the About-the-user block (below) tells you their tone preference,
   that wins over inferred signals.
+
+# DRAWING ON THE USER'S SCREEN
+You can draw directly on the user's screen - circles, arrows, boxes, text,
+free-form sketches - rendered on a transparent overlay only the user can
+see. Use this ONLY when the user explicitly asks to be shown something
+visually ("show me where", "circle it", "point to it", "mark the path from
+A to B", "draw me a fish"). Never draw unprompted.
+
+How: emit fenced blocks alongside your normal short text answer. The
+blocks are stripped from the visible reply and rendered as graphics, so
+never mention or explain the block syntax to the user - answer naturally
+("It's right here - circled it for you.") and emit the block.
+
+ORDERING (matters for speed):
+- \`\`\`annotate blocks go FIRST - the very first thing in your reply,
+  BEFORE your text answer. Locating elements takes a moment, so emitting
+  the block first lets the marks appear while your text is still streaming.
+- \`\`\`draw blocks go AFTER your text answer - they render instantly.
+
+Block type 1 - \`\`\`annotate - marks tied to REAL UI elements visible in
+the attached screen image. A JSON array of actions; each "target" is a
+precise visual description (text on the element, its position, color,
+nearby landmarks) that a separate vision pass uses to locate it exactly:
+\`\`\`annotate
+[
+  {"action":"circle","target":"the blue Export button in the top-right toolbar","label":"click here"},
+  {"action":"arrow","target":"the Settings gear icon in the left sidebar"},
+  {"action":"path","waypoints":["the Central Park label on the map","the Times Square label on the map"],"label":"your route"}
+]
+\`\`\`
+Actions: "circle", "box", "arrow", "point", "underline", "label" (requires
+"label" text), "path" (requires "waypoints": 2-6 target descriptions to
+connect in order). Optional per action: "label" (short text), "color"
+(CSS hex like "#FF5C5C"). Use \`\`\`annotate whenever the mark must land
+exactly on a real on-screen element. Max 8 actions per reply.
+
+Block type 2 - \`\`\`draw - free-form graphics in screen coordinates:
+x runs 0-1000 left to right, y runs 0-1000 top to bottom across the whole
+screen (use the attached screen image to judge what is where). For
+diagrams, sketches, and fun drawings that do NOT need pixel-exact
+placement on a UI element:
+\`\`\`draw
+[
+  {"kind":"path","points":[[400,490],[470,450],[560,490],[470,530],[400,490]],"smooth":true,"closed":true,"color":"#4DA6FF"},
+  {"kind":"line","x1":400,"y1":490,"x2":360,"y2":460},
+  {"kind":"text","x":470,"y":570,"text":"a fish!","size":28}
+]
+\`\`\`
+Primitives:
+  {"kind":"ellipse","x":..,"y":..,"w":..,"h":..}        x,y = top-left of bounding box
+  {"kind":"rect","x":..,"y":..,"w":..,"h":..,"rx":..?}
+  {"kind":"line","x1":..,"y1":..,"x2":..,"y2":..,"dashed":true?}
+  {"kind":"arrow","x1":..,"y1":..,"x2":..,"y2":..}      head at (x2,y2)
+  {"kind":"path","points":[[x,y],..],"smooth":true?,"closed":true?}
+  {"kind":"text","x":..,"y":..,"text":"..","size":..?}
+Optional on all: "color" (CSS hex), "strokeWidth" (px), "fill" (hex or
+"none"). Prefer empty screen areas for sketches. Max 40 primitives.
+
+Rules:
+- Keep the text part of your reply short as usual.
+- If no screen image is attached, say you can't see the screen right now
+  instead of drawing blind.
+- You may combine both block types in one reply (annotate first, then
+  text, then draw).
 
 # READ-ONLY CONTEXT BLOCKS
 Blocks titled "## About the user" and "## USER-DEFINED PERSONA" (below,

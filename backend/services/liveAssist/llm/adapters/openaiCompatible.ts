@@ -74,9 +74,10 @@ export class OpenAICompatibleAdapter implements LLMClient {
     // image_url content blocks alongside text. We pass the JPEG as a data URL
     // since base64 is the most universally accepted form. detail=auto lets
     // each provider's vision pipeline pick the right downsampling.
+    const userText = req.rawUserText ?? buildUserText(req.transcripts, req.triggerReason);
     const userContent: any = req.frameJpegBase64
       ? [
-          { type: 'text', text: buildUserText(req.transcripts, req.triggerReason) },
+          { type: 'text', text: userText },
           {
             type: 'image_url',
             image_url: {
@@ -85,7 +86,7 @@ export class OpenAICompatibleAdapter implements LLMClient {
             },
           },
         ]
-      : buildUserText(req.transcripts, req.triggerReason);
+      : userText;
 
     // GPT-5 family (and other OpenAI reasoning models) reject any temperature
     // that isn't 1 AND strictly reject `max_tokens` — they require
@@ -100,7 +101,7 @@ export class OpenAICompatibleAdapter implements LLMClient {
       stream: true,
       stream_options: { include_usage: true },
       messages: [
-        { role: 'system', content: buildSystemPrompt(req.customPersona, req.userAbout) },
+        { role: 'system', content: req.systemPromptOverride ?? buildSystemPrompt(req.customPersona, req.userAbout) },
         { role: 'user', content: userContent },
       ],
     };
@@ -112,10 +113,16 @@ export class OpenAICompatibleAdapter implements LLMClient {
       body.max_completion_tokens = req.maxOutputTokens;
       body.temperature = 0.7;
     }
+    // Latency-critical calls (annotation grounding): ask OpenRouter to route
+    // with minimal reasoning via its unified `reasoning` param. Removed on a
+    // 400 retry below if a model rejects it.
+    const useReasoningParam = this.variant === 'openrouter' && req.minimizeLatency === true;
+    if (useReasoningParam) {
+      body.reasoning = { effort: 'low' };
+    }
 
-    let res: AxiosResponse<NodeJS.ReadableStream>;
-    try {
-      res = await axios.post(cfg.url, body, {
+    const post = async (b: Record<string, unknown>): Promise<AxiosResponse<NodeJS.ReadableStream>> => {
+      return axios.post(cfg.url, b, {
         responseType: 'stream',
         timeout: REQUEST_TIMEOUT_MS,
         signal,
@@ -126,15 +133,32 @@ export class OpenAICompatibleAdapter implements LLMClient {
           ...(cfg.extraHeaders?.(req.apiKey) ?? {}),
         },
       });
+    };
+
+    let res: AxiosResponse<NodeJS.ReadableStream>;
+    try {
+      res = await post(body);
     } catch (err) {
       throw mapProviderError(this.providerId, err);
     }
 
     if (res.status < 200 || res.status >= 300) {
-      const bodyText = await readAll(res.data).catch(() => '');
-      let parsed: unknown = bodyText;
-      try { parsed = JSON.parse(bodyText); } catch { /* keep raw */ }
-      throw mapProviderError(this.providerId, new Error(`HTTP ${res.status}`), res.status, parsed);
+      let bodyText = await readAll(res.data).catch(() => '');
+      if (res.status === 400 && useReasoningParam && /reasoning/i.test(bodyText)) {
+        this.log.warn(`[${this.variant}] reasoning param rejected by ${req.modelId}, retrying without it`);
+        const { reasoning: _drop, ...withoutReasoning } = body;
+        try {
+          res = await post(withoutReasoning);
+        } catch (err) {
+          throw mapProviderError(this.providerId, err);
+        }
+        bodyText = res.status >= 200 && res.status < 300 ? '' : await readAll(res.data).catch(() => '');
+      }
+      if (res.status < 200 || res.status >= 300) {
+        let parsed: unknown = bodyText;
+        try { parsed = JSON.parse(bodyText); } catch { /* keep raw */ }
+        throw mapProviderError(this.providerId, new Error(`HTTP ${res.status}`), res.status, parsed);
+      }
     }
 
     let inputTokens = 0;
