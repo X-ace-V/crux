@@ -41,6 +41,7 @@ import { StreamFenceFilter } from './annotations/fenceFilter.js';
 import type { AnnotationPrimitive } from './annotations/types.js';
 import type { LlmUsage } from './annotations/grounding.js';
 import { AnnotationTurnRunner, type ClientFrame } from './annotations/turnRunner.js';
+import { summarizeBlocksForHistory } from './annotations/summarize.js';
 import { LIVE_ASSIST_GROUNDING_MODEL } from './llm/modelMap.js';
 import { TtsTurnStreamer } from './tts/streamer.js';
 
@@ -1110,6 +1111,16 @@ export class LiveAssistSession {
       }
 
       const trimmed = textAccum.trim();
+      // Memory of what this turn drew. Appended to the persisted agent
+      // message so follow-ups like "what's the purple rectangle?" resolve
+      // from history — the visible text never described the drawing and the
+      // raw screen capture can't see the (content-protected) overlay.
+      const drawingNote = fence.getBlocks().length > 0
+        ? summarizeBlocksForHistory(fence.getBlocks())
+        : '';
+      const userText = turn
+        .map((t) => `${t.stream === 'mic' ? '[USER]' : '[OTHER]'}: ${t.text}`)
+        .join('\n');
       if (trimmed.length === 0 || trimmed === '-') {
         log.info(`[dispatch] empty/sentinel response - suppressed`);
         // Only emit hint-end if we actually opened a hint (avoids creating
@@ -1123,6 +1134,11 @@ export class LiveAssistSession {
             outputTokens: lastUsage?.outputTokens ?? 0,
             stopReason: 'EMPTY',
           });
+        }
+        // Drawing-only reply: no visible text, but the turn DID do something
+        // — persist the note so the drawing survives in conversation memory.
+        if (drawingNote) {
+          await this.persistTurnAndMaybeTitle(userText, `[drew on screen: ${drawingNote}]`);
         }
       } else {
         const usd = lastUsage
@@ -1156,10 +1172,10 @@ export class LiveAssistSession {
         }
         // Persist the turn (lazy-creates session row on first call) and feed
         // it back into in-memory history for future context builds.
-        const userText = turn
-          .map((t) => `${t.stream === 'mic' ? '[USER]' : '[OTHER]'}: ${t.text}`)
-          .join('\n');
-        await this.persistTurnAndMaybeTitle(userText, trimmed);
+        const agentText = drawingNote
+          ? `${trimmed}\n[drew on screen: ${drawingNote}]`
+          : trimmed;
+        await this.persistTurnAndMaybeTitle(userText, agentText);
       }
     } catch (err) {
       tts?.cancel();
