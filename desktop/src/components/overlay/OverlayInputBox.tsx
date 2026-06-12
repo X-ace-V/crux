@@ -125,6 +125,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     toggleSelectedMcp,
     sessionId,
     messages,
+    runtime,
   } = useCowork();
 
   const [inputText, setInputText] = useState('');
@@ -1090,6 +1091,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         isOpen={isPlusMenuOpen}
         onClose={handleClosePlusMenu}
         onUpload={handleUploadClick}
+        runtime={runtime}
         onSelectMcp={(mcpId) => {
           // Toggle: if already selected, deselect + disconnect; else select + connect.
           const wasSelected = selectedMcpIds.includes(mcpId);

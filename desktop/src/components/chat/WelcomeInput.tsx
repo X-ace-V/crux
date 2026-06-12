@@ -213,6 +213,14 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     }
   }, []);
 
+  // Cloud chats can't run machine-bound connectors (Computer Use, Chrome) — they
+  // act on the desktop's physical machine. Hide them from the plus menu when the
+  // chat runtime is Cloud; everything else syncs and works there just like local.
+  const menuMcps = useMemo(
+    () => (runtime === 'cloud' ? availableMcps.filter((m) => !m.localOnly) : availableMcps),
+    [availableMcps, runtime],
+  );
+
   const loadChannelStatus = useCallback(async () => {
     // All three channels report PER-USER linked state. /channels/status returns
     // the shared adapter's lifecycle (one paired WhatsApp device, one global
@@ -618,7 +626,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           onClose={handleClosePlusMenu}
           onUpload={handlePlusMenuUpload}
           onSelectMcp={handleSelectMcp}
-          availableMcps={availableMcps}
+          availableMcps={menuMcps}
           selectedMcpIds={selectedMcpIds}
         />
 

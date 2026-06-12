@@ -331,6 +331,9 @@ export interface MCPInfo {
   setupInstructions?: string;
   isCustom?: boolean;
   available?: boolean;
+  // Machine-bound connectors (computer-use, Chrome) that only work on the
+  // desktop — hidden from the plus menu when the chat runs on Cloud.
+  localOnly?: boolean;
 }
 
 /** Full MCP details for the connectors settings page (GET /api/mcp/all). */

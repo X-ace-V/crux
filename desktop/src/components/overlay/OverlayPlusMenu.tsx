@@ -37,9 +37,11 @@ interface OverlayPlusMenuProps {
   selectedMcpIds: string[];
   anchorRect: DOMRect | null;
   direction: 'above' | 'below';
+  // Chat runtime — Cloud chats hide machine-bound (localOnly) connectors.
+  runtime?: 'local' | 'cloud';
 }
 
-const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpIds, anchorRect, direction }: OverlayPlusMenuProps) => {
+const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpIds, anchorRect, direction, runtime = 'local' }: OverlayPlusMenuProps) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [availableMcps, setAvailableMcps] = useState<MCPInfo[]>([]);
 
@@ -108,7 +110,9 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpId
         <span>Upload files</span>
       </button>
 
-      {availableMcps.map((mcp) => {
+      {availableMcps
+        .filter((mcp) => runtime !== 'cloud' || !mcp.localOnly)
+        .map((mcp) => {
         const mcpConfig = MCP_ICONS[mcp.id];
         const icon = mcpConfig?.icon || WebWhite;
         const isDisabled = mcp.available === false;
