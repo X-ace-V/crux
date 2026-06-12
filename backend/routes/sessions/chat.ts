@@ -294,6 +294,17 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     const existingForRuntime = await getSession(sessionId);
     const effectiveRuntime = existingForRuntime?.runtime ?? runtime;
     if (effectiveRuntime === 'cloud') {
+      // The cloud device has no local model server — local providers (Ollama
+      // etc.) only exist on this machine. Reject rather than relay a turn that
+      // would fail with provider-not-found on the cloud side.
+      if (localEndpoint) {
+        sendSSE('error', {
+          sessionId,
+          message: `${localEndpoint.name} runs only on this computer. Pick a cloud model (Gemini, OpenAI, …) to chat on Crux Cloud.`,
+        });
+        sendSSE('session_idle', { idle: true, sessionId });
+        return reply.send({ status: 'local_model_on_cloud' });
+      }
       if (!existingForRuntime) {
         try {
           await createSession(sessionId, 'sandbox', null, null, chatSlug || null, null, 'cloud');
