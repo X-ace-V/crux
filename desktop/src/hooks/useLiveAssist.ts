@@ -17,6 +17,7 @@ import { LiveAssistClient, type LiveAssistEvent } from '../lib/liveAssistClient'
 import { toUiError, type UiError, type LiveAssistErrorCode } from '../lib/liveAssistErrors';
 import { isLiveAssistProvider, type LiveAssistProviderId } from '../lib/liveAssistProviders';
 import { ScreenCaptureLoop } from '../lib/screenCaptureLoop';
+import { compositeAnnotations, type AnnotationsPayload } from '../lib/annotationRender';
 import { fetchProviders } from '../api/coworkApi';
 import { extractErrorMessage } from '../utils/errors';
 import {
@@ -116,6 +117,12 @@ export interface UseLiveAssistReturn {
   sendTypedMessage: (text: string) => void;
   /** Toggle mic+system-audio capture on/off without tearing down the WS. */
   toggleAudioPause: () => void;
+  /** Wipe any on-screen annotation drawings (eraser button). */
+  clearAnnotations: () => void;
+  /** True while the assistant is locating elements to mark on screen —
+   *  drives the "Marking your screen…" indicator that bridges the gap
+   *  between the text answer and the marks appearing. */
+  isMarkingScreen: boolean;
   start: () => Promise<void>;
   stop: () => Promise<void>;
   toggle: () => Promise<void>;
@@ -147,6 +154,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const [retryStatus, setRetryStatus] = useState<{ attempt: number; maxAttempts: number } | null>(null);
   const [currentPersona, setCurrentPersona] = useState<string | null>(null);
   const [isEditingPersona, setIsEditingPersona] = useState(false);
+  const [isMarkingScreen, setIsMarkingScreen] = useState(false);
   // Cursor lock — persisted per user in userStorage. Seeded from storage on
   // mount and re-read on user-storage-ready so a cold overlay launch picks up
   // whatever the user toggled in their last session.
@@ -171,6 +179,75 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   // which agent messages were generated with a frame attached so the UI can
   // render the 👁 indicator.
   const captureLoopRef = useRef<ScreenCaptureLoop | null>(null);
+
+  // Last set of on-screen annotation marks (and when they appeared). Needed
+  // to (a) composite them onto a fresh capture for the backend's verification
+  // pass, and (b) wipe them when the screen visibly changes underneath them.
+  const lastAnnotationsRef = useRef<{ payload: AnnotationsPayload; shownAt: number } | null>(null);
+
+  const clearAnnotations = useCallback((): void => {
+    lastAnnotationsRef.current = null;
+    try { (window as any).electronAPI?.liveAnnotations?.clear?.(); } catch { /* ignore */ }
+  }, []);
+
+  // Full-resolution capture for grounding/verification — falls back to the
+  // standard 720p capture if the HD IPC is missing (stale main process).
+  const captureHd = useCallback(async (): Promise<{ dataUrl: string; displayId?: string } | null> => {
+    const api = (window as any).electronAPI?.liveAssist;
+    if (!api) return null;
+    let result = api.captureFrameHd ? await api.captureFrameHd() : null;
+    if (!result || (typeof result === 'object' && 'error' in result)) {
+      result = await api.captureFrame?.();
+    }
+    if (typeof result === 'string') return { dataUrl: result };
+    if (result && typeof result === 'object' && typeof result.dataUrl === 'string') {
+      return { dataUrl: result.dataUrl, displayId: result.displayId };
+    }
+    return null;
+  }, []);
+
+  // Backend asked for a full-res frame to ground annotation targets against.
+  // An empty reply makes it fall back to the cached stream frame.
+  const respondToGroundRequest = useCallback(async (turnId: string): Promise<void> => {
+    const client = clientRef.current;
+    if (!client) return;
+    try {
+      const frame = await captureHd();
+      if (!frame) {
+        client.sendGroundFrame(turnId, '');
+        return;
+      }
+      const base64 = frame.dataUrl.slice(frame.dataUrl.indexOf(',') + 1);
+      client.sendGroundFrame(turnId, base64, frame.displayId);
+    } catch {
+      try { clientRef.current?.sendGroundFrame(turnId, ''); } catch { /* ignore */ }
+    }
+  }, [captureHd]);
+
+  // Backend asked for a verification image: capture the screen fresh, bake
+  // the current marks onto it (the annotation window is content-protected,
+  // so a plain capture can't see them), send it back. An empty reply tells
+  // the backend to skip verification rather than wait out its timeout.
+  const respondToVerifyRequest = useCallback(async (turnId: string): Promise<void> => {
+    const client = clientRef.current;
+    if (!client) return;
+    try {
+      const current = lastAnnotationsRef.current;
+      if (!current || current.payload.turnId !== turnId) {
+        client.sendVerifyFrame(turnId, '');
+        return;
+      }
+      const frame = await captureHd();
+      if (!frame) {
+        client.sendVerifyFrame(turnId, '');
+        return;
+      }
+      const composite = await compositeAnnotations(frame.dataUrl, current.payload.items);
+      client.sendVerifyFrame(turnId, composite ?? '');
+    } catch {
+      try { clientRef.current?.sendVerifyFrame(turnId, ''); } catch { /* ignore */ }
+    }
+  }, [captureHd]);
   const [visionMessageIds, setVisionMessageIds] = useState<Set<string>>(() => new Set());
   const [watchingScreen, setWatchingScreen] = useState(false);
   const [screenError, setScreenError] = useState<string | null>(null);
@@ -276,6 +353,12 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         break;
       }
       case 'hint-start': {
+        // A new answer is starting — whatever was drawn for a PREVIOUS ask
+        // is stale now. Wipe it, but never marks belonging to THIS turn:
+        // annotate blocks stream before the text, so this turn's marks can
+        // legitimately land before its hint-start.
+        const current = lastAnnotationsRef.current;
+        if (current && current.payload.turnId !== ev.turnId) clearAnnotations();
         // Flush any pending transcripts as a single user message. The raw
         // spoken text goes straight into the bubble — no "You:" / "Audio:"
         // prefixes, no emoji badges; the bubble's right-aligned styling
@@ -393,6 +476,33 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
       case 'cost':
         setCostUsd(ev.usdSession);
         break;
+      case 'annotations': {
+        const payload: AnnotationsPayload = {
+          turnId: ev.turnId,
+          displayId: ev.displayId,
+          items: ev.items,
+          ttlMs: ev.ttlMs,
+        };
+        lastAnnotationsRef.current = { payload, shownAt: Date.now() };
+        setIsMarkingScreen(false); // marks are visible — indicator's job is done
+        try { (window as any).electronAPI?.liveAnnotations?.show?.(payload); } catch { /* ignore */ }
+        break;
+      }
+      case 'annotations-clear':
+        clearAnnotations();
+        break;
+      case 'verify-request':
+        void respondToVerifyRequest(ev.turnId);
+        break;
+      case 'ground-frame-request':
+        void respondToGroundRequest(ev.turnId);
+        break;
+      case 'annotation-status':
+        // Bridge the gap between the (fast) text and the marks landing: show
+        // "Marking your screen…" from grounding-start until drawn/failed.
+        if (ev.phase === 'grounding') setIsMarkingScreen(true);
+        else if (ev.phase === 'drawn' || ev.phase === 'failed') setIsMarkingScreen(false);
+        break;
       case 'error': {
         const ui = toUiError(ev.code as LiveAssistErrorCode, ev.message, ev.providerId);
         setError(ui);
@@ -406,7 +516,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         break;
       }
     }
-  }, []);
+  }, [clearAnnotations, respondToVerifyRequest, respondToGroundRequest]);
 
   const start = useCallback(async (): Promise<void> => {
     if (clientRef.current) return;
@@ -465,6 +575,15 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         const loop = new ScreenCaptureLoop({
           captureFrame: () => (window as any).electronAPI.liveAssist.captureFrame(),
           sendFrame: (payload) => clientRef.current?.sendFrame(payload),
+          onScreenChanged: () => {
+            const current = lastAnnotationsRef.current;
+            if (!current) return;
+            // Don't wipe a mark that JUST appeared — the change that tripped
+            // the hash may be residue of whatever the user was doing when
+            // they asked. After that, any real screen change expires marks.
+            if (Date.now() - current.shownAt < 1500) return;
+            clearAnnotations();
+          },
           onError: (err) => {
             const msg = extractErrorMessage(err, 'Screen capture failed');
             setScreenError(msg);
@@ -481,7 +600,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         setScreenError(extractErrorMessage(err, 'Screen capture unavailable'));
       }
     }
-  }, [handleEvent, mainAgentProviderId, refreshKeyAvailability, watchingScreen]);
+  }, [handleEvent, mainAgentProviderId, refreshKeyAvailability, watchingScreen, clearAnnotations]);
 
   const stop = useCallback(async (): Promise<void> => {
     const c = clientRef.current;
@@ -489,6 +608,8 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     if (c) await c.stop();
     try { captureLoopRef.current?.stop(); } catch { /* ignore */ }
     captureLoopRef.current = null;
+    clearAnnotations();
+    setIsMarkingScreen(false);
     try {
       if (hasElectron()) await (window as any).electronAPI.liveAssist.stop();
     } catch { /* ignore */ }
@@ -514,7 +635,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     setCurrentPersona(null);
     setIsEditingPersona(false);
     setState('idle');
-  }, []);
+  }, [clearAnnotations]);
 
   const toggle = useCallback(async (): Promise<void> => {
     if (clientRef.current) await stop();
@@ -677,6 +798,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     start, stop, toggle, manualTrigger, setProviderPref,
     newSession, resumeSession, listSessions, deleteSession,
     sendTypedMessage, toggleAudioPause, toggleBubbleHidden,
+    clearAnnotations, isMarkingScreen,
     dismissError, refreshKeyAvailability,
   };
 };

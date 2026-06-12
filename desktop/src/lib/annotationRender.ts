@@ -1,0 +1,236 @@
+// src/lib/annotationRender.ts
+// Shared geometry + drawing for Live Assist on-screen annotations.
+// Mirrors the backend's primitive language (services/liveAssist/annotations):
+// coordinates are normalized 0-1000 across the captured frame's width (x) and
+// height (y); strokeWidth/size are device-independent px.
+//
+// Rendering style: Excalidraw-like hand-drawn strokes via Rough.js (the same
+// engine Excalidraw uses) + Excalifont for text. Generation is seeded per
+// primitive so re-renders / the verification composite produce the same
+// jitter instead of wobbling on every paint.
+//
+// Two consumers:
+//   - AnnotationLayer (SVG) — the live, animated overlay the user sees.
+//   - compositeAnnotations (canvas) — bakes the same marks onto a fresh
+//     screen capture for the backend's verification pass (the overlay window
+//     is content-protected, so a plain capture can't see its own marks).
+
+import rough from 'roughjs';
+import type { RoughGenerator } from 'roughjs/bin/generator';
+import type { Drawable, Options as RoughOptions } from 'roughjs/bin/core';
+
+export interface PrimitiveStyle {
+  color?: string;
+  strokeWidth?: number;
+  fill?: string;
+}
+
+export type AnnotationPrimitive =
+  | ({ kind: 'ellipse'; x: number; y: number; w: number; h: number } & PrimitiveStyle)
+  | ({ kind: 'rect'; x: number; y: number; w: number; h: number; rx?: number } & PrimitiveStyle)
+  | ({ kind: 'line'; x1: number; y1: number; x2: number; y2: number; dashed?: boolean } & PrimitiveStyle)
+  | ({ kind: 'arrow'; x1: number; y1: number; x2: number; y2: number } & PrimitiveStyle)
+  | ({ kind: 'path'; points: [number, number][]; smooth?: boolean; closed?: boolean } & PrimitiveStyle)
+  | ({ kind: 'text'; x: number; y: number; text: string; size?: number } & PrimitiveStyle);
+
+export interface AnnotationsPayload {
+  turnId: string;
+  displayId?: string;
+  items: AnnotationPrimitive[];
+  ttlMs: number;
+}
+
+export const DEFAULT_COLOR = '#FF5C5C';
+export const DEFAULT_STROKE = 4;
+export const DEFAULT_TEXT_SIZE = 22;
+
+/** Excalidraw's handwriting font (subset copied into assets) + handwritten fallbacks. */
+export const HAND_FONT = `'Excalifont', 'Segoe Print', 'Comic Sans MS', 'Chalkboard SE', cursive`;
+
+export const mapX = (x: number, width: number): number => (x / 1000) * width;
+export const mapY = (y: number, height: number): number => (y / 1000) * height;
+
+/** Deterministic per-item seed so SVG render and canvas composite jitter identically. */
+export const seedFor = (index: number): number => 42 + index * 7919;
+
+export interface TextSpec {
+  x: number;
+  y: number;
+  text: string;
+  size: number;
+  color: string;
+}
+
+export interface RenderedPrimitive {
+  drawables: Drawable[];
+  texts: TextSpec[];
+}
+
+const roughOpts = (prim: AnnotationPrimitive, seed: number): RoughOptions => {
+  const color = prim.color ?? DEFAULT_COLOR;
+  const opts: RoughOptions = {
+    stroke: color,
+    strokeWidth: prim.strokeWidth ?? DEFAULT_STROKE,
+    roughness: 1.4,
+    bowing: 1.1,
+    seed,
+  };
+  if (prim.fill && prim.fill !== 'none') {
+    // Excalidraw's signature look: hachure (pencil-shading) fill.
+    opts.fill = prim.fill;
+    opts.fillStyle = 'hachure';
+    opts.fillWeight = (prim.strokeWidth ?? DEFAULT_STROKE) / 2;
+    opts.hachureGap = Math.max(4, (prim.strokeWidth ?? DEFAULT_STROKE) * 2);
+  }
+  return opts;
+};
+
+/** Arrowhead barb endpoints for an arrow ending at (x2,y2). */
+export const arrowHead = (
+  x1: number, y1: number, x2: number, y2: number, size: number,
+): [[number, number], [number, number]] => {
+  const angle = Math.atan2(y2 - y1, x2 - x1);
+  const spread = Math.PI / 7;
+  return [
+    [x2 - size * Math.cos(angle - spread), y2 - size * Math.sin(angle - spread)],
+    [x2 - size * Math.cos(angle + spread), y2 - size * Math.sin(angle + spread)],
+  ];
+};
+
+/**
+ * Convert one primitive into Rough.js drawables (sketchy strokes) + text
+ * specs, mapped to a width×height px surface. Pure — same input + seed
+ * always yields the same strokes.
+ */
+export const primitiveToRough = (
+  gen: RoughGenerator,
+  prim: AnnotationPrimitive,
+  width: number,
+  height: number,
+  seed: number,
+): RenderedPrimitive => {
+  const opts = roughOpts(prim, seed);
+  const stroke = prim.strokeWidth ?? DEFAULT_STROKE;
+
+  switch (prim.kind) {
+    case 'ellipse':
+      return {
+        drawables: [gen.ellipse(
+          mapX(prim.x + prim.w / 2, width), mapY(prim.y + prim.h / 2, height),
+          Math.max(2, mapX(prim.w, width)), Math.max(2, mapY(prim.h, height)),
+          opts,
+        )],
+        texts: [],
+      };
+    case 'rect':
+      // Rough has no rounded rect — the sketchy stroke reads "soft" anyway.
+      return {
+        drawables: [gen.rectangle(
+          mapX(prim.x, width), mapY(prim.y, height),
+          mapX(prim.w, width), mapY(prim.h, height),
+          opts,
+        )],
+        texts: [],
+      };
+    case 'line':
+      return {
+        drawables: [gen.line(
+          mapX(prim.x1, width), mapY(prim.y1, height),
+          mapX(prim.x2, width), mapY(prim.y2, height),
+          prim.dashed ? { ...opts, strokeLineDash: [stroke * 3, stroke * 2.5] } : opts,
+        )],
+        texts: [],
+      };
+    case 'arrow': {
+      const x1 = mapX(prim.x1, width), y1 = mapY(prim.y1, height);
+      const x2 = mapX(prim.x2, width), y2 = mapY(prim.y2, height);
+      const [[ax, ay], [bx, by]] = arrowHead(x1, y1, x2, y2, Math.max(14, stroke * 3.5));
+      return {
+        drawables: [
+          gen.line(x1, y1, x2, y2, opts),
+          gen.line(ax, ay, x2, y2, { ...opts, seed: seed + 1 }),
+          gen.line(bx, by, x2, y2, { ...opts, seed: seed + 2 }),
+        ],
+        texts: [],
+      };
+    }
+    case 'path': {
+      const pts = prim.points.map(
+        ([px, py]) => [mapX(px, width), mapY(py, height)] as [number, number],
+      );
+      if (prim.smooth) {
+        // curve() does Rough's own smoothing; close the loop by returning to
+        // the start point since curve has no closed mode.
+        const curvePts = prim.closed ? [...pts, pts[0]] : pts;
+        return { drawables: [gen.curve(curvePts, opts)], texts: [] };
+      }
+      return {
+        drawables: [prim.closed ? gen.polygon(pts, opts) : gen.linearPath(pts, opts)],
+        texts: [],
+      };
+    }
+    case 'text':
+      return {
+        drawables: [],
+        texts: [{
+          x: mapX(prim.x, width),
+          y: mapY(prim.y, height),
+          text: prim.text,
+          size: prim.size ?? DEFAULT_TEXT_SIZE,
+          color: prim.color ?? DEFAULT_COLOR,
+        }],
+      };
+    default:
+      return { drawables: [], texts: [] };
+  }
+};
+
+/**
+ * Bake annotation marks onto a screen capture for the verification pass,
+ * using the same seeded Rough strokes the user is seeing. Returns bare
+ * base64 JPEG (no data URL prefix), or null on any failure — callers treat
+ * null as "skip verification", never as an error.
+ */
+export const compositeAnnotations = async (
+  frameDataUrl: string,
+  items: AnnotationPrimitive[],
+): Promise<string | null> => {
+  try {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('frame decode failed'));
+      img.src = frameDataUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0);
+
+    const rc = rough.canvas(canvas);
+    const gen = rc.generator;
+    items.forEach((prim, i) => {
+      try {
+        const { drawables, texts } = primitiveToRough(gen, prim, canvas.width, canvas.height, seedFor(i));
+        for (const d of drawables) rc.draw(d);
+        for (const t of texts) {
+          ctx.font = `${t.size}px ${HAND_FONT}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.lineWidth = Math.max(3, t.size / 6);
+          ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+          ctx.strokeText(t.text, t.x, t.y);
+          ctx.fillStyle = t.color;
+          ctx.fillText(t.text, t.x, t.y);
+        }
+      } catch { /* skip bad prim */ }
+    });
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+    return dataUrl.slice(dataUrl.indexOf(',') + 1);
+  } catch {
+    return null;
+  }
+};

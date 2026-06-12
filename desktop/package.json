@@ -281,6 +281,7 @@
     "remark-breaks": "^4.0.0",
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
+    "roughjs": "^4.6.6",
     "tailwindcss": "^4.1.18"
   },
   "overrides": {

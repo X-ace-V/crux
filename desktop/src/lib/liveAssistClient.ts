@@ -9,6 +9,7 @@
 //   - Never throws across the public API — all failures become 'error' events.
 
 import type { LiveAssistErrorCode } from './liveAssistErrors';
+import type { AnnotationPrimitive } from './annotationRender';
 
 export interface LiveAssistHistoryMessage {
   id: string;
@@ -23,7 +24,7 @@ export type LiveAssistEvent =
   | { type: 'error'; code: LiveAssistErrorCode | string; message: string; terminal: boolean; providerId?: string }
   | { type: 'provider-resolved'; providerId: string; modelId: string; source: string }
   | { type: 'frame-ack'; hash: string; ageMs: number }
-  | { type: 'hint-start'; providerId: string; modelId: string; source: string; triggerReason: string; usedFrame: boolean }
+  | { type: 'hint-start'; providerId: string; modelId: string; source: string; triggerReason: string; usedFrame: boolean; turnId: string }
   | { type: 'hint-token'; text: string }
   | { type: 'hint-end'; usd: number; inputTokens: number; outputTokens: number; stopReason: string }
   | { type: 'cost'; usdSession: number }
@@ -33,7 +34,15 @@ export type LiveAssistEvent =
   | { type: 'persona-editing'; editing: boolean }
   | { type: 'persona-updated'; sessionId: string; persona: string | null }
   | { type: 'retrying'; attempt: number; maxAttempts: number; nextWaitMs: number }
-  | { type: 'vad'; active: boolean };
+  | { type: 'vad'; active: boolean }
+  // On-screen annotations (always full-replace; a correction round re-sends the set)
+  | { type: 'annotations'; turnId: string; displayId?: string; items: AnnotationPrimitive[]; ttlMs: number }
+  | { type: 'annotations-clear' }
+  // Backend wants a fresh capture with the current marks composited onto it
+  | { type: 'verify-request'; turnId: string }
+  // Backend wants a full-resolution capture for the grounding pass
+  | { type: 'ground-frame-request'; turnId: string }
+  | { type: 'annotation-status'; turnId: string; phase: string };
 
 export type LiveAssistListener = (ev: LiveAssistEvent) => void;
 
@@ -194,11 +203,24 @@ export class LiveAssistClient {
   }
 
   /** Push a screen frame to the backend. Used by ScreenCaptureLoop on pHash change. */
-  sendFrame(payload: { jpegBase64: string; hash: string; width: number; height: number; capturedAt: number }): void {
+  sendFrame(payload: { jpegBase64: string; hash: string; width: number; height: number; capturedAt: number; displayId?: string }): void {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
     try {
       this.ws.send(JSON.stringify({ type: 'frame', ...payload }));
     } catch { /* socket closed mid-flight; capture loop will retry next tick */ }
+  }
+
+  /** Answer a verify-request: a capture with the current marks composited on.
+   *  Empty string = "couldn't produce one", which makes the backend skip
+   *  verification instead of waiting out its timeout. */
+  sendVerifyFrame(turnId: string, jpegBase64: string): void {
+    this.sendJson({ type: 'verify-frame', turnId, jpegBase64 });
+  }
+
+  /** Answer a ground-frame-request: a full-resolution capture for grounding.
+   *  Empty string makes the backend fall back to the cached stream frame. */
+  sendGroundFrame(turnId: string, jpegBase64: string, displayId?: string): void {
+    this.sendJson({ type: 'ground-frame', turnId, jpegBase64, displayId });
   }
 
   /** End the current live session (drop if empty) and start a fresh one. */
@@ -326,6 +348,7 @@ export class LiveAssistClient {
           source: String(msg.source || 'auto-cheapest'),
           triggerReason: String(msg.triggerReason || 'manual'),
           usedFrame: Boolean(msg.usedFrame),
+          turnId: String(msg.turnId || ''),
         });
         break;
       case 'frame-ack':
@@ -381,6 +404,32 @@ export class LiveAssistClient {
           attempt: Number(msg.attempt || 0),
           maxAttempts: Number(msg.maxAttempts || 0),
           nextWaitMs: Number(msg.nextWaitMs || 0),
+        });
+        break;
+      case 'annotations':
+        if (!Array.isArray(msg.items)) break;
+        this.emit({
+          type: 'annotations',
+          turnId: String(msg.turnId || ''),
+          displayId: typeof msg.displayId === 'string' ? msg.displayId : undefined,
+          items: msg.items as AnnotationPrimitive[],
+          ttlMs: Number(msg.ttlMs || 60_000),
+        });
+        break;
+      case 'annotations-clear':
+        this.emit({ type: 'annotations-clear' });
+        break;
+      case 'verify-request':
+        this.emit({ type: 'verify-request', turnId: String(msg.turnId || '') });
+        break;
+      case 'ground-frame-request':
+        this.emit({ type: 'ground-frame-request', turnId: String(msg.turnId || '') });
+        break;
+      case 'annotation-status':
+        this.emit({
+          type: 'annotation-status',
+          turnId: String(msg.turnId || ''),
+          phase: String(msg.phase || ''),
         });
         break;
       case 'hint-token':

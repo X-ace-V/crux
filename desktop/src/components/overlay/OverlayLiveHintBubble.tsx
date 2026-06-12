@@ -68,6 +68,7 @@ const OverlayLiveHintBubble = ({ windowed = false }: { windowed?: boolean }) => 
     costUsd,
     bubbleHidden,
     retryStatus,
+    isMarkingScreen,
     dismissError,
     stop,
   } = useLiveAssistContext();
@@ -192,6 +193,25 @@ const OverlayLiveHintBubble = ({ windowed = false }: { windowed?: boolean }) => 
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
+        </div>
+      )}
+
+      {/* Marking indicator — fills the perceptual gap between the (fast)
+          text answer and the on-screen marks landing: the assistant is
+          "looking at" the screen to place them. Vanishes the moment the
+          marks render. */}
+      {isMarkingScreen && !error && (
+        <div
+          className="mb-2 flex items-center gap-2 px-3 py-2 text-sm font-family-satoshi font-medium shadow-xl backdrop-blur-3xl backdrop-saturate-150"
+          style={{
+            backgroundColor: 'rgba(30, 58, 138, 0.50)',
+            border: '1px solid rgba(59, 130, 246, 0.55)',
+            borderRadius: 10,
+            color: '#93c5fd',
+          }}
+        >
+          <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse shrink-0" />
+          <div className="flex-1 min-w-0 truncate">Marking your screen…</div>
         </div>
       )}
 

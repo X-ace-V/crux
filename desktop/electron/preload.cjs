@@ -162,6 +162,26 @@ contextBridge.exposeInMainWorld('electronAPI', {
     start: () => ipcRenderer.invoke('live-assist:start'),
     stop: () => ipcRenderer.invoke('live-assist:stop'),
     captureFrame: () => ipcRenderer.invoke('live-assist:capture-frame'),
+    // Full-resolution capture — used on demand for annotation grounding and
+    // verification, where the 720p stream thumbnail is too blurry.
+    captureFrameHd: () => ipcRenderer.invoke('live-assist:capture-frame-hd'),
+  },
+
+  // Live Assist on-screen annotations. The overlay control window (WS owner)
+  // sends show/clear; the dedicated annotation window listens for render/clear.
+  liveAnnotations: {
+    show: (payload) => ipcRenderer.send('live-annotations:show', payload),
+    clear: () => ipcRenderer.send('live-annotations:clear'),
+    onRender: (callback) => {
+      const handler = (_, payload) => callback(payload);
+      ipcRenderer.on('live-annotations:render', handler);
+      return () => ipcRenderer.removeListener('live-annotations:render', handler);
+    },
+    onClear: (callback) => {
+      const handler = () => callback();
+      ipcRenderer.on('live-annotations:clear', handler);
+      return () => ipcRenderer.removeListener('live-annotations:clear', handler);
+    },
   },
 
   // Deep-link handoff — `crux://set-password?token=…` fires once the renderer

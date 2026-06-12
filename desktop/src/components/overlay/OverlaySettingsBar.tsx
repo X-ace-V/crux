@@ -14,6 +14,7 @@ import PlanIcon from '../../assets/plan.svg';
 import StreamWhite from '../../assets/stream-white.svg';
 import PersonaIcon from '../../assets/persona.svg';
 import CursorIcon from '../../assets/cursor.svg';
+import EraseIcon from '../../assets/erase.svg';
 import LocalWhite from '../../assets/local-white.svg';
 import CloudWhite from '../../assets/cloud-white.svg';
 import OverlayConfirmDialog from './OverlayConfirmDialog';
@@ -267,6 +268,19 @@ const OverlaySettingsBar = ({
                 ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
                 : undefined}
             />
+          </button>
+        )}
+
+        {/* Eraser — live-assist only. Wipes whatever the assistant has drawn
+            on the screen (annotations auto-expire on screen change / new ask,
+            this is the manual override). */}
+        {liveActive && liveAssist && (
+          <button
+            onClick={() => liveAssist.clearAnnotations()}
+            className={iconBtnClass}
+            title="Erase on-screen drawings"
+          >
+            <img src={EraseIcon} alt="Erase drawings" className="w-4 h-4" />
           </button>
         )}
 

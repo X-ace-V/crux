@@ -30,16 +30,26 @@ const hammingHex = (a: string, b: string): number => {
 
 const stripDataUrl = (s: string): string => s.startsWith('data:') ? s.slice(s.indexOf(',') + 1) : s;
 
-/** Main process returns either a base64 data URL (success) or a structured error envelope. */
-type CaptureResult = string | { error: string; status?: string; message?: string } | null;
+/** Main process returns a success object (legacy: a bare data URL string) or a structured error envelope. */
+type CaptureResult =
+  | string
+  | { dataUrl: string; displayId?: string }
+  | { error: string; status?: string; message?: string }
+  | null;
 
 export interface CaptureLoopDeps {
-  /** Returns 'data:image/jpeg;base64,...' for the current screen, the error envelope, or null. */
+  /** Returns the current screen capture, the error envelope, or null. */
   captureFrame: () => Promise<CaptureResult>;
   /** Send a frame to the backend over the existing WS. */
-  sendFrame: (payload: { jpegBase64: string; hash: string; width: number; height: number; capturedAt: number }) => void;
+  sendFrame: (payload: { jpegBase64: string; hash: string; width: number; height: number; capturedAt: number; displayId?: string }) => void;
   /** Optional callback when capture or hashing fails — used by UI to surface errors. */
   onError?: (err: Error) => void;
+  /**
+   * Fires when the screen ACTUALLY changed (pHash distance over threshold) —
+   * not on forced sends. Used to expire on-screen annotations the moment the
+   * UI underneath them moves.
+   */
+  onScreenChanged?: () => void;
 }
 
 const HUMAN_ERROR: Record<string, string> = {
@@ -94,6 +104,7 @@ export class ScreenCaptureLoop {
     this.lastHash = null;
     this.pending.clear();
     this.busy = false;
+    this.forceSend = false;
   }
 
   /** Force the next tick to send a frame regardless of pHash similarity.
@@ -101,8 +112,10 @@ export class ScreenCaptureLoop {
    *  frame cache is guaranteed fresh at dispatch time, even on static
    *  screens where pHash would normally dedup the tick away. */
   forceNextSend(): void {
-    this.lastHash = null;
+    this.forceSend = true;
   }
+
+  private forceSend = false;
 
   private async tick(): Promise<void> {
     if (this.busy) return; // skip if previous tick still running
@@ -118,12 +131,19 @@ export class ScreenCaptureLoop {
         this.deps.onError?.(new Error(human));
         return;
       }
-      const dataUrl = result;
+      const dataUrl = typeof result === 'string' ? result : result.dataUrl;
+      const displayId = typeof result === 'string' ? undefined : result.displayId;
       const jpegBase64 = stripDataUrl(dataUrl);
       const meta = await this.hash(jpegBase64);
       if (!meta) return;
       const distance = this.lastHash ? hammingHex(this.lastHash, meta.hash) : 64;
-      if (distance < HAMMING_THRESHOLD) return; // screen hasn't changed enough
+      const changed = distance >= HAMMING_THRESHOLD;
+      if (!changed && !this.forceSend) return; // screen hasn't changed enough
+      this.forceSend = false;
+      // Only a REAL change (not a forced refresh of a static screen) counts
+      // as "the screen moved" for annotation expiry — otherwise every spoken
+      // turn would wipe the marks the user just asked for.
+      if (changed && this.lastHash) this.deps.onScreenChanged?.();
       this.lastHash = meta.hash;
       this.deps.sendFrame({
         jpegBase64,
@@ -131,6 +151,7 @@ export class ScreenCaptureLoop {
         width: meta.width,
         height: meta.height,
         capturedAt: Date.now(),
+        displayId,
       });
     } catch (err) {
       this.deps.onError?.(err as Error);

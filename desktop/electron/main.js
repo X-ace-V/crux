@@ -966,6 +966,80 @@ function createOverlayWindow() {
   // desktop window's backend requests even when the overlay is never opened.
 }
 
+// ── Live Assist annotation surface ──────────────────────────────────────────
+// A full-screen, transparent, ALWAYS click-through window where Live Assist
+// draws its on-screen annotations (circles, arrows, paths, sketches). Like
+// the control overlay it is content-protected — invisible to screen capture
+// and screen shares — and never focusable, so it can't steal input or block
+// a single click. Created lazily on the first annotation, kept warm after.
+let annotationWindow = null;
+
+function ensureAnnotationWindow(display) {
+  const b = display.bounds;
+  if (annotationWindow && !annotationWindow.isDestroyed()) {
+    annotationWindow.setBounds(b);
+    return annotationWindow;
+  }
+  annotationWindow = new BrowserWindow({
+    x: b.x,
+    y: b.y,
+    width: b.width,
+    height: b.height,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    movable: false,
+    focusable: false,
+    hasShadow: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      devTools: !app.isPackaged,
+    },
+  });
+  // Pure visual layer — every click falls through to whatever is underneath.
+  annotationWindow.setIgnoreMouseEvents(true);
+  annotationWindow.setAlwaysOnTop(true, 'screen-saver');
+  annotationWindow.setContentProtection(true);
+  if (process.platform === 'darwin') {
+    try { annotationWindow.setHiddenInMissionControl(true); } catch { /* older macOS */ }
+    try { annotationWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch { /* ignore */ }
+  }
+  applyNavigationGuards(annotationWindow);
+  if (isDev) {
+    annotationWindow.loadURL('http://localhost:5173?annotation=true');
+  } else {
+    const indexPath = path.join(__dirname, '../dist/index.html');
+    annotationWindow.loadURL(`${pathToFileURL(indexPath).href}?annotation=true`);
+  }
+  annotationWindow.on('close', (e) => {
+    if (!app.isQuitting) {
+      e.preventDefault();
+      annotationWindow.hide();
+    }
+  });
+  // No crash-recreate loop here — the next live-annotations:show rebuilds it.
+  annotationWindow.webContents.on('render-process-gone', (_e, details) => {
+    if (details?.reason === 'clean-exit') return;
+    try { annotationWindow.destroy(); } catch { /* ignore */ }
+    annotationWindow = null;
+  });
+  return annotationWindow;
+}
+
+function hideAnnotationWindow() {
+  if (!annotationWindow || annotationWindow.isDestroyed()) return;
+  try {
+    annotationWindow.webContents.send('live-annotations:clear');
+    annotationWindow.hide();
+  } catch { /* ignore */ }
+}
+
 function activateOverlay(sessionId) {
   if (!overlayWindow || overlayWindow.isDestroyed()) {
     // Overlay was destroyed unexpectedly, recreate
@@ -1418,10 +1492,38 @@ ipcMain.handle('live-assist:start', async () => {
 });
 
 ipcMain.handle('live-assist:stop', async () => {
-  // No main-process state to tear down yet — renderer owns the socket + streams.
-  // Reserved so the renderer has a single place to call if we ever add
-  // main-process resources (e.g., a native audio tap helper).
+  // Renderer owns the socket + streams; main only tears down the annotation
+  // surface so no marks linger after Live Assist turns off.
+  hideAnnotationWindow();
   return { ok: true };
+});
+
+// Annotation relay: the overlay control window (which owns the Live Assist
+// WS) forwards drawing payloads here; main routes them to the dedicated
+// annotation window on the right display.
+ipcMain.on('live-annotations:show', (event, payload) => {
+  if (!senderOverlayPanel(event)) return;
+  if (!payload || !Array.isArray(payload.items)) return;
+  let display = null;
+  if (payload.displayId != null) {
+    display = screen.getAllDisplays().find((d) => String(d.id) === String(payload.displayId)) || null;
+  }
+  if (!display) display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const win = ensureAnnotationWindow(display);
+  const deliver = () => {
+    if (!win || win.isDestroyed()) return;
+    try {
+      win.webContents.send('live-annotations:render', payload);
+      win.showInactive();
+    } catch { /* ignore */ }
+  };
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', deliver);
+  else deliver();
+});
+
+ipcMain.on('live-annotations:clear', (event) => {
+  if (!senderOverlayPanel(event)) return;
+  hideAnnotationWindow();
 });
 
 ipcMain.handle('live-assist:capture-frame', async () => {
@@ -1453,9 +1555,55 @@ ipcMain.handle('live-assist:capture-frame', async () => {
     const thumbnail = chosen.thumbnail;
     if (thumbnail.isEmpty()) return { error: 'empty-thumbnail' };
     const jpegBuffer = thumbnail.toJPEG(60);
-    return `data:image/jpeg;base64,${jpegBuffer.toString('base64')}`;
+    // displayId rides along so on-screen annotations grounded against this
+    // frame can be rendered onto the same monitor it was captured from.
+    return {
+      dataUrl: `data:image/jpeg;base64,${jpegBuffer.toString('base64')}`,
+      displayId: String(chosen.display_id || activeDisplay.id),
+    };
   } catch (err) {
     console.error('[LiveAssist] frame capture failed:', err);
+    return { error: 'capture-exception', message: err?.message || String(err) };
+  }
+});
+
+// Full-resolution capture for the annotation grounding/verification passes.
+// The 1fps stream uses a 720p thumbnail to keep always-on costs down; locating
+// a small button needs the real pixels, so this is captured on demand only.
+ipcMain.handle('live-assist:capture-frame-hd', async () => {
+  try {
+    if (process.platform === 'darwin') {
+      const status = systemPreferences.getMediaAccessStatus('screen');
+      if (status !== 'granted') {
+        return { error: 'screen-permission-denied', status };
+      }
+    }
+    const cursor = screen.getCursorScreenPoint();
+    const activeDisplay = screen.getDisplayNearestPoint(cursor);
+    const scale = activeDisplay.scaleFactor || 1;
+    // Native pixel size, capped at 1920 wide — plenty for grounding, keeps
+    // the JPEG payload reasonable.
+    const nativeW = Math.round(activeDisplay.size.width * scale);
+    const nativeH = Math.round(activeDisplay.size.height * scale);
+    const w = Math.min(1920, nativeW);
+    const h = Math.round(nativeH * (w / nativeW));
+
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: w, height: h },
+    });
+    if (sources.length === 0) return { error: 'no-sources' };
+    const matched = sources.find((s) => String(s.display_id) === String(activeDisplay.id));
+    const chosen = matched ?? sources[0];
+    const thumbnail = chosen.thumbnail;
+    if (thumbnail.isEmpty()) return { error: 'empty-thumbnail' };
+    const jpegBuffer = thumbnail.toJPEG(80);
+    return {
+      dataUrl: `data:image/jpeg;base64,${jpegBuffer.toString('base64')}`,
+      displayId: String(chosen.display_id || activeDisplay.id),
+    };
+  } catch (err) {
+    console.error('[LiveAssist] HD frame capture failed:', err);
     return { error: 'capture-exception', message: err?.message || String(err) };
   }
 });
