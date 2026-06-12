@@ -81,6 +81,14 @@ import {
   saveProviderKeyRoute,
   deleteProviderKeyRoute,
 } from './models.js';
+import {
+  scanLocalModelsRoute,
+  validateLocalEndpointRoute,
+  listLocalEndpointsRoute,
+  addLocalEndpointRoute,
+  refreshLocalEndpointRoute,
+  deleteLocalEndpointRoute,
+} from './models-local.js';
 import { registerLiveAssistRoute } from './liveAssist.js';
 import {
   getLiveAssistPrefsRoute,
@@ -213,6 +221,14 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/models/providers', { config: { rateLimit: rl('read') } }, getProvidersRoute);
   fastify.post('/api/models/providers/:id/key', { config: { rateLimit: rl('write') } }, saveProviderKeyRoute);
   fastify.delete('/api/models/providers/:id/key', { config: { rateLimit: rl('write') } }, deleteProviderKeyRoute);
+
+  // Local model endpoints (Ollama, LM Studio, ...) — scan sweeps ~17 ports, so it rides the heavy tier
+  fastify.post('/api/models/local/scan', { config: { rateLimit: rl('heavy') } }, scanLocalModelsRoute);
+  fastify.post('/api/models/local/validate', { config: { rateLimit: rl('write') } }, validateLocalEndpointRoute);
+  fastify.get('/api/models/local/endpoints', { config: { rateLimit: rl('read') } }, listLocalEndpointsRoute);
+  fastify.post('/api/models/local/endpoints', { config: { rateLimit: rl('write') } }, addLocalEndpointRoute);
+  fastify.post('/api/models/local/endpoints/:id/refresh', { config: { rateLimit: rl('write') } }, refreshLocalEndpointRoute);
+  fastify.delete('/api/models/local/endpoints/:id', { config: { rateLimit: rl('write') } }, deleteLocalEndpointRoute);
 
   // ── Live Assist (WebSocket) ──
   // @fastify/websocket is registered in server-local.ts before listen();

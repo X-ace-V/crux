@@ -25,6 +25,7 @@ import {
   killSessionServer,
 } from './opencode.js';
 import { getAllProviderKeys } from '../storage/apiKeys.js';
+import { isLocalProvider } from '../storage/localEndpoints.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('SESSION_MGR');
@@ -125,7 +126,8 @@ const authenticateSessionProviders = async (
 ): Promise<void> => {
   const providerKeys = getProviderKeysForSession(username, provider);
 
-  if (provider && providerKeys.length === 0) {
+  // Local endpoints (Ollama etc.) are keyless by design — not a misconfiguration.
+  if (provider && providerKeys.length === 0 && !isLocalProvider(provider, username)) {
     log.warn(`No API key found for selected provider ${provider} in session ${sessionState.sessionId}`);
   }
 

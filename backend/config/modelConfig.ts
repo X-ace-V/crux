@@ -1,6 +1,9 @@
 // config/modelConfig.ts
 // Model-specific configurations to prevent empty responses from thinking models
 
+import { listLocalEndpoints } from '../services/storage/localEndpoints.js';
+import { LOCAL_MODEL_DEFAULT_CONTEXT, LOCAL_MODEL_DEFAULT_OUTPUT } from '../services/providers/localModels.js';
+
 export interface ModelOptions {
   thinkingBudget?: number;      // Gemini 2.5 models (token count)
   thinkingLevel?: string;       // Gemini 3 models ('low' | 'medium' | 'high')
@@ -243,10 +246,69 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
   ],
 };
 
+interface ProviderConfigEntry {
+  models: Record<string, any>;
+  npm?: string;
+  name?: string;
+  options?: Record<string, unknown>;
+}
+
+// Ollama serves models at a 4096-token context by default and its OpenAI-compat
+// /v1 endpoint ignores every num_ctx override — the agent harness alone fills
+// that, generation gets cut off mid-answer. The native-API provider package
+// (ollama-ai-provider-v2, auto-installed by the opencode binary on first use)
+// honors per-request `options.num_ctx`, so Ollama endpoints route through it.
+// Ceiling keeps KV-cache RAM bounded on big models; floor covers models whose
+// context introspection failed.
+const OLLAMA_NUM_CTX_CEILING = 16384;
+const OLLAMA_NUM_CTX_FALLBACK = 8192;
+
+// Saved local endpoints become custom opencode providers. Ollama gets the
+// native provider (for num_ctx); LM Studio/llama.cpp manage their context
+// server-side, so plain @ai-sdk/openai-compatible suffices there.
+const buildLocalProviderConfig = (username?: string): Record<string, ProviderConfigEntry> => {
+  if (!username) return {};
+
+  const config: Record<string, ProviderConfigEntry> = {};
+  for (const endpoint of listLocalEndpoints(username)) {
+    const isOllama = endpoint.kind === 'ollama';
+    const models: Record<string, any> = {};
+    for (const model of endpoint.models) {
+      const ollamaNumCtx = Math.min(model.contextLength ?? OLLAMA_NUM_CTX_FALLBACK, OLLAMA_NUM_CTX_CEILING);
+      models[model.id] = {
+        name: model.id,
+        // Capability flags come from Ollama /api/show `capabilities` (ground
+        // truth, detected at scan time). opencode gates behavior on them:
+        // attachment=false rejects image parts, tool_call=false strips tools.
+        tool_call: model.toolCall,
+        attachment: model.vision,
+        reasoning: model.thinking,
+        temperature: true,
+        limit: {
+          context: isOllama ? ollamaNumCtx : (model.contextLength ?? LOCAL_MODEL_DEFAULT_CONTEXT),
+          output: LOCAL_MODEL_DEFAULT_OUTPUT,
+        },
+        // Nested `options` is deliberate: opencode forwards model options to the
+        // provider, and ollama-ai-provider-v2 maps its `options` field onto the
+        // native API request options (verified: model loads at num_ctx).
+        options: isOllama ? { options: { num_ctx: ollamaNumCtx } } : {},
+      };
+    }
+    config[endpoint.id] = {
+      npm: isOllama ? 'ollama-ai-provider-v2' : '@ai-sdk/openai-compatible',
+      name: endpoint.name,
+      options: { baseURL: isOllama ? `${endpoint.baseUrl}/api` : `${endpoint.baseUrl}/v1` },
+      models,
+    };
+  }
+  return config;
+};
+
 // Output lands under the `provider` key in OPENCODE_CONFIG_CONTENT — the SDK merges it with built-in definitions.
 // Always includes every provider from PROVIDER_MODEL_MAP so the SDK recognizes them as allowed connectors.
-export const buildProviderModelConfig = () => {
-  const config: Record<string, { models: Record<string, any> }> = {};
+// Pass the username to additionally include that user's saved local endpoints as providers.
+export const buildProviderModelConfig = (username?: string) => {
+  const config: Record<string, ProviderConfigEntry> = {};
 
   for (const [providerId, modelIds] of Object.entries(PROVIDER_MODEL_MAP)) {
     const models: Record<string, any> = {};
@@ -258,6 +320,8 @@ export const buildProviderModelConfig = () => {
     }
     config[providerId] = { models };
   }
+
+  Object.assign(config, buildLocalProviderConfig(username));
 
   return config;
 };

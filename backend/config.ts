@@ -103,6 +103,7 @@ export const getUserPaths = (username: string) => {
     userDir,
     sqlitePath: path.join(userDir, 'crux.db'),
     modelsPath: path.join(userDir, 'models.json'),
+    localEndpointsPath: path.join(userDir, 'local-endpoints.json'),
     customMcpsPath: path.join(userDir, 'custom-mcps.json'),
     customSkillsPath: path.join(userDir, 'custom-skills.json'),
     skillsStorePath: path.join(userDir, 'skills-store'),

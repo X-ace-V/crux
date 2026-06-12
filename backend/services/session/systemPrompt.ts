@@ -55,6 +55,17 @@ When **deep-researcher** or **researcher** returns a report:
 
 // ── Public API ──
 
+// Local models (Ollama etc.) run at small server-side context windows (~4K
+// default) and pay full prefill per turn — the 13KB sandbox prompt would be
+// silently truncated and cost 20-30s of prefill. This compact prompt is also
+// deliberately byte-stable (no date) so the server's prefix cache hits across
+// turns, which is the difference between ~700ms and ~30s on local hardware.
+export const generateLocalSystemPrompt = (): string => {
+  return `You are Crux, a helpful AI assistant running on the user's own machine via a local model.
+Answer directly and concisely. Use markdown when it aids readability.
+You may not have tools available — when asked to browse, run code, or access files without tools, say so briefly and answer from knowledge instead.`;
+};
+
 export const generateSandboxSystemPrompt = (
   model: string,
   provider: string

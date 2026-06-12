@@ -2,6 +2,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { PROVIDER_MODEL_MAP } from '../../config/modelConfig.js';
 import { getAllProviderKeys } from '../../services/storage/apiKeys.js';
+import { listLocalEndpoints } from '../../services/storage/localEndpoints.js';
 import { getCliNameForProvider } from '../../services/browser-extension/cliPreferenceMap.js';
 // GET /agent/engines — only includes providers with stored API keys
 export const enginesRoute = async (req: FastifyRequest, reply: FastifyReply) => {
@@ -27,6 +28,19 @@ export const enginesRoute = async (req: FastifyRequest, reply: FastifyReply) => 
       models: modelIds.map(modelId => ({
         id: modelId,
         name: modelId,
+      })),
+    });
+  }
+
+  // Saved local endpoints (Ollama etc.) need no API key — always listed.
+  for (const endpoint of listLocalEndpoints(username)) {
+    engines.push({
+      id: endpoint.id,
+      name: endpoint.name,
+      providerId: endpoint.id,
+      models: endpoint.models.map(model => ({
+        id: model.id,
+        name: model.id,
       })),
     });
   }

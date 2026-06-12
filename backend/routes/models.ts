@@ -9,6 +9,7 @@ import {
   deleteProviderKey,
 } from '../services/storage/apiKeys.js';
 import { authenticate } from '../services/session/opencode.js';
+import { listLocalEndpoints } from '../services/storage/localEndpoints.js';
 import { globalState } from '../state.js';
 import { createLogger } from '../utils/logger.js';
 
@@ -129,7 +130,25 @@ export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyRepl
     name: PROVIDER_NAMES[provider.id] || provider.id,
   }));
 
-  return reply.send({ providers });
+  // Saved local endpoints (Ollama etc.) surface as keyless providers — hasKey
+  // true so model pickers treat them as configured, isLocal + models so the
+  // frontend can render their dynamic model lists.
+  const localProviders = listLocalEndpoints(username).map((endpoint) => ({
+    id: endpoint.id,
+    name: endpoint.name,
+    hasKey: true,
+    savedAt: endpoint.savedAt,
+    isLocal: true,
+    models: endpoint.models.map((model) => model.id),
+    // Detected per-model capabilities — lets pickers badge what each local
+    // model can actually do instead of implying full parity.
+    modelCapabilities: Object.fromEntries(endpoint.models.map((model) => [
+      model.id,
+      { tools: model.toolCall, vision: model.vision, thinking: model.thinking, audio: model.audio },
+    ])),
+  }));
+
+  return reply.send({ providers: [...providers, ...localProviders] });
 };
 
 interface SaveKeyParams {

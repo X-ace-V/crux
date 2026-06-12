@@ -97,7 +97,7 @@ const sanitizeLogMessage = (logMessage: string): string => {
 // `<cwd>/.agents/` and bundle project-folder subagents into OPENCODE_CONFIG_CONTENT.
 // Without this, opencode's Task tool rejects those agents as invalid `subagent_type`
 // values even though they're discoverable via the live agent listing.
-const buildFullModeConfig = (cwd: string) => ({
+const buildFullModeConfig = (cwd: string, username?: string | null) => ({
   permission: {
     question: 'deny',
     websearch: 'allow',
@@ -105,12 +105,12 @@ const buildFullModeConfig = (cwd: string) => ({
   },
   plugin: [CUSTOM_PLUGIN_URL],
   mcp: buildMCPConfig(),
-  provider: buildProviderModelConfig(),
+  provider: buildProviderModelConfig(username || undefined),
   agent: buildAgentConfig(cwd),
   experimental: { mcp_timeout: OPENCODE_EXPERIMENTAL_MCP_TIMEOUT_MS },
 });
 
-const buildSandboxModeConfig = (cwd: string) => ({
+const buildSandboxModeConfig = (cwd: string, username?: string | null) => ({
   permission: {
     question: 'deny',
     websearch: 'allow',
@@ -128,13 +128,15 @@ const buildSandboxModeConfig = (cwd: string) => ({
   },
   plugin: [CUSTOM_PLUGIN_URL],
   mcp: buildMCPConfig(),
-  provider: buildProviderModelConfig(),
+  provider: buildProviderModelConfig(username || undefined),
   agent: buildAgentConfig(cwd),
   experimental: { mcp_timeout: OPENCODE_EXPERIMENTAL_MCP_TIMEOUT_MS },
 });
 
-const getSessionConfig = (sandboxMode: boolean, cwd: string) => {
-  return sandboxMode ? buildSandboxModeConfig(cwd) : buildFullModeConfig(cwd);
+// `username` scopes the provider config: saved local endpoints (Ollama etc.)
+// are per-user, so the spawned server only advertises that user's endpoints.
+const getSessionConfig = (sandboxMode: boolean, cwd: string, username?: string | null) => {
+  return sandboxMode ? buildSandboxModeConfig(cwd, username) : buildFullModeConfig(cwd, username);
 };
 
 export const startOpencodeServer = (sessionState: SessionState, cwd: string, sandboxMode: boolean = false): Promise<string> => {
@@ -142,7 +144,7 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
     const port = sessionState.port;
     log.info(`Spawning ${OPENCODE_CMD} on port ${port}... (${sandboxMode ? 'SANDBOX' : 'FULL'} mode)`);
 
-    const sessionConfig = getSessionConfig(sandboxMode, cwd);
+    const sessionConfig = getSessionConfig(sandboxMode, cwd, sessionState.username);
 
     const serverProcess = spawn(OPENCODE_CMD, ['serve', '--port', port.toString()], {
       cwd,

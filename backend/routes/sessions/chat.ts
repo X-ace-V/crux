@@ -16,6 +16,7 @@ import { buildMarkdownMemoryPrompt, ensureMarkdownMemoryFiles } from '../../serv
 import { getImageAsBase64, getUploadedImage } from '../upload.js';
 import type { ChatImage } from '../../types/routes.js';
 import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../../services/storage/apiKeys.js';
+import { isLocalProvider, getLocalEndpoint } from '../../services/storage/localEndpoints.js';
 import { authenticate } from '../../services/session/opencode.js';
 import {
   getSession as smGetSession,
@@ -26,7 +27,8 @@ import {
 } from '../../services/session/sessionManager.js';
 import { startEventListener } from '../../listeners/index.js';
 import { handleSessionIdle, armNoProgressWatchdog } from '../../listeners/sessionHandlers.js';
-import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
+import { generateSandboxSystemPrompt, generateSystemPrompt, generateLocalSystemPrompt } from '../../services/session/systemPrompt.js';
+import { runFencedAgentLoop } from '../../services/session/fencedAgentLoop.js';
 import { buildConversationReplay } from '../../services/session/contextReplay.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 import { getAgentIds, getAgentDefinition } from '../../config/agentRegistry.js';
@@ -52,6 +54,31 @@ import os from 'os';
 import path from 'path';
 
 const log = createLogger('CHAT');
+
+// Curated tool surface for tool-capable local models. Small models (~8B and
+// under) mis-handle large tool catalogs — malformed calls and loops rise with
+// schema count — and every schema is prefill cost on every agent round. Core
+// file/shell/web/memory tools stay on; the heavy/niche tail is disabled.
+// MUST be a denylist: a `'*': false` wildcard wins over specific re-enables —
+// opencode then sends ZERO tools (verified by proxying the provider request).
+// Skipped when the user explicitly attaches MCPs (opt-in to a bigger surface).
+const LOCAL_TOOL_DENYLIST: Record<string, boolean> = {
+  task: false,
+  todowrite: false,
+  question: false,
+  patch: false,
+  skill: false,
+  skill_manage: false,
+  use_skill: false,
+  find_skills: false,
+  generate_image: false,
+  render_visualization: false,
+  analyze_media: false,
+  web_search_images: false,
+  use_connector: false,
+  stop_connector: false,
+  find_connectors: false,
+};
 
 // If fetch to OpenCode fails, give it this long to recover before force-idling the session
 const FETCH_FAILED_WATCHDOG_MS = 90_000;
@@ -234,9 +261,20 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
   }
 
   const chatSlug = (req as any).authUser?.slug;
-  if (!hasProviderKey(provider, chatSlug)) {
+  // Local endpoints (Ollama etc.) have no API key — the provider id matching a
+  // saved local endpoint is the authorization.
+  if (!hasProviderKey(provider, chatSlug) && !isLocalProvider(provider, chatSlug)) {
     return reply.code(400).send(buildError(AUTH.KEY_MISSING, `API key not configured for ${provider}`));
   }
+
+  // Tool-capable local models run the FULL opencode harness — Ollama endpoints
+  // are served via the native provider with a real num_ctx (modelConfig.ts), so
+  // the standard prompt stack fits. Models without tool support drop to lean
+  // chat mode instead: compact system prompt, no memory/connector injections,
+  // tool schemas stripped (Ollama hard-errors when tools hit a non-tool model).
+  const localEndpoint = getLocalEndpoint(provider, chatSlug);
+  const localModelInfo = localEndpoint?.models.find((m) => m.id === model);
+  const leanLocalChat = !!localEndpoint && !localModelInfo?.toolCall;
 
   if (!getAgentIds().has(agent)) {
     return reply.code(400).send(buildError(VALIDATION.INVALID_AGENT, `Invalid agent: "${agent}"`));
@@ -312,7 +350,10 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     // DIFFERENT sandbox, so adopting it would strand the session's files too.
     // claimBootSession atomically grabs and clears the boot pointer so concurrent
     // requests can't race to adopt the same server across await boundaries.
-    const bootSession = priorSandbox ? null : claimBootSession();
+    // Local chats also skip boot-adopt: the pre-warmed server's config predates
+    // any just-saved local endpoint (provider missing → prompt fails), and its
+    // injected 13KB sandbox prompt alone overflows a local model's context.
+    const bootSession = (priorSandbox || localEndpoint) ? null : claimBootSession();
 
     if (bootSession) {
       const bootHasDb = await getSession(bootSession.sessionId);
@@ -380,7 +421,9 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           const storedKeys = getAllProviderKeys(chatSlug);
           const firstProvider = storedKeys.length > 0 ? storedKeys[0].id : provider;
           const defaultModel = getDefaultModelForProvider(firstProvider) || model;
-          const sandboxPrompt = generateSandboxSystemPrompt(defaultModel, firstProvider);
+          const sandboxPrompt = leanLocalChat
+            ? generateLocalSystemPrompt()
+            : generateSandboxSystemPrompt(defaultModel, firstProvider);
           await newState.client.session.prompt({
             path: { id: newState.opencodeSession.id },
             body: { noReply: true, parts: [{ type: 'text', text: sandboxPrompt }] },
@@ -506,9 +549,11 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     }
 
     if (modelChanged && activeState.client && activeState.opencodeSession) {
-      const updatedPrompt = activeState.isSandboxMode
-        ? generateSandboxSystemPrompt(model, provider)
-        : generateSystemPrompt(activeState.folderPath!, model, provider);
+      const updatedPrompt = leanLocalChat
+        ? generateLocalSystemPrompt()
+        : activeState.isSandboxMode
+          ? generateSandboxSystemPrompt(model, provider)
+          : generateSystemPrompt(activeState.folderPath!, model, provider);
 
       activeState.client.session.prompt({
         path: { id: activeState.opencodeSession.id },
@@ -586,11 +631,15 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
     const parts = await buildPromptParts(message, images, chatSlug);
 
-    let currentSystemPrompt = activeState.isSandboxMode
-      ? generateSandboxSystemPrompt(model, provider)
-      : generateSystemPrompt(activeState.folderPath!, model, provider);
+    let currentSystemPrompt = leanLocalChat
+      ? generateLocalSystemPrompt()
+      : activeState.isSandboxMode
+        ? generateSandboxSystemPrompt(model, provider)
+        : generateSystemPrompt(activeState.folderPath!, model, provider);
 
-    const markdownMemoryPrompt = buildMarkdownMemoryPrompt(chatSlug);
+    // Lean mode skips memory/connector noReply injections — every injected
+    // message rides in history forever, and non-tool models can't act on them.
+    const markdownMemoryPrompt = leanLocalChat ? '' : buildMarkdownMemoryPrompt(chatSlug);
     if (markdownMemoryPrompt) {
       currentSystemPrompt = `${currentSystemPrompt}\n\n${markdownMemoryPrompt}`;
       if (
@@ -613,7 +662,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     // changes. Re-inject only when it changes, mirroring the markdown-memory
     // pattern, so the model stops re-running find_connectors/use_connector for
     // connectors that are already plugged in.
-    const activeConnectorsPrompt = buildActiveConnectorsPrompt(activeState);
+    const activeConnectorsPrompt = leanLocalChat ? '' : buildActiveConnectorsPrompt(activeState);
     if (activeConnectorsPrompt) {
       currentSystemPrompt = `${currentSystemPrompt}\n\n${activeConnectorsPrompt}`;
     }
@@ -662,6 +711,25 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
     activeState.lastTokenBreakdown = tokenBreakdown;
 
+    // Non-tool local models can't drive opencode's native tool loop. Route them
+    // to the fenced shell loop instead: it talks to Ollama directly, parses
+    // ```bash blocks from the model's text, runs them in the sandbox, and feeds
+    // output back — giving small local models real "do things" capability.
+    if (leanLocalChat && localEndpoint) {
+      runFencedAgentLoop({
+        sessionState: activeState,
+        baseUrl: localEndpoint.baseUrl,
+        model,
+        numCtx: Math.min(localModelInfo?.contextLength ?? 16384, 16384),
+        systemPrompt: generateLocalSystemPrompt(),
+        conversationReplay,
+        userText: typeof message === 'string' ? message : '',
+        sessionId,
+        assistantMessageId,
+      }).catch((err) => log.error('Fenced loop crashed:', err));
+      return { status: 'processing', sessionId };
+    }
+
     // Arm the no-progress watchdog *before* firing the prompt — if opencode
     // is silently retrying an exhausted/invalid key (no info.error ever
     // surfaces), the first session event won't arrive and the watchdog will
@@ -680,6 +748,13 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           },
           agent: agent,
           ...(variant && { variant }),
+          // Lean local turns: replace opencode's agent prompt with the compact
+          // one (byte-stable → server prefix-cache hits), and strip tool
+          // schemas entirely since this model can't call tools.
+          ...(leanLocalChat && { system: generateLocalSystemPrompt(), tools: { '*': false } }),
+          // Tool-capable local models get the curated core set unless the user
+          // attached MCPs for this turn.
+          ...(localEndpoint && !leanLocalChat && mcpIds.length === 0 && { tools: LOCAL_TOOL_DENYLIST }),
         },
       })
       .then((response: any) => {

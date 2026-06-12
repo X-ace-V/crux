@@ -66,7 +66,7 @@ const previousSessionByUser = new Map<string, string>();
 // instead of duplicating the work.
 const warmupInFlight = new Map<string, Promise<ExtensionSession>>();
 
-const buildExtensionOpencodeConfig = () => ({
+const buildExtensionOpencodeConfig = (username?: string) => ({
   permission: {
     question: 'deny',
     websearch: 'allow',
@@ -84,7 +84,7 @@ const buildExtensionOpencodeConfig = () => ({
   },
   plugin: [BROWSER_PLUGIN_URL],
   mcp: {},
-  provider: buildProviderModelConfig(),
+  provider: buildProviderModelConfig(username),
   agent: {},
   experimental: { mcp_timeout: OPENCODE_MCP_TIMEOUT_MS },
 });
@@ -318,7 +318,7 @@ async function performWarmup(
 
   try {
     const workingDirectory = getExtensionWorkDir(username);
-    const opencodeConfig = buildExtensionOpencodeConfig();
+    const opencodeConfig = buildExtensionOpencodeConfig(username);
     const serverUrl = await startExtensionOpencodeServer(sessionState, workingDirectory, opencodeConfig);
     log.info(`Extension OpenCode server started on ${serverUrl}`);
 
