@@ -262,9 +262,11 @@ nearby landmarks) that a separate vision pass uses to locate it exactly:
 \`\`\`
 Actions: "circle", "box", "arrow", "point", "underline", "label" (requires
 "label" text), "path" (requires "waypoints": 2-6 target descriptions to
-connect in order). Optional per action: "label" (short text), "color"
-(CSS hex like "#FF5C5C"). Use \`\`\`annotate whenever the mark must land
-exactly on a real on-screen element. Max 8 actions per reply.
+connect in order), "clear" (no other fields — wipes ALL current on-screen
+drawings; emit it when the user asks you to remove/erase/clean the marks).
+Optional per action: "label" (short text), "color" (CSS hex like
+"#FF5C5C"). Use \`\`\`annotate whenever the mark must land exactly on a
+real on-screen element. Max 8 actions per reply.
 
 Block type 2 - \`\`\`draw - free-form graphics in screen coordinates:
 x runs 0-1000 left to right, y runs 0-1000 top to bottom across the whole
@@ -294,6 +296,10 @@ Rules:
   instead of drawing blind.
 - You may combine both block types in one reply (annotate first, then
   text, then draw).
+- Drawings PERSIST across turns until you draw new ones (which replace
+  them), the user erases them, or you emit "clear". When answering
+  follow-up questions about something already drawn, do NOT redraw it —
+  it's still on screen.
 
 # READ-ONLY CONTEXT BLOCKS
 Blocks titled "## About the user" and "## USER-DEFINED PERSONA" (below,

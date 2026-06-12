@@ -30,9 +30,11 @@ import {
 import { synthesizePlan } from './synthesize.js';
 import type { DrawBlock } from './fenceFilter.js';
 
-// Marks auto-expire client-side after this long (also cleared earlier when
-// the screen visibly changes or a new ask starts).
-export const ANNOTATION_TTL_MS = 60_000;
+// 0 = marks are persistent. They go away only when the user erases them,
+// asks the assistant to clear, new marks replace them, or the screen
+// underneath visibly changes — NOT on a timer and NOT on every new turn
+// (follow-up questions about a drawn diagram must keep it on screen).
+export const ANNOTATION_TTL_MS = 0;
 // How long grounding waits for the renderer's full-resolution capture before
 // falling back to the (blurrier) cached stream frame.
 export const GROUND_FRAME_TIMEOUT_MS = 5_000;
@@ -49,6 +51,7 @@ export interface ClientFrame {
  *  runtime import cycle with index.ts). */
 type RunnerOutbound =
   | { type: 'annotations'; turnId: string; displayId?: string; items: AnnotationPrimitive[]; ttlMs: number }
+  | { type: 'annotations-clear' }
   | { type: 'verify-request'; turnId: string }
   | { type: 'ground-frame-request'; turnId: string }
   | { type: 'annotation-status'; turnId: string; phase: 'grounding' | 'drawn' | 'verifying' | 'verified' | 'corrected' | 'failed' };
@@ -167,7 +170,16 @@ export class AnnotationTurnRunner {
 
   private async runAnnotateBlock(slotIdx: number, content: string): Promise<void> {
     const { frame, groundingResolved, turnId } = this.deps;
-    const actions = parseActions(content).slice(0, MAX_ACTIONS);
+    const parsed = parseActions(content).slice(0, MAX_ACTIONS);
+    // 'clear' is a lifecycle command — honor it before the frame gate (the
+    // user can ask to wipe marks even when the screen isn't capturable).
+    if (parsed.some((a) => a.action === 'clear')) {
+      this.deps.send({ type: 'annotations-clear' });
+      this.deps.log.info(`[annotate] cleared marks on request turn=${turnId}`);
+    }
+    const actions = parsed.filter(
+      (a): a is Exclude<typeof a, { action: 'clear' }> => a.action !== 'clear',
+    );
     if (actions.length === 0) return;
     if (!frame || frame.sensitive) {
       this.deps.log.info('[annotate] skipping grounded actions - no usable frame');

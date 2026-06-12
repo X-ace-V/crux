@@ -32,7 +32,10 @@ export type AnnotateActionKind = 'circle' | 'box' | 'arrow' | 'point' | 'underli
 
 export type AnnotateAction =
   | { action: AnnotateActionKind; target: string; label?: string; color?: string }
-  | { action: 'path'; waypoints: string[]; label?: string; color?: string };
+  | { action: 'path'; waypoints: string[]; label?: string; color?: string }
+  // Wipe everything currently drawn — emitted when the user asks the
+  // assistant to remove/erase its marks.
+  | { action: 'clear' };
 
 /** Bounding box in the 0-1000 normalized frame space: [x, y, w, h]. */
 export type NormBox = [number, number, number, number];
@@ -174,6 +177,10 @@ export const parseActions = (blockContent: string): AnnotateAction[] => {
     if (!raw || typeof raw !== 'object') continue;
     const color = sanitizeColor(raw.color);
     const label = sanitizeText(raw.label) ?? undefined;
+    if (raw.action === 'clear') {
+      out.push({ action: 'clear' });
+      continue;
+    }
     if (raw.action === 'path') {
       if (!Array.isArray(raw.waypoints)) continue;
       const waypoints = raw.waypoints

@@ -182,6 +182,11 @@ export const registerLiveAssistRoute = (fastify: FastifyInstance): void => {
           // so a session starts with the persisted preference.
           session.setTtsEnabled(msg.enabled === true);
           break;
+        case 'tts-interrupt':
+          // Barge-in: user spoke over the assistant's voice. Renderer already
+          // stopped playback; this kills the synthesis stream server-side.
+          session.interruptTts();
+          break;
         case 'persona-edit-start':
           // User opened the persona editor inside the input pill. Suppress
           // hint dispatch until `persona-edit-end` arrives.

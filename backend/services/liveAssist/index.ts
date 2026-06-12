@@ -410,6 +410,17 @@ export class LiveAssistSession {
   }
 
   /**
+   * Barge-in: the user started talking over the assistant's voice. Kill the
+   * active synthesis stream so no further audio chunks are produced — the
+   * renderer has already cut local playback. TTS stays enabled; the next
+   * turn speaks normally.
+   */
+  interruptTts(): void {
+    this.activeTts?.cancel();
+    this.activeTts = null;
+  }
+
+  /**
    * Renderer typed text in the input pill and hit send. Treat it as a USER
    * turn that bypasses the quiet window — dispatch immediately. If a hint is
    * already streaming, it queues onto nextTurnQueue like any other transcript.

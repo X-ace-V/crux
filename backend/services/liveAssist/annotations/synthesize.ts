@@ -56,6 +56,7 @@ const describeMark = (action: AnnotateAction): string => {
     case 'underline': return 'a line drawn under the element';
     case 'label': return 'a text label placed next to the element';
     case 'path': return 'a path connecting the waypoints';
+    case 'clear': return ''; // never drawn — handled by the turn runner
   }
 };
 
@@ -68,6 +69,8 @@ export const synthesizeAction = (
   action: AnnotateAction,
   boxes: (NormBox | undefined)[],
 ): AnnotationPrimitive[] => {
+  // 'clear' is a lifecycle command, not a mark — the turn runner handles it.
+  if (action.action === 'clear') return [];
   const color = action.color ?? DEFAULT_COLOR;
 
   if (action.action === 'path') {
@@ -163,7 +166,8 @@ export const synthesizePlan = (
     items.push(...prims);
     // Paths are excluded from verification — judging "does this curve follow
     // the route" is noisy; misgrounded endpoints already fail at grounding.
-    if (action.action !== 'path') {
+    // 'clear' never produces primitives, so it can't reach here.
+    if (action.action !== 'path' && action.action !== 'clear') {
       checks.push({
         id: i + 1,
         target: (action as { target: string }).target,
