@@ -672,6 +672,9 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         const loop = new ScreenCaptureLoop({
           captureFrame: () => (window as any).electronAPI.liveAssist.captureFrame(),
           sendFrame: (payload) => clientRef.current?.sendFrame(payload),
+          // Bake current marks into outgoing frames so the model can see
+          // (and answer questions about) its own drawings.
+          getAnnotationItems: () => lastAnnotationsRef.current?.payload.items ?? null,
           onScreenChanged: () => {
             const current = lastAnnotationsRef.current;
             if (!current) return;

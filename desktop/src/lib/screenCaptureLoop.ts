@@ -12,6 +12,8 @@
 // The backend caches one frame per session; the dispatcher picks it up
 // when a turn references the screen.
 
+import { compositeAnnotations, type AnnotationPrimitive } from './annotationRender';
+
 const TICK_MS = 1_000;
 const HAMMING_THRESHOLD = 10; // bits of difference that count as "changed"
 
@@ -50,6 +52,14 @@ export interface CaptureLoopDeps {
    * UI underneath them moves.
    */
   onScreenChanged?: () => void;
+  /**
+   * Current on-screen annotation marks, if any. The annotation overlay is
+   * content-protected (invisible to capture), so the marks are composited
+   * onto outgoing frames here — otherwise the model can't see its own
+   * drawings when the user asks about them. The pHash is still computed on
+   * the RAW frame so dedup/screen-change detection ignores our own marks.
+   */
+  getAnnotationItems?: () => AnnotationPrimitive[] | null;
 }
 
 const HUMAN_ERROR: Record<string, string> = {
@@ -145,8 +155,16 @@ export class ScreenCaptureLoop {
       // turn would wipe the marks the user just asked for.
       if (changed && this.lastHash) this.deps.onScreenChanged?.();
       this.lastHash = meta.hash;
+      // Active marks are invisible to capture (content-protected overlay) —
+      // bake them into the outgoing frame so the model sees its own drawings.
+      let shipBase64 = jpegBase64;
+      const items = this.deps.getAnnotationItems?.();
+      if (items && items.length > 0) {
+        const composited = await compositeAnnotations(dataUrl, items);
+        if (composited) shipBase64 = composited;
+      }
       this.deps.sendFrame({
-        jpegBase64,
+        jpegBase64: shipBase64,
         hash: meta.hash,
         width: meta.width,
         height: meta.height,
