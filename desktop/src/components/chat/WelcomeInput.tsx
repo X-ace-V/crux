@@ -184,15 +184,20 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     setUserStorage('cowork_reasoning_effort', effort);
   }, []);
 
+  // Local models can't run on the cloud device (no Ollama in the hosted image),
+  // so on the cloud runtime only API-key providers (Gemini, OpenAI, …) qualify.
   const availableProviderIds = useMemo(
-    () => coworkContext?.availableProviders?.filter((p) => p.hasKey).map((p) => p.id),
-    [coworkContext?.availableProviders]
+    () => coworkContext?.availableProviders
+      ?.filter((p) => p.hasKey && !(runtime === 'cloud' && p.isLocal))
+      .map((p) => p.id),
+    [coworkContext?.availableProviders, runtime]
   );
 
   // Saved local endpoints (Ollama etc.) arrive with their live model lists —
-  // turned into menu providers here since the static MODEL_PROVIDERS can't know them.
+  // turned into menu providers here since the static MODEL_PROVIDERS can't know
+  // them. Hidden entirely on the cloud runtime.
   const localProviders = useMemo<ModelProvider[]>(
-    () => (coworkContext?.availableProviders ?? [])
+    () => runtime === 'cloud' ? [] : (coworkContext?.availableProviders ?? [])
       .filter((p) => p.isLocal)
       .map((p) => ({
         id: p.id,
@@ -202,7 +207,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         models: p.models ?? [],
         capabilities: p.modelCapabilities,
       })),
-    [coworkContext?.availableProviders]
+    [coworkContext?.availableProviders, runtime]
   );
 
   // A persisted selectedModel from a prior session can point at a provider
