@@ -17,12 +17,31 @@ import BflWhite from '../../assets/bfl-white.svg';
 import BflBlack from '../../assets/bfl-black.svg';
 import Seedream from '../../assets/seedream.svg';
 
+export interface LocalModelCapabilities {
+  tools?: boolean;
+  vision?: boolean;
+  thinking?: boolean;
+  audio?: boolean;
+}
+
+// Local model with no special capability = a plain chat model → show the chat
+// badge so it's never iconless. Keyed on provider.capabilities (local only), so
+// cloud models without metadata don't get a spurious chat icon.
+export const isPlainLocalChat = (
+  provider: ModelProvider,
+  model: string,
+  caps: { reasoning?: boolean; vision?: boolean; tools?: boolean },
+): boolean =>
+  !!provider.capabilities?.[model] && !caps.tools && !caps.reasoning && !caps.vision;
+
 export interface ModelProvider {
   id: string;
   name: string;
   darkIcon: string;
   lightIcon: string;
   models?: string[];
+  /** Detected capabilities for local providers (Ollama /api/show); cloud providers use the static MODEL_CAPABILITIES map. */
+  capabilities?: Record<string, LocalModelCapabilities>;
 }
 
 export const MODEL_PROVIDERS: ModelProvider[] = [
@@ -280,6 +299,20 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'qwen/qwen3.5-397b-a17b': { reasoning: true, vision: true },
 };
 
+// Local providers carry live-detected capabilities; cloud models fall back to
+// the static map. `tools` is only meaningful for local models (cloud models in
+// the picker all support tools, so no badge is shown for them).
+export const resolveModelCapabilities = (
+  provider: ModelProvider,
+  model: string,
+): { reasoning?: boolean; vision?: boolean; tools?: boolean } => {
+  const detected = provider.capabilities?.[model];
+  if (detected) {
+    return { reasoning: detected.thinking, vision: detected.vision, tools: detected.tools };
+  }
+  return getModelCapabilities(model);
+};
+
 export const getModelCapabilities = (model: string): { reasoning?: true; vision?: true } =>
   MODEL_CAPABILITIES[model] ?? {};
 
@@ -394,6 +427,25 @@ export const BrainIcon = memo(() => (
   </svg>
 ));
 
+// Agentic = the model acts on your behalf / drives tools autonomously. A robot
+// head is the cross-industry convention for "agent" (Material smart_toy, Lucide
+// bot, Phosphor robot). Square eyes (not round) keep it distinct from the
+// vision eye badge. Amber matches the "Agentic" accent.
+export const AgenticIcon = memo(() => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" className="w-3 h-3 shrink-0" fill="#f59e0b" fillRule="evenodd">
+    <path d="M11 1.5a1 1 0 0 1 2 0V4h1.5A5.5 5.5 0 0 1 20 9.5v6a5.5 5.5 0 0 1-5.5 5.5h-5A5.5 5.5 0 0 1 4 15.5v-6A5.5 5.5 0 0 1 9.5 4H11V1.5zM8.4 10.5a1 1 0 0 0-1 1v1.2a1 1 0 0 0 1 1h1.1a1 1 0 0 0 1-1v-1.2a1 1 0 0 0-1-1zm6.1 0a1 1 0 0 0-1 1v1.2a1 1 0 0 0 1 1h1.1a1 1 0 0 0 1-1v-1.2a1 1 0 0 0-1-1z" />
+  </svg>
+));
+
+// Chat = plain conversational model (no tools/vision/reasoning). A speech
+// bubble, muted gray to match the neutral "Chat" treatment. Shown only for
+// local models that have no other capability badge.
+export const ChatIcon = memo(() => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" className="w-3 h-3 shrink-0" fill="#9ca3af">
+    <path d="M12 3C6.5 3 2 6.58 2 11c0 2.05.97 3.92 2.57 5.33-.13 1.1-.55 2.1-1.2 2.92-.27.34-.03.84.4.8 1.6-.13 3.06-.66 4.28-1.5 1.2.42 2.53.65 3.95.65 5.5 0 10-3.58 10-8s-4.5-8-10-8zm-4 9a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zm4 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zm4 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4z"/>
+  </svg>
+));
+
 export const EyeIcon = memo(() => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" className="w-3 h-3 shrink-0" fill="#a855f7">
     <path clipRule="evenodd" fillRule="evenodd" d="m460.465 264.803c-41.315 74.193-119.667 120.282-204.438 120.282-84.826 0-163.177-46.089-204.493-120.282-3.182-5.761-3.182-11.851 0-17.607 41.316-74.192 119.667-120.276 204.493-120.276 84.771 0 163.122 46.084 204.438 120.276 3.238 5.756 3.238 11.846 0 17.607zm26.392-32.317c-46.638-83.767-135.085-135.798-230.83-135.798-95.8 0-184.247 52.031-230.885 135.798-8.34 14.946-8.34 32.081 0 47.016 46.638 83.767 135.085 135.809 230.885 135.809 95.745 0 184.192-52.042 230.83-135.809 8.34-14.934 8.34-32.07 0-47.016zm-230.83 85.528c34.183 0 62.001-27.818 62.001-62.017s-27.818-62.017-62.001-62.017c-34.238 0-62.056 27.818-62.056 62.017s27.819 62.017 62.056 62.017zm0-154.266c-50.918 0-92.288 41.387-92.288 92.25 0 50.874 41.371 92.244 92.288 92.244 50.863 0 92.233-41.371 92.233-92.244 0-50.863-41.37-92.25-92.233-92.25z"/>
@@ -406,11 +458,13 @@ interface ModelSelectMenuProps {
   onSelectModel: (selection: SelectedModel) => void;
   selectedModel?: SelectedModel | null;
   availableProviderIds?: string[];
+  /** Dynamic providers from saved local endpoints (Ollama etc.) — appended after cloud providers. */
+  localProviders?: ModelProvider[];
   selectedImageModel?: string | null;
   onSelectImageModel?: (imageModelId: string) => void;
 }
 
-const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availableProviderIds, selectedImageModel, onSelectImageModel }: ModelSelectMenuProps) => {
+const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availableProviderIds, localProviders, selectedImageModel, onSelectImageModel }: ModelSelectMenuProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const isMobile = useIsMobile();
@@ -503,9 +557,10 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
   // back to the full hardcoded list — that lies to the user about what's
   // actually configured. Show empty so the "Add an API key in Settings"
   // empty state below renders correctly.
-  const filteredProviders = availableProviderIds
+  const cloudProviders = availableProviderIds
     ? MODEL_PROVIDERS.filter((p) => availableProviderIds.includes(p.id))
     : [];
+  const filteredProviders = [...cloudProviders, ...(localProviders ?? [])];
 
   const imageGenOptions = getAvailableImageGenOptions(availableProviderIds || []);
   const showImageGenSelector = imageGenOptions.length >= 2 && !!onSelectImageModel;
@@ -690,7 +745,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                   const group = getModelGroup(model);
                   const showHeader = group !== null && group !== lastGroup;
                   lastGroup = group;
-                  const caps = getModelCapabilities(model);
+                  const caps = resolveModelCapabilities(currentProvider!, model);
 
                   return (
                     <div key={model}>
@@ -710,6 +765,8 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                         `}
                       >
                         <span className="flex-1 truncate min-w-0">{displayModelName(model)}</span>
+                        {isPlainLocalChat(currentProvider!, model, caps) && <ChatIcon />}
+                        {caps.tools && <AgenticIcon />}
                         {caps.reasoning && <BrainIcon />}
                         {caps.vision && <EyeIcon />}
                       </button>
@@ -741,7 +798,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
           const group = getModelGroup(model);
           const showHeader = group !== null && group !== lastGroupSingle;
           lastGroupSingle = group;
-          const caps = getModelCapabilities(model);
+          const caps = resolveModelCapabilities(singleProvider, model);
 
           return (
             <div key={model}>
@@ -762,6 +819,8 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                 title={model}
               >
                 <span className="flex-1 truncate min-w-0">{displayModelName(model)}</span>
+                {isPlainLocalChat(singleProvider, model, caps) && <ChatIcon />}
+                {caps.tools && <AgenticIcon />}
                 {caps.reasoning && <BrainIcon />}
                 {caps.vision && <EyeIcon />}
               </button>
@@ -819,7 +878,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
             const group = getModelGroup(model);
             const showHeader = group !== null && group !== lastGroupHover;
             lastGroupHover = group;
-            const caps = getModelCapabilities(model);
+            const caps = resolveModelCapabilities(hoveredProviderData!, model);
 
             return (
               <div key={model}>
@@ -840,6 +899,8 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                   title={model}
                 >
                   <span className="flex-1 truncate min-w-0">{displayModelName(model)}</span>
+                  {isPlainLocalChat(hoveredProviderData!, model, caps) && <ChatIcon />}
+                  {caps.tools && <AgenticIcon />}
                   {caps.reasoning && <BrainIcon />}
                   {caps.vision && <EyeIcon />}
                 </button>

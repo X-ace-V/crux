@@ -433,4 +433,35 @@ export interface ProviderStatus {
   name: string;
   hasKey: boolean;
   savedAt?: string;
+  /** Local endpoint provider (Ollama etc.) — no API key, dynamic model list. */
+  isLocal?: boolean;
+  models?: string[];
+  /** Detected per-model capabilities (Ollama /api/show) — local providers only. */
+  modelCapabilities?: Record<string, { tools: boolean; vision: boolean; thinking: boolean; audio: boolean }>;
+}
+
+export interface LocalModelInfo {
+  id: string;
+  contextLength?: number;
+  toolCall: boolean;
+  vision: boolean;
+  thinking: boolean;
+  audio: boolean;
+}
+
+export interface LocalEndpoint {
+  id: string;
+  name: string;
+  baseUrl: string;
+  kind: 'ollama' | 'lmstudio' | 'llamacpp' | 'openai-compatible';
+  models: LocalModelInfo[];
+  savedAt: string;
+  lastSeenAt?: string;
+}
+
+/** Scan/validate result — same shape as a saved endpoint minus identity fields. */
+export interface ProbedLocalEndpoint {
+  baseUrl: string;
+  kind: LocalEndpoint['kind'];
+  models: LocalModelInfo[];
 }

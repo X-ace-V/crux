@@ -17,6 +17,7 @@ import type {
   AddCustomMCPRequest,
   UpdateCustomMCPRequest,
   ProviderStatus,
+  LocalEndpoint,
 } from '../types/cowork';
 
 // Session bootstrap
@@ -452,6 +453,33 @@ export const saveProviderKeyApi = async (
 
 export const deleteProviderKeyApi = async (providerId: string): Promise<void> => {
   await api.delete(`/models/providers/${providerId}/key`);
+};
+
+// Local model endpoints (Ollama, LM Studio, ...)
+
+/** Sweeps local ports and auto-connects every server found; returns the saved endpoints. */
+export const scanLocalModelsApi = async (): Promise<LocalEndpoint[]> => {
+  const { data } = await api.post('/models/local/scan');
+  return data.endpoints;
+};
+
+export const fetchLocalEndpoints = async (): Promise<LocalEndpoint[]> => {
+  const { data } = await api.get('/models/local/endpoints');
+  return data.endpoints;
+};
+
+export const addLocalEndpointApi = async (url: string, name?: string): Promise<LocalEndpoint> => {
+  const { data } = await api.post('/models/local/endpoints', { url, name });
+  return data.endpoint;
+};
+
+export const refreshLocalEndpointApi = async (id: string): Promise<LocalEndpoint> => {
+  const { data } = await api.post(`/models/local/endpoints/${id}/refresh`);
+  return data.endpoint;
+};
+
+export const deleteLocalEndpointApi = async (id: string): Promise<void> => {
+  await api.delete(`/models/local/endpoints/${id}`);
 };
 
 // Project files

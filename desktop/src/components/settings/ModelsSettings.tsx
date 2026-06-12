@@ -7,6 +7,7 @@ import { fetchProviders, saveProviderKeyApi, deleteProviderKeyApi } from "../../
 import type { ProviderStatus } from "../../types/cowork";
 import useIsMobile from "../../hooks/useIsMobile";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
+import LocalModelsSettings from "./LocalModelsSettings";
 
 import OpenAIWhite from "../../assets/openai-white.svg";
 import OpenAIBlack from "../../assets/openai-black.svg";
@@ -249,11 +250,14 @@ const ModelsSettings = () => {
         {ALL_PROVIDERS.map((provider) => {
           const isFirstTool = TOOL_PROVIDERS[0]?.id === provider.id;
           const toolSection = isFirstTool ? (
-            <div key="tools-header" className="mt-4 mb-1">
+            <div key="local-and-tools-header">
+              <LocalModelsSettings />
+              <div className="mt-8 mb-1">
               <h3 className="text-sm font-semibold text-black dark:text-white font-family-satoshi">Tools</h3>
-              <p className="text-xs text-[#808080] dark:text-dark-text-secondary font-family-satoshi mt-0.5">
-                Connect external services to enable additional capabilities
-              </p>
+                <p className="text-xs text-[#808080] dark:text-dark-text-secondary font-family-satoshi mt-0.5">
+                  Connect external services to enable additional capabilities
+                </p>
+              </div>
             </div>
           ) : null;
           const icon = isDark ? provider.darkIcon : provider.lightIcon;

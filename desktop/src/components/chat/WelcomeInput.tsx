@@ -9,7 +9,7 @@ import UpArrowBlack from '../../assets/uparrow-black.svg';
 import SquareIcon from '../../assets/square.svg';
 import CoworkCapsule from '../cowork/CoworkCapsule';
 import CoworkPlusMenu from '../cowork/CoworkPlusMenu';
-import ModelSelectMenu, { MODEL_PROVIDERS, displayModelName, getReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort } from './ModelSelectMenu';
+import ModelSelectMenu, { MODEL_PROVIDERS, displayModelName, getReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from './ModelSelectMenu';
 import ReasoningEffortMenu from './ReasoningEffortMenu';
 import type { Attachment } from '../../types/chat';
 import { getItem as getUserStorage, setItem as setUserStorage } from '../../utils/userStorage';
@@ -19,6 +19,8 @@ import TelegramIcon from '../../assets/telegram.svg';
 import DiscordIcon from '../../assets/discord.svg';
 import LocalWhite from '../../assets/local-white.svg';
 import LocalBlack from '../../assets/local-black.svg';
+import OllamaWhite from '../../assets/ollama-white.svg';
+import OllamaBlack from '../../assets/ollama-black.svg';
 import CloudWhite from '../../assets/cloud-white.svg';
 import CloudBlack from '../../assets/cloud-black.svg';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
@@ -184,6 +186,22 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
   const availableProviderIds = useMemo(
     () => coworkContext?.availableProviders?.filter((p) => p.hasKey).map((p) => p.id),
+    [coworkContext?.availableProviders]
+  );
+
+  // Saved local endpoints (Ollama etc.) arrive with their live model lists —
+  // turned into menu providers here since the static MODEL_PROVIDERS can't know them.
+  const localProviders = useMemo<ModelProvider[]>(
+    () => (coworkContext?.availableProviders ?? [])
+      .filter((p) => p.isLocal)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        darkIcon: OllamaWhite,
+        lightIcon: OllamaBlack,
+        models: p.models ?? [],
+        capabilities: p.modelCapabilities,
+      })),
     [coworkContext?.availableProviders]
   );
 
@@ -636,6 +654,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           onSelectModel={setSelectedModel}
           selectedModel={selectedModel}
           availableProviderIds={availableProviderIds}
+          localProviders={localProviders}
           selectedImageModel={selectedImageModel}
           onSelectImageModel={setSelectedImageModel}
         />
@@ -764,10 +783,10 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                     title={displayModelName(selectedModel.modelName)}
                   >
                     <img
-                      src={isDark
-                        ? MODEL_PROVIDERS.find(p => p.id === selectedModel.providerId)?.darkIcon
-                        : MODEL_PROVIDERS.find(p => p.id === selectedModel.providerId)?.lightIcon
-                      }
+                      src={(() => {
+                        const provider = [...MODEL_PROVIDERS, ...localProviders].find(p => p.id === selectedModel.providerId);
+                        return isDark ? provider?.darkIcon : provider?.lightIcon;
+                      })()}
                       alt={selectedModel.modelName}
                       className="w-5 h-5"
                     />
