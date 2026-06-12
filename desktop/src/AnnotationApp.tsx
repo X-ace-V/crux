@@ -46,8 +46,12 @@ function AnnotationApp() {
       if (!p || !Array.isArray(p.items)) return;
       setPayload(p);
       if (ttlTimerRef.current) clearTimeout(ttlTimerRef.current);
-      const ttl = typeof p.ttlMs === 'number' && p.ttlMs > 0 ? p.ttlMs : 60_000;
-      ttlTimerRef.current = setTimeout(() => setPayload(null), ttl);
+      ttlTimerRef.current = null;
+      // ttlMs <= 0 → persistent: marks stay until replaced, erased, an
+      // asked-for clear, or a screen change — never a timer.
+      if (typeof p.ttlMs === 'number' && p.ttlMs > 0) {
+        ttlTimerRef.current = setTimeout(() => setPayload(null), p.ttlMs);
+      }
     });
     const offClear = api.onClear?.(() => {
       if (ttlTimerRef.current) clearTimeout(ttlTimerRef.current);

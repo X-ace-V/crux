@@ -214,12 +214,19 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
 
   const playerRef = useRef<TtsPlayer | null>(null);
   const sysUnmuteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Barge-in bookkeeping: whether our voice is audible right now, which turn
+  // it belongs to, and which turn was interrupted (its late chunks are
+  // dropped so the voice can't resume after the user talked over it).
+  const isTtsPlayingRef = useRef(false);
+  const currentTtsTurnRef = useRef<string | null>(null);
+  const interruptedTtsTurnRef = useRef<string | null>(null);
   const getPlayer = useCallback((): TtsPlayer => {
     if (!playerRef.current) {
       const player = new TtsPlayer();
       // Echo guard: mute the system-audio capture while our own voice plays,
       // with a short tail so speaker reverb doesn't leak into transcription.
       player.onPlayingChange = (playing) => {
+        isTtsPlayingRef.current = playing;
         if (sysUnmuteTimerRef.current) {
           clearTimeout(sysUnmuteTimerRef.current);
           sysUnmuteTimerRef.current = null;
@@ -375,6 +382,16 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         break;
       }
       case 'vad': {
+        // Barge-in: the user started talking while the assistant's voice is
+        // playing (sys-audio is muted during playback, so an active VAD here
+        // can only be the mic). Cut playback NOW, kill server-side synthesis,
+        // and drop any chunks of that turn still in flight — the new speech
+        // flows into a normal turn and gets answered.
+        if (ev.active && isTtsPlayingRef.current) {
+          interruptedTtsTurnRef.current = currentTtsTurnRef.current;
+          playerRef.current?.stop();
+          clientRef.current?.ttsInterrupt();
+        }
         // Real-time voice activity from the backend's energy VAD. Drives the
         // listening text + halo glow on the input pill. We bypass the
         // markCapture timer entirely — VAD already debounces internally
@@ -413,14 +430,11 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         break;
       }
       case 'hint-start': {
-        // A new answer is starting — whatever was drawn for a PREVIOUS ask
-        // is stale now. Wipe it, but never marks belonging to THIS turn:
-        // annotate blocks stream before the text, so this turn's marks can
-        // legitimately land before its hint-start.
-        const current = lastAnnotationsRef.current;
-        if (current && current.payload.turnId !== ev.turnId) clearAnnotations();
-        // Same for voice: a previous turn's speech is stale once a new
-        // answer starts streaming.
+        // Marks deliberately PERSIST across turns (follow-up questions about
+        // a drawn diagram need it on screen). They clear only via the eraser,
+        // an asked-for "clear", replacement by new marks, or screen change.
+        // Voice is different: a previous turn's speech is stale the moment a
+        // new answer starts streaming.
         playerRef.current?.stop();
         // Flush any pending transcripts as a single user message. The raw
         // spoken text goes straight into the bubble — no "You:" / "Audio:"
@@ -568,6 +582,10 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         break;
       case 'tts-chunk': {
         if (!ttsEnabledRef.current) break;
+        // Chunks of a barged-in turn are dead — without this the voice would
+        // resume from frames that were already in flight when we interrupted.
+        if (ev.turnId && ev.turnId === interruptedTtsTurnRef.current) break;
+        currentTtsTurnRef.current = ev.turnId || null;
         // Streaming path sends raw PCM ("audio/pcm16;rate=24000") — scheduled
         // instantly. Anything else goes through container decoding.
         const pcmMatch = /^audio\/pcm16(?:;rate=(\d+))?$/.exec(ev.mime);

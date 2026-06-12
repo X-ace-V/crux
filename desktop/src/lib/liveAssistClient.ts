@@ -231,6 +231,12 @@ export class LiveAssistClient {
     this.sendJson({ type: 'set-tts', enabled });
   }
 
+  /** Barge-in: user spoke over the assistant's voice — kill server-side
+   *  synthesis (local playback is stopped by the caller). */
+  ttsInterrupt(): void {
+    this.sendJson({ type: 'tts-interrupt' });
+  }
+
   /**
    * Echo guard: while the assistant's own voice is playing through the
    * speakers, drop system-audio chunks so it doesn't transcribe itself and
