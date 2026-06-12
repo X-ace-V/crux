@@ -279,7 +279,7 @@ const OverlaySettingsBar = ({
           <button
             onClick={() => liveAssist.toggleTts()}
             className={iconBtnClass}
-            title={liveAssist.ttsEnabled ? 'Voice responses on — click to read only' : 'Hear responses aloud'}
+            title={liveAssist.ttsEnabled ? 'Voice responses on - click to read only' : 'Hear responses aloud'}
           >
             <img
               src={SpeakerIcon}
