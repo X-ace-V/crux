@@ -18,6 +18,7 @@ import { toUiError, type UiError, type LiveAssistErrorCode } from '../lib/liveAs
 import { isLiveAssistProvider, type LiveAssistProviderId } from '../lib/liveAssistProviders';
 import { ScreenCaptureLoop } from '../lib/screenCaptureLoop';
 import { compositeAnnotations, type AnnotationsPayload } from '../lib/annotationRender';
+import { TtsPlayer } from '../lib/ttsPlayer';
 import { fetchProviders } from '../api/coworkApi';
 import { extractErrorMessage } from '../utils/errors';
 import {
@@ -32,6 +33,7 @@ import { getItem as getUserStorage, setItem as setUserStorage } from '../utils/u
 import type { Message } from '../types/chat';
 
 const CURSOR_LOCK_STORAGE_KEY = 'la_cursor_locked';
+const TTS_STORAGE_KEY = 'la_tts_enabled';
 
 export type LiveAssistState = 'idle' | 'connecting' | 'listening' | 'thinking' | 'reconnecting' | 'stopped';
 export type ResolvedSource = 'user-pref' | 'main-agent-mirror' | 'auto-cheapest' | 'only-key';
@@ -123,6 +125,10 @@ export interface UseLiveAssistReturn {
    *  drives the "Marking your screen…" indicator that bridges the gap
    *  between the text answer and the marks appearing. */
   isMarkingScreen: boolean;
+  /** True when responses are spoken aloud (TTS) in addition to the bubble. */
+  ttsEnabled: boolean;
+  /** Flip voice responses on/off. Persisted per user; cuts playback on off. */
+  toggleTts: () => void;
   start: () => Promise<void>;
   stop: () => Promise<void>;
   toggle: () => Promise<void>;
@@ -188,6 +194,60 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const clearAnnotations = useCallback((): void => {
     lastAnnotationsRef.current = null;
     try { (window as any).electronAPI?.liveAnnotations?.clear?.(); } catch { /* ignore */ }
+  }, []);
+
+  // ── voice responses (TTS) ──
+  // Preference persisted per user; the live value is mirrored into a ref so
+  // the stable handleEvent callback always reads the current setting.
+  const [ttsEnabled, setTtsEnabled] = useState<boolean>(() => getUserStorage(TTS_STORAGE_KEY) === '1');
+  const ttsEnabledRef = useRef(ttsEnabled);
+  ttsEnabledRef.current = ttsEnabled;
+  useEffect(() => {
+    const refresh = () => {
+      const v = getUserStorage(TTS_STORAGE_KEY) === '1';
+      setTtsEnabled(v);
+      ttsEnabledRef.current = v;
+    };
+    window.addEventListener('user-storage-ready', refresh);
+    return () => window.removeEventListener('user-storage-ready', refresh);
+  }, []);
+
+  const playerRef = useRef<TtsPlayer | null>(null);
+  const sysUnmuteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const getPlayer = useCallback((): TtsPlayer => {
+    if (!playerRef.current) {
+      const player = new TtsPlayer();
+      // Echo guard: mute the system-audio capture while our own voice plays,
+      // with a short tail so speaker reverb doesn't leak into transcription.
+      player.onPlayingChange = (playing) => {
+        if (sysUnmuteTimerRef.current) {
+          clearTimeout(sysUnmuteTimerRef.current);
+          sysUnmuteTimerRef.current = null;
+        }
+        if (playing) {
+          clientRef.current?.setSysMuted(true);
+        } else {
+          sysUnmuteTimerRef.current = setTimeout(() => {
+            clientRef.current?.setSysMuted(false);
+            sysUnmuteTimerRef.current = null;
+          }, 350);
+        }
+      };
+      playerRef.current = player;
+    }
+    return playerRef.current;
+  }, []);
+
+  const toggleTts = useCallback((): void => {
+    const next = !ttsEnabledRef.current;
+    ttsEnabledRef.current = next;
+    setTtsEnabled(next);
+    setUserStorage(TTS_STORAGE_KEY, next ? '1' : '0');
+    clientRef.current?.setTts(next);
+    if (!next) {
+      playerRef.current?.stop();
+      clientRef.current?.setSysMuted(false);
+    }
   }, []);
 
   // Full-resolution capture for grounding/verification — falls back to the
@@ -359,6 +419,9 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         // legitimately land before its hint-start.
         const current = lastAnnotationsRef.current;
         if (current && current.payload.turnId !== ev.turnId) clearAnnotations();
+        // Same for voice: a previous turn's speech is stale once a new
+        // answer starts streaming.
+        playerRef.current?.stop();
         // Flush any pending transcripts as a single user message. The raw
         // spoken text goes straight into the bubble — no "You:" / "Audio:"
         // prefixes, no emoji badges; the bubble's right-aligned styling
@@ -503,6 +566,20 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         if (ev.phase === 'grounding') setIsMarkingScreen(true);
         else if (ev.phase === 'drawn' || ev.phase === 'failed') setIsMarkingScreen(false);
         break;
+      case 'tts-chunk': {
+        if (!ttsEnabledRef.current) break;
+        // Streaming path sends raw PCM ("audio/pcm16;rate=24000") — scheduled
+        // instantly. Anything else goes through container decoding.
+        const pcmMatch = /^audio\/pcm16(?:;rate=(\d+))?$/.exec(ev.mime);
+        if (pcmMatch) {
+          getPlayer().enqueuePcm(ev.audioBase64, Number(pcmMatch[1] || 24000));
+        } else {
+          void getPlayer().enqueue(ev.audioBase64);
+        }
+        break;
+      }
+      case 'tts-end':
+        break;
       case 'error': {
         const ui = toUiError(ev.code as LiveAssistErrorCode, ev.message, ev.providerId);
         setError(ui);
@@ -516,7 +593,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         break;
       }
     }
-  }, [clearAnnotations, respondToVerifyRequest, respondToGroundRequest]);
+  }, [clearAnnotations, respondToVerifyRequest, respondToGroundRequest, getPlayer]);
 
   const start = useCallback(async (): Promise<void> => {
     if (clientRef.current) return;
@@ -566,6 +643,8 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
       captureSystemAudio: Boolean(startRes.hasLoopback),
       mainAgentProviderId,
     });
+    // Push the persisted voice preference so the session starts with it.
+    client.setTts(ttsEnabledRef.current);
 
     // Bring up the 1 fps screen-capture loop. Frames only ship when their
     // perceptual hash changes meaningfully. Backend caches one frame and
@@ -610,6 +689,11 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     captureLoopRef.current = null;
     clearAnnotations();
     setIsMarkingScreen(false);
+    playerRef.current?.stop();
+    if (sysUnmuteTimerRef.current) {
+      clearTimeout(sysUnmuteTimerRef.current);
+      sysUnmuteTimerRef.current = null;
+    }
     try {
       if (hasElectron()) await (window as any).electronAPI.liveAssist.stop();
     } catch { /* ignore */ }
@@ -799,6 +883,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     newSession, resumeSession, listSessions, deleteSession,
     sendTypedMessage, toggleAudioPause, toggleBubbleHidden,
     clearAnnotations, isMarkingScreen,
+    ttsEnabled, toggleTts,
     dismissError, refreshKeyAvailability,
   };
 };

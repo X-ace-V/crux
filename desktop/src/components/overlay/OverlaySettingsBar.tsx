@@ -15,6 +15,7 @@ import StreamWhite from '../../assets/stream-white.svg';
 import PersonaIcon from '../../assets/persona.svg';
 import CursorIcon from '../../assets/cursor.svg';
 import EraseIcon from '../../assets/erase.svg';
+import SpeakerIcon from '../../assets/speak.svg';
 import LocalWhite from '../../assets/local-white.svg';
 import CloudWhite from '../../assets/cloud-white.svg';
 import OverlayConfirmDialog from './OverlayConfirmDialog';
@@ -267,6 +268,24 @@ const OverlaySettingsBar = ({
               style={liveAssist.isCursorLocked
                 ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
                 : undefined}
+            />
+          </button>
+        )}
+
+        {/* Voice responses — live-assist only. Toggles hearing replies aloud
+            (Deepgram Aura TTS, same key as transcription) vs reading only.
+            Blue filter when voice is on. */}
+        {liveActive && liveAssist && (
+          <button
+            onClick={() => liveAssist.toggleTts()}
+            className={iconBtnClass}
+            title={liveAssist.ttsEnabled ? 'Voice responses on — click to read only' : 'Hear responses aloud'}
+          >
+            <img
+              src={SpeakerIcon}
+              alt="Voice responses"
+              className="w-4 h-4"
+              style={liveAssist.ttsEnabled ? { filter: BLUE_FILTER } : undefined}
             />
           </button>
         )}

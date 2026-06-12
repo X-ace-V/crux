@@ -42,7 +42,10 @@ export type LiveAssistEvent =
   | { type: 'verify-request'; turnId: string }
   // Backend wants a full-resolution capture for the grounding pass
   | { type: 'ground-frame-request'; turnId: string }
-  | { type: 'annotation-status'; turnId: string; phase: string };
+  | { type: 'annotation-status'; turnId: string; phase: string }
+  // Spoken response audio (one chunk per sentence, in order)
+  | { type: 'tts-chunk'; turnId: string; seq: number; audioBase64: string; mime: string }
+  | { type: 'tts-end'; turnId: string };
 
 export type LiveAssistListener = (ev: LiveAssistEvent) => void;
 
@@ -222,6 +225,23 @@ export class LiveAssistClient {
   sendGroundFrame(turnId: string, jpegBase64: string, displayId?: string): void {
     this.sendJson({ type: 'ground-frame', turnId, jpegBase64, displayId });
   }
+
+  /** Voice-responses toggle. Sent on connect and on every user flip. */
+  setTts(enabled: boolean): void {
+    this.sendJson({ type: 'set-tts', enabled });
+  }
+
+  /**
+   * Echo guard: while the assistant's own voice is playing through the
+   * speakers, drop system-audio chunks so it doesn't transcribe itself and
+   * reply to its own reply. Mic stays live (echoCancellation handles bleed)
+   * so the user can still interrupt.
+   */
+  setSysMuted(muted: boolean): void {
+    this.sysMuted = muted;
+  }
+
+  private sysMuted = false;
 
   /** End the current live session (drop if empty) and start a fresh one. */
   newSession(): void {
@@ -425,6 +445,19 @@ export class LiveAssistClient {
       case 'ground-frame-request':
         this.emit({ type: 'ground-frame-request', turnId: String(msg.turnId || '') });
         break;
+      case 'tts-chunk':
+        if (typeof msg.audioBase64 !== 'string' || msg.audioBase64.length === 0) break;
+        this.emit({
+          type: 'tts-chunk',
+          turnId: String(msg.turnId || ''),
+          seq: Number(msg.seq || 0),
+          audioBase64: msg.audioBase64,
+          mime: String(msg.mime || 'audio/mpeg'),
+        });
+        break;
+      case 'tts-end':
+        this.emit({ type: 'tts-end', turnId: String(msg.turnId || '') });
+        break;
       case 'annotation-status':
         this.emit({
           type: 'annotation-status',
@@ -523,6 +556,9 @@ export class LiveAssistClient {
     const node = new AudioWorkletNode(ctx, 'live-assist-pcm');
     node.port.onmessage = (ev) => {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+      // Echo guard: assistant's voice is playing → its sound IS the system
+      // audio right now; don't feed it back into transcription.
+      if (label === 'sys' && this.sysMuted) return;
       const buf = ev.data as ArrayBuffer;
       let bin = '';
       const bytes = new Uint8Array(buf);
