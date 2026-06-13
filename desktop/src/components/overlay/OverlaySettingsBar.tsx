@@ -49,10 +49,20 @@ const OverlaySettingsBar = ({
   position = 'below',
   onDialogChange,
 }: OverlaySettingsBarProps) => {
-  const { coworkMode, setCoworkMode, isFolderConnected, connectFolder, disconnectFolder, isAgentWorking, runtime, setRuntime, messages } = useCowork();
+  const { coworkMode, setCoworkMode, isFolderConnected, connectFolder, disconnectFolder, isAgentWorking, runtime, setRuntime, messages, selectedModel, availableProviders } = useCowork();
   const liveAssist = useLiveAssistContextOptional();
   const { cloudOnline } = useCloudStatus();
   const [showConfirm, setShowConfirm] = useState(false);
+
+  // Local (Ollama/etc.) models have no cloud realtime endpoint and only the
+  // capabilities Ollama reports. Gate overlay features accordingly: Live Assist
+  // is cloud-only, and screen viewing needs vision.
+  const activeProvider = availableProviders?.find((p) => p.id === selectedModel?.providerId);
+  const isLocalModel = !!activeProvider?.isLocal;
+  const localCaps = isLocalModel
+    ? activeProvider?.modelCapabilities?.[selectedModel?.modelName ?? '']
+    : undefined;
+  const modelHasVision = !isLocalModel || !!localCaps?.vision;
 
   // Runtime (local/cloud) is selectable only while the chat is empty; once the
   // session has messages it's pinned to its origin — switching needs a new chat.
@@ -67,6 +77,9 @@ const OverlaySettingsBar = ({
 
   const handleLiveAssistToggle = async () => {
     if (!liveAssist) return;
+    // Live Assist runs only on cloud realtime models — never start it while a
+    // local model is selected. (The toggle is also disabled in this state.)
+    if (!liveAssist.isLive && isLocalModel) return;
     // Pre-flight: if no key for any of our 5 supported providers, refuse to
     // toggle on. The hook also surfaces an error toast so the user sees why.
     if (!liveAssist.isLive && liveAssist.noKey) {
@@ -209,18 +222,26 @@ const OverlaySettingsBar = ({
           <img src={AppearanceWhite} alt="Appearance" className="w-4 h-4" />
         </button>
 
-        {/* Screen View Mode — hidden while live mode is on (live already watches screen) */}
+        {/* Screen View Mode — hidden while live mode is on (live already watches
+            screen). Disabled on a local model without vision: it can't read
+            screen frames. */}
         {!liveActive && (
           <button
             onClick={onToggleScreenViewing}
+            disabled={!modelHasVision}
             className={iconBtnClass}
-            title={isScreenViewing ? 'Stop screen viewing' : 'Start screen viewing'}
+            title={
+              !modelHasVision
+                ? "This local model has no vision — screen viewing isn't available"
+                : isScreenViewing ? 'Stop screen viewing' : 'Start screen viewing'
+            }
+            style={!modelHasVision ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
           >
             <img
               src={OpenEyeWhite}
               alt="Screen viewing"
               className="w-4 h-4"
-              style={isScreenViewing
+              style={isScreenViewing && modelHasVision
                 ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
                 : undefined
               }
@@ -230,24 +251,32 @@ const OverlaySettingsBar = ({
 
         {/* Live Assist Mode — always-on listener + screen-aware hints.
             Active state is conveyed by the blue filter alone — no status dot. */}
-        {liveAssist && (
-          <button
-            onClick={handleLiveAssistToggle}
-            className={iconBtnClass}
-            title={liveActive
-              ? `Stop Live Assist${liveState === 'reconnecting' ? ' (reconnecting…)' : ''}`
-              : 'Start Live Assist'}
-          >
-            <img
-              src={StreamWhite}
-              alt="Live assist"
-              className="w-4 h-4"
-              style={liveActive
-                ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
-                : undefined}
-            />
-          </button>
-        )}
+        {liveAssist && (() => {
+          // Live Assist is cloud-only; block it while a local model is selected.
+          const liveDisabled = !liveActive && isLocalModel;
+          return (
+            <button
+              onClick={handleLiveAssistToggle}
+              disabled={liveDisabled}
+              className={iconBtnClass}
+              title={liveDisabled
+                ? "Live Assist isn't available with a local model — switch to a cloud model"
+                : liveActive
+                  ? `Stop Live Assist${liveState === 'reconnecting' ? ' (reconnecting…)' : ''}`
+                  : 'Start Live Assist'}
+              style={liveDisabled ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
+            >
+              <img
+                src={StreamWhite}
+                alt="Live assist"
+                className="w-4 h-4"
+                style={liveActive
+                  ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
+                  : undefined}
+              />
+            </button>
+          );
+        })()}
 
         {/* Cursor lock — live-assist only. Forces the OS default cursor
             across the whole overlay so screen-shared viewers don't see

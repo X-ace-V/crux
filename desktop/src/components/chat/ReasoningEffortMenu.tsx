@@ -83,9 +83,14 @@ const ReasoningEffortMenu = ({
   if (overlay) {
     if (!anchorRect) return null;
 
+    // Clamp against the SCREEN, not the content window's own width: the overlay
+    // window content-sizes to fit this menu, so clamping to window.innerWidth
+    // feedback-loops and walks the menu to the right edge. screenX/availWidth
+    // stay put as the window grows (its top-left is fixed).
+    const availW = window.screen?.availWidth || window.innerWidth;
     const menuStyle: React.CSSProperties = {
       position: 'fixed',
-      left: Math.max(8, Math.min(anchorRect.left, window.innerWidth - 168)),
+      left: Math.max(8, Math.min(anchorRect.left, availW - window.screenX - 168)),
       width: 160,
       zIndex: 10003,
     };

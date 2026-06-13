@@ -1,4 +1,5 @@
 import { useRef, useEffect, memo} from 'react';
+import { createPortal } from 'react-dom';
 import PlusWhite from '../../assets/plus-white.svg';
 import type { Attachment } from '../../types/chat';
 
@@ -50,8 +51,10 @@ const OverlayFileMenu = ({ isOpen, onClose, attachments, onRemove, anchorRect, d
     return name.slice(0, max - 3) + '...';
   };
 
-  return (
-    <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
+  // Portal to <body>: the pill's drag-offset `transform` would otherwise anchor
+  // this `position: fixed` menu to the pill instead of the viewport.
+  return createPortal(
+    <div ref={menuRef} style={menuStyle} data-overlay-interactive data-overlay-submenu className="
       w-44 rounded-xl overflow-y-auto max-h-72 custom-scrollbar overlay-animate-in
       overlay-frost
       border border-white/20 shadow-2xl
@@ -77,7 +80,8 @@ const OverlayFileMenu = ({ isOpen, onClose, attachments, onRemove, anchorRect, d
           </button>
         </div>
       ))}
-    </div>
+    </div>,
+    document.body,
   );
 };
 

@@ -20,6 +20,8 @@ import { MCP_ICONS, crescentMask } from '../cowork/CoworkCapsule';
 import { getToolDisplayLabel } from '../cowork/tools/getToolDisplayLabel';
 import { disconnectMCP, connectMCP } from '../../api/coworkApi';
 import PlusWhite from '../../assets/plus-white.svg';
+import OllamaWhite from '../../assets/ollama-white.svg';
+import OllamaBlack from '../../assets/ollama-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
 import SquareIcon from '../../assets/square.svg';
@@ -376,6 +378,41 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const availableProviderIds = useMemo(
     () => availableProviders?.filter(p => p.hasKey).map(p => p.id),
     [availableProviders]
+  );
+
+  // Local (Ollama/etc.) models only have the capabilities Ollama reports, so
+  // overlay features that need a capability the model lacks are disabled.
+  // Cloud models keep their existing behavior (treated as fully capable here).
+  const activeProvider = useMemo(
+    () => availableProviders?.find(p => p.id === selectedModel?.providerId),
+    [availableProviders, selectedModel?.providerId],
+  );
+  const isLocalModel = !!activeProvider?.isLocal;
+  const localCaps = isLocalModel
+    ? activeProvider?.modelCapabilities?.[selectedModel?.modelName ?? '']
+    : undefined;
+  const modelHasVision = !isLocalModel || !!localCaps?.vision;
+  const modelHasTools = !isLocalModel || !!localCaps?.tools;
+  const modelHasReasoning = !isLocalModel || !!localCaps?.thinking;
+
+  // Local (Ollama) providers aren't in the static MODEL_PROVIDERS, so the model
+  // menu can't list them on its own — build menu providers from the live list
+  // (with their detected per-model capabilities) and pass them in. Hidden on the
+  // cloud runtime, which can't reach local endpoints.
+  const localProviders = useMemo<ModelProvider[]>(
+    () => runtime === 'cloud'
+      ? []
+      : (availableProviders ?? [])
+          .filter((p) => p.isLocal)
+          .map((p) => ({
+            id: p.id,
+            name: p.name,
+            darkIcon: OllamaWhite,
+            lightIcon: OllamaBlack,
+            models: p.models ?? [],
+            capabilities: p.modelCapabilities,
+          })),
+    [availableProviders, runtime],
   );
 
   const handleClosePlusMenu = useCallback(() => setIsPlusMenuOpen(false), []);
@@ -958,7 +995,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
             {/* Reasoning effort icon — hidden in Live Assist (reasoning depth
                 isn't user-controllable for the live pipeline). */}
-            {isIdle && !liveActive && effortConfig && (
+            {isIdle && !liveActive && effortConfig && modelHasReasoning && (
               <button
                 ref={effortBtnRef}
                 onClick={() => setIsEffortMenuOpen(!isEffortMenuOpen)}
@@ -975,11 +1012,14 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               </button>
             )}
 
-            {/* Provider icon — switches to live-assist provider when live mode is active. */}
+            {/* Provider icon (opens the model menu) — live-assist provider when
+                live is on. Local models aren't in the static MODEL_PROVIDERS, so
+                providerIcon is null for them; fall back to the local-model icon
+                so the button still renders and the menu stays reachable. */}
             {(() => {
               const iconSrc = liveActive && effectiveProviderData
                 ? effectiveProviderData.darkIcon
-                : providerIcon;
+                : (providerIcon ?? (isLocalModel ? OllamaWhite : null));
               if (!iconSrc) return null;
               // In Live Assist the model id IS the tooltip — we stripped the
               // inline model-name text from the floating bubble's header,
@@ -1114,6 +1154,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         onClose={handleClosePlusMenu}
         onUpload={handleUploadClick}
         runtime={runtime}
+        modelHasVision={modelHasVision}
+        modelHasTools={modelHasTools}
         onSelectMcp={(mcpId) => {
           // Toggle: if already selected, deselect + disconnect; else select + connect.
           const wasSelected = selectedMcpIds.includes(mcpId);
@@ -1148,6 +1190,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         selectedModel={liveActive ? liveSelectedModel : selectedModel}
         availableProviderIds={liveActive ? undefined : availableProviderIds}
         customProviders={liveCustomProviders}
+        extraProviders={liveActive ? undefined : localProviders}
         defaultModelByProvider={liveActive ? LIVE_ASSIST_DEFAULT_MODEL : undefined}
         onClearSelection={liveActive && liveAssist ? () => void liveAssist.setProviderPref(undefined) : undefined}
         anchorRect={modelBtnRef.current?.getBoundingClientRect() ?? null}

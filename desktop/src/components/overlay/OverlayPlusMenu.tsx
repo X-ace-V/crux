@@ -1,4 +1,5 @@
 import { useRef, useEffect, useCallback, useState, memo} from 'react';
+import { createPortal } from 'react-dom';
 import PinWhite from '../../assets/pin-white.svg';
 import GithubDarkIcon from '../../assets/github-dark.svg';
 import NotionIcon from '../../assets/notion-white.svg';
@@ -39,9 +40,13 @@ interface OverlayPlusMenuProps {
   direction: 'above' | 'below';
   // Chat runtime — Cloud chats hide machine-bound (localOnly) connectors.
   runtime?: 'local' | 'cloud';
+  // Local-model capability gates: file upload needs vision, MCPs need tools.
+  // Default true so cloud models are unaffected.
+  modelHasVision?: boolean;
+  modelHasTools?: boolean;
 }
 
-const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpIds, anchorRect, direction, runtime = 'local' }: OverlayPlusMenuProps) => {
+const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpIds, anchorRect, direction, runtime = 'local', modelHasVision = true, modelHasTools = true }: OverlayPlusMenuProps) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [availableMcps, setAvailableMcps] = useState<MCPInfo[]>([]);
 
@@ -89,22 +94,27 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpId
     menuStyle.top = anchorRect.bottom + 8;
   }
 
-  return (
+  // Portal to <body>: the input pill carries a drag-offset `transform`, and a
+  // transformed ancestor makes `position: fixed` children resolve against it,
+  // offsetting the menu by the drag amount. Portaling keeps it viewport-anchored.
+  return createPortal(
     <>
     {/* Full-screen backdrop to capture outside clicks in overlay */}
     <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
-    <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
+    <div ref={menuRef} style={menuStyle} data-overlay-interactive data-overlay-submenu className="
       w-44 rounded-xl overflow-y-auto max-h-72 custom-scrollbar overlay-animate-in
       overlay-frost
       border border-white/20 shadow-2xl
       flex flex-col py-1.5 px-1.5 pointer-events-auto
     ">
       <button
-        onClick={() => { onUpload(); onClose(); }}
-        className="
+        onClick={() => { if (modelHasVision) { onUpload(); onClose(); } }}
+        disabled={!modelHasVision}
+        title={modelHasVision ? undefined : "This local model has no vision — file uploads aren't available"}
+        className={`
           w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
-          text-white hover:bg-white/10 cursor-pointer
-        "
+          ${modelHasVision ? 'text-white hover:bg-white/10 cursor-pointer' : 'opacity-40 cursor-not-allowed'}
+        `}
       >
         <img src={PinWhite} alt="Upload" className="w-4 h-4" />
         <span>Upload files</span>
@@ -115,13 +125,15 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpId
         .map((mcp) => {
         const mcpConfig = MCP_ICONS[mcp.id];
         const icon = mcpConfig?.icon || WebWhite;
-        const isDisabled = mcp.available === false;
+        // MCPs are tool calls — unusable on a local model without tool support.
+        const isDisabled = mcp.available === false || !modelHasTools;
         const isSelected = selectedMcpIds.includes(mcp.id);
         return (
           <button
             key={mcp.id}
             onClick={() => !isDisabled && handleMcpClick(mcp.id)}
             disabled={isDisabled}
+            title={!modelHasTools ? "This local model has no tool support — MCPs aren't available" : undefined}
             className={`
               w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
               ${isDisabled ? 'opacity-40 cursor-not-allowed' : 'text-white hover:bg-white/10 cursor-pointer'}
@@ -145,7 +157,8 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpId
         );
       })}
     </div>
-    </>
+    </>,
+    document.body,
   );
 };
 

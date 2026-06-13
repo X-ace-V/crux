@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback, memo} from 'react';
 import { createPortal } from 'react-dom';
-import { MODEL_PROVIDERS, displayModelName, GROUP_LABELS, getModelGroup, getAvailableImageGenOptions, getModelCapabilities, BrainIcon, EyeIcon, type ModelProvider } from '../chat/ModelSelectMenu';
+import { MODEL_PROVIDERS, displayModelName, GROUP_LABELS, getModelGroup, getAvailableImageGenOptions, resolveModelCapabilities, BrainIcon, EyeIcon, type ModelProvider } from '../chat/ModelSelectMenu';
 import type { SelectedModel } from '../../types/cowork';
 
 import ImageGenWhite from '../../assets/image-gen-white.svg';
@@ -23,6 +23,12 @@ interface OverlayModelMenuProps {
    * multimodal model subset. Image-gen submenu is suppressed when set.
    */
   customProviders?: ModelProvider[];
+  /**
+   * Extra providers appended to the cloud list in normal mode (not Live
+   * Assist). Used to surface local (Ollama) providers — which aren't in the
+   * static MODEL_PROVIDERS — so local models are selectable from the overlay.
+   */
+  extraProviders?: ModelProvider[];
   /** Optional: which model is the hardcoded default; rendered with a ★ badge. */
   defaultModelByProvider?: Record<string, string>;
   /** Optional: extra "Use default" entry below the model list. */
@@ -47,6 +53,7 @@ const OverlayModelMenu = ({
   selectedImageModel,
   onSelectImageModel,
   customProviders,
+  extraProviders,
   selectedTtsVoice,
   onSelectTtsVoice,
 }: OverlayModelMenuProps) => {
@@ -88,17 +95,16 @@ const OverlayModelMenu = ({
     const screenW = window.screen?.availWidth || window.innerWidth;
     style.left = Math.min(menuRect.right + gap, screenW - 192 - edgePad);
 
-    // Vertical: bottom-align with hovered row, but never overlap the title bar
-    const titleBarHeight = 40;
-    const bottomVal = window.innerHeight - rowRect.bottom;
-    const availableHeight = window.innerHeight - bottomVal - titleBarHeight;
-    if (availableHeight >= 80) {
-      style.bottom = bottomVal;
-      style.maxHeight = Math.min(288, availableHeight);
-    } else {
-      style.top = Math.max(titleBarHeight, rowRect.top);
-      style.maxHeight = Math.min(288, window.innerHeight - rowRect.top - edgePad);
-    }
+    // Vertical: top-align with the hovered row and extend DOWN. The content
+    // window grows to fit this submenu (it's a [data-overlay-submenu] portal),
+    // so the real limit is the SCREEN bottom — not the small, growing window's
+    // innerHeight. The old math sized it against the space ABOVE a top-of-list
+    // row, which is tiny in the overlay, so only 2-3 models showed. Sizing
+    // against the screen below lets it show ~9 (and never fewer than a few).
+    const screenH = window.screen?.availHeight || window.innerHeight;
+    const spaceBelow = screenH - (window.screenY + rowRect.top) - edgePad;
+    style.top = rowRect.top;
+    style.maxHeight = Math.min(288, spaceBelow);
 
     setSubMenuStyle(style);
   }, []);
@@ -120,12 +126,15 @@ const OverlayModelMenu = ({
   if (!isOpen || !anchorRect) return null;
 
   // customProviders (live-assist mode) wins over MODEL_PROVIDERS + availableProviderIds.
-  const baseProviders = customProviders ?? MODEL_PROVIDERS;
+  // Normal mode appends extraProviders (local/Ollama) after the keyed cloud ones.
   const filteredProviders = customProviders
     ? customProviders
-    : (availableProviderIds
-        ? baseProviders.filter((p) => availableProviderIds.includes(p.id))
-        : baseProviders);
+    : [
+        ...(availableProviderIds
+          ? MODEL_PROVIDERS.filter((p) => availableProviderIds.includes(p.id))
+          : MODEL_PROVIDERS),
+        ...(extraProviders ?? []),
+      ];
 
   // Image-gen submenu only makes sense in normal mode.
   const imageGenOptions = customProviders ? [] : getAvailableImageGenOptions(availableProviderIds || []);
@@ -135,7 +144,14 @@ const OverlayModelMenu = ({
   const activeTtsVoice = selectedTtsVoice || DEFAULT_TTS_VOICE;
 
   const menuWidth = 176; // w-44 = 11rem = 176px
-  const clampedLeft = Math.min(anchorRect.left, window.innerWidth - menuWidth - 8);
+  // Clamp against the SCREEN, not the content window's own width. The window
+  // content-sizes to fit this menu, so clamping to window.innerWidth feedback-
+  // loops: the menu widens the window → innerWidth grows → the clamp lets the
+  // menu slide further right → the window grows again, walking it to the edge.
+  // window.screenX/availWidth are stable as the window grows (top-left fixed).
+  const availW = window.screen?.availWidth || window.innerWidth;
+  const maxLeft = availW - window.screenX - menuWidth - 8;
+  const clampedLeft = Math.min(anchorRect.left, maxLeft);
 
   const menuStyle: React.CSSProperties = {
     position: 'fixed',
@@ -149,11 +165,17 @@ const OverlayModelMenu = ({
     menuStyle.top = anchorRect.bottom + 8;
   }
 
+  // Portal the menu to <body> so its `position: fixed` is relative to the
+  // viewport, NOT the input pill — the pill carries a drag-offset `transform`,
+  // and a transformed ancestor makes `fixed` children resolve against it,
+  // which offset the menu by the drag amount (it looked detached from the pill).
+  const portal = (node: React.ReactNode) => createPortal(node, document.body);
+
   if (filteredProviders.length === 0) {
-    return (
+    return portal(
       <>
       <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
-      <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
+      <div ref={menuRef} style={menuStyle} data-overlay-interactive data-overlay-submenu className="
         w-52 rounded-xl overflow-visible overlay-animate-in pointer-events-auto
         overlay-frost
         border border-white/20 shadow-2xl p-4
@@ -171,10 +193,10 @@ const OverlayModelMenu = ({
   // Deepgram entry, and it handles a single provider fine via hover.
   const singleProvider = filteredProviders.length === 1 && !showTtsVoiceSelector ? filteredProviders[0] : null;
   if (singleProvider && singleProvider.models && singleProvider.models.length > 0) {
-    return (
+    return portal(
       <>
       <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
-      <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
+      <div ref={menuRef} style={menuStyle} data-overlay-interactive data-overlay-submenu className="
         w-48 rounded-xl overlay-animate-in pointer-events-auto
         overlay-frost
         border border-white/20 shadow-2xl
@@ -187,7 +209,7 @@ const OverlayModelMenu = ({
             const group = getModelGroup(model);
             const showGroupHeader = group && group !== lastGroup;
             if (group) lastGroup = group;
-            const caps = getModelCapabilities(model);
+            const caps = resolveModelCapabilities(singleProvider, model);
 
             return (
               <div key={model}>
@@ -296,7 +318,7 @@ const OverlayModelMenu = ({
             const group = getModelGroup(model);
             const showGroupHeader = group && group !== lastGroup;
             if (group) lastGroup = group;
-            const caps = getModelCapabilities(model);
+            const caps = resolveModelCapabilities(hoveredProviderData!, model);
 
             return (
               <div key={model}>
@@ -328,10 +350,10 @@ const OverlayModelMenu = ({
     document.body,
   ) : null;
 
-  return (
+  return portal(
     <>
     <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
-    <div ref={menuRef} style={menuStyle} data-overlay-interactive className="
+    <div ref={menuRef} style={menuStyle} data-overlay-interactive data-overlay-submenu className="
       w-44 rounded-xl overflow-y-auto max-h-72 custom-scrollbar overlay-animate-in pointer-events-auto
       overlay-frost
       border border-white/20 shadow-2xl
