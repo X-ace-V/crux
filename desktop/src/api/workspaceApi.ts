@@ -18,7 +18,7 @@ import type {
   UpdateCustomMCPRequest,
   ProviderStatus,
   LocalEndpoint,
-} from '../types/cowork';
+} from '../types/workspace';
 
 // Session bootstrap
 
@@ -105,7 +105,7 @@ export const endSessionApi = async (sessionId: string): Promise<void> => {
   }
 };
 
-export const initCoworkSession = async (
+export const initWorkspaceSession = async (
   folderPath: string,
   provider: string,
   model: string
@@ -274,7 +274,7 @@ export const disconnectMCP = async (mcpId: string, sessionId?: string, sessionOn
 
 // ── Google Workspace BYOK ──
 
-import type { GoogleByokStatus, GoogleServiceCapability } from '../types/cowork';
+import type { GoogleByokStatus, GoogleServiceCapability } from '../types/workspace';
 
 export const getGoogleByokStatus = async (): Promise<GoogleByokStatus> => {
   const { data } = await api.get('/mcp/google/credentials');

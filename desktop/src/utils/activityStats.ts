@@ -3,7 +3,7 @@
 // can display a Billing-style stat grid without new backend endpoints.
 
 import type { DailyActivity } from "../api/activityApi";
-import type { ModelTotalUsage } from "../api/coworkApi";
+import type { ModelTotalUsage } from "../api/workspaceApi";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

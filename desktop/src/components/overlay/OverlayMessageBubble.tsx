@@ -8,8 +8,8 @@ import { collectOfficeFiles } from '../chat/officeFileCollector';
 import CopyButton from '../common/CopyButton';
 import OpenInOfficePill from '../common/OpenInOfficePill';
 import EnterIcon from '../../assets/enter.svg';
-import { useCowork } from '../../context/CoworkContext';
-import { fetchFileNativePath } from '../../api/coworkApi';
+import { useWorkspace } from '../../context/WorkspaceContext';
+import { fetchFileNativePath } from '../../api/workspaceApi';
 
 interface OverlayMessageBubbleProps {
   message: Message;
@@ -23,7 +23,7 @@ const OverlayMessageBubble = ({ message, compact = true }: OverlayMessageBubbleP
   const isUser = message.role === 'user';
   const content = message.content || (message.isStreaming ? '...' : '');
   const attachmentCount = message.attachments?.length || 0;
-  const { sessionId } = useCowork();
+  const { sessionId } = useWorkspace();
 
   // Strip duplicate `{ui_card:X}` markers across all text blocks of this
   // message before rendering. Same safety net as desktop MessageBubble.

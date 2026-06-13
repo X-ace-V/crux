@@ -3,7 +3,7 @@
  * from raw tool events. Powers the ToolCard collapsed/expanded views.
  */
 
-import type { ToolEvent } from '../../../types/cowork';
+import type { ToolEvent } from '../../../types/workspace';
 
 /**
  * Strip sandbox/absolute prefixes from file paths so the UI shows clean relative paths.

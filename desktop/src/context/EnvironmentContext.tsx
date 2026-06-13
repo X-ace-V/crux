@@ -2,7 +2,7 @@
  *
  *  Panel state (isOpen / computerTab / artifacts) is held PER SESSION in an
  *  internal Map so opening the panel in chat A doesn't bleed into chat B.
- *  A bridge below CoworkProvider (see MainLayout) pushes the active sessionId
+ *  A bridge below WorkspaceProvider (see MainLayout) pushes the active sessionId
  *  into this context whenever the chat session changes; we save the current
  *  React state under the outgoing sessionId and load the new sessionId's
  *  snapshot (or fall back to closed/files/null defaults). */
@@ -35,8 +35,8 @@ interface EnvironmentContextType {
   setOverlayMode: (enabled: boolean, payload?: { sessionId?: string | null }) => void;
   computerTab: ComputerTab;
   setComputerTab: (tab: ComputerTab) => void;
-  // Bridge from CoworkContext — push the active sessionId so panel state
-  // can be saved/restored per chat. EnvironmentProvider wraps CoworkProvider
+  // Bridge from WorkspaceContext — push the active sessionId so panel state
+  // can be saved/restored per chat. EnvironmentProvider wraps WorkspaceProvider
   // so we can't pull this in here directly.
   setActiveSessionId: (sessionId: string | null) => void;
 }

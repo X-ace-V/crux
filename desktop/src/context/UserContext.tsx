@@ -27,7 +27,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       // cookie, OAuth return). Idempotent and silent on failure — the axios
       // interceptor is the belt-and-suspenders fallback.
       void ensureLocalToken();
-      // Signal other contexts (Theme, Cowork) that user-scoped storage keys are ready
+      // Signal other contexts (Theme, Workspace) that user-scoped storage keys are ready
       window.dispatchEvent(new Event('user-storage-ready'));
     }
   }, []);

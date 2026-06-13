@@ -9,7 +9,7 @@ import type {
   SSEAgentToolEvent,
   SSEFileChangeEvent,
   SelectedModel,
-} from '../types/cowork';
+} from '../types/workspace';
 import type { Message, ThinkingStep, InlineBlock } from '../types/chat';
 import {
   clearSessionBusySnapshot,
@@ -164,7 +164,7 @@ export function buildThinkingSteps(messageId: string, text: string): ThinkingSte
       id: `thinking-${messageId}-0`,
       title: 'Thinking',
       subEvents: [{ type: 'log', text: text.trim() }],
-      isCoworkMode: true,
+      isWorkspaceMode: true,
     }];
   }
 
@@ -180,7 +180,7 @@ export function buildThinkingSteps(messageId: string, text: string): ThinkingSte
       id: `thinking-${messageId}-${i}`,
       title: currentHeader.title,
       subEvents: content ? [{ type: 'status', text: content }] : [],
-      isCoworkMode: true,
+      isWorkspaceMode: true,
     });
   }
   return steps;
@@ -1366,7 +1366,7 @@ export const useSessionStore = () => {
   // User stopped the turn. Close the in-flight bubble NOW (don't wait for the
   // backend's session_idle, which can lag under load) and set cancelledTurn so
   // any late/buffered agent events are dropped instead of resurrecting the
-  // loader. Reset when the next user message starts (see CoworkContext).
+  // loader. Reset when the next user message starts (see WorkspaceContext).
   const markCancelled = useCallback((sessionId: string) => {
     const s = mapRef.current.get(sessionId);
     if (!s) return;

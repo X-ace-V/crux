@@ -16,7 +16,7 @@ import {
   type TotalUsageData,
   EMPTY_INPUT_BREAKDOWN,
   EMPTY_COST_BREAKDOWN,
-} from "../../../api/coworkApi";
+} from "../../../api/workspaceApi";
 import { MODEL_PROVIDERS } from "../../chat/ModelSelectMenu";
 import { useTheme } from "../../../context/ThemeContext";
 import { formatCost, providerColor } from "./usageColors";

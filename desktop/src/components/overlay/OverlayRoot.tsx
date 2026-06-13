@@ -1,11 +1,11 @@
 import { useState, useCallback, useEffect, useMemo, useRef, memo } from 'react';
 import type React from 'react';
 import { useEnvironment } from '../../context/EnvironmentContext';
-import { useCowork } from '../../context/CoworkContext';
+import { useWorkspace } from '../../context/WorkspaceContext';
 import { useLiveAssistContext } from '../../context/LiveAssistContext';
 import { useOverlayShortcut } from '../../hooks/useOverlayShortcut';
 import { useLiveAssistHotkey } from '../../hooks/useLiveAssistHotkey';
-import { endSessionApi } from '../../api/coworkApi';
+import { endSessionApi } from '../../api/workspaceApi';
 import OverlayInputBox from './OverlayInputBox';
 import OverlayResponseBox from './OverlayResponseBox';
 import OverlayLiveHintBubble from './OverlayLiveHintBubble';
@@ -27,7 +27,7 @@ type DragOffset = { x: number; y: number };
  */
 const OverlayRoot = () => {
   const { setOverlayMode } = useEnvironment();
-  const { sessionId, messages, isAgentWorking } = useCowork();
+  const { sessionId, messages, isAgentWorking } = useWorkspace();
   const liveAssist = useLiveAssistContext();
   const { isLive: liveActive, isCursorLocked, stop: stopLiveAssist } = liveAssist;
   // The answer surface is shown whenever the active (non-live) session has any
@@ -54,7 +54,7 @@ const OverlayRoot = () => {
   //      the stream finishes (isAgentWorking true→false) so the response is
   //      written to history first. No UI changes during this — the user is
   //      in LA and the response box is already hidden.
-  //   2. Frontend UI reset (on LA exit only). cowork-new-chat dispatches
+  //   2. Frontend UI reset (on LA exit only). workspace-new-chat dispatches
   //      when the user leaves Live Assist, at which point local state
   //      (sessionId, messages) clears and the response box shows a fresh
   //      empty new-chat page. Previous conversations are still in the DB
@@ -86,7 +86,7 @@ const OverlayRoot = () => {
     // Live Assist just turned OFF — reset the normal-chat UI to new chat.
     if (wasActive && !liveActive) {
       pendingEndSessionIdRef.current = null;
-      window.dispatchEvent(new CustomEvent('cowork-new-chat'));
+      window.dispatchEvent(new CustomEvent('workspace-new-chat'));
       setCollapseSig(null); // fresh chat: cleared messages already hide the box
       return;
     }

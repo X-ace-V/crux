@@ -1,9 +1,9 @@
 /** Skills management tab — lists built-in ("By Crux") and user-uploaded custom skills. */
 
 import { useState, useEffect, useCallback, memo} from "react";
-import { fetchAllSkills, fetchCustomSkills, deleteCustomSkillApi } from "../../../api/coworkApi";
+import { fetchAllSkills, fetchCustomSkills, deleteCustomSkillApi } from "../../../api/workspaceApi";
 import { classifyError, extractErrorMessage } from "../../../utils/errors";
-import type { SkillInfo, CustomSkillInfo } from "../../../api/coworkApi";
+import type { SkillInfo, CustomSkillInfo } from "../../../api/workspaceApi";
 import SkillCard from "./SkillCard";
 import SkillPreviewDialog from "./SkillPreviewDialog";
 import AddCustomSkillModal from "./AddCustomSkillModal";

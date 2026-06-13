@@ -2,9 +2,9 @@
 
 import { useState, useEffect, useCallback, useRef, memo} from "react";
 import { useTheme } from "../../context/ThemeContext";
-import { useCowork } from "../../context/CoworkContext";
-import { fetchProviders, saveProviderKeyApi, deleteProviderKeyApi } from "../../api/coworkApi";
-import type { ProviderStatus } from "../../types/cowork";
+import { useWorkspace } from "../../context/WorkspaceContext";
+import { fetchProviders, saveProviderKeyApi, deleteProviderKeyApi } from "../../api/workspaceApi";
+import type { ProviderStatus } from "../../types/workspace";
 import useIsMobile from "../../hooks/useIsMobile";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
 import LocalModelsSettings from "./LocalModelsSettings";
@@ -61,11 +61,11 @@ const ModelsSettings = () => {
   const isDark = theme === "dark";
   const isMobile = useIsMobile();
 
-  let coworkContext: ReturnType<typeof useCowork> | null = null;
+  let workspaceContext: ReturnType<typeof useWorkspace> | null = null;
   try {
-    coworkContext = useCowork();
+    workspaceContext = useWorkspace();
   } catch {
-    // CoworkProvider may not be available
+    // WorkspaceProvider may not be available
   }
 
   const [providerStatuses, setProviderStatuses] = useState<Record<string, ProviderStatus>>({});
@@ -155,7 +155,7 @@ const ModelsSettings = () => {
       setVisibleKeys((prev) => ({ ...prev, [id]: false }));
       setEditing((prev) => ({ ...prev, [id]: false }));
       await loadProviders();
-      coworkContext?.refreshProviders();
+      workspaceContext?.refreshProviders();
     } catch (err: unknown) {
       showFeedback(id, 'error', classifiedError(err, 'Failed to save key'));
     } finally {
@@ -171,7 +171,7 @@ const ModelsSettings = () => {
       setEditing((prev) => ({ ...prev, [id]: false }));
       showFeedback(id, 'success', 'Key deleted');
       await loadProviders();
-      coworkContext?.refreshProviders();
+      workspaceContext?.refreshProviders();
     } catch (err: unknown) {
       showFeedback(id, 'error', classifiedError(err, 'Failed to delete key'));
     }

@@ -108,7 +108,7 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
   },
 ];
 
-import type { SelectedModel } from '../../types/cowork';
+import type { SelectedModel } from '../../types/workspace';
 
 
 export interface ImageGenOption {

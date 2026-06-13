@@ -4,9 +4,9 @@ import { useTheme } from '../../context/ThemeContext';
 import MarkdownRenderer from './MarkdownRenderer';
 import McpAppCard from './McpAppCard';
 import CruxLogoLoader from './CruxLogoLoader';
-import { getToolDisplayLabel } from '../cowork/tools/getToolDisplayLabel';
+import { getToolDisplayLabel } from '../workspace/tools/getToolDisplayLabel';
 import ImageLightbox from '../uploads/ImageLightbox';
-import { getUploadedImageUrl } from '../../api/coworkApi';
+import { getUploadedImageUrl } from '../../api/workspaceApi';
 import ChevronDown from '../../assets/chevron-down.svg';
 import ChevronDownWhite from '../../assets/chevron-down-white.svg';
 

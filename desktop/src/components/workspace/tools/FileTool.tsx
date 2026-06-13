@@ -4,7 +4,7 @@ import { memo } from 'react';
  * height-capped content that fades out when truncated.
  */
 
-import CoworkCodeViewer from './CoworkCodeViewer';
+import WorkspaceCodeViewer from './WorkspaceCodeViewer';
 import { parseFileContent, getLanguageFromPath } from '../../../utils/fileContentParser';
 import { cleanPath } from './getToolSummary';
 
@@ -36,7 +36,7 @@ const FileTool = ({ type, target, content }: FileToolProps) => {
         <span className="ml-2 text-white/90 truncate text-[12px]">{cleanPath(target)}</span>
       </div>
       <div className="max-h-36.25 overflow-hidden relative">
-        <CoworkCodeViewer content={displayContent} language={language} />
+        <WorkspaceCodeViewer content={displayContent} language={language} />
         <div className="absolute bottom-0 left-0 w-full h-6 bg-linear-to-t from-black to-transparent pointer-events-none" />
       </div>
     </div>

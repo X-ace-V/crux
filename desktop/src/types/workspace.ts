@@ -1,5 +1,5 @@
 /**
- * Shared types for the Cowork feature — covers SSE events, tool activity,
+ * Shared types for the Workspace feature — covers SSE events, tool activity,
  * diff structures, session state, MCP connectors, and API request/response shapes.
  */
 
@@ -160,9 +160,9 @@ export interface SSEErrorEvent {
   model?: string;
 }
 
-// ── Cowork runtime state ──
+// ── Workspace runtime state ──
 
-export interface CoworkSession {
+export interface WorkspaceSession {
   sessionId: string | null;
   folderPath: string | null;
   folderName: string | null;
@@ -171,7 +171,7 @@ export interface CoworkSession {
   error: string | null;
 }
 
-export interface CoworkAgentState {
+export interface WorkspaceAgentState {
   isWorking: boolean;
   currentMessageId: string | null;
   streamingText: string;

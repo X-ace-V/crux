@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useCowork } from '../context/CoworkContext';
-import { fetchProjectFiles, fetchFileContent } from '../api/coworkApi';
+import { useWorkspace } from '../context/WorkspaceContext';
+import { fetchProjectFiles, fetchFileContent } from '../api/workspaceApi';
 import type { FileEntry } from '../types/chat';
 import type { FileSystemNode, FileType } from '../types/chat';
 
@@ -15,7 +15,7 @@ const determineFileType = (filename: string): FileType => {
 };
 
 export const useProjectFiles = () => {
-  const { sessionId, fileDiffs, isAgentWorking } = useCowork();
+  const { sessionId, fileDiffs, isAgentWorking } = useWorkspace();
 
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [activeFile, setActiveFile] = useState<FileSystemNode | null>(null);
@@ -153,7 +153,7 @@ export const useProjectFiles = () => {
     prevAgentWorkingRef.current = isAgentWorking;
   }, [isAgentWorking, refreshFiles]);
 
-  // Folder-connect retry: backoff-fetch when CoworkContext.connectFolder
+  // Folder-connect retry: backoff-fetch when WorkspaceContext.connectFolder
   // signals a new folder session. Covers the case where the first /files
   // call lands before the in-memory session is fully registered (or any
   // other brief enumeration delay). Cancels remaining retries as soon as
@@ -179,9 +179,9 @@ export const useProjectFiles = () => {
       }
     };
 
-    window.addEventListener('cowork-folder-connected', handler);
+    window.addEventListener('workspace-folder-connected', handler);
     return () => {
-      window.removeEventListener('cowork-folder-connected', handler);
+      window.removeEventListener('workspace-folder-connected', handler);
       for (const t of activeTimers) clearTimeout(t);
     };
   }, [sessionId, refreshFiles]);

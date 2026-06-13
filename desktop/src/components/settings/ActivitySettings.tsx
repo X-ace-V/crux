@@ -19,7 +19,7 @@ import { getDailyActivity, type DailyActivity } from "../../api/activityApi";
 import {
   fetchTotalUsage,
   type TotalUsageData,
-} from "../../api/coworkApi";
+} from "../../api/workspaceApi";
 import {
   computeStreaks,
   countActiveDays,

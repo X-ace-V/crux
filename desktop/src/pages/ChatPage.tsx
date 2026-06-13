@@ -1,6 +1,6 @@
 /**
  * Main chat page — renders the message stream, welcome input, error banner,
- * and an optional side panel (Cowork logs or file explorer). Manages per-session
+ * and an optional side panel (Workspace logs or file explorer). Manages per-session
  * scroll position, sidebar state, drag-and-drop uploads, and auto-opens the
  * file panel when the first diff appears.
  */
@@ -9,11 +9,11 @@ import { useRef, useEffect, useLayoutEffect, useState, useCallback, memo} from '
 import { useOutletContext } from 'react-router-dom';
 import WelcomeInput from '../components/chat/WelcomeInput';
 import ChatStream from '../components/chat/ChatStream';
-import CoworkEnvironment from '../components/cowork/CoworkEnvironment';
+import WorkspaceEnvironment from '../components/workspace/WorkspaceEnvironment';
 import CruxEnvironment from '../components/computer/CruxEnvironment';
 import type { MainLayoutOutletContext } from '../layouts/MainLayout';
 import { useEnvironment } from '../context/EnvironmentContext';
-import { useCowork } from '../context/CoworkContext';
+import { useWorkspace } from '../context/WorkspaceContext';
 import { useTabs } from '../context/TabContext';
 import { useTheme } from '../context/ThemeContext';
 import useIsMobile from '../hooks/useIsMobile';
@@ -34,7 +34,7 @@ const ChatPage = () => {
   const desktopIcon = isDark ? DesktopWhite : DesktopBlack;
   const docsIcon = isDark ? DocsWhite : DocsBlack;
 
-  const coworkContext = useCowork();
+  const workspaceContext = useWorkspace();
   const {
     sessionId,
     messages,
@@ -45,7 +45,7 @@ const ChatPage = () => {
     saveScrollPosition,
     getScrollPosition,
     getScrollAnchor,
-  } = coworkContext;
+  } = workspaceContext;
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const scrollContainerRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const streamSnapshots = useRef<Map<string, { messages: typeof messages; isLoading: boolean }>>(new Map());
@@ -187,8 +187,8 @@ const ChatPage = () => {
       saveCurrentScrollPosition(el, sessionId);
     };
 
-    window.addEventListener('cowork-before-tab-deactivate', saveActiveTabScroll);
-    return () => window.removeEventListener('cowork-before-tab-deactivate', saveActiveTabScroll);
+    window.addEventListener('workspace-before-tab-deactivate', saveActiveTabScroll);
+    return () => window.removeEventListener('workspace-before-tab-deactivate', saveActiveTabScroll);
   }, [sessionId, saveCurrentScrollPosition]);
 
   useLayoutEffect(() => {
@@ -314,7 +314,7 @@ const ChatPage = () => {
     }
 
     prevSessionIdRef.current = currentId;
-  }, [coworkContext.sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [workspaceContext.sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen;
@@ -432,7 +432,7 @@ const ChatPage = () => {
             </div>
 
             <div className="flex-1 overflow-hidden">
-              {computerTab === 'files' ? <CruxEnvironment /> : <CoworkEnvironment />}
+              {computerTab === 'files' ? <CruxEnvironment /> : <WorkspaceEnvironment />}
             </div>
           </div>
         )
@@ -442,7 +442,7 @@ const ChatPage = () => {
           ${panelWidthClass}
         `}>
           <div className="flex-1 overflow-hidden">
-            {computerTab === 'files' ? <CruxEnvironment /> : <CoworkEnvironment />}
+            {computerTab === 'files' ? <CruxEnvironment /> : <WorkspaceEnvironment />}
           </div>
         </div>
       )}

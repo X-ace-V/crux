@@ -1,6 +1,6 @@
 /**
  * Session lifecycle hook — handles creating, loading, resuming, and URL-syncing
- * chat sessions. Extracted from CoworkContext to keep the provider manageable.
+ * chat sessions. Extracted from WorkspaceContext to keep the provider manageable.
  */
 
 import {
@@ -14,15 +14,15 @@ import {
   fetchSession,
   resumeSessionApi,
   getUploadedImageUrl,
-} from '../../api/coworkApi';
+} from '../../api/workspaceApi';
 import {
   buildThinkingStepsFromReasoning,
   buildInlineBlocksFromParts,
   convertToolCallToEvent,
   convertFileDiff,
   mergeConsecutiveAgentMessages,
-} from './coworkUtils';
-import type { ToolEvent, FileDiff, StoredMessage, StoredMessagePart } from '../../types/cowork';
+} from './workspaceUtils';
+import type { ToolEvent, FileDiff, StoredMessage, StoredMessagePart } from '../../types/workspace';
 import type { Message, ThinkingStep, McpAppData, Attachment } from '../../types/chat';
 import { sanitizePendingMcpAppsInMessages, type SessionStore } from '../../hooks/useSessionStore';
 
@@ -53,7 +53,7 @@ interface SSEDeps {
 // not carry it). Populated on DB load and when a new session is first sent.
 const sessionRuntimeMap = new Map<string, 'local' | 'cloud'>();
 
-export const useCoworkSession = (sse: SSEDeps) => {
+export const useWorkspaceSession = (sse: SSEDeps) => {
   const { urlSessionId, navigate, locationPathname, isOverlayMode } = sse;
 
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -454,13 +454,13 @@ export const useCoworkSession = (sse: SSEDeps) => {
         // Resume backend session
         const model = sse.getSelectedModel?.();
         if (!model) {
-          console.warn('[Cowork] Skipping backend resume. No model selected. User must pick a model before sending.');
+          console.warn('[Workspace] Skipping backend resume. No model selected. User must pick a model before sending.');
         } else {
           try {
             setIsResuming(true);
             await resumeSessionApi(id, model.providerId, model.modelName);
           } catch (resumeErr) {
-            console.error('[Cowork] Failed to resume backend session:', resumeErr);
+            console.error('[Workspace] Failed to resume backend session:', resumeErr);
           } finally {
             setIsResuming(false);
           }
@@ -468,13 +468,13 @@ export const useCoworkSession = (sse: SSEDeps) => {
       } else {
         // Session not found (404) — clear sessionId so downstream hooks
         // (useProjectFiles, cancelGeneration, sendMessage) stop using it.
-        console.warn('[Cowork] Session not found (ghost):', id);
+        console.warn('[Workspace] Session not found (ghost):', id);
         setSessionId(null);
         setMessages([]);
         lastLoadedSessionRef.current = null;
       }
     } catch (err) {
-      console.error('[Cowork] Error loading session:', err);
+      console.error('[Workspace] Error loading session:', err);
       setError(err instanceof Error ? err.message : 'Failed to load session');
       setMessages([]);
     } finally {
@@ -550,7 +550,7 @@ export const useCoworkSession = (sse: SSEDeps) => {
         }
       }
     } else {
-      // No session ID in URL (/cowork) - reset
+      // No session ID in URL (/workspace) - reset
       if (lastLoadedSessionRef.current !== null || messages.length > 0) {
         resetAllState();
       }
@@ -589,8 +589,8 @@ export const useCoworkSession = (sse: SSEDeps) => {
       resetAllState();
     };
 
-    window.addEventListener('cowork-new-chat', handleNewChat);
-    return () => window.removeEventListener('cowork-new-chat', handleNewChat);
+    window.addEventListener('workspace-new-chat', handleNewChat);
+    return () => window.removeEventListener('workspace-new-chat', handleNewChat);
   }, [resetAllState]);
 
   const rememberRuntime = useCallback((id: string, r: 'local' | 'cloud') => {

@@ -5,7 +5,7 @@
  * `crux://telegram-auth/<token>`. We complete the link against the local
  * backend (using its already-authenticated session), broadcast the result
  * via a window event, then send the user back to `/` so the existing
- * CoworkProvider-scoped toast can render the confirmation.
+ * WorkspaceProvider-scoped toast can render the confirmation.
  *
  * Renders nothing on purpose — channel linking is a background event, not
  * a destination, so the user's current screen shouldn't be replaced with a

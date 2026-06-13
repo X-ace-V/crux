@@ -2,9 +2,9 @@
 
 import { useState, useEffect, useCallback, useRef, memo} from "react";
 import { useTheme } from "../../../context/ThemeContext";
-import { addCustomSkillApi, fetchSkillProjects } from "../../../api/coworkApi";
+import { addCustomSkillApi, fetchSkillProjects } from "../../../api/workspaceApi";
 import { classifyError, extractErrorMessage } from "../../../utils/errors";
-import type { RegisteredProject } from "../../../api/coworkApi";
+import type { RegisteredProject } from "../../../api/workspaceApi";
 import ChevronDown from "../../../assets/chevron-down.svg";
 import ChevronDownWhite from "../../../assets/chevron-down-white.svg";
 

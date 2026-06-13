@@ -1,9 +1,9 @@
 /** Modal for editing an existing custom MCP connector's name, URL, or JSON config. */
 
 import { useState, useEffect, useCallback, memo} from "react";
-import { updateCustomMCPApi } from "../../api/coworkApi";
+import { updateCustomMCPApi } from "../../api/workspaceApi";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
-import type { MCPFullInfo } from "../../types/cowork";
+import type { MCPFullInfo } from "../../types/workspace";
 
 interface EditCustomMCPModalProps {
   isOpen: boolean;

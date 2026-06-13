@@ -7,8 +7,8 @@ import InlineSteps from './InlineSteps';
 import McpAppCard from './McpAppCard';
 import FileAttachmentGrid from '../uploads/FileAttachmentGrid';
 import OpenInOfficePill from '../common/OpenInOfficePill';
-import { useCowork } from '../../context/CoworkContext';
-import { fetchFileNativePath, downloadSessionFile } from '../../api/coworkApi';
+import { useWorkspace } from '../../context/WorkspaceContext';
+import { fetchFileNativePath, downloadSessionFile } from '../../api/workspaceApi';
 import { stripDuplicateUiCardMarkers } from './stripDuplicateMarkers';
 import { collectOfficeFiles, type OfficeFileRef } from './officeFileCollector';
 
@@ -20,7 +20,7 @@ interface MessageBubbleProps {
 
 const MessageBubble = ({ message }: MessageBubbleProps) => {
   const isUser = message.role === 'user';
-  const { sessionId, runtime } = useCowork();
+  const { sessionId, runtime } = useWorkspace();
 
   // Strip duplicate `{ui_card:X}` markers across all text blocks of this
   // message before rendering. This is the frontend safety net for cases

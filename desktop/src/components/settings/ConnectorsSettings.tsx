@@ -30,10 +30,10 @@ import {
   recheckGoogleCapabilities,
   getGoogleByokStatus,
   clearGoogleByokCredentials,
-} from "../../api/coworkApi";
+} from "../../api/workspaceApi";
 import hostedApi, { getHostedBaseUrl } from "../../api/hostedClient";
 import { openExternalUrl } from "../../utils/openExternal";
-import type { MCPFullInfo, MCPStatusItem, GoogleServiceCapability } from "../../types/cowork";
+import type { MCPFullInfo, MCPStatusItem, GoogleServiceCapability } from "../../types/workspace";
 import AddCustomMCPModal from "./AddCustomMCPModal";
 import EditCustomMCPModal from "./EditCustomMCPModal";
 import CustomMCPRow from "./CustomMCPRow";

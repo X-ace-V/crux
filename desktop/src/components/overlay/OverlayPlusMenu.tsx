@@ -12,8 +12,8 @@ import RemotionIcon from '../../assets/remotion.png';
 import WebWhite from '../../assets/web-white.svg';
 import ChromeIcon from '../../assets/chrome.svg';
 import ComputerUseIcon from '../../assets/computer-use.svg';
-import type { MCPInfo } from '../../types/cowork';
-import { fetchAvailableMCPs } from '../../api/coworkApi';
+import type { MCPInfo } from '../../types/workspace';
+import { fetchAvailableMCPs } from '../../api/workspaceApi';
 
 const MCP_ICONS: Record<string, { icon: string; bg?: string }> = {
   github: { icon: GithubDarkIcon },

@@ -1,6 +1,6 @@
 import { useEffect, memo} from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
-import { useRouteInfo } from '../context/CoworkContext';
+import { useRouteInfo } from '../context/WorkspaceContext';
 
 const RouteSync = () => {
   const { sessionId } = useParams<{ sessionId: string }>();

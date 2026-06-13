@@ -5,7 +5,7 @@
 // Adds for B1:
 //   - pre-flight key check against the 5 supported providers; blocks start()
 //     with NO_KEY if none configured
-//   - main-agent provider hint pulled from the existing CoworkContext
+//   - main-agent provider hint pulled from the existing WorkspaceContext
 //     selectedModel and pushed to the backend
 //   - resolved-provider state so the input pill can render the right brand
 //     icon (dim if auto-resolved, full if user-picked)
@@ -20,7 +20,7 @@ import { ScreenCaptureLoop } from '../lib/screenCaptureLoop';
 import { compositeAnnotations, type AnnotationsPayload } from '../lib/annotationRender';
 import { TtsPlayer } from '../lib/ttsPlayer';
 import { DEFAULT_TTS_VOICE, isKnownTtsVoice } from '../lib/ttsVoices';
-import { fetchProviders } from '../api/coworkApi';
+import { fetchProviders } from '../api/workspaceApi';
 import { extractErrorMessage } from '../utils/errors';
 import {
   saveLiveAssistPrefs,
@@ -29,7 +29,7 @@ import {
   saveLiveAssistSessionPersona,
   type LiveAssistSessionListing,
 } from '../api/liveAssistApi';
-import { useCowork } from '../context/CoworkContext';
+import { useWorkspace } from '../context/WorkspaceContext';
 import { getItem as getUserStorage, setItem as setUserStorage } from '../utils/userStorage';
 import type { Message } from '../types/chat';
 
@@ -366,10 +366,10 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     return `live-${Date.now()}-${messageCounterRef.current}`;
   }, []);
 
-  // We pull the main-agent provider id straight from CoworkContext's selectedModel.
+  // We pull the main-agent provider id straight from WorkspaceContext's selectedModel.
   // It might be null on first paint; we also push updates if it changes mid-session.
-  const cowork = useCowork();
-  const mainAgentProviderId = cowork.selectedModel?.providerId;
+  const workspace = useWorkspace();
+  const mainAgentProviderId = workspace.selectedModel?.providerId;
 
   const refreshKeyAvailability = useCallback(async (): Promise<void> => {
     try {

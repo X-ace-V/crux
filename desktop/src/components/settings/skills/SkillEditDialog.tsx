@@ -2,7 +2,7 @@
 
 import { useEffect, useState, memo} from "react";
 import { useTheme } from "../../../context/ThemeContext";
-import { fetchCustomSkillContent, updateSkillContentApi } from "../../../api/coworkApi";
+import { fetchCustomSkillContent, updateSkillContentApi } from "../../../api/workspaceApi";
 import { classifyError, extractErrorMessage } from "../../../utils/errors";
 import DocsWhite from "../../../assets/docs-white.svg";
 

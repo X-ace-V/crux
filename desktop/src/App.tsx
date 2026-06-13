@@ -15,14 +15,14 @@ import AuthCallbackPage from './pages/AuthCallbackPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import SetPasswordPage from './pages/SetPasswordPage';
 import VerifyEmailPage from './pages/VerifyEmailPage';
-import { CoworkProvider } from './context/CoworkContext';
+import { WorkspaceProvider } from './context/WorkspaceContext';
 import { UserProvider } from './context/UserContext';
 import { BillingProvider, useBilling } from './context/BillingContext';
 import BillingToast from './components/BillingToast';
 import RouteSync from './components/RouteSync';
 import TabSessionBridge from './components/TabSessionBridge';
 import { useEnvironment } from './context/EnvironmentContext';
-import { useCowork } from './context/CoworkContext';
+import { useWorkspace } from './context/WorkspaceContext';
 import { useCallback, useEffect, useState } from 'react';
 import { getSession, ensureLocalToken } from './api/authApi';
 import { useOverlayShortcut } from './hooks/useOverlayShortcut';
@@ -88,7 +88,7 @@ function DeepLinkRouter() {
 
 function AppShell() {
   const { setOverlayMode, isOverlayMode } = useEnvironment();
-  const { sessionId, isAgentWorking, showWorkspaceToast } = useCowork();
+  const { sessionId, isAgentWorking, showWorkspaceToast } = useWorkspace();
   const { openSettingsTab } = useTabs();
   const { isPaid, promptUpgrade } = useBilling();
   const navigate = useNavigate();
@@ -96,7 +96,7 @@ function AppShell() {
 
   // Bridge for the Telegram-link deeplink: TelegramAuthPage runs the API
   // call invisibly, dispatches this event, then routes back to `/`. We're
-  // mounted inside CoworkProvider, so we can surface the result via the
+  // mounted inside WorkspaceProvider, so we can surface the result via the
   // shared workspace toast — no full-page takeover, no layout disruption.
   useEffect(() => {
     const handler = (e: Event) => {
@@ -247,10 +247,10 @@ function App() {
                 <UserProvider>
                   <BillingProvider>
                     <TabProvider>
-                      <CoworkProvider>
+                      <WorkspaceProvider>
                         <BillingToast />
                         <AppShell />
-                      </CoworkProvider>
+                      </WorkspaceProvider>
                     </TabProvider>
                   </BillingProvider>
                 </UserProvider>

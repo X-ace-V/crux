@@ -20,7 +20,7 @@ export interface ThinkingStep {
   id: string;
   title: string;        
   subEvents: SubEvent[];  
-  isCoworkMode?: boolean;
+  isWorkspaceMode?: boolean;
 }
 
 export interface CanvaCandidate {

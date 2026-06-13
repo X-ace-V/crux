@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback, memo} from 'react';
 import { createPortal } from 'react-dom';
 import { MODEL_PROVIDERS, displayModelName, GROUP_LABELS, getModelGroup, getAvailableImageGenOptions, resolveModelCapabilities, BrainIcon, EyeIcon, type ModelProvider } from '../chat/ModelSelectMenu';
-import type { SelectedModel } from '../../types/cowork';
+import type { SelectedModel } from '../../types/workspace';
 
 import ImageGenWhite from '../../assets/image-gen-white.svg';
 import DeepgramIcon from '../../assets/deepgram.svg';

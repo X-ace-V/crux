@@ -3,7 +3,7 @@
  * Used when loading a session from the DB (tool calls → ToolEvents, raw diffs → hunks, etc.).
  */
 
-import type { ToolEvent, FileDiff, ToolStatus, DisplayType, DiffHunk } from '../../types/cowork';
+import type { ToolEvent, FileDiff, ToolStatus, DisplayType, DiffHunk } from '../../types/workspace';
 
 /** Parse a raw unified diff string into structured hunks. */
 export const parseDiffToHunks = (diffString: string | undefined): DiffHunk[] => {
@@ -48,7 +48,7 @@ export const parseDiffToHunks = (diffString: string | undefined): DiffHunk[] => 
 
 /** Build ThinkingStep[] from reasoning markdown — splits on **bold** headers. */
 import type { ThinkingStep, InlineBlock, Message } from '../../types/chat';
-import type { StoredMessagePart } from '../../types/cowork';
+import type { StoredMessagePart } from '../../types/workspace';
 import { getAgentInfo } from '../../hooks/useSessionStore';
 
 export const buildThinkingStepsFromReasoning = (messageId: string, text: string): ThinkingStep[] => {
@@ -68,7 +68,7 @@ export const buildThinkingStepsFromReasoning = (messageId: string, text: string)
       id: `loaded-reasoning-${messageId}-0`,
       title: 'Thinking',
       subEvents: [{ type: 'log', text: text.trim() }],
-      isCoworkMode: true,
+      isWorkspaceMode: true,
     }];
   }
 
@@ -86,14 +86,14 @@ export const buildThinkingStepsFromReasoning = (messageId: string, text: string)
       id: `loaded-reasoning-${messageId}-${i}`,
       title: currentHeader.title,
       subEvents: content ? [{ type: 'status', text: content }] : [],
-      isCoworkMode: true,
+      isWorkspaceMode: true,
     });
   }
 
   return steps;
 };
 
-/** Convert a stored tool call into a ToolEvent for the Cowork UI. */
+/** Convert a stored tool call into a ToolEvent for the Workspace UI. */
 export const convertToolCallToEvent = (tc: any, messageId: string): ToolEvent => {
   let toolData: Record<string, any> = {};
 

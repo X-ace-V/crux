@@ -4,7 +4,7 @@
  */
 
 import { useState, useEffect, useCallback, memo} from "react";
-import { addCustomMCPApi } from "../../api/coworkApi";
+import { addCustomMCPApi } from "../../api/workspaceApi";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
 
 interface AddCustomMCPModalProps {

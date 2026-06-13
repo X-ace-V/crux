@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { endSessionApi } from '../api/coworkApi';
+import { endSessionApi } from '../api/workspaceApi';
 
 export interface Tab {
   id: string;
@@ -74,7 +74,7 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
 
   const dispatchBeforeTabDeactivate = useCallback(() => {
     if (!activeTabId) return;
-    window.dispatchEvent(new CustomEvent('cowork-before-tab-deactivate', {
+    window.dispatchEvent(new CustomEvent('workspace-before-tab-deactivate', {
       detail: { tabId: activeTabId },
     }));
   }, [activeTabId]);
@@ -322,8 +322,8 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
     const handler = () => {
       addTab(null, 'New Chat');
     };
-    window.addEventListener('cowork-new-tab', handler);
-    return () => window.removeEventListener('cowork-new-tab', handler);
+    window.addEventListener('workspace-new-tab', handler);
+    return () => window.removeEventListener('workspace-new-tab', handler);
   }, [addTab]);
 
   // Provider-level cache writer: every session-title-updated event populates

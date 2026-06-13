@@ -1,7 +1,7 @@
 import { useRef, useEffect, useState, memo, type CSSProperties } from 'react';
 import type React from 'react';
 import { useDraggable } from '../../hooks/useDraggable';
-import { useCowork } from '../../context/CoworkContext';
+import { useWorkspace } from '../../context/WorkspaceContext';
 import OverlayMessageBubble from './OverlayMessageBubble';
 import expandIcon from '../../assets/expand-white.svg';
 import shrinkIcon from '../../assets/shrink-white.svg';
@@ -43,7 +43,7 @@ const PROVIDER_ICON: Record<string, string> = {
 };
 
 const OverlayResponseBox = ({ isVisible, windowed = false, dragOffset, registerDragEl, onBoxDragStart }: OverlayResponseBoxProps) => {
-  const { messages, selectedModel } = useCowork();
+  const { messages, selectedModel } = useWorkspace();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [isExpanded, setIsExpanded] = useState(false);
 

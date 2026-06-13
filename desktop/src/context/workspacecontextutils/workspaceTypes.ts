@@ -1,12 +1,12 @@
-/** Shape of the value provided by CoworkContext — consumed via useCowork(). */
+/** Shape of the value provided by WorkspaceContext — consumed via useWorkspace(). */
 
-import type { ToolEvent, FileDiff, ChatImage, SelectedModel, ProviderStatus } from '../../types/cowork';
+import type { ToolEvent, FileDiff, ChatImage, SelectedModel, ProviderStatus } from '../../types/workspace';
 import type { Message, ThinkingStep, Attachment } from '../../types/chat';
-import type { ReconnectState } from '../../hooks/useCoworkSSE';
+import type { ReconnectState } from '../../hooks/useWorkspaceSSE';
 import type { WorkspaceToastKind } from '../../components/WorkspaceToast';
 import type { ScrollAnchor } from '../../hooks/useSessionStore';
 
-export interface CoworkContextType {
+export interface WorkspaceContextType {
   sessionId: string | null;
   sessionTitle: string | null;
   folderPath: string | null;
@@ -37,8 +37,8 @@ export interface CoworkContextType {
   isLoading: boolean;
   isResuming: boolean;
 
-  coworkMode: 'build' | 'plan';
-  setCoworkMode: (mode: 'build' | 'plan') => void;
+  workspaceMode: 'build' | 'plan';
+  setWorkspaceMode: (mode: 'build' | 'plan') => void;
 
   // Execution runtime for the current chat: 'local' (this device) or 'cloud'
   // (the user's paired VPS). Selectable only while the chat is empty; locked
@@ -81,7 +81,7 @@ export interface CoworkContextType {
   // (e.g., WelcomeInput) can surface it before the request hits the backend.
   showApiKeyError: (message: string) => void;
 
-  // Surfaces the top-of-screen workspace toast — exposed so non-Cowork events
+  // Surfaces the top-of-screen workspace toast — exposed so non-Workspace events
   // (e.g., a Telegram-link deeplink completing in the background) can announce
   // themselves without needing a route change or modal.
   showWorkspaceToast: (kind: WorkspaceToastKind, message: string, autoDismissMs?: number) => void;

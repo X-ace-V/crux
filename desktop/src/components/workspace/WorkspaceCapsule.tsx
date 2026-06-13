@@ -1,5 +1,5 @@
 /**
- * Animated pill-shaped control bar for the Cowork feature.
+ * Animated pill-shaped control bar for the Workspace feature.
  * Houses the plus-menu trigger, workspace folder slot, optional MCP icon,
  * and build/plan mode toggle. Expands smoothly on mount and grows wider
  * when an MCP is selected.
@@ -27,7 +27,7 @@ import PlanIcon from '../../assets/plan.svg';
 import ChromeIcon from '../../assets/chrome.svg';
 import ComputerUseIcon from '../../assets/computer-use.svg';
 
-interface CoworkCapsuleProps {
+interface WorkspaceCapsuleProps {
   isDark: boolean;
   mode: 'build' | 'plan';
   onToggleMode: () => void;
@@ -61,21 +61,21 @@ export const MCP_ICONS: Record<string, { light: string; dark: string; bg?: strin
 // Returns a mask that carves the next icon's circle (positioned via its negative
 // left margin) out of the current `iconD`-wide icon, leaving a crescent. Exported
 // so the overlay's identical stack can reuse it. Shared by [[OverlayInputBox]].
-const STACK_ICON = 22;        // icon diameter (px) in the cowork pill
+const STACK_ICON = 22;        // icon diameter (px) in the workspace pill
 export const crescentMask = (iconD: number, nextMarginLeft: number, gap = 1.5) => {
   const cutCx = iconD + nextMarginLeft + iconD / 2; // next icon's center in this icon's coords
   const r = iconD / 2 + gap;
   return `radial-gradient(circle at ${cutCx}px ${iconD / 2}px, transparent ${r}px, #000 ${r + 1}px)`;
 };
 
-const CoworkCapsule = ({
+const WorkspaceCapsule = ({
   isDark,
   mode,
   onToggleMode,
   onTogglePlusMenu,
   isPlusMenuOpen,
   selectedMcpIds,
-}: CoworkCapsuleProps) => {
+}: WorkspaceCapsuleProps) => {
   const [isExpanded, setIsExpanded] = useState(false);
 
   const mcpCount = selectedMcpIds.length;
@@ -244,4 +244,4 @@ const CoworkCapsule = ({
   );
 };
 
-export default memo(CoworkCapsule);
+export default memo(WorkspaceCapsule);

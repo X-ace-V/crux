@@ -2,10 +2,10 @@ import { memo, useState, useCallback, useRef, useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from '../components/sidebar/Sidebar';
 import { useEnvironment } from '../context/EnvironmentContext';
-import { useCowork } from '../context/CoworkContext';
+import { useWorkspace } from '../context/WorkspaceContext';
 import { useTheme } from '../context/ThemeContext';
 import { useBilling } from '../context/BillingContext';
-import { fetchProjectFiles } from '../api/coworkApi';
+import { fetchProjectFiles } from '../api/workspaceApi';
 import DesktopWhite from '../assets/desktop-white.svg';
 import DesktopBlack from '../assets/desktop-black.svg';
 import DocsWhite from '../assets/docs-white.svg';
@@ -26,11 +26,11 @@ export interface MainLayoutOutletContext {
 
 const MainLayout = () => {
   const { toggleFiles, toggleDiffs, isOpen, computerTab, setOverlayMode, isSidebarExpanded, setSidebarExpanded, setActiveSessionId: setEnvActiveSessionId } = useEnvironment();
-  const { sessionId, fileDiffs, toolEvents, isAgentWorking } = useCowork();
+  const { sessionId, fileDiffs, toolEvents, isAgentWorking } = useWorkspace();
 
   // Push the active sessionId into EnvironmentContext so panel state
   // (open/closed, files vs diffs, artifacts) is saved and restored per chat.
-  // EnvironmentProvider wraps CoworkProvider in App.tsx, so it can't pull this
+  // EnvironmentProvider wraps WorkspaceProvider in App.tsx, so it can't pull this
   // directly — MainLayout sits below both and bridges them.
   useEffect(() => {
     setEnvActiveSessionId(sessionId);

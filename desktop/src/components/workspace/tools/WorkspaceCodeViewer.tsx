@@ -4,12 +4,12 @@ import { memo } from 'react';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 
-interface CoworkCodeViewerProps {
+interface WorkspaceCodeViewerProps {
   content: string;
   language?: string;
 }
 
-const CoworkCodeViewer = ({ content, language = 'text' }: CoworkCodeViewerProps) => {
+const WorkspaceCodeViewer = ({ content, language = 'text' }: WorkspaceCodeViewerProps) => {
   return (
     <div className="w-full overflow-hidden rounded-md bg-transparent">
       <SyntaxHighlighter
@@ -34,4 +34,4 @@ const CoworkCodeViewer = ({ content, language = 'text' }: CoworkCodeViewerProps)
   );
 };
 
-export default memo(CoworkCodeViewer);
+export default memo(WorkspaceCodeViewer);

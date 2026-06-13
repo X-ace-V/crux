@@ -1,5 +1,5 @@
 import { useState, memo} from 'react';
-import { useCowork } from '../../context/CoworkContext';
+import { useWorkspace } from '../../context/WorkspaceContext';
 import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
 import { useCloudStatus } from '../../hooks/useCloudStatus';
 import NewChatWhite from '../../assets/new-chat-white.svg';
@@ -49,7 +49,7 @@ const OverlaySettingsBar = ({
   position = 'below',
   onDialogChange,
 }: OverlaySettingsBarProps) => {
-  const { coworkMode, setCoworkMode, isFolderConnected, connectFolder, disconnectFolder, isAgentWorking, runtime, setRuntime, messages, selectedModel, availableProviders } = useCowork();
+  const { workspaceMode, setWorkspaceMode, isFolderConnected, connectFolder, disconnectFolder, isAgentWorking, runtime, setRuntime, messages, selectedModel, availableProviders } = useWorkspace();
   const liveAssist = useLiveAssistContextOptional();
   const { cloudOnline } = useCloudStatus();
   const [showConfirm, setShowConfirm] = useState(false);
@@ -101,7 +101,7 @@ const OverlaySettingsBar = ({
       liveAssist.newSession();
       return;
     }
-    window.dispatchEvent(new CustomEvent('cowork-new-chat'));
+    window.dispatchEvent(new CustomEvent('workspace-new-chat'));
   };
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -124,7 +124,7 @@ const OverlaySettingsBar = ({
     if (isFolderConnected) {
       onFolderStatus?.('Disconnecting...');
       disconnectFolder();
-      window.dispatchEvent(new CustomEvent('cowork-new-chat'));
+      window.dispatchEvent(new CustomEvent('workspace-new-chat'));
       setTimeout(() => onFolderStatus?.(null), 800);
     } else {
       if (window.electronAPI?.selectFolder) {
@@ -412,7 +412,7 @@ const OverlaySettingsBar = ({
         {!liveActive && (
           <>
             <button
-              onClick={() => setCoworkMode('build')}
+              onClick={() => setWorkspaceMode('build')}
               className={iconBtnClass}
               title="Build mode"
             >
@@ -420,12 +420,12 @@ const OverlaySettingsBar = ({
                 src={BuildIcon}
                 alt="Build"
                 className="w-4 h-4"
-                style={coworkMode === 'build' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
+                style={workspaceMode === 'build' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
               />
             </button>
 
             <button
-              onClick={() => setCoworkMode('plan')}
+              onClick={() => setWorkspaceMode('plan')}
               className={iconBtnClass}
               title="Plan mode"
             >
@@ -433,7 +433,7 @@ const OverlaySettingsBar = ({
                 src={PlanIcon}
                 alt="Plan"
                 className="w-4 h-4"
-                style={coworkMode === 'plan' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
+                style={workspaceMode === 'plan' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
               />
             </button>
           </>

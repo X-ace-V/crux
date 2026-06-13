@@ -59,7 +59,7 @@ const SidebarNavigation = ({ isExpanded }: SidebarNavigationProps) => {
   const handleNewChat = (e: React.MouseEvent) => {
     e.stopPropagation();
     closeSidePanel();
-    window.dispatchEvent(new CustomEvent('cowork-new-tab'));
+    window.dispatchEvent(new CustomEvent('workspace-new-tab'));
   };
 
   return (

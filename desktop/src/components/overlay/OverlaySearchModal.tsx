@@ -14,11 +14,11 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useLiveAssistContext } from '../../context/LiveAssistContext';
-import { useCowork } from '../../context/CoworkContext';
-import { fetchSessions, fetchSession, deleteSessionApi } from '../../api/coworkApi';
+import { useWorkspace } from '../../context/WorkspaceContext';
+import { fetchSessions, fetchSession, deleteSessionApi } from '../../api/workspaceApi';
 import { fetchLiveAssistSession, type LiveAssistSessionListing } from '../../api/liveAssistApi';
 import { extractErrorMessage } from '../../utils/errors';
-import type { ChatSessionSummary } from '../../types/cowork';
+import type { ChatSessionSummary } from '../../types/workspace';
 import SearchWhite from '../../assets/search-white.svg';
 import deleteIcon from '../../assets/delete.svg';
 
@@ -70,7 +70,7 @@ const initialPosition = (): { x: number; y: number } => {
 
 const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) => {
   const liveAssist = useLiveAssistContext();
-  const cowork = useCowork();
+  const workspace = useWorkspace();
   const [items, setItems] = useState<ListedSession[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
@@ -208,14 +208,14 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
     if (mode === 'live-assist') {
       liveAssist.resumeSession(id);
     } else {
-      // Previously tried (cowork as any).session?.loadSession — that path
+      // Previously tried (workspace as any).session?.loadSession — that path
       // never existed on the context value, so the click was a silent no-op.
       // loadSession is now a first-class context method; await so errors
       // surface instead of being swallowed by the old try/catch.
-      void cowork.loadSession(id);
+      void workspace.loadSession(id);
     }
     onClose();
-  }, [mode, liveAssist, cowork, onClose]);
+  }, [mode, liveAssist, workspace, onClose]);
 
   const askDelete = useCallback((it: ListedSession, e: React.MouseEvent) => {
     e.stopPropagation();

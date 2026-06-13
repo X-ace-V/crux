@@ -1,6 +1,6 @@
 import { useState, useCallback, memo} from 'react';
 import { useTheme } from '../../../context/ThemeContext';
-import { getUploadedImageUrl } from '../../../api/coworkApi';
+import { getUploadedImageUrl } from '../../../api/workspaceApi';
 import ImageLightbox from '../../uploads/ImageLightbox';
 import LogoWhite from '../../../assets/logo-white.svg';
 import DownloadWhite from '../../../assets/download-white.svg';

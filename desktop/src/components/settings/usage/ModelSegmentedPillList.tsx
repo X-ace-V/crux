@@ -8,7 +8,7 @@
  */
 
 import { memo } from "react";
-import type { ModelTotalUsage } from "../../../api/coworkApi";
+import type { ModelTotalUsage } from "../../../api/workspaceApi";
 import { MODEL_PROVIDERS } from "../../chat/ModelSelectMenu";
 import { useTheme } from "../../../context/ThemeContext";
 import {

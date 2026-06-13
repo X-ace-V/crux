@@ -13,7 +13,7 @@ import {
   type TotalUsageData,
   EMPTY_INPUT_BREAKDOWN,
   EMPTY_COST_BREAKDOWN,
-} from "../../../api/coworkApi";
+} from "../../../api/workspaceApi";
 import { formatCost } from "./usageColors";
 import { extractErrorMessage } from "../../../utils/errors";
 

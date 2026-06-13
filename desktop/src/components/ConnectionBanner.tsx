@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react';
-import { useCowork } from '../context/CoworkContext';
+import { useWorkspace } from '../context/WorkspaceContext';
 import { useTheme } from '../context/ThemeContext';
 import { classifyError } from '../utils/errors';
 
@@ -19,7 +19,7 @@ const ConnectionBanner = () => {
     maxReconnectAttempts,
     manualReconnect,
     error: chatError,
-  } = useCowork();
+  } = useWorkspace();
   const { theme, surface } = useTheme();
   const isDark = theme === 'dark';
   const isGlass = surface === 'glass';

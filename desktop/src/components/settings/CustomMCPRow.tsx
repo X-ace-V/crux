@@ -2,9 +2,9 @@
 
 import { useState, memo} from "react";
 import { useTheme } from "../../context/ThemeContext";
-import { deleteCustomMCPApi } from "../../api/coworkApi";
+import { deleteCustomMCPApi } from "../../api/workspaceApi";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
-import type { MCPFullInfo, MCPStatusItem } from "../../types/cowork";
+import type { MCPFullInfo, MCPStatusItem } from "../../types/workspace";
 import WebWhite from "../../assets/web-white.svg";
 import WebBlack from "../../assets/web-black.svg";
 import useIsMobile from "../../hooks/useIsMobile";

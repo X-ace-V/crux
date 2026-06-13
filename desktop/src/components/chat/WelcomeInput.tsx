@@ -7,8 +7,8 @@ import ModelBlack from '../../assets/model-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
 import SquareIcon from '../../assets/square.svg';
-import CoworkCapsule from '../cowork/CoworkCapsule';
-import CoworkPlusMenu from '../cowork/CoworkPlusMenu';
+import WorkspaceCapsule from '../workspace/WorkspaceCapsule';
+import WorkspacePlusMenu from '../workspace/WorkspacePlusMenu';
 import ModelSelectMenu, { MODEL_PROVIDERS, displayModelName, getReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from './ModelSelectMenu';
 import ReasoningEffortMenu from './ReasoningEffortMenu';
 import type { Attachment } from '../../types/chat';
@@ -24,12 +24,12 @@ import OllamaBlack from '../../assets/ollama-black.svg';
 import CloudWhite from '../../assets/cloud-white.svg';
 import CloudBlack from '../../assets/cloud-black.svg';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
-import { useCowork } from '../../context/CoworkContext';
+import { useWorkspace } from '../../context/WorkspaceContext';
 import { useCloudStatus } from '../../hooks/useCloudStatus';
 import { useUser } from '../../context/UserContext';
-import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP, fetchSkillProjects } from '../../api/coworkApi';
+import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP, fetchSkillProjects } from '../../api/workspaceApi';
 import { extractErrorMessage } from '../../utils/errors';
-import type { ChatImage, MCPInfo } from '../../types/cowork';
+import type { ChatImage, MCPInfo } from '../../types/workspace';
 import useIsMobile from '../../hooks/useIsMobile';
 import AvatarBuddy from './AvatarBuddy';
 import { getStoredAvatar, AVATAR_CHANGE_EVENT } from '../../utils/avatarRegistry';
@@ -74,18 +74,18 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [inputText, setInputText] = useState('');
   const [boxHeight, setBoxHeight] = useState(120);
 
-  const coworkContext = useCowork();
-  const [localCoworkMode, setLocalCoworkMode] = useState<'build' | 'plan'>('build');
-  const coworkMode = coworkContext?.coworkMode ?? localCoworkMode;
-  const setCoworkMode = coworkContext?.setCoworkMode ?? setLocalCoworkMode;
-  const isResuming = coworkContext?.isResuming ?? false;
-  const isAgentWorking = coworkContext?.isAgentWorking ?? false;
+  const workspaceContext = useWorkspace();
+  const [localWorkspaceMode, setLocalWorkspaceMode] = useState<'build' | 'plan'>('build');
+  const workspaceMode = workspaceContext?.workspaceMode ?? localWorkspaceMode;
+  const setWorkspaceMode = workspaceContext?.setWorkspaceMode ?? setLocalWorkspaceMode;
+  const isResuming = workspaceContext?.isResuming ?? false;
+  const isAgentWorking = workspaceContext?.isAgentWorking ?? false;
 
   // Local/Cloud execution selector. Only shown when a Crux Cloud is connected.
   // Selectable while the chat is empty; locked once the first message is sent.
-  const runtime = coworkContext?.runtime ?? 'local';
-  const setRuntime = coworkContext?.setRuntime ?? (() => {});
-  const isSessionEmpty = (coworkContext?.messages?.length ?? 0) === 0;
+  const runtime = workspaceContext?.runtime ?? 'local';
+  const setRuntime = workspaceContext?.setRuntime ?? (() => {});
+  const isSessionEmpty = (workspaceContext?.messages?.length ?? 0) === 0;
   const { cloudOnline } = useCloudStatus();
 
   // Return focus after the assistant finishes so keyboard users can continue typing immediately.
@@ -96,17 +96,17 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     }
     wasAgentWorkingRef.current = isAgentWorking;
   }, [isAgentWorking]);
-  const isLoading = coworkContext?.isLoading ?? false;
-  const isCancelling = coworkContext?.isCancelling ?? false;
+  const isLoading = workspaceContext?.isLoading ?? false;
+  const isCancelling = workspaceContext?.isCancelling ?? false;
   const isBusy = isAgentWorking || isLoading;
 
   const [selectedFiles, setSelectedFiles] = useState<Attachment[]>([]);
   const [localSelectedFolder, setLocalSelectedFolder] = useState<{ path: string; name: string } | null>(null);
 
   const [availableMcps, setAvailableMcps] = useState<MCPInfo[]>([]);
-  const selectedMcpIds = coworkContext?.selectedMcpIds ?? [];
-  const toggleSelectedMcp = coworkContext?.toggleSelectedMcp ?? (() => {});
-  const [isCoworkPlusMenuOpen, setIsCoworkPlusMenuOpen] = useState(false);
+  const selectedMcpIds = workspaceContext?.selectedMcpIds ?? [];
+  const toggleSelectedMcp = workspaceContext?.toggleSelectedMcp ?? (() => {});
+  const [isWorkspacePlusMenuOpen, setIsWorkspacePlusMenuOpen] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isEffortMenuOpen, setIsEffortMenuOpen] = useState(false);
   const [isRuntimeMenuOpen, setIsRuntimeMenuOpen] = useState(false);
@@ -156,11 +156,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     toastTimer.current = setTimeout(() => setToast(null), 3000);
   }, []);
 
-  const selectedModel = coworkContext?.selectedModel ?? null;
-  const setSelectedModel = coworkContext?.setSelectedModel ?? (() => {});
+  const selectedModel = workspaceContext?.selectedModel ?? null;
+  const setSelectedModel = workspaceContext?.setSelectedModel ?? (() => {});
 
-  const selectedImageModel = coworkContext?.selectedImageModel ?? null;
-  const setSelectedImageModel = coworkContext?.setSelectedImageModel ?? (() => {});
+  const selectedImageModel = workspaceContext?.selectedImageModel ?? null;
+  const setSelectedImageModel = workspaceContext?.setSelectedImageModel ?? (() => {});
 
   // Derive reasoning effort config for the currently selected model.
   const effortConfig = selectedModel ? getReasoningEfforts(selectedModel.modelName) : null;
@@ -168,36 +168,36 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   // Sync reasoning effort: reset to model default on model change, validate on init.
   useEffect(() => {
     if (!effortConfig) return;
-    const stored = getUserStorage('cowork_reasoning_effort') as ReasoningEffort | null;
+    const stored = getUserStorage('workspace_reasoning_effort') as ReasoningEffort | null;
     // If stored value is valid for this model, use it; otherwise default to the lowest level.
     if (stored && effortConfig.levels.includes(stored)) {
       setReasoningEffortRaw(stored);
     } else {
       const lowest = effortConfig.levels[0];
       setReasoningEffortRaw(lowest);
-      setUserStorage('cowork_reasoning_effort', lowest);
+      setUserStorage('workspace_reasoning_effort', lowest);
     }
   }, [selectedModel?.modelName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleEffortChange = useCallback((effort: ReasoningEffort) => {
     setReasoningEffortRaw(effort);
-    setUserStorage('cowork_reasoning_effort', effort);
+    setUserStorage('workspace_reasoning_effort', effort);
   }, []);
 
   // Local models can't run on the cloud device (no Ollama in the hosted image),
   // so on the cloud runtime only API-key providers (Gemini, OpenAI, …) qualify.
   const availableProviderIds = useMemo(
-    () => coworkContext?.availableProviders
+    () => workspaceContext?.availableProviders
       ?.filter((p) => p.hasKey && !(runtime === 'cloud' && p.isLocal))
       .map((p) => p.id),
-    [coworkContext?.availableProviders, runtime]
+    [workspaceContext?.availableProviders, runtime]
   );
 
   // Saved local endpoints (Ollama etc.) arrive with their live model lists —
   // turned into menu providers here since the static MODEL_PROVIDERS can't know
   // them. Hidden entirely on the cloud runtime.
   const localProviders = useMemo<ModelProvider[]>(
-    () => runtime === 'cloud' ? [] : (coworkContext?.availableProviders ?? [])
+    () => runtime === 'cloud' ? [] : (workspaceContext?.availableProviders ?? [])
       .filter((p) => p.isLocal)
       .map((p) => ({
         id: p.id,
@@ -207,7 +207,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         models: p.models ?? [],
         capabilities: p.modelCapabilities,
       })),
-    [coworkContext?.availableProviders, runtime]
+    [workspaceContext?.availableProviders, runtime]
   );
 
   // A persisted selectedModel from a prior session can point at a provider
@@ -217,8 +217,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     selectedModel && availableProviderIds?.includes(selectedModel.providerId)
   );
 
-  const selectedFolder = coworkContext?.folderPath
-    ? { path: coworkContext.folderPath, name: coworkContext.folderName || 'Workspace' }
+  const selectedFolder = workspaceContext?.folderPath
+    ? { path: workspaceContext.folderPath, name: workspaceContext.folderName || 'Workspace' }
     : localSelectedFolder;
 
 
@@ -274,7 +274,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     return onChannelsChanged(() => { loadChannelStatus(); });
   }, [loadAvailableMcps, loadChannelStatus]);
 
-  const sessionId = coworkContext?.sessionId;
+  const sessionId = workspaceContext?.sessionId;
   const draftKey = sessionId || 'pending';
 
   // Restore the saved draft when the active chat changes (tab switch, session
@@ -285,8 +285,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   }, [draftKey]);
 
   useEffect(() => {
-    if (isCoworkPlusMenuOpen) loadAvailableMcps();
-  }, [isCoworkPlusMenuOpen, loadAvailableMcps]);
+    if (isWorkspacePlusMenuOpen) loadAvailableMcps();
+  }, [isWorkspacePlusMenuOpen, loadAvailableMcps]);
 
   const modelIcon = isDark ? ModelWhite : ModelBlack;
 
@@ -318,7 +318,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     }
   };
 
-  const isSandboxMode = !coworkContext?.folderPath;
+  const isSandboxMode = !workspaceContext?.folderPath;
 
   const hasMediaAnalysis = availableProviderIds?.some(
     (id) => id === 'google' || id === 'openrouter'
@@ -368,7 +368,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       });
 
       try {
-        const result = await uploadImage(file, coworkContext?.sessionId || undefined);
+        const result = await uploadImage(file, workspaceContext?.sessionId || undefined);
 
         setSelectedFiles(prev => prev.map(att =>
           att.id === attachmentId
@@ -382,7 +382,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         console.error('[Upload] Failed:', file.name, errorMsg);
       }
     }
-  }, [isSandboxMode, hasMediaAnalysis, coworkContext?.sessionId, selectedFiles.length, showToast]);
+  }, [isSandboxMode, hasMediaAnalysis, workspaceContext?.sessionId, selectedFiles.length, showToast]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files) return;
@@ -419,11 +419,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     }
   }, [processFiles]);
 
-  const handleClosePlusMenu = useCallback(() => setIsCoworkPlusMenuOpen(false), []);
+  const handleClosePlusMenu = useCallback(() => setIsWorkspacePlusMenuOpen(false), []);
   const handleCloseModelMenu = useCallback(() => setIsModelMenuOpen(false), []);
   const handlePlusMenuUpload = useCallback(() => {
     fileInputRef.current?.click();
-    setIsCoworkPlusMenuOpen(false);
+    setIsWorkspacePlusMenuOpen(false);
   }, []);
   // Toggle: if the MCP was already selected, deselect + disconnect; otherwise
   // select + connect. The + menu stays open (multi-pick) so the user can keep
@@ -445,11 +445,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   }, [selectedMcpIds, sessionId, toggleSelectedMcp]);
 
   const handleToggleMode = useCallback(() => {
-    setCoworkMode(coworkMode === 'build' ? 'plan' : 'build');
-  }, [coworkMode, setCoworkMode]);
+    setWorkspaceMode(workspaceMode === 'build' ? 'plan' : 'build');
+  }, [workspaceMode, setWorkspaceMode]);
 
   const handleTogglePlusMenu = useCallback(() => {
-    setIsCoworkPlusMenuOpen((prev) => !prev);
+    setIsWorkspacePlusMenuOpen((prev) => !prev);
   }, []);
 
 
@@ -498,12 +498,12 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     // backend returns a generic "Something was wrong with the request" and the
     // user sees no hint that they need to configure a key in Settings.
     if (selectedModel && availableProviderIds && !availableProviderIds.includes(selectedModel.providerId)) {
-      const providerName = coworkContext?.availableProviders?.find((p) => p.id === selectedModel.providerId)?.name || selectedModel.providerId;
-      coworkContext?.showApiKeyError?.(`API key not found for ${providerName}. Add one in Settings to send messages.`);
+      const providerName = workspaceContext?.availableProviders?.find((p) => p.id === selectedModel.providerId)?.name || selectedModel.providerId;
+      workspaceContext?.showApiKeyError?.(`API key not found for ${providerName}. Add one in Settings to send messages.`);
       return;
     }
 
-    if (coworkContext) {
+    if (workspaceContext) {
       // Split the payload into backend image ids and UI attachment metadata.
       const images: ChatImage[] = selectedFiles
         .filter(att => att.uploadedId && !att.uploading && !att.error)
@@ -511,7 +511,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
       const attachments = selectedFiles.filter(att => att.uploadedId && !att.uploading && !att.error);
 
-      coworkContext.sendMessage(
+      workspaceContext.sendMessage(
         inputText,
         images.length > 0 ? images : undefined,
         attachments.length > 0 ? attachments : undefined,
@@ -532,7 +532,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   };
 
   const handleStop = () => {
-    coworkContext?.cancelGeneration();
+    workspaceContext?.cancelGeneration();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -546,8 +546,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     if (window.electronAPI?.selectFolder) {
       const folder = await window.electronAPI.selectFolder();
       if (folder) {
-        if (coworkContext) {
-          await coworkContext.connectFolder(folder.path, folder.name);
+        if (workspaceContext) {
+          await workspaceContext.connectFolder(folder.path, folder.name);
         } else {
           setLocalSelectedFolder(folder);
         }
@@ -556,8 +556,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   };
 
   const clearFolder = () => {
-    if (coworkContext) {
-      coworkContext.disconnectFolder();
+    if (workspaceContext) {
+      workspaceContext.disconnectFolder();
     } else {
       setLocalSelectedFolder(null);
     }
@@ -607,13 +607,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       setIsWorkspaceMenuOpen(false);
       // Already the active workspace — nothing to do.
       if (selectedFolder && normalizePath(selectedFolder.path) === normalizePath(folder.path)) return;
-      if (coworkContext) {
-        await coworkContext.connectFolder(folder.path, folder.name);
+      if (workspaceContext) {
+        await workspaceContext.connectFolder(folder.path, folder.name);
       } else {
         setLocalSelectedFolder(folder);
       }
     },
-    [selectedFolder?.path, coworkContext]
+    [selectedFolder?.path, workspaceContext]
   );
 
   const handleConnectNewFolder = useCallback(async () => {
@@ -644,8 +644,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       )}
 
       <div className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'} mt-8 ${(isWorkspaceMenuOpen || isRuntimeMenuOpen) ? 'z-30' : ''}`}>
-        <CoworkPlusMenu
-          isOpen={isCoworkPlusMenuOpen}
+        <WorkspacePlusMenu
+          isOpen={isWorkspacePlusMenuOpen}
           onClose={handleClosePlusMenu}
           onUpload={handlePlusMenuUpload}
           onSelectMcp={handleSelectMcp}
@@ -735,18 +735,18 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             <div className="flex items-center gap-2">
               {isMobile ? (
                 <button
-                  onClick={() => setIsCoworkPlusMenuOpen(!isCoworkPlusMenuOpen)}
+                  onClick={() => setIsWorkspacePlusMenuOpen(!isWorkspacePlusMenuOpen)}
                   className="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors duration-200 hover:bg-accent-tint dark:hover:bg-accent-dark-tint"
                 >
                   <span className="text-xl leading-none text-light-text-primary dark:text-white">+</span>
                 </button>
               ) : (
-                <CoworkCapsule
+                <WorkspaceCapsule
                   isDark={isDark}
-                  mode={coworkMode}
+                  mode={workspaceMode}
                   onToggleMode={handleToggleMode}
                   onTogglePlusMenu={handleTogglePlusMenu}
-                  isPlusMenuOpen={isCoworkPlusMenuOpen}
+                  isPlusMenuOpen={isWorkspacePlusMenuOpen}
                   selectedMcpIds={selectedMcpIds}
                 />
               )}
@@ -928,17 +928,17 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
               <button
                 type="button"
                 onClick={() => {
-                  if (coworkContext?.isInitializing || runtime === 'cloud') return;
+                  if (workspaceContext?.isInitializing || runtime === 'cloud') return;
                   setIsWorkspaceMenuOpen((o) => !o);
                 }}
-                disabled={!!coworkContext?.isInitializing || runtime === 'cloud'}
+                disabled={!!workspaceContext?.isInitializing || runtime === 'cloud'}
                 title={runtime === 'cloud'
                   ? "Workspace folders aren't available in Cloud mode"
-                  : coworkContext?.isInitializing
+                  : workspaceContext?.isInitializing
                     ? 'Connecting…'
                     : selectedFolder ? selectedFolder.name : 'Workspace'}
                 className={`flex items-center gap-1.5 min-w-0 transition-opacity duration-200 ${
-                  (coworkContext?.isInitializing || runtime === 'cloud') ? 'cursor-default opacity-40' : 'cursor-pointer hover:opacity-70'
+                  (workspaceContext?.isInitializing || runtime === 'cloud') ? 'cursor-default opacity-40' : 'cursor-pointer hover:opacity-70'
                 }`}
               >
                 <img
@@ -948,7 +948,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   style={isDark ? undefined : { filter: 'invert(1)' }}
                 />
                 <span className={`text-sm font-family-satoshi text-light-text-primary dark:text-white truncate ${isMobile ? 'max-w-[110px]' : 'max-w-[180px]'}`}>
-                  {coworkContext?.isInitializing
+                  {workspaceContext?.isInitializing
                     ? 'Connecting…'
                     : selectedFolder ? selectedFolder.name : 'Workspace'}
                 </span>

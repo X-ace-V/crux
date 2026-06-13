@@ -1,19 +1,19 @@
 /**
- * Cowork side-panel — shows an aggregated view of all file diffs.
+ * Workspace side-panel — shows an aggregated view of all file diffs.
  * Tool logs are now displayed inline in the chat via InlineSteps.
  */
 
 import { useRef, memo } from 'react';
 import FullDiffView from './FullDiffView';
-import { useCowork } from '../../context/CoworkContext';
+import { useWorkspace } from '../../context/WorkspaceContext';
 import useIsMobile from '../../hooks/useIsMobile';
 
 
-const CoworkEnvironment = () => {
+const WorkspaceEnvironment = () => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
 
-  const { fileDiffs } = useCowork();
+  const { fileDiffs } = useWorkspace();
 
   return (
     <div className="
@@ -48,4 +48,4 @@ const CoworkEnvironment = () => {
   );
 };
 
-export default memo(CoworkEnvironment);
+export default memo(WorkspaceEnvironment);

@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect, useMemo, memo} from 'react';
-import { useCowork } from '../../context/CoworkContext';
+import { useWorkspace } from '../../context/WorkspaceContext';
 import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useScreenStream } from '../../hooks/useScreenStream';
@@ -11,14 +11,14 @@ import {
   type LiveAssistProviderId,
 } from '../../lib/liveAssistProviders';
 import ReasoningEffortMenu from '../chat/ReasoningEffortMenu';
-import { uploadImage } from '../../api/coworkApi';
-import type { ChatImage } from '../../types/cowork';
+import { uploadImage } from '../../api/workspaceApi';
+import type { ChatImage } from '../../types/workspace';
 import type { Attachment } from '../../types/chat';
 import { getItem as getUserStorage, setItem as setUserStorage } from '../../utils/userStorage';
 
-import { MCP_ICONS, crescentMask } from '../cowork/CoworkCapsule';
-import { getToolDisplayLabel } from '../cowork/tools/getToolDisplayLabel';
-import { disconnectMCP, connectMCP } from '../../api/coworkApi';
+import { MCP_ICONS, crescentMask } from '../workspace/WorkspaceCapsule';
+import { getToolDisplayLabel } from '../workspace/tools/getToolDisplayLabel';
+import { disconnectMCP, connectMCP } from '../../api/workspaceApi';
 import PlusWhite from '../../assets/plus-white.svg';
 import OllamaWhite from '../../assets/ollama-white.svg';
 import OllamaBlack from '../../assets/ollama-black.svg';
@@ -110,7 +110,7 @@ const LIVE_ASSIST_ARC_BACKGROUND =
  * screen half it occupies.
  */
 const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop, windowed = false, dragOffset, registerDragEl, onBoxDragStart }: OverlayInputBoxProps) => {
-  // `isLoading` from useCowork() is intentionally NOT destructured: it
+  // `isLoading` from useWorkspace() is intentionally NOT destructured: it
   // fires during the brief DB fetch when the overlay mounts / switches
   // session, which is not the same as "agent is producing a response"
   // (that's `isAgentWorking`). Including it caused the arc to flash
@@ -132,7 +132,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     sessionId,
     messages,
     runtime,
-  } = useCowork();
+  } = useWorkspace();
 
   const [inputText, setInputText] = useState('');
   // Persona editor draft — separate from inputText so the chat draft isn't
@@ -224,7 +224,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   }
 
   // Live Assist takes over the provider arc + model menu while active. We
-  // derive a "live" provider/icon that supersedes the cowork selectedModel.
+  // derive a "live" provider/icon that supersedes the workspace selectedModel.
   const liveAssist = useLiveAssistContextOptional();
   const liveActive = !!liveAssist?.isLive;
   const liveResolved = liveAssist?.resolvedProvider ?? null;
@@ -359,20 +359,20 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   // Sync reasoning effort: reset to model default on model change, validate on init.
   useEffect(() => {
     if (!effortConfig) return;
-    const stored = getUserStorage('cowork_reasoning_effort') as ReasoningEffort | null;
+    const stored = getUserStorage('workspace_reasoning_effort') as ReasoningEffort | null;
     // If stored value is valid for this model, use it; otherwise default to the lowest level.
     if (stored && effortConfig.levels.includes(stored)) {
       setReasoningEffortRaw(stored);
     } else {
       const lowest = effortConfig.levels[0];
       setReasoningEffortRaw(lowest);
-      setUserStorage('cowork_reasoning_effort', lowest);
+      setUserStorage('workspace_reasoning_effort', lowest);
     }
   }, [selectedModel?.modelName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleEffortChange = useCallback((effort: ReasoningEffort) => {
     setReasoningEffortRaw(effort);
-    setUserStorage('cowork_reasoning_effort', effort);
+    setUserStorage('workspace_reasoning_effort', effort);
   }, []);
 
   const availableProviderIds = useMemo(

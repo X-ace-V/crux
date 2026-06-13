@@ -1,7 +1,7 @@
 /**
- * Central Cowork context — wires together SSE event streams, the per-session store,
+ * Central Workspace context — wires together SSE event streams, the per-session store,
  * session lifecycle (create / load / resume / cancel), model selection, file uploads,
- * and error handling. Provides the useCowork() hook consumed by all chat components.
+ * and error handling. Provides the useWorkspace() hook consumed by all chat components.
  */
 
 import {
@@ -15,23 +15,23 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { useCoworkSSE } from '../hooks/useCoworkSSE';
+import { useWorkspaceSSE } from '../hooks/useWorkspaceSSE';
 import { useSessionStore } from '../hooks/useSessionStore';
 import {
-  initCoworkSession,
+  initWorkspaceSession,
   sendAgentMessage,
   cancelGeneration as cancelGenerationApi,
   fetchProviders,
   startSession,
   endSessionApi,
-} from '../api/coworkApi';
-import { useCoworkSession } from './coworkcontextutils/useCoworkSession';
+} from '../api/workspaceApi';
+import { useWorkspaceSession } from './workspacecontextutils/useWorkspaceSession';
 import { useEnvironment } from './EnvironmentContext';
 import { useTheme } from './ThemeContext';
 import { useUser } from './UserContext';
 import { useBilling } from './BillingContext';
-import type { CoworkContextType } from './coworkcontextutils/coworkTypes';
-import type { ChatImage, SelectedModel, ProviderStatus } from '../types/cowork';
+import type { WorkspaceContextType } from './workspacecontextutils/workspaceTypes';
+import type { ChatImage, SelectedModel, ProviderStatus } from '../types/workspace';
 import type { Message, Attachment } from '../types/chat';
 import ApiKeyToast from '../components/ApiKeyToast';
 import WorkspaceToast, { type WorkspaceToastKind } from '../components/WorkspaceToast';
@@ -41,13 +41,13 @@ import * as userStorage from '../utils/userStorage';
 import { classifyError, extractErrorMessage } from '../utils/errors';
 import { setSessionBusySnapshot } from '../utils/sessionBusyEvents';
 
-const CoworkContext = createContext<CoworkContextType | null>(null);
+const WorkspaceContext = createContext<WorkspaceContextType | null>(null);
 
 // Constant — overlay windows are identified by a query param, never changes at runtime
 const isOverlayWindow = typeof window !== 'undefined'
   && new URLSearchParams(window.location.search).get('overlay') === 'true';
 
-// Route info bridge — decouples Cowork from react-router so it works in overlay windows too
+// Route info bridge — decouples Workspace from react-router so it works in overlay windows too
 
 export interface RouteInfo {
   urlSessionId?: string;
@@ -62,18 +62,18 @@ const RouteInfoContext = createContext<SetRouteInfo | null>(null);
 export const useRouteInfo = (): SetRouteInfo => {
   const ctx = useContext(RouteInfoContext);
   if (!ctx) {
-    throw new Error('useRouteInfo must be used within a CoworkProvider');
+    throw new Error('useRouteInfo must be used within a WorkspaceProvider');
   }
   return ctx;
 };
 
-interface CoworkProviderProps {
+interface WorkspaceProviderProps {
   children: ReactNode;
 }
 
 const noopNavigate = (_path: string, _options?: { replace?: boolean }) => {};
 
-export const CoworkProvider = ({ children }: CoworkProviderProps) => {
+export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
   const { isOverlayMode } = useEnvironment();
   const { user } = useUser();
   const { isPaid, promptUpgrade } = useBilling();
@@ -104,7 +104,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         setBackendReady(true);
       })
       .catch((err) => {
-        console.error('[CoworkProvider] Failed to start backend session:', err);
+        console.error('[WorkspaceProvider] Failed to start backend session:', err);
         // Still mark ready so the UI doesn't hang — features fail gracefully
         setBackendReady(true);
       });
@@ -161,7 +161,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
   const store = useSessionStore();
 
-  const sse = useCoworkSSE({
+  const sse = useWorkspaceSSE({
     enabled: true,
     store,
   });
@@ -170,10 +170,10 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   // Reading here would use the global (unscoped) key and leak the previous user's model.
   const selectedModelRef = useRef<SelectedModel | null>(null);
 
-  // Ref-based setter so useCoworkSession (called before the useState below) can update model
+  // Ref-based setter so useWorkspaceSession (called before the useState below) can update model
   const setSelectedModelRef = useRef<(model: SelectedModel | null) => void>(() => {});
 
-  const session = useCoworkSession({
+  const session = useWorkspaceSession({
     sessionUpdates: sse.sessionUpdates,
     clearToolEvents: sse.clearToolEvents,
     clearFileDiffs: sse.clearFileDiffs,
@@ -231,14 +231,14 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // Stable IPC listener — session methods are ref-stable
 
-  const [coworkMode, setCoworkMode] = useState<'build' | 'plan'>('build');
+  const [workspaceMode, setWorkspaceMode] = useState<'build' | 'plan'>('build');
   const [isCancelling, setIsCancelling] = useState(false);
   const cancelFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // MCP selection — persisted per session via localStorage so overlay↔desktop windows share state.
   // A 'pending' key holds the selection before the first sessionId is assigned.
-  // New key (v2) holds string[]; old `cowork_session_mcp` (string) is legacy and ignored.
-  const STORAGE_KEY = 'cowork_session_mcps';
+  // New key (v2) holds string[]; old `workspace_session_mcp` (string) is legacy and ignored.
+  const STORAGE_KEY = 'workspace_session_mcps';
 
   const readMcpMap = useCallback((): Record<string, string[]> => {
     try {
@@ -359,9 +359,9 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     setSelectedModelState(model);
     selectedModelRef.current = model;
     if (model) {
-      userStorage.setItem('cowork_selected_model', JSON.stringify(model));
+      userStorage.setItem('workspace_selected_model', JSON.stringify(model));
     } else {
-      userStorage.removeItem('cowork_selected_model');
+      userStorage.removeItem('workspace_selected_model');
     }
   }, []);
   setSelectedModelRef.current = setSelectedModel;
@@ -371,14 +371,14 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
   const setSelectedImageModel = useCallback((imageModelId: string) => {
     setSelectedImageModelState(imageModelId);
-    userStorage.setItem('cowork_selected_image_model', imageModelId);
+    userStorage.setItem('workspace_selected_image_model', imageModelId);
   }, []);
 
   // Re-read model preferences once the user identity resolves
   useEffect(() => {
     const handleUserReady = () => {
       try {
-        const stored = userStorage.getItem('cowork_selected_model');
+        const stored = userStorage.getItem('workspace_selected_model');
         let model = stored ? JSON.parse(stored) : null;
         if (model) {
           let mutated = false;
@@ -409,13 +409,13 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
             mutated = true;
           }
           if (mutated) {
-            userStorage.setItem('cowork_selected_model', JSON.stringify(model));
+            userStorage.setItem('workspace_selected_model', JSON.stringify(model));
           }
         }
         setSelectedModelState(model);
         selectedModelRef.current = model;
       } catch { /* ignore */ }
-      setSelectedImageModelState(userStorage.getItem('cowork_selected_image_model'));
+      setSelectedImageModelState(userStorage.getItem('workspace_selected_image_model'));
       // Provider keys are per-user — re-fetch for the newly identified user
       refreshProvidersRef.current();
     };
@@ -430,7 +430,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       const providers = await fetchProviders();
       setAvailableProviders(providers);
     } catch (err) {
-      console.error('[Cowork] Failed to fetch providers:', err);
+      console.error('[Workspace] Failed to fetch providers:', err);
       // Transition out of the null "loading" state on failure too — otherwise
       // downstream components (ModelSelectMenu) treat undefined as "show all"
       // and display every provider as if configured. Empty array reflects
@@ -511,7 +511,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
       try {
         // Backend creates new session and returns the new sessionId
-        const response = await initCoworkSession(
+        const response = await initWorkspaceSession(
           path,
           selectedModel.providerId,
           selectedModel.modelName
@@ -544,7 +544,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
 
           // Tell useProjectFiles to retry-fetch with backoff — the backend may
           // still be enumerating the folder when the first /files call lands.
-          window.dispatchEvent(new CustomEvent('cowork-folder-connected', {
+          window.dispatchEvent(new CustomEvent('workspace-folder-connected', {
             detail: { sessionId: response.sessionId },
           }));
 
@@ -567,7 +567,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       } catch (err: unknown) {
         const message = classifyError(extractErrorMessage(err, 'Failed to connect folder')).message;
         session.setError(message);
-        console.error('[Cowork] Connect folder error:', message);
+        console.error('[Workspace] Connect folder error:', message);
         setWorkspaceToast(null);
       } finally {
         session.setIsInitializing(false);
@@ -613,7 +613,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
       // Also short-circuit on navigator.onLine: the SSE socket is on localhost
       // and may still report connected during a WAN-only drop, so without this
       // the user can blast a message into the void on a brand-new offline blip
-      // before useCoworkSSE's offline handler propagates isConnected=false.
+      // before useWorkspaceSSE's offline handler propagates isConnected=false.
       const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
       if (sse.isConnected === false || isOffline) {
         session.setError('network');
@@ -696,7 +696,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         await sendAgentMessage(
           text,
           currentSessionId,
-          coworkMode,
+          workspaceMode,
           selectedModel.modelName,
           selectedModel.providerId,
           images,
@@ -786,7 +786,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         }
       }
     },
-    [session.sessionId, session.runtime, session.rememberRuntime, coworkMode, selectedModel, selectedImageModel, session.navigate, isOverlayMode, store, availableProviders, showApiKeyError, isPaid, promptUpgrade]
+    [session.sessionId, session.runtime, session.rememberRuntime, workspaceMode, selectedModel, selectedImageModel, session.navigate, isOverlayMode, store, availableProviders, showApiKeyError, isPaid, promptUpgrade]
   );
 
   const cancelGeneration = useCallback(async () => {
@@ -813,7 +813,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     cancelGenerationApi(session.sessionId).catch((err) => {
       const status = (err as any)?.response?.status;
       if (status !== 404) {
-        console.error('[Cowork] Cancel API error:', err);
+        console.error('[Workspace] Cancel API error:', err);
       }
     }).finally(() => {
       setIsCancelling(false);
@@ -864,7 +864,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   }, [sse.isAgentWorking]);
 
   // --- Context Value (memoized to prevent unnecessary consumer re-renders) ---
-  const value: CoworkContextType = useMemo(() => ({
+  const value: WorkspaceContextType = useMemo(() => ({
     sessionId: session.sessionId,
     sessionTitle: session.sessionTitle,
     folderPath: session.folderPath,
@@ -888,8 +888,8 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     messages: session.messages,
     isLoading: session.isLoading,
     isResuming: session.isResuming,
-    coworkMode,
-    setCoworkMode,
+    workspaceMode,
+    setWorkspaceMode,
     runtime: session.runtime,
     setRuntime: session.setRuntime,
     selectedMcpIds: selectedMcpIdsState,
@@ -922,7 +922,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
     sse.isConnected, sse.reconnectState, sse.reconnectAttempt, sse.maxReconnectAttempts,
     sse.manualReconnect, sse.streamingText, sse.currentMessageId, sse.toolEvents,
     sse.fileDiffs, sse.thinkingSteps, sse.clearToolEvents, sse.clearFileDiffs,
-    sessionScopedIsAgentWorking, isCancelling, coworkMode, setCoworkMode,
+    sessionScopedIsAgentWorking, isCancelling, workspaceMode, setWorkspaceMode,
     session.runtime, session.setRuntime,
     selectedMcpIdsState, toggleSelectedMcp, clearSelectedMcps,
     selectedModel, setSelectedModel, availableProviders, refreshProviders,
@@ -948,7 +948,7 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
   const channelLabel = sse.channelError ? (CHANNEL_LABELS[sse.channelError.channel] ?? 'Channel') : '';
 
   return (
-    <CoworkContext.Provider value={value}>
+    <WorkspaceContext.Provider value={value}>
       <RouteInfoContext.Provider value={setRouteInfo}>
         {children}
         {apiKeyError && <ApiKeyToast onClose={() => setApiKeyError(null)} />}
@@ -993,16 +993,16 @@ export const CoworkProvider = ({ children }: CoworkProviderProps) => {
         </div>,
         document.body,
       )}
-    </CoworkContext.Provider>
+    </WorkspaceContext.Provider>
   );
 };
 
 // --- Hook ---
 
-export const useCowork = (): CoworkContextType => {
-  const context = useContext(CoworkContext);
+export const useWorkspace = (): WorkspaceContextType => {
+  const context = useContext(WorkspaceContext);
   if (!context) {
-    throw new Error('useCowork must be used within a CoworkProvider');
+    throw new Error('useWorkspace must be used within a WorkspaceProvider');
   }
   return context;
 };

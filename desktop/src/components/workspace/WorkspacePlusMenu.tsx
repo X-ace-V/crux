@@ -1,11 +1,11 @@
 /**
- * Dropdown menu for adding MCPs and uploading files to the Cowork session.
+ * Dropdown menu for adding MCPs and uploading files to the Workspace session.
  * Renders as a bottom sheet on mobile and an absolute-positioned dropdown on desktop.
  */
 
 import { useEffect, useRef, useState, memo} from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import { checkChromeBridgeHealth } from '../../api/coworkApi';
+import { checkChromeBridgeHealth } from '../../api/workspaceApi';
 import PinWhite from '../../assets/pin-white.svg';
 import PinBlack from '../../assets/pin-black.svg';
 import GithubIcon from '../../assets/github.svg';
@@ -23,10 +23,10 @@ import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
 import ChromeIcon from '../../assets/chrome.svg';
 import ComputerUseIcon from '../../assets/computer-use.svg';
-import type { MCPInfo } from '../../types/cowork';
+import type { MCPInfo } from '../../types/workspace';
 import useIsMobile from '../../hooks/useIsMobile';
 
-interface CoworkPlusMenuProps {
+interface WorkspacePlusMenuProps {
   isOpen: boolean;
   onClose: () => void;
   onUpload: () => void;
@@ -51,14 +51,14 @@ const MCP_ICONS: Record<string, { light: string; dark: string; bg?: string }> = 
   'computer-use': { light: ComputerUseIcon, dark: ComputerUseIcon },
 };
 
-const CoworkPlusMenu = ({
+const WorkspacePlusMenu = ({
   isOpen,
   onClose,
   onUpload,
   onSelectMcp,
   availableMcps,
   selectedMcpIds,
-}: CoworkPlusMenuProps) => {
+}: WorkspacePlusMenuProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const isMobile = useIsMobile();
@@ -242,4 +242,4 @@ const CoworkPlusMenu = ({
   );
 };
 
-export default memo(CoworkPlusMenu);
+export default memo(WorkspacePlusMenu);

@@ -1,14 +1,14 @@
 import { useEffect, useRef, memo} from 'react';
-import { useCowork } from '../context/CoworkContext';
+import { useWorkspace } from '../context/WorkspaceContext';
 import { useTabs } from '../context/TabContext';
 
 /**
- * Bridges TabContext and CoworkContext — ensures every active session has a
+ * Bridges TabContext and WorkspaceContext — ensures every active session has a
  * corresponding tab, and keeps tab titles in sync via custom events rather
  * than shared context (which races during rapid tab switching).
  */
 const TabSessionBridge = () => {
-  const { sessionId } = useCowork();
+  const { sessionId } = useWorkspace();
   const { tabs, getActiveTab, addTab, updateTabSession, updateTabTitle, activeTabId } = useTabs();
   const prevSessionIdRef = useRef<string | null>(null);
 

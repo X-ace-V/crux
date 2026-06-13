@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef, memo} from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
-import { useCowork } from '../../context/CoworkContext';
+import { useWorkspace } from '../../context/WorkspaceContext';
 import { useProjectFiles } from '../../hooks/useProjectFiles';
 import type { FileSystemNode, FileEntry } from '../../types/chat';
 import FileTreeItem from './FileTreeItem';
@@ -28,7 +28,7 @@ import AddFolderBlack from '../../assets/add-folder-black.svg';
 import FileTreeCreateInput from './FileTreeCreateInput';
 import type { CreatingState } from './FileTreeItem';
 import FileTreeRowMenu, { type AnchorRect } from './FileTreeRowMenu';
-import { fetchFileNativePath, saveFileContent, downloadSessionFile, downloadSessionZip, createSessionFile, createSessionFolder, renameSessionEntry, deleteSessionEntry } from '../../api/coworkApi';
+import { fetchFileNativePath, saveFileContent, downloadSessionFile, downloadSessionZip, createSessionFile, createSessionFolder, renameSessionEntry, deleteSessionEntry } from '../../api/workspaceApi';
 
 const getLanguageFromFilename = (filename: string) => {
   const ext = filename.split('.').pop()?.toLowerCase();
@@ -74,7 +74,7 @@ const determineFileType = (filename: string): FileSystemNode['fileType'] => {
  */
 const CruxEnvironment = () => {
   const { theme } = useTheme();
-  const { sessionId, folderPath, folderName, runtime } = useCowork();
+  const { sessionId, folderPath, folderName, runtime } = useWorkspace();
   const {
     files,
     activeFile,

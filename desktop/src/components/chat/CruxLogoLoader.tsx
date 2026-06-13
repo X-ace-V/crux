@@ -1,6 +1,6 @@
 import { useEffect, useRef, memo} from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import { useCowork } from '../../context/CoworkContext';
+import { useWorkspace } from '../../context/WorkspaceContext';
 
 const STATIONS = [
   { x: 1375.5, y: 576.5, r: 348 },
@@ -44,7 +44,7 @@ const CruxLogoLoader = () => {
   const circleRefs = useRef<(SVGCircleElement | null)[]>([]);
   const rafRef = useRef<number>(0);
   const { theme } = useTheme();
-  const { reconnectState } = useCowork();
+  const { reconnectState } = useWorkspace();
   const isDark = theme === 'dark';
 
   // While the SSE socket is reconnecting, the "Reconnecting…" banner already

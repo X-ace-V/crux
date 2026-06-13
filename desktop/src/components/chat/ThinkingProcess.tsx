@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import type { ThinkingStep, ActiveToolCall } from '../../types/chat';
-import { getToolDisplayLabel } from '../cowork/tools/getToolDisplayLabel';
+import { getToolDisplayLabel } from '../workspace/tools/getToolDisplayLabel';
 
 interface ThinkingProcessProps {
   thinkingSteps: ThinkingStep[];

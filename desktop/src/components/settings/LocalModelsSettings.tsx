@@ -2,15 +2,15 @@
 
 import { useState, useEffect, useCallback, memo } from "react";
 import { useTheme } from "../../context/ThemeContext";
-import { useCowork } from "../../context/CoworkContext";
+import { useWorkspace } from "../../context/WorkspaceContext";
 import {
   scanLocalModelsApi,
   fetchLocalEndpoints,
   addLocalEndpointApi,
   refreshLocalEndpointApi,
   deleteLocalEndpointApi,
-} from "../../api/coworkApi";
-import type { LocalEndpoint } from "../../types/cowork";
+} from "../../api/workspaceApi";
+import type { LocalEndpoint } from "../../types/workspace";
 import useIsMobile from "../../hooks/useIsMobile";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
 
@@ -29,11 +29,11 @@ const LocalModelsSettings = () => {
   const isDark = theme === "dark";
   const isMobile = useIsMobile();
 
-  let coworkContext: ReturnType<typeof useCowork> | null = null;
+  let workspaceContext: ReturnType<typeof useWorkspace> | null = null;
   try {
-    coworkContext = useCowork();
+    workspaceContext = useWorkspace();
   } catch {
-    // CoworkProvider may not be available
+    // WorkspaceProvider may not be available
   }
 
   const [endpoints, setEndpoints] = useState<LocalEndpoint[]>([]);
@@ -78,10 +78,10 @@ const LocalModelsSettings = () => {
   const classifiedError = (err: unknown, fallback: string): string =>
     classifyError(extractErrorMessage(err, fallback)).message;
 
-  /** Saved endpoints affect the model picker — keep CoworkContext in sync after every change. */
+  /** Saved endpoints affect the model picker — keep WorkspaceContext in sync after every change. */
   const afterChange = async () => {
     await loadEndpoints();
-    coworkContext?.refreshProviders();
+    workspaceContext?.refreshProviders();
   };
 
   // Scan auto-connects everything it finds — running model servers should

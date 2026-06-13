@@ -7,8 +7,8 @@ import { useState, useEffect, useRef, useCallback, memo} from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
 import { useTabs } from '../context/TabContext';
-import { fetchSessions } from '../api/coworkApi';
-import type { ChatSessionSummary } from '../types/cowork';
+import { fetchSessions } from '../api/workspaceApi';
+import type { ChatSessionSummary } from '../types/workspace';
 
 import ChatWhite from '../assets/chat-white.svg';
 import ChatBlack from '../assets/chat-black.svg';

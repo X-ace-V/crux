@@ -12,7 +12,7 @@ import type {
   SSESessionUpdatedEvent,
   SSEAgentSwitchEvent,
   SSEAgentSubtaskEvent,
-} from '../types/cowork';
+} from '../types/workspace';
 import type { ThinkingStep } from '../types/chat';
 import type { SessionStore } from './useSessionStore';
 import { getApiBaseUrl } from '../api/axiosClient';
@@ -46,12 +46,12 @@ const DISCONNECT_BANNER_DEBOUNCE_MS = 1500;
 
 export type ReconnectState = 'idle' | 'connected' | 'reconnecting' | 'disconnected';
 
-interface UseCoworkSSEOptions {
+interface UseWorkspaceSSEOptions {
   enabled?: boolean;
   store: SessionStore;
 }
 
-interface UseCoworkSSEReturn {
+interface UseWorkspaceSSEReturn {
   isConnected: boolean | null;
   reconnectState: ReconnectState;
   reconnectAttempt: number;
@@ -93,7 +93,7 @@ interface UseCoworkSSEReturn {
   setStreamingForSessionId: React.Dispatch<React.SetStateAction<string | null>>;
 }
 
-export const useCoworkSSE = (options: UseCoworkSSEOptions): UseCoworkSSEReturn => {
+export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSSEReturn => {
   const { enabled = true, store } = options;
 
   const [isConnected, setIsConnected] = useState<boolean | null>(null);

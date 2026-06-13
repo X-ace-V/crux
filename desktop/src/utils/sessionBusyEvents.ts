@@ -1,4 +1,4 @@
-export const SESSION_BUSY_CHANGED_EVENT = 'cowork-session-busy-changed';
+export const SESSION_BUSY_CHANGED_EVENT = 'workspace-session-busy-changed';
 
 const busyBySessionId = new Map<string, boolean>();
 

@@ -14,7 +14,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import useIsMobile from "../../../hooks/useIsMobile";
-import type { InputBreakdown } from "../../../api/coworkApi";
+import type { InputBreakdown } from "../../../api/workspaceApi";
 import {
   CATEGORY_COLORS,
   CATEGORY_LABELS,

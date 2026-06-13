@@ -1,7 +1,7 @@
 import { MemoryRouter } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { EnvironmentProvider } from './context/EnvironmentContext';
-import { CoworkProvider } from './context/CoworkContext';
+import { WorkspaceProvider } from './context/WorkspaceContext';
 import { UserProvider } from './context/UserContext';
 import { BillingProvider } from './context/BillingContext';
 import { LiveAssistProvider } from './context/LiveAssistContext';
@@ -20,11 +20,11 @@ function OverlayApp() {
         <EnvironmentProvider initialOverlay={true}>
           <UserProvider>
             <BillingProvider>
-              <CoworkProvider>
+              <WorkspaceProvider>
                 <LiveAssistProvider>
                   <OverlayRoot />
                 </LiveAssistProvider>
-              </CoworkProvider>
+              </WorkspaceProvider>
             </BillingProvider>
           </UserProvider>
         </EnvironmentProvider>

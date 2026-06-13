@@ -15,7 +15,7 @@
  */
 
 import { memo } from "react";
-import type { CostBreakdown, InputBreakdown } from "../../../api/coworkApi";
+import type { CostBreakdown, InputBreakdown } from "../../../api/workspaceApi";
 import {
   CATEGORY_COLORS,
   CATEGORY_LABELS,

@@ -3,7 +3,7 @@
 import { useEffect, useState, memo} from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import MarkdownRenderer from "../../chat/MarkdownRenderer";
-import { fetchSkillContent } from "../../../api/coworkApi";
+import { fetchSkillContent } from "../../../api/workspaceApi";
 import DocsWhite from "../../../assets/docs-white.svg";
 
 interface SkillPreviewDialogProps {

@@ -6,7 +6,7 @@
 
 import { memo, useEffect, useState } from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import { saveGoogleByokCredentials } from '../../api/coworkApi';
+import { saveGoogleByokCredentials } from '../../api/workspaceApi';
 import { extractErrorMessage } from '../../utils/errors';
 
 // Glass mode makes the bg-dark-bg / bg-white tokens transparent, so the modal

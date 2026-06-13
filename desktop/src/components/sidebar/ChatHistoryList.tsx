@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, memo} from 'react';
 import { createPortal } from 'react-dom';
 import { useParams } from 'react-router-dom';
 import { useTabs } from '../../context/TabContext';
-import { deleteSessionApi } from '../../api/coworkApi';
+import { deleteSessionApi } from '../../api/workspaceApi';
 import api from '../../api/axiosClient';
 import { channelsApi } from '../../api/channelsClient';
 import deleteIcon from '../../assets/delete.svg';
@@ -193,11 +193,11 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
       }
 
       const cursor = initial ? undefined : (nextCursor ?? undefined);
-      const { data: coworkData } = await api.get('/sessions', {
+      const { data: workspaceData } = await api.get('/sessions', {
         params: { limit: PAGE_SIZE, cursor },
       });
 
-      const page = (coworkData.sessions || []).map((s: ChatSession) => ({
+      const page = (workspaceData.sessions || []).map((s: ChatSession) => ({
         ...s,
         created_at: s.createdAt,
         title: s.title || 'New conversation',
@@ -209,8 +209,8 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
         setSessions(prev => [...prev, ...page]);
       }
 
-      setNextCursor(coworkData.nextCursor ?? null);
-      setHasMore(coworkData.hasMore ?? false);
+      setNextCursor(workspaceData.nextCursor ?? null);
+      setHasMore(workspaceData.hasMore ?? false);
     } catch (error) {
       console.error('Error fetching sessions:', error);
     } finally {

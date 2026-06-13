@@ -1,7 +1,7 @@
 /** Step-by-step Chrome extension setup modal — polls for the extension to connect. */
 
 import { useState, useEffect, useRef, memo} from "react";
-import { checkChromeBridgeHealth } from "../../api/coworkApi";
+import { checkChromeBridgeHealth } from "../../api/workspaceApi";
 import { openExternalUrl } from "../../utils/openExternal";
 
 interface ChromeExtensionSetupModalProps {
