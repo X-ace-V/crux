@@ -1,6 +1,6 @@
-import { useRef, useEffect, useState, memo, type CSSProperties } from 'react';
+import { useRef, useEffect, useState, useCallback, memo, type CSSProperties } from 'react';
+import type React from 'react';
 import { useDraggable } from '../../hooks/useDraggable';
-import { useOverlayWindowDrag } from '../../hooks/useOverlayWindowDrag';
 import { useCowork } from '../../context/CoworkContext';
 import OverlayMessageBubble from './OverlayMessageBubble';
 import expandIcon from '../../assets/expand-white.svg';
@@ -41,7 +41,40 @@ const OverlayResponseBox = ({ isVisible, windowed = false }: OverlayResponseBoxP
   const { messages, selectedModel } = useCowork();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [isExpanded, setIsExpanded] = useState(false);
-  const windowDrag = useOverlayWindowDrag();
+
+  // Windowed mode keeps the pill and the chat box in one content-sized OS
+  // window, so the pill's drag (useOverlayWindowDrag) moves the whole window —
+  // chat box included. To place the chat box independently of the pill WITHOUT
+  // spawning a second window, it carries its own in-window offset: dragging it
+  // translates only itself, and OverlayRoot re-anchors the content-sized window
+  // around it (moving the OS window so up/left drags work too). Unclamped —
+  // OverlayRoot owns the re-anchoring.
+  const [panelOffset, setPanelOffset] = useState({ x: 0, y: 0 });
+  const panelDragOriginRef = useRef<{ pointerX: number; pointerY: number; offsetX: number; offsetY: number } | null>(null);
+
+  const handlePanelDrag = useCallback((e: React.MouseEvent) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('button, a, input, textarea, select, [data-no-drag]')) return;
+    e.preventDefault();
+    panelDragOriginRef.current = { pointerX: e.screenX, pointerY: e.screenY, offsetX: panelOffset.x, offsetY: panelOffset.y };
+
+    const onMove = (ev: MouseEvent) => {
+      const origin = panelDragOriginRef.current;
+      if (!origin) return;
+      // No clamp — OverlayRoot moves the window to follow up/left moves too.
+      setPanelOffset({
+        x: origin.offsetX + (ev.screenX - origin.pointerX),
+        y: origin.offsetY + (ev.screenY - origin.pointerY),
+      });
+    };
+    const onUp = () => {
+      panelDragOriginRef.current = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [panelOffset.x, panelOffset.y]);
 
   // Viewport-clamped expanded height — responds to window resize so opening
   // the box on a short laptop screen doesn't overflow past the bottom.
@@ -75,6 +108,14 @@ const OverlayResponseBox = ({ isVisible, windowed = false }: OverlayResponseBoxP
     }
   }, [messages]);
 
+  // A transform-only move changes neither layout size nor DOM structure, so the
+  // window's ResizeObserver/MutationObserver won't fire — nudge OverlayRoot to
+  // re-fit the content-sized window to the box's new offset (else it clips).
+  useEffect(() => {
+    if (!windowed) return;
+    window.dispatchEvent(new Event('overlay-content-resize'));
+  }, [panelOffset.x, panelOffset.y, windowed]);
+
   if (!isVisible || messages.length === 0) return null;
 
   const width = isExpanded ? EXPANDED_WIDTH : COLLAPSED_WIDTH;
@@ -83,16 +124,25 @@ const OverlayResponseBox = ({ isVisible, windowed = false }: OverlayResponseBoxP
   const outerMaxHeight = isExpanded ? undefined : COLLAPSED_MAX_HEIGHT;
   const providerIcon = selectedModel ? PROVIDER_ICON[selectedModel.providerId] : null;
 
-  // Windowed: static, fills its own window, drag moves the OS window.
+  // Windowed: in flow inside the shared window, but draggable to its own offset
+  // so it can sit independently of the pill (drag translates only this box).
   // Legacy (full-screen sheet): fixed-positioned + CSS-draggable.
   const wrapperStyle: CSSProperties = windowed
-    ? { position: 'relative', width, maxHeight: outerMaxHeight }
+    ? {
+        position: 'relative',
+        width,
+        maxHeight: outerMaxHeight,
+        transform: (panelOffset.x || panelOffset.y) ? `translate(${panelOffset.x}px, ${panelOffset.y}px)` : undefined,
+      }
     : { position: 'fixed', left: position.x, top: position.y, zIndex: 9999, width, maxHeight: outerMaxHeight };
 
   return (
     <div
       ref={windowed ? undefined : elementRef}
-      onMouseDown={windowed ? windowDrag : onMouseDown}
+      onMouseDown={windowed ? handlePanelDrag : onMouseDown}
+      // Marked interactive so OverlayRoot's content-size pass measures this
+      // box's POST-transform rect and grows the window to include its offset.
+      data-overlay-interactive
       style={wrapperStyle}
       className="
         overlay-animate-in cursor-grab active:cursor-grabbing font-family-satoshi

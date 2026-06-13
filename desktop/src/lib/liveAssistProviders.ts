@@ -58,7 +58,6 @@ export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly
   ],
   anthropic: [
     'claude-haiku-4-5',
-    'claude-fable-5',
     'claude-opus-4-8',
     'claude-opus-4-7',
     'claude-opus-4-6', 'claude-sonnet-4-6',
@@ -88,7 +87,6 @@ export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly
     'google/gemini-3.5-flash',
     'google/gemini-3.1-pro-preview',
     'google/gemini-3-flash-preview',
-    'anthropic/claude-fable-5',
     'anthropic/claude-opus-4.8', 'anthropic/claude-opus-4.8-fast',
     'anthropic/claude-opus-4.7', 'anthropic/claude-opus-4.7-fast',
     'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.6', 'anthropic/claude-opus-4.5',

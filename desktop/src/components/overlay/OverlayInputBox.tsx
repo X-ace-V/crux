@@ -2,7 +2,6 @@ import { useState, useRef, useCallback, useEffect, useMemo, memo} from 'react';
 import { useCowork } from '../../context/CoworkContext';
 import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
 import { useDraggable } from '../../hooks/useDraggable';
-import { useOverlayWindowDrag } from '../../hooks/useOverlayWindowDrag';
 import { useScreenStream } from '../../hooks/useScreenStream';
 import { MODEL_PROVIDERS, getReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from '../chat/ModelSelectMenu';
 import {
@@ -183,7 +182,46 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       y: 30,
     },
   });
-  const windowDrag = useOverlayWindowDrag();
+
+  // Windowed mode shares one content-sized OS window with the chat box. To let
+  // the pill be placed independently of the chat box — WITHOUT moving the whole
+  // window, which would drag the chat box along — it carries its own in-window
+  // offset: dragging translates only the pill, and OverlayRoot re-anchors the
+  // content-sized window around it (moving the OS window so up/left drags work
+  // too, not just down/right). Unclamped — OverlayRoot owns the re-anchoring.
+  const [pillOffset, setPillOffset] = useState({ x: 0, y: 0 });
+  const pillDragOriginRef = useRef<{ pointerX: number; pointerY: number; offsetX: number; offsetY: number } | null>(null);
+
+  const handlePillDrag = useCallback((e: React.MouseEvent) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('button, a, input, textarea, select, [data-no-drag]')) return;
+    e.preventDefault();
+    pillDragOriginRef.current = { pointerX: e.screenX, pointerY: e.screenY, offsetX: pillOffset.x, offsetY: pillOffset.y };
+
+    const onMove = (ev: MouseEvent) => {
+      const origin = pillDragOriginRef.current;
+      if (!origin) return;
+      // No clamp — OverlayRoot moves the window to follow up/left moves too.
+      setPillOffset({
+        x: origin.offsetX + (ev.screenX - origin.pointerX),
+        y: origin.offsetY + (ev.screenY - origin.pointerY),
+      });
+    };
+    const onUp = () => {
+      pillDragOriginRef.current = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [pillOffset.x, pillOffset.y]);
+
+  // Transform-only moves don't trigger the window's Resize/Mutation observers —
+  // nudge OverlayRoot to re-fit the content-sized window to the pill's offset.
+  useEffect(() => {
+    if (!windowed) return;
+    window.dispatchEvent(new Event('overlay-content-resize'));
+  }, [pillOffset.x, pillOffset.y, windowed]);
 
   // Windowed: the pill sits at the top of its content-sized window, so menus
   // always open downward (the window grows down to fit them). Legacy: flip based
@@ -602,11 +640,13 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   // if in top half, grows downward (anchor top edge, normal flow)
   const containerStyle: React.CSSProperties = windowed
     ? {
-        // In flow inside the content-sized control window — the OS window is
-        // what gets dragged/positioned, not this element.
+        // In flow inside the content-sized control window. Dragging translates
+        // the pill within the window (its own offset) rather than moving the OS
+        // window, so the chat box stays put while the pill moves.
         position: 'relative',
         zIndex: (isPlusMenuOpen || isModelMenuOpen || isFileMenuOpen) ? 10001 : 9999,
         width: 520,
+        transform: (pillOffset.x || pillOffset.y) ? `translate(${pillOffset.x}px, ${pillOffset.y}px)` : undefined,
       }
     : {
         position: 'fixed',
@@ -630,9 +670,12 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   return (
     <div
       ref={windowed ? undefined : elementRef}
-      onMouseDown={windowed ? windowDrag : onMouseDown}
+      onMouseDown={windowed ? handlePillDrag : onMouseDown}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => { if (!dialogOpenRef.current) setIsHovered(false); }}
+      // Marked interactive so OverlayRoot's content-size pass measures this
+      // pill's POST-transform rect and grows the window to include its offset.
+      data-overlay-interactive
       style={containerStyle}
       className="flex flex-col items-center cursor-grab active:cursor-grabbing"
     >

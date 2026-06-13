@@ -191,10 +191,19 @@ const OverlayRoot = () => {
   // expanded to full-screen. We then anchor the widget cluster at top-CENTER so
   // it stays where it was instead of snapping to the window's top-left corner.
   const [fullscreenMode, setFullscreenMode] = useState(false);
+  // The window is content-sized (never a full-screen sheet — that caused
+  // blank-screen renders). To let a box be dragged UP/LEFT — not just down/right
+  // off a fixed corner — the window FOLLOWS the boxes: when content would extend
+  // past the window's top-left, we move the OS window there and shift the whole
+  // cluster by the same amount so nothing visually jumps. Box drags themselves
+  // are plain CSS transforms inside the box components. Measurements are
+  // viewport-relative (invariant under window moves), so this stays stable.
+  const [clusterShift, setClusterShift] = useState({ x: 0, y: 0 });
   useEffect(() => {
     if (!windowed) return;
     const el = clusterRef.current;
     if (!el || !window.electronAPI?.resizeOverlayToContent) return;
+    const CONTENT_PAD = 8;
     const report = () => {
       // Full-screen modals (search, confirm) need the whole screen to center
       // correctly — expand the window instead of content-sizing it.
@@ -206,24 +215,41 @@ const OverlayRoot = () => {
       const base = el.getBoundingClientRect();
       let maxRight = base.right;
       let maxBottom = base.bottom;
-      // Include out-of-flow menus so an open menu grows the window to fit it.
-      el.querySelectorAll('[data-overlay-interactive], [data-overlay-menu]').forEach((node) => {
+      let minLeft = Infinity;
+      let minTop = Infinity;
+      const measure = (node: Element) => {
         const r = (node as HTMLElement).getBoundingClientRect();
         if (r.width === 0 && r.height === 0) return;
         maxRight = Math.max(maxRight, r.right);
         maxBottom = Math.max(maxBottom, r.bottom);
-      });
-      // Hover submenus (model list, TTS voices) portal to <body> — outside
-      // the cluster — and open to the RIGHT of the menu. Measure them too or
-      // the content-sized window clips them at its old right edge.
-      document.querySelectorAll('[data-overlay-submenu]').forEach((node) => {
-        const r = (node as HTMLElement).getBoundingClientRect();
-        if (r.width === 0 && r.height === 0) return;
-        maxRight = Math.max(maxRight, r.right);
-        maxBottom = Math.max(maxBottom, r.bottom);
-      });
-      const w = Math.ceil(maxRight) + 8;
-      const h = Math.ceil(maxBottom) + 8;
+        minLeft = Math.min(minLeft, r.left);
+        minTop = Math.min(minTop, r.top);
+      };
+      // Boxes (transformed by their drag offset) + out-of-flow menus, so an open
+      // menu or an up/left-dragged box both grow/move the window to fit.
+      el.querySelectorAll('[data-overlay-interactive], [data-overlay-menu]').forEach(measure);
+      // Hover submenus (model list, TTS voices) portal to <body> — outside the
+      // cluster — and open to the RIGHT of the menu. Measure them too or the
+      // content-sized window clips them at its old right edge.
+      document.querySelectorAll('[data-overlay-submenu]').forEach(measure);
+
+      // Re-anchor: keep content's top-left at CONTENT_PAD inside the window by
+      // moving the OS window to absorb any drift, and counter-shifting the
+      // cluster so boxes don't visually move. This is what lets boxes travel
+      // up/left while the window stays a small box that tracks them.
+      const driftLeft = Number.isFinite(minLeft) ? Math.round(minLeft) - CONTENT_PAD : 0;
+      const driftTop = Number.isFinite(minTop) ? Math.round(minTop) - CONTENT_PAD : 0;
+      if (driftLeft !== 0 || driftTop !== 0) {
+        window.electronAPI?.moveOverlayBy?.(driftLeft, driftTop);
+        setClusterShift((s) => ({ x: s.x - driftLeft, y: s.y - driftTop }));
+        // The shift changes the DOM transform (no observer fires) — re-measure
+        // next frame so the size below reflects the re-anchored positions.
+        schedule();
+        return;
+      }
+
+      const w = Math.ceil(maxRight) + CONTENT_PAD;
+      const h = Math.ceil(maxBottom) + CONTENT_PAD;
       if (w > 1 && h > 1) window.electronAPI?.resizeOverlayToContent?.(w, h);
     };
     // Coalesce bursts of mutations/resizes into one measurement per frame.
@@ -240,7 +266,15 @@ const OverlayRoot = () => {
     // catch them to toggle full-screen / re-measure.
     const mo = new MutationObserver(schedule);
     mo.observe(document.body, { childList: true, subtree: true });
-    return () => { if (raf) cancelAnimationFrame(raf); ro.disconnect(); mo.disconnect(); };
+    // The response box is dragged via a CSS transform (no layout/DOM change),
+    // so it nudges us explicitly to re-fit the window around its new offset.
+    window.addEventListener('overlay-content-resize', schedule);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      ro.disconnect();
+      mo.disconnect();
+      window.removeEventListener('overlay-content-resize', schedule);
+    };
   }, [windowed]);
 
   if (windowed) {
@@ -254,7 +288,13 @@ const OverlayRoot = () => {
         className={`flex flex-col items-center gap-2 font-family-satoshi ${
           fullscreenMode ? 'fixed inset-0 pt-6 pointer-events-none' : 'relative w-fit'
         } ${liveActive && isCursorLocked ? 'overlay-cursor-locked' : ''}`}
-        style={{ background: 'transparent', padding: fullscreenMode ? undefined : 8 }}
+        style={{
+          background: 'transparent',
+          padding: fullscreenMode ? undefined : 8,
+          // Counter-shift so the window can follow boxes up/left without them
+          // visually jumping (see clusterShift above).
+          transform: fullscreenMode ? undefined : `translate(${clusterShift.x}px, ${clusterShift.y}px)`,
+        }}
       >
         <div className="pointer-events-auto" data-overlay-interactive>
           <OverlayInputBox
