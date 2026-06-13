@@ -67,5 +67,5 @@ export const useDraggable = ({ initialPosition, padding = 8 }: UseDraggableOptio
     };
   }, [clampToViewport]);
 
-  return { position, onMouseDown, elementRef };
+  return { position, setPosition, onMouseDown, elementRef };
 };

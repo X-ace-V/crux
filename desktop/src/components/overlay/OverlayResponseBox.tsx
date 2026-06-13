@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState, useCallback, memo, type CSSProperties } from 'react';
+import { useRef, useEffect, useState, memo, type CSSProperties } from 'react';
 import type React from 'react';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useCowork } from '../../context/CoworkContext';
@@ -16,6 +16,11 @@ interface OverlayResponseBoxProps {
   /** Phase 2: render filling its own content-sized window (no fixed
    *  positioning; drag moves the OS window; height clamps to the screen). */
   windowed?: boolean;
+  /** Windowed drag (owned by OverlayRoot): current CSS translate offset, a ref
+   *  registrar for the draggable element, and the mousedown handler. */
+  dragOffset?: { x: number; y: number };
+  registerDragEl?: (el: HTMLElement | null) => void;
+  onBoxDragStart?: (e: React.MouseEvent) => void;
 }
 
 const COLLAPSED_WIDTH = 520;
@@ -37,44 +42,15 @@ const PROVIDER_ICON: Record<string, string> = {
   openrouter: OpenRouterWhite,
 };
 
-const OverlayResponseBox = ({ isVisible, windowed = false }: OverlayResponseBoxProps) => {
+const OverlayResponseBox = ({ isVisible, windowed = false, dragOffset, registerDragEl, onBoxDragStart }: OverlayResponseBoxProps) => {
   const { messages, selectedModel } = useCowork();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [isExpanded, setIsExpanded] = useState(false);
 
-  // Windowed mode keeps the pill and the chat box in one content-sized OS
-  // window, so the pill's drag (useOverlayWindowDrag) moves the whole window —
-  // chat box included. To place the chat box independently of the pill WITHOUT
-  // spawning a second window, it carries its own in-window offset: dragging it
-  // translates only itself, and OverlayRoot re-anchors the content-sized window
-  // around it (moving the OS window so up/left drags work too). Unclamped —
-  // OverlayRoot owns the re-anchoring.
-  const [panelOffset, setPanelOffset] = useState({ x: 0, y: 0 });
-  const panelDragOriginRef = useRef<{ pointerX: number; pointerY: number; offsetX: number; offsetY: number } | null>(null);
-
-  const handlePanelDrag = useCallback((e: React.MouseEvent) => {
-    const target = e.target as HTMLElement;
-    if (target.closest('button, a, input, textarea, select, [data-no-drag]')) return;
-    e.preventDefault();
-    panelDragOriginRef.current = { pointerX: e.screenX, pointerY: e.screenY, offsetX: panelOffset.x, offsetY: panelOffset.y };
-
-    const onMove = (ev: MouseEvent) => {
-      const origin = panelDragOriginRef.current;
-      if (!origin) return;
-      // No clamp — OverlayRoot moves the window to follow up/left moves too.
-      setPanelOffset({
-        x: origin.offsetX + (ev.screenX - origin.pointerX),
-        y: origin.offsetY + (ev.screenY - origin.pointerY),
-      });
-    };
-    const onUp = () => {
-      panelDragOriginRef.current = null;
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }, [panelOffset.x, panelOffset.y]);
+  // Windowed drag is owned by OverlayRoot (full-screen-during-drag for smooth,
+  // modal-grade movement). This box just renders the offset OverlayRoot gives it
+  // and forwards its element + mousedown up.
+  const panelOffset = dragOffset ?? { x: 0, y: 0 };
 
   // Viewport-clamped expanded height — responds to window resize so opening
   // the box on a short laptop screen doesn't overflow past the bottom.
@@ -108,14 +84,6 @@ const OverlayResponseBox = ({ isVisible, windowed = false }: OverlayResponseBoxP
     }
   }, [messages]);
 
-  // A transform-only move changes neither layout size nor DOM structure, so the
-  // window's ResizeObserver/MutationObserver won't fire — nudge OverlayRoot to
-  // re-fit the content-sized window to the box's new offset (else it clips).
-  useEffect(() => {
-    if (!windowed) return;
-    window.dispatchEvent(new Event('overlay-content-resize'));
-  }, [panelOffset.x, panelOffset.y, windowed]);
-
   if (!isVisible || messages.length === 0) return null;
 
   const width = isExpanded ? EXPANDED_WIDTH : COLLAPSED_WIDTH;
@@ -138,14 +106,14 @@ const OverlayResponseBox = ({ isVisible, windowed = false }: OverlayResponseBoxP
 
   return (
     <div
-      ref={windowed ? undefined : elementRef}
-      onMouseDown={windowed ? handlePanelDrag : onMouseDown}
+      ref={windowed ? registerDragEl : elementRef}
+      onMouseDown={windowed ? onBoxDragStart : onMouseDown}
       // Marked interactive so OverlayRoot's content-size pass measures this
       // box's POST-transform rect and grows the window to include its offset.
       data-overlay-interactive
       style={wrapperStyle}
       className="
-        overlay-animate-in cursor-grab active:cursor-grabbing font-family-satoshi
+        overlay-fade-in-opacity cursor-grab active:cursor-grabbing font-family-satoshi
         overlay-frost
         border border-white/15
         rounded-2xl

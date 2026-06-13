@@ -1055,6 +1055,19 @@ html.glass .glass-surface .to-dark-input {
   animation: overlay-fade-in 0.2s ease-out;
 }
 
+/* Opacity-only entrance for elements positioned via a `transform` offset (the
+   draggable overlay boxes). A transform-based entrance would override their
+   inline offset transform for the animation's duration, so the box renders at
+   its un-offset spot and then snaps to its real position when the animation
+   ends. Fading opacity alone avoids that jump. */
+@keyframes overlay-fade-in-opacity {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.overlay-fade-in-opacity {
+  animation: overlay-fade-in-opacity 0.2s ease-out;
+}
+
 /* Live Assist cursor lock — neutralizes every cursor shape inside the overlay
    tree so a user screen-sharing can't be "seen" interacting with the
    otherwise-invisible overlay via cursor changes (grab / pointer / I-beam).

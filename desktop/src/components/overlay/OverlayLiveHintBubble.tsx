@@ -9,7 +9,7 @@
 // The bubble only appears once real messages land; live state itself is
 // surfaced in the input pill.
 
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useLiveAssistContext } from '../../context/LiveAssistContext';
 import { useDraggable } from '../../hooks/useDraggable';
@@ -59,7 +59,16 @@ const formatUsd = (usd: number): string => {
   return `$${usd.toFixed(2)}`;
 };
 
-const OverlayLiveHintBubble = ({ windowed = false }: { windowed?: boolean }) => {
+interface OverlayLiveHintBubbleProps {
+  windowed?: boolean;
+  /** Windowed drag (owned by OverlayRoot): current CSS translate offset, a ref
+   *  registrar for the draggable element, and the mousedown handler. */
+  dragOffset?: { x: number; y: number };
+  registerDragEl?: (el: HTMLElement | null) => void;
+  onBoxDragStart?: (e: React.MouseEvent) => void;
+}
+
+const OverlayLiveHintBubble = ({ windowed = false, dragOffset, registerDragEl, onBoxDragStart }: OverlayLiveHintBubbleProps) => {
   const {
     isLive,
     liveMessages,
@@ -105,45 +114,10 @@ const OverlayLiveHintBubble = ({ windowed = false }: { windowed?: boolean }) => 
     padding: 8,
   });
 
-  // Windowed mode shares one content-sized OS window with the input pill and
-  // chat box. To let the live bubble be placed independently — WITHOUT moving
-  // the whole window, which would drag the others along — it carries its own
-  // in-window offset: dragging translates only the bubble, and OverlayRoot
-  // re-anchors the content-sized window around it (moving the OS window so
-  // up/left drags work too). Unclamped — OverlayRoot owns the re-anchoring.
-  const [bubbleOffset, setBubbleOffset] = useState({ x: 0, y: 0 });
-  const bubbleDragOriginRef = useRef<{ pointerX: number; pointerY: number; offsetX: number; offsetY: number } | null>(null);
-
-  const handleBubbleDrag = useCallback((e: React.MouseEvent) => {
-    const target = e.target as HTMLElement;
-    if (target.closest('button, a, input, textarea, select, [data-no-drag]')) return;
-    e.preventDefault();
-    bubbleDragOriginRef.current = { pointerX: e.screenX, pointerY: e.screenY, offsetX: bubbleOffset.x, offsetY: bubbleOffset.y };
-
-    const onMove = (ev: MouseEvent) => {
-      const origin = bubbleDragOriginRef.current;
-      if (!origin) return;
-      // No clamp — OverlayRoot moves the window to follow up/left moves too.
-      setBubbleOffset({
-        x: origin.offsetX + (ev.screenX - origin.pointerX),
-        y: origin.offsetY + (ev.screenY - origin.pointerY),
-      });
-    };
-    const onUp = () => {
-      bubbleDragOriginRef.current = null;
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }, [bubbleOffset.x, bubbleOffset.y]);
-
-  // Transform-only moves don't trigger the window's Resize/Mutation observers —
-  // nudge OverlayRoot to re-fit the content-sized window to the bubble's offset.
-  useEffect(() => {
-    if (!windowed) return;
-    window.dispatchEvent(new Event('overlay-content-resize'));
-  }, [bubbleOffset.x, bubbleOffset.y, windowed]);
+  // Windowed drag is owned by OverlayRoot (full-screen-during-drag for smooth,
+  // modal-grade movement). This box just renders the offset OverlayRoot gives it
+  // and forwards its element + mousedown up.
+  const bubbleOffset = dragOffset ?? { x: 0, y: 0 };
 
   // Auto-scroll to the newest message (and as tokens stream in).
   useEffect(() => {
@@ -188,7 +162,7 @@ const OverlayLiveHintBubble = ({ windowed = false }: { windowed?: boolean }) => 
 
   return (
     <div
-      ref={windowed ? undefined : elementRef}
+      ref={windowed ? registerDragEl : elementRef}
       data-overlay-interactive
       className={`pointer-events-auto z-10000 cursor-grab active:cursor-grabbing font-family-satoshi ${windowed ? 'relative' : 'fixed'}`}
       style={
@@ -205,7 +179,7 @@ const OverlayLiveHintBubble = ({ windowed = false }: { windowed?: boolean }) => 
               maxWidth: 'calc(100vw - 32px)',
             }
       }
-      onMouseDown={windowed ? handleBubbleDrag : onMouseDown}
+      onMouseDown={windowed ? onBoxDragStart : onMouseDown}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >

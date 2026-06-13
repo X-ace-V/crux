@@ -82,7 +82,7 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
   const [deleteTarget, setDeleteTarget] = useState<ListedSession | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { position, onMouseDown, elementRef } = useDraggable({
+  const { position, setPosition, onMouseDown, elementRef } = useDraggable({
     initialPosition: initialPosition(),
     padding: 8,
   });
@@ -130,13 +130,33 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
   useEffect(() => {
     if (open) {
       void refresh();
-      requestAnimationFrame(() => inputRef.current?.focus());
+      // In the next frame: focus, and open the modal centred just below the
+      // input pill (not a fixed screen spot that looks disconnected from it).
+      // The overlay window is expanding to the full work-area (anchored at the
+      // work-area corner) with the pill kept in place; computing the pill's
+      // on-screen position minus the work-area origin gives its position in the
+      // expanded viewport — correct whether or not the expand has landed yet.
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        const pill = document.querySelector('[data-overlay-pill]');
+        if (!pill) return;
+        const r = pill.getBoundingClientRect();
+        const scr = window.screen as Screen & { availLeft?: number; availTop?: number };
+        const availLeft = scr.availLeft ?? 0;
+        const availTop = scr.availTop ?? 0;
+        const maxX = (window.screen.availWidth || window.innerWidth) - MODAL_WIDTH - 8;
+        const centeredX = window.screenX + r.left + r.width / 2 - MODAL_WIDTH / 2 - availLeft;
+        setPosition({
+          x: Math.max(8, Math.min(Math.round(centeredX), Math.round(maxX))),
+          y: Math.max(8, Math.round(window.screenY + r.bottom - availTop + 8)),
+        });
+      });
     } else {
       setQuery('');
       setHovered(null);
       setDeleteTarget(null);
     }
-  }, [open, refresh]);
+  }, [open, refresh, setPosition]);
 
   // Esc closes (or cancels delete confirm if open).
   useEffect(() => {

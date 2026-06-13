@@ -41,6 +41,11 @@ interface OverlayInputBoxProps {
   /** Phase 2: render in flow inside the content-sized control window (no fixed
    *  positioning; drag moves the OS window; menus open downward). */
   windowed?: boolean;
+  /** Windowed drag (owned by OverlayRoot): current CSS translate offset, a ref
+   *  registrar for the draggable element, and the mousedown handler. */
+  dragOffset?: { x: number; y: number };
+  registerDragEl?: (el: HTMLElement | null) => void;
+  onBoxDragStart?: (e: React.MouseEvent) => void;
 }
 
 const MIN_BOX_H = 48;
@@ -102,7 +107,7 @@ const LIVE_ASSIST_ARC_BACKGROUND =
  * menus and settings bar render above or below the pill depending on which
  * screen half it occupies.
  */
-const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop, windowed = false }: OverlayInputBoxProps) => {
+const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop, windowed = false, dragOffset, registerDragEl, onBoxDragStart }: OverlayInputBoxProps) => {
   // `isLoading` from useCowork() is intentionally NOT destructured: it
   // fires during the brief DB fetch when the overlay mounts / switches
   // session, which is not the same as "agent is producing a response"
@@ -183,45 +188,10 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     },
   });
 
-  // Windowed mode shares one content-sized OS window with the chat box. To let
-  // the pill be placed independently of the chat box — WITHOUT moving the whole
-  // window, which would drag the chat box along — it carries its own in-window
-  // offset: dragging translates only the pill, and OverlayRoot re-anchors the
-  // content-sized window around it (moving the OS window so up/left drags work
-  // too, not just down/right). Unclamped — OverlayRoot owns the re-anchoring.
-  const [pillOffset, setPillOffset] = useState({ x: 0, y: 0 });
-  const pillDragOriginRef = useRef<{ pointerX: number; pointerY: number; offsetX: number; offsetY: number } | null>(null);
-
-  const handlePillDrag = useCallback((e: React.MouseEvent) => {
-    const target = e.target as HTMLElement;
-    if (target.closest('button, a, input, textarea, select, [data-no-drag]')) return;
-    e.preventDefault();
-    pillDragOriginRef.current = { pointerX: e.screenX, pointerY: e.screenY, offsetX: pillOffset.x, offsetY: pillOffset.y };
-
-    const onMove = (ev: MouseEvent) => {
-      const origin = pillDragOriginRef.current;
-      if (!origin) return;
-      // No clamp — OverlayRoot moves the window to follow up/left moves too.
-      setPillOffset({
-        x: origin.offsetX + (ev.screenX - origin.pointerX),
-        y: origin.offsetY + (ev.screenY - origin.pointerY),
-      });
-    };
-    const onUp = () => {
-      pillDragOriginRef.current = null;
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  }, [pillOffset.x, pillOffset.y]);
-
-  // Transform-only moves don't trigger the window's Resize/Mutation observers —
-  // nudge OverlayRoot to re-fit the content-sized window to the pill's offset.
-  useEffect(() => {
-    if (!windowed) return;
-    window.dispatchEvent(new Event('overlay-content-resize'));
-  }, [pillOffset.x, pillOffset.y, windowed]);
+  // Windowed drag is owned by OverlayRoot (full-screen-during-drag for smooth,
+  // modal-grade movement). This box just renders the offset OverlayRoot gives it
+  // and forwards its element + mousedown up.
+  const pillOffset = dragOffset ?? { x: 0, y: 0 };
 
   // Windowed: the pill sits at the top of its content-sized window, so menus
   // always open downward (the window grows down to fit them). Legacy: flip based
@@ -669,13 +639,15 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
   return (
     <div
-      ref={windowed ? undefined : elementRef}
-      onMouseDown={windowed ? handlePillDrag : onMouseDown}
+      ref={windowed ? registerDragEl : elementRef}
+      onMouseDown={windowed ? onBoxDragStart : onMouseDown}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => { if (!dialogOpenRef.current) setIsHovered(false); }}
       // Marked interactive so OverlayRoot's content-size pass measures this
       // pill's POST-transform rect and grows the window to include its offset.
       data-overlay-interactive
+      // Anchor for overlay panels (search modal) so they open aligned to the pill.
+      data-overlay-pill
       style={containerStyle}
       className="flex flex-col items-center cursor-grab active:cursor-grabbing"
     >
@@ -1102,23 +1074,30 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         </div>
       </div>
 
-      {/* Settings bar — always rendered below the pill, regardless of overlay position */}
-      {isHovered && (
-        <div className="w-full flex justify-center relative z-0">
-          <OverlaySettingsBar
-            isVisible={true}
-            showResponseBox={showResponseBox}
-            onToggleResponseBox={onToggleResponseBox}
-            onSwitchToDesktop={onSwitchToDesktop}
-            onFolderStatus={setFolderStatus}
-            isScreenViewing={isScreenViewing}
-            onToggleScreenViewing={handleToggleScreenViewing}
-            hasMessages={messages.length > 0}
-            position="below"
-            onDialogChange={(open) => { dialogOpenRef.current = open; }}
-          />
-        </div>
-      )}
+      {/* Settings bar — kept mounted and occupying its slot at all times, shown
+          via `visibility` rather than mount/unmount. Mounting it on hover (the
+          old behavior) changed the pill's height, which reflowed the result box
+          sitting below it in the cluster — the source of the hover "shove" and
+          the jitter while flicking the pill (rapid hover on/off remounted it).
+          Reserving the space keeps the pill's height constant, so the result box
+          never moves no matter where it's been dragged. */}
+      <div
+        className="w-full flex justify-center relative z-0"
+        style={{ visibility: isHovered ? 'visible' : 'hidden' }}
+      >
+        <OverlaySettingsBar
+          isVisible
+          showResponseBox={showResponseBox}
+          onToggleResponseBox={onToggleResponseBox}
+          onSwitchToDesktop={onSwitchToDesktop}
+          onFolderStatus={setFolderStatus}
+          isScreenViewing={isScreenViewing}
+          onToggleScreenViewing={handleToggleScreenViewing}
+          hasMessages={messages.length > 0}
+          position="below"
+          onDialogChange={(open) => { dialogOpenRef.current = open; }}
+        />
+      </div>
 
       {/* Hidden file input */}
       <input
