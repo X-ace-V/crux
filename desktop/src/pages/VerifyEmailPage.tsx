@@ -7,47 +7,8 @@ import { useState, useEffect, useCallback, memo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import TitleBar from '../components/TitleBar';
 import useIsMobile from '../hooks/useIsMobile';
-import logoWhite from '../assets/logo-white.svg';
+import AuthVisualPanel from '../components/auth/AuthVisualPanel';
 import { resendVerification } from '../api/authApi';
-
-import gifFire from '../assets/Gifs/motioned-fire.gif';
-import gifWheel from '../assets/Gifs/motioned-wheel.gif';
-import gifScroll from '../assets/Gifs/motioned-scroll.gif';
-import gifLightBulb from '../assets/Gifs/motioned-light-bulb.gif';
-import gifRocket from '../assets/Gifs/motioned-rocket.gif';
-import gifComputer from '../assets/Gifs/motioned-computer.gif';
-import gifChip from '../assets/Gifs/motioned-chip.gif';
-import gifMobile from '../assets/Gifs/motioned-mobile.gif';
-import gifAI from '../assets/Gifs/motioned-ai.gif';
-
-const timeline = [
-  { gif: gifFire, era: 'Dawn of Man' },
-  { gif: gifWheel, era: 'Rise of Civilization' },
-  { gif: gifScroll, era: 'Rise of Script' },
-  { gif: gifLightBulb, era: 'Age of Light' },
-  { gif: gifRocket, era: 'Age of Exploration' },
-  { gif: gifComputer, era: 'Digital Revolution' },
-  { gif: gifChip, era: 'Silicon Age' },
-  { gif: gifMobile, era: 'Connected World' },
-  { gif: gifAI, era: 'Age of Intelligence' },
-];
-
-const Typewriter = ({ text, speed = 60 }: { text: string; speed?: number }) => {
-  const [displayed, setDisplayed] = useState('');
-
-  useEffect(() => {
-    setDisplayed('');
-    let i = 0;
-    const interval = setInterval(() => {
-      i++;
-      setDisplayed(text.slice(0, i));
-      if (i >= text.length) clearInterval(interval);
-    }, speed);
-    return () => clearInterval(interval);
-  }, [text, speed]);
-
-  return <span>{displayed}</span>;
-};
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
@@ -61,34 +22,6 @@ const VerifyEmailPage = () => {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendLoading, setResendLoading] = useState(false);
   const [resendSuccess, setResendSuccess] = useState(false);
-
-  const [gifIndex, setGifIndex] = useState(0);
-  const [gifPhase, setGifPhase] = useState<'visible' | 'out' | 'in'>('visible');
-
-  useEffect(() => {
-    timeline.forEach(({ gif }) => {
-      const img = new Image();
-      img.src = gif;
-    });
-  }, []);
-
-  useEffect(() => {
-    if (gifPhase === 'visible') {
-      const t = setTimeout(() => setGifPhase('out'), 4000);
-      return () => clearTimeout(t);
-    }
-    if (gifPhase === 'out') {
-      const t = setTimeout(() => {
-        setGifIndex((prev) => (prev + 1) % timeline.length);
-        setGifPhase('in');
-      }, 600);
-      return () => clearTimeout(t);
-    }
-    if (gifPhase === 'in') {
-      const t = setTimeout(() => setGifPhase('visible'), 600);
-      return () => clearTimeout(t);
-    }
-  }, [gifPhase]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -124,29 +57,7 @@ const VerifyEmailPage = () => {
       <div className="flex flex-1 overflow-hidden">
         {!isMobile && (
           <div className="p-4 shrink-0 w-[42%]">
-            <div className="auth-visual-panel relative h-full bg-[#141414] rounded-3xl flex flex-col items-center justify-center overflow-hidden">
-              <img src={logoWhite} alt="Crux" className="absolute top-6 left-6 h-7" />
-
-              <div
-                className="text-white/70 text-sm tracking-widest font-family-satoshi mb-6 h-5 transition-opacity duration-600 ease-in-out"
-                style={{ opacity: gifPhase === 'out' ? 0 : 1 }}
-              >
-                <Typewriter key={gifIndex} text={timeline[gifIndex].era} speed={50} />
-              </div>
-
-              <div className="relative w-52 h-52">
-                <img
-                  src={timeline[gifIndex].gif}
-                  alt=""
-                  className="w-full h-full object-contain transition-opacity duration-600 ease-in-out"
-                  style={{ opacity: gifPhase === 'out' ? 0 : 1 }}
-                />
-              </div>
-
-              <p className="text-white text-sm mt-8 tracking-wider font-family-satoshi">
-                ~ 𒊕 𒂔 𒄑𒉋
-              </p>
-            </div>
+            <AuthVisualPanel />
           </div>
         )}
 
