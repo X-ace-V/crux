@@ -56,6 +56,10 @@ interface ElectronAPI {
   setLoginItemEnabled?: (enabled: boolean) => Promise<boolean>;
   getBackgroundMode?: () => Promise<boolean>;
   setBackgroundMode?: (enabled: boolean) => Promise<boolean>;
+  /** One-time intro video: true once the first-launch video has been seen. */
+  getIntroSeen?: () => Promise<boolean>;
+  /** Persist that the intro video has been seen; never plays again after. */
+  markIntroSeen?: () => Promise<boolean>;
   onDeepLinkSetPassword?: (callback: (token: string) => void) => () => void;
   onDeepLinkTelegramAuth?: (callback: (token: string) => void) => () => void;
   onDeepLinkSignin?: (callback: (result: { ok: boolean; error?: string }) => void) => () => void;

@@ -51,3 +51,14 @@ export const setBackgroundMode = (enabled) => {
   const next = { ...readAll(), backgroundMode: !!enabled };
   return writeAll(next);
 };
+
+// One-time intro video gate. Defaults to FALSE (not seen) on a fresh install,
+// so the very first launch plays the intro. Once the renderer reports the
+// video finished (or was skipped) we persist `true` here and it never plays
+// again — surviving every cold start because it lives in preferences.json.
+export const getIntroSeen = () => !!readAll().introSeen;
+
+export const setIntroSeen = (seen) => {
+  const next = { ...readAll(), introSeen: !!seen };
+  return writeAll(next);
+};

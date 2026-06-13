@@ -28,6 +28,7 @@ import { getSession, ensureLocalToken } from './api/authApi';
 import { useOverlayShortcut } from './hooks/useOverlayShortcut';
 import { useTabs } from './context/TabContext';
 import { consumePendingOverlaySettings } from './lib/pendingOverlaySettings';
+import IntroVideo from './components/IntroVideo';
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
   const [checking, setChecking] = useState(true);
@@ -178,10 +179,55 @@ function AppShell() {
   );
 }
 
+// First-launch-only gate. Reads the persisted "intro seen" flag before
+// rendering the router, so the video plays once on the very first launch and
+// the normal app (which then routes to login/app via AuthGuard) takes over
+// afterwards. `seen === null` means we're still resolving the flag — render
+// nothing rather than flashing the router or the video. Falls back to
+// localStorage on the web/dev build where the Electron bridge isn't present.
+const INTRO_SEEN_KEY = 'crux_intro_seen';
+
+function IntroGate({ children }: { children: React.ReactNode }) {
+  const [seen, setSeen] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const api = window.electronAPI;
+        const value = api?.getIntroSeen
+          ? await api.getIntroSeen()
+          : localStorage.getItem(INTRO_SEEN_KEY) === '1';
+        if (!cancelled) setSeen(!!value);
+      } catch {
+        // If the flag can't be read, don't trap the user behind a video —
+        // treat it as already seen and let the app proceed.
+        if (!cancelled) setSeen(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const handleFinish = useCallback(() => {
+    setSeen(true);
+    const api = window.electronAPI;
+    if (api?.markIntroSeen) {
+      api.markIntroSeen().catch(() => {});
+    } else {
+      try { localStorage.setItem(INTRO_SEEN_KEY, '1'); } catch { /* no-op */ }
+    }
+  }, []);
+
+  if (seen === null) return null;
+  if (!seen) return <IntroVideo onFinish={handleFinish} />;
+  return <>{children}</>;
+}
+
 function App() {
   return (
     <ThemeProvider>
       <EnvironmentProvider>
+        <IntroGate>
         <HashRouter>
           <DeepLinkRouter />
           <Routes>
@@ -236,6 +282,7 @@ function App() {
             </Route>
           </Routes>
         </HashRouter>
+        </IntroGate>
       </EnvironmentProvider>
     </ThemeProvider>
   );
