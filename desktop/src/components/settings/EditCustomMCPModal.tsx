@@ -3,6 +3,8 @@
 import { useState, useEffect, useCallback, memo} from "react";
 import { updateCustomMCPApi } from "../../api/workspaceApi";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
+import { urlLooksLocal } from "../../utils/mcpScope";
+import McpScopeSelector, { type McpScope } from "./McpScopeSelector";
 import type { MCPFullInfo } from "../../types/workspace";
 
 interface EditCustomMCPModalProps {
@@ -63,6 +65,7 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
   const [name, setName] = useState("");
 
   const [url, setUrl] = useState("");
+  const [scope, setScope] = useState<McpScope>("public");
   const [envVars, setEnvVars] = useState<{ key: string; value: string }[]>([]);
 
   const [configJson, setConfigJson] = useState("");
@@ -76,6 +79,8 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
       setMode("simple");
       setName(mcp.name);
       setUrl("");
+      // Seed from the resolved value the backend already computed for this MCP.
+      setScope(mcp.localOnly ? "local" : "public");
       setEnvVars([]);
       setConfigJson("");
       setJsonError(null);
@@ -122,6 +127,8 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
         await updateCustomMCPApi(mcp.id, {
           name: name.trim() || undefined,
           url: url.trim() || undefined,
+          // Effective intent; backend re-checks and forces local for loopback URLs.
+          localOnly: scope === "local" || (url.trim() ? urlLooksLocal(url) : false),
           ...(Object.keys(env).length > 0 ? { env } : {}),
         });
         onUpdated();
@@ -174,7 +181,7 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
         }
       }
     }
-  }, [mcp, mode, name, url, envVars, configJson, jsonError, onUpdated, onClose]);
+  }, [mcp, mode, name, url, scope, envVars, configJson, jsonError, onUpdated, onClose]);
 
   if (!isOpen || !mcp) return null;
 
@@ -261,6 +268,12 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
                   className="w-full px-4 py-3 rounded-xl border border-light-sidebar-stroke dark:border-dark-sidebar-stroke bg-white dark:bg-[#2a2a2a] text-sm text-light-text-primary dark:text-white font-family-satoshi placeholder:text-light-text-secondary/50 dark:placeholder:text-dark-text-secondary/50 focus:outline-none focus:ring-1 focus:ring-light-sidebar-stroke dark:focus:ring-dark-sidebar-stroke"
                 />
               </div>
+
+              <McpScopeSelector
+                scope={scope}
+                onChange={setScope}
+                forcedLocal={url.trim() ? urlLooksLocal(url) : false}
+              />
 
               <div>
                 <label className="block text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary mb-1.5 font-family-satoshi">

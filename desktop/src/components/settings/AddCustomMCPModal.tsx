@@ -6,6 +6,8 @@
 import { useState, useEffect, useCallback, memo} from "react";
 import { addCustomMCPApi } from "../../api/workspaceApi";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
+import { urlLooksLocal } from "../../utils/mcpScope";
+import McpScopeSelector, { type McpScope } from "./McpScopeSelector";
 
 interface AddCustomMCPModalProps {
   isOpen: boolean;
@@ -71,6 +73,7 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
 
   const [simpleName, setSimpleName] = useState("");
   const [simpleUrl, setSimpleUrl] = useState("");
+  const [scope, setScope] = useState<McpScope>("public");
   const [envVars, setEnvVars] = useState<{ key: string; value: string }[]>([]);
 
   const [mcpJson, setMcpJson] = useState("");
@@ -84,6 +87,7 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
       setMode("simple");
       setSimpleName("");
       setSimpleUrl("");
+      setScope("public");
       setEnvVars([]);
       setMcpJson("");
       setError(null);
@@ -130,6 +134,8 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
         await addCustomMCPApi({
           name: simpleName.trim(),
           url: simpleUrl.trim(),
+          // Effective intent; backend re-checks and forces local for loopback URLs.
+          localOnly: scope === "local" || urlLooksLocal(simpleUrl),
           ...(Object.keys(env).length > 0 ? { env } : {}),
         });
         onAdded();
@@ -167,7 +173,7 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
         setIsAdding(false);
       }
     }
-  }, [mode, simpleName, simpleUrl, envVars, mcpJson, jsonError, onAdded, onClose]);
+  }, [mode, simpleName, simpleUrl, scope, envVars, mcpJson, jsonError, onAdded, onClose]);
 
   if (!isOpen) return null;
 
@@ -257,6 +263,12 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
                 />
               </div>
 
+              <McpScopeSelector
+                scope={scope}
+                onChange={setScope}
+                forcedLocal={urlLooksLocal(simpleUrl)}
+              />
+
               <div>
                 <label className="block text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary mb-1.5 font-family-satoshi">
                   Environment Variables
@@ -338,6 +350,10 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
                     {jsonError}
                   </p>
                 )}
+                <p className="mt-2 text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi leading-relaxed">
+                  Command-based servers run on this device, so they're local only
+                  and won't be available in cloud chats.
+                </p>
               </div>
             </>
           )}
