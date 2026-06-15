@@ -83,6 +83,13 @@ export interface CustomMCPConfig {
   env?: Record<string, string>;
   isCustom: true;
   addedAt: string;
+  // Resolved reachability for this custom MCP. The user picks a scope when
+  // adding it (local vs public), but this stored value is ALWAYS the resolved
+  // truth = userChoice OR auto-detection (loopback/private URL or stdio). So a
+  // user who marks a localhost URL "public" still gets localOnly=true here.
+  // Never synced to / run on the cloud device when true. See
+  // isMachineBoundCustomMCP() in services/mcp/mcpAuth.ts.
+  localOnly?: boolean;
 }
 
 // ── Connector Types ──
