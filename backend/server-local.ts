@@ -18,6 +18,7 @@
 // `dist-local/server.cjs` via backend-spawner.js (C7).
 
 import { NODE_ENV, LOG_LEVEL, APP_VERSION } from './config/env.js';
+import './utils/silenceNoisyLogs.js'; // strip libsignal's per-message session-dump noise
 
 // Force runtime flag so routes/index.ts classifyRuntime() picks the right set
 // even if Electron forgot to set the env var (belt + suspenders).
