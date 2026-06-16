@@ -417,7 +417,7 @@ const handleDynamicProjectCommand = async (
     if (sessionState.client && sessionState.opencodeSession && provider && model) {
       sessionState.currentProvider = provider;
       sessionState.currentModel = model;
-      const sysPrompt = generateSystemPrompt(project.path, model, provider);
+      const sysPrompt = generateSystemPrompt(project.path, model, provider, true);
       await sessionState.client.session.prompt({
         path: { id: sessionState.opencodeSession.id },
         body: { noReply: true, parts: [{ type: 'text', text: sysPrompt }] },

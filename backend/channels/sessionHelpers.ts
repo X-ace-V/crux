@@ -94,8 +94,8 @@ export const injectSystemPrompt = async (
   if (!sessionState.client) return;
 
   const systemPrompt = isSandbox
-    ? generateSandboxSystemPrompt(model, provider)
-    : generateSystemPrompt(folderPath!, model, provider);
+    ? generateSandboxSystemPrompt(model, provider, true)
+    : generateSystemPrompt(folderPath!, model, provider, true);
 
   await sessionState.client.session.prompt({
     path: { id: opencodeSessionId },

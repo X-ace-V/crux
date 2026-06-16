@@ -980,7 +980,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
     if (sessionState.client && sessionState.opencodeSession && provider && model) {
       sessionState.currentProvider = provider;
       sessionState.currentModel = model;
-      const sysPrompt = generateSandboxSystemPrompt(model, provider);
+      const sysPrompt = generateSandboxSystemPrompt(model, provider, true);
       await sessionState.client.session.prompt({
         path: { id: sessionState.opencodeSession.id },
         body: { noReply: true, parts: [{ type: 'text', text: sysPrompt }] },
