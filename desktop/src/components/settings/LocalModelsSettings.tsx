@@ -152,7 +152,7 @@ const LocalModelsSettings = () => {
     <div className="mt-8">
       <h3 className="text-sm font-semibold text-black dark:text-white font-family-satoshi">Local Models</h3>
       <p className="text-xs text-[#808080] dark:text-dark-text-secondary font-family-satoshi mt-0.5 mb-4">
-        Run models on your own machine with Ollama, LM Studio, llama.cpp or any OpenAI-compatible server — no API key needed
+        Run models on your own machine with Ollama, LM Studio, llama.cpp or any OpenAI-compatible server - no API key needed
       </p>
 
       {feedback && (

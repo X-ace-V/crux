@@ -110,7 +110,7 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpId
       <button
         onClick={() => { if (modelHasVision) { onUpload(); onClose(); } }}
         disabled={!modelHasVision}
-        title={modelHasVision ? undefined : "This local model has no vision — file uploads aren't available"}
+        title={modelHasVision ? undefined : "This local model has no vision - file uploads aren't available"}
         className={`
           w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
           ${modelHasVision ? 'text-white hover:bg-white/10 cursor-pointer' : 'opacity-40 cursor-not-allowed'}
@@ -133,7 +133,7 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpId
             key={mcp.id}
             onClick={() => !isDisabled && handleMcpClick(mcp.id)}
             disabled={isDisabled}
-            title={!modelHasTools ? "This local model has no tool support — MCPs aren't available" : undefined}
+            title={!modelHasTools ? "This local model has no tool support - MCPs aren't available" : undefined}
             className={`
               w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
               ${isDisabled ? 'opacity-40 cursor-not-allowed' : 'text-white hover:bg-white/10 cursor-pointer'}

@@ -232,7 +232,7 @@ const OverlaySettingsBar = ({
             className={iconBtnClass}
             title={
               !modelHasVision
-                ? "This local model has no vision — screen viewing isn't available"
+                ? "This local model has no vision - screen viewing isn't available"
                 : isScreenViewing ? 'Stop screen viewing' : 'Start screen viewing'
             }
             style={!modelHasVision ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
@@ -260,7 +260,7 @@ const OverlaySettingsBar = ({
               disabled={liveDisabled}
               className={iconBtnClass}
               title={liveDisabled
-                ? "Live Assist isn't available with a local model — switch to a cloud model"
+                ? "Live Assist isn't available with a local model - switch to a cloud model"
                 : liveActive
                   ? `Stop Live Assist${liveState === 'reconnecting' ? ' (reconnecting…)' : ''}`
                   : 'Start Live Assist'}

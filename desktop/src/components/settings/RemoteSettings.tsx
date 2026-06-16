@@ -474,7 +474,7 @@ const RemoteSettings = () => {
                   </svg>
                 </button>
                 <p className="text-xs leading-relaxed">
-                  Telegram is temporarily unavailable. Local ISPs in your region are currently blocking Telegram, so the Crux bot can't reach it from here. This is a temporary restriction expected to lift around June 26 — once access is restored, Telegram reconnects automatically and you can link it again. Nothing has been removed and your setup is preserved. WhatsApp, Discord, and Email are unaffected.
+                  Telegram is temporarily unavailable. Local ISPs in your region are currently blocking Telegram, so the Crux bot can't reach it from here. This is a temporary restriction expected to lift around June 26 - once access is restored, Telegram reconnects automatically and you can link it again. Nothing has been removed and your setup is preserved. WhatsApp, Discord, and Email are unaffected.
                 </p>
               </div>
             )}
