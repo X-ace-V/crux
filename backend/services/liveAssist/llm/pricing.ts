@@ -59,6 +59,7 @@ const PRICES_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
   'anthropic/claude-opus-4.8':       { input: 5.30, output: 26.50 },
   'anthropic/claude-opus-4.8-fast':  { input: 10.00, output: 50.00 },
   'anthropic/claude-opus-4.7-fast':  { input: 30.00, output: 150.00 },
+  'moonshotai/kimi-k2.7-code':       { input: 0.75, output: 3.50 },
   'moonshotai/kimi-k2.6':            { input: 0.79, output: 4.92 },
   // MiniMax M3 regular list ($0.60/$2.40) + margin; OpenRouter is running a 50%-off
   // promo ($0.30/$1.20) as of mid-2026 — using full price keeps the meter safe when it ends.
