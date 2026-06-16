@@ -122,3 +122,10 @@ if (missingSecrets.length > 0) {
 
 export const ANALYTICS_DATABASE_URL = process.env.ANALYTICS_DATABASE_URL || '';
 export const DISCORD_ERROR_WEBHOOK = process.env.DISCORD_ERROR_WEBHOOK || '';
+
+// Telegram-only kill switch. Defaults to enabled so every deploy is unchanged;
+// set TELEGRAM_ENABLED=false (e.g. while India's ISP-level Telegram block is
+// active) to skip the shared bot, reject Telegram connect/link routes, and fade
+// the Telegram card in the UI. Affects ONLY Telegram — WhatsApp/Discord/Email
+// are untouched. Flip back to re-enable; no Telegram code or links are removed.
+export const TELEGRAM_ENABLED = (process.env.TELEGRAM_ENABLED ?? 'true').toLowerCase() !== 'false';
