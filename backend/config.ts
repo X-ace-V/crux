@@ -2,6 +2,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { execSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { getCruxDataDir as resolveCruxDataDir } from './utils/cruxDataDir.js';
 
@@ -30,16 +31,38 @@ export const IS_WINDOWS = PLATFORM === 'win32';
 //      Homebrew opencode is the upstream build, not our anomalyco fork). Scoped
 //      to local so the hosted server keeps its own PATH-installed opencode.
 //   3. PATH lookup — used by hosted deployments with opencode installed globally.
+//   4. Bundled binary fallback — when PATH has no opencode (e.g. a dev server
+//      started without CRUX_RUNTIME=local), use the shipped fork instead of
+//      returning a bare `opencode` name that spawns and dies async with code
+//      127 ("command not found"), surfacing only as "Failed to initialize AI
+//      session" with no hint at the real cause.
+const bundledOpencodePath = (): string => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const binaryName = IS_WINDOWS ? 'opencode.exe' : 'opencode';
+  return path.join(here, '..', 'resources', 'opencode', `${PLATFORM}-${process.arch}`, binaryName);
+};
+
+// `command -v`/`where` is the only reliable SYNC probe for PATH resolvability;
+// spawn() itself reports a missing binary only async (code 127), which is the
+// exact silent breakage this guards against.
+const isOpencodeOnPath = (): boolean => {
+  try {
+    execSync(IS_WINDOWS ? 'where opencode' : 'command -v opencode', { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const resolveOpencodeCmd = (): string => {
   const explicit = process.env.CRUX_OPENCODE_PATH;
   if (explicit && fs.existsSync(explicit)) return explicit;
 
-  if (process.env.CRUX_RUNTIME === 'local') {
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    const binaryName = IS_WINDOWS ? 'opencode.exe' : 'opencode';
-    const bundled = path.join(here, '..', 'resources', 'opencode', `${PLATFORM}-${process.arch}`, binaryName);
-    if (fs.existsSync(bundled)) return bundled;
-  }
+  const bundled = bundledOpencodePath();
+  if (process.env.CRUX_RUNTIME === 'local' && fs.existsSync(bundled)) return bundled;
+
+  if (isOpencodeOnPath()) return IS_WINDOWS ? 'opencode.cmd' : 'opencode';
+  if (fs.existsSync(bundled)) return bundled;
 
   return IS_WINDOWS ? 'opencode.cmd' : 'opencode';
 };

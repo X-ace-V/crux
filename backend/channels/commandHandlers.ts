@@ -25,7 +25,7 @@ import {
 import { getProviderKeysForChannel } from '../services/storage/apiKeys.js';
 import { getDynamicDefaults, getDefaultModelForProvider, PROVIDER_MODEL_MAP } from '../config/modelConfig.js';
 import { generateSystemPrompt } from '../services/session/systemPrompt.js';
-import { parseCommand, matchProjectCommand, generateStartText, generateStatusText } from './commandParser.js';
+import { parseCommand, matchProjectCommand, matchProjectByName, unescapeCommandName, generateStartText, generateStatusText } from './commandParser.js';
 import { getUser, bindSession } from './pairingStore.js';
 import { getRegisteredProjects } from '../services/skills/projectRegistry.js';
 import { getAllMCPList } from '../services/mcp/mcp.js';
@@ -194,7 +194,10 @@ export const executeCommand = async (
     }
 
     default: {
-      const project = matchProjectCommand(cmd.command, ctx.slug ?? undefined);
+      // Match the full text first ("untitled folder") so multi-word folder
+      // names resolve; fall back to the first-word match for single-word names.
+      const project = matchProjectByName(unescapeCommandName(cmd.raw), ctx.slug ?? undefined)
+        ?? matchProjectCommand(cmd.command, ctx.slug ?? undefined);
       if (project) {
         await handleDynamicProjectCommand(project, msg, adapter);
       } else {
@@ -350,14 +353,23 @@ const handleProjectsCommand = async (
     return;
   }
 
-  const lines = ['*Registered Projects*', ''];
-  projects.forEach((p, i) => {
-    lines.push(`${i + 1}. ${p.name}`);
-    lines.push(`   \u{1F4C1} ${path.basename(p.path)}`);
-  });
-  lines.push('', 'Open a project by typing its name with a leading slash, e.g. /' + projects[0].name + '.');
+  // Render as a menu so users tap (Telegram/Discord) or reply with a number
+  // (WhatsApp) instead of having to type the folder name — which breaks for
+  // names with spaces. The `cmd:<name>` id round-trips through the button
+  // bridge back into a /<name> open, matched full-name in executeCommand.
+  const items: MenuItem[] = projects.map((p) => ({
+    id: `cmd:${p.name}`,
+    title: p.name,
+    description: path.basename(p.path),
+  }));
 
-  await adapter.sendTextMessage(msg.channelUserId, lines.join('\n'));
+  await adapter.sendMenu(
+    msg.channelUserId,
+    'Registered Projects',
+    `Tap a project to open it, or type its name (e.g. /${projects[0].name}).`,
+    'Open',
+    items,
+  );
 };
 
 const handleDynamicProjectCommand = async (

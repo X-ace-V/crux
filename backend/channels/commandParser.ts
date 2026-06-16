@@ -33,6 +33,21 @@ export const matchProjectCommand = (commandWord: string, slug?: string): Registe
   return projects.find((p) => p.name.toLowerCase() === lower) ?? null;
 };
 
+// Reconstructs a folder-name candidate from raw "/..." text: drops the leading
+// slash and unescapes backslash-escapes so "/untitled\ folder" and "/untitled
+// folder" both yield "untitled folder". parseCommand splits on whitespace, so
+// without this a folder name with spaces could never be matched.
+export const unescapeCommandName = (raw: string): string =>
+  raw.replace(/^\//, '').replace(/\\(.)/g, '$1').trim();
+
+// Matches the FULL (possibly multi-word) command text against a project name,
+// where matchProjectCommand only sees the first whitespace-delimited word.
+export const matchProjectByName = (name: string, slug?: string): RegisteredProject | null => {
+  const projects = getRegisteredProjects(slug);
+  const lower = name.toLowerCase();
+  return projects.find((p) => p.name.toLowerCase() === lower) ?? null;
+};
+
 
 // Text fallback for /help — used when platform doesn't support interactive menus
 export const generateHelpText = (): string => {
