@@ -82,7 +82,16 @@ export const sendCreatedFiles = async (
   binding: ChannelSessionBinding,
   adapter: ChannelAdapter,
 ): Promise<void> => {
-  const basePath = sessionState.sandboxPath || sessionState.folderPath;
+  // Folder-mode sessions write the AI's files into the connected folder;
+  // sandbox-mode sessions write into the sandbox. BUT every session also gets a
+  // sandbox scratch dir where generated images and inbound channel attachments
+  // land. A file is deliverable if it sits under EITHER root — using only the
+  // sandbox (the old `sandboxPath || folderPath`) wrongly blocked every doc the
+  // AI created in a connected folder as "outside session boundary".
+  const workingDir = sessionState.isSandboxMode ? sessionState.sandboxPath : sessionState.folderPath;
+  const scratchDir = sessionState.sandboxPath;
+  const deliveryRoots = [workingDir, scratchDir].filter((p): p is string => !!p);
+  const relativeBase = workingDir ?? scratchDir; // AI's cwd — resolves bare filenames
   const sentFiles = new Set<string>();
 
   // Email-only attachment cap (see consts above).
@@ -95,13 +104,17 @@ export const sendCreatedFiles = async (
     try {
       const absPath = path.isAbsolute(filePath)
         ? filePath
-        : basePath ? path.join(basePath, filePath) : null;
+        : relativeBase ? path.join(relativeBase, filePath) : null;
 
-      if (!absPath || !basePath) return false;
+      if (!absPath || deliveryRoots.length === 0) return false;
       if (sentFiles.has(absPath)) return false;
 
-      const normalizedBase = path.resolve(basePath);
-      if (!path.resolve(absPath).startsWith(normalizedBase + path.sep) && path.resolve(absPath) !== normalizedBase) {
+      const target = path.resolve(absPath);
+      const withinBoundary = deliveryRoots.some((root) => {
+        const base = path.resolve(root);
+        return target === base || target.startsWith(base + path.sep);
+      });
+      if (!withinBoundary) {
         log.warn(`Blocked file outside session boundary: ${path.basename(absPath)}`);
         return false;
       }
@@ -135,10 +148,10 @@ export const sendCreatedFiles = async (
     }
   };
 
-  // 0. Generated images — the plugin writes straight into the session sandbox,
-  // so basePath/{imageId}.{ext} is the canonical hit. Fall back to the raw
-  // filePath the tool emitted in case basePath isn't the sandbox (e.g. some
-  // older binding paths) or the plugin used the tmpdir fallback.
+  // 0. Generated images — the plugin writes straight into the session sandbox
+  // scratch dir, so scratchDir/{imageId}.{ext} is the canonical hit. Fall back
+  // to the raw filePath the tool emitted in case the plugin used the tmpdir
+  // fallback.
   const toolParts = allParts.filter((p: any) => p.type === 'tool');
   for (const tool of toolParts) {
     if (tool.tool === 'generate_image') {
@@ -149,8 +162,8 @@ export const sendCreatedFiles = async (
         const mimeType = parsed?.mimeType || tool.parsedData?.mimeType || 'image/jpeg';
         const ext = mimeType === 'image/png' ? '.png' : '.jpg';
 
-        if (basePath && imageId) {
-          const sandboxPath = path.join(basePath, `${imageId}${ext}`);
+        if (scratchDir && imageId) {
+          const sandboxPath = path.join(scratchDir, `${imageId}${ext}`);
           if (fs.existsSync(sandboxPath)) {
             const imgBuffer = fs.readFileSync(sandboxPath);
             if (emailCapReached(imgBuffer.length)) { log.info('email attachment cap reached - not attaching generated image'); continue; }
@@ -203,8 +216,8 @@ export const sendCreatedFiles = async (
     await extractAndSendPaths(combinedText, trySendFile);
   }
 
-  // 4. Fallback: scan for mentioned filenames in session directory
-  if (sentFiles.size === 0 && basePath) {
+  // 4. Fallback: scan for mentioned filenames in the session directories
+  if (sentFiles.size === 0 && deliveryRoots.length > 0) {
     try {
       const filenameRegex = /[\w./-]+\.([a-zA-Z0-9]{2,5})\b/g;
       const mentionedFilenames = new Set<string>();
@@ -227,8 +240,9 @@ export const sendCreatedFiles = async (
       }
 
       for (const fname of mentionedFilenames) {
-        const fullPath = path.join(basePath, fname);
-        await trySendFile(fullPath);
+        for (const root of deliveryRoots) {
+          if (await trySendFile(path.join(root, fname))) break;
+        }
       }
     } catch (err) {
       log.error('Fallback file scan error:', err);
