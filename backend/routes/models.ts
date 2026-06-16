@@ -9,6 +9,7 @@ import {
   deleteProviderKey,
 } from '../services/storage/apiKeys.js';
 import { authenticate } from '../services/session/opencode.js';
+import { claimBootSession, stopSession } from '../services/session/sessionManager.js';
 import { listLocalEndpoints } from '../services/storage/localEndpoints.js';
 import { globalState } from '../state.js';
 import { createLogger } from '../utils/logger.js';
@@ -191,6 +192,24 @@ export const saveProviderKeyRoute = async (
       } catch (err) {
         log.error(`authenticate() failed for ${id} on session ${sessionState.sessionId}:`, err);
       }
+    }
+  }
+
+  // The pre-warmed boot server froze its provider env vars at spawn time, so a
+  // key saved now can't reach it: an empty OPENROUTER_API_KEY (baked when no
+  // OpenRouter key existed) shadows the runtime auth.set above, and a running
+  // process's env can't be changed. Tear down the UNADOPTED boot server only —
+  // it holds no user data — so the next chat spawns a fresh server that picks up
+  // the new key. claimBootSession atomically removes it from the adoptable pool
+  // (returns nothing once a chat has adopted it), so active sessions are never
+  // touched and keep their data; they already got the best-effort auth.set above.
+  const bootSession = claimBootSession();
+  if (bootSession) {
+    try {
+      await stopSession(bootSession.sessionId);
+      log.info(`Invalidated pre-warmed boot server after ${id} key save so it respawns with the new key`);
+    } catch (err) {
+      log.error(`Failed to invalidate boot server after ${id} key save:`, err);
     }
   }
 
