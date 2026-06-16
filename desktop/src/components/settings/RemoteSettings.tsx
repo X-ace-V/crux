@@ -95,6 +95,10 @@ const RemoteSettings = () => {
   const [showTelegramQR, setShowTelegramQR] = useState(false);
   const [telegramLinked, setTelegramLinked] = useState(false);
   const [telegramUnlinking, setTelegramUnlinking] = useState(false);
+  // Deploy-wide Telegram kill switch (TELEGRAM_ENABLED on the server). Defaults
+  // to true so the card stays interactive until the server says otherwise.
+  const [telegramAvailable, setTelegramAvailable] = useState(true);
+  const [showTelegramNotice, setShowTelegramNotice] = useState(false);
   const [showDiscordLink, setShowDiscordLink] = useState(false);
   const [discordLinked, setDiscordLinked] = useState(false);
   const [discordUnlinking, setDiscordUnlinking] = useState(false);
@@ -141,6 +145,7 @@ const RemoteSettings = () => {
     try {
       const { data: tgData } = await channelsApi.get("/channels/telegram/link/me");
       setTelegramLinked(tgData.linked ?? false);
+      setTelegramAvailable(tgData.available ?? true);
     } catch { /* non-critical */ }
 
     try {
@@ -381,7 +386,8 @@ const RemoteSettings = () => {
           </div>
         )}
 
-        <div className="flex items-center justify-between py-3">
+        {/* Telegram row — faded + action buttons hidden when the kill switch is off */}
+        <div className={`flex items-center justify-between py-3 ${!telegramAvailable ? 'opacity-50' : ''}`}>
           <div className="flex items-center gap-4">
             <div
               className="w-10 h-10 rounded-lg flex items-center justify-center"
@@ -396,40 +402,84 @@ const RemoteSettings = () => {
               Telegram
             </span>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setActiveGuide('telegram')}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-secondary dark:text-dark-text-secondary hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
-              title="Open Setup Guide"
-            >
-              Setup Guide
-            </button>
-            <button
-              onClick={async () => {
-                if (telegramLinked) {
-                  setTelegramUnlinking(true);
-                  try {
-                    await channelsApi.delete("/channels/telegram/link/me");
-                    setTelegramLinked(false);
-                    broadcastChannelsChanged();
-                    showToast("Disconnected", "error");
-                  } catch {}
-                  setTelegramUnlinking(false);
-                } else {
-                  setShowTelegramQR(true);
-                }
-              }}
-              disabled={telegramUnlinking}
-              className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
-                telegramLinked
-                  ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
-                  : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
-              }`}
-            >
-              {telegramUnlinking ? "..." : telegramLinked ? "Disconnect" : "Connect"}
-            </button>
-          </div>
+          {telegramAvailable && (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setActiveGuide('telegram')}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-secondary dark:text-dark-text-secondary hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
+                title="Open Setup Guide"
+              >
+                Setup Guide
+              </button>
+              <button
+                onClick={async () => {
+                  if (telegramLinked) {
+                    setTelegramUnlinking(true);
+                    try {
+                      await channelsApi.delete("/channels/telegram/link/me");
+                      setTelegramLinked(false);
+                      broadcastChannelsChanged();
+                      showToast("Disconnected", "error");
+                    } catch {}
+                    setTelegramUnlinking(false);
+                  } else {
+                    setShowTelegramQR(true);
+                  }
+                }}
+                disabled={telegramUnlinking}
+                className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
+                  telegramLinked
+                    ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
+                    : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
+                }`}
+              >
+                {telegramUnlinking ? "..." : telegramLinked ? "Disconnect" : "Connect"}
+              </button>
+            </div>
+          )}
         </div>
+
+        {/* Telegram unavailable notice — amber trigger + reason card, mirrors the
+            WhatsApp pattern. Kept OUTSIDE the faded row so it stays fully legible. */}
+        {!telegramAvailable && (
+          <>
+            <button
+              type="button"
+              onClick={() => setShowTelegramNotice((v) => !v)}
+              aria-expanded={showTelegramNotice}
+              aria-label="Why is Telegram unavailable?"
+              className="relative z-10 flex items-center gap-1.5 ml-14 -mt-3 mb-2 w-fit text-xs font-family-satoshi font-medium cursor-pointer hover:opacity-80 transition-opacity"
+              style={{ color: '#f59e0b' }}
+            >
+              <img src={InfoIcon} alt="" className="w-3 h-3 shrink-0 self-center" />
+              Currently unavailable
+            </button>
+
+            {showTelegramNotice && (
+              <div
+                className="relative ml-14 mb-3 rounded-xl p-4 pr-9 font-family-satoshi animate-fade-in"
+                style={{
+                  backgroundColor: isDark ? 'rgba(120, 53, 15, 0.35)' : 'rgba(254, 243, 199, 0.55)',
+                  border: `1px solid ${isDark ? 'rgba(245, 158, 11, 0.45)' : 'rgba(245, 158, 11, 0.55)'}`,
+                  color: isDark ? '#fcd34d' : '#92400e',
+                }}
+              >
+                <button
+                  onClick={() => setShowTelegramNotice(false)}
+                  aria-label="Dismiss"
+                  className="absolute top-2.5 right-2.5 opacity-70 hover:opacity-100 cursor-pointer transition-opacity"
+                >
+                  <svg className="w-4 h-4 rotate-45" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
+                  </svg>
+                </button>
+                <p className="text-xs leading-relaxed">
+                  Telegram is temporarily unavailable. Local ISPs in your region are currently blocking Telegram, so the Crux bot can't reach it from here. This is a temporary restriction expected to lift around June 26 — once access is restored, Telegram reconnects automatically and you can link it again. Nothing has been removed and your setup is preserved. WhatsApp, Discord, and Email are unaffected.
+                </p>
+              </div>
+            )}
+          </>
+        )}
 
         <div className="flex items-center justify-between py-3">
           <div className="flex items-center gap-4">
