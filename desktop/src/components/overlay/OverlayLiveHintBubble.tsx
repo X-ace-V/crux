@@ -152,6 +152,9 @@ const OverlayLiveHintBubble = ({ windowed = false, dragOffset, registerDragEl, o
         window.electronAPI?.setOverlayMode?.(false);
         dismissError();
         break;
+      case 'restart-app':
+        window.electronAPI?.relaunchApp?.();
+        break;
       case 'retry':
       case 'dismiss':
       case 'open-system-permissions':

@@ -44,8 +44,10 @@ export interface CaptureLoopDeps {
   captureFrame: () => Promise<CaptureResult>;
   /** Send a frame to the backend over the existing WS. */
   sendFrame: (payload: { jpegBase64: string; hash: string; width: number; height: number; capturedAt: number; displayId?: string }) => void;
-  /** Optional callback when capture or hashing fails — used by UI to surface errors. */
-  onError?: (err: Error) => void;
+  /** Optional callback when capture or hashing fails — used by UI to surface
+   *  errors. `code` is the machine-readable error from main (e.g.
+   *  'screen-permission-restart') when the failure came from a capture envelope. */
+  onError?: (err: Error, code?: string) => void;
   /**
    * Fires when the screen ACTUALLY changed (pHash distance over threshold) —
    * not on forced sends. Used to expire on-screen annotations the moment the
@@ -64,6 +66,7 @@ export interface CaptureLoopDeps {
 
 const HUMAN_ERROR: Record<string, string> = {
   'screen-permission-denied': 'Screen Recording permission is not granted. Open System Settings → Privacy & Security → Screen Recording and enable Crux.',
+  'screen-permission-restart': 'Screen Recording was just granted — restart Crux so it can start sharing your screen.',
   'no-sources': 'No screen sources available. Your display may be locked or asleep.',
   'empty-thumbnail': 'Screen frame was empty (display might be sleeping).',
   'capture-exception': 'Screen capture crashed. Try toggling Live Assist off and on.',
@@ -138,7 +141,7 @@ export class ScreenCaptureLoop {
       // because some errors (display sleep) self-heal.
       if (typeof result === 'object' && 'error' in result) {
         const human = HUMAN_ERROR[result.error] ?? result.message ?? 'Screen capture failed.';
-        this.deps.onError?.(new Error(human));
+        this.deps.onError?.(new Error(human), result.error);
         return;
       }
       const dataUrl = typeof result === 'string' ? result : result.dataUrl;

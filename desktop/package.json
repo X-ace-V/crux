@@ -152,7 +152,8 @@
       "notarize": true,
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Crux uses the microphone for voice input and live audio assistance.",
-        "NSCameraUsageDescription": "Crux uses the camera when you scan codes or capture video."
+        "NSCameraUsageDescription": "Crux uses the camera when you scan codes or capture video.",
+        "NSScreenCaptureUsageDescription": "Crux captures your screen during Live Assist so it can see what you're working on and help in real time."
       },
       "protocols": [
         {

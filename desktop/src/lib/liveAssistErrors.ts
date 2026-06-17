@@ -17,6 +17,7 @@ export type LiveAssistErrorCode =
   | 'CANCELLED'
   | 'AUDIO_DEVICE_LOST'
   | 'SCREEN_PERM_REVOKED'
+  | 'SCREEN_PERM_RESTART'
   | 'VAD_LOAD_FAILED'
   | 'WS_CLOSED'
   | 'MIC_DENIED'
@@ -26,7 +27,7 @@ export type LiveAssistErrorCode =
 
 export interface UiErrorAction {
   label: string;
-  kind: 'open-settings' | 'open-system-permissions' | 'retry' | 'dismiss';
+  kind: 'open-settings' | 'open-system-permissions' | 'retry' | 'dismiss' | 'restart-app';
 }
 
 export interface UiError {
@@ -138,6 +139,14 @@ export const toUiError = (
         terminal: true,
         severity: 'error',
         action: { label: 'Open System Settings', kind: 'open-system-permissions' },
+      };
+    case 'SCREEN_PERM_RESTART':
+      return {
+        title: 'Restart to apply',
+        body: 'You granted screen recording. Restart Crux so it can start sharing your screen.',
+        terminal: true,
+        severity: 'warning',
+        action: { label: 'Restart Crux', kind: 'restart-app' },
       };
     case 'MIC_DENIED':
       return {

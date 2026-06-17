@@ -710,11 +710,14 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
             if (Date.now() - current.shownAt < 1500) return;
             clearAnnotations();
           },
-          onError: (err) => {
+          onError: (err, code) => {
             const msg = extractErrorMessage(err, 'Screen capture failed');
             setScreenError(msg);
-            // Permission denied is the most common hard-fail on macOS.
-            if (/permission|denied/i.test(msg)) {
+            // A grant that landed after launch needs a restart, not a re-grant —
+            // route it to the "Restart Crux" message instead of "access revoked".
+            if (code === 'screen-permission-restart') {
+              setError(toUiError('SCREEN_PERM_RESTART', msg));
+            } else if (code === 'screen-permission-denied' || /permission|denied/i.test(msg)) {
               setError(toUiError('SCREEN_PERM_REVOKED', msg));
             }
           },

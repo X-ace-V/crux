@@ -1546,41 +1546,50 @@ ipcMain.on('live-annotations:clear', (event) => {
   hideAnnotationWindow();
 });
 
+// A capture that returns no sources or an empty thumbnail is ambiguous: the
+// Screen Recording grant may be missing, OR the display is just asleep/locked.
+// We treat the capture attempt itself as ground truth and only consult the
+// (laggy, launch-cached) TCC probe AFTER a real failure to label *why*. This is
+// the fix for the false "screen access revoked" alert: getMediaAccessStatus
+// can report 'not-granted' for the life of a process that was launched before
+// the grant landed, even while desktopCapturer is capturing fine — so gating
+// capture on the probe fired a terminal alert while the screen shared normally.
+function classifyCaptureFailure(transientCode) {
+  if (process.platform !== 'darwin') return { error: transientCode };
+  const status = systemPreferences.getMediaAccessStatus('screen');
+  if (status === 'granted') {
+    // OS confirms the grant but capture still failed. If the grant landed
+    // after this process launched, macOS has us bound to the old decision
+    // until restart — tell the user to relaunch, not to "grant again".
+    if (screenRecordingAtLaunch !== 'granted') return { error: 'screen-permission-restart', status };
+    return { error: transientCode }; // genuinely transient (display asleep/locked)
+  }
+  // OS reports no grant — the user must (re)grant in System Settings.
+  return { error: 'screen-permission-denied', status };
+}
+
+// Capture the display the cursor is currently on (not always sources[0]).
+// desktopCapturer's display_id matches the string form of screen API's id.
+// displayId rides along so on-screen annotations grounded against this frame
+// render onto the same monitor it was captured from.
+async function captureActiveDisplayFrame(thumbnailSize, jpegQuality) {
+  const cursor = screen.getCursorScreenPoint();
+  const activeDisplay = screen.getDisplayNearestPoint(cursor);
+  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize });
+  if (sources.length === 0) return classifyCaptureFailure('no-sources');
+  const matched = sources.find((s) => String(s.display_id) === String(activeDisplay.id));
+  const chosen = matched ?? sources[0];
+  if (chosen.thumbnail.isEmpty()) return classifyCaptureFailure('empty-thumbnail');
+  const jpegBuffer = chosen.thumbnail.toJPEG(jpegQuality);
+  return {
+    dataUrl: `data:image/jpeg;base64,${jpegBuffer.toString('base64')}`,
+    displayId: String(chosen.display_id || activeDisplay.id),
+  };
+}
+
 ipcMain.handle('live-assist:capture-frame', async () => {
   try {
-    // macOS gate: Screen Recording permission must be granted before
-    // desktopCapturer returns a non-empty thumbnail. Surface a clear error
-    // back to the renderer so it can show the "open System Settings" toast
-    // instead of silently capturing nothing.
-    if (process.platform === 'darwin') {
-      const status = systemPreferences.getMediaAccessStatus('screen');
-      if (status !== 'granted') {
-        return { error: 'screen-permission-denied', status };
-      }
-    }
-
-    // Multi-monitor: capture the display the cursor is currently on rather
-    // than always sources[0]. desktopCapturer's display_id field matches the
-    // string form of Electron screen API's display.id.
-    const cursor = screen.getCursorScreenPoint();
-    const activeDisplay = screen.getDisplayNearestPoint(cursor);
-
-    const sources = await desktopCapturer.getSources({
-      types: ['screen'],
-      thumbnailSize: { width: 1280, height: 720 },
-    });
-    if (sources.length === 0) return { error: 'no-sources' };
-    const matched = sources.find((s) => String(s.display_id) === String(activeDisplay.id));
-    const chosen = matched ?? sources[0];
-    const thumbnail = chosen.thumbnail;
-    if (thumbnail.isEmpty()) return { error: 'empty-thumbnail' };
-    const jpegBuffer = thumbnail.toJPEG(60);
-    // displayId rides along so on-screen annotations grounded against this
-    // frame can be rendered onto the same monitor it was captured from.
-    return {
-      dataUrl: `data:image/jpeg;base64,${jpegBuffer.toString('base64')}`,
-      displayId: String(chosen.display_id || activeDisplay.id),
-    };
+    return await captureActiveDisplayFrame({ width: 1280, height: 720 }, 60);
   } catch (err) {
     console.error('[LiveAssist] frame capture failed:', err);
     return { error: 'capture-exception', message: err?.message || String(err) };
@@ -1592,12 +1601,6 @@ ipcMain.handle('live-assist:capture-frame', async () => {
 // a small button needs the real pixels, so this is captured on demand only.
 ipcMain.handle('live-assist:capture-frame-hd', async () => {
   try {
-    if (process.platform === 'darwin') {
-      const status = systemPreferences.getMediaAccessStatus('screen');
-      if (status !== 'granted') {
-        return { error: 'screen-permission-denied', status };
-      }
-    }
     const cursor = screen.getCursorScreenPoint();
     const activeDisplay = screen.getDisplayNearestPoint(cursor);
     const scale = activeDisplay.scaleFactor || 1;
@@ -1607,21 +1610,7 @@ ipcMain.handle('live-assist:capture-frame-hd', async () => {
     const nativeH = Math.round(activeDisplay.size.height * scale);
     const w = Math.min(1920, nativeW);
     const h = Math.round(nativeH * (w / nativeW));
-
-    const sources = await desktopCapturer.getSources({
-      types: ['screen'],
-      thumbnailSize: { width: w, height: h },
-    });
-    if (sources.length === 0) return { error: 'no-sources' };
-    const matched = sources.find((s) => String(s.display_id) === String(activeDisplay.id));
-    const chosen = matched ?? sources[0];
-    const thumbnail = chosen.thumbnail;
-    if (thumbnail.isEmpty()) return { error: 'empty-thumbnail' };
-    const jpegBuffer = thumbnail.toJPEG(80);
-    return {
-      dataUrl: `data:image/jpeg;base64,${jpegBuffer.toString('base64')}`,
-      displayId: String(chosen.display_id || activeDisplay.id),
-    };
+    return await captureActiveDisplayFrame({ width: w, height: h }, 80);
   } catch (err) {
     console.error('[LiveAssist] HD frame capture failed:', err);
     return { error: 'capture-exception', message: err?.message || String(err) };
