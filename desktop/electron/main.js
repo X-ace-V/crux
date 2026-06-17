@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen, desktopCapturer, session, systemPreferences, clipboard } from 'electron';
+import { app, BrowserWindow, Menu, ipcMain, dialog, shell, screen, desktopCapturer, session, systemPreferences, clipboard, nativeTheme } from 'electron';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -1310,6 +1310,13 @@ ipcMain.on('set-glass-mode', (_, enabled) => {
     if (process.platform === 'win32') {
       mainWindow.setBackgroundMaterial(enabled ? 'acrylic' : 'none');
     } else if (process.platform === 'darwin') {
+      // macOS vibrancy materials follow the system appearance: under a Light
+      // system theme 'sidebar' frosts LIGHT, but Glass paints dark-navy tints
+      // + white text on top → washed-out, low-contrast bleed-through. Pin the
+      // app appearance to dark while Glass is on so the dark frosted material
+      // renders regardless of the user's macOS Light/Dark setting; restore to
+      // 'system' on exit so 'Auto' color mode tracks the OS again.
+      nativeTheme.themeSource = enabled ? 'dark' : 'system';
       mainWindow.setVibrancy(enabled ? 'sidebar' : null);
     }
   } catch (err) {
