@@ -50,6 +50,7 @@ import {
   remotionCompileRoute,
   chromeBridgeHealthRoute,
   registerChromeMcpProxy,
+  registerRemoteMcpProxy,
   getGoogleByokStatusRoute,
   saveGoogleByokRoute,
   clearGoogleByokRoute,
@@ -175,6 +176,11 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   // Chrome bridge health + MCP proxy (used by browser extension agent only, not desktop connector)
   fastify.get('/api/mcp/chrome-browser/health', { config: { rateLimit: rl('read') } }, chromeBridgeHealthRoute);
   registerChromeMcpProxy(fastify);
+
+  // Sanitizing proxy for remote MCP tool schemas (strips empty enum values
+  // opencode would otherwise forward to Gemini, which rejects them). Used by
+  // opencode's MCP client only; auth handled by the upstream's own Bearer token.
+  registerRemoteMcpProxy(fastify);
 
   // Must be before :id wildcard routes
   fastify.get('/api/mcp/custom', { config: { rateLimit: rl('read') } }, getCustomMCPsRoute);

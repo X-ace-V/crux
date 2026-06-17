@@ -87,12 +87,14 @@ const isApiRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/
 const isHealthRoute = (requestUrl: string): boolean => requestUrl === '/api/health' || requestUrl.startsWith('/api/health?');
 const isInternalRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/internal/');
 const isChromeMcpProxyRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/chrome-mcp');
+const isRemoteMcpProxyRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/mcp-proxy');
 
 const shouldRequireLocalAuth = (requestUrl: string): boolean => {
   if (!isApiRoute(requestUrl)) return false;
   if (isHealthRoute(requestUrl)) return false;
   if (isInternalRoute(requestUrl)) return false;       // localhost-only, opencode plugin subprocess
   if (isChromeMcpProxyRoute(requestUrl)) return false; // extension proxy, auth handled downstream
+  if (isRemoteMcpProxyRoute(requestUrl)) return false; // opencode→remote MCP proxy, carries upstream Bearer, not a local JWT
   return true;
 };
 
@@ -138,6 +140,9 @@ const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: 
   // MCP clients probe the chrome-mcp endpoint with GET before falling back to POST;
   // the route returns 405 by design. Suppress so access logs aren't noisy with expected probes.
   if (statusCode === 405 && requestMethod === 'GET' && requestUrl === '/api/chrome-mcp') return;
+  // MCP remote servers reject the optional GET SSE channel with 405; our proxy
+  // forwards that verbatim. Expected, so keep it out of the access log.
+  if (statusCode === 405 && requestMethod === 'GET' && requestUrl.startsWith('/api/mcp-proxy/')) return;
   const logLine = `${requestMethod} ${requestUrl} ${statusCode} ${elapsedMs}ms`;
   if (statusCode >= 500) httpLog.error(logLine);
   else if (statusCode >= 400) httpLog.warn(logLine);

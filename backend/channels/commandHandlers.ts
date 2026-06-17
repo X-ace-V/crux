@@ -35,6 +35,7 @@ import {
   getGoogleWorkspaceCredentialPaths,
   isCloudCapableConnector,
 } from '../services/mcp/mcpAuth.js';
+import { applyMcpSchemaProxy } from '../services/mcp/mcpSchemaProxy.js';
 import { isCloudDevice } from '../config/deviceKind.js';
 import {
   markConnectorConnected,
@@ -832,6 +833,7 @@ const registerMCPWithSession = async (
           enableConfig.headers = { Authorization: `Bearer ${accessToken}` };
         }
       }
+      applyMcpSchemaProxy(mcpId, enableConfig);
       await client.mcp.add({ body: { name: mcpId, config: enableConfig } });
       log.debug(`Registered ${mcpId} MCP (generic)`);
     }

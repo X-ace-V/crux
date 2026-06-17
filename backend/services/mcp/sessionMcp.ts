@@ -9,6 +9,7 @@
 
 import type { SessionState } from '../../state.js';
 import { getMCPAuthConfig, isCloudCapableConnector } from './mcpAuth.js';
+import { applyMcpSchemaProxy } from './mcpSchemaProxy.js';
 import { isCloudDevice } from '../../config/deviceKind.js';
 import {
   buildChromeBrowserConnectedPrompt,
@@ -181,6 +182,9 @@ export async function connectMcpIfNeeded(sessionState: SessionState, mcpId: stri
     // stale OAuth token) is the REAL outcome even though connect() later
     // resolves true — so check it and surface a clear error instead of silently
     // marking the connector active with zero usable tools.
+    // Route remote schemas through the local sanitizing proxy (strips empty
+    // enum values Gemini rejects). No-op for local/dynamic-URL configs.
+    applyMcpSchemaProxy(mcpId, mcpAddConfig);
     const addRes = await sessionState.client.mcp.add({
       body: { name: mcpId, config: mcpAddConfig },
     }).catch((err: any) => {

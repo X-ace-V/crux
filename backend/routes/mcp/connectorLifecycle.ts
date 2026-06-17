@@ -25,6 +25,7 @@ import {
 } from '../../services/mcp/chromeBrowserMcp.js';
 import { disableBrowserSkillsForSession, enableBrowserSkillsForSession } from '../../services/mcp/browserSkillGate.js';
 import { revokeUpstreamAuth } from '../../services/mcp/revokeUpstream.js';
+import { applyMcpSchemaProxy } from '../../services/mcp/mcpSchemaProxy.js';
 import { isBridgeAlive, waitForBridge } from '../../services/mcp/chromeBridge.js';
 import { releaseBrowserControl } from '../../services/mcp/browserControlLock.js';
 
@@ -375,6 +376,7 @@ export const connectMCPRoute = async (
         }
       }
 
+      applyMcpSchemaProxy(id, enableConfig);
       await client.mcp.add({
         body: { name: id, config: enableConfig },
       });
