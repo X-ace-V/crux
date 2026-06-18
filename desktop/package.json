@@ -113,6 +113,10 @@
       {
         "from": "../../opencode-cowork/backend/node_modules/@img/colour",
         "to": "backend/node_modules/@img/colour"
+      },
+      {
+        "from": "../../opencode-cowork/backend/node_modules/esbuild",
+        "to": "backend/node_modules/esbuild"
       }
     ],
     "protocols": [
@@ -179,6 +183,10 @@
           "to": "backend/node_modules/@img/sharp-libvips-darwin-arm64"
         },
         {
+          "from": "../../opencode-cowork/backend/node_modules/@esbuild/darwin-arm64",
+          "to": "backend/node_modules/@esbuild/darwin-arm64"
+        },
+        {
           "from": "../../opencode-cowork/backend/node_modules/@qwen-code/open-computer-use/dist",
           "to": "computer-use/ocu/dist",
           "filter": [
@@ -217,6 +225,10 @@
         {
           "from": "../../opencode-cowork/backend/node_modules/@img/sharp-win32-x64",
           "to": "backend/node_modules/@img/sharp-win32-x64"
+        },
+        {
+          "from": "../../opencode-cowork/backend/node_modules/@esbuild/win32-x64",
+          "to": "backend/node_modules/@esbuild/win32-x64"
         },
         {
           "from": "../../opencode-cowork/backend/node_modules/@qwen-code/open-computer-use/dist",
