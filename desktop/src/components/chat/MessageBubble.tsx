@@ -11,6 +11,7 @@ import { useWorkspace } from '../../context/WorkspaceContext';
 import { fetchFileNativePath, downloadSessionFile } from '../../api/workspaceApi';
 import { stripDuplicateUiCardMarkers } from './stripDuplicateMarkers';
 import { collectOfficeFiles, type OfficeFileRef } from './officeFileCollector';
+import { RemotionGroupProvider } from './interactive-ui-cards/RemotionGroupContext';
 
 export type { OfficeFileRef };
 
@@ -34,6 +35,49 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
   );
 
   const officeFiles = useMemo(() => collectOfficeFiles(message), [message]);
+
+  // A Remotion card is "renderable" when it carries source we can compile locally
+  // (files or sourceCode). A "pure-error" card reports renderStatus 'error' from
+  // the remote tool AND has no local source — it can only ever show the remote's
+  // error text. When the SAME message already has a renderable Remotion card, hide
+  // those pure-error siblings so the user sees only the working video card(s).
+  const suppressedAppIds = useMemo(() => {
+    const ids = new Set<string>();
+    const inlineApps = (cleanedInlineBlocks || [])
+      .filter((b) => b.type === 'mcp_card')
+      .map((b) => (b as { app?: { id?: string } }).app)
+      .filter(Boolean) as NonNullable<Message['mcpApps']>;
+    const apps = [...inlineApps, ...(message.mcpApps || [])];
+    // A Remotion card can only render a video if it carries REAL source: a file
+    // whose name is a source extension, or raw sourceCode. A card whose `files`
+    // are all non-source (e.g. a stray { title: "..." } from a malformed call)
+    // can never compile, so it's junk.
+    const SOURCE_EXT = /\.(tsx|jsx|ts|js)$/i;
+    const isRenderable = (a: { appType?: string; files?: Record<string, string>; sourceCode?: string }) =>
+      a.appType === 'remotion'
+      && (
+        (!!a.sourceCode && a.sourceCode.trim().length > 0)
+        || (!!a.files && Object.keys(a.files).some((k) => SOURCE_EXT.test(k)))
+      );
+    if (!apps.some(isRenderable)) return ids;
+    // A real video exists in this message → hide every junk (non-renderable)
+    // Remotion card so only the working video(s) remain.
+    for (const a of apps) {
+      if (a.appType === 'remotion' && !isRenderable(a) && a.id) {
+        ids.add(a.id);
+      }
+    }
+    return ids;
+  }, [cleanedInlineBlocks, message.mcpApps]);
+
+  const displayInlineBlocks = useMemo(
+    () => (cleanedInlineBlocks
+      ? cleanedInlineBlocks.filter(
+          (b) => !(b.type === 'mcp_card' && suppressedAppIds.has((b as { app?: { id?: string } }).app?.id || '')),
+        )
+      : cleanedInlineBlocks),
+    [cleanedInlineBlocks, suppressedAppIds],
+  );
 
   if (isUser) {
     const hasAttachments = message.attachments && message.attachments.length > 0;
@@ -71,13 +115,13 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
 
   // Cards that render inline should not be repeated in the fallback card section below.
   const allText = hasInlineBlocks
-    ? cleanedInlineBlocks!.filter(b => b.type === 'text').map(b => (b as { type: 'text'; content: string }).content).join('')
+    ? displayInlineBlocks!.filter(b => b.type === 'text').map(b => (b as { type: 'text'; content: string }).content).join('')
     : (message.content || '');
   const inlineRenderedIds = new Set<string>();
   if (message.mcpApps) {
     // Mark apps rendered via mcp_card inline blocks
     if (hasInlineBlocks) {
-      for (const block of cleanedInlineBlocks!) {
+      for (const block of displayInlineBlocks!) {
         if (block.type === 'mcp_card') {
           inlineRenderedIds.add(block.app.id);
         }
@@ -93,17 +137,18 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
     }
   }
 
-  const fallbackMcpApps = message.mcpApps?.filter(app => !inlineRenderedIds.has(app.id)) || [];
+  const fallbackMcpApps = message.mcpApps?.filter(app => !inlineRenderedIds.has(app.id) && !suppressedAppIds.has(app.id)) || [];
   // Web-search cards stay above the text body; the rest render after it.
   const webSearchApps = fallbackMcpApps.filter(app => app.appType === 'web_search');
   const otherFallbackApps = fallbackMcpApps.filter(app => app.appType !== 'web_search');
 
   return (
+    <RemotionGroupProvider>
     <div className="flex flex-col w-full justify-start mb-6 group">
       <div className="w-full font-family-satoshi">
         {hasInlineBlocks ? (
           <>
-            <InlineSteps blocks={cleanedInlineBlocks!} isStreaming={message.isStreaming} mcpApps={message.mcpApps} webSearchApps={webSearchApps} />
+            <InlineSteps blocks={displayInlineBlocks!} isStreaming={message.isStreaming} mcpApps={message.mcpApps} webSearchApps={webSearchApps} />
 
             {otherFallbackApps.length > 0 && (
               <div className="my-3 flex flex-col gap-3">
@@ -200,6 +245,7 @@ const MessageBubble = ({ message }: MessageBubbleProps) => {
         </div>
       )}
     </div>
+    </RemotionGroupProvider>
   );
 };
 

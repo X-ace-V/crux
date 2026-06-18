@@ -6,11 +6,13 @@ import RemotionIcon from '../../../assets/remotion.png';
 import ExpandWhite from '../../../assets/expand-white.svg';
 import ShrinkWhite from '../../../assets/shrink-white.svg';
 import { ExpandedOverlay } from './shared';
+import { useRemotionGroup } from './RemotionGroupContext';
 import type { McpAppCardProps } from './shared';
 
 const RemotionCard = ({ app }: McpAppCardProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
+  const group = useRemotionGroup();
   const [expanded, setExpanded] = useState(false);
 
   // Cache the compiled player markup returned by the backend.
@@ -25,7 +27,11 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
   const renderStatus = app.renderStatus || 'pending';
   const hasFiles = !!(app.files && Object.keys(app.files).length > 0);
   const hasSource = sourceCode.length > 0 || hasFiles;
-  // The tool itself failed — don't compile a preview from its inputs, show the failure.
+  // The remote tool may report an error (e.g. it rejected the agent's entry path)
+  // even though the code it was given is perfectly compilable. Our local compiler
+  // is authoritative for the preview: whenever we have source, compile it and let
+  // the result decide. `renderFailed` is only used to show the remote error text
+  // when there is NO local source to fall back to.
   const renderFailed = renderStatus === 'error';
 
   // Include render metadata so dimension or timing changes trigger a fresh compile.
@@ -36,7 +42,7 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
 
   // Compile through the backend whenever the visible player inputs change.
   useEffect(() => {
-    if (!hasSource || renderFailed) {
+    if (!hasSource) {
       setPlayerHtml(null);
       setCompileLoading(false);
       setPlayerError(null);
@@ -74,7 +80,7 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
       });
 
     return () => controller.abort();
-  }, [compilationKey, retryKey, renderFailed]);
+  }, [compilationKey, retryKey]);
 
   // The player iframe postMessages every failure (runtime errors, package load
   // failures, composition crashes) — replace the player with an error state
@@ -103,9 +109,27 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
     return () => window.removeEventListener('keydown', handleKey);
   }, [expanded]);
 
+  // Report this card's outcome to the per-message group so a failed/empty card
+  // can be hidden when a sibling video rendered. A card is "failed" when it ends
+  // in a compile/runtime error or has no usable source; "success" when a player
+  // is mounted. While compiling we report nothing (status stays pending).
+  const cardFailed = !!playerError || !hasSource;
+  useEffect(() => {
+    if (!group) return;
+    if (playerHtml) group.report(app.id, 'success');
+    else if (cardFailed) group.report(app.id, 'error');
+  }, [group, app.id, playerHtml, cardFailed]);
+  useEffect(() => () => { group?.clear(app.id); }, [group, app.id]);
+
   const handleRetryCompile = () => {
     setRetryKey((k) => k + 1);
   };
+
+  // A genuinely-failed card disappears once a sibling in the same message has a
+  // working video — so the user sees only the real video(s), not the agent's
+  // junk/broken create_video attempts. If every sibling failed, none succeeded,
+  // so the error still shows.
+  if (cardFailed && group?.hasOtherSuccess(app.id)) return null;
 
   const cardContent = (
     <div
@@ -144,7 +168,7 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
               </button>
             </div>
           )}
-          {(!hasSource || renderFailed) && !compileLoading && !playerError && (
+          {!hasSource && !compileLoading && !playerError && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
               <img src={RemotionIcon} alt="Remotion" className="w-12 h-12 opacity-50 rounded-lg" />
               <span className={`text-sm font-family-satoshi ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
