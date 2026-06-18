@@ -99,7 +99,10 @@ function detectEntryPoint(files: Record<string, string>): string | null {
     if (content.includes('export default')) return filePath;
   }
 
-  return filePaths[0];
+  // Final fallback: prefer an actual source file over a non-source entry (e.g. a
+  // stray `title` key from a malformed call) so the real video still compiles.
+  const sourceFile = filePaths.find((p) => SOURCE_FILE_EXTENSIONS.some((ext) => p.toLowerCase().endsWith(ext)));
+  return sourceFile || filePaths[0];
 }
 
 const virtualFsPlugin = (files: Record<string, string>): esbuild.Plugin => ({
@@ -218,7 +221,14 @@ export const compileRemotionFiles = async (
   const detectedEntryPoint = entryPoint || detectEntryPoint(normalizedFiles);
   if (!detectedEntryPoint) throw new Error('No entry point found in files');
 
-  const resolvedEntryPoint = resolveVirtualFilePath(detectedEntryPoint, normalizedFiles);
+  let resolvedEntryPoint = resolveVirtualFilePath(detectedEntryPoint, normalizedFiles);
+  // Tolerant fallback: if an explicitly-requested entry doesn't match any file
+  // (e.g. the agent asked for /src/Video.tsx but only /main_video.tsx exists),
+  // fall back to auto-detection instead of failing the whole preview.
+  if (!resolvedEntryPoint && entryPoint) {
+    const auto = detectEntryPoint(normalizedFiles);
+    if (auto) resolvedEntryPoint = resolveVirtualFilePath(auto, normalizedFiles);
+  }
   if (!resolvedEntryPoint) {
     throw new Error(`Entry point "${detectedEntryPoint}" not found in files map. Available: ${Object.keys(normalizedFiles).join(', ')}`);
   }
