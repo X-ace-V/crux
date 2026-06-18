@@ -11,11 +11,17 @@ import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 import { getAnySessionWithClient } from '../session/sessionManager.js';
 import { createLogger } from '../../utils/logger.js';
 import { PROJECT_ROOT } from '../../config/env.js';
+import { resolveOpenComputerUseBinary } from './openComputerUseBinary.js';
 import type { GoogleCapabilityMap } from './googlePreflight.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const log = createLogger('MCP_AUTH');
+
+// Native open-computer-use MCP server binary, resolved once at load. Null when
+// no prebuilt runtime ships for this OS (connector then fails clearly at connect
+// rather than silently mis-spawning).
+const OPEN_COMPUTER_USE_BIN = resolveOpenComputerUseBinary();
 
 import type { MCPAuthType, MCPAuthConfig, CustomMCPConfig } from '../../types/mcp.js';
 
@@ -141,17 +147,18 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     name: 'Computer Use',
     authType: 'none',
     type: 'local',
-    // Controls the user's physical mouse/keyboard/screen. On a cloud container
-    // it would drive the container, not the user's PC — so never sync/run there.
+    // Controls the user's apps via the OS accessibility layer. On a cloud
+    // container it would drive the container, not the user's PC — so never
+    // sync/run there.
     localOnly: true,
-    // Self-contained nut.js (mouse/keyboard) + sharp (screenshots) MCP server.
-    // Launched via dist/start.cjs like google-workspace (bytecode in packaged,
-    // plain CJS in dev); native addons stay in node_modules
-    // (see esbuild.computer-use.cjs).
-    command: [process.execPath, path.resolve(PROJECT_ROOT, 'computer-use', 'dist', 'start.cjs')],
-    env: { ELECTRON_RUN_AS_NODE: '1' },
+    // open-computer-use (@qwen-code/open-computer-use): a prebuilt native MCP
+    // server that speaks stdio MCP directly, so we spawn the platform binary
+    // with `mcp` — no Node loader / ELECTRON_RUN_AS_NODE needed. App-scoped +
+    // accessibility-tree based: tools take an `app` arg and the agent calls
+    // get_app_state(app) once per turn before acting. See openComputerUseBinary.ts.
+    command: [OPEN_COMPUTER_USE_BIN || 'open-computer-use', 'mcp'],
     setupInstructions:
-      'Lets Crux control your mouse, keyboard, and see your screen. On macOS, grant Accessibility and Screen Recording permission to Crux in System Settings → Privacy & Security.',
+      'Lets Crux see and control your apps through the OS accessibility layer. On macOS, grant Accessibility and Screen Recording permission to Crux in System Settings → Privacy & Security. Windows needs a signed-in desktop session.',
   },
 ];
 
