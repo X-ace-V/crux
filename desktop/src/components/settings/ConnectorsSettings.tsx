@@ -397,14 +397,19 @@ const ConnectorsSettings = () => {
         }
 
         // Hosted-mediated OAuth flavors:
-        //   • 'oauth' (opencode_oauth — Notion, Canva): DCR + PKCE state needs
+        //   • 'oauth' (opencode_oauth — Notion): DCR + PKCE state needs
         //     the same process for start and callback.
         //   • 'custom_oauth' for GitHub: clientId/clientSecret env vars only
         //     exist on the hosted Render backend.
         // Google Workspace ('gmail', also custom_oauth) is handled above by
         // handleGoogleConnect — BYOK keys live locally so the whole flow
         // runs against the local backend.
-        if (mcp.authType === 'oauth' || mcp.authType === 'custom_oauth') {
+        // localOnly OAuth connectors (Canva) are EXCLUDED here: Canva's MCP only
+        // allowlists loopback redirect URIs, so its DCR + PKCE + callback must
+        // run on the LOCAL backend. They fall through to the generic connectMCP
+        // path below, which hits the local /connect route (it returns the
+        // auth_required authUrl after doing DCR against a loopback redirect).
+        if ((mcp.authType === 'oauth' || mcp.authType === 'custom_oauth') && !mcp.localOnly) {
           const { data } = await hostedApi.get(`/api/mcp/${mcp.id}/oauth/start`);
           if (!data?.authUrl) {
             throw new Error('Hosted backend did not return an OAuth URL');
