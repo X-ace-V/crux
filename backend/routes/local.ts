@@ -57,7 +57,7 @@ import {
   recheckGoogleCapabilitiesRoute,
   googleOauthStartRoute,
 } from './mcp/mcp.js';
-import { mcpOAuthCallbackRoute } from './mcp/oauthFlows.js';
+import { mcpOAuthCallbackRoute, opencodeOAuthCallbackRoute } from './mcp/oauthFlows.js';
 import {
   getAllSkillsRoute,
   getSkillContentRoute,
@@ -199,6 +199,12 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   // hosted `/api/mcp/oauth/callback` (which still handles GitHub) so the
   // combined dev process doesn't see a duplicate-route error.
   fastify.get('/api/mcp/google/oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, mcpOAuthCallbackRoute);
+
+  // localOnly opencode_oauth callback (Canva) — terminates here because Canva
+  // only allowlists loopback redirect URIs. Distinct path from the hosted
+  // `/api/mcp/opencode-oauth/callback` so the unified dev process doesn't see a
+  // duplicate-route error. Pairs with getOAuthCallbackUrl() in oauthFlows.ts.
+  fastify.get('/api/mcp/opencode-oauth/local-callback', { config: { rateLimit: rl('unauthenticated') } }, opencodeOAuthCallbackRoute);
 
   // Connect/disconnect (plus menu — actually loads/unloads tools, one at a time)
   fastify.post('/api/mcp/:id/connect', { config: { rateLimit: rl('write') } }, connectMCPRoute);

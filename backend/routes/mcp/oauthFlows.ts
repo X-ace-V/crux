@@ -10,6 +10,7 @@ import { getMCPAuthConfig, generateCustomOAuthUrl, exchangeCodeForToken, saveGoo
 import { runPreflightAfterConnect } from './googleByok.js';
 import { authSuccessRedirect, authErrorRedirect } from '../../utils/authPages.js';
 import { getPublicBackendUrl } from '../../utils/publicBackendUrl.js';
+import { getLocalBackendUrl } from '../../utils/localBackendUrl.js';
 import {
   log,
   OAUTH_FLOW_TTL_MS,
@@ -85,7 +86,21 @@ export function generatePKCE(): { codeVerifier: string; codeChallenge: string } 
   return { codeVerifier, codeChallenge };
 }
 
-export function getOAuthCallbackUrl(): string {
+export function getOAuthCallbackUrl(mcpId?: string): string {
+  // localOnly opencode_oauth providers (Canva) only allowlist *loopback*
+  // redirect URIs — our public hosted callback (api.crux.org.in) is rejected
+  // with "Invalid redirect URI. It must be from an allowed host." So their
+  // callback terminates on the LOCAL backend's loopback address instead. The
+  // DCR + PKCE state for these is created in this same local process (the
+  // /connect route), so the loopback callback can resolve it.
+  //
+  // Distinct path (`local-callback`) so it doesn't collide with the hosted
+  // `/opencode-oauth/callback` when BOTH route groups register in the unified
+  // dev process (CRUX_RUNTIME unset) — same reason the Google BYOK callback
+  // uses its own path. See routes/local.ts.
+  if (mcpId && getMCPAuthConfig(mcpId)?.localOnly) {
+    return `${getLocalBackendUrl()}/api/mcp/opencode-oauth/local-callback`;
+  }
   return `${getPublicBackendUrl()}/api/mcp/opencode-oauth/callback`;
 }
 
@@ -128,7 +143,7 @@ export const mcpOAuthStartRoute = async (
   // opencode_oauth: discover endpoints via DCR, then PKCE authorize
   try {
     const metadata = await fetchOAuthMetadata(config.url!);
-    const redirectUri = getOAuthCallbackUrl();
+    const redirectUri = getOAuthCallbackUrl(id);
     const dcr = await performDCR(metadata.registration_endpoint, redirectUri, config.name);
     const { codeVerifier, codeChallenge } = generatePKCE();
     const stateNonce = crypto.randomBytes(16).toString('hex');

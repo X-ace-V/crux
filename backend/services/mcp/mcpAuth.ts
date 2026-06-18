@@ -69,6 +69,14 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     name: 'Canva',
     url: 'https://mcp.canva.com/mcp',
     authType: 'opencode_oauth',
+    // Canva's MCP OAuth only allowlists loopback redirect URIs (localhost is
+    // auto-approved); our public hosted callback (api.crux.org.in) is rejected
+    // with "Invalid redirect URI. It must be from an allowed host." So Canva's
+    // DCR + PKCE + callback all run on the LOCAL backend's loopback address
+    // (see getOAuthCallbackUrl). That ties the token + session to the user's
+    // machine, so the cloud device can't use Canva — localOnly keeps it off
+    // cloud, same as chrome/computer-use.
+    localOnly: true,
   },
   {
     id: 'excalidraw',

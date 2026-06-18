@@ -151,7 +151,7 @@ export const connectMCPRoute = async (
       // Same as custom_oauth above — initiate here to get the Electron userId
       try {
         const metadata = await fetchOAuthMetadata(config.url!);
-        const redirectUri = getOAuthCallbackUrl();
+        const redirectUri = getOAuthCallbackUrl(id);
         const dcr = await performDCR(metadata.registration_endpoint, redirectUri, config.name);
         const { codeVerifier, codeChallenge } = generatePKCE();
         const stateNonce = crypto.randomBytes(16).toString('hex');
