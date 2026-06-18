@@ -203,6 +203,12 @@ esbuild.build({
     'better-sqlite3',
     'ffprobe-static',
     'sharp', // transitive from some image lib if pulled
+    // esbuild spawns its own native binary (@esbuild/<platform>) located by a
+    // relative path from esbuild's own files. Bundling esbuild into server.cjs
+    // breaks that path → the Remotion local compiler (services/mcp/remotionProxy.ts)
+    // fails at runtime with "esbuild JavaScript API cannot be bundled". Keep it
+    // external and ship esbuild + @esbuild/<platform> via extraResources.
+    'esbuild',
   ],
   // Bake the RS256 PUBLIC key into the bundle so the shipped local backend can
   // verify hosted-signed JWTs without requiring an env var on the user's PC.
