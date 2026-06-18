@@ -36,7 +36,6 @@ const outLoader = path.join(distDir, 'start.cjs');
 // loaders are emitted by the backend's esbuild configs.
 const MCP_BUNDLES = [
   path.join(backendDir, 'google-workspace', 'dist', 'index.cjs'),
-  path.join(backendDir, 'computer-use', 'dist', 'index.cjs'),
 ];
 
 // ── Inner mode: runs under electron-as-node, does the actual compile ──

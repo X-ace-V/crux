@@ -113,22 +113,6 @@
       {
         "from": "../../opencode-cowork/backend/node_modules/@img/colour",
         "to": "backend/node_modules/@img/colour"
-      },
-      {
-        "from": "../../opencode-cowork/backend/computer-use/dist",
-        "to": "computer-use/dist",
-        "filter": [
-          "start.cjs",
-          "index.jsc"
-        ]
-      },
-      {
-        "from": "../../opencode-cowork/backend/node_modules/bindings",
-        "to": "computer-use/node_modules/bindings"
-      },
-      {
-        "from": "../../opencode-cowork/backend/node_modules/file-uri-to-path",
-        "to": "computer-use/node_modules/file-uri-to-path"
       }
     ],
     "protocols": [
@@ -195,8 +179,11 @@
           "to": "backend/node_modules/@img/sharp-libvips-darwin-arm64"
         },
         {
-          "from": "../../opencode-cowork/backend/node_modules/@nut-tree-fork/libnut-darwin",
-          "to": "computer-use/node_modules/@nut-tree-fork/libnut-darwin"
+          "from": "../../opencode-cowork/backend/node_modules/@qwen-code/open-computer-use/dist",
+          "to": "computer-use/ocu/dist",
+          "filter": [
+            "Open Computer Use.app/**"
+          ]
         }
       ]
     },
@@ -232,8 +219,11 @@
           "to": "backend/node_modules/@img/sharp-win32-x64"
         },
         {
-          "from": "../../opencode-cowork/backend/node_modules/@nut-tree-fork/libnut-win32",
-          "to": "computer-use/node_modules/@nut-tree-fork/libnut-win32"
+          "from": "../../opencode-cowork/backend/node_modules/@qwen-code/open-computer-use/dist",
+          "to": "computer-use/ocu/dist",
+          "filter": [
+            "windows/**"
+          ]
         }
       ]
     },
