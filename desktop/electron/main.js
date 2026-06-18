@@ -1317,7 +1317,22 @@ ipcMain.on('set-glass-mode', (_, enabled) => {
       // renders regardless of the user's macOS Light/Dark setting; restore to
       // 'system' on exit so 'Auto' color mode tracks the OS again.
       nativeTheme.themeSource = enabled ? 'dark' : 'system';
-      mainWindow.setVibrancy(enabled ? 'sidebar' : null);
+      // setVibrancy samples the window's effective appearance at call time, so
+      // applying it in the same tick we flip themeSource frosts the OLD (light)
+      // appearance under a Light macOS theme — the washout bug. Null it, then
+      // re-apply on the next tick once the dark appearance has propagated so the
+      // NSVisualEffectView rebuilds DARK regardless of the system Light/Dark
+      // setting. This is what makes Glass look identical in both system themes.
+      mainWindow.setVibrancy(null);
+      if (enabled) {
+        const pinDarkFrost = () => {
+          try { mainWindow?.setVibrancy('sidebar'); } catch { /* window gone */ }
+        };
+        setImmediate(pinDarkFrost);
+        // Second pass: covers slower appearance propagation on some macOS
+        // versions where the next-tick re-apply still samples light.
+        setTimeout(pinDarkFrost, 120);
+      }
     }
   } catch (err) {
     console.warn('[glass] setGlassMode failed:', err?.message || err);

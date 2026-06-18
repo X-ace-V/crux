@@ -767,6 +767,11 @@ html.dark .auth-page ::selection,
    inline styles applied before Glass was toggled on can't win. */
 
 html.glass {
+  /* Transparent so the OS frosted material shows through — the dark frost is
+     pinned natively (main.js setGlassMode forces nativeTheme dark + rebuilds
+     the vibrancy view), so Glass renders the SAME dark frost whether macOS is
+     in Light or Dark mode. Do NOT tint this dark here: that would darken the
+     (already-perfect) dark-system look and break the "identical in both" goal. */
   background: transparent;
 
   /* Surfaces — sidebar matches the page so the whole shell reads as one
