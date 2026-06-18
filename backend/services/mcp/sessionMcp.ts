@@ -170,6 +170,18 @@ export async function connectMcpIfNeeded(sessionState: SessionState, mcpId: stri
       if (accessToken) {
         mcpAddConfig.headers = { Authorization: `Bearer ${accessToken}` };
       }
+    } else if (authConfig.authType === 'mcp_url' && !isLocal && userId) {
+      // mcp_url connectors (Framer) store their real, user-pasted URL in saved
+      // credentials — NOT in the static config (Framer's authConfig has no url).
+      // Without this, mcpAddConfig.url is undefined, so opencode registers a
+      // remote MCP with no endpoint: the transport "connects" but zero tools
+      // register and the agent is told Framer is connected yet has no callable
+      // mcp_framer_* tools. Mirrors the Framer branch in connectorLifecycle.ts.
+      mcpAddConfig.oauth = false;
+      const { getConnectorAuthData } = await import('./connectors.js');
+      const authData = await getConnectorAuthData(userId, mcpId);
+      const credUrl = authData?.credentials?.mcpUrl as string | undefined;
+      if (credUrl) mcpAddConfig.url = credUrl;
     } else if (!isLocal) {
       // `oauth` is only valid on REMOTE mcp configs — opencode rejects a local
       // add that carries it (the add fails silently → connect resolves true but
