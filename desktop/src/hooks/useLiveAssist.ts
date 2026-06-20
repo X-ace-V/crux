@@ -244,6 +244,8 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   // dropped so the voice can't resume after the user talked over it).
   const isTtsPlayingRef = useRef(false);
   const currentTtsTurnRef = useRef<string | null>(null);
+  // Pending per-segment reveal timers for an in-flight synced walkthrough.
+  const walkthroughTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const interruptedTtsTurnRef = useRef<string | null>(null);
   const getPlayer = useCallback((): TtsPlayer => {
     if (!playerRef.current) {
@@ -584,13 +586,53 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
           displayId: ev.displayId,
           items: ev.items,
           ttlMs: ev.ttlMs,
+          guide: ev.guide,
+          paceTotalMs: ev.paceTotalMs,
         };
         lastAnnotationsRef.current = { payload, shownAt: Date.now() };
         setIsMarkingScreen(false); // marks are visible — indicator's job is done
         try { (window as any).electronAPI?.liveAnnotations?.show?.(payload); } catch { /* ignore */ }
         break;
       }
+      case 'walkthrough': {
+        const segments = ev.segments;
+        if (segments.length === 0) break;
+        // New performance — drop any pending reveals from a prior one.
+        walkthroughTimersRef.current.forEach(clearTimeout);
+        walkthroughTimersRef.current = [];
+        setIsMarkingScreen(false);
+        const player = getPlayer();
+        let cumulative: AnnotationsPayload['items'] = [];
+        let offsetMs = 0;
+        segments.forEach((seg) => {
+          cumulative = cumulative.concat(seg.primitives);
+          const snapshot = cumulative.slice();
+          // Reveal this segment's cumulative marks when its narration starts —
+          // the cursor (driven mode) flies to the newest one.
+          const timer = setTimeout(() => {
+            const payload: AnnotationsPayload = {
+              turnId: ev.turnId,
+              displayId: ev.displayId,
+              items: snapshot,
+              ttlMs: 0,
+              guide: true,
+              driven: true,
+            };
+            lastAnnotationsRef.current = { payload, shownAt: Date.now() };
+            try { (window as any).electronAPI?.liveAnnotations?.show?.(payload); } catch { /* ignore */ }
+          }, offsetMs);
+          walkthroughTimersRef.current.push(timer);
+          if (seg.audioBase64) {
+            const rate = Number((seg.mime.match(/rate=(\d+)/) || [])[1] || 24000);
+            player.enqueuePcm(seg.audioBase64, rate);
+          }
+          offsetMs += seg.ms;
+        });
+        break;
+      }
       case 'annotations-clear':
+        walkthroughTimersRef.current.forEach(clearTimeout);
+        walkthroughTimersRef.current = [];
         clearAnnotations();
         break;
       case 'verify-request':

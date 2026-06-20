@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import rough from 'roughjs';
 import {
   primitiveToRough,
@@ -9,6 +9,7 @@ import {
   type RenderedPrimitive,
 } from './lib/annotationRender';
 import excalifontUrl from './assets/Excalifont-Regular.woff2';
+import LiveCursor from './components/annotation/LiveCursor';
 
 /**
  * Standalone React tree for the Live Assist annotation window — a full-screen
@@ -19,6 +20,9 @@ import excalifontUrl from './assets/Excalifont-Regular.woff2';
  */
 
 const DRAW_ANIM_MS = 700;
+// Ink-draw duration when a mark is traced by the cursor — matches LiveCursor's
+// TRACE_MS so the stroke is drawn ON as the pointer moves along it.
+const TRACE_DRAW_MS = 1750;
 
 function AnnotationApp() {
   const [payload, setPayload] = useState<AnnotationsPayload | null>(null);
@@ -78,6 +82,25 @@ function AnnotationApp() {
     });
   }, [payload, size, generator]);
 
+  // Tracing reveal: for grounded marks (not the dormant driven walkthrough),
+  // each mark stays hidden until the CURSOR reaches it, so it's drawn-on, never
+  // popped-in. Free-form sketches and driven payloads show their whole set.
+  //
+  // The reveal index is tagged with the turn it belongs to: a fresh turn's marks
+  // count as un-revealed until its own cursor reveals them, so a new payload can
+  // never flash the old turn's reveal index before the cursor starts.
+  const traceReveal = !!payload?.guide && !payload?.driven;
+  const turnIdRef = useRef(payload?.turnId);
+  turnIdRef.current = payload?.turnId;
+  const [reveal, setReveal] = useState<{ turn?: string; idx: number }>({ idx: -1 });
+  const revealThrough = useCallback((through: number) => {
+    setReveal((prev) => {
+      const turn = turnIdRef.current;
+      return prev.turn === turn ? { turn, idx: Math.max(prev.idx, through) } : { turn, idx: through };
+    });
+  }, []);
+  const activeItem = reveal.turn === payload?.turnId ? reveal.idx : -1;
+
   return (
     <>
       <style>{`
@@ -115,7 +138,10 @@ function AnnotationApp() {
             style={{ position: 'absolute', inset: 0, filter: `drop-shadow(0 0 5px ${DEFAULT_COLOR}33)` }}
           >
             {rendered.map((rp, i) => {
-              const delay = `${Math.min(i * 130, 1300)}ms`;
+              if (traceReveal && i > activeItem) return null;
+              const delay = traceReveal ? '0ms' : `${Math.min(i * 130, 1300)}ms`;
+              // When traced, the ink draws over the cursor's trace duration.
+              const drawDuration = traceReveal ? `${TRACE_DRAW_MS}ms` : undefined;
               return (
                 <g key={`${payload.turnId}-${i}`}>
                   {rp.drawables.map((drawable, di) =>
@@ -130,7 +156,7 @@ function AnnotationApp() {
                         strokeLinejoin="round"
                         pathLength={1}
                         className="la-anno-draw"
-                        style={{ animationDelay: delay }}
+                        style={{ animationDelay: delay, ...(drawDuration ? { animationDuration: drawDuration } : {}) }}
                       />
                     )),
                   )}
@@ -156,6 +182,18 @@ function AnnotationApp() {
                 </g>
               );
             })}
+            {payload.guide && (
+              <LiveCursor
+                key={payload.turnId}
+                items={payload.items}
+                width={size.w}
+                height={size.h}
+                color={DEFAULT_COLOR}
+                paceTotalMs={payload.paceTotalMs}
+                driven={payload.driven}
+                onStep={revealThrough}
+              />
+            )}
           </svg>
         )}
       </div>

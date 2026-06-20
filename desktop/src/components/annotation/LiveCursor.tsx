@@ -1,0 +1,250 @@
+import { useEffect, useMemo, useRef } from 'react';
+import {
+  cursorStops,
+  outlineFor,
+  pointAlong,
+  entryPoint,
+  quadPoint,
+  easeInOutCubic,
+  type CursorStop,
+} from '../../lib/annotationCursor';
+import { mapX, mapY, type AnnotationPrimitive } from '../../lib/annotationRender';
+
+/**
+ * The Live Assist guide cursor. Two modes:
+ *
+ *  - DEFAULT (tracing): the cursor DRAWS each mark — it glides to a shape, then
+ *    traces along its border (ellipse perimeter, rect edges, the arrow/line)
+ *    while the ink follows, so marks are never "magically" there. It reveals
+ *    one mark at a time (via onStep) at an unhurried, explain-it pace.
+ *
+ *  - DRIVEN (synced walkthrough, currently dormant): each update adds a mark and
+ *    the cursor flies to the newest one — the conductor sequences it to audio.
+ *
+ * rAF over SVG transforms, no per-frame React render. Renders inside the
+ * annotation <svg>, whose viewBox is 1:1 with pixels, so coords are raw.
+ */
+
+// Tracing pace — deliberately unhurried, like someone explaining at a board.
+const TRAVEL_MS = 950; // glide to the next shape (slow, not snappy)
+const TRACE_MS = 1750; // draw along the border (ink follows)
+const LABEL_MOVE_MS = 700; // glide to the label spot so it isn't placed from thin air
+const HOLD_MS = 850; // pause on it after drawing
+const FADE_MS = 550;
+
+// Driven-mode timing (dormant walkthrough path).
+const DRIVEN_TRAVEL_MS = 700;
+const DRIVEN_DWELL_MS = 1300;
+
+interface TraceStep {
+  /** Pixel polyline the cursor traces to draw this shape. */
+  outline: CursorStop[];
+  /** Item index of the shape — revealed as the cursor traces it. */
+  shapeIdx: number;
+  /** The shape's label, placed after tracing — the cursor glides to it so it
+   *  doesn't appear from thin air. */
+  label?: { point: CursorStop; idx: number };
+}
+
+interface LiveCursorProps {
+  items: AnnotationPrimitive[];
+  width: number;
+  height: number;
+  color: string;
+  /** Fired as the cursor STARTS drawing a step, with the item index to reveal
+   *  through — so the caller draws each mark exactly as the cursor traces it. */
+  onStep?: (revealThroughIndex: number) => void;
+  /** Estimated narration speaking time (ms) — reserved for driven pacing. */
+  paceTotalMs?: number;
+  /** Synced-walkthrough mode (dormant): fly to the newest mark per update. */
+  driven?: boolean;
+}
+
+function LiveCursor({ items, width, height, color, onStep, driven }: LiveCursorProps) {
+  // Tracing steps: one per shape. A following text primitive becomes that
+  // shape's label (a spot the cursor visits to "place" it).
+  const steps = useMemo<TraceStep[]>(() => {
+    const out: TraceStep[] = [];
+    items.forEach((prim, i) => {
+      const outline = outlineFor(prim, width, height);
+      if (outline && outline.length > 0) {
+        out.push({ outline, shapeIdx: i });
+      } else if (prim.kind === 'text' && out.length > 0 && !out[out.length - 1].label) {
+        out[out.length - 1].label = {
+          point: { x: mapX(prim.x, width), y: mapY(prim.y, height) },
+          idx: i,
+        };
+      }
+    });
+    return out;
+  }, [items, width, height]);
+  const stepsRef = useRef(steps);
+  stepsRef.current = steps;
+
+  const stops = useMemo(() => cursorStops(items, width, height), [items, width, height]);
+  const stopsRef = useRef(stops);
+  stopsRef.current = stops;
+
+  const onStepRef = useRef(onStep);
+  onStepRef.current = onStep;
+  // Driven mode carries the cursor's position across segment updates.
+  const lastPosRef = useRef<CursorStop | null>(null);
+
+  const groupRef = useRef<SVGGElement>(null);
+  const ringRef = useRef<SVGCircleElement>(null);
+
+  // ── Driven (dormant walkthrough): fly to the newest mark, pulse, rest ──
+  useEffect(() => {
+    if (!driven) return;
+    const count = stops.length;
+    if (count === 0) return;
+    const group = groupRef.current;
+    const ring = ringRef.current;
+    let raf = 0;
+    let startTs = 0;
+    const posOf = (idx: number): CursorStop => {
+      const live = stopsRef.current;
+      if (live.length === 0) return { x: width / 2, y: height / 2 };
+      if (idx < 0) return entryPoint(live[0], width, height);
+      return live[Math.min(idx, live.length - 1)];
+    };
+    const from = lastPosRef.current ?? posOf(-1);
+    const frame = (ts: number) => {
+      if (!startTs) startTs = ts;
+      const elapsed = ts - startTs;
+      const target = posOf(count - 1);
+      let pos: CursorStop;
+      let ringProgress = -1;
+      if (elapsed < DRIVEN_TRAVEL_MS) {
+        pos = quadPoint(from, target, easeInOutCubic(elapsed / DRIVEN_TRAVEL_MS));
+      } else {
+        pos = target;
+        const dwelt = elapsed - DRIVEN_TRAVEL_MS;
+        if (dwelt < DRIVEN_DWELL_MS) ringProgress = dwelt / DRIVEN_DWELL_MS;
+      }
+      lastPosRef.current = pos;
+      if (group) { group.style.transform = `translate(${pos.x}px, ${pos.y}px)`; group.style.opacity = '1'; }
+      if (ring) {
+        if (ringProgress >= 0) {
+          const r = easeInOutCubic(ringProgress);
+          ring.style.opacity = String((1 - r) * 0.85);
+          ring.style.transform = `scale(${0.45 + r * 1.15})`;
+        } else { ring.style.opacity = '0'; }
+      }
+      if (elapsed < DRIVEN_TRAVEL_MS + DRIVEN_DWELL_MS) raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [driven, stops.length, width, height]);
+
+  // ── Tracing (default): draw each mark by tracing its border, then glide to
+  // its label and place it — in order, unhurried ──
+  useEffect(() => {
+    if (driven) return;
+    const stepsNow = stepsRef.current;
+    const count = stepsNow.length;
+    if (count === 0) return;
+    const group = groupRef.current;
+    const ring = ringRef.current;
+    let raf = 0;
+    let startTs = 0;
+    let revealedIdx = -1;
+
+    // Phase timeline: each step is travel → trace → (label glide) → hold.
+    // Structure (which steps have labels) is fixed here; positions read live.
+    type Phase = { kind: 'travel' | 'trace' | 'label' | 'hold'; k: number; start: number; end: number };
+    const phases: Phase[] = [];
+    let t = 0;
+    stepsNow.forEach((s, k) => {
+      phases.push({ kind: 'travel', k, start: t, end: t + TRAVEL_MS }); t += TRAVEL_MS;
+      phases.push({ kind: 'trace', k, start: t, end: t + TRACE_MS }); t += TRACE_MS;
+      if (s.label) { phases.push({ kind: 'label', k, start: t, end: t + LABEL_MOVE_MS }); t += LABEL_MOVE_MS; }
+      phases.push({ kind: 'hold', k, start: t, end: t + HOLD_MS }); t += HOLD_MS;
+    });
+    const total = t;
+
+    const stepOf = (k: number): TraceStep => stepsRef.current[k] ?? stepsNow[k];
+    const outlineOf = (k: number) => stepOf(k).outline;
+    const finalOf = (k: number): CursorStop => stepOf(k).label?.point ?? outlineOf(k)[outlineOf(k).length - 1];
+    const entry = entryPoint(outlineOf(0)[0], width, height);
+    const reveal = (idx: number) => { if (idx > revealedIdx) { revealedIdx = idx; onStepRef.current?.(idx); } };
+
+    const frame = (ts: number) => {
+      if (!startTs) startTs = ts;
+      const elapsed = ts - startTs;
+
+      let pos: CursorStop = finalOf(count - 1);
+      let ringProgress = -1;
+      for (const ph of phases) {
+        if (elapsed > ph.end) continue;
+        const local = Math.min(1, Math.max(0, (elapsed - ph.start) / (ph.end - ph.start)));
+        const prevEnd = ph.k === 0 ? entry : finalOf(ph.k - 1);
+        const outline = outlineOf(ph.k);
+        if (ph.kind === 'travel') {
+          pos = quadPoint(prevEnd, outline[0], easeInOutCubic(local));
+        } else if (ph.kind === 'trace') {
+          reveal(stepOf(ph.k).shapeIdx);
+          pos = pointAlong(outline, local);
+        } else if (ph.kind === 'label') {
+          const lp = stepOf(ph.k).label;
+          if (lp) reveal(lp.idx);
+          pos = lp ? quadPoint(outline[outline.length - 1], lp.point, easeInOutCubic(local)) : outline[outline.length - 1];
+        } else {
+          pos = finalOf(ph.k);
+          ringProgress = local;
+        }
+        break;
+      }
+
+      const opacity = elapsed > total ? Math.max(0, 1 - (elapsed - total) / FADE_MS) : 1;
+      if (group) { group.style.transform = `translate(${pos.x}px, ${pos.y}px)`; group.style.opacity = String(opacity); }
+      if (ring) {
+        if (ringProgress >= 0 && ringProgress <= 1) {
+          const r = easeInOutCubic(ringProgress);
+          ring.style.opacity = String((1 - r) * 0.8);
+          ring.style.transform = `scale(${0.5 + r})`;
+        } else { ring.style.opacity = '0'; }
+      }
+      if (elapsed <= total + FADE_MS) raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [driven, steps.length, width, height]);
+
+  const active = driven ? stops.length > 0 : steps.length > 0;
+  if (!active) return null;
+  const start = driven ? stops[0] : steps[0].outline[0];
+  const initialEntry = entryPoint(start, width, height);
+
+  return (
+    <g
+      ref={groupRef}
+      style={{
+        transform: `translate(${initialEntry.x}px, ${initialEntry.y}px)`,
+        willChange: 'transform, opacity',
+      }}
+    >
+      <circle
+        ref={ringRef}
+        cx={0}
+        cy={0}
+        r={24}
+        fill="none"
+        stroke={color}
+        strokeWidth={3}
+        style={{ transformBox: 'fill-box', transformOrigin: 'center', opacity: 0 }}
+      />
+      {/* macOS-style arrow pointer; hotspot (tip) sits exactly at (0,0). */}
+      <path
+        d="M0 0 L0 17.5 L4.6 13.4 L7.6 19.8 L10.3 18.5 L7.3 12.2 L13 12 Z"
+        fill="#ffffff"
+        stroke="#1a1a1a"
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+        style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.45))' }}
+      />
+    </g>
+  );
+}
+
+export default LiveCursor;

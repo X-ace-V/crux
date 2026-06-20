@@ -18,6 +18,17 @@ export interface LiveAssistHistoryMessage {
   timestamp: string;
 }
 
+/** One step of a synced walkthrough: spoken audio + the marks it reveals. */
+export interface WalkthroughSegment {
+  text: string;
+  primitives: AnnotationPrimitive[];
+  /** base64 linear16 PCM for this segment's narration (empty = no audio). */
+  audioBase64: string;
+  mime: string;
+  /** Playback duration in ms (drives when the next segment's mark fires). */
+  ms: number;
+}
+
 export type LiveAssistEvent =
   | { type: 'state'; state: 'idle' | 'connecting' | 'listening' | 'reconnecting' | 'stopped' | 'thinking' }
   | { type: 'transcript'; stream: 'mic' | 'sys'; text: string; durationMs: number; endedAt: number }
@@ -36,7 +47,10 @@ export type LiveAssistEvent =
   | { type: 'retrying'; attempt: number; maxAttempts: number; nextWaitMs: number }
   | { type: 'vad'; active: boolean }
   // On-screen annotations (always full-replace; a correction round re-sends the set)
-  | { type: 'annotations'; turnId: string; displayId?: string; items: AnnotationPrimitive[]; ttlMs: number }
+  | { type: 'annotations'; turnId: string; displayId?: string; items: AnnotationPrimitive[]; ttlMs: number; guide?: boolean; paceTotalMs?: number }
+  // Synced walkthrough: ordered segments the overlay plays one at a time —
+  // each carries its spoken audio + the marks revealed once that audio plays.
+  | { type: 'walkthrough'; turnId: string; displayId?: string; segments: WalkthroughSegment[] }
   | { type: 'annotations-clear' }
   // Backend wants a fresh capture with the current marks composited onto it
   | { type: 'verify-request'; turnId: string }
@@ -445,6 +459,23 @@ export class LiveAssistClient {
           displayId: typeof msg.displayId === 'string' ? msg.displayId : undefined,
           items: msg.items as AnnotationPrimitive[],
           ttlMs: Number(msg.ttlMs || 60_000),
+          guide: msg.guide === true,
+          paceTotalMs: typeof msg.paceTotalMs === 'number' ? msg.paceTotalMs : undefined,
+        });
+        break;
+      case 'walkthrough':
+        if (!Array.isArray(msg.segments)) break;
+        this.emit({
+          type: 'walkthrough',
+          turnId: String(msg.turnId || ''),
+          displayId: typeof msg.displayId === 'string' ? msg.displayId : undefined,
+          segments: (msg.segments as any[]).map((s) => ({
+            text: String(s?.text || ''),
+            primitives: Array.isArray(s?.primitives) ? (s.primitives as AnnotationPrimitive[]) : [],
+            audioBase64: String(s?.audioBase64 || ''),
+            mime: String(s?.mime || ''),
+            ms: Number(s?.ms || 0),
+          })),
         });
         break;
       case 'annotations-clear':

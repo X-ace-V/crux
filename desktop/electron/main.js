@@ -146,6 +146,14 @@ const __dirname = path.dirname(__filename);
 const isDev = !app.isPackaged;
 const isMac = process.platform === 'darwin';
 
+// Overlay + annotation windows are hidden from screen capture via
+// setContentProtection so Live Assist's grounding screenshots AND the 1fps
+// stream never include the Crux panel. Otherwise the panel occludes the very UI
+// the model is trying to locate (the right-side controls under it), and those
+// marks drift off-screen. ON by default (the original behavior); set
+// CRUX_SHOW_OVERLAY=1 to disable it when recording demo videos of the overlay.
+const overlayContentProtection = process.env.CRUX_SHOW_OVERLAY !== '1';
+
 // Backend lifecycle state. Renderer reads `backendPort` via IPC (wired in C8).
 let backendPort = null;
 let backendStartError = null;
@@ -920,7 +928,7 @@ function createOverlayWindow() {
   // Keep the overlay hidden from screenshots/screen recording. Deactivation
   // cleanup stops capture-heavy modes before hide/show transitions so the
   // protected full-screen transparent window is less likely to get stuck.
-  overlayWindow.setContentProtection(true);
+  overlayWindow.setContentProtection(overlayContentProtection);
 
   // Self-heal: if the overlay's renderer dies (OOM/GPU kill under load) the
   // BrowserWindow stays "alive" (isDestroyed()===false) but blank/black and
@@ -1004,8 +1012,10 @@ function ensureAnnotationWindow(display) {
   });
   // Pure visual layer — every click falls through to whatever is underneath.
   annotationWindow.setIgnoreMouseEvents(true);
-  annotationWindow.setAlwaysOnTop(true, 'screen-saver');
-  annotationWindow.setContentProtection(true);
+  // One level ABOVE the overlay panel (also screen-saver) so marks drawn on
+  // controls sitting under the panel render on top of it, not hidden behind.
+  annotationWindow.setAlwaysOnTop(true, 'screen-saver', 1);
+  annotationWindow.setContentProtection(overlayContentProtection);
   if (process.platform === 'darwin') {
     try { annotationWindow.setHiddenInMissionControl(true); } catch { /* older macOS */ }
     try { annotationWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch { /* ignore */ }
@@ -1550,6 +1560,8 @@ ipcMain.on('live-annotations:show', (event, payload) => {
     try {
       win.webContents.send('live-annotations:render', payload);
       win.showInactive();
+      // Keep marks above the overlay panel even if it re-asserted its level.
+      win.moveTop();
     } catch { /* ignore */ }
   };
   if (win.webContents.isLoading()) win.webContents.once('did-finish-load', deliver);
@@ -1587,19 +1599,30 @@ function classifyCaptureFailure(transientCode) {
 // desktopCapturer's display_id matches the string form of screen API's id.
 // displayId rides along so on-screen annotations grounded against this frame
 // render onto the same monitor it was captured from.
+// Hide Crux's own overlay + annotation windows from THIS capture so grounding
+// sees the user's real screen, not our panel sitting on top of the target.
+// Content protection only affects screen capture — the user still sees the
+// windows. Restored right after; a recording only misses Crux for this instant.
 async function captureActiveDisplayFrame(thumbnailSize, jpegQuality) {
   const cursor = screen.getCursorScreenPoint();
   const activeDisplay = screen.getDisplayNearestPoint(cursor);
-  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize });
-  if (sources.length === 0) return classifyCaptureFailure('no-sources');
-  const matched = sources.find((s) => String(s.display_id) === String(activeDisplay.id));
-  const chosen = matched ?? sources[0];
-  if (chosen.thumbnail.isEmpty()) return classifyCaptureFailure('empty-thumbnail');
-  const jpegBuffer = chosen.thumbnail.toJPEG(jpegQuality);
-  return {
-    dataUrl: `data:image/jpeg;base64,${jpegBuffer.toString('base64')}`,
-    displayId: String(chosen.display_id || activeDisplay.id),
-  };
+  const cruxWins = [overlayWindow, annotationWindow].filter((w) => w && !w.isDestroyed());
+  for (const w of cruxWins) { try { w.setContentProtection(true); } catch { /* ignore */ } }
+  if (cruxWins.length) await new Promise((r) => setTimeout(r, 60)); // let the flag take effect
+  try {
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize });
+    if (sources.length === 0) return classifyCaptureFailure('no-sources');
+    const matched = sources.find((s) => String(s.display_id) === String(activeDisplay.id));
+    const chosen = matched ?? sources[0];
+    if (chosen.thumbnail.isEmpty()) return classifyCaptureFailure('empty-thumbnail');
+    const jpegBuffer = chosen.thumbnail.toJPEG(jpegQuality);
+    return {
+      dataUrl: `data:image/jpeg;base64,${jpegBuffer.toString('base64')}`,
+      displayId: String(chosen.display_id || activeDisplay.id),
+    };
+  } finally {
+    for (const w of cruxWins) { try { w.setContentProtection(overlayContentProtection); } catch { /* ignore */ } }
+  }
 }
 
 ipcMain.handle('live-assist:capture-frame', async () => {
@@ -1614,16 +1637,21 @@ ipcMain.handle('live-assist:capture-frame', async () => {
 // Full-resolution capture for the annotation grounding/verification passes.
 // The 1fps stream uses a 720p thumbnail to keep always-on costs down; locating
 // a small button needs the real pixels, so this is captured on demand only.
+//
+// The zoom-refine pass crops a small region out of THIS frame and re-grounds it
+// — so its sharpness ceilings refine accuracy. On a high-DPI display a 1920-wide
+// cap throws away half the native detail before the crop, blurring small targets
+// (DAW knobs, map labels). Capture at native width up to this bound instead;
+// the crop sent to the model stays well under any provider image limit.
+const HD_CAPTURE_MAX_WIDTH = 3840;
 ipcMain.handle('live-assist:capture-frame-hd', async () => {
   try {
     const cursor = screen.getCursorScreenPoint();
     const activeDisplay = screen.getDisplayNearestPoint(cursor);
     const scale = activeDisplay.scaleFactor || 1;
-    // Native pixel size, capped at 1920 wide — plenty for grounding, keeps
-    // the JPEG payload reasonable.
     const nativeW = Math.round(activeDisplay.size.width * scale);
     const nativeH = Math.round(activeDisplay.size.height * scale);
-    const w = Math.min(1920, nativeW);
+    const w = Math.min(HD_CAPTURE_MAX_WIDTH, nativeW);
     const h = Math.round(nativeH * (w / nativeW));
     return await captureActiveDisplayFrame({ width: w, height: h }, 80);
   } catch (err) {

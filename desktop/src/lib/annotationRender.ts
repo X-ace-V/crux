@@ -38,6 +38,16 @@ export interface AnnotationsPayload {
   displayId?: string;
   items: AnnotationPrimitive[];
   ttlMs: number;
+  /** Marks came from grounded ```annotate actions (real UI targets) — drive
+   *  the step-by-step guide cursor. Free-form ```draw sketches leave it off. */
+  guide?: boolean;
+  /** Estimated time (ms) the turn's narration takes to speak. The guide cursor
+   *  spreads its walk across this so it keeps pace with the voice. */
+  paceTotalMs?: number;
+  /** Synced-walkthrough mode: the conductor sends cumulative marks one segment
+   *  at a time, so the cursor just flies to the NEWEST mark instead of walking
+   *  the whole set on its own timer. */
+  driven?: boolean;
 }
 
 export const DEFAULT_COLOR = '#FF5C5C';
