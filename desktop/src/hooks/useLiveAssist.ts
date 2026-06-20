@@ -594,6 +594,8 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         try { (window as any).electronAPI?.liveAnnotations?.show?.(payload); } catch { /* ignore */ }
         break;
       }
+      // Synced-walkthrough conductor (plays segment audio, reveals marks in
+      // step). DORMANT — backend only sends this for [WALKTHROUGH] replies.
       case 'walkthrough': {
         const segments = ev.segments;
         if (segments.length === 0) break;
