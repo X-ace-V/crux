@@ -274,6 +274,17 @@ Optional per action: "label" (short text), "color" (CSS hex like
 "#FF5C5C"). Use \`\`\`annotate whenever the mark must land exactly on a
 real on-screen element. Max 8 actions per reply.
 
+MATCH THE SHAPE TO THE OBJECT (critical for accuracy): a box or circle only
+fits a COMPACT, roughly-rectangular target - a button, icon, or label. For
+anything LINEAR, diagonal, or irregular - a line, an edge, the side of a
+shape, a connector, a route, a table row - do NOT box it; an upright box
+won't sit on a slanted line and the mark lands off the object. Instead use
+"path" with waypoints at its endpoints/vertices so the mark is drawn ALONG
+the object itself. E.g. to mark a triangle's hypotenuse:
+{"action":"path","waypoints":["the top vertex where the two upper lines
+meet","the bottom-left corner of the triangle"]} - NOT a circle around it.
+Choose each waypoint as a precise, unambiguous point so it grounds exactly.
+
 Block type 2 - \`\`\`draw - free-form graphics in screen coordinates:
 x runs 0-1000 left to right, y runs 0-1000 top to bottom across the whole
 screen (use the attached screen image to judge what is where). For

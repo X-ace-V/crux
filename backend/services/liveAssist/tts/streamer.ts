@@ -53,12 +53,20 @@ export interface TtsTurnStreamerDeps {
  * aloud — fenced blocks are skipped upstream (see feed); inline code keeps
  * its content without the backticks.
  */
-const sanitizeForSpeech = (raw: string): string => {
+export const sanitizeForSpeech = (raw: string): string => {
   const text = raw
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')   // links → label
-    .replace(/`([^`]*)`/g, '$1')                 // inline code → content
-    .replace(/[*_~#>|]/g, ' ')                   // md decoration
-    .replace(/^\s*[-•]\s+/gm, ' ')               // list bullets
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')     // links → label
+    .replace(/`([^`]*)`/g, '$1')                   // inline code → content
+    // LaTeX/math markup the model sometimes emits — speak the meaning, never
+    // the symbols (otherwise the voice reads "dollar c caret two dollar").
+    .replace(/\\text\s*\{([^}]*)\}/g, '$1')        // \text{ ft } → ft
+    .replace(/\^\s*2\b/g, ' squared')              // c^2 → c squared
+    .replace(/\^\s*3\b/g, ' cubed')                // c^3 → c cubed
+    .replace(/\\times/g, ' times ')                // \times → times
+    .replace(/\\[a-zA-Z]+/g, ' ')                  // drop remaining \commands
+    .replace(/[$_^{}\\]/g, ' ')                    // leftover math punctuation
+    .replace(/[*~#>|]/g, ' ')                      // md decoration
+    .replace(/^\s*[-•]\s+/gm, ' ')                 // list bullets
     .replace(/\s+/g, ' ')
     .trim();
   // Nothing pronounceable left ("-" sentinel, bare punctuation) → skip.
@@ -211,13 +219,17 @@ export class TtsTurnStreamer {
       out.push(this.buf);
       this.buf = '';
     }
+    let spoke = false;
     for (const piece of out) {
       const clean = sanitizeForSpeech(piece);
       if (!clean) continue;
       this.wsSend({ type: 'Speak', text: clean + ' ' });
-      // Flush per piece → Aura synthesizes it NOW instead of buffering.
-      this.wsSend({ type: 'Flush' });
       this.firstChunkSent = true;
+      spoke = true;
     }
+    // ONE Flush per drain, not per sentence. Flushing per piece bursts when a
+    // buffered batch drains at once (the voice-hold release, or a fast model
+    // streaming many sentences) and trips Deepgram's EXCESSIVE_FLUSH limit.
+    if (spoke) this.wsSend({ type: 'Flush' });
   }
 }

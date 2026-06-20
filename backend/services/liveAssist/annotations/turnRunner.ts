@@ -27,7 +27,7 @@ import {
   type GroundTarget,
   type LlmUsage,
 } from './grounding.js';
-import { synthesizePlan } from './synthesize.js';
+import { synthesizePlan, type AnnotationCheck } from './synthesize.js';
 import type { DrawBlock } from './fenceFilter.js';
 
 // 0 = marks are persistent. They go away only when the user erases them,
@@ -38,8 +38,34 @@ export const ANNOTATION_TTL_MS = 0;
 // How long grounding waits for the renderer's full-resolution capture before
 // falling back to the (blurrier) cached stream frame.
 export const GROUND_FRAME_TIMEOUT_MS = 5_000;
+// Short grace the coarse pass gives the prefetched HD frame to land before
+// falling back to the stream frame. The prefetch starts when the ```annotate
+// fence OPENS, so the HD frame has usually arrived by the time the block closes
+// and this adds nothing; it only bites when a capture is slow — and a sharp
+// coarse box is worth ~1s there, since a wildly-off coarse box makes the zoom
+// crop miss the target entirely.
+export const COARSE_HD_WAIT_MS = 1_200;
 // How long verification waits for the renderer's composited screenshot.
 export const VERIFY_FRAME_TIMEOUT_MS = 10_000;
+// One verification pass. With a grounding-trained model (Gemini) the coarse +
+// refine boxes already land, so extra rounds mostly re-send marks that shift on
+// screen mid-explanation and reload the renderer that's playing audio (stutter).
+// Kept at 1 as a single safety-net correction; raise only for weak grounders.
+export const MAX_VERIFY_ROUNDS = 1;
+
+// Guide-cursor pacing: estimate how long the turn's narration takes to speak so
+// the renderer can spread the cursor walk across it (instead of zipping through
+// the marks in a few seconds while the voice is still on step one). ~15 chars/s
+// is a typical TTS rate; clamped so a one-liner still gets a calm walk and a
+// wall of text doesn't strand the cursor forever.
+const SPEECH_MS_PER_CHAR = 65;
+const PACE_MIN_MS = 2_000;
+const PACE_MAX_MS = 30_000;
+const estimateSpeechMs = (text: string): number => {
+  const chars = text.trim().length;
+  if (chars === 0) return 0;
+  return Math.min(PACE_MAX_MS, Math.max(PACE_MIN_MS, Math.round(chars * SPEECH_MS_PER_CHAR)));
+};
 
 /** A frame the renderer sent in response to a backend request. */
 export interface ClientFrame {
@@ -50,7 +76,7 @@ export interface ClientFrame {
 /** The subset of LiveAssistOutbound this runner emits (kept local to avoid a
  *  runtime import cycle with index.ts). */
 type RunnerOutbound =
-  | { type: 'annotations'; turnId: string; displayId?: string; items: AnnotationPrimitive[]; ttlMs: number }
+  | { type: 'annotations'; turnId: string; displayId?: string; items: AnnotationPrimitive[]; ttlMs: number; guide?: boolean; paceTotalMs?: number }
   | { type: 'annotations-clear' }
   | { type: 'verify-request'; turnId: string }
   | { type: 'ground-frame-request'; turnId: string }
@@ -67,6 +93,8 @@ export interface AnnotationTurnDeps {
   waitForClientFrame: (key: string, timeoutMs: number) => Promise<ClientFrame | null>;
   /** Session helper: meter an LLM call into session + lifetime cost. */
   addCost: (resolved: ResolvedProvider, usage: LlmUsage | null) => void;
+  /** The turn's visible (spoken) text so far — used to pace the guide cursor. */
+  getNarration: () => string;
   isClosed: () => boolean;
   log: { info: (msg: string) => void; warn: (msg: string, err?: unknown) => void };
 }
@@ -76,7 +104,7 @@ interface AnnoSlot {
   /** Grounded-slot bookkeeping, used by the correction round. */
   actions?: AnnotateAction[];
   boxesByAction?: (NormBox | undefined)[][];
-  checks?: { id: number; target: string; markDescription: string }[];
+  checks?: AnnotationCheck[];
 }
 
 export class AnnotationTurnRunner {
@@ -151,12 +179,19 @@ export class AnnotationTurnRunner {
     if (this.deps.isClosed()) return;
     const items = this.slots.flatMap((s) => s.items).slice(0, MAX_PRIMITIVES);
     if (items.length === 0) return;
+    // Grounded `annotate` slots carry `actions`; those marks land on real UI
+    // targets, so the renderer drives the step-by-step guide cursor over them.
+    // Free-form `draw` slots have no actions → no cursor.
+    const guide = this.slots.some((s) => (s.actions?.length ?? 0) > 0);
+    const paceTotalMs = guide ? estimateSpeechMs(this.deps.getNarration()) : 0;
     this.deps.send({
       type: 'annotations',
       turnId: this.deps.turnId,
       displayId: this.displayId,
       items,
       ttlMs: ANNOTATION_TTL_MS,
+      guide,
+      ...(paceTotalMs > 0 ? { paceTotalMs } : {}),
     });
   }
 
@@ -188,10 +223,21 @@ export class AnnotationTurnRunner {
 
     this.deps.send({ type: 'annotation-status', turnId, phase: 'grounding' });
     this.prefetchGroundFrame();
-    // LATENCY RULE: never wait for the HD round-trip. Use the HD frame if it
-    // already landed (prefetch usually beats the block close), otherwise
-    // ground coarse on the cached stream frame — the zoom pass below fixes
-    // precision afterwards, off the visible path.
+    // Prefer the sharp HD frame for coarse grounding, but bound the wait: if the
+    // prefetch hasn't landed within the grace window, ground on the stream frame
+    // so a slow capture can't stall the first marks. The full prefetch promise
+    // still resolves later for the zoom-refine pass.
+    if (!this.hdFrame && this.groundFramePromise) {
+      const hd = await Promise.race([
+        this.groundFramePromise,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), COARSE_HD_WAIT_MS)),
+      ]);
+      if (hd?.jpegBase64) {
+        this.hdFrame = hd;
+        if (hd.displayId) this.displayId = hd.displayId;
+      }
+    }
+    if (this.deps.isClosed()) return;
     const coarseJpeg = this.hdFrame?.jpegBase64 ?? frame.jpegBase64;
     this.deps.log.info(`[annotate] coarse grounding on ${this.hdFrame ? 'full-res' : 'stream'} frame via ${groundingResolved.modelId}`);
 
@@ -251,54 +297,74 @@ export class AnnotationTurnRunner {
 
   private async verifyAndCorrect(): Promise<void> {
     const { turnId, groundingResolved } = this.deps;
-    // Flatten every slot's checks with globally unique ids for one verify call.
-    const flat: { slotIdx: number; actionIdx: number; target: string; markDescription: string }[] = [];
+    type Check = { slotIdx: number } & AnnotationCheck;
+    let pending: Check[] = [];
     this.slots.forEach((slot, slotIdx) => {
-      slot.checks?.forEach((c) => {
-        // synthesizePlan's contract: local check id === action index + 1.
-        flat.push({ slotIdx, actionIdx: c.id - 1, target: c.target, markDescription: c.markDescription });
-      });
+      slot.checks?.forEach((c) => pending.push({ slotIdx, ...c }));
     });
-    if (flat.length === 0) return;
+    if (pending.length === 0) return;
 
     this.deps.send({ type: 'annotation-status', turnId, phase: 'verifying' });
-    this.deps.send({ type: 'verify-request', turnId });
-    const composite = await this.deps.waitForClientFrame(`v:${turnId}`, VERIFY_FRAME_TIMEOUT_MS);
-    if (!composite || this.deps.isClosed()) return;
+    let totalFixed = 0;
 
-    try {
-      const res = await verifyAnnotations(
-        groundingResolved,
-        composite.jpegBase64,
-        flat.map((f, i) => ({ id: i + 1, target: f.target, markDescription: f.markDescription })),
-      );
-      this.deps.addCost(groundingResolved, res.usage);
-      const failures = res.verdicts.filter((v) => !v.ok);
-      if (failures.length === 0) {
-        this.deps.send({ type: 'annotation-status', turnId, phase: 'verified' });
-        return;
+    // Each round verifies only the marks still in question on a fresh composite,
+    // applies corrections, and re-checks the corrected ones next round. Marks the
+    // checker confirmed drop out of `pending`, so the work shrinks toward zero.
+    for (let round = 0; round < MAX_VERIFY_ROUNDS && pending.length > 0; round++) {
+      if (this.deps.isClosed()) return;
+      this.deps.send({ type: 'verify-request', turnId });
+      const composite = await this.deps.waitForClientFrame(`v:${turnId}`, VERIFY_FRAME_TIMEOUT_MS);
+      if (!composite || this.deps.isClosed()) return;
+
+      let failures: Awaited<ReturnType<typeof verifyAnnotations>>['verdicts'];
+      try {
+        const res = await verifyAnnotations(
+          groundingResolved,
+          composite.jpegBase64,
+          pending.map((p, i) => ({ id: i + 1, target: p.target, markDescription: p.markDescription })),
+        );
+        this.deps.addCost(groundingResolved, res.usage);
+        failures = res.verdicts.filter((v) => !v.ok);
+      } catch (err) {
+        this.deps.log.warn('[annotate] verification failed', err);
+        break;
       }
-      // A failure with a corrected box gets re-synthesized there; one without
-      // means the target isn't visible — drop the mark rather than mislead.
+      if (failures.length === 0) break; // every pending mark now lands
+
+      // A failure WITH a corrected box re-grounds the mark (re-checked next
+      // round); one WITHOUT means the target isn't visible — set [undefined] so
+      // synthesize emits nothing and the misleading mark disappears.
       const changedSlots = new Set<number>();
+      const reverify: Check[] = [];
       for (const f of failures) {
-        const entry = flat[f.id - 1];
+        const entry = pending[f.id - 1];
         if (!entry) continue;
         const slot = this.slots[entry.slotIdx];
         if (!slot.boxesByAction || entry.actionIdx < 0 || entry.actionIdx >= (slot.actions?.length ?? 0)) continue;
-        slot.boxesByAction[entry.actionIdx] = [f.correctedBox];
+        if (entry.waypointIdx != null) {
+          // Path waypoint: replace just that point's box, leaving the rest of
+          // the route intact. A null correction drops only that waypoint.
+          const boxes = slot.boxesByAction[entry.actionIdx];
+          if (!boxes || entry.waypointIdx < 0 || entry.waypointIdx >= boxes.length) continue;
+          boxes[entry.waypointIdx] = f.correctedBox;
+        } else {
+          slot.boxesByAction[entry.actionIdx] = [f.correctedBox];
+        }
         changedSlots.add(entry.slotIdx);
+        if (f.correctedBox) reverify.push(entry);
       }
-      if (changedSlots.size === 0 || this.deps.isClosed()) return;
+      if (changedSlots.size === 0) break;
       for (const slotIdx of changedSlots) {
         const slot = this.slots[slotIdx];
         slot.items = synthesizePlan(slot.actions!, slot.boxesByAction!).items;
       }
+      if (this.deps.isClosed()) return;
       this.sendCurrent();
-      this.deps.send({ type: 'annotation-status', turnId, phase: 'corrected' });
-      this.deps.log.info(`[annotate] corrected turn=${turnId} fixed=${failures.length}`);
-    } catch (err) {
-      this.deps.log.warn('[annotate] verification failed', err);
+      totalFixed += failures.length;
+      pending = reverify;
     }
+
+    this.deps.send({ type: 'annotation-status', turnId, phase: totalFixed > 0 ? 'corrected' : 'verified' });
+    if (totalFixed > 0) this.deps.log.info(`[annotate] corrected turn=${turnId} fixed=${totalFixed}`);
   }
 }

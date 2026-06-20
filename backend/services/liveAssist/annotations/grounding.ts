@@ -122,10 +122,51 @@ const GENERIC_FORMAT: BoxFormat = {
   },
 };
 
-const boxFormatFor = (resolved: ResolvedProvider): BoxFormat =>
-  resolved.providerId === 'google' || /gemini/i.test(resolved.modelId)
-    ? GEMINI_FORMAT
-    : GENERIC_FORMAT;
+/**
+ * Pixel-space format for models NOT trained on the 0-1000 box dialect (Claude,
+ * GPT, Grok). The 0-1000 normalized box is what *Gemini* was trained on; other
+ * models flounder at it. Following Clicky (which gets pinpoint coords out of a
+ * plain Sonnet), we instead tell the model the image's EXACT pixel size and ask
+ * for integer pixel coordinates in that concrete space — then divide back into
+ * our internal 0-1000. Same model, far better numbers.
+ */
+const pixelFormat = (width: number, height: number): BoxFormat => ({
+  spec: `The image is exactly ${width}x${height} pixels. Give INTEGER PIXEL coordinates in THIS image's space: (0,0) is the top-left corner, x increases rightward up to ${width}, y increases downward up to ${height}. Read positions straight off the pixels — do NOT normalize.`,
+  key: 'box',
+  example: `"box": [${Math.round(width * 0.12)}, ${Math.round(height * 0.08)}, 90, 32]`,
+  parse: (raw) => {
+    const n = num4(raw);
+    if (!n) return null;
+    const [x, y, w, h] = n;
+    return clampBox((x / width) * 1000, (y / height) * 1000, (w / width) * 1000, (h / height) * 1000);
+  },
+});
+
+/** Read a JPEG's pixel dimensions from its SOF marker — no full decode. */
+const jpegDimensions = (base64: string): { width: number; height: number } | null => {
+  try {
+    const buf = Buffer.from(base64, 'base64');
+    let i = 2; // skip SOI (FFD8)
+    while (i + 9 < buf.length) {
+      if (buf[i] !== 0xff) { i += 1; continue; }
+      const marker = buf[i + 1];
+      // SOF0..SOF15 carry the frame size (skip DHT C4, JPG C8, DAC CC).
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+      }
+      i += 2 + buf.readUInt16BE(i + 2); // jump past this segment
+    }
+  } catch { /* fall through */ }
+  return null;
+};
+
+/** Gemini gets its trained 0-1000 dialect; everyone else gets pixel space
+ *  (with the image's real dimensions), falling back to 0-1000 if size unknown. */
+const boxFormatFor = (resolved: ResolvedProvider, frameJpegBase64: string): BoxFormat => {
+  if (resolved.providerId === 'google' || /gemini/i.test(resolved.modelId)) return GEMINI_FORMAT;
+  const dims = jpegDimensions(frameJpegBase64);
+  return dims ? pixelFormat(dims.width, dims.height) : GENERIC_FORMAT;
+};
 
 // ── prompts ──────────────────────────────────────────────────────────────────
 
@@ -303,7 +344,8 @@ const refineOne = async (
 ): Promise<{ box: NormBox | null; usage: LlmUsage | null }> => {
   const crop = cropAround(img, coarse);
   if (!crop) return { box: null, usage: null };
-  const fmt = boxFormatFor(resolved);
+  // Pixel coords here are in the CROP's space; mapCropBoxToFrame maps back.
+  const fmt = boxFormatFor(resolved, crop.jpegBase64);
   try {
     const { text, usage } = await completeVision(
       resolved,
@@ -337,7 +379,7 @@ export const groundTargets = async (
   frameJpegBase64: string,
   targets: GroundTarget[],
 ): Promise<GroundResult> => {
-  const fmt = boxFormatFor(resolved);
+  const fmt = boxFormatFor(resolved, frameJpegBase64);
   const list = targets.map((t) => `${t.id}. ${t.description}`).join('\n');
   const userText = `Locate these targets in the screenshot:\n${list}`;
   const { text, usage } = await completeVision(
@@ -412,7 +454,7 @@ export const verifyAnnotations = async (
   compositeJpegBase64: string,
   checks: VerifyCheck[],
 ): Promise<VerifyResult> => {
-  const fmt = boxFormatFor(resolved);
+  const fmt = boxFormatFor(resolved, compositeJpegBase64);
   const list = checks
     .map((c) => `${c.id}. Mark: ${c.markDescription} — should indicate: ${c.target}`)
     .join('\n');

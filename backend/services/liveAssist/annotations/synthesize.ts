@@ -12,10 +12,31 @@ import type {
 export const DEFAULT_COLOR = '#FF5C5C';
 const LABEL_SIZE = 22;
 
+// A mark must FIT its target: a thick high-contrast border swallows a small
+// button. Scale stroke and label to the element's smaller side (norm units),
+// clamped so big panels don't get a hairline and tiny icons don't get a slab.
+const strokeFor = (box: NormBox): number => {
+  const minDim = Math.min(box[2], box[3]);
+  return Math.min(5, Math.max(2, Math.round(minDim * 0.07)));
+};
+const labelSizeFor = (box: NormBox): number => {
+  const minDim = Math.min(box[2], box[3]);
+  return Math.min(24, Math.max(13, Math.round(minDim * 0.45)));
+};
+
+/** One verifiable mark. A single-target action yields one; a path yields one
+ *  per grounded waypoint so the verifier can correct individual route points. */
+export interface AnnotationCheck {
+  actionIdx: number;
+  /** Set only for a path waypoint; identifies which box in boxesByAction to fix. */
+  waypointIdx?: number;
+  target: string;
+  markDescription: string;
+}
+
 export interface SynthesizedPlan {
   items: AnnotationPrimitive[];
-  /** One per grounded (non-path) action — the unit the verifier checks. */
-  checks: { id: number; target: string; markDescription: string }[];
+  checks: AnnotationCheck[];
 }
 
 const clamp01k = (n: number): number => Math.min(1000, Math.max(0, n));
@@ -44,7 +65,7 @@ const labelFor = (
   // Above the box when there's headroom, otherwise below.
   const [cx] = center(box);
   const y = box[1] > 70 ? box[1] - 18 : clamp01k(box[1] + box[3] + 38);
-  return { kind: 'text', x: cx, y, text, size: LABEL_SIZE, color };
+  return { kind: 'text', x: cx, y, text, size: labelSizeFor(box), color };
 };
 
 const describeMark = (action: AnnotateAction): string => {
@@ -94,32 +115,33 @@ export const synthesizeAction = (
   const [bx, by, bw, bh] = box;
   const out: AnnotationPrimitive[] = [];
 
+  const stroke = strokeFor(box);
   switch (action.action) {
     case 'circle': {
-      // Inflate so the stroke hugs but never covers the element.
-      const padX = Math.max(8, bw * 0.18);
-      const padY = Math.max(8, bh * 0.25);
+      // Inflate just enough to hug without covering — tighter on small targets.
+      const padX = Math.max(4, bw * 0.12);
+      const padY = Math.max(4, bh * 0.15);
       out.push({
         kind: 'ellipse',
         x: clamp01k(bx - padX), y: clamp01k(by - padY),
         w: Math.min(1000, bw + padX * 2), h: Math.min(1000, bh + padY * 2),
-        color, strokeWidth: 5,
+        color, strokeWidth: stroke,
       });
       break;
     }
     case 'box': {
-      const pad = 6;
+      const pad = Math.max(3, Math.min(bw, bh) * 0.08);
       out.push({
         kind: 'rect',
         x: clamp01k(bx - pad), y: clamp01k(by - pad),
         w: Math.min(1000, bw + pad * 2), h: Math.min(1000, bh + pad * 2),
-        rx: 8, color, strokeWidth: 5,
+        rx: 8, color, strokeWidth: stroke,
       });
       break;
     }
     case 'underline': {
       const y = clamp01k(by + bh + 6);
-      out.push({ kind: 'line', x1: bx, y1: y, x2: clamp01k(bx + bw), y2: y, color, strokeWidth: 5 });
+      out.push({ kind: 'line', x1: bx, y1: y, x2: clamp01k(bx + bw), y2: y, color, strokeWidth: stroke });
       break;
     }
     case 'arrow':
@@ -133,9 +155,9 @@ export const synthesizeAction = (
       const edgeDist = Math.min(Math.abs(bw / 2 / (dx / len || 1e-6)), Math.abs(bh / 2 / (dy / len || 1e-6)));
       const gap = Math.min(edgeDist + 8, len - 10);
       const tip: [number, number] = [c[0] - (dx / len) * gap, c[1] - (dy / len) * gap];
-      out.push({ kind: 'arrow', x1: tail[0], y1: tail[1], x2: tip[0], y2: tip[1], color, strokeWidth: 5 });
+      out.push({ kind: 'arrow', x1: tail[0], y1: tail[1], x2: tip[0], y2: tip[1], color, strokeWidth: Math.max(3, stroke) });
       if (action.label) {
-        out.push({ kind: 'text', x: tail[0], y: clamp01k(tail[1] + (tail[1] > c[1] ? 26 : -16)), text: action.label, size: LABEL_SIZE, color });
+        out.push({ kind: 'text', x: tail[0], y: clamp01k(tail[1] + (tail[1] > c[1] ? 26 : -16)), text: action.label, size: labelSizeFor(box), color });
       }
       return out; // label already handled
     }
@@ -159,21 +181,28 @@ export const synthesizePlan = (
   boxesByAction: (NormBox | undefined)[][],
 ): SynthesizedPlan => {
   const items: AnnotationPrimitive[] = [];
-  const checks: SynthesizedPlan['checks'] = [];
+  const checks: AnnotationCheck[] = [];
   actions.forEach((action, i) => {
-    const prims = synthesizeAction(action, boxesByAction[i] ?? []);
+    const boxes = boxesByAction[i] ?? [];
+    const prims = synthesizeAction(action, boxes);
     if (prims.length === 0) return;
     items.push(...prims);
-    // Paths are excluded from verification — judging "does this curve follow
-    // the route" is noisy; misgrounded endpoints already fail at grounding.
     // 'clear' never produces primitives, so it can't reach here.
-    if (action.action !== 'path' && action.action !== 'clear') {
-      checks.push({
-        id: i + 1,
-        target: (action as { target: string }).target,
-        markDescription: describeMark(action),
+    if (action.action === 'clear') return;
+    if (action.action === 'path') {
+      // One check per grounded waypoint so the verifier can nudge individual
+      // route points — a route is only as right as the points it passes through.
+      action.waypoints.forEach((waypoint, w) => {
+        if (!boxes[w]) return;
+        checks.push({ actionIdx: i, waypointIdx: w, target: waypoint, markDescription: 'a point on the drawn route' });
       });
+      return;
     }
+    checks.push({
+      actionIdx: i,
+      target: (action as { target: string }).target,
+      markDescription: describeMark(action),
+    });
   });
   return { items, checks };
 };

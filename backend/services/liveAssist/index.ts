@@ -40,8 +40,11 @@ import { recordLiveAssistHint } from '../usage/liveAssistUsage.js';
 import { StreamFenceFilter } from './annotations/fenceFilter.js';
 import type { AnnotationPrimitive } from './annotations/types.js';
 import type { LlmUsage } from './annotations/grounding.js';
-import { AnnotationTurnRunner, type ClientFrame } from './annotations/turnRunner.js';
+import { AnnotationTurnRunner, GROUND_FRAME_TIMEOUT_MS, type ClientFrame } from './annotations/turnRunner.js';
 import { summarizeBlocksForHistory } from './annotations/summarize.js';
+import { MarkStreamParser } from './annotations/markStream.js';
+import { buildWalkthroughTimeline } from './annotations/walkthrough.js';
+import { synthesizeSegments } from './tts/walkthroughSynth.js';
 import { LIVE_ASSIST_GROUNDING_MODEL } from './llm/modelMap.js';
 import { TtsTurnStreamer, DEFAULT_TTS_VOICE, sanitizeTtsVoice } from './tts/streamer.js';
 
@@ -53,6 +56,10 @@ const VISUAL_REFERENCE_PATTERN = /\b(this|that|these|those|here|screen|page|tab|
 const log = createLogger('LIVE-ASSIST');
 
 const MAX_OUTPUT_TOKENS = 4096;
+// Longest the spoken answer waits for grounded marks to reach the screen before
+// it starts anyway. Grounding usually lands in 1-3s; this caps the silence if a
+// capture/grounding call stalls so the voice is never held hostage.
+const VOICE_HOLD_MAX_MS = 4_000;
 // Grace window after VAD reports BOTH streams silent. Catches late Deepgram
 // finalizations (which can lag the actual silence by a few hundred ms) so
 // they land in the same turn instead of triggering a second one. Combined
@@ -95,7 +102,9 @@ export type LiveAssistOutbound =
   // drawn (mode is always replace — a correction round re-sends the full
   // set). displayId targets the monitor the grounded frame came from;
   // undefined → renderer draws on the cursor's display.
-  | { type: 'annotations'; turnId: string; displayId?: string; items: AnnotationPrimitive[]; ttlMs: number }
+  | { type: 'annotations'; turnId: string; displayId?: string; items: AnnotationPrimitive[]; ttlMs: number; guide?: boolean; paceTotalMs?: number }
+  // Synced walkthrough: ordered segments the overlay plays one at a time.
+  | { type: 'walkthrough'; turnId: string; displayId?: string; segments: Array<{ text: string; primitives: AnnotationPrimitive[]; audioBase64: string; mime: string; ms: number }> }
   | { type: 'annotations-clear' }
   // Verification round-trip: backend asks the renderer for a fresh frame
   // with the current marks composited onto it (the annotation overlay is
@@ -981,13 +990,41 @@ export class LiveAssistSession {
     // moment the fence filter completes them MID-STREAM, and the full-res
     // grounding frame is prefetched as soon as an ```annotate fence opens —
     // grounding overlaps the text streaming so marks land near the words.
+    // Visible (spoken) answer text, accumulated as it streams. Declared here so
+    // the runner can read it to pace the guide cursor across the narration.
+    let textAccum = '';
+
+    // Voice/marks alignment: when a reply opens with an ```annotate block, hold
+    // the spoken answer until the marks are actually on screen, so the voice
+    // never describes something not yet drawn. A timeout releases the hold if
+    // grounding stalls, and the visible text bubble streams unaffected.
+    let tts: TtsTurnStreamer | null = null;
+    let annotateExpected = false;
+    let voiceReleased = false;
+    let heldVoiceText = '';
+    let voiceHoldTimer: ReturnType<typeof setTimeout> | null = null;
+    const releaseHeldVoice = () => {
+      if (voiceReleased) return;
+      voiceReleased = true;
+      if (voiceHoldTimer) { clearTimeout(voiceHoldTimer); voiceHoldTimer = null; }
+      if (heldVoiceText && tts) tts.feed(heldVoiceText);
+      heldVoiceText = '';
+    };
+    const feedVoice = (text: string) => {
+      if (!tts) return;
+      if (annotateExpected && !voiceReleased) { heldVoiceText += text; return; }
+      tts.feed(text);
+    };
+
     const runner = new AnnotationTurnRunner({
       turnId,
       frame: usedFrame ? cachedFrame! : null,
       groundingResolved,
-      send: (msg) => this.deps.send(msg),
+      // Marks just landed on screen → let the held voice start.
+      send: (msg) => { if (msg.type === 'annotations') releaseHeldVoice(); this.deps.send(msg); },
       waitForClientFrame: (key, timeoutMs) => this.waitForClientFrame(key, timeoutMs),
       addCost: (r, usage) => this.addAnnotationCost(r, usage),
+      getNarration: () => textAccum,
       isClosed: () => this.closed,
       log: { info: (m) => log.info(m), warn: (m, e) => log.warn(m, e) },
     });
@@ -995,14 +1032,19 @@ export class LiveAssistSession {
     // Strips ```draw / ```annotate blocks from the visible stream and feeds
     // them to the runner as they complete.
     const fence = new StreamFenceFilter({
-      onBlockStart: (tag) => { if (tag === 'annotate') runner.prefetchGroundFrame(); },
+      onBlockStart: (tag) => {
+        if (tag !== 'annotate') return;
+        runner.prefetchGroundFrame();
+        if (annotateExpected) return;
+        annotateExpected = true;
+        voiceHoldTimer = setTimeout(releaseHeldVoice, VOICE_HOLD_MAX_MS);
+      },
       onBlock: (block) => runner.addBlock(block),
     });
 
     // Voice responses: sentence-stream the visible answer through Deepgram
     // Aura (same key STT already requires) so speech starts on the first
     // sentence. A previous turn's voice is cut — new answer wins.
-    let tts: TtsTurnStreamer | null = null;
     if (this.ttsEnabled) {
       const dgKey = getProviderKey('deepgram', this.deps.userId);
       if (dgKey) {
@@ -1015,8 +1057,16 @@ export class LiveAssistSession {
     try {
       let lastUsage: { inputTokens: number; outputTokens: number } | null = null;
       let stopReason = 'unknown';
-      let textAccum = '';
       let attempt = 0;
+      // Synced walkthrough: a guided reply opens with the [WALKTHROUGH] sentinel.
+      // While 'undecided' we hold a tiny prefix to tell guided from a normal
+      // reply; 'guided' suppresses the live token/voice stream and feeds the
+      // mark parser instead — the whole walkthrough plays as a synced
+      // performance after the stream ends. 'live' is the existing path.
+      const markParser = new MarkStreamParser();
+      const WALKTHROUGH_SENTINEL = '[WALKTHROUGH]';
+      let guidedMode: 'undecided' | 'live' | 'guided' = 'undecided';
+      let decideBuf = '';
       // Retry loop wraps the whole stream call. We retry only BEFORE the first
       // chunk has been delivered — once tokens start streaming the user has
       // committed visual state to the UI and "retry" would mean duplicating
@@ -1049,12 +1099,40 @@ export class LiveAssistSession {
               // Any token (even one swallowed by the fence filter) means the
               // stream committed — retrying now would duplicate output.
               streamingStarted = true;
+
+              if (guidedMode === 'undecided') {
+                decideBuf += chunk.text;
+                const lead = decideBuf.replace(/^\s+/, '');
+                // Still possibly the sentinel (a few chars) → keep buffering.
+                if (lead.length < WALKTHROUGH_SENTINEL.length && WALKTHROUGH_SENTINEL.startsWith(lead)) continue;
+                if (lead.startsWith(WALKTHROUGH_SENTINEL)) {
+                  guidedMode = 'guided';
+                  textAccum += markParser.feed(lead.slice(WALKTHROUGH_SENTINEL.length));
+                } else {
+                  guidedMode = 'live';
+                  const flushed = fence.feed(decideBuf);
+                  if (flushed.length > 0) {
+                    sendHintStartOnce();
+                    textAccum += flushed;
+                    this.deps.send({ type: 'hint-token', text: flushed });
+                    feedVoice(flushed);
+                  }
+                }
+                decideBuf = '';
+                continue;
+              }
+              if (guidedMode === 'guided') {
+                // Marks-only: accumulate narration + tags, nothing streams live.
+                textAccum += markParser.feed(chunk.text);
+                continue;
+              }
+
               const visible = fence.feed(chunk.text);
               if (visible.length === 0) continue;
               sendHintStartOnce();
               textAccum += visible;
               this.deps.send({ type: 'hint-token', text: visible });
-              tts?.feed(visible);
+              feedVoice(visible);
             } else if (chunk.type === 'usage') {
               lastUsage = { inputTokens: chunk.inputTokens, outputTokens: chunk.outputTokens };
             } else if (chunk.type === 'done') {
@@ -1108,10 +1186,52 @@ export class LiveAssistSession {
         sendHintStartOnce();
         textAccum += tail;
         this.deps.send({ type: 'hint-token', text: tail });
-        tts?.feed(tail);
+        feedVoice(tail);
       }
+      // Stream ended: release any still-held voice (marks never landed, or a
+      // text-only reply) so the buffered narration is spoken, then finish.
+      releaseHeldVoice();
       // Flush the last (possibly unterminated) sentence into synthesis.
       tts?.finish();
+
+      // ── Synced walkthrough: ground the marks, synthesize per-segment audio,
+      // and send the whole performance for the overlay to play in lockstep ──
+      if (guidedMode === 'guided' && !this.closed) {
+        textAccum += markParser.flush();
+        const segs = markParser.getSegments();
+        if (segs.length > 0) {
+          // Show the narration in the bubble now; the walkthrough plays the
+          // synced audio + marks once grounding/synthesis finish.
+          sendHintStartOnce();
+          if (textAccum.trim()) this.deps.send({ type: 'hint-token', text: textAccum });
+          this.deps.send({ type: 'ground-frame-request', turnId });
+          const hd = await this.waitForClientFrame(`g:${turnId}`, GROUND_FRAME_TIMEOUT_MS);
+          const groundFrame = hd?.jpegBase64 ?? frameJpegBase64 ?? '';
+          const timeline = groundFrame
+            ? await buildWalkthroughTimeline(groundingResolved, groundFrame, segs)
+            : { segments: segs.map((s) => ({ text: s.text, primitives: [] })), usage: null };
+          this.addAnnotationCost(groundingResolved, timeline.usage);
+          const dgKey = this.ttsEnabled ? getProviderKey('deepgram', this.deps.userId) : null;
+          const audio = dgKey
+            ? await synthesizeSegments(dgKey, this.ttsVoice, timeline.segments.map((s) => s.text))
+            : timeline.segments.map(() => ({ audioBase64: '', mime: '', ms: 0 }));
+          if (!this.closed) {
+            this.deps.send({
+              type: 'walkthrough',
+              turnId,
+              displayId: hd?.displayId,
+              segments: timeline.segments.map((s, i) => ({
+                text: s.text,
+                primitives: s.primitives,
+                audioBase64: audio[i]?.audioBase64 ?? '',
+                mime: audio[i]?.mime ?? '',
+                ms: audio[i]?.ms ?? 0,
+              })),
+            });
+          }
+        }
+      }
+
       // Blocks already started processing mid-stream; finish() just awaits
       // them and runs the single end-of-turn verification round.
       // Fire-and-forget — the next queued turn must never wait on it.

@@ -75,9 +75,22 @@ const sanitizeStyle = (raw: any): PrimitiveStyle => {
   return style;
 };
 
+// Models slip LaTeX into labels ("$c^2$", "$5\text{ ft}$"); render the meaning
+// with plain glyphs so the overlay shows "c² 5 ft", not raw markup.
+const delatex = (s: string): string =>
+  s
+    .replace(/\\text\s*\{([^}]*)\}/g, '$1')
+    .replace(/\^\s*2\b/g, '²')   // ²
+    .replace(/\^\s*3\b/g, '³')   // ³
+    .replace(/\\times/g, '×')    // ×
+    .replace(/\\[a-zA-Z]+/g, ' ')     // drop other \commands
+    .replace(/[$_^{}\\]/g, '')        // leftover math punctuation
+    .replace(/\s+/g, ' ')
+    .trim();
+
 const sanitizeText = (t: unknown): string | null => {
   if (typeof t !== 'string') return null;
-  const cleaned = t.replace(/[\x00-\x1f\x7f]/g, ' ').trim();
+  const cleaned = delatex(t.replace(/[\x00-\x1f\x7f]/g, ' ').trim());
   if (!cleaned) return null;
   return cleaned.slice(0, MAX_TEXT_LEN);
 };

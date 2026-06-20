@@ -11,6 +11,9 @@ import {
   makeError,
 } from '../errors.js';
 import type { LiveAssistProviderId } from './types.js';
+import { createLogger } from '../../../utils/logger.js';
+
+const log = createLogger('LLM-ERR');
 
 /**
  * Convert any error thrown during a provider HTTP/SSE call into a
@@ -28,6 +31,16 @@ export const mapProviderError = (
   responseBody?: unknown,
 ): LiveAssistError => {
   if (err instanceof LiveAssistError) return err;
+
+  // Surface the REAL provider failure (status + body, or the network error)
+  // before it's bucketed into a generic code — otherwise INTERNAL hides why.
+  try {
+    const bodyStr = typeof responseBody === 'string' ? responseBody : JSON.stringify(responseBody ?? '');
+    const detail = typeof httpStatus === 'number'
+      ? `HTTP ${httpStatus} ${bodyStr.slice(0, 500)}`
+      : `network: ${(err as any)?.code || ''} ${(err as any)?.message || String(err)}`;
+    log.warn(`[${providerId}] ${detail}`);
+  } catch { /* logging must never break error handling */ }
 
   if (typeof httpStatus === 'number' && httpStatus >= 400) {
     return classifyProviderHttpError(providerId, httpStatus, responseBody);
