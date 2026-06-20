@@ -26,11 +26,21 @@ import { mapX, mapY, type AnnotationPrimitive } from '../../lib/annotationRender
  */
 
 // Tracing pace — deliberately unhurried, like someone explaining at a board.
-const TRAVEL_MS = 950; // glide to the next shape (slow, not snappy)
+// Travel time scales with DISTANCE (Clicky-style): short hops snappy, long ones
+// slower, so the glide reads natural instead of one fixed speed.
+const TRAVEL_SPEED_PX_PER_MS = 0.85; // ~850 px/s
+const MIN_TRAVEL_MS = 450;
+const MAX_TRAVEL_MS = 1300;
 const TRACE_MS = 1750; // draw along the border (ink follows)
-const LABEL_MOVE_MS = 700; // glide to the label spot so it isn't placed from thin air
 const HOLD_MS = 850; // pause on it after drawing
 const FADE_MS = 550;
+// Mid-flight flourish: the cursor swells slightly and a soft glow rises,
+// peaking at the midpoint of a glide (sin), so it feels alive in motion.
+const TRAVEL_SCALE_PEAK = 0.22;
+const TRAVEL_GLOW_PEAK = 0.55;
+const travelMs = (dist: number): number =>
+  Math.min(MAX_TRAVEL_MS, Math.max(MIN_TRAVEL_MS, dist / TRAVEL_SPEED_PX_PER_MS));
+const distBetween = (a: CursorStop, b: CursorStop): number => Math.hypot(a.x - b.x, a.y - b.y);
 
 // Driven-mode timing (dormant walkthrough path).
 const DRIVEN_TRAVEL_MS = 700;
@@ -92,6 +102,7 @@ function LiveCursor({ items, width, height, color, onStep, driven }: LiveCursorP
 
   const groupRef = useRef<SVGGElement>(null);
   const ringRef = useRef<SVGCircleElement>(null);
+  const glowRef = useRef<SVGCircleElement>(null);
 
   // ── Driven (dormant walkthrough): fly to the newest mark, pulse, rest ──
   useEffect(() => {
@@ -146,27 +157,34 @@ function LiveCursor({ items, width, height, color, onStep, driven }: LiveCursorP
     if (count === 0) return;
     const group = groupRef.current;
     const ring = ringRef.current;
+    const glow = glowRef.current;
     let raf = 0;
     let startTs = 0;
     let revealedIdx = -1;
-
-    // Phase timeline: each step is travel → trace → (label glide) → hold.
-    // Structure (which steps have labels) is fixed here; positions read live.
-    type Phase = { kind: 'travel' | 'trace' | 'label' | 'hold'; k: number; start: number; end: number };
-    const phases: Phase[] = [];
-    let t = 0;
-    stepsNow.forEach((s, k) => {
-      phases.push({ kind: 'travel', k, start: t, end: t + TRAVEL_MS }); t += TRAVEL_MS;
-      phases.push({ kind: 'trace', k, start: t, end: t + TRACE_MS }); t += TRACE_MS;
-      if (s.label) { phases.push({ kind: 'label', k, start: t, end: t + LABEL_MOVE_MS }); t += LABEL_MOVE_MS; }
-      phases.push({ kind: 'hold', k, start: t, end: t + HOLD_MS }); t += HOLD_MS;
-    });
-    const total = t;
 
     const stepOf = (k: number): TraceStep => stepsRef.current[k] ?? stepsNow[k];
     const outlineOf = (k: number) => stepOf(k).outline;
     const finalOf = (k: number): CursorStop => stepOf(k).label?.point ?? outlineOf(k)[outlineOf(k).length - 1];
     const entry = entryPoint(outlineOf(0)[0], width, height);
+
+    // Phase timeline: each step is travel → trace → (label glide) → hold.
+    // Travel/label durations scale with the glide distance (build-time positions).
+    type Phase = { kind: 'travel' | 'trace' | 'label' | 'hold'; k: number; start: number; end: number };
+    const phases: Phase[] = [];
+    let t = 0;
+    stepsNow.forEach((s, k) => {
+      const prevEnd = k === 0 ? entry : finalOf(k - 1);
+      const o = outlineOf(k);
+      const travelDur = travelMs(distBetween(prevEnd, o[0]));
+      phases.push({ kind: 'travel', k, start: t, end: t + travelDur }); t += travelDur;
+      phases.push({ kind: 'trace', k, start: t, end: t + TRACE_MS }); t += TRACE_MS;
+      if (s.label) {
+        const labelDur = travelMs(distBetween(o[o.length - 1], s.label.point));
+        phases.push({ kind: 'label', k, start: t, end: t + labelDur }); t += labelDur;
+      }
+      phases.push({ kind: 'hold', k, start: t, end: t + HOLD_MS }); t += HOLD_MS;
+    });
+    const total = t;
     const reveal = (idx: number) => { if (idx > revealedIdx) { revealedIdx = idx; onStepRef.current?.(idx); } };
 
     const frame = (ts: number) => {
@@ -175,6 +193,7 @@ function LiveCursor({ items, width, height, color, onStep, driven }: LiveCursorP
 
       let pos: CursorStop = finalOf(count - 1);
       let ringProgress = -1;
+      let travelPulse = 0; // 0..1 sine swell while gliding; 0 while tracing/holding
       for (const ph of phases) {
         if (elapsed > ph.end) continue;
         const local = Math.min(1, Math.max(0, (elapsed - ph.start) / (ph.end - ph.start)));
@@ -182,6 +201,7 @@ function LiveCursor({ items, width, height, color, onStep, driven }: LiveCursorP
         const outline = outlineOf(ph.k);
         if (ph.kind === 'travel') {
           pos = quadPoint(prevEnd, outline[0], easeInOutCubic(local));
+          travelPulse = Math.sin(local * Math.PI);
         } else if (ph.kind === 'trace') {
           reveal(stepOf(ph.k).shapeIdx);
           pos = pointAlong(outline, local);
@@ -189,6 +209,7 @@ function LiveCursor({ items, width, height, color, onStep, driven }: LiveCursorP
           const lp = stepOf(ph.k).label;
           if (lp) reveal(lp.idx);
           pos = lp ? quadPoint(outline[outline.length - 1], lp.point, easeInOutCubic(local)) : outline[outline.length - 1];
+          if (lp) travelPulse = Math.sin(local * Math.PI);
         } else {
           pos = finalOf(ph.k);
           ringProgress = local;
@@ -197,7 +218,13 @@ function LiveCursor({ items, width, height, color, onStep, driven }: LiveCursorP
       }
 
       const opacity = elapsed > total ? Math.max(0, 1 - (elapsed - total) / FADE_MS) : 1;
-      if (group) { group.style.transform = `translate(${pos.x}px, ${pos.y}px)`; group.style.opacity = String(opacity); }
+      if (group) {
+        // Swell around the hotspot (group origin = tip) while in flight.
+        const scale = 1 + travelPulse * TRAVEL_SCALE_PEAK;
+        group.style.transform = `translate(${pos.x}px, ${pos.y}px) scale(${scale})`;
+        group.style.opacity = String(opacity);
+      }
+      if (glow) glow.style.opacity = String(travelPulse * TRAVEL_GLOW_PEAK);
       if (ring) {
         if (ringProgress >= 0 && ringProgress <= 1) {
           const r = easeInOutCubic(ringProgress);
@@ -233,6 +260,15 @@ function LiveCursor({ items, width, height, color, onStep, driven }: LiveCursorP
         stroke={color}
         strokeWidth={3}
         style={{ transformBox: 'fill-box', transformOrigin: 'center', opacity: 0 }}
+      />
+      {/* Soft glow behind the pointer — opacity rises mid-flight (driven by rAF). */}
+      <circle
+        ref={glowRef}
+        cx={4}
+        cy={7}
+        r={15}
+        fill={color}
+        style={{ opacity: 0, filter: 'blur(7px)' }}
       />
       {/* macOS-style arrow pointer; hotspot (tip) sits exactly at (0,0). */}
       <path
