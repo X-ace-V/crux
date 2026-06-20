@@ -161,13 +161,9 @@ const jpegDimensions = (base64: string): { width: number; height: number } | nul
   return null;
 };
 
-// Cap the long edge for pixel-coordinate providers. Vision models internally
-// resize images to ~1568px and reason on THAT; if we send a bigger image but
-// state its full dimensions, the model's coords (scaled back up from its
-// downsampled view) drift. Sending it at ~1280 — at/below that internal size —
-// means the dims we state match what the model sees, so pixel coords land
-// exactly. This is Clicky's 1280px recipe. Gemini is exempt: box_2d is
-// normalized 0-1000, resolution-independent, and detail helps it spot small UI.
+// Pixel-coordinate models internally resize to ~1568px, so stating a larger
+// size makes their coords drift; at ~1280 the dims we state match what they
+// see and coords land. Gemini is exempt — box_2d is normalized.
 const GROUNDING_MAX_DIM = 1280;
 
 const isGemini = (resolved: ResolvedProvider): boolean =>
@@ -180,13 +176,8 @@ interface PreparedFrame {
   fmt: BoxFormat;
 }
 
-/**
- * Pick the coordinate format AND the frame to send. Gemini → its trained 0-1000
- * dialect on the full-res frame. Everyone else → downscale to GROUNDING_MAX_DIM
- * and ask for integer pixels in the resized dimensions (so the model sees the
- * image ~1:1 and the coords land). Output boxes stay 0-1000 regardless, so the
- * downscale is invisible to everything downstream.
- */
+/** Frame + coordinate format per provider: Gemini → full-res box_2d; others →
+ *  downscaled to GROUNDING_MAX_DIM with pixel coords. Output is always 0-1000. */
 const prepareForGrounding = async (
   resolved: ResolvedProvider,
   frameJpegBase64: string,

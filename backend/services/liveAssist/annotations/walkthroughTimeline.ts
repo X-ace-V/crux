@@ -1,15 +1,12 @@
-// services/liveAssist/annotations/walkthrough.ts
-// Step 2 of the synced walkthrough: turn the parsed narration segments into a
-// playable timeline. Every inline mark's target is grounded in ONE vision call
-// (reusing the accurate Gemini grounding path), then synthesized into the same
-// primitives the overlay already renders. The result is an ordered list of
-// {text, primitives} the renderer plays segment by segment, in lockstep with
-// the spoken audio. Pure orchestration — no I/O beyond the grounding call.
+// services/liveAssist/annotations/walkthroughTimeline.ts
+// Grounds each narration mark and synthesizes it into render primitives — the
+// ordered timeline the renderer plays in sync with the spoken audio.
+// Dormant: runs only for [WALKTHROUGH] replies (see index.ts dispatch).
 
 import { groundTargets, type GroundTarget, type LlmUsage } from './grounding.js';
 import { synthesizeAction } from './synthesize.js';
 import type { AnnotateAction, AnnotationPrimitive, NormBox } from './types.js';
-import type { NarrationSegment } from './markStream.js';
+import type { NarrationSegment } from './inlineMarkParser.js';
 import type { ResolvedProvider } from '../llm/index.js';
 
 export interface TimelineSegment {

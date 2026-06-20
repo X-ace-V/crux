@@ -1,11 +1,8 @@
-// services/liveAssist/tts/walkthroughSynth.ts
-// Step 4 of the synced walkthrough: synthesize each narration segment as its
-// OWN audio clip and measure its exact duration. Tight sync needs to know when
-// segment k's speech ends so the renderer can fire segment k+1's cursor + mark
-// at that instant — and Deepgram Aura gives no word timing, so we measure it
-// here: Speak+Flush one segment at a time, attribute the PCM that comes back
-// before the "Flushed" control message to that segment, and derive ms from the
-// linear16 byte count. One WS for the whole turn; segments stay in input order.
+// services/liveAssist/tts/walkthroughTts.ts
+// Synthesizes each narration segment as its own clip and measures its ms (Aura
+// has no word timing), so playback can advance the cursor/mark per segment.
+// Speak+Flush one segment at a time; the PCM before "Flushed" is that segment.
+// Dormant: see annotations/walkthroughTimeline.ts.
 
 import { WebSocket } from 'ws';
 import { createLogger } from '../../../utils/logger.js';

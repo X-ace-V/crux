@@ -42,9 +42,9 @@ import type { AnnotationPrimitive } from './annotations/types.js';
 import type { LlmUsage } from './annotations/grounding.js';
 import { AnnotationTurnRunner, GROUND_FRAME_TIMEOUT_MS, type ClientFrame } from './annotations/turnRunner.js';
 import { summarizeBlocksForHistory } from './annotations/summarize.js';
-import { MarkStreamParser } from './annotations/markStream.js';
-import { buildWalkthroughTimeline } from './annotations/walkthrough.js';
-import { synthesizeSegments } from './tts/walkthroughSynth.js';
+import { MarkStreamParser } from './annotations/inlineMarkParser.js';
+import { buildWalkthroughTimeline } from './annotations/walkthroughTimeline.js';
+import { synthesizeSegments } from './tts/walkthroughTts.js';
 import { LIVE_ASSIST_GROUNDING_MODEL } from './llm/modelMap.js';
 import { TtsTurnStreamer, DEFAULT_TTS_VOICE, sanitizeTtsVoice } from './tts/streamer.js';
 
@@ -1058,11 +1058,9 @@ export class LiveAssistSession {
       let lastUsage: { inputTokens: number; outputTokens: number } | null = null;
       let stopReason = 'unknown';
       let attempt = 0;
-      // Synced walkthrough: a guided reply opens with the [WALKTHROUGH] sentinel.
-      // While 'undecided' we hold a tiny prefix to tell guided from a normal
-      // reply; 'guided' suppresses the live token/voice stream and feeds the
-      // mark parser instead — the whole walkthrough plays as a synced
-      // performance after the stream ends. 'live' is the existing path.
+      // A reply opening with [WALKTHROUGH] streams as a synced performance
+      // ('guided' suppresses the live token/voice stream); everything else is
+      // the live path. DORMANT — the active prompt never emits the sentinel.
       const markParser = new MarkStreamParser();
       const WALKTHROUGH_SENTINEL = '[WALKTHROUGH]';
       let guidedMode: 'undecided' | 'live' | 'guided' = 'undecided';

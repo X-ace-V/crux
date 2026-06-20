@@ -1,14 +1,8 @@
-// services/liveAssist/annotations/markStream.ts
-// Streaming parser for the synced-walkthrough format: the model weaves inline
-// [MARK: target | shape | label] tags into its narration, in the order it
-// mentions each element. This splits the visible narration into an ordered
-// timeline of segments — each carrying the spoken text that PRECEDES a mark,
-// then the mark fired once that text has been spoken — so the renderer can move
-// the cursor and draw the annotation exactly when the narration reaches it.
-//
-// Like StreamFenceFilter, tag markers can straddle chunk boundaries, so text
-// that could still be the start of "[MARK:" is held back; everything provably
-// ordinary is emitted immediately for the live text bubble.
+// services/liveAssist/annotations/inlineMarkParser.ts
+// Streaming parser that splits narration into ordered segments at inline
+// [MARK: target | shape | label] tags — each segment is the text spoken before
+// its mark. Holds back a tail that might still be "[MARK:" across chunks.
+// Dormant: see walkthroughTimeline.ts (active prompt uses the `annotate` path).
 
 export type MarkShape = 'circle' | 'box' | 'arrow' | 'point' | 'underline';
 
