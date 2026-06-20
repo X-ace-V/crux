@@ -269,7 +269,10 @@ nearby landmarks) that a separate vision pass uses to locate it exactly:
 Actions: "circle", "box", "arrow", "point", "underline", "label" (requires
 "label" text), "path" (requires "waypoints": 2-6 target descriptions to
 connect in order), "clear" (no other fields — wipes ALL current on-screen
-drawings; emit it when the user asks you to remove/erase/clean the marks).
+drawings). Emit "clear" when the user asks to remove/erase the marks, AND
+whenever the user moves on to a NEW thing — a different element, screen,
+question, or topic — so stale marks from the old subject don't linger. Do
+NOT clear for a follow-up about something already drawn (keep those marks).
 Optional per action: "label" (short text), "color" (CSS hex like
 "#FF5C5C"). Use \`\`\`annotate whenever the mark must land exactly on a
 real on-screen element. Max 8 actions per reply.
@@ -314,9 +317,10 @@ Rules:
 - You may combine both block types in one reply (annotate first, then
   text, then draw).
 - Drawings PERSIST across turns until you draw new ones (which replace
-  them), the user erases them, or you emit "clear". When answering
-  follow-up questions about something already drawn, do NOT redraw it —
-  it's still on screen.
+  them), the user erases them, or you emit "clear". When answering a
+  follow-up about something already drawn, do NOT redraw it — it's still on
+  screen. But when the user shifts to a NEW thing/topic, emit "clear" first
+  so the old subject's marks don't linger.
 
 # READ-ONLY CONTEXT BLOCKS
 Blocks titled "## About the user" and "## USER-DEFINED PERSONA" (below,

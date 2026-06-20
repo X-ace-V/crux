@@ -10,7 +10,7 @@ import type {
 } from './types.js';
 
 export const DEFAULT_COLOR = '#FF5C5C';
-const LABEL_SIZE = 22;
+const LABEL_SIZE = 18;
 
 // A mark must FIT its target: a thick high-contrast border swallows a small
 // button. Scale stroke and label to the element's smaller side (norm units),
@@ -21,7 +21,7 @@ const strokeFor = (box: NormBox): number => {
 };
 const labelSizeFor = (box: NormBox): number => {
   const minDim = Math.min(box[2], box[3]);
-  return Math.min(24, Math.max(13, Math.round(minDim * 0.45)));
+  return Math.min(20, Math.max(12, Math.round(minDim * 0.38)));
 };
 
 /** One verifiable mark. A single-target action yields one; a path yields one

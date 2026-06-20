@@ -19,6 +19,7 @@
 // and rawUserText, so whichever provider the user keyed in does the work.
 
 import jpeg from 'jpeg-js';
+import sharp from 'sharp';
 import { streamHint } from '../llm/index.js';
 import type { ResolvedProvider } from '../llm/index.js';
 import { extractJsonArray, type NormBox } from './types.js';
@@ -160,12 +161,50 @@ const jpegDimensions = (base64: string): { width: number; height: number } | nul
   return null;
 };
 
-/** Gemini gets its trained 0-1000 dialect; everyone else gets pixel space
- *  (with the image's real dimensions), falling back to 0-1000 if size unknown. */
-const boxFormatFor = (resolved: ResolvedProvider, frameJpegBase64: string): BoxFormat => {
-  if (resolved.providerId === 'google' || /gemini/i.test(resolved.modelId)) return GEMINI_FORMAT;
+// Cap the long edge for pixel-coordinate providers. Vision models internally
+// resize images to ~1568px and reason on THAT; if we send a bigger image but
+// state its full dimensions, the model's coords (scaled back up from its
+// downsampled view) drift. Sending it at ~1280 — at/below that internal size —
+// means the dims we state match what the model sees, so pixel coords land
+// exactly. This is Clicky's 1280px recipe. Gemini is exempt: box_2d is
+// normalized 0-1000, resolution-independent, and detail helps it spot small UI.
+const GROUNDING_MAX_DIM = 1280;
+
+const isGemini = (resolved: ResolvedProvider): boolean =>
+  resolved.providerId === 'google' || /gemini/i.test(resolved.modelId);
+
+interface PreparedFrame {
+  /** JPEG base64 to actually send the model (downscaled for pixel providers). */
+  frame: string;
+  /** Coordinate format matching the (possibly resized) frame. */
+  fmt: BoxFormat;
+}
+
+/**
+ * Pick the coordinate format AND the frame to send. Gemini → its trained 0-1000
+ * dialect on the full-res frame. Everyone else → downscale to GROUNDING_MAX_DIM
+ * and ask for integer pixels in the resized dimensions (so the model sees the
+ * image ~1:1 and the coords land). Output boxes stay 0-1000 regardless, so the
+ * downscale is invisible to everything downstream.
+ */
+const prepareForGrounding = async (
+  resolved: ResolvedProvider,
+  frameJpegBase64: string,
+): Promise<PreparedFrame> => {
+  if (isGemini(resolved)) return { frame: frameJpegBase64, fmt: GEMINI_FORMAT };
+  try {
+    const { data, info } = await sharp(Buffer.from(frameJpegBase64, 'base64'))
+      .resize(GROUNDING_MAX_DIM, GROUNDING_MAX_DIM, { fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 85 })
+      .toBuffer({ resolveWithObject: true });
+    if (info.width && info.height) {
+      return { frame: data.toString('base64'), fmt: pixelFormat(info.width, info.height) };
+    }
+  } catch (err) {
+    log.warn('grounding downscale failed; sending original', err);
+  }
   const dims = jpegDimensions(frameJpegBase64);
-  return dims ? pixelFormat(dims.width, dims.height) : GENERIC_FORMAT;
+  return { frame: frameJpegBase64, fmt: dims ? pixelFormat(dims.width, dims.height) : GENERIC_FORMAT };
 };
 
 // ── prompts ──────────────────────────────────────────────────────────────────
@@ -344,14 +383,15 @@ const refineOne = async (
 ): Promise<{ box: NormBox | null; usage: LlmUsage | null }> => {
   const crop = cropAround(img, coarse);
   if (!crop) return { box: null, usage: null };
-  // Pixel coords here are in the CROP's space; mapCropBoxToFrame maps back.
-  const fmt = boxFormatFor(resolved, crop.jpegBase64);
+  // Pixel coords are normalized to 0-1000 of the crop, so mapCropBoxToFrame
+  // maps back regardless of the (possibly downscaled) sent resolution.
+  const { frame, fmt } = await prepareForGrounding(resolved, crop.jpegBase64);
   try {
     const { text, usage } = await completeVision(
       resolved,
       refinePrompt(fmt),
       `Locate this target in the image: ${target.description}`,
-      crop.jpegBase64,
+      frame,
       REFINE_MAX_TOKENS,
     );
     const arr = extractJsonArray(text);
@@ -379,11 +419,11 @@ export const groundTargets = async (
   frameJpegBase64: string,
   targets: GroundTarget[],
 ): Promise<GroundResult> => {
-  const fmt = boxFormatFor(resolved, frameJpegBase64);
+  const { frame, fmt } = await prepareForGrounding(resolved, frameJpegBase64);
   const list = targets.map((t) => `${t.id}. ${t.description}`).join('\n');
   const userText = `Locate these targets in the screenshot:\n${list}`;
   const { text, usage } = await completeVision(
-    resolved, groundingPrompt(fmt), userText, frameJpegBase64, GROUND_MAX_TOKENS,
+    resolved, groundingPrompt(fmt), userText, frame, GROUND_MAX_TOKENS,
   );
   const boxes = new Map<number, NormBox>();
   const arr = extractJsonArray(text);
@@ -454,13 +494,13 @@ export const verifyAnnotations = async (
   compositeJpegBase64: string,
   checks: VerifyCheck[],
 ): Promise<VerifyResult> => {
-  const fmt = boxFormatFor(resolved, compositeJpegBase64);
+  const { frame, fmt } = await prepareForGrounding(resolved, compositeJpegBase64);
   const list = checks
     .map((c) => `${c.id}. Mark: ${c.markDescription} — should indicate: ${c.target}`)
     .join('\n');
   const userText = `Verify these annotation marks in the screenshot:\n${list}`;
   const { text, usage } = await completeVision(
-    resolved, verifyPrompt(fmt), userText, compositeJpegBase64, VERIFY_MAX_TOKENS,
+    resolved, verifyPrompt(fmt), userText, frame, VERIFY_MAX_TOKENS,
   );
   const verdicts: VerifyVerdict[] = [];
   const arr = extractJsonArray(text);
