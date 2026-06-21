@@ -145,6 +145,19 @@ const buildFullModeConfig = (cwd: string, username?: string | null) => ({
   permission: {
     question: 'deny',
     websearch: 'allow',
+    webfetch: 'allow',
+    // Connected folder: the agent reads, writes, and runs commands freely
+    // ANYWHERE inside it (incl. subfolders) with no per-action prompt;
+    // external_directory: 'deny' still walls it off from anything outside.
+    read: 'allow',
+    write: 'allow',
+    edit: 'allow',
+    bash: 'allow',
+    glob: 'allow',
+    grep: 'allow',
+    list: 'allow',
+    patch: 'allow',
+    notebook_edit: 'allow',
     external_directory: 'deny',
   },
   ...(AGENT_INSTRUCTIONS_PATH ? { instructions: [AGENT_INSTRUCTIONS_PATH] } : {}),
