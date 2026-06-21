@@ -93,6 +93,50 @@ const sanitizeLogMessage = (logMessage: string): string => {
   return logMessage.replace(BACKEND_SOURCE_DIRECTORY_PATTERN, '[backend]');
 };
 
+// Appended to every agent's system prompt via opencode's `instructions` so the
+// agent runs build/dev/test commands in the correct PROJECT subfolder of the
+// connected directory — without the user having to point it there. The shell's
+// cwd resets to the connected root on each command, so it must cd in-line.
+const AGENT_WORKDIR_INSTRUCTIONS = `# Working directory — running commands in subprojects
+
+The connected folder may be a container holding one or more project subfolders,
+each with its own manifest (package.json, pyproject.toml, Cargo.toml, go.mod,
+etc.). The connected root is often NOT the runnable project — its manifest may
+be missing or belong to a different app.
+
+Before any install / build / test / run / dev command, determine the correct
+project directory: the nearest ancestor of the relevant files that contains the
+matching manifest. If the connected root has no manifest but exactly one
+subfolder does, that subfolder is the project.
+
+Run the command FROM that directory. Your shell resets to the connected root on
+every command, so put the cd and the command in ONE invocation, e.g.:
+    cd <subfolder> && npm run dev
+Never run a project command from the connected root when its manifest lives in a
+subfolder, and use that subfolder's own scripts and node_modules/.bin.
+
+Long-running processes (dev servers, watchers) must OUTLIVE the command — a
+bare \`&\` is NOT enough, it gets killed when the command returns. Detach them
+with output redirected to a log so they survive, e.g.:
+    cd <subfolder> && nohup npm run dev > /tmp/<name>.log 2>&1 & disown
+(use \`nohup ... & disown\`, NOT \`setsid\` — macOS does not have setsid). Never
+run a server in the foreground (it blocks the turn). Then report the URL/port.
+`;
+
+// opencode's `instructions` takes file PATHS, so materialize the text to a stable
+// file once — the content lives in code, so it ships regardless of the build.
+const AGENT_INSTRUCTIONS_PATH = ((): string | null => {
+  try {
+    fs.mkdirSync(CRUX_DATA_DIR, { recursive: true });
+    const filePath = path.join(CRUX_DATA_DIR, 'agent-workdir-instructions.md');
+    fs.writeFileSync(filePath, AGENT_WORKDIR_INSTRUCTIONS);
+    return filePath;
+  } catch (err) {
+    log.warn(`Could not write agent work-dir instructions: ${err}`);
+    return null;
+  }
+})();
+
 // `cwd` is the user's connected folder; passed through so `buildAgentConfig` can scan
 // `<cwd>/.agents/` and bundle project-folder subagents into OPENCODE_CONFIG_CONTENT.
 // Without this, opencode's Task tool rejects those agents as invalid `subagent_type`
@@ -103,6 +147,7 @@ const buildFullModeConfig = (cwd: string, username?: string | null) => ({
     websearch: 'allow',
     external_directory: 'deny',
   },
+  ...(AGENT_INSTRUCTIONS_PATH ? { instructions: [AGENT_INSTRUCTIONS_PATH] } : {}),
   plugin: [CUSTOM_PLUGIN_URL],
   mcp: buildMCPConfig(),
   provider: buildProviderModelConfig(username || undefined),
@@ -126,6 +171,7 @@ const buildSandboxModeConfig = (cwd: string, username?: string | null) => ({
     notebook_edit: 'allow',
     external_directory: 'allow',
   },
+  ...(AGENT_INSTRUCTIONS_PATH ? { instructions: [AGENT_INSTRUCTIONS_PATH] } : {}),
   plugin: [CUSTOM_PLUGIN_URL],
   mcp: buildMCPConfig(),
   provider: buildProviderModelConfig(username || undefined),
