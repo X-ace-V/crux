@@ -30,6 +30,7 @@ const hotspotNorm = (prim: AnnotationPrimitive): [number, number] | null => {
       return [(prim.x1 + prim.x2) / 2, (prim.y1 + prim.y2) / 2];
     case 'path':
     case 'text':
+    case 'table':
       return null;
   }
 };
@@ -117,6 +118,7 @@ export const outlineFor = (
     case 'path':
       return prim.points.map(([px, py]) => ({ x: mapX(px, width), y: mapY(py, height) }));
     case 'text':
+    case 'table':
       return null;
   }
 };

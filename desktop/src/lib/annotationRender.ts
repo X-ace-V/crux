@@ -31,7 +31,10 @@ export type AnnotationPrimitive =
   | ({ kind: 'line'; x1: number; y1: number; x2: number; y2: number; dashed?: boolean } & PrimitiveStyle)
   | ({ kind: 'arrow'; x1: number; y1: number; x2: number; y2: number } & PrimitiveStyle)
   | ({ kind: 'path'; points: [number, number][]; smooth?: boolean; closed?: boolean } & PrimitiveStyle)
-  | ({ kind: 'text'; x: number; y: number; text: string; size?: number } & PrimitiveStyle);
+  | ({ kind: 'text'; x: number; y: number; text: string; size?: number } & PrimitiveStyle)
+  // The renderer owns the grid layout (column widths, auto-fit font, centered
+  // cells), so cell text can never overflow a border. The model supplies data.
+  | ({ kind: 'table'; x: number; y: number; w: number; title?: string; headers: string[]; rows: string[][] } & PrimitiveStyle);
 
 export interface AnnotationsPayload {
   turnId: string;
@@ -76,6 +79,19 @@ export interface RenderedPrimitive {
   texts: TextSpec[];
 }
 
+/** Hex → rgba at the given alpha so a fill behind text stays a light tint, not
+ *  an opaque slab. Non-hex colors pass through unchanged. */
+const withAlpha = (color: string, alpha: number): string => {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+  if (!m) return color;
+  let hex = m[1];
+  if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+};
+
 const roughOpts = (prim: AnnotationPrimitive, seed: number): RoughOptions => {
   const color = prim.color ?? DEFAULT_COLOR;
   const opts: RoughOptions = {
@@ -86,11 +102,11 @@ const roughOpts = (prim: AnnotationPrimitive, seed: number): RoughOptions => {
     seed,
   };
   if (prim.fill && prim.fill !== 'none') {
-    // Excalidraw's signature look: hachure (pencil-shading) fill.
-    opts.fill = prim.fill;
-    opts.fillStyle = 'hachure';
-    opts.fillWeight = (prim.strokeWidth ?? DEFAULT_STROKE) / 2;
-    opts.hachureGap = Math.max(4, (prim.strokeWidth ?? DEFAULT_STROKE) * 2);
+    // Solid light TINT, not hachure: pencil-stripes behind text (e.g. a table
+    // header) are unreadable, and a tint never becomes an opaque slab over the
+    // text. The hand-drawn border strokes still carry the sketchy look.
+    opts.fill = withAlpha(prim.fill, 0.22);
+    opts.fillStyle = 'solid';
   }
   return opts;
 };
@@ -190,6 +206,63 @@ export const primitiveToRough = (
           color: prim.color ?? DEFAULT_COLOR,
         }],
       };
+    case 'table': {
+      const px = mapX(prim.x, width), py = mapY(prim.y, height);
+      const pw = mapX(prim.w, width);
+      const cols = Math.max(1, prim.headers.length);
+      const colW = pw / cols;
+      const rowCount = prim.rows.length;
+      const color = prim.color ?? DEFAULT_COLOR;
+      // Crisp-ish strokes for a grid; no fill on the border (only the header).
+      const gridOpts: RoughOptions = {
+        stroke: color, strokeWidth: prim.strokeWidth ?? DEFAULT_STROKE,
+        roughness: 1.0, bowing: 0.7, seed,
+      };
+
+      // Uniform font sized to the TIGHTEST column so no cell overflows its width.
+      const colChars = (c: number): number => {
+        let m = (prim.headers[c] ?? '').length;
+        for (const r of prim.rows) m = Math.max(m, (r[c] ?? '').length);
+        return Math.max(1, m);
+      };
+      let fontSize = 26;
+      for (let c = 0; c < cols; c++) fontSize = Math.min(fontSize, (0.82 * colW) / (colChars(c) * 0.58));
+      fontSize = Math.max(11, Math.round(fontSize));
+      const rowH = Math.round(fontSize * 2);
+      const titleSize = prim.title
+        ? Math.max(12, Math.round(Math.min(fontSize * 1.2, (0.95 * pw) / (prim.title.length * 0.58))))
+        : 0;
+      const titleH = prim.title ? Math.round(titleSize * 1.6) : 0;
+
+      const gridTop = py + titleH;
+      const gridH = rowH * (1 + rowCount); // header row + body rows
+      const drawables: Drawable[] = [];
+      const texts: TextSpec[] = [];
+
+      if (prim.fill && prim.fill !== 'none') {
+        drawables.push(gen.rectangle(px, gridTop, pw, rowH, { ...gridOpts, fill: withAlpha(prim.fill, 0.22), fillStyle: 'solid' }));
+      }
+      drawables.push(gen.rectangle(px, gridTop, pw, gridH, gridOpts));
+      for (let c = 1; c < cols; c++) {
+        const lx = px + c * colW;
+        drawables.push(gen.line(lx, gridTop, lx, gridTop + gridH, { ...gridOpts, seed: seed + c }));
+      }
+      for (let r = 1; r <= rowCount; r++) {
+        const ly = gridTop + r * rowH;
+        drawables.push(gen.line(px, ly, px + pw, ly, { ...gridOpts, seed: seed + 100 + r }));
+      }
+
+      if (prim.title) texts.push({ x: px + pw / 2, y: py + titleH / 2, text: prim.title, size: titleSize, color });
+      for (let c = 0; c < cols; c++) {
+        if (prim.headers[c]) texts.push({ x: px + c * colW + colW / 2, y: gridTop + rowH / 2, text: prim.headers[c], size: fontSize, color });
+      }
+      for (let r = 0; r < rowCount; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (prim.rows[r][c]) texts.push({ x: px + c * colW + colW / 2, y: gridTop + rowH + r * rowH + rowH / 2, text: prim.rows[r][c], size: fontSize, color });
+        }
+      }
+      return { drawables, texts };
+    }
     default:
       return { drawables: [], texts: [] };
   }
