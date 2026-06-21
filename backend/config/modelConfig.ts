@@ -189,6 +189,15 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
     temperature: true,
     limit: { context: 262144, output: 32768 },
   },
+  // Zhipu/Z.ai GLM 5.2 — flagship reasoning model, not yet in the SDK's
+  // built-in list. Text in, tool calling + reasoning, temperature.
+  'z-ai/glm-5.2': {
+    options: {},
+    tool_call: true,
+    reasoning: true,
+    temperature: true,
+    limit: { context: 202752, output: 131072 },
+  },
   'z-ai/glm-5v-turbo': {
     options: {},
     tool_call: true,
@@ -237,7 +246,7 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5',
     'x-ai/grok-4.3', 'x-ai/grok-build-0.1', 'x-ai/grok-4.20', 'x-ai/grok-4.20-multi-agent', 'x-ai/grok-4',
     'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v3.2',
-    'z-ai/glm-5.1', 'z-ai/glm-5v-turbo', 'z-ai/glm-5-turbo', 'z-ai/glm-5', 'z-ai/glm-4.7',
+    'z-ai/glm-5.2', 'z-ai/glm-5.1', 'z-ai/glm-5v-turbo', 'z-ai/glm-5-turbo', 'z-ai/glm-5', 'z-ai/glm-4.7',
     'moonshotai/kimi-k2.7-code', 'moonshotai/kimi-k2.6', 'moonshotai/kimi-k2.5', 'moonshotai/kimi-k2-thinking',
     'qwen/qwen3.7-max', 'qwen/qwen3.6-max-preview', 'qwen/qwen3.6-plus', 'qwen/qwen3.6-flash',
     'qwen/qwen3.6-27b', 'qwen/qwen3.6-35b-a3b',
