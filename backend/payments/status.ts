@@ -29,7 +29,7 @@ export const billingStatusRoute = async (
   reply.send({
     paid: row?.paidAt != null,
     paidAt: row?.paidAt ? row.paidAt.toISOString() : null,
-    price: { amount: 1500, currency: 'USD', display: '$15' },
+    price: { amount: 1000, currency: 'USD', display: '$10' },
     // true when the backend will stub checkout instead of calling Dodo —
     // frontend uses this to show the "instant unlock" hint in dev.
     devStub: !isDodoEnabled(),

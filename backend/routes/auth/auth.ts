@@ -18,6 +18,7 @@ import { warmMostRecentSessionForUser } from '../../services/browser-extension/e
 import { signLocalToken } from '../../auth/jwtKeys.js';
 import { mintBridge, consumeBridge } from '../../auth/signinBridge.js';
 import { getPublicBackendUrl } from '../../utils/publicBackendUrl.js';
+import { claimPrepaidPurchaseForUser } from '../../payments/prepaidPurchase.js';
 
 const log = createLogger('AUTH');
 
@@ -214,6 +215,19 @@ fetch('/api/auth/sign-in/social', {
       }
 
       const slug = await resolveUserSlug(session.user.id);
+
+      // Google sign-in skips the email-signup path, so it never claims a
+      // prepaid landing-page purchase. Claim it here too, keyed on the
+      // Google account email, so a user who paid before logging in via
+      // Google is recognised as paid. No-op if there is nothing to claim.
+      if (session.user.email) {
+        try {
+          await claimPrepaidPurchaseForUser(session.user.id, session.user.email);
+        } catch (claimErr: any) {
+          log.error('post-google prepaid claim failed:', claimErr?.message || claimErr);
+        }
+      }
+
       const row = await prisma.user.findUnique({ where: { id: session.user.id }, select: { paidAt: true } });
       const jwtToken = signLocalToken({ userId: session.user.id, slug, paid: row?.paidAt != null });
 
