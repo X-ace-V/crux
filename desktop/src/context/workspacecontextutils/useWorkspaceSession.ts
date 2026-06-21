@@ -132,7 +132,7 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
       if (loadTokenRef.current === token) {
         loadingSessionIdRef.current = null;
         setIsLoading(false);
-        setError('Loading this chat timed out — try switching to it again.');
+        setError('Loading this chat timed out. Try switching to it again.');
       }
     }, LOAD_SESSION_TIMEOUT_MS);
 
