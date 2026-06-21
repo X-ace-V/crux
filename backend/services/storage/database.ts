@@ -80,6 +80,14 @@ const active = (): UserDbConnection => {
 export const getActiveUserDb = (): Database.Database => active().db;
 
 /**
+ * The username (slug) of the DB context currently bound on this async chain, or
+ * undefined if none. Non-throwing companion to `active()` — lets callers reuse
+ * the already-resolved slug (e.g. for per-user file paths) WITHOUT a Neon
+ * round-trip via resolveUserSlug(), which the packaged desktop backend can't make.
+ */
+export const getActiveUsername = (): string | undefined => dbContext.getStore();
+
+/**
  * Run `fn` inside a DB context bound to `username`. Ensures the connection
  * exists, then enters an AsyncLocalStorage scope so all subsequent `active()`
  * calls inside `fn` (including across awaits) resolve to this user's database.

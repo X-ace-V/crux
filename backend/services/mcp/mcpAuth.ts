@@ -7,6 +7,7 @@ import axios from 'axios';
 import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } from './connectors.js';
 import { getUserPaths, getUserDataDir } from '../../config.js';
 import { resolveUserSlug } from '../../lib/userSlug.js';
+import { getActiveUsername } from '../storage/database.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 import { getAnySessionWithClient } from '../session/sessionManager.js';
 import { createLogger } from '../../utils/logger.js';
@@ -578,7 +579,14 @@ export const hasGoogleWorkspaceCredentials = async (userId: string): Promise<boo
 
 export const getGoogleWorkspaceCredentialPaths = async (userId: string): Promise<{ oauthKeysPath: string; credentialsPath: string }> => {
   const authData = await getConnectorAuthData(userId, GOOGLE_CONNECTOR_ID);
-  const slug = await resolveUserSlug(userId);
+  // Use the slug from the bound DB context — it's already resolved (the read
+  // above used it) and needs NO Neon round-trip. resolveUserSlug() does a
+  // Prisma/Neon query that THROWS on the packaged desktop backend (no cloud DB
+  // reachable), which previously aborted this function before it could write
+  // the credential files → the gmail MCP server started with no creds and the
+  // connection failed in production. Fall back to resolveUserSlug only if the
+  // context is somehow unbound.
+  const slug = getActiveUsername() ?? await resolveUserSlug(userId);
   const { oauthKeysPath, credentialsPath } = getGoogleWorkspaceTempPaths(slug);
 
   if (authData?.oauthKeys) {
