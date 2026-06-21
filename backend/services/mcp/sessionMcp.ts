@@ -8,7 +8,7 @@
 // and the "you now have these tools" agent notification all live here.
 
 import type { SessionState } from '../../state.js';
-import { getMCPAuthConfig, isCloudCapableConnector } from './mcpAuth.js';
+import { getMCPAuthConfig, isCloudCapableConnector, getGoogleWorkspaceCredentialPaths, getGoogleCapabilities } from './mcpAuth.js';
 import { applyMcpSchemaProxy } from './mcpSchemaProxy.js';
 import { isCloudDevice } from '../../config/deviceKind.js';
 import {
@@ -182,6 +182,22 @@ export async function connectMcpIfNeeded(sessionState: SessionState, mcpId: stri
       const authData = await getConnectorAuthData(userId, mcpId);
       const credUrl = authData?.credentials?.mcpUrl as string | undefined;
       if (credUrl) mcpAddConfig.url = credUrl;
+    } else if (mcpId === 'gmail' && userId) {
+      // Google Workspace is a local stdio server that hard-exits (process.exit(1))
+      // unless it's told WHERE the user's OAuth keys + tokens live. Those paths
+      // are per-user and dynamic, so they can't sit in the static authConfig.env
+      // (which only carries ELECTRON_RUN_AS_NODE). Without this the child dies on
+      // startup → "MCP error -32000: Connection closed" and zero tools register.
+      // Mirrors the gmail branch in routes/mcp/connectorLifecycle.ts so the
+      // plus-menu / use_connector path spawns the server identically to Settings.
+      const paths = await getGoogleWorkspaceCredentialPaths(userId);
+      const capabilities = await getGoogleCapabilities(userId);
+      mcpAddConfig.environment = {
+        ...(mcpAddConfig.environment || {}),
+        GOOGLE_WORKSPACE_OAUTH_PATH: paths.oauthKeysPath,
+        GOOGLE_WORKSPACE_CREDENTIALS_PATH: paths.credentialsPath,
+        ...(capabilities ? { GOOGLE_WORKSPACE_CAPABILITIES: JSON.stringify(capabilities) } : {}),
+      };
     } else if (!isLocal) {
       // `oauth` is only valid on REMOTE mcp configs — opencode rejects a local
       // add that carries it (the add fails silently → connect resolves true but
