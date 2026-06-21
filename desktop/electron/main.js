@@ -1603,10 +1603,19 @@ function classifyCaptureFailure(transientCode) {
 // sees the user's real screen, not our panel sitting on top of the target.
 // Content protection only affects screen capture — the user still sees the
 // windows. Restored right after; a recording only misses Crux for this instant.
-async function captureActiveDisplayFrame(thumbnailSize, jpegQuality) {
+async function captureActiveDisplayFrame(thumbnailSize, jpegQuality, applyProtection = true) {
   const cursor = screen.getCursorScreenPoint();
   const activeDisplay = screen.getDisplayNearestPoint(cursor);
-  const cruxWins = [overlayWindow, annotationWindow].filter((w) => w && !w.isDestroyed());
+  // Re-protecting the Crux windows keeps them out of the grounding frame, but a
+  // screen RECORDER sees that 60ms as the overlay blinking out. The always-on
+  // 1fps stream would do this every second, so it skips protection
+  // (applyProtection=false) and stays steady on camera. When protection is
+  // globally on (not recording) the windows are already hidden, so the frame is
+  // clean regardless; the on-demand grounding shot still protects, so accuracy
+  // is unaffected.
+  const cruxWins = applyProtection
+    ? [overlayWindow, annotationWindow].filter((w) => w && !w.isDestroyed())
+    : [];
   for (const w of cruxWins) { try { w.setContentProtection(true); } catch { /* ignore */ } }
   if (cruxWins.length) await new Promise((r) => setTimeout(r, 60)); // let the flag take effect
   try {
@@ -1627,7 +1636,7 @@ async function captureActiveDisplayFrame(thumbnailSize, jpegQuality) {
 
 ipcMain.handle('live-assist:capture-frame', async () => {
   try {
-    return await captureActiveDisplayFrame({ width: 1280, height: 720 }, 60);
+    return await captureActiveDisplayFrame({ width: 1280, height: 720 }, 60, false);
   } catch (err) {
     console.error('[LiveAssist] frame capture failed:', err);
     return { error: 'capture-exception', message: err?.message || String(err) };
