@@ -26,6 +26,12 @@ import type { ToolEvent, FileDiff, StoredMessage, StoredMessagePart } from '../.
 import type { Message, ThinkingStep, McpAppData, Attachment } from '../../types/chat';
 import { sanitizePendingMcpAppsInMessages, type SessionStore } from '../../hooks/useSessionStore';
 
+// Safety valve: if a session's DB load never settles (e.g. the backend is
+// wedged), release the loading lock after this long so later tab switches can
+// still load. Without it, one hung fetch would strand every future load and
+// freeze the app until restart.
+const LOAD_SESSION_TIMEOUT_MS = 20_000;
+
 // SSE hook outputs that this session hook depends on
 interface SSEDeps {
   sessionUpdates: { sessionId: string; title: string } | null;
@@ -69,7 +75,12 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
   const [runtime, setRuntime] = useState<'local' | 'cloud'>('local');
 
   const lastLoadedSessionRef = useRef<string | null>(null);
-  const isCurrentlyLoadingRef = useRef(false);
+  // Which session id is mid-load (null = idle). Per-session, NOT a global
+  // boolean: a load for one tab must never block a switch to a different tab.
+  const loadingSessionIdRef = useRef<string | null>(null);
+  // Bumped on every load start. Lets a superseded or timed-out load detect that
+  // a newer tab switch has taken over, so it doesn't clobber that session's state.
+  const loadTokenRef = useRef(0);
   const skipNextUrlEffectRef = useRef(false);
 
   const isFolderConnected = !!sessionId && !!folderPath;
@@ -93,16 +104,16 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
 
   /** Load a session from the DB — fetches messages, tool events, diffs, then resumes the backend. */
   const loadSession = useCallback(async (id: string) => {
-    // Prevent duplicate loads
-    if (isCurrentlyLoadingRef.current) {
-      return;
-    }
+    // Already showing this session, or it's already mid-load — nothing to do.
+    if (lastLoadedSessionRef.current === id) return;
+    if (loadingSessionIdRef.current === id) return;
 
-    if (lastLoadedSessionRef.current === id) {
-      return;
-    }
-
-    isCurrentlyLoadingRef.current = true;
+    // A DIFFERENT session may be loading — don't block on it, supersede it.
+    // Bump the token (so that load's results are ignored when they settle) and
+    // claim the lock for this id. The old global boolean lock made every tab
+    // switch wait on whatever loaded first, and stranded forever if it hung.
+    const token = ++loadTokenRef.current;
+    loadingSessionIdRef.current = id;
 
     // Immediately update active session ref so SSE events route correctly
     sse.store.setActiveSessionId(id);
@@ -114,8 +125,23 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
     // so transient state from the previous session doesn't bleed through
     sse.resetState();
 
+    // Safety valve: a hung backend must never strand the loading lock. If this
+    // load hasn't settled in time, release the lock (only if it's still ours)
+    // so future tab switches can retry instead of the whole app freezing.
+    const timeoutId = setTimeout(() => {
+      if (loadTokenRef.current === token) {
+        loadingSessionIdRef.current = null;
+        setIsLoading(false);
+        setError('Loading this chat timed out — try switching to it again.');
+      }
+    }, LOAD_SESSION_TIMEOUT_MS);
+
     try {
       const session = await fetchSession(id);
+
+      // A newer tab switch superseded this load while it was in flight — drop
+      // these results so we don't overwrite the session the user is now on.
+      if (loadTokenRef.current !== token) return;
 
       if (session) {
         setSessionId(id);
@@ -474,12 +500,18 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
         lastLoadedSessionRef.current = null;
       }
     } catch (err) {
+      if (loadTokenRef.current !== token) return;
       console.error('[Workspace] Error loading session:', err);
       setError(err instanceof Error ? err.message : 'Failed to load session');
       setMessages([]);
     } finally {
-      setIsLoading(false);
-      isCurrentlyLoadingRef.current = false;
+      clearTimeout(timeoutId);
+      // Only clear the lock if it's still ours — a newer load may have claimed
+      // it while we were awaiting.
+      if (loadTokenRef.current === token) {
+        setIsLoading(false);
+        loadingSessionIdRef.current = null;
+      }
     }
   }, [sse.resetState, sse.setToolEventsState, sse.setFileDiffsState, sse.setThinkingStepsState, sse.store]);
 
