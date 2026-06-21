@@ -26,7 +26,10 @@ export type AnnotationPrimitive =
   | ({ kind: 'line'; x1: number; y1: number; x2: number; y2: number; dashed?: boolean } & PrimitiveStyle)
   | ({ kind: 'arrow'; x1: number; y1: number; x2: number; y2: number } & PrimitiveStyle)
   | ({ kind: 'path'; points: [number, number][]; smooth?: boolean; closed?: boolean } & PrimitiveStyle)
-  | ({ kind: 'text'; x: number; y: number; text: string; size?: number } & PrimitiveStyle);
+  | ({ kind: 'text'; x: number; y: number; text: string; size?: number } & PrimitiveStyle)
+  // The renderer lays out the grid (column widths, auto-fit font, centered
+  // cells) so text can never overflow a border — the model just supplies data.
+  | ({ kind: 'table'; x: number; y: number; w: number; title?: string; headers: string[]; rows: string[][] } & PrimitiveStyle);
 
 export type AnnotateActionKind = 'circle' | 'box' | 'arrow' | 'point' | 'underline' | 'label';
 
@@ -44,6 +47,8 @@ export const MAX_PRIMITIVES = 40;
 export const MAX_ACTIONS = 8;
 export const MAX_PATH_POINTS = 200;
 export const MAX_TEXT_LEN = 80;
+export const MAX_TABLE_COLS = 8;
+export const MAX_TABLE_ROWS = 20;
 
 const clamp = (n: unknown, lo: number, hi: number): number | null => {
   const v = typeof n === 'number' && Number.isFinite(n) ? n : NaN;
@@ -159,6 +164,23 @@ const sanitizePrimitive = (raw: any): AnnotationPrimitive | null => {
       if (x == null || y == null || !text) return null;
       const size = clamp(raw.size, 10, 72);
       return { kind: 'text', x, y, text, ...(size != null ? { size } : {}), ...style };
+    }
+    case 'table': {
+      const x = coord(raw.x), y = coord(raw.y);
+      const w = clamp(raw.w, 50, 1000);
+      if (x == null || y == null || w == null) return null;
+      if (!Array.isArray(raw.headers) || raw.headers.length === 0) return null;
+      const headers = raw.headers.slice(0, MAX_TABLE_COLS).map((h: unknown) => sanitizeText(h) ?? '');
+      const cols = headers.length;
+      const rows: string[][] = [];
+      if (Array.isArray(raw.rows)) {
+        for (const r of raw.rows.slice(0, MAX_TABLE_ROWS)) {
+          if (!Array.isArray(r)) continue;
+          rows.push(Array.from({ length: cols }, (_, c) => sanitizeText(r[c]) ?? ''));
+        }
+      }
+      const title = sanitizeText(raw.title) ?? undefined;
+      return { kind: 'table', x, y, w, headers, rows, ...(title ? { title } : {}), ...style };
     }
     default:
       return null;
