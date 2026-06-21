@@ -73,22 +73,24 @@ const SettingsPage = () => {
   const [contentVisible, setContentVisible] = useState(true);
   const prevTabRef = useRef<string | null>(null);
 
-  // Unpaid users can only see the Billing tab. Other tabs are disabled and
-  // any direct navigation to them is forced back to /settings/billing.
+  // Unpaid users can only see the Billing and General tabs. General stays
+  // open so they can still sign out; every other tab is disabled and any
+  // direct navigation to them is forced back to /settings/billing.
   const lockNonBillingTabs = !isBillingLoading && !isPaid;
+  const isUnlockedTab = (key: TabKey) => key === "billing" || key === "general";
 
   const requestedTab: TabKey = validTabs.includes(tab as TabKey) ? (tab as TabKey) : "general";
-  const activeTab: TabKey = lockNonBillingTabs && requestedTab !== "billing" ? "billing" : requestedTab;
+  const activeTab: TabKey = lockNonBillingTabs && !isUnlockedTab(requestedTab) ? "billing" : requestedTab;
 
   useEffect(() => {
-    if (lockNonBillingTabs && requestedTab !== "billing") {
+    if (lockNonBillingTabs && !isUnlockedTab(requestedTab)) {
       navigate("/settings/billing", { replace: true });
     }
   }, [lockNonBillingTabs, requestedTab, navigate]);
 
   const setActiveTab = (key: TabKey) => {
     if (key === activeTab) return;
-    if (lockNonBillingTabs && key !== "billing") {
+    if (lockNonBillingTabs && !isUnlockedTab(key)) {
       promptUpgrade("Upgrade to Crux Pro to access this section");
       return;
     }
@@ -127,7 +129,7 @@ const SettingsPage = () => {
         <div className="shrink-0 px-4 pb-4 overflow-x-auto no-scrollbar">
           <div className="flex gap-1.5 min-w-max">
             {tabs.map((tab) => {
-              const isLocked = lockNonBillingTabs && tab.key !== "billing";
+              const isLocked = lockNonBillingTabs && !isUnlockedTab(tab.key);
               return (
                 <button
                   key={tab.key}

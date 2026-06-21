@@ -1,5 +1,5 @@
 /**
- * Crux Pro billing state. One-time $15 purchase, tied to the authenticated
+ * Crux Pro billing state. One-time $10 purchase, tied to the authenticated
  * user. The backend Dodo webhook is the only thing that flips User.paidAt;
  * this context mirrors that state for the UI and drives these behaviors:
  *
@@ -61,6 +61,8 @@ interface BillingContextValue {
   startCheckout: () => Promise<{ checkoutUrl?: string; devPaid?: boolean }>;
   /** Called by BillingSettings after the Electron checkout window closes with a known outcome. */
   onCheckoutClosed: (outcome: 'success' | 'cancelled' | 'external' | 'error') => void;
+  /** Abort an in-flight confirmation wait so the user can retry immediately. */
+  cancelCheckout: () => void;
   /** Show the upgrade toast + navigate to /settings/billing. */
   promptUpgrade: (message?: string) => void;
   /** Show a transient toast without navigating. */
@@ -83,6 +85,7 @@ const defaultBillingContext: BillingContextValue = {
   refreshPayments: async () => { /* no-op */ },
   startCheckout: async () => { throw new Error('BillingProvider not mounted'); },
   onCheckoutClosed: () => { /* no-op */ },
+  cancelCheckout: () => { /* no-op */ },
   promptUpgrade: () => { /* no-op */ },
   showToast: () => { /* no-op */ },
   dismissToast: () => { /* no-op */ },
@@ -287,6 +290,18 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     [showToast],
   );
 
+  /**
+   * User-driven cancel while we are waiting on the webhook. Clears the
+   * safety timer and drops the awaiting-confirmation lock so the Pay button
+   * is immediately clickable again. Background polling still runs, so a
+   * payment that lands later is reconciled regardless of this cancel.
+   */
+  const cancelCheckout = useCallback(() => {
+    clearConfirmationTimer();
+    setAwaitingConfirmation(false);
+    showToast('info', 'Checkout cancelled. You can try again any time', 3000);
+  }, [showToast]);
+
   useEffect(() => {
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<{ status?: string }>).detail;
@@ -327,6 +342,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
     refreshPayments,
     startCheckout,
     onCheckoutClosed,
+    cancelCheckout,
     promptUpgrade,
     showToast,
     dismissToast,

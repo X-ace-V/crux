@@ -83,6 +83,7 @@ const BillingSettings = () => {
     awaitingConfirmation,
     startCheckout,
     onCheckoutClosed,
+    cancelCheckout,
     showToast,
   } = useBilling();
   const { theme } = useTheme();
@@ -145,22 +146,33 @@ const BillingSettings = () => {
             Unlock the full app to use on desktop, Discord, WhatsApp and Telegram.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleUpgrade}
-          disabled={isLoading || awaitingConfirmation}
-          style={{
-            backgroundColor: isDark ? '#faf9f5' : '#141414',
-            color: isDark ? '#141414' : '#faf9f5',
-          }}
-          className="shrink-0 px-5 py-2 rounded-lg text-sm font-semibold font-family-satoshi transition-opacity cursor-pointer hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed"
-        >
-          {isLoading
-            ? 'Processing...'
-            : awaitingConfirmation
-              ? 'Confirming...'
-              : `Pay ${status.price.display}`}
-        </button>
+        <div className="shrink-0 flex items-center gap-2">
+          {awaitingConfirmation && (
+            <button
+              type="button"
+              onClick={cancelCheckout}
+              className="px-4 py-2 rounded-lg text-sm font-semibold font-family-satoshi transition-colors cursor-pointer border border-light-text-secondary/30 dark:border-dark-text-secondary/30 text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-tint"
+            >
+              Cancel
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleUpgrade}
+            disabled={isLoading || awaitingConfirmation}
+            style={{
+              backgroundColor: isDark ? '#faf9f5' : '#141414',
+              color: isDark ? '#141414' : '#faf9f5',
+            }}
+            className="px-5 py-2 rounded-lg text-sm font-semibold font-family-satoshi transition-opacity cursor-pointer hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            {isLoading
+              ? 'Processing...'
+              : awaitingConfirmation
+                ? 'Confirming...'
+                : `Pay ${status.price.display}`}
+          </button>
+        </div>
       </div>
     );
   };
