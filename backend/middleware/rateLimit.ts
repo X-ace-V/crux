@@ -16,29 +16,36 @@ import type { RateLimitOptions } from '@fastify/rate-limit';
 
 /** Global default — applied to every route unless overridden */
 export const GLOBAL_RATE_LIMIT = {
-  max: 60,
+  max: 300,
   timeWindow: '1 minute',
 };
 
+// Limits are tuned for a single heavy interactive user (authenticated routes
+// are keyed by userId, so these are per-account, not shared across a NAT).
+// They give real usage generous headroom while still capping abuse per account.
 const TIERS = {
-  /** Auth endpoints: sign-up, sign-in, OAuth (keyed by IP) */
-  auth:            { max: 10, timeWindow: '1 minute' },
-  /** Process-spawning: start-session, init, resume */
-  heavy:           { max: 5,  timeWindow: '1 minute' },
-  /** Chat / cancel — LLM calls are expensive */
-  chat:            { max: 20, timeWindow: '1 minute' },
+  /** Auth endpoints: sign-up, sign-in, OAuth (keyed by IP). Kept tighter to
+   *  blunt credential stuffing, but loose enough for OAuth retries + typos. */
+  auth:            { max: 20,  timeWindow: '1 minute' },
+  /** Process-spawning: start-session, init, resume. Raised so opening/switching
+   *  several chats (each resumes) doesn't 429 under normal use. */
+  heavy:           { max: 30,  timeWindow: '1 minute' },
+  /** Chat / cancel — LLM calls are expensive, but allow bursts (regenerate,
+   *  variants, quick follow-ups). */
+  chat:            { max: 40,  timeWindow: '1 minute' },
   /** File / skill uploads, audio transcription */
-  upload:          { max: 10, timeWindow: '1 minute' },
-  /** Image proxy — pages can have many inline images */
-  proxy:           { max: 30, timeWindow: '1 minute' },
-  /** All authenticated read endpoints (GET) */
-  read:            { max: 60, timeWindow: '1 minute' },
+  upload:          { max: 30,  timeWindow: '1 minute' },
+  /** Image proxy — a single page can pull many inline images */
+  proxy:           { max: 120, timeWindow: '1 minute' },
+  /** All authenticated read endpoints (GET). App-open fans out many GETs and
+   *  several background polls run, so this needs real room. */
+  read:            { max: 300, timeWindow: '1 minute' },
   /** All authenticated write endpoints (POST/PUT/PATCH/DELETE) */
-  write:           { max: 30, timeWindow: '1 minute' },
-  /** Unauthenticated endpoints: channels, OAuth callbacks */
-  unauthenticated: { max: 20, timeWindow: '1 minute' },
+  write:           { max: 100, timeWindow: '1 minute' },
+  /** Unauthenticated endpoints: channels, OAuth callbacks (keyed by IP) */
+  unauthenticated: { max: 40,  timeWindow: '1 minute' },
   /** Polling endpoints (QR codes, status checks) — high frequency expected */
-  polling:         { max: 120, timeWindow: '1 minute' },
+  polling:         { max: 240, timeWindow: '1 minute' },
 } as const;
 
 export type RateLimitTier = keyof typeof TIERS;
@@ -69,7 +76,7 @@ export const rl = (tier: RateLimitTier): RateLimitOptions => {
 
 // ── SSE Connection Limiter ──
 
-const MAX_SSE_PER_IP = 10;
+const MAX_SSE_PER_IP = 20;
 const sseConnections = new Map<string, number>();
 
 /**
