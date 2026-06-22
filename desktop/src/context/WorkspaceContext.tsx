@@ -528,6 +528,10 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
           session.setSessionId(response.sessionId);
           session.setFolderPath(path);
           session.setFolderName(name);
+          // Pin folder + runtime for this session so a later instant tab-switch
+          // restore shows the right workspace instead of a leaked one.
+          session.rememberFolder(response.sessionId, path, name);
+          session.rememberRuntime(response.sessionId, session.runtime);
 
           // Init store entry and immediately set active session ID
           store.initSession(response.sessionId);
@@ -573,7 +577,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
         session.setIsInitializing(false);
       }
     },
-    [session.navigate, sse.clearToolEvents, sse.clearFileDiffs, sse.clearThinkingSteps, isOverlayMode, store, selectedModel, showWorkspaceToast]
+    [session.navigate, session.runtime, sse.clearToolEvents, sse.clearFileDiffs, sse.clearThinkingSteps, isOverlayMode, store, selectedModel, showWorkspaceToast]
   );
 
   const disconnectFolder = useCallback(async () => {
@@ -584,6 +588,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     // Frontend cleanup first so the UI feels instant
     session.setFolderPath(null);
     session.setFolderName(null);
+    if (id) session.rememberFolder(id, null, null);
     session.setError(null);
     sse.resetState();
 

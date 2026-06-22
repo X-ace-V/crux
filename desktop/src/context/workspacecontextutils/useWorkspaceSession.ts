@@ -59,6 +59,13 @@ interface SSEDeps {
 // not carry it). Populated on DB load and when a new session is first sent.
 const sessionRuntimeMap = new Map<string, 'local' | 'cloud'>();
 
+// Per-session connected folder, cached module-side for the same reason as the
+// runtime map above: the in-memory session store carries messages/title/model
+// but NOT the folder, so a fast tab-switch restore had no folder to read and
+// the previous session's folder leaked across chats. Populated on DB load and
+// whenever a folder is connected or disconnected.
+const sessionFolderMap = new Map<string, { folderPath: string | null; folderName: string | null }>();
+
 export const useWorkspaceSession = (sse: SSEDeps) => {
   const { urlSessionId, navigate, locationPathname, isOverlayMode } = sse;
 
@@ -160,12 +167,12 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
           }));
         }
 
-        if (session.folderPath) {
-          const name = session.folderPath.split(/[/\\]/).pop() || session.folderPath;
-          setFolderName(name);
-        } else {
-          setFolderName(null);
-        }
+        const loadedFolderName = session.folderPath
+          ? (session.folderPath.split(/[/\\]/).pop() || session.folderPath)
+          : null;
+        setFolderName(loadedFolderName);
+        // Cache for instant tab-switch restores (the in-memory store doesn't carry folder).
+        sessionFolderMap.set(id, { folderPath: session.folderPath, folderName: loadedFolderName });
 
         // Collect all tool events and file diffs from messages
         const allToolEvents: ToolEvent[] = [];
@@ -530,6 +537,12 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
     setSessionTitle(storeState.sessionTitle);
     setMessages(storeState.messages);
     setRuntime(sessionRuntimeMap.get(id) ?? 'local');
+    // Restore the connected folder for THIS session. Default to null when the
+    // session has no cached folder so a folder-less chat never inherits the
+    // previously displayed workspace.
+    const folderInfo = sessionFolderMap.get(id);
+    setFolderPath(folderInfo?.folderPath ?? null);
+    setFolderName(folderInfo?.folderName ?? null);
     setIsLoading(false);
 
     // Restore per-session model selection so the UI shows the correct model
@@ -629,6 +642,10 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
     sessionRuntimeMap.set(id, r);
   }, []);
 
+  const rememberFolder = useCallback((id: string, path: string | null, name: string | null) => {
+    sessionFolderMap.set(id, { folderPath: path, folderName: name });
+  }, []);
+
   return {
     sessionId,
     setSessionId,
@@ -649,6 +666,7 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
     runtime,
     setRuntime,
     rememberRuntime,
+    rememberFolder,
 
     error,
     setError,
