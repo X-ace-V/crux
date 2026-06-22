@@ -426,7 +426,7 @@ const sendSigninResult = (result) => {
 // are same-site under localhost, and Chromium rejects SameSite=None on
 // non-secure cookies. Domain is left unset so the cookie installs as
 // host-only — matching how better-auth issues without a Domain attribute.
-const installSessionCookies = async (cookieHeader) => {
+const installSessionCookies = async (cookieHeader, maxAgeSeconds) => {
   if (!cookieHeader || typeof cookieHeader !== 'string') return;
   let parsed;
   try {
@@ -435,6 +435,15 @@ const installSessionCookies = async (cookieHeader) => {
     return;
   }
   const isHttps = parsed.protocol === 'https:';
+  // The relayed Cookie header only carries name=value (the original Max-Age is
+  // gone), so set an explicit expirationDate or Chromium treats these as
+  // session cookies and drops them on quit — that's why Google sign-in didn't
+  // persist while email (which keeps its server Max-Age) did. Mirror the
+  // backend session length; fall back to 30 days if it wasn't relayed.
+  const ttlSeconds = typeof maxAgeSeconds === 'number' && maxAgeSeconds > 0
+    ? maxAgeSeconds
+    : 60 * 60 * 24 * 30;
+  const expirationDate = Math.floor(Date.now() / 1000) + ttlSeconds;
   const pairs = cookieHeader.split(';').map((s) => s.trim()).filter(Boolean);
   let installed = 0;
   for (const pair of pairs) {
@@ -452,6 +461,7 @@ const installSessionCookies = async (cookieHeader) => {
         httpOnly: true,
         secure: isHttps,
         sameSite: isHttps ? 'no_restriction' : 'lax',
+        expirationDate,
       });
       installed += 1;
     } catch (err) {
@@ -473,10 +483,10 @@ const handleSigninBridge = async (bridgeId) => {
       const body = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
       throw new Error(body?.error || `HTTP ${res.status}`);
     }
-    const { jwt, cookies } = await res.json();
+    const { jwt, cookies, cookieMaxAgeSeconds } = await res.json();
     if (!jwt) throw new Error('Bridge response missing jwt');
 
-    await installSessionCookies(cookies);
+    await installSessionCookies(cookies, cookieMaxAgeSeconds);
     writeJwt(jwt);
     if (getBackgroundMode()) {
       try { enableBackgroundMode(); } catch (err) {
