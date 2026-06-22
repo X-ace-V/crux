@@ -115,9 +115,15 @@ const ChatPage = () => {
   // updates always render.
   const stabilizeMessages = useCallback(
     (id: string, msgs: typeof messages, loading: boolean): typeof messages => {
-      if (loading) return msgs;
       const last = msgs.length > 0 ? msgs[msgs.length - 1] : null;
-      const sig = `${msgs.length}|${last?.messageId ?? ''}|${last?.content?.length ?? 0}`;
+      // Never stabilize a session that's mid-turn (loading, or its last bubble is
+      // still streaming). Otherwise an update that doesn't change message count or
+      // text length — most importantly the final isStreaming true->false flip that
+      // swaps the spinning loader for the copy button — is swallowed by the cache
+      // and the loader spins forever on a finished answer. Only fully-idle
+      // sessions are stabilized, which is all the tab-switch smoothness needs.
+      if (loading || last?.isStreaming) return msgs;
+      const sig = `${msgs.length}|${last?.messageId ?? ''}|${last?.content?.length ?? 0}|${last?.status ?? ''}`;
       const cached = stableMessagesRef.current.get(id);
       if (cached && cached.sig === sig) return cached.arr;
       stableMessagesRef.current.set(id, { sig, arr: msgs });
