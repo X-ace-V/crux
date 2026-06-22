@@ -107,6 +107,10 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
     sse.clearThinkingSteps();
     sse.resetState();
     lastLoadedSessionRef.current = null;
+    // Supersede + release any in-flight load so its late result can't bleed
+    // into the fresh state (e.g. starting a new chat while a slow load hangs).
+    loadTokenRef.current++;
+    loadingSessionIdRef.current = null;
   }, [sse.clearToolEvents, sse.clearFileDiffs, sse.clearThinkingSteps, sse.resetState]);
 
   /** Load a session from the DB — fetches messages, tool events, diffs, then resumes the backend. */
@@ -527,6 +531,15 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
     const storeState = sse.store.getState(id);
     if (!storeState) return false;
 
+    // Supersede any in-flight DB load. restoreFromStore is the instant path;
+    // without bumping the token and releasing the lock here, a slower
+    // loadSession() that is still awaiting (common in prod when the backend
+    // resume hangs) would pass its own token check when it finally settles and
+    // CLOBBER the session we are restoring now — pinning lastLoadedSessionRef
+    // out of sync with the URL and freezing the view on one chat until restart.
+    loadTokenRef.current++;
+    loadingSessionIdRef.current = null;
+
     // Immediately update active session ref so SSE events route correctly
     // (don't wait for useEffect that calls setActiveSession)
     sse.store.setActiveSessionId(id);
@@ -572,6 +585,30 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
     window.addEventListener('overlay-session-return', handler);
     return () => window.removeEventListener('overlay-session-return', handler);
   }, [loadSession, sse.store]);
+
+  // Purge a deleted session from all in-memory state so it can't be re-restored
+  // (cached live state, runtime/folder caches) and so a wedged load for it is
+  // released. Only the per-session entries are touched — other tabs untouched.
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const sid = (e as CustomEvent).detail?.sessionId;
+      if (!sid) return;
+      sse.store.removeSession(sid);
+      sessionRuntimeMap.delete(sid);
+      sessionFolderMap.delete(sid);
+      if (loadingSessionIdRef.current === sid) {
+        loadTokenRef.current++;
+        loadingSessionIdRef.current = null;
+      }
+      // If the deleted session is the one on screen, drop the pointer so a
+      // later navigation reloads from scratch instead of matching the guard.
+      if (lastLoadedSessionRef.current === sid) {
+        lastLoadedSessionRef.current = null;
+      }
+    };
+    window.addEventListener('session-deleted', handler);
+    return () => window.removeEventListener('session-deleted', handler);
+  }, [sse.store]);
 
   // Main URL sync — the single source of truth for which session to display.
   // useLayoutEffect prevents a one-frame flash of stale content on navigation.

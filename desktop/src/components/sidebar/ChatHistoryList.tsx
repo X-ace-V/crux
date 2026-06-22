@@ -241,6 +241,13 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
     try {
       await deleteSessionApi(deleteTarget.id);
 
+      // Purge the deleted session from the in-memory session store + workspace
+      // refs/maps. Without this the cached live state survives and can be
+      // re-restored (a deleted chat keeps showing); it only cleared on restart.
+      window.dispatchEvent(new CustomEvent('session-deleted', {
+        detail: { sessionId: deleteTarget.id },
+      }));
+
       // Close the tab if this session is open
       const openTab = tabs.find((t) => t.sessionId === deleteTarget.id);
       if (openTab) {
