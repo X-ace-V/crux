@@ -746,6 +746,22 @@ function createWindow() {
     createOverlayWindow();
   });
 
+  // A renderer crash (OOM, GPU fault, etc.) leaves the main window blank with no
+  // way back. Reload it so it self-heals instead of stranding the user on a white
+  // screen. Throttled so a crash-on-load can't spin into a tight reload loop.
+  let lastMainReloadAt = 0;
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    console.warn(`[main] renderer gone: ${details && details.reason}`);
+    const now = Date.now();
+    if (now - lastMainReloadAt < 3000) return;
+    lastMainReloadAt = now;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      try { mainWindow.reload(); } catch (err) {
+        console.warn('[main] reload after crash failed:', err && err.message);
+      }
+    }
+  });
+
   // Soft-close on X: with background mode on (tray + global shortcut alive),
   // clicking X should feel like a real close — backend stops, renderer state
   // resets, memory frees — but the lightweight Electron process stays alive
