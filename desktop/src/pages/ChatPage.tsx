@@ -49,9 +49,18 @@ const ChatPage = () => {
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const scrollContainerRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const streamSnapshots = useRef<Map<string, { messages: typeof messages; isLoading: boolean }>>(new Map());
+  // Per-session canonical message array. Switching back to an idle chat hands
+  // the active layer a freshly-restored array with identical content; returning
+  // the cached reference keeps ChatStream/MessageBubble from re-rendering, so
+  // the chat doesn't reflow-to-top on every tab switch (Chrome-like switching).
+  const stableMessagesRef = useRef<Map<string, { sig: string; arr: typeof messages }>>(new Map());
   const [streamSessionIds, setStreamSessionIds] = useState<string[]>([]);
   const prevSessionIdRef = useRef<string | null>(null);
-  const restoredSessionIdRef = useRef<string | null>(null);
+  // Sessions whose scroll has already been restored once (their first load).
+  // A revisit relies on the still-mounted layer keeping its own scrollTop — we
+  // never re-apply scroll on a plain tab switch, which is what caused the
+  // visible "snap to position" after showing the top.
+  const restoredSessionIdsRef = useRef<Set<string>>(new Set());
   const sidebarStates = useRef<Map<string, boolean>>(new Map());
   const prevDiffsEmptyBySession = useRef<Map<string, boolean>>(new Map());
   const isOpenRef = useRef(isOpen);
@@ -87,6 +96,8 @@ const ChatPage = () => {
         if (!openSessionIds.has(id)) {
           streamSnapshots.current.delete(id);
           scrollContainerRefs.current.delete(id);
+          stableMessagesRef.current.delete(id);
+          restoredSessionIdsRef.current.delete(id);
         }
       }
       return next;
@@ -96,6 +107,24 @@ const ChatPage = () => {
   useLayoutEffect(() => {
     chatScrollRef.current = sessionId ? scrollContainerRefs.current.get(sessionId) ?? null : null;
   }, [sessionId, visibleStreamSessionIds.length]);
+
+  // Return a stable array reference for an IDLE session whose content is
+  // unchanged, so flipping a layer between snapshot and live (on tab switch)
+  // doesn't change the `messages` prop identity and therefore doesn't re-render
+  // or reflow the chat. Streaming sessions are passed through untouched so live
+  // updates always render.
+  const stabilizeMessages = useCallback(
+    (id: string, msgs: typeof messages, loading: boolean): typeof messages => {
+      if (loading) return msgs;
+      const last = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+      const sig = `${msgs.length}|${last?.messageId ?? ''}|${last?.content?.length ?? 0}`;
+      const cached = stableMessagesRef.current.get(id);
+      if (cached && cached.sig === sig) return cached.arr;
+      stableMessagesRef.current.set(id, { sig, arr: msgs });
+      return msgs;
+    },
+    [],
+  );
 
   const bindScrollContainer = useCallback((streamSessionId: string, node: HTMLDivElement | null) => {
     if (node) {
@@ -196,7 +225,7 @@ const ChatPage = () => {
 
     const saved = getScrollPosition(sessionId);
     const anchor = getScrollAnchor(sessionId);
-    if ((saved < 0 && !anchor) || restoredSessionIdRef.current === sessionId) {
+    if ((saved < 0 && !anchor) || restoredSessionIdsRef.current.has(sessionId)) {
       return;
     }
 
@@ -236,7 +265,7 @@ const ChatPage = () => {
       restore();
       frameTwo = requestAnimationFrame(() => {
         restore();
-        restoredSessionIdRef.current = sessionId;
+        restoredSessionIdsRef.current.add(sessionId);
       });
     });
 
@@ -368,6 +397,7 @@ const ChatPage = () => {
             ? { messages, isLoading }
             : streamSnapshots.current.get(streamSessionId);
           if (!snapshot) return null;
+          const stableMessages = stabilizeMessages(streamSessionId, snapshot.messages, snapshot.isLoading);
 
           return (
             <div
@@ -385,7 +415,7 @@ const ChatPage = () => {
               }}
             >
               <ChatStream
-                messages={snapshot.messages}
+                messages={stableMessages}
                 isLoading={snapshot.isLoading}
                 scrollContainerRef={isActiveStream ? chatScrollRef : undefined}
                 sessionId={streamSessionId}
