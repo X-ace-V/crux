@@ -27,6 +27,11 @@ const MAX_ENTRIES = 100;
 export interface SigninBridgePayload {
   jwt: string;
   cookies: string;
+  // Lifetime (seconds) the desktop should give the relayed cookies. The Cookie
+  // header only carries name=value — the original Max-Age is lost — so without
+  // this the desktop installs them as session cookies that die on app quit,
+  // and Google sign-in fails to persist. Mirrors better-auth's session expiry.
+  cookieMaxAgeSeconds?: number;
 }
 
 interface BridgeEntry {

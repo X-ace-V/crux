@@ -6,7 +6,7 @@ import { getCorsOrigins } from "../utils/corsOrigins.js";
 
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
-const SESSION_EXPIRY_SECONDS = 60 * 60 * 24 * 30;
+export const SESSION_EXPIRY_SECONDS = 60 * 60 * 24 * 30;
 const SESSION_REFRESH_INTERVAL_SECONDS = 60 * 60 * 24;
 const COOKIE_CACHE_MAX_AGE_SECONDS = 5 * 60;
 const DEFAULT_AUTH_BASE_URL = "http://localhost:3000";

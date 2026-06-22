@@ -1,7 +1,7 @@
 // routes/auth/auth.ts
 import type { FastifyInstance } from "fastify";
 import { fromNodeHeaders } from 'better-auth/node';
-import { auth } from "../../auth/auth.js";
+import { auth, SESSION_EXPIRY_SECONDS } from "../../auth/auth.js";
 import { requireAuth } from "../../auth/authMiddleware.js";
 import { rl } from '../../middleware/rateLimit.js';
 import { sanitizeUser, sanitizeAuthSession } from '../../utils/sanitizeResponse.js';
@@ -242,7 +242,7 @@ fetch('/api/auth/sign-in/social', {
         .filter((c) => /^(__Secure-)?better-auth\./i.test(c))
         .join('; ');
 
-      const bridgeId = mintBridge({ jwt: jwtToken, cookies: authCookies });
+      const bridgeId = mintBridge({ jwt: jwtToken, cookies: authCookies, cookieMaxAgeSeconds: SESSION_EXPIRY_SECONDS });
       log.info(`Issued signin bridge for user ${slug}`);
       event.record('user.signed_in', { method: 'google' }, { user_id: session.user.id });
 
