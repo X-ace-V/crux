@@ -123,8 +123,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [showDiscordLink, setShowDiscordLink] = useState(false);
   const [whatsappConnected, setWhatsappConnected] = useState(false);
   const [telegramLinked, setTelegramLinked] = useState(false);
-  // Deploy-wide Telegram kill switch (TELEGRAM_ENABLED). Defaults true.
-  const [telegramAvailable, setTelegramAvailable] = useState(true);
   const [discordLinked, setDiscordLinked] = useState(false);
 
   const [selectedAvatar, setSelectedAvatar] = useState<AvatarName | null>(() => getStoredAvatar());
@@ -259,7 +257,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     try {
       const { data: tgData } = await channelsApi.get('/channels/telegram/link/me');
       setTelegramLinked(tgData.linked ?? false);
-      setTelegramAvailable(tgData.available ?? true);
     } catch {}
 
     try {
@@ -1072,13 +1069,10 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           )}
           {!telegramLinked && (
             <button
-              onClick={() => telegramAvailable && setShowTelegramQR(true)}
-              disabled={!telegramAvailable}
-              title={telegramAvailable ? undefined : 'Telegram is temporarily unavailable in your region'}
+              onClick={() => setShowTelegramQR(true)}
               className={`
-                flex items-center justify-center gap-1.5 px-3 py-1.5 min-w-27.5 rounded-md
+                flex items-center justify-center gap-1.5 px-3 py-1.5 min-w-27.5 rounded-md cursor-pointer
                 transition-colors duration-200 bg-transparent
-                ${telegramAvailable ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}
                 ${isDark
                   ? 'border border-white/15 hover:border-white/30 text-white'
                   : 'border border-black/15 hover:border-black/30 text-light-text-primary'
