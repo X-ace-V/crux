@@ -7,7 +7,7 @@
 //
 // IMPORTANT: ./config/env.js must be the FIRST import — it loads the right .env file
 // based on NODE_ENV and resolves LOG_LEVEL before anything else reads process.env.
-import { NODE_ENV, LOG_LEVEL, APP_VERSION, TELEGRAM_ENABLED } from './config/env.js';
+import { NODE_ENV, LOG_LEVEL, APP_VERSION } from './config/env.js';
 import './utils/silenceNoisyLogs.js'; // strip libsignal's per-message session-dump noise
 import { isLocalRuntime, isHostedRuntime } from './config/runtime.js';
 
@@ -224,7 +224,7 @@ const sharedEnvToken = (envVar: 'TELEGRAM_BOT_TOKEN' | 'DISCORD_BOT_TOKEN'): str
 
 const startSharedChannelAdapters = async (): Promise<void> => {
   const telegramToken = sharedEnvToken('TELEGRAM_BOT_TOKEN');
-  if (telegramToken && TELEGRAM_ENABLED) {
+  if (telegramToken) {
     try {
       const service = new TelegramService(telegramToken, SHARED_OWNER, '', { suppressInitErrors: true });
       await service.initialize();
@@ -233,8 +233,6 @@ const startSharedChannelAdapters = async (): Promise<void> => {
     } catch (err) {
       log.warn(`Shared Telegram bot failed to start: ${(err as Error)?.message}`);
     }
-  } else if (telegramToken) {
-    log.info('Shared Telegram bot skipped (TELEGRAM_ENABLED=false)');
   }
 
   const discordToken = sharedEnvToken('DISCORD_BOT_TOKEN');
@@ -287,13 +285,11 @@ const reconnectPreviouslyConnectedAdapters = async (): Promise<void> => {
     if (rows.length) log.info(`${label} resurrect: ${connected} connected, ${skipped} skipped, ${failed} failed`);
   };
 
-  if (TELEGRAM_ENABLED) {
-    await resurrectChannel('telegram', sharedEnvToken('TELEGRAM_BOT_TOKEN'), async (botToken, cruxUserId) => {
-      const service = new TelegramService(botToken, cruxUserId, '', { suppressInitErrors: true });
-      await service.initialize();
-      registerAdapter(service);
-    });
-  }
+  await resurrectChannel('telegram', sharedEnvToken('TELEGRAM_BOT_TOKEN'), async (botToken, cruxUserId) => {
+    const service = new TelegramService(botToken, cruxUserId, '', { suppressInitErrors: true });
+    await service.initialize();
+    registerAdapter(service);
+  });
 
   await resurrectChannel('discord', sharedEnvToken('DISCORD_BOT_TOKEN'), async (botToken, cruxUserId) => {
     const service = new DiscordService(botToken, cruxUserId, '', { suppressInitErrors: true });

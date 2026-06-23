@@ -52,7 +52,6 @@ import { createLogger, errMsg } from '../utils/logger.js';
 import { rl } from '../middleware/rateLimit.js';
 import { authSuccessRedirect, authErrorRedirect } from '../utils/authPages.js';
 import { getPublicBackendUrl } from '../utils/publicBackendUrl.js';
-import { TELEGRAM_ENABLED } from '../config/env.js';
 
 const log = createLogger('CHANNEL');
 
@@ -79,10 +78,6 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
           connected: whatsapp?.isConnected() ?? false,
         },
         telegram: {
-          // `available` is the deploy-wide kill switch (TELEGRAM_ENABLED). When
-          // false the UI fades + disables the Telegram card; enabled/connected
-          // still report real per-user state so a prior link is shown honestly.
-          available: TELEGRAM_ENABLED,
           enabled: !!telegram,
           connected: telegram?.isConnected() ?? false,
         },
@@ -235,9 +230,6 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     '/api/channels/telegram/connect',
     { preHandler: requireAuth, config: { rateLimit: rl('write') } },
     async (req: FastifyRequest, reply: FastifyReply) => {
-      if (!TELEGRAM_ENABLED) {
-        return reply.code(503).send({ error: 'Telegram is temporarily unavailable.' });
-      }
       const user = (req as any).authUser;
       if (!user?.id) {
         return reply.code(401).send({ error: 'Authentication required' });
@@ -327,9 +319,6 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     '/api/channels/telegram/link',
     { preHandler: requireAuth, config: { rateLimit: rl('write') } },
     async (req: FastifyRequest, reply: FastifyReply) => {
-      if (!TELEGRAM_ENABLED) {
-        return reply.code(503).send({ error: 'Telegram is temporarily unavailable.' });
-      }
       const user = (req as any).authUser;
       const telegram = getAdapter(user.id, 'telegram') as TelegramService | undefined;
       if (!telegram || !telegram.isConnected()) {
@@ -382,9 +371,6 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       return {
         linked: !!link,
         telegramDisplayName: link?.telegramDisplayName || null,
-        // Deploy-wide kill switch (TELEGRAM_ENABLED) — RemoteSettings already
-        // polls this endpoint, so it learns availability without an extra call.
-        available: TELEGRAM_ENABLED,
       };
     },
   );
