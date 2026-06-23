@@ -12,9 +12,13 @@ import DocsWhite from '../assets/docs-white.svg';
 import DocsBlack from '../assets/docs-black.svg';
 import OverlayWhite from '../assets/overlay-white.svg';
 import OverlayBlack from '../assets/overlay-black.svg';
+import BashWhite from '../assets/bash-white.svg';
+import BashBlack from '../assets/bash.svg';
 import LogoWhite from '../assets/logo-white.svg';
 import LogoBlack from '../assets/logo-black.svg';
 import TitleBar from '../components/TitleBar';
+import TerminalPanel from '../components/terminal/TerminalPanel';
+import { useTerminal } from '../context/TerminalContext';
 import DropOverlay from '../components/uploads/DropOverlay';
 import ConnectionBanner from '../components/ConnectionBanner';
 import useIsMobile from '../hooks/useIsMobile';
@@ -26,7 +30,12 @@ export interface MainLayoutOutletContext {
 
 const MainLayout = () => {
   const { toggleFiles, toggleDiffs, isOpen, computerTab, setOverlayMode, isSidebarExpanded, setSidebarExpanded, setActiveSessionId: setEnvActiveSessionId } = useEnvironment();
-  const { sessionId, fileDiffs, toolEvents, isAgentWorking } = useWorkspace();
+  const { sessionId, messages, runtime, fileDiffs, toolEvents, isAgentWorking } = useWorkspace();
+  const { toggle: toggleTerminal, isOpen: isTerminalOpen } = useTerminal();
+
+  // The terminal spawns a shell on THIS machine, so it only makes sense for
+  // local chats. Cloud chats run in the remote sandbox — no local terminal.
+  const terminalAvailable = runtime === 'local';
 
   // Push the active sessionId into EnvironmentContext so panel state
   // (open/closed, files vs diffs, artifacts) is saved and restored per chat.
@@ -43,6 +52,7 @@ const MainLayout = () => {
   const desktopIcon = theme === 'dark' ? DesktopWhite : DesktopBlack;
   const docsIcon = theme === 'dark' ? DocsWhite : DocsBlack;
   const overlayIcon = theme === 'dark' ? OverlayWhite : OverlayBlack;
+  const bashIcon = theme === 'dark' ? BashWhite : BashBlack;
   const logoIcon = theme === 'dark' ? LogoWhite : LogoBlack;
 
   // Surface the file panel whenever the sandbox actually has files — not just
@@ -162,6 +172,20 @@ const MainLayout = () => {
           {/* TOP RIGHT CONTROLS */}
           <div className="absolute top-2.5 right-5 z-50 flex items-center gap-4">
 
+            {/* Terminal toggle — only once the chat has actually started (a message
+                exists). Desktop only; the bottom panel needs the vertical room. */}
+            {!isSettingsPage && !isMobile && !isOpen && terminalAvailable && !!sessionId && messages.length > 0 && (
+              <button
+                onClick={toggleTerminal}
+                className={`w-5 h-5 flex items-center justify-center cursor-pointer transition-all duration-200 ${
+                  isTerminalOpen ? 'opacity-100 hover:opacity-60' : 'opacity-40 hover:opacity-100'
+                }`}
+                title="Terminal"
+              >
+                <img src={bashIcon} alt="Terminal" className="w-full h-full" />
+              </button>
+            )}
+
             {/* Overlay Mode Toggle — hide on mobile, settings, and when side panels are open. Disabled while agent works. */}
             {!isSettingsPage && !isOpen && !isMobile && (
               <button
@@ -214,7 +238,15 @@ const MainLayout = () => {
             )}
           </div>
 
-          <Outlet context={outletContext} />
+          {/* Grows/shrinks so the terminal panel below can claim height. */}
+          <div className="flex-1 min-h-0">
+            <Outlet context={outletContext} />
+          </div>
+
+          {/* Terminal slides up from the bottom of the content area (chat +
+              computer panel), pushing them up. Sidebar is outside <main>, so it
+              stays full height — matching the wireframe. */}
+          {!isSettingsPage && terminalAvailable && <TerminalPanel />}
 
         </main>
       </div>

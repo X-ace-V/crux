@@ -542,6 +542,17 @@ html.dark .auth-page ::selection,
     0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
+/* In-app terminal: xterm.css hardcodes `.xterm-viewport { background:#000 }`,
+   which xterm only overrides inline when it feels like it. We own the background
+   on the panel instead, so force every xterm layer transparent (!important beats
+   xterm's inline style) and let the panel colour show through — solid normally,
+   OS-acrylic in Glass mode. */
+.crux-term .xterm,
+.crux-term .xterm-viewport,
+.crux-term .xterm-screen {
+  background-color: transparent !important;
+}
+
 .crx-tab.is-active:hover {
   background: var(--crx-active-bg);
 }

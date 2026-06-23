@@ -11,6 +11,26 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // go through the main process. See clipboard util for the fallback chain.
   copyText: (text) => ipcRenderer.invoke('clipboard:write-text', text),
 
+  // In-app terminal — PTY bridge. `create` is idempotent: a remount with an
+  // existing id replays buffered scrollback instead of spawning a new shell.
+  // Subscribe to onData BEFORE calling create so the replay isn't missed.
+  terminal: {
+    create: (payload) => ipcRenderer.invoke('terminal:create', payload),
+    input: (id, data) => ipcRenderer.send('terminal:input', { id, data }),
+    resize: (id, cols, rows) => ipcRenderer.send('terminal:resize', { id, cols, rows }),
+    kill: (id) => ipcRenderer.send('terminal:kill', { id }),
+    onData: (callback) => {
+      const handler = (_, payload) => callback(payload);
+      ipcRenderer.on('terminal:data', handler);
+      return () => ipcRenderer.removeListener('terminal:data', handler);
+    },
+    onExit: (callback) => {
+      const handler = (_, payload) => callback(payload);
+      ipcRenderer.on('terminal:exit', handler);
+      return () => ipcRenderer.removeListener('terminal:exit', handler);
+    },
+  },
+
   // Backend discovery — renderer reads the local backend port at startup
   // (it changes between launches if the default 47561 is taken) and the
   // hosted base URL (localhost:3000 in dev, https://api.crux.org.in in prod).

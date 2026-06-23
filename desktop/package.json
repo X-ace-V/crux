@@ -43,7 +43,8 @@
       "build/**/*"
     ],
     "asarUnpack": [
-      "**/*.node"
+      "**/*.node",
+      "**/node_modules/@lydell/node-pty*/**"
     ],
     "npmRebuild": false,
     "extraResources": [
@@ -263,8 +264,12 @@
   },
   "dependencies": {
     "@excalidraw/excalidraw": "^0.18.0",
+    "@lydell/node-pty": "^1.2.0-beta.12",
     "@tailwindcss/typography": "^0.5.19",
     "@tailwindcss/vite": "^4.1.18",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-web-links": "^0.12.0",
+    "@xterm/xterm": "^6.0.0",
     "axios": "^1.13.6",
     "bytenode": "^1.5.7",
     "discord.js": "^14.25.1",

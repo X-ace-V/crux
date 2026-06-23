@@ -100,6 +100,7 @@ import {
   wasLaunchedHidden,
 } from './background-mode.js';
 import { getBackgroundMode, setBackgroundMode, getIntroSeen, setIntroSeen } from './preferences.js';
+import { registerTerminalIpc } from './terminal-manager.js';
 
 // Live-assist: system-audio loopback. We don't use the electron-audio-loopback
 // package — it was silently returning empty streams in testing. Instead we
@@ -1203,6 +1204,9 @@ ipcMain.handle('clipboard:write-text', (_, text) => {
   clipboard.writeText(String(text ?? ''));
   return true;
 });
+
+// In-app terminal — PTY lifecycle + I/O channels (see terminal-manager.js).
+registerTerminalIpc();
 
 // Backend discovery — renderer needs the dynamically-chosen local port +
 // the hosted base URL (which differs between dev and packaged builds).

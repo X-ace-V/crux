@@ -16,6 +16,7 @@ import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import SetPasswordPage from './pages/SetPasswordPage';
 import VerifyEmailPage from './pages/VerifyEmailPage';
 import { WorkspaceProvider } from './context/WorkspaceContext';
+import { TerminalProvider } from './context/TerminalContext';
 import { UserProvider } from './context/UserContext';
 import { BillingProvider, useBilling } from './context/BillingContext';
 import BillingToast from './components/BillingToast';
@@ -248,8 +249,10 @@ function App() {
                   <BillingProvider>
                     <TabProvider>
                       <WorkspaceProvider>
-                        <BillingToast />
-                        <AppShell />
+                        <TerminalProvider>
+                          <BillingToast />
+                          <AppShell />
+                        </TerminalProvider>
                       </WorkspaceProvider>
                     </TabProvider>
                   </BillingProvider>

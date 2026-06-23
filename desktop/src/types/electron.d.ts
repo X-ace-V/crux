@@ -69,6 +69,17 @@ interface ElectronAPI {
   clearJwt?: () => Promise<boolean>;
   getBackendPort?: () => Promise<number | null>;
   getHostedUrl?: () => Promise<string | null>;
+
+  /** In-app terminal PTY bridge. */
+  terminal?: {
+    create: (payload: { id: string; cols: number; rows: number }) =>
+      Promise<{ ok: boolean; existed?: boolean; title?: string; error?: string }>;
+    input: (id: string, data: string) => void;
+    resize: (id: string, cols: number, rows: number) => void;
+    kill: (id: string) => void;
+    onData: (callback: (payload: { id: string; data: string }) => void) => () => void;
+    onExit: (callback: (payload: { id: string; exitCode: number }) => void) => () => void;
+  };
 }
 
 interface Window {
