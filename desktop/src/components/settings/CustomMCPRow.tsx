@@ -5,8 +5,7 @@ import { useTheme } from "../../context/ThemeContext";
 import { deleteCustomMCPApi } from "../../api/workspaceApi";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
 import type { MCPFullInfo, MCPStatusItem } from "../../types/workspace";
-import WebWhite from "../../assets/web-white.svg";
-import WebBlack from "../../assets/web-black.svg";
+import McpIdenticon from "../common/McpIdenticon";
 import useIsMobile from "../../hooks/useIsMobile";
 
 interface CustomMCPRowProps {
@@ -44,8 +43,14 @@ const CustomMCPRow = ({ mcp, status, onEdit, onRefresh, onError }: CustomMCPRowP
   return (
     <div className={`py-3 ${isMobile ? 'flex flex-col gap-3' : 'flex items-center justify-between'}`}>
       <div className="flex items-center gap-4">
-        <div className="w-10 h-10 rounded-full flex items-center justify-center bg-light-sidebar-stroke/30 dark:bg-dark-circle-bg shrink-0">
-          <img src={isDark ? WebWhite : WebBlack} alt={mcp.name} className="w-5 h-5" />
+        <div
+          className="w-10 h-10 rounded-lg overflow-hidden flex items-center justify-center shrink-0"
+          style={{
+            backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
+            boxShadow: !isDark ? '0 1px 4px rgba(0,0,0,0.10)' : undefined,
+          }}
+        >
+          <McpIdenticon seed={mcp.id || mcp.name} size={40} padding={0.2} className="w-full h-full" />
         </div>
         <div className="flex flex-col min-w-0">
           <span className="flex items-center gap-2 min-w-0">

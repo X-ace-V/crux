@@ -9,7 +9,7 @@ import GoogleIcon from '../../assets/google.svg';
 import ExcalidrawIcon from '../../assets/Excalidraw.svg';
 import FramerIcon from '../../assets/framer.svg';
 import RemotionIcon from '../../assets/remotion.png';
-import WebWhite from '../../assets/web-white.svg';
+import McpIdenticon from '../common/McpIdenticon';
 import ChromeIcon from '../../assets/chrome.svg';
 import ComputerUseIcon from '../../assets/computer-use.svg';
 import type { MCPInfo } from '../../types/workspace';
@@ -124,7 +124,7 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpId
         .filter((mcp) => runtime !== 'cloud' || !mcp.localOnly)
         .map((mcp) => {
         const mcpConfig = MCP_ICONS[mcp.id];
-        const icon = mcpConfig?.icon || WebWhite;
+        const icon = mcpConfig?.icon ?? null;
         // MCPs are tool calls — unusable on a local model without tool support.
         const isDisabled = mcp.available === false || !modelHasTools;
         const isSelected = selectedMcpIds.includes(mcp.id);
@@ -140,12 +140,14 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpId
               ${isSelected ? 'bg-white/15' : ''}
             `}
           >
-            {mcpConfig?.bg ? (
+            {!mcpConfig ? (
+              <McpIdenticon seed={mcp.id || mcp.name} size={16} padding={0.12} className="shrink-0" />
+            ) : mcpConfig.bg ? (
               <div className="w-4.5 h-4.5 rounded flex items-center justify-center shrink-0" style={{ backgroundColor: mcpConfig.bg }}>
-                <img src={icon} alt={mcp.name} className="w-3 h-3" />
+                <img src={icon!} alt={mcp.name} className="w-3 h-3" />
               </div>
             ) : (
-              <img src={icon} alt={mcp.name} className="w-4 h-4" />
+              <img src={icon!} alt={mcp.name} className="w-4 h-4" />
             )}
             <span className="flex-1 text-left">{mcp.name}</span>
             {isSelected && (

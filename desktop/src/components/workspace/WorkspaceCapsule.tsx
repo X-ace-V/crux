@@ -16,6 +16,7 @@ import Context7 from '../../assets/context7.svg';
 import CalendarIcon from '../../assets/calendar.svg';
 import WebWhite from '../../assets/web-white.svg';
 import WebBlack from '../../assets/web-black.svg';
+import McpIdenticon from '../common/McpIdenticon';
 import CanvaIcon from '../../assets/canva.svg';
 import GoogleIcon from '../../assets/google.svg';
 import ExcalidrawIcon from '../../assets/Excalidraw.svg';
@@ -198,7 +199,11 @@ const WorkspaceCapsule = ({
                           ...(mask ? { maskImage: mask, WebkitMaskImage: mask } : {}),
                         }}
                       >
-                        <img src={icon} alt={mcpId} className="w-3.5 h-3.5" />
+                        {mcpConfig ? (
+                          <img src={icon} alt={mcpId} className="w-3.5 h-3.5" />
+                        ) : (
+                          <McpIdenticon seed={mcpId} size={22} padding={0.2} className="w-full h-full rounded-full" />
+                        )}
                       </span>
                     );
                   })}
