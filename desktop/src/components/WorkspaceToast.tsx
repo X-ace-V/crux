@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { useTheme } from '../context/ThemeContext';
+import FadeClip from './common/FadeClip';
 
 export type WorkspaceToastKind = 'connecting' | 'connected' | 'disconnecting' | 'disconnected';
 
@@ -61,7 +62,7 @@ const WorkspaceToast = ({ kind, message, onClose }: WorkspaceToastProps) => {
             )}
           </svg>
         )}
-        <span>{message}</span>
+        <FadeClip className="flex-1 min-w-0">{message}</FadeClip>
         <button
           onClick={onClose}
           className="ml-auto opacity-70 hover:opacity-100 cursor-pointer transition-opacity"

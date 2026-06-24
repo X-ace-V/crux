@@ -137,7 +137,7 @@ const FileTreeItem = ({
               onCancel={onCancelRename}
             />
           ) : (
-            <span className="truncate">{node.name}</span>
+            <span className="text-fade-clip flex-1 min-w-0">{node.name}</span>
           )}
         </div>
 

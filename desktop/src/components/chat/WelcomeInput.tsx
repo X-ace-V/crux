@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo, memo} from 'react';
+import FadeClip from '../common/FadeClip';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { channelsApi, broadcastChannelsChanged, onChannelsChanged } from '../../api/channelsClient';
@@ -947,11 +948,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   className="w-4 h-4 shrink-0"
                   style={isDark ? undefined : { filter: 'invert(1)' }}
                 />
-                <span className={`text-sm font-family-satoshi text-light-text-primary dark:text-white truncate ${isMobile ? 'max-w-[110px]' : 'max-w-[180px]'}`}>
+                <FadeClip className={`text-sm font-family-satoshi text-light-text-primary dark:text-white ${isMobile ? 'max-w-[110px]' : 'max-w-[180px]'}`}>
                   {workspaceContext?.isInitializing
                     ? 'Connecting…'
                     : selectedFolder ? selectedFolder.name : 'Workspace'}
-                </span>
+                </FadeClip>
                 <svg
                   className={`w-3 h-3 shrink-0 text-light-text-secondary dark:text-dark-text-secondary transition-transform duration-200 ${isWorkspaceMenuOpen ? 'rotate-180' : ''}`}
                   viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
@@ -1000,7 +1001,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                                 className="w-4 h-4 shrink-0"
                                 style={isDark ? undefined : { filter: 'invert(1)' }}
                               />
-                              <span className="truncate flex-1 text-left">{f.name}</span>
+                              <span className="text-fade-clip flex-1 text-left">{f.name}</span>
                               {isActive && (
                                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className="shrink-0">
                                   <path d="M2 6.5L4.5 9L10 3.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />

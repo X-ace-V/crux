@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import FadeClip from '../common/FadeClip';
 import { useTabs } from '../../context/TabContext';
 import { useUser } from '../../context/UserContext';
 import { useBilling } from '../../context/BillingContext';
@@ -51,9 +52,9 @@ const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
           transition-all duration-300 ease-in-out
           ${isExpanded ? 'opacity-100 max-w-37.5' : 'opacity-0 max-w-0'}
         `}>
-          <span className="text-sm font-family-satoshi font-medium text-black dark:text-white truncate max-w-37.5">
+          <FadeClip className="text-sm font-family-satoshi font-medium text-black dark:text-white max-w-37.5">
             {displayName}
-          </span>
+          </FadeClip>
           <span className="text-xs text-gray-500">{planLabel}</span>
         </div>
       </button>

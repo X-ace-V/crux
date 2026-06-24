@@ -316,7 +316,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
                       }
                     `}
                   >
-                    <span className="truncate flex-1 font-family-satoshi">{session.title || 'New conversation'}</span>
+                    <span className="text-fade-clip flex-1 font-family-satoshi">{session.title || 'New conversation'}</span>
                     {isCloud && (
                       <img
                         src={cloudAgent}

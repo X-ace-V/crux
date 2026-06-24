@@ -379,11 +379,11 @@ const ActivitySettings = () => {
   const favoriteModelValue = (
     <div className="flex items-center gap-2 min-w-0">
       <span
-        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[13px] font-semibold text-light-text-primary dark:text-white truncate max-w-full"
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[13px] font-semibold text-light-text-primary dark:text-white overflow-hidden max-w-full"
         style={{ backgroundColor: `${accent.strong}1f` }}
       >
         <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: accent.strong }} />
-        <span className="truncate">{cards.favoriteModel.chipLabel}</span>
+        <span className="text-fade-clip flex-1 min-w-0">{cards.favoriteModel.chipLabel}</span>
       </span>
     </div>
   );

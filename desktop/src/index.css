@@ -3,6 +3,21 @@
 /* Force selector strategy manually */
 @variant dark (&:where(.dark, .dark *));
 
+/* ── Chrome-style fade clip ────────────────────────────────────────────────
+   Replacement for `truncate` (text-overflow: ellipsis) on single-line names
+   and titles. Instead of cutting the text with "…", the trailing edge fades
+   into transparent — exactly how Chromium clips tab titles. The fade is a
+   fixed 18px mask on the right edge; because we only apply this to elements
+   that fill their track (flex-1 / block / grid 1fr), short text sits at the
+   left and the fade falls over empty space, so titles that fit are untouched.
+   Only when the text actually reaches the right edge does it dissolve. */
+@utility text-fade-clip {
+  overflow: hidden;
+  white-space: nowrap;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
+}
+
 /* Toast animations */
 @keyframes fadeInDown {
   from {
@@ -569,8 +584,12 @@ html.dark .auth-page ::selection,
   overflow: hidden;
   padding: 0 6px 0 0;
   text-align: left;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  /* Fade the trailing edge instead of an ellipsis (Chrome-style). The close
+     button lives in its own grid column, so the 18px fade sits over the title
+     track only. */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
   letter-spacing: 0;
   font-size: 13px;
   color: var(--crx-text-muted);

@@ -73,7 +73,7 @@ const Lightbox = ({ images, startIndex, onClose }: LightboxProps) => {
       >
         <div className="max-w-[50%]">
           {current.description && (
-            <p className="text-white/80 text-sm truncate">{current.description}</p>
+            <p className="text-white/80 text-sm text-fade-clip">{current.description}</p>
           )}
         </div>
 

@@ -763,7 +763,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                           ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
                         `}
                       >
-                        <span className="flex-1 truncate min-w-0">{displayModelName(model)}</span>
+                        <span className="flex-1 text-fade-clip min-w-0">{displayModelName(model)}</span>
                         {isPlainLocalChat(currentProvider!, model, caps) && <ChatIcon />}
                         {caps.tools && <AgenticIcon />}
                         {caps.reasoning && <BrainIcon />}
@@ -817,7 +817,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                 `}
                 title={model}
               >
-                <span className="flex-1 truncate min-w-0">{displayModelName(model)}</span>
+                <span className="flex-1 text-fade-clip min-w-0">{displayModelName(model)}</span>
                 {isPlainLocalChat(singleProvider, model, caps) && <ChatIcon />}
                 {caps.tools && <AgenticIcon />}
                 {caps.reasoning && <BrainIcon />}
@@ -864,8 +864,8 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                 ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
               `}
             >
-              <img src={optIcon} alt={opt.name} className="w-4 h-4" />
-              <span className="truncate">{opt.name}</span>
+              <img src={optIcon} alt={opt.name} className="w-4 h-4 shrink-0" />
+              <span className="text-fade-clip flex-1 min-w-0">{opt.name}</span>
             </button>
           );
         })
@@ -897,7 +897,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                   `}
                   title={model}
                 >
-                  <span className="flex-1 truncate min-w-0">{displayModelName(model)}</span>
+                  <span className="flex-1 text-fade-clip min-w-0">{displayModelName(model)}</span>
                   {isPlainLocalChat(hoveredProviderData!, model, caps) && <ChatIcon />}
                   {caps.tools && <AgenticIcon />}
                   {caps.reasoning && <BrainIcon />}

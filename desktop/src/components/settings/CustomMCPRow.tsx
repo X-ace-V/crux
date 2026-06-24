@@ -54,7 +54,7 @@ const CustomMCPRow = ({ mcp, status, onEdit, onRefresh, onError }: CustomMCPRowP
         </div>
         <div className="flex flex-col min-w-0">
           <span className="flex items-center gap-2 min-w-0">
-            <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white truncate">
+            <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white text-fade-clip flex-1 min-w-0">
               {mcp.name}
             </span>
             <span

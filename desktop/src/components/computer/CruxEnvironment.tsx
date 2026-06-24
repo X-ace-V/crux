@@ -738,14 +738,14 @@ const CruxEnvironment = () => {
         <div className={`h-full flex flex-col select-none`}>
           {/* Top strip */}
           <div className={`h-10 shrink-0 flex items-center justify-between px-4 ${colors.topStrip} border-b-[0.5px] ${colors.borderColor}`}>
-            <span className={`font-mono font-bold text-lg ${colors.textColor} truncate`}>{headerTitle}</span>
+            <span className={`font-mono font-bold text-lg ${colors.textColor} text-fade-clip flex-1 min-w-0`}>{headerTitle}</span>
           </div>
 
           {/* File header with close button */}
           <div className={`h-8.75 flex items-center justify-between px-4 ${colors.sidebarBg} border-b-[0.5px] ${colors.borderColor}`}>
-            <div className="flex items-center gap-2">
-              <FileIcon name={activeFile.name} className="w-4 h-4" />
-              <span className={`text-sm ${colors.textColor} truncate`}>{activeFile.name}</span>
+            <div className="flex items-center gap-2 min-w-0">
+              <FileIcon name={activeFile.name} className="w-4 h-4 shrink-0" />
+              <span className={`text-sm ${colors.textColor} text-fade-clip flex-1 min-w-0`}>{activeFile.name}</span>
             </div>
 
             <div className="flex items-center gap-3">
@@ -798,7 +798,7 @@ const CruxEnvironment = () => {
       <div className={`h-full flex flex-col select-none`}>
         {/* Top strip */}
         <div className={`h-10 shrink-0 flex items-center justify-between px-4 ${colors.topStrip} border-b-[0.5px] ${colors.borderColor}`}>
-          <span className={`font-mono font-bold text-lg ${colors.textColor} truncate`}>{headerTitle}</span>
+          <span className={`font-mono font-bold text-lg ${colors.textColor} text-fade-clip flex-1 min-w-0`}>{headerTitle}</span>
           {truncated && (
             <span className="text-[#808080] text-xs ml-2 shrink-0">5000+ files (truncated)</span>
           )}
@@ -865,7 +865,7 @@ const CruxEnvironment = () => {
 
       {/* 1. TOP STRIP */}
       <div className={`h-10 shrink-0 flex items-center justify-between px-4 ${colors.topStrip} border-b-[0.5px] ${colors.borderColor}`}>
-        <span className={`font-mono font-bold text-lg ${colors.textColor} truncate`}>{headerTitle}</span>
+        <span className={`font-mono font-bold text-lg ${colors.textColor} text-fade-clip flex-1 min-w-0`}>{headerTitle}</span>
         {truncated && (
           <span className="text-[#808080] text-xs ml-2 shrink-0">5000+ files (truncated)</span>
         )}

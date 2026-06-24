@@ -218,16 +218,16 @@ const LocalModelsSettings = () => {
                       <img src={localIcon} alt="" className="w-6 h-6" />
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium text-light-text-primary dark:text-white truncate">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-sm font-medium text-light-text-primary dark:text-white text-fade-clip flex-1 min-w-0">
                           {endpoint.name}
                         </span>
-                        <span className="flex items-center gap-1.5 text-xs">
+                        <span className="flex items-center gap-1.5 text-xs shrink-0">
                           <span className="w-2 h-2 rounded-full bg-green-500" />
                           <span className="text-green-600 dark:text-green-400">Connected</span>
                         </span>
                       </div>
-                      <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary mt-0.5 truncate">
+                      <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary mt-0.5 text-fade-clip">
                         {endpoint.baseUrl} · {endpoint.models.length} {endpoint.models.length === 1 ? 'model' : 'models'}
                       </p>
                     </div>

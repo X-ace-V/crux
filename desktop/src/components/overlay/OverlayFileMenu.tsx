@@ -68,7 +68,7 @@ const OverlayFileMenu = ({ isOpen, onClose, attachments, onRemove, anchorRect, d
             text-white hover:bg-white/10 group
           "
         >
-          <span className="truncate flex-1 opacity-80">
+          <span className="text-fade-clip flex-1 opacity-80">
             {truncateName(att.file?.name || att.name || att.id)}
           </span>
           <button

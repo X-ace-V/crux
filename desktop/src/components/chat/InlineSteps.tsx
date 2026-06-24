@@ -1,4 +1,5 @@
 import { useState, memo} from 'react';
+import FadeClip from '../common/FadeClip';
 import type { InlineBlock, ThinkingStep, McpAppData } from '../../types/chat';
 import { useTheme } from '../../context/ThemeContext';
 import MarkdownRenderer from './MarkdownRenderer';
@@ -252,9 +253,9 @@ const AgentSwitchSection = ({
         </span>
       </div>
       {description && (
-        <span className="text-xs text-[#808080] dark:text-[#808080] truncate max-w-75">
-          {description.length > 80 ? description.slice(0, 80) + '...' : description}
-        </span>
+        <FadeClip className="text-xs text-[#808080] dark:text-[#808080] max-w-75">
+          {description}
+        </FadeClip>
       )}
     </div>
   );

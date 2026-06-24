@@ -200,7 +200,7 @@ const OverlayLiveHintBubble = ({ windowed = false, dragOffset, registerDragEl, o
           }}
         >
           <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
-          <div className="flex-1 min-w-0 truncate">
+          <div className="flex-1 min-w-0 text-fade-clip">
             Reconnecting… (attempt {retryStatus.attempt}/{retryStatus.maxAttempts})
           </div>
           <button
@@ -231,7 +231,7 @@ const OverlayLiveHintBubble = ({ windowed = false, dragOffset, registerDragEl, o
           }}
         >
           <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse shrink-0" />
-          <div className="flex-1 min-w-0 truncate">Marking your screen…</div>
+          <div className="flex-1 min-w-0 text-fade-clip">Marking your screen…</div>
         </div>
       )}
 
@@ -262,7 +262,7 @@ const OverlayLiveHintBubble = ({ windowed = false, dragOffset, registerDragEl, o
             }}
           >
             <div className="flex-1 min-w-0">
-              <div className="truncate">{oneLiner}</div>
+              <div className="text-fade-clip">{oneLiner}</div>
               {showBodyOnSecondLine && (
                 <div className="text-xs opacity-85 mt-0.5">{error.body}</div>
               )}

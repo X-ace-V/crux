@@ -228,7 +228,7 @@ const OverlayModelMenu = ({
                     ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
                   `}
                 >
-                  <span className="flex-1 truncate min-w-0">{displayModelName(model)}</span>
+                  <span className="flex-1 text-fade-clip min-w-0">{displayModelName(model)}</span>
                   {caps.reasoning && <BrainIcon />}
                   {caps.vision && <EyeIcon />}
                 </button>
@@ -279,14 +279,14 @@ const OverlayModelMenu = ({
               `}
             >
               <div className="flex items-center gap-1">
-                <span className="flex-1 truncate text-xs">{voice.name}{isDefault ? ' ★' : ''}</span>
+                <span className="flex-1 text-fade-clip min-w-0 text-xs">{voice.name}{isDefault ? ' ★' : ''}</span>
                 {isSelected && (
                   <svg className="w-3 h-3 shrink-0 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
                   </svg>
                 )}
               </div>
-              <div className="text-[9px] text-white/45 truncate">{voice.tagline}</div>
+              <div className="text-[9px] text-white/45 text-fade-clip">{voice.tagline}</div>
             </button>
           );
         })
@@ -305,8 +305,8 @@ const OverlayModelMenu = ({
                 ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
               `}
             >
-              <img src={opt.darkIcon} alt={opt.name} className="w-4 h-4" />
-              <span className="truncate">{opt.name}</span>
+              <img src={opt.darkIcon} alt={opt.name} className="w-4 h-4 shrink-0" />
+              <span className="text-fade-clip flex-1 min-w-0">{opt.name}</span>
             </button>
           );
         })
@@ -337,7 +337,7 @@ const OverlayModelMenu = ({
                     ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
                   `}
                 >
-                  <span className="flex-1 truncate min-w-0">{displayModelName(model)}</span>
+                  <span className="flex-1 text-fade-clip min-w-0">{displayModelName(model)}</span>
                   {caps.reasoning && <BrainIcon />}
                   {caps.vision && <EyeIcon />}
                 </button>

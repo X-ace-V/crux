@@ -259,7 +259,7 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
                   ${isDark ? "border-[#2a2a2a] bg-[#2a2a2a]" : "border-green-300 bg-green-50"}
                 `}
               >
-                <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi truncate">
+                <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi text-fade-clip flex-1 min-w-0">
                   {file.name}
                 </span>
                 <button

@@ -919,7 +919,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
             {/* Textarea / Status text */}
             {folderStatus ? (
-              <div className="flex-1 text-xs font-family-satoshi text-white/70 truncate px-1 leading-7">
+              <div className="flex-1 text-xs font-family-satoshi text-white/70 text-fade-clip px-1 leading-7">
                 {folderStatus}
               </div>
             ) : liveActive ? (
@@ -948,7 +948,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                     />
                   )
                 )}
-                <span className={`truncate ${liveShimmer ? 'animate-text-shimmer' : ''}`}>
+                <span className={`text-fade-clip flex-1 min-w-0 ${liveShimmer ? 'animate-text-shimmer' : ''}`}>
                   {liveStatusText}
                 </span>
               </div>
@@ -986,7 +986,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               // Shimmer it the same way desktop ThinkingProcess/InlineSteps
               // shimmer — it's the overlay equivalent of the same "actively
               // producing" signal.
-              <div className="flex-1 text-xs font-family-satoshi text-white/70 truncate px-1 leading-7">
+              <div className="flex-1 text-xs font-family-satoshi text-white/70 text-fade-clip px-1 leading-7">
                 <span className={statusText ? 'animate-text-shimmer' : ''}>
                   {statusText}
                 </span>

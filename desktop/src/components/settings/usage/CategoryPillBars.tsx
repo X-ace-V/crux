@@ -86,7 +86,7 @@ const BarRow = ({ label, tokens, realPct, displayPct, color }: BarRowProps) => (
   <div className="flex items-center gap-3">
     {label !== undefined && (
       <span
-        className="w-28 md:w-36 shrink-0 text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi truncate"
+        className="w-28 md:w-36 shrink-0 text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi text-fade-clip"
         title={label}
       >
         {label}

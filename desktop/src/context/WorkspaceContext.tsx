@@ -507,7 +507,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
         return;
       }
 
-      showWorkspaceToast('connecting', `Connecting to ${name}...`);
+      showWorkspaceToast('connecting', `Connecting to ${name}`);
 
       try {
         // Backend creates new session and returns the new sessionId
@@ -583,7 +583,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
   const disconnectFolder = useCallback(async () => {
     const name = session.folderName;
     const id = session.sessionId;
-    showWorkspaceToast('disconnecting', name ? `Disconnecting ${name}...` : 'Disconnecting workspace...');
+    showWorkspaceToast('disconnecting', name ? `Disconnecting ${name}` : 'Disconnecting workspace');
 
     // Frontend cleanup first so the UI feels instant
     session.setFolderPath(null);

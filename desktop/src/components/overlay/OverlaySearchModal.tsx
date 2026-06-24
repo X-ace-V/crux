@@ -332,7 +332,7 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
                   className="group flex flex-col text-left text-sm px-2 py-2 rounded-lg cursor-pointer text-white/90 hover:bg-white/6 transition-colors font-family-satoshi"
                 >
                   <div className="flex items-center gap-2">
-                    <span className="truncate flex-1 font-family-satoshi">{it.title}</span>
+                    <span className="text-fade-clip flex-1 font-family-satoshi">{it.title}</span>
                     <span className="text-[11px] text-white/40 shrink-0 font-family-satoshi">
                       {it.subtitle} · {formatTimeAgo(it.timestamp)}
                     </span>
