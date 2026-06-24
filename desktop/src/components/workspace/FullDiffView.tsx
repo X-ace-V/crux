@@ -70,7 +70,7 @@ const FullDiffView = ({ diffs }: FullDiffViewProps) => {
                 />
               </svg>
 
-              <span className="text-[#1f2328] dark:text-[#E6EDF3] text-[12px] font-mono truncate">
+              <span className="text-[#1f2328] dark:text-[#E6EDF3] text-[12px] font-mono text-fade-clip flex-1 min-w-0">
                 {cleanPath(file.filename)}
               </span>
 

@@ -157,7 +157,7 @@ const Section = ({ label, value, unit, subline, visual, valueNode }: SectionProp
     )}
 
     <div className="flex items-center justify-between gap-2 min-w-0">
-      <p className="text-[10px] text-light-text-secondary dark:text-dark-text-secondary leading-tight whitespace-nowrap overflow-hidden text-ellipsis min-w-0 flex-1">
+      <p className="text-[10px] text-light-text-secondary dark:text-dark-text-secondary leading-tight text-fade-clip min-w-0 flex-1">
         {subline}
       </p>
       {visual && <div className="shrink-0">{visual}</div>}

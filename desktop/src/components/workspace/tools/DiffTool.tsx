@@ -20,7 +20,7 @@ const DiffTool = ({ filename, diffContent, onSeeFullDiff }: DiffToolProps) => {
       <div className="flex items-center justify-between text-black/40 dark:text-[#A0A0A0] min-w-0">
         <div className="flex items-center min-w-0 overflow-hidden">
           <span className="shrink-0">Diff : </span>
-          <span className="ml-2 text-black/85 dark:text-white/90 truncate text-[12px]">{cleanPath(filename)}</span>
+          <span className="ml-2 text-black/85 dark:text-white/90 text-fade-clip flex-1 min-w-0 text-[12px]">{cleanPath(filename)}</span>
         </div>
       </div>
 

@@ -203,7 +203,7 @@ const ModelLegend = ({ models }: { models: ModelSlice[] }) => (
         {m.icon && (
           <img src={m.icon} alt="" className="w-4 h-4 object-contain shrink-0" />
         )}
-        <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi truncate">
+        <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi text-fade-clip flex-1 min-w-0">
           {m.label}
         </span>
       </div>

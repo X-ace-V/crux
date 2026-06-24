@@ -25,7 +25,7 @@ const TodoTool = ({ tasks }: TodoToolProps) => {
                 : 'border border-[#666666] bg-transparent'
               }
             `} />
-            <span className="text-white text-[11px] leading-tight truncate">
+            <span className="text-white text-[11px] leading-tight text-fade-clip flex-1 min-w-0">
               {task.text}
             </span>
           </div>

@@ -298,7 +298,7 @@ const SearchPage = () => {
                   >
                     <img src={chatIcon} alt="" className="w-5 h-5 mt-0.5 shrink-0 opacity-60" />
                     <div className="flex-1 min-w-0">
-                      <span className="text-sm font-medium text-gray-900 dark:text-white truncate block">
+                      <span className="text-sm font-medium text-gray-900 dark:text-white text-fade-clip block">
                         {session.title || 'New conversation'}
                       </span>
                       <div
@@ -308,7 +308,7 @@ const SearchPage = () => {
                         }}
                       >
                         <div className="min-h-0 overflow-hidden">
-                          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1.5 truncate">
+                          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1.5 text-fade-clip">
                             {session.firstMessage}
                           </p>
                         </div>

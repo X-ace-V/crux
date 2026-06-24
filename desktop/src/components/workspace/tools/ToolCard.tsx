@@ -54,7 +54,7 @@ const ToolCard = ({ toolName, summary, input }: ToolCardProps) => {
         onClick={() => setExpanded((p) => !p)}
         className="w-full flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-black/3 dark:hover:bg-white/3 transition-colors"
       >
-        <div className="flex-1 min-w-0 text-left truncate">
+        <div className="flex-1 min-w-0 text-left text-fade-clip">
           <span className="text-[13px] text-[#808080] font-family-satoshi">
             Tool :
           </span>

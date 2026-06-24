@@ -149,8 +149,8 @@ const ToolItemRow = ({
       >
         <span className="shrink-0">{getToolDisplayLabel(item.name)}</span>
         {detailText && (
-          <span className="font-normal opacity-70 truncate min-w-0">
-            : {detailText.length > 80 ? detailText.slice(0, 80) + '...' : detailText}
+          <span className="font-normal opacity-70 text-fade-clip flex-1 min-w-0">
+            : {detailText}
           </span>
         )}
         {needsExpand && (

@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, memo} from 'react';
 import { createPortal } from 'react-dom';
+import FadeClip from '../../common/FadeClip';
 import { API_BASE_URL } from '../../../api/axiosClient';
 import type { McpAppCardProps } from './shared';
 
@@ -168,9 +169,9 @@ const WebSearchCard = ({ app }: McpAppCardProps) => {
 
               {img.description && (
                 <div className="absolute bottom-1.5 left-1.5 bg-black/60 backdrop-blur-sm rounded-full px-2.5 py-0.5 max-w-[85%]">
-                  <span className="text-[11px] text-white/90 truncate block">
+                  <FadeClip className="text-[11px] text-white/90 block">
                     {img.description}
-                  </span>
+                  </FadeClip>
                 </div>
               )}
 
