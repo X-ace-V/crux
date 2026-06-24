@@ -108,7 +108,7 @@ const CustomMCPRow = ({ mcp, status, onEdit, onRefresh, onError }: CustomMCPRowP
           disabled={isDeleting}
           className="px-4 py-1.5 rounded-lg text-xs font-medium border border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors font-family-satoshi"
         >
-          {isDeleting ? "..." : "Delete"}
+          {isDeleting ? <span className="shimmer-red">Deleting</span> : "Delete"}
         </button>
       </div>
     </div>

@@ -48,12 +48,7 @@ const WorkspaceToast = ({ kind, message, onClose }: WorkspaceToastProps) => {
           WebkitBackdropFilter: blur,
         }}
       >
-        {isInProgress ? (
-          <svg className="w-4 h-4 shrink-0 animate-spin" viewBox="0 0 24 24" fill="none">
-            <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2.5" strokeOpacity="0.25" />
-            <path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-          </svg>
-        ) : (
+        {isInProgress ? null : (
           <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             {isSuccess ? (
               <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
@@ -62,7 +57,9 @@ const WorkspaceToast = ({ kind, message, onClose }: WorkspaceToastProps) => {
             )}
           </svg>
         )}
-        <FadeClip className="flex-1 min-w-0">{message}</FadeClip>
+        <FadeClip className="flex-1 min-w-0">
+          {isInProgress ? <span className="shimmer-muted">{message}</span> : message}
+        </FadeClip>
         <button
           onClick={onClose}
           className="ml-auto opacity-70 hover:opacity-100 cursor-pointer transition-opacity"

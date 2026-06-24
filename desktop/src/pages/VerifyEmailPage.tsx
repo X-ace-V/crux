@@ -109,7 +109,7 @@ const VerifyEmailPage = () => {
                 className="w-full max-w-xs py-3.5 rounded-xl bg-black text-white text-sm font-semibold font-family-satoshi cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-50"
               >
                 {resendLoading
-                  ? 'Sending...'
+                  ? <span className="shimmer-on-dark">Sending</span>
                   : resendCooldown > 0
                     ? `Resend in ${resendCooldown}s`
                     : 'Resend Verification Code'}

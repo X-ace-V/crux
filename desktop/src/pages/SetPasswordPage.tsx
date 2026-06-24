@@ -206,7 +206,7 @@ const SetPasswordPage = () => {
                   disabled={loading}
                   className="w-full py-3.5 rounded-xl bg-black text-white text-sm font-semibold font-family-satoshi cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-50"
                 >
-                  {loading ? 'Creating account...' : 'Set Password'}
+                  {loading ? <span className="shimmer-on-dark">Creating account</span> : 'Set Password'}
                 </button>
               </form>
             )}

@@ -560,7 +560,7 @@ const CruxEnvironment = () => {
                 disabled={isDeleting}
                 className="px-4 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
               >
-                {isDeleting ? 'Deleting...' : 'Delete'}
+                {isDeleting ? <span className="shimmer-red">Deleting</span> : 'Delete'}
               </button>
             </div>
           </div>
@@ -635,7 +635,7 @@ const CruxEnvironment = () => {
             className="px-3 py-1 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-[#C96442] text-[#C96442] hover:bg-[#C96442]/10"
             title="Save changes"
           >
-            {isSaving ? 'Saving…' : 'Save'}
+            {isSaving ? <span className="shimmer-orange">Saving</span> : 'Save'}
           </button>
         </>
       );
@@ -850,7 +850,7 @@ const CruxEnvironment = () => {
             >
               <img src={ZipIcon} alt="Download zip" className="w-4 h-4 opacity-70 group-hover:opacity-100 transition-opacity" />
               <span className={`text-xs ${colors.textColor} opacity-60 group-hover:opacity-100 transition-opacity`}>
-                {isZipping ? 'Zipping…' : 'Download all'}
+                {isZipping ? <span className="shimmer-muted">Zipping</span> : 'Download all'}
               </span>
             </button>
           )}
@@ -967,7 +967,7 @@ const CruxEnvironment = () => {
           >
             <img src={ZipIcon} alt="Download zip" className="w-4 h-4 opacity-70 group-hover:opacity-100 transition-opacity" />
             <span className={`text-xs ${colors.textColor} opacity-60 group-hover:opacity-100 transition-opacity`}>
-              {isZipping ? 'Zipping…' : 'Download all'}
+              {isZipping ? <span className="shimmer-muted">Zipping</span> : 'Download all'}
             </span>
           </button>
         )}

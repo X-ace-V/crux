@@ -377,7 +377,7 @@ const AddCustomMCPModal = ({ isOpen, onClose, onAdded }: AddCustomMCPModalProps)
             disabled={isAdding || !canAdd}
             className="px-5 py-2.5 rounded-xl text-sm font-medium bg-black dark:bg-white text-white dark:text-black hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors font-family-satoshi"
           >
-            {isAdding ? "Adding..." : "Add"}
+            {isAdding ? <span className="shimmer-invert">Adding</span> : "Add"}
           </button>
         </div>
       </div>

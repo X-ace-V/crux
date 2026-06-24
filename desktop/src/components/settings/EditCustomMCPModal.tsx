@@ -370,7 +370,7 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
             disabled={isUpdating || !canSave}
             className="px-5 py-2.5 rounded-xl text-sm font-medium bg-black dark:bg-white text-white dark:text-black hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors font-family-satoshi"
           >
-            {isUpdating ? "Saving..." : "Save"}
+            {isUpdating ? <span className="shimmer-invert">Saving</span> : "Save"}
           </button>
         </div>
       </div>

@@ -194,7 +194,7 @@ const ForgotPasswordPage = () => {
                       disabled={loading}
                       className="w-full py-3.5 rounded-xl bg-black text-white text-sm font-semibold font-family-satoshi cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-50"
                     >
-                      {loading ? 'Sending...' : 'Send Reset Code'}
+                      {loading ? <span className="shimmer-on-dark">Sending</span> : 'Send Reset Code'}
                     </button>
                   </form>
                 )}
@@ -254,7 +254,7 @@ const ForgotPasswordPage = () => {
                       disabled={loading || otp.length < 6}
                       className="w-full py-3.5 rounded-xl bg-black text-white text-sm font-semibold font-family-satoshi cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-50"
                     >
-                      {loading ? 'Verifying...' : 'Verify Code'}
+                      {loading ? <span className="shimmer-on-dark">Verifying</span> : 'Verify Code'}
                     </button>
 
                     <button
@@ -339,7 +339,7 @@ const ForgotPasswordPage = () => {
                       disabled={loading}
                       className="w-full py-3.5 rounded-xl bg-black text-white text-sm font-semibold font-family-satoshi cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-50"
                     >
-                      {loading ? 'Resetting...' : 'Reset Password'}
+                      {loading ? <span className="shimmer-on-dark">Resetting</span> : 'Reset Password'}
                     </button>
                   </form>
                 )}

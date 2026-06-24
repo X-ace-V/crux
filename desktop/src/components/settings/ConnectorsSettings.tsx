@@ -85,7 +85,7 @@ const GoogleCapabilityList = ({
           isDark ? 'bg-[#2a2a2a] text-white hover:bg-[#333]' : 'bg-white text-gray-900 hover:bg-gray-100 border border-gray-200'
         }`}
       >
-        {isRechecking ? 'Re-checking…' : 'Re-check'}
+        {isRechecking ? <span className="shimmer-text">Re-checking</span> : 'Re-check'}
       </button>
     </div>
     {!capabilities ? (
@@ -868,7 +868,7 @@ const ConnectorsSettings = () => {
                 disabled={!apiKeyInput.trim() || apiKeySubmitting}
                 className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi bg-white dark:bg-dark-input text-light-text-primary dark:text-white border border-light-sidebar-stroke dark:border-dark-sidebar-stroke cursor-pointer hover:bg-gray-50 dark:hover:bg-[#2a2a2a] disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {apiKeySubmitting ? 'Connecting...' : 'Connect'}
+                {apiKeySubmitting ? <span className="shimmer-text">Connecting</span> : 'Connect'}
               </button>
             </div>
           </div>

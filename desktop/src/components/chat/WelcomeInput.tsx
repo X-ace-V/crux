@@ -950,7 +950,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                 />
                 <FadeClip className={`text-sm font-family-satoshi text-light-text-primary dark:text-white ${isMobile ? 'max-w-[110px]' : 'max-w-[180px]'}`}>
                   {workspaceContext?.isInitializing
-                    ? 'Connecting…'
+                    ? <span className="shimmer-text">Connecting</span>
                     : selectedFolder ? selectedFolder.name : 'Workspace'}
                 </FadeClip>
                 <svg

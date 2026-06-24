@@ -161,7 +161,7 @@ const GoogleConnectModal = ({ isOpen, onClose, onSaved, onOpenGuide }: GoogleCon
             disabled={!clientId.trim() || !clientSecret.trim() || submitting}
             className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi bg-black dark:bg-white text-white dark:text-black cursor-pointer hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            {submitting ? 'Saving...' : 'Save & Connect'}
+            {submitting ? <span className="shimmer-invert">Saving</span> : 'Save & Connect'}
           </button>
         </div>
       </div>

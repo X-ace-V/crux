@@ -219,7 +219,7 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
           disabled={verifyLoading || otp.join('').length !== OTP_LENGTH}
           className="w-full py-3.5 rounded-xl bg-black text-white text-sm font-semibold font-family-satoshi cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-50 mb-4"
         >
-          {verifyLoading ? 'Verifying...' : 'Verify Code'}
+          {verifyLoading ? <span className="shimmer-on-dark">Verifying</span> : 'Verify Code'}
         </button>
         <button
           type="button"
@@ -228,7 +228,7 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
           className="text-sm font-medium text-black font-family-satoshi cursor-pointer hover:underline disabled:opacity-40 disabled:cursor-default disabled:no-underline transition-opacity"
         >
           {resendLoading
-            ? 'Sending...'
+            ? <span className="shimmer-text">Sending</span>
             : resendCooldown > 0
               ? `Resend in ${resendCooldown}s`
               : 'Resend verification code'}
@@ -310,7 +310,7 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
         disabled={loading}
         className="w-full py-3.5 rounded-xl bg-black text-white text-sm font-semibold font-family-satoshi cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-50"
       >
-        {loading ? 'Sending code...' : 'Sign Up'}
+        {loading ? <span className="shimmer-on-dark">Sending code</span> : 'Sign Up'}
       </button>
     </form>
   );

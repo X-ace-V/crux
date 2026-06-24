@@ -397,7 +397,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
                 disabled={isDeleting}
                 className="px-4 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
               >
-                {isDeleting ? 'Deleting...' : 'Delete'}
+                {isDeleting ? <span className="shimmer-red">Deleting</span> : 'Delete'}
               </button>
             </div>
           </div>

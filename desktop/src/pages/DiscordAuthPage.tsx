@@ -70,7 +70,9 @@ const DiscordAuthPage = () => {
       <div className="flex-1 flex flex-col items-center justify-center pb-20">
         {(state === 'checking' || state === 'linking') && (
           <p className="text-[15px] text-[#6B6B6B]">
-            {state === 'checking' ? 'Checking authentication...' : 'Linking your Discord account...'}
+            <span className="shimmer-muted">
+              {state === 'checking' ? 'Checking authentication' : 'Linking your Discord account'}
+            </span>
           </p>
         )}
 

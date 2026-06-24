@@ -74,15 +74,20 @@ const AuthCallbackPage = () => {
   const subtitle = message
     || (isSignupContinue
       ? (isSuccess
-        ? (isElectron ? 'Taking you to set your password...' : 'Opening the Crux app to finish your signup...')
+        ? (isElectron ? 'Taking you to set your password' : 'Opening the Crux app to finish your signup')
         : 'The verification link is invalid or expired. Please sign up again.')
       : isEmailVerify
         ? (isSuccess
-          ? 'Your email has been verified. Redirecting to sign in...'
+          ? 'Your email has been verified. Redirecting to sign in'
           : 'The verification link is invalid or expired. Please request a new one.')
         : (isSuccess
           ? 'You can close this window and return to Crux app.'
           : 'Something went wrong. Please try again.'));
+
+  // The redirect/"taking you" messages are transient loading states — shimmer
+  // them instead of a spinner. Terminal messages (errors, "you can close this
+  // window") stay static.
+  const isProgress = !message && isSuccess && (isSignupContinue || isEmailVerify);
 
   const showOpenAppFallback = isSignupContinue && isSuccess && token && !isElectron;
 
@@ -96,7 +101,7 @@ const AuthCallbackPage = () => {
           {heading}
         </h1>
         <p className="text-[15px] text-[#6B6B6B] text-center max-w-md">
-          {subtitle}
+          {isProgress ? <span className="shimmer-muted">{subtitle}</span> : subtitle}
         </p>
         {showOpenAppFallback && (
           <>

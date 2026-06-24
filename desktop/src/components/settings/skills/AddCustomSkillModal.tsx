@@ -329,7 +329,7 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
             disabled={isAdding || !file}
             className="px-5 py-2.5 rounded-xl text-sm font-medium bg-red-600 text-white hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors font-family-satoshi"
           >
-            {isAdding ? "Saving..." : "Save"}
+            {isAdding ? <span className="shimmer-on-dark">Saving</span> : "Save"}
           </button>
         </div>
       </div>

@@ -122,7 +122,7 @@ const OverlaySettingsBar = ({
 
   const handleWorkspaceClick = async () => {
     if (isFolderConnected) {
-      onFolderStatus?.('Disconnecting...');
+      onFolderStatus?.('Disconnecting');
       disconnectFolder();
       window.dispatchEvent(new CustomEvent('workspace-new-chat'));
       setTimeout(() => onFolderStatus?.(null), 800);
@@ -130,7 +130,7 @@ const OverlaySettingsBar = ({
       if (window.electronAPI?.selectFolder) {
         const folder = await window.electronAPI.selectFolder();
         if (folder) {
-          onFolderStatus?.('Connecting...');
+          onFolderStatus?.('Connecting');
           await connectFolder(folder.path, folder.name);
           onFolderStatus?.(null);
         }

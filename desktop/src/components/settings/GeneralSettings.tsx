@@ -413,7 +413,7 @@ const GeneralSettings = () => {
             disabled={isLoadingProfile || saveStatus === "saving"}
             className="px-5 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
           >
-            {saveStatus === "saving" ? "Saving..." : "Save"}
+            {saveStatus === "saving" ? <span className="shimmer-text">Saving</span> : "Save"}
           </button>
         </div>
       </div>
@@ -500,7 +500,7 @@ const GeneralSettings = () => {
             disabled={loggingOut}
             className="w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
           >
-            {loggingOut ? "..." : "Log out"}
+            {loggingOut ? <span className="shimmer-red">Logging out</span> : "Log out"}
           </button>
         </div>
       </div>

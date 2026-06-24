@@ -226,13 +226,13 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
           {step === "form" && (
             <button onClick={submitConnect} disabled={busy}
               className="px-5 py-2.5 rounded-xl text-sm font-medium bg-black text-white dark:bg-white dark:text-black cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed font-family-satoshi">
-              {busy ? "Checking..." : "Send code"}
+              {busy ? <span className="shimmer-invert">Checking</span> : "Send code"}
             </button>
           )}
           {step === "code" && (
             <button onClick={submitVerify} disabled={busy}
               className="px-5 py-2.5 rounded-xl text-sm font-medium bg-black text-white dark:bg-white dark:text-black cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed font-family-satoshi">
-              {busy ? "Verifying..." : "Verify & connect"}
+              {busy ? <span className="shimmer-invert">Verifying</span> : "Verify & connect"}
             </button>
           )}
         </div>

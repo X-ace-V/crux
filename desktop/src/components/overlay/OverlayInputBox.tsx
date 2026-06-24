@@ -816,7 +816,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                   `}
                   title="Save persona (empty saves erase)"
                 >
-                  {isPersonaSaving ? 'Saving…' : 'Save'}
+                  {isPersonaSaving ? <span className="shimmer-on-dark">Saving</span> : 'Save'}
                 </button>
               </div>
             </div>
@@ -920,7 +920,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             {/* Textarea / Status text */}
             {folderStatus ? (
               <div className="flex-1 text-xs font-family-satoshi text-white/70 text-fade-clip px-1 leading-7">
-                {folderStatus}
+                <span className="shimmer-muted">{folderStatus}</span>
               </div>
             ) : liveActive ? (
               // Live Assist owns the whole content row — no typing, no

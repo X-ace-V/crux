@@ -260,6 +260,46 @@ html, body {
   }
 }
 
+/* ── Tinted progress shimmer ───────────────────────────────────────────────
+   A loading cue that REPLACES spinners next to text. Unlike .animate-text-
+   shimmer (always grey), each variant keeps the element's own resting colour
+   and sweeps a soft band of the SAME hue across it — so a red "Deleting" stays
+   red, an orange "Saving" stays orange, and the black/white CTA buttons use a
+   per-theme base so the text never greys out or vanishes into the button.
+   Pick the variant that matches the target's text colour. */
+.shimmer-red, .shimmer-orange, .shimmer-amber,
+.shimmer-on-dark, .shimmer-invert, .shimmer-text, .shimmer-muted {
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: text-shimmer 1.9s linear infinite;
+  will-change: background-position;
+}
+/* red — danger buttons (Delete / Disconnect) */
+.shimmer-red    { background-image: repeating-linear-gradient(90deg,#ef4444 0%,#ef4444 42%,#ffc4c4 50%,#ef4444 58%,#ef4444 100%); }
+/* terracotta — Crux save */
+.shimmer-orange { background-image: repeating-linear-gradient(90deg,#C96442 0%,#C96442 42%,#f2b59c 50%,#C96442 58%,#C96442 100%); }
+/* amber — reconnect banner */
+.shimmer-amber  { background-image: repeating-linear-gradient(90deg,#b45309 0%,#b45309 42%,#e0973f 50%,#b45309 58%,#b45309 100%); }
+.dark .shimmer-amber { background-image: repeating-linear-gradient(90deg,#fcd34d 0%,#fcd34d 42%,#fff6d6 50%,#fcd34d 58%,#fcd34d 100%); }
+/* white text on a dark/black button (auth submit, overlay translucent) */
+.shimmer-on-dark { background-image: repeating-linear-gradient(90deg,#ffffff 0%,#ffffff 42%,#9a9a9a 50%,#ffffff 58%,#ffffff 100%); }
+/* inverting button bg (modal / billing primary): light=white text, dark=black text */
+.shimmer-invert { background-image: repeating-linear-gradient(90deg,#ffffff 0%,#ffffff 42%,#9a9a9a 50%,#ffffff 58%,#ffffff 100%); }
+.dark .shimmer-invert { background-image: repeating-linear-gradient(90deg,#141414 0%,#141414 42%,#8f8f8f 50%,#141414 58%,#141414 100%); }
+/* theme-following text colour (neutral outline buttons, recheck pill) */
+.shimmer-text   { background-image: repeating-linear-gradient(90deg,#1a1a1a 0%,#1a1a1a 42%,#8f8f8f 50%,#1a1a1a 58%,#1a1a1a 100%); }
+.dark .shimmer-text { background-image: repeating-linear-gradient(90deg,#ffffff 0%,#ffffff 42%,#8f8f8f 50%,#ffffff 58%,#ffffff 100%); }
+/* muted grey (status text, folder pill, ghost buttons) */
+.shimmer-muted  { background-image: repeating-linear-gradient(90deg,#6b7280 0%,#6b7280 42%,#aeb4bd 50%,#6b7280 58%,#6b7280 100%); }
+.dark .shimmer-muted { background-image: repeating-linear-gradient(90deg,#9ca3af 0%,#9ca3af 42%,#ffffff 50%,#9ca3af 58%,#9ca3af 100%); }
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-red, .shimmer-orange, .shimmer-amber,
+  .shimmer-on-dark, .shimmer-invert, .shimmer-text, .shimmer-muted { animation: none; }
+}
+
 /* Custom Thin Scrollbar */
 .custom-scrollbar::-webkit-scrollbar {
   width: 6px;

@@ -261,7 +261,7 @@ const RemoteSettings = () => {
                     }
                   >
                     {cloudOnline === null
-                      ? "Checking…"
+                      ? <span className="shimmer-muted">Checking</span>
                       : cloudOnline && cloudSecretMismatch
                         ? "Re-pair needed"
                         : cloudOnline
@@ -340,7 +340,7 @@ const RemoteSettings = () => {
                   : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
               }`}
             >
-              {whatsappDisconnecting ? "..." : whatsappConnected ? "Disconnect" : "Connect"}
+              {whatsappDisconnecting ? <span className="shimmer-red">Disconnecting</span> : whatsappConnected ? "Disconnect" : "Connect"}
             </button>
           </div>
         </div>
@@ -426,7 +426,7 @@ const RemoteSettings = () => {
                   : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
               }`}
             >
-              {telegramUnlinking ? "..." : telegramLinked ? "Disconnect" : "Connect"}
+              {telegramUnlinking ? <span className="shimmer-red">Disconnecting</span> : telegramLinked ? "Disconnect" : "Connect"}
             </button>
           </div>
         </div>
@@ -476,7 +476,7 @@ const RemoteSettings = () => {
                   : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
               }`}
             >
-              {discordUnlinking ? "..." : discordLinked ? "Disconnect" : "Connect"}
+              {discordUnlinking ? <span className="shimmer-red">Disconnecting</span> : discordLinked ? "Disconnect" : "Connect"}
             </button>
           </div>
         </div>
@@ -526,7 +526,7 @@ const RemoteSettings = () => {
                   : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
               }`}
             >
-              {emailDisconnecting ? "..." : emailLinked ? "Disconnect" : "Connect"}
+              {emailDisconnecting ? <span className="shimmer-red">Disconnecting</span> : emailLinked ? "Disconnect" : "Connect"}
             </button>
           </div>
         </div>

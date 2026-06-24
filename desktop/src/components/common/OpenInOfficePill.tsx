@@ -179,9 +179,7 @@ const OpenInOfficePill = ({ absolutePath, variant, size = 'md', onBeforeOpen, do
   const iconSize = size === 'sm' ? 'w-3.5 h-3.5' : 'w-4.5 h-4.5';
 
   const busy = status === 'opening';
-  const label = downloadMode
-    ? (busy ? 'Downloading…' : 'Download to open')
-    : style.label;
+  const label = downloadMode ? 'Download to open' : style.label;
 
   return (
     <div className="inline-flex flex-col items-start gap-1">
@@ -199,7 +197,7 @@ const OpenInOfficePill = ({ absolutePath, variant, size = 'md', onBeforeOpen, do
         title={downloadMode ? `Download to open in ${APP_NAME[variant]}` : (absolutePath || undefined)}
       >
         <img src={style.icon} alt="" className={`${iconSize} shrink-0`} />
-        <span>{label}</span>
+        <span>{busy && downloadMode ? <span className="shimmer-muted">Downloading</span> : label}</span>
       </button>
       {status === 'error' && errorMsg && (
         <div className="flex items-center gap-2 text-[11px] text-light-text-tertiary dark:text-dark-text-tertiary font-family-satoshi">

@@ -170,7 +170,7 @@ const LocalModelsSettings = () => {
       {/* Scan + manual URL entry */}
       <div className={`${isMobile ? 'flex flex-col gap-2' : 'flex items-center gap-3'} mb-4`}>
         <button onClick={handleScan} disabled={scanning} className={`${actionButtonClass} shrink-0`}>
-          {scanning ? "Scanning..." : "Scan & connect"}
+          {scanning ? <span className="shimmer-text">Scanning</span> : "Scan & connect"}
         </button>
         <div className="flex-1 flex items-center gap-2">
           <input
@@ -186,7 +186,7 @@ const LocalModelsSettings = () => {
             disabled={connecting || !urlInput.trim()}
             className={actionButtonClass}
           >
-            {connecting ? "Connecting..." : "Connect"}
+            {connecting ? <span className="shimmer-text">Connecting</span> : "Connect"}
           </button>
         </div>
       </div>
@@ -238,7 +238,7 @@ const LocalModelsSettings = () => {
                       disabled={isBusy}
                       className={`${isMobile ? 'flex-1' : ''} px-3 py-1.5 rounded-lg text-xs font-medium border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed`}
                     >
-                      {isBusy ? "..." : "Refresh"}
+                      {isBusy ? <span className="shimmer-text">Refreshing</span> : "Refresh"}
                     </button>
                     <button
                       onClick={() => handleDelete(endpoint.id)}

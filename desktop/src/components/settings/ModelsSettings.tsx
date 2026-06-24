@@ -321,7 +321,7 @@ const ModelsSettings = () => {
                     disabled={isSaving || !apiKeys[provider.id].trim()}
                     className={`${isMobile ? 'flex-1' : ''} px-4 py-1.5 rounded-lg border border-[#d1d1d1] dark:border-dark-circle-bg text-light-text-primary dark:text-white text-xs font-family-satoshi hover:bg-[#f0f0f0] dark:hover:bg-dark-input transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed`}
                   >
-                    {isSaving ? "Saving..." : "Save"}
+                    {isSaving ? <span className="shimmer-text">Saving</span> : "Save"}
                   </button>
                   <button
                     onClick={() => handleDelete(provider.id)}

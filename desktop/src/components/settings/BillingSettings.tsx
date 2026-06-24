@@ -110,7 +110,7 @@ const BillingSettings = () => {
     return (
       <div>
         <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
-          Loading billing...
+          <span className="shimmer-muted">Loading billing</span>
         </p>
       </div>
     );
@@ -167,9 +167,9 @@ const BillingSettings = () => {
             className="px-5 py-2 rounded-lg text-sm font-semibold font-family-satoshi transition-opacity cursor-pointer hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {isLoading
-              ? 'Processing...'
+              ? <span className="shimmer-invert">Processing</span>
               : awaitingConfirmation
-                ? 'Confirming...'
+                ? <span className="shimmer-invert">Confirming</span>
                 : `Pay ${status.price.display}`}
           </button>
         </div>
@@ -181,8 +181,7 @@ const BillingSettings = () => {
   const ConfirmingNotice = () =>
     !isPaid && awaitingConfirmation ? (
       <div className="mb-4 flex items-center gap-2 text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
-        <span className="inline-block w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
-        <span>Confirming your payment… this usually takes a few seconds.</span>
+        <span className="shimmer-muted">Confirming your payment… this usually takes a few seconds.</span>
       </div>
     ) : null;
 
