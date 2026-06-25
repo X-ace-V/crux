@@ -34,6 +34,10 @@ export const setLocalBearer = (token: string | null): void => {
   currentJwt = token;
 };
 
+// The same stateless JWT is also attached to hosted requests (see hostedClient)
+// so the hosted backend can authenticate from it when Postgres is unreachable.
+export const getLocalBearer = (): string | null => currentJwt;
+
 api.interceptors.request.use((config) => {
   if (currentJwt) {
     config.headers = config.headers || {};

@@ -77,6 +77,28 @@ const parseAuthError = (responseData: any, fallback: string): AuthError => {
   }
 };
 
+// Generic, cause-agnostic copy for any auth attempt that fails because the
+// backend is unreachable (network error, 5xx, or our SERVICE_UNAVAILABLE).
+const SERVICE_UNAVAILABLE_AUTH_MESSAGE =
+  "We're having trouble reaching our servers. Please try again in a few moments.";
+
+const isServiceUnavailable = (err: any): boolean => {
+  const status = err?.response?.status;
+  return (
+    err?.response?.data?.code === 'SERVICE_UNAVAILABLE' ||
+    err?.code === 'ERR_NETWORK' ||
+    err?.code === 'ECONNABORTED' ||
+    (typeof status === 'number' && status >= 500)
+  );
+};
+
+// Prefer the "servers unavailable" message over a misleading credential error
+// when the request never reached a healthy backend.
+const toAuthError = (err: any, fallback: string): AuthError =>
+  isServiceUnavailable(err)
+    ? { code: 'SERVICE_UNAVAILABLE', message: SERVICE_UNAVAILABLE_AUTH_MESSAGE }
+    : parseAuthError(err?.response?.data, fallback);
+
 export interface SignupResponse {
   email: string;
   verificationRequired: boolean;
@@ -91,7 +113,7 @@ export const signUp = async (
     const { data } = await authClient.post('/sign-up/email', { name, email });
     return data;
   } catch (err: any) {
-    const authError = parseAuthError(err.response?.data, 'Sign up failed');
+    const authError = toAuthError(err, 'Sign up failed');
     const error = new Error(authError.message);
     (error as any).code = authError.code;
     throw error;
@@ -107,7 +129,7 @@ export const completeSignup = async (
     const { data } = await authClient.post('/complete-signup', { token, password, confirmPassword });
     return data;
   } catch (err: any) {
-    const authError = parseAuthError(err.response?.data, 'Failed to set password');
+    const authError = toAuthError(err, 'Failed to set password');
     const error = new Error(authError.message);
     (error as any).code = authError.code;
     throw error;
@@ -122,7 +144,7 @@ export const verifySignupOtp = async (
     const { data } = await authClient.post('/verify-signup-otp', { email, otp });
     return data;
   } catch (err: any) {
-    const authError = parseAuthError(err.response?.data, 'Invalid or expired verification code');
+    const authError = toAuthError(err, 'Invalid or expired verification code');
     const error = new Error(authError.message);
     (error as any).code = authError.code;
     throw error;
@@ -137,30 +159,68 @@ export const signIn = async (
     const { data } = await authClient.post('/sign-in/email', { email, password });
     return data;
   } catch (err: any) {
-    const authError = parseAuthError(err.response?.data, 'Sign in failed');
+    const authError = toAuthError(err, 'Sign in failed');
     const error = new Error(authError.message);
     (error as any).code = authError.code;
     throw error;
   }
 };
 
+// Three distinct outcomes a session check can have. The split matters during a
+// backend outage: an `unavailable` result must NOT be treated as logged-out,
+// or a transient blip would bounce a signed-in user to a login they also can't
+// complete.
+export type SessionState =
+  | { status: 'authenticated'; session?: SessionResponse }
+  | { status: 'unauthenticated' }
+  | { status: 'unavailable' };
+
 /**
- * Treats any failure as "not authenticated" so app bootstrap can handle missing
- * or expired cookies without special-case error handling.
+ * Resolves the current session into authenticated / unauthenticated /
+ * unavailable. Goes through the backend's /api/session-state probe rather than
+ * better-auth's /get-session, because the latter can't distinguish "logged out"
+ * from "DB down" (it returns 200 + null for both). The probe folds in an
+ * explicit DB health check and the stateless token so the verdict is reliable.
+ * `session` is absent in the degraded (DB-down, token-only) case.
  *
  * Deduped: concurrent callers (AuthGuard + UserProvider, StrictMode double-
  * effects, overlay window) share a single in-flight request instead of each
- * firing their own. Keeps hosted /api/auth/get-session calls to 1 per burst.
+ * firing their own.
  */
-let _getSessionPromise: Promise<SessionResponse | null> | null = null;
-export const getSession = (): Promise<SessionResponse | null> => {
-  if (!_getSessionPromise) {
-    _getSessionPromise = authClient.get('/get-session')
-      .then(({ data }) => (data?.user ? data : null))
-      .catch(() => null)
-      .finally(() => { _getSessionPromise = null; });
+let _sessionStatePromise: Promise<SessionState> | null = null;
+export const resolveSessionState = (): Promise<SessionState> => {
+  if (!_sessionStatePromise) {
+    _sessionStatePromise = hostedApi.get('/api/session-state')
+      .then(({ data }): SessionState => {
+        if (data?.status === 'authenticated') return { status: 'authenticated', session: data.session };
+        if (data?.status === 'unauthenticated') return { status: 'unauthenticated' };
+        return { status: 'unavailable' };
+      })
+      // The probe itself being unreachable (network/5xx) is itself an outage.
+      .catch((): SessionState => ({ status: 'unavailable' }))
+      .finally(() => { _sessionStatePromise = null; });
   }
-  return _getSessionPromise;
+  return _sessionStatePromise;
+};
+
+/**
+ * Back-compat accessor for callers that only care "do we have a session or
+ * not" and treat both unauthenticated and unavailable as null.
+ */
+export const getSession = async (): Promise<SessionResponse | null> => {
+  const state = await resolveSessionState();
+  return state.status === 'authenticated' ? (state.session ?? null) : null;
+};
+
+/** True if a JWT is cached in safeStorage — i.e. this user has signed in before. */
+export const hasStoredToken = async (): Promise<boolean> => {
+  const electron = electronApi();
+  if (!electron?.getJwt) return false;
+  try {
+    return !!(await electron.getJwt());
+  } catch {
+    return false;
+  }
 };
 
 /**
@@ -337,7 +397,7 @@ export const resetPassword = async (
     const { data } = await authClient.post('/reset-password', { email, resetToken, newPassword });
     return data;
   } catch (err: any) {
-    const authError = parseAuthError(err.response?.data, 'Password reset failed');
+    const authError = toAuthError(err, 'Password reset failed');
     throw new Error(authError.message);
   }
 };

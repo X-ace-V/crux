@@ -25,27 +25,71 @@ import TabSessionBridge from './components/TabSessionBridge';
 import { useEnvironment } from './context/EnvironmentContext';
 import { useWorkspace } from './context/WorkspaceContext';
 import { useCallback, useEffect, useState } from 'react';
-import { getSession, ensureLocalToken } from './api/authApi';
+import { resolveSessionState, hasStoredToken, ensureLocalToken } from './api/authApi';
 import { useOverlayShortcut } from './hooks/useOverlayShortcut';
 import { useTabs } from './context/TabContext';
 import { consumePendingOverlaySettings } from './lib/pendingOverlaySettings';
 import IntroVideo from './components/IntroVideo';
 
-function AuthGuard({ children }: { children: React.ReactNode }) {
-  const [checking, setChecking] = useState(true);
-  const [authenticated, setAuthenticated] = useState(false);
+const SERVICE_UNAVAILABLE_RETRY_MS = 5000;
 
-  useEffect(() => {
-    (async () => {
-      const session = await getSession();
-      if (session) await ensureLocalToken();
-      setAuthenticated(!!session);
-      setChecking(false);
-    })();
+// Shown only to never-signed-in users while the backend is unreachable, instead
+// of a login screen they couldn't complete anyway. Retries on its own; the
+// button is for impatience.
+function ServiceUnavailableScreen({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="flex flex-col items-center justify-center h-screen gap-4 px-8 text-center bg-white dark:bg-[#1a1a1a]">
+      <h1 className="text-lg font-semibold font-family-satoshi text-black dark:text-white">
+        We can't reach our servers right now
+      </h1>
+      <p className="text-sm font-family-satoshi text-[#525252] dark:text-dark-text-secondary max-w-sm">
+        This is usually temporary. We'll reconnect automatically — or you can try again.
+      </p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="mt-2 px-5 py-2.5 rounded-xl bg-black text-white text-sm font-semibold font-family-satoshi cursor-pointer hover:opacity-90 transition-opacity"
+      >
+        Try again
+      </button>
+    </div>
+  );
+}
+
+function AuthGuard({ children }: { children: React.ReactNode }) {
+  // 'unavailable' = backend unreachable. We only show its retry screen to users
+  // who have NEVER signed in here; a returning user (has a stored token) is let
+  // straight into the app, since core features run on the local backend and the
+  // hosted calls degrade on their own.
+  const [gate, setGate] = useState<'checking' | 'authed' | 'login' | 'unavailable'>('checking');
+
+  const check = useCallback(async () => {
+    const result = await resolveSessionState();
+    if (result.status === 'authenticated') {
+      await ensureLocalToken();
+      setGate('authed');
+      return;
+    }
+    if (result.status === 'unauthenticated') {
+      setGate('login');
+      return;
+    }
+    setGate((await hasStoredToken()) ? 'authed' : 'unavailable');
   }, []);
 
-  if (checking) return null;
-  if (!authenticated) return <Navigate to="/auth/login" replace />;
+  useEffect(() => { void check(); }, [check]);
+
+  // While the backend is unreachable for a never-signed-in user, keep retrying
+  // so they advance automatically once it recovers — without manual reload.
+  useEffect(() => {
+    if (gate !== 'unavailable') return;
+    const timer = setInterval(() => { void check(); }, SERVICE_UNAVAILABLE_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [gate, check]);
+
+  if (gate === 'checking') return null;
+  if (gate === 'login') return <Navigate to="/auth/login" replace />;
+  if (gate === 'unavailable') return <ServiceUnavailableScreen onRetry={check} />;
   return <>{children}</>;
 }
 
