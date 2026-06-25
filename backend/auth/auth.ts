@@ -8,7 +8,12 @@ const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
 export const SESSION_EXPIRY_SECONDS = 60 * 60 * 24 * 30;
 const SESSION_REFRESH_INTERVAL_SECONDS = 60 * 60 * 24;
-const COOKIE_CACHE_MAX_AGE_SECONDS = 5 * 60;
+// Session is served from the signed cookie (no DB read) for this long after
+// each refresh — it doubles as the grace window that keeps active users working
+// through a brief Neon outage. Trade-off: a sign-out/revocation on another
+// device takes up to this long to propagate. Does not delay paid-unlock, which
+// rides the re-issued JWT, not this cache.
+const COOKIE_CACHE_MAX_AGE_SECONDS = 15 * 60;
 const DEFAULT_AUTH_BASE_URL = "http://localhost:3000";
 const AUTH_BASE_PATH = "/api/auth";
 // chrome-extension://* — the browser extension.

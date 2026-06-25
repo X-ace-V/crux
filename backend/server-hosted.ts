@@ -38,7 +38,9 @@ import { registerAdminRoutes } from './routes/admin/index.js';
 import { initAnalytics, event, errorTracker, recordHttp, flushAnalyticsNow, startAnalyticsMaintenance, stopAnalyticsMaintenance } from './services/analytics/index.js';
 import { globalState } from './state.js';
 import { ensureCruxRootDir } from './services/storage/storage.js';
-import { requireAuth } from './auth/authMiddleware.js';
+import { requireAuth, resolveAuth } from './auth/authMiddleware.js';
+import { isDbConnectivityError, SERVICE_UNAVAILABLE_MESSAGE, SERVICE_UNAVAILABLE_CODE } from './lib/dbErrors.js';
+import { isDbReachable } from './lib/dbHealth.js';
 import { initDatabase, runDbContextSync } from './services/storage/database.js';
 import { markUserActive } from './services/storage/activeUsers.js';
 import {
@@ -76,6 +78,7 @@ const isAuthRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api
 const isChromeMcpProxyRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/chrome-mcp');
 const isAdminRoute = (requestUrl: string): boolean => requestUrl.startsWith('/admin/');
 const isHealthRoute = (requestUrl: string): boolean => requestUrl === '/api/health' || requestUrl.startsWith('/api/health?');
+const isSessionStateRoute = (requestUrl: string): boolean => requestUrl === '/api/session-state' || requestUrl.startsWith('/api/session-state?');
 
 const isMcpOauthCallbackRoute = (requestUrl: string): boolean => {
   return requestUrl.startsWith('/api/mcp/oauth/callback')
@@ -158,6 +161,7 @@ const shouldRequireApiAuth = (requestUrl: string): boolean => {
   if (isAnalyticsIngestRoute(requestUrl)) return false; // same - local forwarder uses Bearer JWT
   if (isInternalRoute(requestUrl)) return false;     // localhost-only, called by opencode plugin subprocess
   if (isHealthRoute(requestUrl)) return false;       // liveness probe (Electron spawner + hosted uptime)
+  if (isSessionStateRoute(requestUrl)) return false; // public auth probe — computes its own auth/DB verdict
   if (isPairBootstrapRoute(requestUrl)) return false; // pairing start/poll - gated by pairingId, not auth
   if (isBillingWebhookRoute(requestUrl)) return false; // Dodo webhook - HMAC-authenticated inside handler
   if (isLandingPurchaseRoute(requestUrl)) return false; // public landing purchase flow - OTP/payment gated
@@ -522,9 +526,48 @@ fastify.setErrorHandler((err, req, reply) => {
     user_id: (req as any).authUser?.id ?? null,
     request_id: req.id,
   });
+  // Postgres unreachable → one consistent, classifiable 503 across every route
+  // (login, signup, billing, channel writes) instead of a raw 500. The generic
+  // copy never names the cause; the code lets the client tell a transient
+  // outage apart from a real 401/403 and show a retry notice.
+  if (!reply.sent && isDbConnectivityError(err)) {
+    reply.code(503).send({ error: SERVICE_UNAVAILABLE_MESSAGE, code: SERVICE_UNAVAILABLE_CODE });
+    return;
+  }
   // Preserve Fastify's default error response shape so existing clients
   // (frontend, tests, etc.) keep getting the same JSON they expect.
   reply.send(err);
+});
+
+// Authoritative session probe for the client's AuthGuard. better-auth's
+// /get-session can't tell "logged out" from "DB down" (both return 200 null),
+// which would bounce a signed-in user to login during an outage. This computes
+// the real verdict (session + DB health + token) so the client can keep the
+// user in place and retry instead.
+fastify.get('/api/session-state', async (req) => {
+  const resolution = await resolveAuth(req);
+  switch (resolution.kind) {
+    case 'authenticated':
+      return { status: 'authenticated', session: { user: resolution.user, session: resolution.session } };
+    case 'degraded':
+      return { status: 'authenticated', degraded: true };
+    case 'unauthenticated':
+      return { status: 'unauthenticated' };
+    default:
+      return { status: 'unavailable' };
+  }
+});
+
+// better-auth swallows DB errors on its own routes and replies 200 with a
+// mangled body. Short-circuit DB-dependent auth POSTs (sign-in/up, reset, etc.)
+// with a clean 503 when Postgres is unreachable, so the client shows a proper
+// "try again" message. sign-out/logout stay open — they should always succeed.
+fastify.addHook('onRequest', async (req, reply) => {
+  if (req.method !== 'POST' || !isAuthRoute(req.url)) return;
+  if (/\/(sign-out|logout)\b/.test(req.url)) return;
+  if (!(await isDbReachable())) {
+    reply.code(503).send({ error: SERVICE_UNAVAILABLE_MESSAGE, code: SERVICE_UNAVAILABLE_CODE });
+  }
 });
 
 registerRoutes(fastify);
