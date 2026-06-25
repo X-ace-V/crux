@@ -76,7 +76,6 @@ const MainLayout = () => {
 
   useEffect(() => {
     if (!sessionId) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     refreshSandboxHasFiles(sessionId);
   }, [sessionId, refreshSandboxHasFiles]);
 

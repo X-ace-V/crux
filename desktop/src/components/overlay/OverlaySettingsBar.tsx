@@ -90,7 +90,6 @@ const OverlaySettingsBar = ({
     try {
       await liveAssist.toggle();
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('[OverlaySettingsBar] live-assist toggle failed', err);
     }
   };

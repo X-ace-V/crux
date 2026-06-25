@@ -552,7 +552,7 @@ function syncMcpAppEventsToMessages(s: SessionLiveState): void {
   const lastMsg = s.messages[lastIdx];
   if (lastMsg.role !== 'agent') return;
 
-  let apps = newEvents.map(toMcpApp);
+  const apps = newEvents.map(toMcpApp);
 
   // Remotion: merge ALL create_video events' files into a single card (defer until idle)
   const remotionApps = s.isAgentWorking ? [] : apps.filter((a) => a.appType === 'remotion');
@@ -985,7 +985,6 @@ export const useSessionStore = () => {
       }
       if (!ownerAgent && s.activeAgent) ownerAgent = s.activeAgent;
       const agentInfo = ownerAgent ? getAgentInfo(ownerAgent) : undefined;
-      // eslint-disable-next-line no-console
       if (!s.textParts.has(partKey)) {
         console.debug('[agent-attr] new text part', {
           messageId,
@@ -1182,7 +1181,6 @@ export const useSessionStore = () => {
         (typeof inp.agent === 'string' && inp.agent) ||
         (typeof inp.subagent === 'string' && inp.subagent) ||
         undefined;
-      // eslint-disable-next-line no-console
       console.debug('[agent-attr] task tool', {
         callId: data.id,
         status: data.status,

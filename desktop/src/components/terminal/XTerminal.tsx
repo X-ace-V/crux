@@ -136,7 +136,6 @@ const XTerminal = ({ ptyId, isActive, onTitle }: XTerminalProps) => {
       termRef.current = null;
       fitRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ptyId]);
 
   // Live theme / glass switch without tearing down the shell — only the

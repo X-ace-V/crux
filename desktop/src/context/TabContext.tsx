@@ -100,7 +100,7 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
       setTabs([newTab]);
       setActiveTabId(newTab.id);
     }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);  
 
   const navigateToTab = useCallback((tab: Tab) => {
     if (tab.type === 'settings') {
@@ -315,7 +315,7 @@ export const TabProvider = ({ children }: { children: ReactNode }) => {
         );
       }
     }
-  }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [location.pathname]);  
 
   // Listen for "new tab" events dispatched by the sidebar or title bar +
   useEffect(() => {

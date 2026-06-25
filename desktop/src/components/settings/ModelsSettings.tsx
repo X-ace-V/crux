@@ -63,6 +63,10 @@ const ModelsSettings = () => {
 
   let workspaceContext: ReturnType<typeof useWorkspace> | null = null;
   try {
+    // useWorkspace throws without a provider — tolerate it so this panel renders
+    // standalone. Deliberate rules-of-hooks exception (the call is unconditional
+    // at runtime; only the surrounding try makes it look conditional).
+    // eslint-disable-next-line react-hooks/rules-of-hooks
     workspaceContext = useWorkspace();
   } catch {
     // WorkspaceProvider may not be available

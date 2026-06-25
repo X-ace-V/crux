@@ -228,7 +228,6 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
       }
     });
     return () => cleanup?.();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // Stable IPC listener — session methods are ref-stable
 
   const [workspaceMode, setWorkspaceMode] = useState<'build' | 'plan'>('build');

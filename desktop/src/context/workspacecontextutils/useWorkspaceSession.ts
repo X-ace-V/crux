@@ -637,7 +637,6 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
         resetAllState();
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlSessionId, locationPathname, isOverlayMode]); // Include locationPathname to catch all navigation
 
   // Process all title updates (not just active session) so tabs and sidebar stay in sync

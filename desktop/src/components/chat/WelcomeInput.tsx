@@ -178,7 +178,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       setReasoningEffortRaw(lowest);
       setUserStorage('workspace_reasoning_effort', lowest);
     }
-  }, [selectedModel?.modelName]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedModel?.modelName]);  
 
   const handleEffortChange = useCallback((effort: ReasoningEffort) => {
     setReasoningEffortRaw(effort);
@@ -585,7 +585,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     } catch (err) {
       console.error('[WelcomeInput] Failed to load connected folders:', err);
     }
-  }, [selectedFolder?.path, selectedFolder?.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedFolder?.path, selectedFolder?.name]);  
 
   // Refresh the list (and clear any stale search) each time the menu opens.
   useEffect(() => {

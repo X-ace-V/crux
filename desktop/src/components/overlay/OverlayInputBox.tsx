@@ -368,7 +368,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       setReasoningEffortRaw(lowest);
       setUserStorage('workspace_reasoning_effort', lowest);
     }
-  }, [selectedModel?.modelName]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedModel?.modelName]);  
 
   const handleEffortChange = useCallback((effort: ReasoningEffort) => {
     setReasoningEffortRaw(effort);

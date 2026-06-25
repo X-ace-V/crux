@@ -101,7 +101,6 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
     }
     // No deps — onConnected is read via ref to avoid re-render thrash from parents
     // passing inline callbacks. Stable identity keeps the open/poll effects stable.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

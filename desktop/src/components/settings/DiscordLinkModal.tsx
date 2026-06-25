@@ -77,7 +77,6 @@ const DiscordLinkModal = ({ isOpen, onClose, onConnected }: DiscordLinkModalProp
     }
     // No deps — onConnected is read via ref to avoid render thrash from parents
     // passing inline callbacks. Stable identity keeps the effects below stable.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

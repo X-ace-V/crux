@@ -407,7 +407,6 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
       isReplayingRef.current = false;
     });
 
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
   connectRef.current = connect;
 

@@ -92,7 +92,6 @@ const CloudAgentPairingModal = ({ isOpen, onClose, onConnected }: CloudAgentPair
       setStatus("error");
       setError(serverError || "Could not create a pairing code. Check your connection and try again.");
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

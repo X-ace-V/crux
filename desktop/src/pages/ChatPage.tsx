@@ -349,7 +349,7 @@ const ChatPage = () => {
     }
 
     prevSessionIdRef.current = currentId;
-  }, [workspaceContext.sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [workspaceContext.sessionId]);  
 
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen;
@@ -359,7 +359,7 @@ const ChatPage = () => {
     if (!isChatMode && isOpen) {
       closeSidePanel();
     }
-  }, [sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sessionId]);  
 
   const panelWidthClass = isCompact
     ? ''

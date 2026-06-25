@@ -30,7 +30,6 @@ const IntroVideo = ({ onFinish }: { onFinish: () => void }) => {
         finish();
       });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (

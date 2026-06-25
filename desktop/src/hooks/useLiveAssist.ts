@@ -226,7 +226,6 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     };
     window.addEventListener('user-storage-ready', refresh);
     return () => window.removeEventListener('user-storage-ready', refresh);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const setTtsVoice = useCallback((voiceId: string): void => {
@@ -955,7 +954,6 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   // Cleanup on unmount
   useEffect(() => {
     return () => { void stop(); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const isLive = useMemo(
