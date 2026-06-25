@@ -249,7 +249,13 @@ export const runFencedAgentLoop = async (args: FencedLoopArgs): Promise<void> =>
     });
   } catch (err) {
     log.error(`Fenced loop error for session ${sessionId}:`, err);
-    sendSSE('error', { sessionId, message: 'Local model run failed. Is the model server still up?' });
+    // Surface the connection drop distinctly (server went down mid-turn) from a
+    // generic model failure, and name the URL so the fix is obvious.
+    const isConnDropped = /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ECONNRESET|fetch failed/i.test((err as Error)?.message || '');
+    const message = isConnDropped
+      ? `Lost connection to the local model server at ${baseUrl}. Make sure it's still running, then try again.`
+      : 'Local model run failed. Is the model server still up?';
+    sendSSE('error', { sessionId, message });
     await updateAssistantMessage(sessionId, assistantMessageId, finalText || displayedText).catch(() => {});
   } finally {
     sessionState.pendingMessageIds.clear();

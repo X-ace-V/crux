@@ -17,6 +17,7 @@ import { getImageAsBase64, getUploadedImage } from '../upload.js';
 import type { ChatImage } from '../../types/routes.js';
 import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../../services/storage/apiKeys.js';
 import { isLocalProvider, getLocalEndpoint } from '../../services/storage/localEndpoints.js';
+import { isLocalEndpointReachable } from '../../services/providers/localModels.js';
 import { authenticate } from '../../services/session/opencode.js';
 import {
   getSession as smGetSession,
@@ -336,6 +337,23 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         return reply.send({ status: 'cloud_unreachable', reason });
       }
       return reply.send({ status: 'relayed', runtime: 'cloud' });
+    }
+  }
+
+  // Local endpoints (Ollama/LM Studio) run on the user's own machine — if the
+  // server is down we'd otherwise spawn an opencode process and only fail deep
+  // in the turn with a generic banner. Check reachability first and fail fast
+  // with a precise, actionable message. Covers both the fenced and opencode
+  // local paths since it runs before either.
+  if (localEndpoint) {
+    const reachable = await isLocalEndpointReachable(localEndpoint.baseUrl);
+    if (!reachable) {
+      sendSSE('error', {
+        sessionId,
+        message: `Can't reach ${localEndpoint.name} at ${localEndpoint.baseUrl}. Make sure it's running, then try again.`,
+      });
+      sendSSE('session_idle', { idle: true, sessionId });
+      return reply.send({ status: 'local_unreachable' });
     }
   }
 

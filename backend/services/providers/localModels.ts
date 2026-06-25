@@ -188,6 +188,28 @@ const enrichOllamaModelMeta = async (baseUrl: string, models: LocalModelInfo[]):
  * Probe a single base URL: list its chat models and fingerprint the server.
  * Returns null when nothing answers or the server lists no chat models.
  */
+// Fast "is the server up right now" check — a single GET with a short timeout,
+// distinct from probeEndpoint (which lists + enriches models). Any HTTP response
+// means the server answered; only a refused/timed-out connection is "down". Used
+// as a pre-send gate so a stopped Ollama fails fast with a clear message instead
+// of spawning an opencode process that dies deep in the turn.
+const REACHABILITY_TIMEOUT_MS = 2500;
+export const isLocalEndpointReachable = async (
+  rawUrl: string,
+  timeoutMs: number = REACHABILITY_TIMEOUT_MS,
+): Promise<boolean> => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    await fetch(normalizeBaseUrl(rawUrl), { method: 'GET', signal: controller.signal });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 export const probeEndpoint = async (
   rawUrl: string,
   timeoutMs: number = VALIDATE_TIMEOUT_MS,
