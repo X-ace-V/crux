@@ -9,8 +9,9 @@ import {
   deleteProviderKey,
 } from '../services/storage/apiKeys.js';
 import { authenticate } from '../services/session/opencode.js';
-import { claimBootSession, stopSession } from '../services/session/sessionManager.js';
+import { claimBootSession, stopSession, getAnySessionWithClient } from '../services/session/sessionManager.js';
 import { listLocalEndpoints } from '../services/storage/localEndpoints.js';
+import { getConnectedSubscriptionIds, isSubscriptionConnected, getSubscriptionModels } from '../services/storage/subscriptions.js';
 import { globalState } from '../state.js';
 import { createLogger } from '../utils/logger.js';
 
@@ -124,12 +125,75 @@ async function validateProviderKey(providerId: string, apiKey: string): Promise<
   }
 }
 
+// A subscription only entitles a SUBSET of a provider's models (e.g. opencode
+// reports ~8 openai models for a ChatGPT sub vs ~40 for an API key), and
+// Copilot's catalog doesn't exist at all until authed. opencode's live
+// /config/providers reflects exactly the entitled set once the token is present,
+// so we read the model lists from there rather than the static map. One call
+// returns every provider; we index it by id. Best-effort: {} if no server is up.
+const fetchLiveModelsByProvider = async (): Promise<Record<string, string[]>> => {
+  const session = getAnySessionWithClient();
+  if (!session?.client) return {};
+  try {
+    const resp: any = await (session.client as any).config.providers();
+    const data = resp?.data ?? resp;
+    const list = Array.isArray(data?.providers) ? data.providers : (Array.isArray(data) ? data : []);
+    const out: Record<string, string[]> = {};
+    for (const p of list) {
+      if (p?.id && p?.models) out[p.id] = Object.keys(p.models);
+    }
+    return out;
+  } catch (err) {
+    log.warn(`Could not fetch live provider models: ${(err as Error)?.message || err}`);
+    return {};
+  }
+};
+
 export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyReply) => {
   const username = (_req as any).authUser?.slug;
-  const providers = getStoredProviders(username).map((provider) => ({
-    ...provider,
-    name: PROVIDER_NAMES[provider.id] || provider.id,
-  }));
+  // A connected OAuth subscription authorizes a provider just like an API key, so
+  // the picker should treat openai/xai as configured even with no key saved.
+  const connectedSubs = new Set(getConnectedSubscriptionIds(username));
+
+  // Entitled models for a connected sub: prefer the list captured + stored at
+  // connect time (reliable, no live server needed). Only if that's somehow empty
+  // do we fall back to a live /config/providers fetch (needs a running session).
+  let liveModels: Record<string, string[]> | null = null;
+  const subModels = async (id: string): Promise<string[]> => {
+    const stored = getSubscriptionModels(id, username);
+    if (stored.length) return stored;
+    if (liveModels === null) liveModels = await fetchLiveModelsByProvider();
+    return liveModels[id] ?? [];
+  };
+
+  // hasKey stays true ONLY for a real API key — overloading it would make the
+  // API-key card show a phantom masked key when only a subscription is connected.
+  // A connected subscription is surfaced via the separate hasSubscription flag;
+  // when present, we attach the entitled model list so the picker can show the
+  // "(sub)" variant with exactly the models that work on the plan.
+  const providers: any[] = await Promise.all(
+    getStoredProviders(username).map(async (provider) => {
+      const hasSubscription = connectedSubs.has(provider.id);
+      return {
+        ...provider,
+        name: PROVIDER_NAMES[provider.id] || provider.id,
+        hasSubscription,
+        ...(hasSubscription && { models: await subModels(provider.id) }),
+      };
+    }),
+  );
+
+  // github-copilot is OAuth-only (not an API-key provider), so it surfaces solely
+  // when a subscription is connected, with its entitled models.
+  if (connectedSubs.has('github-copilot')) {
+    providers.push({
+      id: 'github-copilot',
+      name: 'GitHub Copilot',
+      hasKey: false,
+      hasSubscription: true,
+      models: await subModels('github-copilot'),
+    });
+  }
 
   // Saved local endpoints (Ollama etc.) surface as keyless providers — hasKey
   // true so model pickers treat them as configured, isLocal + models so the
@@ -173,6 +237,15 @@ export const saveProviderKeyRoute = async (
 
   if (!apiKey || typeof apiKey !== 'string' || !apiKey.trim()) {
     return reply.code(400).send({ error: 'API key is required' });
+  }
+
+  // A connected subscription owns this provider's credential slot — refuse the
+  // key so the two can't fight. The UI also disables the field, this is defense.
+  const slug = (req as any).authUser?.slug;
+  if (isSubscriptionConnected(id, slug)) {
+    return reply.code(409).send({
+      error: `${PROVIDER_NAMES[id] || id} is connected via subscription. Disconnect it first to use an API key.`,
+    });
   }
 
   const validationError = await validateProviderKey(id, apiKey.trim());

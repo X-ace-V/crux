@@ -95,12 +95,21 @@ export const decryptWithKey = (key: Buffer, encrypted: string): string => {
 
 // One-shot, encrypted with deriveKeyFromCode(code). Carries everything the
 // fresh cloud container needs to become a fully-working second device.
+// Encrypted subscription tokens (ChatGPT / Copilot / Grok OAuth). Already
+// ciphertext from the desktop's AES box, shipped verbatim — the cloud device
+// shares the same ENCRYPTION_KEY, so it stores them without re-encrypting.
+export type SubscriptionSyncEntry = {
+  access: string; refresh: string; expires: number; methodLabel: string; connectedAt: string;
+  models?: string[];
+};
+
 export interface PairingPayload {
   v: 1;
   syncSecret: string;                       // hex — long-term config_sync key
   models: Record<string, { apiKey: string; savedAt: string }>;  // models.json snapshot
   configVersion: number;                    // baseline for config_sync versioning
   connectors?: ConnectorSyncEntry[];        // cloud-capable MCP connectors (config + creds)
+  subscriptions?: Record<string, SubscriptionSyncEntry>;        // OAuth subscription tokens
 }
 
 // Recurring, encrypted with syncSecret. Full-replace semantics: the cloud
@@ -111,4 +120,5 @@ export interface ConfigSyncPayload {
   models: Record<string, { apiKey: string; savedAt: string }>;
   version: number;
   connectors?: ConnectorSyncEntry[];        // cloud-capable MCP connectors (config + creds)
+  subscriptions?: Record<string, SubscriptionSyncEntry>;        // OAuth subscription tokens
 }

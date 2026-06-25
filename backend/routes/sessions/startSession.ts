@@ -47,7 +47,11 @@ const findReusableSessionForUser = (userId: string): SessionState | null => {
   return null;
 };
 
-const performStart = async (userId: string, username: string): Promise<StartResult> => {
+// Exported so the subscription connect flow can re-warm a fresh boot server
+// after saving a token — a sub's OAuth credential only takes effect on a server
+// SPAWNED after the token lands in auth.json (auth.set on a running server does
+// not fully apply it), so the next chat must adopt a freshly-spawned boot.
+export const performStart = async (userId: string, username: string): Promise<StartResult> => {
   ensureUserDataDir(username);
 
   if (!canCreateNewSession()) {

@@ -23,6 +23,7 @@ import path from 'path';
 import { CRUX_DATA_DIR, getUserPaths } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 import { getModelsSnapshot, replaceAllProviderKeys } from '../storage/apiKeys.js';
+import { getSubscriptionsSnapshot, replaceAllSubscriptions } from '../storage/subscriptions.js';
 import { getConnectorsSnapshot, applyConnectorsSnapshot } from '../mcp/connectors.js';
 import { HOSTED_URL } from '../../config/hostedUrl.js';
 import { getBootstrapToken } from '../../auth/localTokenValidator.js';
@@ -120,6 +121,7 @@ export const createCloudPairing = async (username: string): Promise<CreatedPairi
     models: getModelsSnapshot(username),
     configVersion: Date.now(),
     connectors: await getConnectorsSnapshot(username),
+    subscriptions: getSubscriptionsSnapshot(username),
   };
   const payloadCiphertext = encryptWithKey(deriveKeyFromCode(code), JSON.stringify(payload));
 
@@ -218,6 +220,7 @@ const pushConfigSnapshot = async (username: string): Promise<void> => {
     models: getModelsSnapshot(username),
     version: Date.now(),
     connectors: await getConnectorsSnapshot(username),
+    subscriptions: getSubscriptionsSnapshot(username),
   };
   const ciphertext = encryptWithKey(syncSecretToKey(state.syncSecret), JSON.stringify(payload));
 
@@ -302,6 +305,7 @@ export const applyConfigSync = (data: { ciphertext?: unknown; version?: unknown 
   // Ensure the per-user dir exists — first sync can land before first message.
   fs.mkdirSync(getUserPaths(state.slug).userDir, { recursive: true });
   replaceAllProviderKeys(payload.models, state.slug);
+  if (payload.subscriptions) replaceAllSubscriptions(payload.subscriptions, state.slug);
   saveCloudDeviceState({ ...state, lastConfigVersion: version });
   log.info(`config_sync v${version} applied for ${state.slug} (${Object.keys(payload.models).length} provider(s))`);
   opsLog(`API keys synced from desktop (${Object.keys(payload.models).length} provider(s))`);

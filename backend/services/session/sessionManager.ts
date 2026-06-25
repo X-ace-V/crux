@@ -25,6 +25,8 @@ import {
   killSessionServer,
 } from './opencode.js';
 import { getAllProviderKeys } from '../storage/apiKeys.js';
+import { getAllSubscriptionTokens } from '../storage/subscriptions.js';
+import { injectSubscriptionToken } from './subscriptionAuth.js';
 import { isLocalProvider } from '../storage/localEndpoints.js';
 import { createLogger } from '../../utils/logger.js';
 
@@ -146,6 +148,20 @@ const authenticateSessionProviders = async (
     } else {
       log.error('Failed to authenticate provider:', authenticationResult.reason);
     }
+  }
+
+  // Seed any "bring your own subscription" OAuth tokens (ChatGPT / Copilot / Grok)
+  // the same way as API keys. opencode refreshes these from its auth.json, but a
+  // fresh server (or a cloud device that only has the synced encrypted store)
+  // starts with an empty auth.json, so we re-inject the stored token here.
+  const subscriptionTokens = getAllSubscriptionTokens(username);
+  if (subscriptionTokens.length > 0 && sessionState.client) {
+    await Promise.allSettled(
+      subscriptionTokens.map(async ({ id, access, refresh, expires }) => {
+        await injectSubscriptionToken(sessionState.client!, id, { access, refresh, expires });
+        log.info(`Injected subscription: ${id} for session ${sessionState.sessionId}`);
+      }),
+    );
   }
 };
 

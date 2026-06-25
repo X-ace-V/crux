@@ -231,6 +231,21 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'grok-4.20', 'grok-4.20-multi-agent',
     'grok-4', 'grok-3-mini',
   ],
+  // GitHub Copilot subscription (OAuth). opencode's Copilot catalog is DYNAMIC
+  // (fetched from the Copilot API post-auth): the models appear in /config/providers
+  // but opencode throws ProviderModelNotFoundError when you PROMPT them unless they
+  // are explicitly declared in the session config. So unlike openai/xai (static,
+  // built-in models that resolve without declaring), Copilot's models MUST be
+  // listed here AND emitted into the provider config (see buildProviderModelConfig).
+  // These ids are read from the live Copilot catalog; keep in sync with the
+  // frontend SUB_STATIC_MODELS fallback.
+  'github-copilot': [
+    'claude-sonnet-4.6', 'claude-sonnet-4.5', 'claude-sonnet-4',
+    'claude-opus-4.8', 'claude-opus-4.7', 'claude-opus-4.6', 'claude-opus-4.5',
+    'claude-haiku-4.5',
+    'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5-mini', 'gpt-4.1',
+    'gemini-3.1-pro-preview', 'gemini-3-flash-preview', 'gemini-2.5-pro', 'gemini-3.5-flash',
+  ],
   openrouter: [
     'openrouter/fusion',
     'openai/gpt-5.5-pro', 'openai/gpt-5.5',
@@ -324,9 +339,24 @@ export const buildProviderModelConfig = (username?: string) => {
     const models: Record<string, any> = {};
     for (const modelId of modelIds) {
       const configEntry = MODEL_CONFIGS[modelId];
-      if (!configEntry) continue;
-      const { options, ...sdkFields } = configEntry;
-      models[modelId] = { ...sdkFields, options };
+      if (configEntry) {
+        const { options, ...sdkFields } = configEntry;
+        models[modelId] = { ...sdkFields, options };
+      } else if (providerId === 'github-copilot') {
+        // Copilot's dynamic models aren't in MODEL_CONFIGS and aren't in opencode's
+        // static built-in list, so they must be DECLARED here or prompting throws
+        // ProviderModelNotFoundError. We deliberately DON'T set `limit` — that field
+        // is a hard ceiling and would cap models that support far more (e.g. Gemini's
+        // ~1M context). Omitting it lets opencode use each model's real catalog limit.
+        models[modelId] = {
+          name: modelId,
+          tool_call: true,
+          attachment: true,
+          reasoning: true,
+          temperature: true,
+        };
+      }
+      // else: other providers' built-in models resolve without declaration — skip.
     }
     config[providerId] = { models };
   }

@@ -83,6 +83,12 @@ import {
   deleteProviderKeyRoute,
 } from './models.js';
 import {
+  getSubscriptionsRoute,
+  connectSubscriptionRoute,
+  completeSubscriptionRoute,
+  disconnectSubscriptionRoute,
+} from './subscriptions.js';
+import {
   scanLocalModelsRoute,
   validateLocalEndpointRoute,
   listLocalEndpointsRoute,
@@ -241,6 +247,14 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.post('/api/models/local/endpoints', { config: { rateLimit: rl('write') } }, addLocalEndpointRoute);
   fastify.post('/api/models/local/endpoints/:id/refresh', { config: { rateLimit: rl('write') } }, refreshLocalEndpointRoute);
   fastify.delete('/api/models/local/endpoints/:id', { config: { rateLimit: rl('write') } }, deleteLocalEndpointRoute);
+
+  // ── Subscription auth (bring your own ChatGPT / Copilot / Grok subscription) ──
+  // /complete blocks while the user authorizes in their browser, so it rides the
+  // heavy tier (long-running) rather than the standard write tier.
+  fastify.get('/api/subscriptions', { config: { rateLimit: rl('read') } }, getSubscriptionsRoute);
+  fastify.post('/api/subscriptions/:provider/connect', { config: { rateLimit: rl('write') } }, connectSubscriptionRoute);
+  fastify.post('/api/subscriptions/:provider/complete', { config: { rateLimit: rl('heavy') } }, completeSubscriptionRoute);
+  fastify.delete('/api/subscriptions/:provider', { config: { rateLimit: rl('write') } }, disconnectSubscriptionRoute);
 
   // ── Live Assist (WebSocket) ──
   // @fastify/websocket is registered in server-local.ts before listen();

@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { buildMCPConfig } from '../mcp/mcp.js';
 import { buildProviderModelConfig } from '../../config/modelConfig.js';
 import { getAllProviderKeys } from '../storage/apiKeys.js';
+import { getConnectedSubscriptionIds } from '../storage/subscriptions.js';
 import { buildAgentConfig } from '../../config/agentRegistry.js';
 import { createLogger } from '../../utils/logger.js';
 import { PROJECT_ROOT, isDev } from '../../config/env.js';
@@ -72,18 +73,22 @@ const BACKEND_SOURCE_DIRECTORY_PATTERN = new RegExp(
 
 const buildApiKeyEnvVars = (username?: string | null): Record<string, string> => {
   const storedKeys = getAllProviderKeys(username || undefined);
+  const subscribed = new Set(getConnectedSubscriptionIds(username || undefined));
 
-  // No per-user keys at all — let process.env values pass through as fallback
-  if (storedKeys.length === 0) return {};
+  // Nothing per-user to scope (no keys AND no subs) — let process.env pass through.
+  if (storedKeys.length === 0 && subscribed.size === 0) return {};
 
-  // User has per-user keys — explicitly set ALL provider vars.
-  // Absent keys get empty string to prevent stale process.env values from leaking
-  // (e.g. user deletes Tavily key but backend .env still has TAVILY_API_KEY).
+  // Explicitly set ALL provider vars. Absent keys get empty string to prevent
+  // stale process.env values from leaking (e.g. user deletes Tavily key but
+  // backend .env still has TAVILY_API_KEY).
   const keyMap = new Map(storedKeys.map(provider => [provider.id, provider.apiKey]));
   const apiKeyEnvVars: Record<string, string> = {};
 
   for (const [providerId, envName] of Object.entries(PROVIDER_ENV_MAP)) {
-    apiKeyEnvVars[envName] = keyMap.get(providerId) || '';
+    // A connected subscription takes precedence over any saved API key: blank the
+    // key env so the injected OAuth token is the ONLY credential opencode sees for
+    // that provider (otherwise an api key + oauth would both be present).
+    apiKeyEnvVars[envName] = subscribed.has(providerId) ? '' : (keyMap.get(providerId) || '');
   }
 
   return apiKeyEnvVars;
@@ -159,32 +164,45 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
 
     const sessionConfig = getSessionConfig(sandboxMode, cwd, sessionState.username);
 
+    const childEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      ...buildApiKeyEnvVars(sessionState.username),
+      OPENCODE_CONFIG_CONTENT: JSON.stringify(sessionConfig),
+      CRUX_SELECTED_MODEL: sessionState.currentModel || '',
+      CRUX_SELECTED_PROVIDER: sessionState.currentProvider || '',
+      CRUX_IMAGE_MODEL: sessionState.currentImageModel || '',
+      CRUX_SESSION_ID: sessionState.sessionId,
+      // Custom-plugin tools (memory search, etc.) need this to open the
+      // correct per-user sqlite database — without it they'd silently fall
+      // back to a global path and leak data across users.
+      CRUX_USERNAME: sessionState.username || '',
+      // Image-gen plugin writes generated images here so the agent's bash
+      // can cp them from a stable absolute path. Empty in the unlikely case
+      // of a session created without a sandbox — plugin falls back to tmpdir.
+      CRUX_SANDBOX_PATH: sessionState.sandboxPath || '',
+      CRUX_BACKEND_PORT: String(process.env.CRUX_BACKEND_PORT || process.env.PORT || 3000),
+      // Agent skills shell out to Python (docx/xlsx/pdf builders). Without
+      // this, every invocation scatters __pycache__ directories next to our
+      // skill scripts and dirties the worktree.
+      PYTHONDONTWRITEBYTECODE: '1',
+    };
+
+    // A subscribed provider must use its auth.json OAuth credential. Its api-key
+    // env var has to be ABSENT — not '': opencode reads an explicitly-set empty
+    // string as an (invalid) api key and uses THAT instead of falling through to
+    // the oauth token, which surfaces to the user as "API key is not set".
+    // buildApiKeyEnvVars blanks subscribed providers to ''; delete those here so
+    // opencode resolves the oauth credential from auth.json instead.
+    for (const subscribedId of getConnectedSubscriptionIds(sessionState.username || undefined)) {
+      const envName = PROVIDER_ENV_MAP[subscribedId];
+      if (envName) delete childEnv[envName];
+    }
+
     const serverProcess = spawn(OPENCODE_CMD, ['serve', '--port', port.toString()], {
       cwd,
       shell: true,
       stdio: 'pipe',
-      env: {
-        ...process.env,
-        ...buildApiKeyEnvVars(sessionState.username),
-        OPENCODE_CONFIG_CONTENT: JSON.stringify(sessionConfig),
-        CRUX_SELECTED_MODEL: sessionState.currentModel || '',
-        CRUX_SELECTED_PROVIDER: sessionState.currentProvider || '',
-        CRUX_IMAGE_MODEL: sessionState.currentImageModel || '',
-        CRUX_SESSION_ID: sessionState.sessionId,
-        // Custom-plugin tools (memory search, etc.) need this to open the
-        // correct per-user sqlite database — without it they'd silently fall
-        // back to a global path and leak data across users.
-        CRUX_USERNAME: sessionState.username || '',
-        // Image-gen plugin writes generated images here so the agent's bash
-        // can cp them from a stable absolute path. Empty in the unlikely case
-        // of a session created without a sandbox — plugin falls back to tmpdir.
-        CRUX_SANDBOX_PATH: sessionState.sandboxPath || '',
-        CRUX_BACKEND_PORT: String(process.env.CRUX_BACKEND_PORT || process.env.PORT || 3000),
-        // Agent skills shell out to Python (docx/xlsx/pdf builders). Without
-        // this, every invocation scatters __pycache__ directories next to our
-        // skill scripts and dirties the worktree.
-        PYTHONDONTWRITEBYTECODE: '1',
-      },
+      env: childEnv,
     });
 
     sessionState.serverProcess = serverProcess;

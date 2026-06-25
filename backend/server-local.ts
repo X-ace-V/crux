@@ -60,6 +60,7 @@ import { opsLog } from './utils/opsLog.js';
 import { prepareCloudEnvironment, activateCloudDevice, deactivateCloudDevice } from './services/cloud/cloudBootstrap.js';
 import { notifyApiKeysChanged } from './services/cloud/deviceSync.js';
 import { setApiKeysChangedListener } from './services/storage/apiKeys.js';
+import { setSubscriptionsChangedListener } from './services/storage/subscriptions.js';
 import { registerAdapter } from './channels/channelRouter.js';
 import { RemoteChannelAdapter } from './channels/remoteAdapter.js';
 import { getBootstrapToken } from './auth/localTokenValidator.js';
@@ -312,6 +313,8 @@ startChannelBridgeConsumer();
 // device is a receiver, never a sender, so it skips the listener entirely.
 if (!isCloudDevice()) {
   setApiKeysChangedListener((username) => notifyApiKeysChanged(username));
+  // Subscription connect/disconnect rides the same E2E config-sync push as keys.
+  setSubscriptionsChangedListener((username) => notifyApiKeysChanged(username));
 }
 
 setLoggerErrorHandler((err, ctx) => {

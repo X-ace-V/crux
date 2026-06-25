@@ -16,6 +16,7 @@ import { buildMarkdownMemoryPrompt, ensureMarkdownMemoryFiles } from '../../serv
 import { getImageAsBase64, getUploadedImage } from '../upload.js';
 import type { ChatImage } from '../../types/routes.js';
 import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../../services/storage/apiKeys.js';
+import { isSubscriptionConnected } from '../../services/storage/subscriptions.js';
 import { isLocalProvider, getLocalEndpoint } from '../../services/storage/localEndpoints.js';
 import { isLocalEndpointReachable } from '../../services/providers/localModels.js';
 import { authenticate } from '../../services/session/opencode.js';
@@ -262,9 +263,15 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
   }
 
   const chatSlug = (req as any).authUser?.slug;
-  // Local endpoints (Ollama etc.) have no API key — the provider id matching a
-  // saved local endpoint is the authorization.
-  if (!hasProviderKey(provider, chatSlug) && !isLocalProvider(provider, chatSlug)) {
+  // Authorization for a provider comes from any of three sources:
+  //   • a saved API key (BYOK),
+  //   • a saved local endpoint id (Ollama etc. — keyless by design),
+  //   • a connected OAuth subscription (ChatGPT / Copilot / Grok — token, no key).
+  if (
+    !hasProviderKey(provider, chatSlug) &&
+    !isLocalProvider(provider, chatSlug) &&
+    !isSubscriptionConnected(provider, chatSlug)
+  ) {
     return reply.code(400).send(buildError(AUTH.KEY_MISSING, `API key not configured for ${provider}`));
   }
 
