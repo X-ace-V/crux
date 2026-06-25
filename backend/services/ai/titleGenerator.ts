@@ -3,6 +3,7 @@
 
 import { callLLM } from './llmClient.js';
 import { getProviderKey } from '../storage/apiKeys.js';
+import { getLocalEndpoint } from '../storage/localEndpoints.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('TITLE');
@@ -99,8 +100,12 @@ const normalizeGeneratedTitle = (generatedTitle: string | null): string => {
 
   const cleanedTitle = generatedTitle
     .trim()
-    .replace(/^["']|["']$/g, '')
-    .replace(/\n.*/g, '')
+    .replace(/\n[\s\S]*$/, '')   // keep only the first line
+    // Small local models often prepend a label ("Title:", "Here's a title -",
+    // "**Thread title**:"). Only strips when a separator follows, so a genuine
+    // title like "Title tag SEO" is left intact.
+    .replace(/^\**\s*(?:(?:here'?s|here is)\s+(?:a\s+|the\s+)?)?(?:thread\s+|conversation\s+|chat\s+)?title\**\s*[:\-–—]+\**\s*/i, '')
+    .replace(/^["'`]+|["'`]+$/g, '')
     .replace(/[.!?,;:]+$/g, '')
     .trim()
     .slice(0, MAX_TITLE_LENGTH);
@@ -117,19 +122,27 @@ export const generateTitle = async (
   userMessage: string,
   username?: string,
   activeProvider?: string,
+  activeModel?: string,
 ): Promise<string> => {
   try {
-    const providers = buildProviderPriority(activeProvider);
     let generatedTitle: string | null = null;
 
-    for (const provider of providers) {
-      if (!getProviderKey(provider, username)) continue;
+    // A local endpoint has no API key and no TITLE_MODELS entry, so the cloud
+    // loop below would skip it entirely. Route the title through the active
+    // local model itself (there's no cheaper local title model to fall back to).
+    if (activeProvider && activeModel && getLocalEndpoint(activeProvider, username)) {
+      generatedTitle = await callLLM(activeProvider, activeModel, TITLE_PROMPT, userMessage, TITLE_MAX_TOKENS, username, true);
+    } else {
+      const providers = buildProviderPriority(activeProvider);
+      for (const provider of providers) {
+        if (!getProviderKey(provider, username)) continue;
 
-      const model = TITLE_MODELS[provider];
-      if (!model) continue;
+        const model = TITLE_MODELS[provider];
+        if (!model) continue;
 
-      generatedTitle = await callLLM(provider, model, TITLE_PROMPT, userMessage, TITLE_MAX_TOKENS, username, true);
-      if (generatedTitle) break;
+        generatedTitle = await callLLM(provider, model, TITLE_PROMPT, userMessage, TITLE_MAX_TOKENS, username, true);
+        if (generatedTitle) break;
+      }
     }
 
     if (!generatedTitle) {

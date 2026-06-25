@@ -7,6 +7,7 @@
 
 import axios from 'axios';
 import { getProviderKey } from '../storage/apiKeys.js';
+import { getLocalEndpoint } from '../storage/localEndpoints.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { event } from '../analytics/index.js';
 
@@ -147,13 +148,18 @@ export const callLLM = async (
   // non-thinking models that fit inside a tight token budget.
   useExactModel: boolean = false,
 ): Promise<string | null> => {
-  const apiKey = getProviderKey(provider, username || undefined);
-  if (!apiKey) {
+  // Local endpoints (Ollama/LM Studio) have no API key and serve an
+  // OpenAI-compatible /v1/chat/completions on the user's machine. The active
+  // model is always used as-is — there's no cheap-fallback substitute for it.
+  const localEndpoint = getLocalEndpoint(provider, username || undefined);
+
+  const apiKey = localEndpoint ? '' : (getProviderKey(provider, username || undefined) ?? '');
+  if (!localEndpoint && !apiKey) {
     log.warn(`No API key for provider "${provider}"`);
     return null;
   }
 
-  const model = useExactModel ? sessionModel : resolveModel(provider, sessionModel);
+  const model = (localEndpoint || useExactModel) ? sessionModel : resolveModel(provider, sessionModel);
   if (model !== sessionModel) {
     log.debug(`Using fallback model "${model}" instead of session model "${sessionModel}"`);
   }
@@ -163,10 +169,12 @@ export const callLLM = async (
   const startedAt = Date.now();
   let result: string | null = null;
   try {
-    if (provider === 'anthropic') {
+    if (!localEndpoint && provider === 'anthropic') {
       result = await callAnthropic(apiKey, model, systemPrompt, userContent, maxTokens);
     } else {
-      const endpoint = PROVIDER_ENDPOINTS[provider];
+      const endpoint = localEndpoint
+        ? `${localEndpoint.baseUrl}/v1/chat/completions`
+        : PROVIDER_ENDPOINTS[provider];
       if (!endpoint) {
         log.warn(`Unknown provider "${provider}"`);
         return null;
