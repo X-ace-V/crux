@@ -318,9 +318,20 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
       trackSeq(e as MessageEvent);
       try {
         const data: SSEErrorEvent = JSON.parse((e as MessageEvent).data);
-        // Pass code if available so the frontend can do instant lookup.
-        // Guard against non-string payloads leaking "[object Object]" into the UI.
-        const rawKey = data.code || data.message;
+        // Prefer the error CODE for instant lookup of a curated message, EXCEPT for
+        // codes whose static text hides a useful provider detail. For these we show
+        // the provider's actual message instead:
+        //   PROVIDER_ERROR / ACCESS_DENIED -> "model not supported", "need a Grok
+        //     subscription ... upgrade at grok.com/supergrok", etc.
+        //   RATE_LIMIT / QUOTA_EXCEEDED -> the curated text mentions an API-key
+        //     "spending cap" which is wrong for subscriptions; the provider's own
+        //     message (e.g. "you've hit your limit, try again in X") is accurate.
+        // Guard against non-string payloads leaking "[object Object]".
+        const PREFER_MESSAGE_CODES = ['PROVIDER_ERROR', 'ACCESS_DENIED', 'RATE_LIMIT', 'QUOTA_EXCEEDED'];
+        const preferMessage =
+          typeof data.code === 'string' && PREFER_MESSAGE_CODES.includes(data.code) &&
+          typeof data.message === 'string' && !!data.message;
+        const rawKey = preferMessage ? data.message : (data.code || data.message);
         const errorKey = typeof rawKey === 'string' ? rawKey : 'Unknown error';
         if (data.sessionId) {
           storeRef.current.processError(data.sessionId, errorKey);

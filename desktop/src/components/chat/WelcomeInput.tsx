@@ -22,6 +22,42 @@ import LocalWhite from '../../assets/local-white.svg';
 import LocalBlack from '../../assets/local-black.svg';
 import OllamaWhite from '../../assets/ollama-white.svg';
 import OllamaBlack from '../../assets/ollama-black.svg';
+import GithubCopilotWhite from '../../assets/github-copilot-white.svg';
+import GithubCopilotBlack from '../../assets/github-copilot-black.svg';
+import OpenAIWhite from '../../assets/openai-white.svg';
+import OpenAIBlack from '../../assets/openai-black.svg';
+import GrokWhite from '../../assets/grok-white.svg';
+import GrokBlack from '../../assets/grok-black.svg';
+
+// Per-provider icons for subscription "(sub)" menu entries (dynamic models).
+const SUB_PROVIDER_ICONS: Record<string, [dark: string, light: string]> = {
+  openai: [OpenAIWhite, OpenAIBlack],
+  xai: [GrokWhite, GrokBlack],
+  'github-copilot': [GithubCopilotWhite, GithubCopilotBlack],
+};
+
+// Models opencode lists for a subscription but the consumer plan can't actually
+// call — hidden from the picker so the user never picks a model that 400s.
+// Verified: ChatGPT Plus (Codex) rejects the -pro and codex variants.
+const SUB_UNSUPPORTED_MODELS: Record<string, RegExp> = {
+  openai: /(-pro|codex)/i,
+  // Grok: "multi-agent" models need beta access; "grok-imagine-*" are image/video
+  // generation models (wrong endpoint for chat). Hide both from the chat picker.
+  xai: /multi-agent|imagine/i,
+};
+
+// Static fallback model lists for sub providers NOT in the MODEL_PROVIDERS
+// catalog (GitHub Copilot). Its live catalog is flaky (often returns []), so we
+// fall back to this known list. (Real ids read from the Copilot catalog.)
+const SUB_STATIC_MODELS: Record<string, string[]> = {
+  'github-copilot': [
+    'claude-sonnet-4.6', 'claude-sonnet-4.5', 'claude-sonnet-4',
+    'claude-opus-4.8', 'claude-opus-4.7', 'claude-opus-4.6', 'claude-opus-4.5',
+    'claude-haiku-4.5',
+    'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5-mini', 'gpt-4.1',
+    'gemini-3.1-pro-preview', 'gemini-3-flash-preview', 'gemini-2.5-pro', 'gemini-3.5-flash',
+  ],
+};
 import CloudWhite from '../../assets/cloud-white.svg';
 import CloudBlack from '../../assets/cloud-black.svg';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
@@ -187,35 +223,62 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
   // Local models can't run on the cloud device (no Ollama in the hosted image),
   // so on the cloud runtime only API-key providers (Gemini, OpenAI, …) qualify.
+  // Providers shown via the STATIC catalog (MODEL_PROVIDERS) = those authorized by
+  // an API key only. A subscription-backed provider is shown as a dynamic "(sub)"
+  // entry below instead, so exclude it here to avoid a duplicate menu row.
   const availableProviderIds = useMemo(
     () => workspaceContext?.availableProviders
-      ?.filter((p) => p.hasKey && !(runtime === 'cloud' && p.isLocal))
+      ?.filter((p) => p.hasKey && !p.hasSubscription && !(runtime === 'cloud' && p.isLocal))
       .map((p) => p.id),
     [workspaceContext?.availableProviders, runtime]
   );
 
-  // Saved local endpoints (Ollama etc.) arrive with their live model lists —
-  // turned into menu providers here since the static MODEL_PROVIDERS can't know
-  // them. Hidden entirely on the cloud runtime.
+  // Dynamic-model menu entries: saved local endpoints (Ollama etc.) AND connected
+  // subscriptions (ChatGPT/Copilot/Grok), shown with a "(sub)" label + the
+  // provider's own icon. The backend's connect-time model capture is unreliable
+  // (it can return []), so for a sub we fall back to the provider's STATIC catalog
+  // (same list as the API-key path) when the backend list is empty — that keeps
+  // the provider selectable regardless of capture timing. Local endpoints can't
+  // run on the cloud device (no Ollama there); subscriptions can.
   const localProviders = useMemo<ModelProvider[]>(
-    () => runtime === 'cloud' ? [] : (workspaceContext?.availableProviders ?? [])
-      .filter((p) => p.isLocal)
-      .map((p) => ({
-        id: p.id,
-        name: p.name,
-        darkIcon: OllamaWhite,
-        lightIcon: OllamaBlack,
-        models: p.models ?? [],
-        capabilities: p.modelCapabilities,
-      })),
+    () => (workspaceContext?.availableProviders ?? [])
+      .filter((p) => {
+        if (p.hasSubscription) return true;                   // subs work on cloud too
+        if (p.isLocal) return runtime !== 'cloud';            // local only off-cloud
+        return false;
+      })
+      .map((p) => {
+        const subIcon = p.hasSubscription ? SUB_PROVIDER_ICONS[p.id] : undefined;
+        const staticModels = MODEL_PROVIDERS.find((mp) => mp.id === p.id)?.models ?? SUB_STATIC_MODELS[p.id] ?? [];
+        // Prefer the backend's entitled list; fall back to the static catalog.
+        const rawModels = (p.models?.length ? p.models : (p.hasSubscription ? staticModels : (p.models ?? [])));
+        // Drop models the plan can't actually call (e.g. ChatGPT Plus -pro/codex).
+        const unsupported = p.hasSubscription ? SUB_UNSUPPORTED_MODELS[p.id] : undefined;
+        const models = unsupported ? rawModels.filter((m) => !unsupported.test(m)) : rawModels;
+        return {
+          id: p.id,
+          name: p.hasSubscription ? `${p.name} (sub)` : p.name,
+          darkIcon: subIcon ? subIcon[0] : OllamaWhite,
+          lightIcon: subIcon ? subIcon[1] : OllamaBlack,
+          models,
+          capabilities: p.modelCapabilities,
+        };
+      })
+      // Drop entries we still have no models for (e.g. a Copilot sub whose catalog
+      // is empty and isn't in the static list) so they can't be picked emptily.
+      .filter((p) => (p.models?.length ?? 0) > 0),
     [workspaceContext?.availableProviders, runtime]
   );
 
-  // A persisted selectedModel from a prior session can point at a provider
-  // whose key isn't configured on this account (fresh user). When that happens,
-  // the toolbar icon + send path should behave as if no model were selected.
+  // A persisted selectedModel from a prior session can point at a provider that
+  // isn't configured on this account. It's valid if available by API key (static
+  // catalog) OR by subscription/local endpoint (dynamic entries) — otherwise the
+  // toolbar icon + send path behave as if no model were selected.
   const selectedModelHasKey = !!(
-    selectedModel && availableProviderIds?.includes(selectedModel.providerId)
+    selectedModel && (
+      availableProviderIds?.includes(selectedModel.providerId) ||
+      localProviders.some((p) => p.id === selectedModel.providerId)
+    )
   );
 
   const selectedFolder = workspaceContext?.folderPath
@@ -495,12 +558,14 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const handleSend = () => {
     if (!canSend) return;
 
-    // Block the send locally when the chosen provider has no key — otherwise the
-    // backend returns a generic "Something was wrong with the request" and the
-    // user sees no hint that they need to configure a key in Settings.
-    if (selectedModel && availableProviderIds && !availableProviderIds.includes(selectedModel.providerId)) {
+    // Block the send locally when the chosen provider is unavailable — otherwise
+    // the backend returns a generic error and the user gets no hint. Availability
+    // counts an API key OR a connected subscription OR a local endpoint, so use
+    // selectedModelHasKey (which already covers all three) rather than the
+    // key-only availableProviderIds — otherwise a valid "(sub)" model is rejected.
+    if (selectedModel && availableProviderIds && !selectedModelHasKey) {
       const providerName = workspaceContext?.availableProviders?.find((p) => p.id === selectedModel.providerId)?.name || selectedModel.providerId;
-      workspaceContext?.showApiKeyError?.(`API key not found for ${providerName}. Add one in Settings to send messages.`);
+      workspaceContext?.showApiKeyError?.(`${providerName} isn't configured. Add a key or connect a subscription in Settings.`);
       return;
     }
 

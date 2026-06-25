@@ -447,6 +447,20 @@ export interface ProviderStatus {
   models?: string[];
   /** Detected per-model capabilities (Ollama /api/show) — local providers only. */
   modelCapabilities?: Record<string, { tools: boolean; vision: boolean; thinking: boolean; audio: boolean }>;
+  /** Authorized via a connected OAuth subscription (ChatGPT / Copilot / Grok). */
+  hasSubscription?: boolean;
+}
+
+/** One subscription-capable provider from GET /api/subscriptions. */
+export interface SubscriptionInfo {
+  id: string;
+  name: string;
+  connected: boolean;
+  methodLabel?: string;
+  connectedAt?: string;
+  /** OAuth method labels the running engine offers (may be empty if none up yet). */
+  oauthMethods: string[];
+  available: boolean;
 }
 
 export interface LocalModelInfo {

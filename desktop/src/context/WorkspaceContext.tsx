@@ -629,12 +629,13 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
         return;
       }
 
-      // Pre-send gate: block if the chosen provider has no API key configured.
-      // Surfaces the banner locally instead of making a round trip to the backend
-      // only to get a generic "Something was wrong with the request" back.
+      // Pre-send gate: block only if the chosen provider is truly unconfigured.
+      // A provider is usable via an API key OR a connected subscription (and local
+      // endpoints carry hasKey=true) — so a sub-backed provider (hasKey=false but
+      // hasSubscription=true) must NOT be blocked here.
       const providerStatus = availableProviders?.find((p) => p.id === selectedModel.providerId);
-      if (providerStatus && !providerStatus.hasKey) {
-        showApiKeyError(`API key not found for ${providerStatus.name}. Add one in Settings to send messages.`);
+      if (providerStatus && !providerStatus.hasKey && !providerStatus.hasSubscription) {
+        showApiKeyError(`${providerStatus.name} isn't configured. Add a key or connect a subscription in Settings.`);
         return;
       }
 

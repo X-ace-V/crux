@@ -268,11 +268,16 @@ const ModelsSettings = () => {
           const isVisible = visibleKeys[provider.id];
           const status = providerStatuses[provider.id];
           const hasKey = status?.hasKey ?? false;
+          // A connected subscription owns this provider's credential — the key
+          // field is locked until the user disconnects the sub (see Subscriptions).
+          const subConnected = status?.hasSubscription ?? false;
           const isSaving = saving[provider.id] ?? false;
           const isEditing = editing[provider.id] ?? false;
 
           const showMasked = hasKey && !isEditing && !apiKeys[provider.id];
-          const inputValue = showMasked ? '••••••••••••••••••••' : apiKeys[provider.id];
+          const inputValue = subConnected
+            ? ''
+            : (showMasked ? '••••••••••••••••••••' : apiKeys[provider.id]);
 
           const card = (
             <div key={provider.id}>
@@ -301,9 +306,14 @@ const ModelsSettings = () => {
                     onChange={(e) => handleKeyChange(provider.id, e.target.value)}
                     onFocus={() => handleInputFocus(provider.id)}
                     onBlur={() => handleInputBlur(provider.id)}
-                    placeholder={hasKey ? "Enter new key to replace" : "Enter Your API Key"}
+                    placeholder={
+                      subConnected
+                        ? "Connected via subscription. Disconnect it to use a key"
+                        : hasKey ? "Enter new key to replace" : "Enter Your API Key"
+                    }
                     readOnly={showMasked}
-                    className={`w-full px-4 py-1.5 pr-10 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border ${getBorderClass(provider.id)} outline-none transition-colors ${showMasked ? 'cursor-pointer opacity-70' : ''}`}
+                    disabled={subConnected}
+                    className={`w-full px-4 py-1.5 pr-10 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border ${getBorderClass(provider.id)} outline-none transition-colors ${showMasked ? 'cursor-pointer opacity-70' : ''} ${subConnected ? 'opacity-50 cursor-not-allowed' : ''}`}
                   />
                   {apiKeys[provider.id] && !showMasked && (
                     <button
@@ -322,7 +332,7 @@ const ModelsSettings = () => {
                 <div className={`flex gap-2 ${isMobile ? '' : 'shrink-0'}`}>
                   <button
                     onClick={() => handleSave(provider.id)}
-                    disabled={isSaving || !apiKeys[provider.id].trim()}
+                    disabled={isSaving || subConnected || !apiKeys[provider.id].trim()}
                     className={`${isMobile ? 'flex-1' : ''} px-4 py-1.5 rounded-lg border border-[#d1d1d1] dark:border-dark-circle-bg text-light-text-primary dark:text-white text-xs font-family-satoshi hover:bg-[#f0f0f0] dark:hover:bg-dark-input transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed`}
                   >
                     {isSaving ? <span className="shimmer-text">Saving</span> : "Save"}

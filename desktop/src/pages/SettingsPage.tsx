@@ -9,6 +9,7 @@ import BillingSettings from "../components/settings/BillingSettings";
 import UsageSettings from "../components/settings/UsageSettings";
 import ActivitySettings from "../components/settings/ActivitySettings";
 import ModelsSettings from "../components/settings/ModelsSettings";
+import SubscriptionsSettings from "../components/settings/SubscriptionsSettings";
 import ConnectorsSettings from "../components/settings/ConnectorsSettings";
 import RemoteSettings from "../components/settings/RemoteSettings";
 import SkillsSettings from "../components/settings/skills/SkillsSettings";
@@ -38,7 +39,7 @@ import RemoteWhite from "../assets/remote-white.svg";
 import SkillsBlack from "../assets/skills-black.svg";
 import SkillsWhite from "../assets/skills-white.svg";
 
-type TabKey = "general" | "appearance" | "billing" | "usage" | "activity" | "keys" | "connectors" | "remote" | "skills";
+type TabKey = "general" | "appearance" | "billing" | "usage" | "activity" | "keys" | "subscriptions" | "connectors" | "remote" | "skills";
 
 interface Tab {
   key: TabKey;
@@ -55,6 +56,7 @@ const tabs: Tab[] = [
   { key: "usage", label: "Usage", component: UsageSettings, lightIcon: UsageBlack, darkIcon: UsageWhite },
   { key: "activity", label: "Activity", component: ActivitySettings, lightIcon: ActivityBlack, darkIcon: ActivityWhite },
   { key: "keys", label: "Keys", component: ModelsSettings, lightIcon: KeyBlack, darkIcon: KeyWhite },
+  { key: "subscriptions", label: "Subscriptions", component: SubscriptionsSettings, lightIcon: FinanceBlack, darkIcon: FinanceWhite },
   { key: "connectors", label: "Connectors", component: ConnectorsSettings, lightIcon: ConnectorBlack, darkIcon: ConnectorWhite },
   { key: "remote", label: "Remote", component: RemoteSettings, lightIcon: RemoteBlack, darkIcon: RemoteWhite },
   { key: "skills", label: "Skills", component: SkillsSettings, lightIcon: SkillsBlack, darkIcon: SkillsWhite },

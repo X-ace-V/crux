@@ -17,6 +17,7 @@ import type {
   AddCustomMCPRequest,
   UpdateCustomMCPRequest,
   ProviderStatus,
+  SubscriptionInfo,
   LocalEndpoint,
 } from '../types/workspace';
 
@@ -453,6 +454,38 @@ export const saveProviderKeyApi = async (
 
 export const deleteProviderKeyApi = async (providerId: string): Promise<void> => {
   await api.delete(`/models/providers/${providerId}/key`);
+};
+
+// Subscriptions (bring your own ChatGPT / Copilot / Grok subscription via OAuth)
+
+export const fetchSubscriptions = async (): Promise<SubscriptionInfo[]> => {
+  const { data } = await api.get('/subscriptions');
+  return data.subscriptions;
+};
+
+export const connectSubscriptionApi = async (
+  provider: string,
+  headless = false,
+  signal?: AbortSignal,
+): Promise<{ url: string; method: string; instructions: string; methodLabel: string }> => {
+  const { data } = await api.post(`/subscriptions/${provider}/connect`, { headless }, { signal });
+  return data;
+};
+
+// Resolves only after the user finishes authorizing in their browser (or, for
+// device-code providers like Copilot/Grok, after they approve and the engine
+// finishes polling), so it can take a while; override the client's 30s default
+// with a generous timeout. The signal lets the UI cancel the wait.
+export const completeSubscriptionApi = async (
+  provider: string,
+  signal?: AbortSignal,
+): Promise<{ connected: boolean }> => {
+  const { data } = await api.post(`/subscriptions/${provider}/complete`, {}, { timeout: 200000, signal });
+  return data;
+};
+
+export const disconnectSubscriptionApi = async (provider: string): Promise<void> => {
+  await api.delete(`/subscriptions/${provider}`);
 };
 
 // Local model endpoints (Ollama, LM Studio, ...)
