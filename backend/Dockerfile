@@ -46,18 +46,27 @@ ENV HOSTED_JWT_PUBLIC_KEY=${HOSTED_JWT_PUBLIC_KEY}
 RUN npm run build:local && node docker/compile-bytecode.cjs
 
 # ── Stage 2: runtime node_modules — ONLY the bundle's externals + loader ────
-# (better-sqlite3 / ffprobe-static ship native binaries the bundle can't
-# inline; bytenode loads the .jsc). Versions are lifted from the real
-# package.json so they stay in lockstep without a second manifest.
+# (better-sqlite3 / ffprobe-static / sharp ship native binaries the bundle
+# can't inline; bytenode loads the .jsc). Versions are lifted from the real
+# package.json / lockfile so they stay in lockstep without a second manifest.
+# sharp is special: it's a phantom/transitive dep (imported by the liveAssist
+# annotation pipeline, externalized in esbuild.local.cjs, but NOT listed in
+# package.json dependencies) — so its version comes from the lockfile, and npm
+# selects the correct @img/sharp-linux-<arch> prebuilt for the build platform.
 FROM node:${NODE_VERSION}-bookworm AS deps
 WORKDIR /deps
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
 COPY package.json /tmp/full-package.json
+COPY package-lock.json /tmp/full-package-lock.json
 RUN node -e "\
   const p = require('/tmp/full-package.json'); \
+  const lock = require('/tmp/full-package-lock.json'); \
   const keep = ['better-sqlite3', 'ffprobe-static', 'bytenode']; \
   const deps = Object.fromEntries(keep.map(k => [k, p.dependencies[k]]).filter(([,v]) => v)); \
+  const sharpV = lock.packages && lock.packages['node_modules/sharp'] && lock.packages['node_modules/sharp'].version; \
+  if (!sharpV) { console.error('sharp not found in lockfile'); process.exit(1); } \
+  deps.sharp = sharpV; \
   require('fs').writeFileSync('package.json', JSON.stringify({ name: 'crux-cloud-runtime', private: true, dependencies: deps }, null, 2));" \
   && npm install --omit=dev --no-audit --no-fund
 
