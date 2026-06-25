@@ -26,6 +26,8 @@ import AppearanceBlack from "../assets/appearance-black.svg";
 import AppearanceWhite from "../assets/appearance-white.svg";
 import FinanceBlack from "../assets/finance-black.svg";
 import FinanceWhite from "../assets/finance-white.svg";
+import BillingBlack from "../assets/billing-black.svg";
+import BillingWhite from "../assets/billing-white.svg";
 import UsageBlack from "../assets/usage-black.svg";
 import UsageWhite from "../assets/usage-white.svg";
 import ActivityBlack from "../assets/Activity-black.svg";
@@ -52,7 +54,7 @@ interface Tab {
 const tabs: Tab[] = [
   { key: "general", label: "General", component: GeneralSettings, lightIcon: ProfileBlack, darkIcon: ProfileWhite },
   { key: "appearance", label: "Appearance", component: AppearanceSettings, lightIcon: AppearanceBlack, darkIcon: AppearanceWhite },
-  { key: "billing", label: "Billing", component: BillingSettings, lightIcon: FinanceBlack, darkIcon: FinanceWhite },
+  { key: "billing", label: "Billing", component: BillingSettings, lightIcon: BillingBlack, darkIcon: BillingWhite },
   { key: "usage", label: "Usage", component: UsageSettings, lightIcon: UsageBlack, darkIcon: UsageWhite },
   { key: "activity", label: "Activity", component: ActivitySettings, lightIcon: ActivityBlack, darkIcon: ActivityWhite },
   { key: "keys", label: "Keys", component: ModelsSettings, lightIcon: KeyBlack, darkIcon: KeyWhite },
