@@ -26,6 +26,8 @@ const PROVIDER_ENV_MAP: Record<string, string> = {
   anthropic: 'ANTHROPIC_API_KEY',
   xai: 'XAI_API_KEY',
   openrouter: 'OPENROUTER_API_KEY',
+  // One key drives both the opencode (Zen) and opencode-go (Go) providers.
+  opencode: 'OPENCODE_API_KEY',
   tavily: 'TAVILY_API_KEY',
 };
 
@@ -197,6 +199,13 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
       const envName = PROVIDER_ENV_MAP[subscribedId];
       if (envName) delete childEnv[envName];
     }
+
+    // opencode Zen/Go free models work ONLY keyless. buildApiKeyEnvVars sets every
+    // mapped env to '' when no key is saved, but opencode reads an empty
+    // OPENCODE_API_KEY as an invalid key (Bearer with no token -> AuthError) and
+    // blocks even the free models. Delete it when empty so opencode sends no
+    // Authorization header (free models resolve; paid models 402 cleanly).
+    if (!childEnv.OPENCODE_API_KEY) delete childEnv.OPENCODE_API_KEY;
 
     const serverProcess = spawn(OPENCODE_CMD, ['serve', '--port', port.toString()], {
       cwd,

@@ -9,6 +9,10 @@ const log = createLogger('API_KEYS');
 const VALID_PROVIDERS = [
   'openai', 'anthropic', 'google', 'xai',
   'openrouter', 'tavily',
+  // opencode Zen/Go gateway: ONE key (from opencode.ai/auth) authenticates BOTH
+  // the `opencode` (Zen) and `opencode-go` (Go) providers, so only `opencode` is
+  // stored — opencode-go shares the same OPENCODE_API_KEY.
+  'opencode',
   'deepgram', // STT-only - Live Assist requires this key
 ] as const;
 

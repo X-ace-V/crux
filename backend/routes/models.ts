@@ -9,7 +9,9 @@ import {
   deleteProviderKey,
 } from '../services/storage/apiKeys.js';
 import { authenticate } from '../services/session/opencode.js';
+import { removeProviderFromAuthJson } from '../services/session/subscriptionAuth.js';
 import { claimBootSession, stopSession, getAnySessionWithClient } from '../services/session/sessionManager.js';
+import { performStart } from './sessions/startSession.js';
 import { listLocalEndpoints } from '../services/storage/localEndpoints.js';
 import { getConnectedSubscriptionIds, isSubscriptionConnected, getSubscriptionModels } from '../services/storage/subscriptions.js';
 import { globalState } from '../state.js';
@@ -20,12 +22,30 @@ const log = createLogger('MODELS');
 // ── Timing ──
 const VALIDATION_TIMEOUT_MS = 10_000;
 
+// Free (cost-0) opencode Zen models, usable keyless. The live /config/providers
+// catalog (cost.input===0 && cost.output===0) is authoritative when an opencode
+// session is warm; this static list is the FALLBACK so the "opencode (Free)" group
+// ALWAYS appears even when no opencode session is running (the live fetch needs a
+// client — and the opencode group is the only menu group that does). opencode marks
+// genuinely-free models with a `-free` suffix, plus the unsuffixed `big-pickle`.
+const OPENCODE_FREE_FALLBACK = [
+  'big-pickle',
+  'deepseek-v4-flash-free',
+  'mimo-v2.5-free',
+  'qwen3.6-plus-free',
+  'minimax-m3-free',
+  'nemotron-3-ultra-free',
+  'north-mini-code-free',
+];
+
 const PROVIDER_NAMES: Record<string, string> = {
   openai: 'Open AI',
   anthropic: 'Anthropic',
   google: 'Google',
   xai: 'Grok',
   openrouter: 'OpenRouter',
+  opencode: 'opencode (Zen)',
+  'opencode-go': 'opencode (Go)',
   tavily: 'Tavily',
   deepgram: 'Deepgram',
 };
@@ -58,6 +78,12 @@ const PROVIDER_VALIDATION: Record<string, {
   },
   openrouter: {
     url: () => 'https://openrouter.ai/api/v1/auth/key',
+    headers: (key) => ({ 'Authorization': `Bearer ${key}` }),
+  },
+  // opencode Zen/Go account key — /zen/v1/models lists the catalog for a valid
+  // key (401 "Invalid API key" for a bad one). One key covers both providers.
+  opencode: {
+    url: () => 'https://opencode.ai/zen/v1/models',
     headers: (key) => ({ 'Authorization': `Bearer ${key}` }),
   },
   tavily: {
@@ -149,6 +175,37 @@ const fetchLiveModelsByProvider = async (): Promise<Record<string, string[]>> =>
   }
 };
 
+// opencode Zen/Go are opencode's first-party gateway, with DYNAMIC catalogs:
+// keyless, /config/providers lists only the free (cost-0) Zen models; once a key
+// is set the boot picks up OPENCODE_API_KEY and it expands to the full Zen catalog
+// plus the opencode-go provider. We mirror that live list and flag free models by
+// cost (input===0 && output===0) so the picker can split Free/Paid sections and
+// offer the keyless free models even with no key saved.
+const fetchOpencodeCatalog = async (): Promise<Record<string, { models: string[]; free: string[] }>> => {
+  const session = getAnySessionWithClient();
+  if (!session?.client) return {};
+  try {
+    const resp: any = await (session.client as any).config.providers();
+    const data = resp?.data ?? resp;
+    const list = Array.isArray(data?.providers) ? data.providers : (Array.isArray(data) ? data : []);
+    const out: Record<string, { models: string[]; free: string[] }> = {};
+    for (const p of list) {
+      if ((p?.id === 'opencode' || p?.id === 'opencode-go') && p?.models) {
+        const models = Object.keys(p.models);
+        const free = models.filter((mid) => {
+          const c = p.models[mid]?.cost;
+          return c && c.input === 0 && c.output === 0;
+        });
+        out[p.id] = { models, free };
+      }
+    }
+    return out;
+  } catch (err) {
+    log.warn(`Could not fetch opencode catalog: ${(err as Error)?.message || err}`);
+    return {};
+  }
+};
+
 export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyReply) => {
   const username = (_req as any).authUser?.slug;
   // A connected OAuth subscription authorizes a provider just like an API key, so
@@ -172,7 +229,11 @@ export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyRepl
   // when present, we attach the entitled model list so the picker can show the
   // "(sub)" variant with exactly the models that work on the plan.
   const providers: any[] = await Promise.all(
-    getStoredProviders(username).map(async (provider) => {
+    getStoredProviders(username)
+      // opencode is surfaced separately below (as opencode Zen + Go with dynamic
+      // models + a free/paid split), so exclude it from the plain API-key list.
+      .filter((provider) => provider.id !== 'opencode')
+      .map(async (provider) => {
       const hasSubscription = connectedSubs.has(provider.id);
       return {
         ...provider,
@@ -213,7 +274,42 @@ export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyRepl
     ])),
   }));
 
-  return reply.send({ providers: [...providers, ...localProviders] });
+  // opencode Zen/Go — first-party gateway. Always surface whatever the live boot
+  // catalog reports (free cost-0 models are listed + usable keyless; the full
+  // catalog + the opencode-go provider appear once a key is saved). freeModels
+  // lets the picker show a "Free" section and an always-available free group.
+  const opencodeCatalog = await fetchOpencodeCatalog();
+  // .some(id===) alone is wrong: getStoredProviders lists ALL valid providers
+  // (each with a hasKey flag), so opencode is always present — must check hasKey,
+  // else the Keys card shows a phantom masked key + "Connected" with nothing saved.
+  const hasOpencodeKey = getStoredProviders(username).some((p) => p.id === 'opencode' && p.hasKey);
+  const opencodeProviders: any[] = [];
+  for (const pid of ['opencode', 'opencode-go'] as const) {
+    const entry = opencodeCatalog[pid];
+    if (!entry || entry.models.length === 0) continue;
+    opencodeProviders.push({
+      id: pid,
+      name: PROVIDER_NAMES[pid] || pid,
+      hasKey: hasOpencodeKey,
+      models: entry.models,
+      freeModels: entry.free,
+    });
+  }
+
+  // The free group must ALWAYS be reachable (zero-setup keyless models). If the
+  // live catalog had no `opencode` entry — no session warm, or the fetch failed —
+  // synthesize one from the static free list so the picker can still render it.
+  if (!opencodeProviders.some((p) => p.id === 'opencode')) {
+    opencodeProviders.unshift({
+      id: 'opencode',
+      name: PROVIDER_NAMES.opencode,
+      hasKey: hasOpencodeKey,
+      models: [...OPENCODE_FREE_FALLBACK],
+      freeModels: [...OPENCODE_FREE_FALLBACK],
+    });
+  }
+
+  return reply.send({ providers: [...providers, ...localProviders, ...opencodeProviders] });
 };
 
 interface SaveKeyParams {
@@ -286,6 +382,19 @@ export const saveProviderKeyRoute = async (
     }
   }
 
+  // opencode's model list comes from the LIVE catalog (fetchOpencodeCatalog needs
+  // a running session). The boot was just torn down, so re-warm it now — with the
+  // key in env its /config/providers expands to the full Zen + Go catalog, and
+  // getProvidersRoute can surface it immediately instead of only after the next
+  // chat. Other providers use the static map and need no live server, so skip.
+  if (id === 'opencode') {
+    const userId = (req as any).authUser?.id as string | undefined;
+    if (userId && username) {
+      try { await performStart(userId, username); }
+      catch (err) { log.error(`re-warm boot after opencode key save failed: ${(err as Error)?.message || err}`); }
+    }
+  }
+
   const providers = getStoredProviders(username);
   const provider = providers.find((provider) => provider.id === id);
 
@@ -313,6 +422,38 @@ export const deleteProviderKeyRoute = async (
 
   if (!deleted) {
     return reply.code(404).send({ error: `No key found for "${id}"` });
+  }
+
+  // Crux's own store is now clear, but opencode persisted the same key into its
+  // auth.json (saveProviderKeyRoute calls auth.set, which writes there). Without
+  // removing it the boot would keep reading the credential from disk after the
+  // user "deleted" it. Drop the on-disk api-key entry too (OAuth tokens untouched).
+  removeProviderFromAuthJson(id);
+
+  // The pre-warmed boot server froze OPENCODE_API_KEY (and the others) into its
+  // env at spawn, so it'd keep using the deleted key until it respawns. Tear down
+  // the UNADOPTED boot only — active chats keep their env — so the next spawn runs
+  // key-free. (Mirrors saveProviderKeyRoute's invalidation.)
+  const bootSession = claimBootSession();
+  if (bootSession) {
+    try {
+      await stopSession(bootSession.sessionId);
+      log.info(`Invalidated pre-warmed boot server after ${id} key delete so it respawns key-free`);
+    } catch (err) {
+      log.error(`Failed to invalidate boot server after ${id} key delete:`, err);
+    }
+  }
+
+  // opencode's catalog is live (needs a running session). Re-warm now — key-free,
+  // /config/providers collapses back to the free-only Zen catalog — so the picker
+  // reflects the keyless state immediately (and the "Free" group stays populated
+  // from the live list, not just the static fallback).
+  if (id === 'opencode') {
+    const userId = (req as any).authUser?.id as string | undefined;
+    if (userId && username) {
+      try { await performStart(userId, username); }
+      catch (err) { log.error(`re-warm boot after opencode key delete failed: ${(err as Error)?.message || err}`); }
+    }
   }
 
   return reply.send({ success: true });

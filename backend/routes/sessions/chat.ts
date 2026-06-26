@@ -263,11 +263,16 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
   }
 
   const chatSlug = (req as any).authUser?.slug;
-  // Authorization for a provider comes from any of three sources:
+  // opencode Zen/Go (first-party gateway) are always allowed past the key gate:
+  // their free cost-0 models work with no key at all, and paid models return a
+  // clear "add a payment method" error at request time rather than here.
+  const KEYLESS_PROVIDERS = new Set(['opencode', 'opencode-go']);
+  // Authorization for a provider otherwise comes from any of three sources:
   //   • a saved API key (BYOK),
   //   • a saved local endpoint id (Ollama etc. — keyless by design),
   //   • a connected OAuth subscription (ChatGPT / Copilot / Grok — token, no key).
   if (
+    !KEYLESS_PROVIDERS.has(provider) &&
     !hasProviderKey(provider, chatSlug) &&
     !isLocalProvider(provider, chatSlug) &&
     !isSubscriptionConnected(provider, chatSlug)

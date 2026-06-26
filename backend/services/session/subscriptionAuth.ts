@@ -160,3 +160,28 @@ export const clearProviderAuth = async (client: OpencodeClient, providerId: stri
   // provider; opencode treats an empty key as "not configured".
   await client.auth.set({ path: { id: providerId }, body: { type: 'api', key: '' } });
 };
+
+/**
+ * Delete a provider's API-key credential from opencode's auth.json on disk.
+ *
+ * The SDK has no provider-auth-remove (only auth.set), and for opencode an
+ * empty-key auth.set would BREAK keyless free models (a blank/bogus key →
+ * AuthError, whereas absence is fine), so we edit the file directly. Only
+ * `type: 'api'` entries are removed — OAuth subscription tokens are left intact.
+ * Returns true if an entry was actually removed.
+ */
+export const removeProviderFromAuthJson = (providerId: string): boolean => {
+  const file = getAuthJsonPath();
+  try {
+    const raw = fs.readFileSync(file, 'utf8');
+    const all = JSON.parse(raw) as Record<string, any>;
+    const entry = all?.[providerId];
+    if (!entry || entry.type !== 'api') return false;
+    delete all[providerId];
+    fs.writeFileSync(file, JSON.stringify(all, null, 2), 'utf8');
+    return true;
+  } catch (err) {
+    log.debug(`Could not remove ${providerId} from auth.json: ${(err as Error)?.message || err}`);
+    return false;
+  }
+};
