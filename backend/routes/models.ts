@@ -13,6 +13,7 @@ import { removeProviderFromAuthJson } from '../services/session/subscriptionAuth
 import { claimBootSession, stopSession, getAnySessionWithClient } from '../services/session/sessionManager.js';
 import { performStart } from './sessions/startSession.js';
 import { listLocalEndpoints } from '../services/storage/localEndpoints.js';
+import { getProviderEffortLevels } from '../services/providers/modelsDevEffort.js';
 import { getConnectedSubscriptionIds, isSubscriptionConnected, getSubscriptionModels } from '../services/storage/subscriptions.js';
 import { safeReadJSON, safeWriteJSON } from '../services/storage/storage.js';
 import { getUserPaths } from '../config.js';
@@ -35,7 +36,11 @@ const log = createLogger('MODELS');
 // (keyed → full Zen/Go; keyless → free only). A shared/global cache would leak
 // one user's full catalog to a keyless user on the same machine (and vice
 // versa). Each user's cache self-corrects on their next warm fetch.
-type OpencodeCatalog = Record<string, { models: string[]; free: string[] }>;
+// Per-model capability badges for the picker. opencode mirrors first-party cloud
+// providers (reasoning + vision only) — tools/audio are forced false so the menu
+// never shows the agentic/chat badges that are reserved for local dynamic models.
+type OpencodeModelCaps = { tools: boolean; vision: boolean; thinking: boolean; audio: boolean };
+type OpencodeCatalog = Record<string, { models: string[]; free: string[]; caps?: Record<string, OpencodeModelCaps> }>;
 const catalogMemCache = new Map<string, OpencodeCatalog>();
 const catalogCachePath = (username: string): string =>
   path.join(getUserPaths(username).userDir, 'opencode-catalog.json');
@@ -240,7 +245,17 @@ const fetchOpencodeCatalog = async (username?: string): Promise<OpencodeCatalog>
           const c = p.models[mid]?.cost;
           return c && c.input === 0 && c.output === 0;
         });
-        out[p.id] = { models, free };
+        // Read ground-truth capabilities from the live catalog (SDK Model.capabilities).
+        // Only emit an entry for models that reason or take image input — anything
+        // else stays badge-less, matching how first-party cloud models render.
+        const caps: Record<string, OpencodeModelCaps> = {};
+        for (const mid of models) {
+          const c = p.models[mid]?.capabilities;
+          const thinking = !!c?.reasoning;
+          const vision = !!c?.input?.image;
+          if (thinking || vision) caps[mid] = { tools: false, vision, thinking, audio: false };
+        }
+        out[p.id] = { models, free, caps };
       }
     }
     // Persist the last good catalog so the next cold start serves it instantly.
@@ -293,12 +308,14 @@ export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyRepl
   // github-copilot is OAuth-only (not an API-key provider), so it surfaces solely
   // when a subscription is connected, with its entitled models.
   if (connectedSubs.has('github-copilot')) {
+    const copilotModels = await subModels('github-copilot');
     providers.push({
       id: 'github-copilot',
       name: 'GitHub Copilot',
       hasKey: false,
       hasSubscription: true,
-      models: await subModels('github-copilot'),
+      models: copilotModels,
+      modelEffortLevels: getProviderEffortLevels('github-copilot', copilotModels),
     });
   }
 
@@ -339,6 +356,8 @@ export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyRepl
       hasKey: hasOpencodeKey,
       models: entry.models,
       freeModels: entry.free,
+      modelCapabilities: entry.caps ?? {},
+      modelEffortLevels: getProviderEffortLevels(pid, entry.models),
     });
   }
 
