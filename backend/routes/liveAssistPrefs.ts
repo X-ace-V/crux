@@ -49,7 +49,7 @@ export const putLiveAssistPrefsRoute = async (
   if (provider !== undefined && !isLiveAssistProvider(provider)) {
     return reply.code(400).send({ error: `Provider "${provider}" is not supported in Live Assist` });
   }
-  if (provider && model && !isModelSupportedForProvider(provider, model)) {
+  if (provider && model && !isModelSupportedForProvider(provider, model, userId)) {
     return reply.code(400).send({ error: `Model "${model}" is not supported for ${provider} in Live Assist` });
   }
 

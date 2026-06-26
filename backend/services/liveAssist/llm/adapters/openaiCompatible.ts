@@ -26,7 +26,7 @@ import { mapProviderError } from '../errorMapper.js';
 import { LiveAssistError } from '../../errors.js';
 import { createLogger } from '../../../../utils/logger.js';
 
-type OpenAICompatVariant = 'openai' | 'xai' | 'openrouter';
+type OpenAICompatVariant = 'openai' | 'xai' | 'openrouter' | 'opencode';
 
 interface VariantConfig {
   url: string;
@@ -48,6 +48,12 @@ const VARIANTS: Record<OpenAICompatVariant, VariantConfig> = {
       'HTTP-Referer': 'https://crux.org.in',
       'X-Title': 'Crux Live Assist',
     }),
+  },
+  // opencode Zen/Go gateway — OpenAI-compatible. One endpoint serves Free, Zen
+  // and Go (the model id routes). FREE models work KEYLESS, so when apiKey is
+  // empty we send NO Authorization header (a blank/bogus Bearer would AuthError).
+  opencode: {
+    url: 'https://opencode.ai/zen/v1/chat/completions',
   },
 };
 
@@ -129,7 +135,9 @@ export class OpenAICompatibleAdapter implements LLMClient {
         validateStatus: () => true,
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${req.apiKey}`,
+          // opencode free models are keyless — an empty apiKey means "no auth
+          // header" (a blank Bearer would AuthError). Paid Zen/Go pass the key.
+          ...(req.apiKey ? { 'Authorization': `Bearer ${req.apiKey}` } : {}),
           ...(cfg.extraHeaders?.(req.apiKey) ?? {}),
         },
       });

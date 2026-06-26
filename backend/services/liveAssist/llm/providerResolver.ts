@@ -30,7 +30,8 @@ import {
   type ResolvedProvider,
 } from './types.js';
 import { LIVE_ASSIST_DEFAULT_MODEL, isModelSupportedForProvider } from './modelMap.js';
-import { LiveAssistError, makeError } from '../errors.js';
+import { defaultOpencodeFreeVisionModel } from './opencodeVisionModels.js';
+import { LiveAssistError } from '../errors.js';
 
 /**
  * Hint about which provider the user last picked in the normal-agent UI. This
@@ -42,9 +43,23 @@ export interface ResolveContext {
   mainAgentProviderId?: string;
 }
 
-const defaultModelFor = (providerId: LiveAssistProviderId): string =>
-  LIVE_ASSIST_DEFAULT_MODEL[providerId];
+// opencode's default is the user's keyless free + vision model (dynamic);
+// everyone else uses their static hardcoded default.
+const defaultModelFor = (providerId: LiveAssistProviderId, userId: string): string =>
+  providerId === 'opencode'
+    ? defaultOpencodeFreeVisionModel(userId)
+    : LIVE_ASSIST_DEFAULT_MODEL[providerId];
 
+// The credential to send. opencode resolves to the account key when saved (paid
+// Zen/Go) or '' when not (keyless free) — the adapter omits the auth header on ''.
+const keyFor = (providerId: LiveAssistProviderId, userId: string): string =>
+  providerId === 'opencode'
+    ? (getProviderKey('opencode', userId) ?? '')
+    : getProviderKey(providerId, userId)!;
+
+// Keyed providers, in priority order. opencode appears here only when its
+// account key is saved (paid Zen/Go) — keyless free is handled separately so it
+// never auto-wins over a real key.
 const supportedProvidersWithKeys = (userId: string): LiveAssistProviderId[] => {
   return LIVE_ASSIST_PROVIDER_PRIORITY.filter((id) => hasProviderKey(id, userId));
 };
@@ -53,29 +68,29 @@ export const resolveProvider = (
   userId: string,
   ctx: ResolveContext = {},
 ): ResolvedProvider | LiveAssistError => {
-  const available = supportedProvidersWithKeys(userId);
-  if (available.length === 0) {
-    return makeError(
-      'NO_KEY',
-      'No API key configured for any Live Assist provider.',
-    );
-  }
-
-  // 2. Explicit live-assist preference
   const prefs = readUserLiveAssistPrefs(userId);
+
+  // 1. Explicit live-assist preference.
   if (prefs?.explicitProvider && isLiveAssistProvider(prefs.explicitProvider)) {
     const id = prefs.explicitProvider as LiveAssistProviderId;
-    if (available.includes(id)) {
-      const explicitModel = !!(prefs.explicitModel && isModelSupportedForProvider(id, prefs.explicitModel));
-      const model = explicitModel ? prefs.explicitModel! : defaultModelFor(id);
-      const key = getProviderKey(id, userId)!;
-      return { providerId: id, modelId: model, apiKey: key, source: 'user-pref', modelExplicit: explicitModel };
+    // opencode is ALWAYS usable — free models keyless, paid Zen/Go with the key.
+    if (id === 'opencode') {
+      const explicitModel = !!(prefs.explicitModel && isModelSupportedForProvider('opencode', prefs.explicitModel, userId));
+      const model = explicitModel ? prefs.explicitModel! : defaultOpencodeFreeVisionModel(userId);
+      return { providerId: 'opencode', modelId: model, apiKey: keyFor('opencode', userId), source: 'user-pref', modelExplicit: explicitModel };
     }
-    // Pref points at a provider whose key was deleted — fall through to
-    // step 3+. We deliberately don't error: silently degrade is friendlier.
+    if (hasProviderKey(id, userId)) {
+      const explicitModel = !!(prefs.explicitModel && isModelSupportedForProvider(id, prefs.explicitModel));
+      const model = explicitModel ? prefs.explicitModel! : LIVE_ASSIST_DEFAULT_MODEL[id];
+      return { providerId: id, modelId: model, apiKey: keyFor(id, userId), source: 'user-pref', modelExplicit: explicitModel };
+    }
+    // Pref points at a provider whose key was deleted — fall through. We
+    // deliberately don't error: silently degrade is friendlier.
   }
 
-  // 3. Mirror main-agent provider choice if it's one of ours
+  const available = supportedProvidersWithKeys(userId);
+
+  // 2. Mirror main-agent provider choice if it's one of ours and configured.
   const mainAgentProvider = ctx.mainAgentProviderId;
   if (
     mainAgentProvider &&
@@ -83,22 +98,26 @@ export const resolveProvider = (
     available.includes(mainAgentProvider as LiveAssistProviderId)
   ) {
     const id = mainAgentProvider as LiveAssistProviderId;
-    const key = getProviderKey(id, userId)!;
+    return { providerId: id, modelId: defaultModelFor(id, userId), apiKey: keyFor(id, userId), source: 'main-agent-mirror' };
+  }
+
+  // 3 / 4. Cheapest-first auto-pick among keyed providers.
+  if (available.length > 0) {
+    const id = available[0];
     return {
       providerId: id,
-      modelId: defaultModelFor(id),
-      apiKey: key,
-      source: 'main-agent-mirror',
+      modelId: defaultModelFor(id, userId),
+      apiKey: keyFor(id, userId),
+      source: available.length === 1 ? 'only-key' : 'auto-cheapest',
     };
   }
 
-  // 4 / 5. Cheapest-first auto-pick
-  const id = available[0];
-  const key = getProviderKey(id, userId)!;
+  // 5. No keyed provider at all → keyless opencode FREE (vision). Zero setup,
+  // so Live Assist always has something to run instead of erroring on NO_KEY.
   return {
-    providerId: id,
-    modelId: defaultModelFor(id),
-    apiKey: key,
-    source: available.length === 1 ? 'only-key' : 'auto-cheapest',
+    providerId: 'opencode',
+    modelId: defaultOpencodeFreeVisionModel(userId),
+    apiKey: '',
+    source: 'free-fallback',
   };
 };

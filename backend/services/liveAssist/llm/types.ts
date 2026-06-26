@@ -8,11 +8,18 @@ export type LiveAssistProviderId =
   | 'anthropic'
   | 'openai'
   | 'xai'
-  | 'openrouter';
+  | 'openrouter'
+  // opencode Zen/Go gateway. One account key powers Zen + Go; the FREE cost-0
+  // models work KEYLESS (apiKey ''). A single provider id covers all three menu
+  // groups (Free/Zen/Go) — the model id routes within the zen/v1 endpoint.
+  | 'opencode';
 
 /**
  * Order matters — used as the auto-selection priority when the user has keys
  * for multiple providers but never picked one. Cheapest-per-token first.
+ * opencode is LAST: it's the free/low-cost gateway, so a user with a real
+ * provider key auto-gets that better provider; opencode is the keyed last
+ * resort (and, with no keys at all, the keyless free fallback — see resolver).
  */
 export const LIVE_ASSIST_PROVIDER_PRIORITY: readonly LiveAssistProviderId[] = [
   'google',
@@ -20,6 +27,7 @@ export const LIVE_ASSIST_PROVIDER_PRIORITY: readonly LiveAssistProviderId[] = [
   'openai',
   'xai',
   'anthropic',
+  'opencode',
 ] as const;
 
 export const isLiveAssistProvider = (id: string): id is LiveAssistProviderId => {
@@ -118,7 +126,7 @@ export interface LLMClient {
  * whether the choice was their explicit pick (full-opacity icon) or
  * auto-derived (dim icon).
  */
-export type ResolvedProviderSource = 'user-pref' | 'main-agent-mirror' | 'auto-cheapest' | 'only-key';
+export type ResolvedProviderSource = 'user-pref' | 'main-agent-mirror' | 'auto-cheapest' | 'only-key' | 'free-fallback';
 
 export interface ResolvedProvider {
   providerId: LiveAssistProviderId;

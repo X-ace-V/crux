@@ -15,6 +15,7 @@ const adapterFor = (providerId: LiveAssistProviderId): LLMClient => {
     case 'openai':     return new OpenAICompatibleAdapter('openai');
     case 'xai':        return new OpenAICompatibleAdapter('xai');
     case 'openrouter': return new OpenAICompatibleAdapter('openrouter');
+    case 'opencode':   return new OpenAICompatibleAdapter('opencode');
   }
 };
 

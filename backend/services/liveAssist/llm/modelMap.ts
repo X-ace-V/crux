@@ -6,6 +6,10 @@
 // see elsewhere.
 
 import type { LiveAssistProviderId } from './types.js';
+import {
+  OPENCODE_FREE_VISION_DEFAULT,
+  isOpencodeVisionModel,
+} from './opencodeVisionModels.js';
 
 // Hardcoded defaults — used whenever the user hasn't explicitly picked a
 // model in the live-assist menu. These are the cheapest multimodal options
@@ -24,6 +28,10 @@ export const LIVE_ASSIST_DEFAULT_MODEL: Record<LiveAssistProviderId, string> = {
   // so grok-4.3 is now the xAI default — it has vision for screen-frame turns.
   xai:        'grok-4.3',
   anthropic:  'claude-haiku-4-5',
+  // opencode: a FREE + vision model so the default works keyless (paid Zen/Go
+  // need the account key). The user can explicitly pick any vision-capable
+  // Zen/Go model from the dynamic catalog.
+  opencode:   OPENCODE_FREE_VISION_DEFAULT,
 };
 
 /**
@@ -40,6 +48,9 @@ export const LIVE_ASSIST_GROUNDING_MODEL: Record<LiveAssistProviderId, string> =
   openai:     'gpt-5-mini',
   xai:        'grok-4.3',
   anthropic:  'claude-haiku-4-5',
+  // No bounding-box-tuned free model exists; reuse the free vision default so
+  // keyless grounding still runs (locating is best-effort on the free tier).
+  opencode:   OPENCODE_FREE_VISION_DEFAULT,
 };
 
 /**
@@ -105,11 +116,19 @@ export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly
     'qwen/qwen3.5-122b-a10b', 'qwen/qwen3.5-plus-02-15', 'qwen/qwen3.5-397b-a17b',
     'minimax/minimax-m3',
   ],
+  // opencode's list is DYNAMIC (vision-capable subset of the live Zen/Go
+  // catalog, resolved per-user) — the static entry is just the keyless free
+  // default floor; validation for opencode goes through isOpencodeVisionModel.
+  opencode: [OPENCODE_FREE_VISION_DEFAULT],
 };
 
 export const isModelSupportedForProvider = (
   providerId: LiveAssistProviderId,
   modelId: string,
+  username?: string,
 ): boolean => {
+  // opencode models are dynamic + vision-filtered — validate against the user's
+  // live catalog rather than a static list.
+  if (providerId === 'opencode') return isOpencodeVisionModel(username, modelId);
   return (LIVE_ASSIST_AVAILABLE_MODELS[providerId] as readonly string[] | undefined)?.includes(modelId) ?? false;
 };
