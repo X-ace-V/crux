@@ -43,13 +43,9 @@ export const LIVE_ASSIST_GROUNDING_MODEL: Record<LiveAssistProviderId, string> =
 };
 
 /**
- * The full list of models a user can pick in live-assist mode. This mirrors
- * the normal overlay's MODEL_PROVIDERS (see frontend ModelSelectMenu.tsx)
- * so the live-assist picker shows the same options as the rest of the app.
- * Vision-capable models produce the best experience because the
- * dispatcher attaches screen frames on visual turns, but text-only models are
- * allowed — the adapter simply omits the frame payload when the request is
- * text-only.
+ * The full list of models a user can pick in live-assist mode. Vision-only:
+ * the dispatcher attaches screen frames on visual turns, so non-vision models
+ * are excluded entirely (keep in sync with frontend liveAssistProviders.ts).
  */
 export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly string[]> = {
   // The default model (LIVE_ASSIST_DEFAULT_MODEL) is FIRST in each list so it
@@ -83,10 +79,9 @@ export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly
     'grok-4.3',
     'grok-build-0.1',
     'grok-4.20', 'grok-4.20-multi-agent',
-    'grok-4', 'grok-3-mini',
+    'grok-4',
   ],
   openrouter: [
-    'openrouter/fusion',
     'google/gemini-3.1-flash-lite',
     'openai/gpt-5-nano-2025-08-07',
     'openai/gpt-5.5-pro', 'openai/gpt-5.5',
@@ -102,14 +97,13 @@ export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly
     'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.6', 'anthropic/claude-opus-4.5',
     'anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5',
     'x-ai/grok-4.3', 'x-ai/grok-build-0.1', 'x-ai/grok-4.20', 'x-ai/grok-4.20-multi-agent', 'x-ai/grok-4',
-    'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v3.2',
-    'z-ai/glm-5.2', 'z-ai/glm-5.1', 'z-ai/glm-5v-turbo', 'z-ai/glm-5-turbo', 'z-ai/glm-5', 'z-ai/glm-4.7',
-    'moonshotai/kimi-k2.7-code', 'moonshotai/kimi-k2.6', 'moonshotai/kimi-k2.5', 'moonshotai/kimi-k2-thinking',
-    'qwen/qwen3.7-max', 'qwen/qwen3.6-max-preview', 'qwen/qwen3.6-plus', 'qwen/qwen3.6-flash',
+    'z-ai/glm-5v-turbo',
+    'moonshotai/kimi-k2.7-code', 'moonshotai/kimi-k2.6', 'moonshotai/kimi-k2.5',
+    'qwen/qwen3.6-plus', 'qwen/qwen3.6-flash',
     'qwen/qwen3.6-27b', 'qwen/qwen3.6-35b-a3b',
     'qwen/qwen3.5-9b', 'qwen/qwen3.5-35b-a3b', 'qwen/qwen3.5-27b',
     'qwen/qwen3.5-122b-a10b', 'qwen/qwen3.5-plus-02-15', 'qwen/qwen3.5-397b-a17b',
-    'minimax/minimax-m3', 'minimax/minimax-m2.7', 'minimax/minimax-m2.5',
+    'minimax/minimax-m3',
   ],
 };
 
