@@ -512,7 +512,9 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
         // Backend creates new session and returns the new sessionId
         const response = await initWorkspaceSession(
           path,
-          selectedModel.providerId,
+          // "opencode-free" is a synthetic menu group; the backend knows only the
+          // real `opencode` provider, so map it back when sending.
+          selectedModel.providerId === 'opencode-free' ? 'opencode' : selectedModel.providerId,
           selectedModel.modelName
         );
 
@@ -633,8 +635,12 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
       // A provider is usable via an API key OR a connected subscription (and local
       // endpoints carry hasKey=true) — so a sub-backed provider (hasKey=false but
       // hasSubscription=true) must NOT be blocked here.
+      // opencode Zen/Go (ids opencode / opencode-go / opencode-free) are always
+      // usable: free models run keyless and paid models return a clear billing
+      // error at request time — so never block them on a key/subscription here.
+      const isOpencode = selectedModel.providerId.startsWith('opencode');
       const providerStatus = availableProviders?.find((p) => p.id === selectedModel.providerId);
-      if (providerStatus && !providerStatus.hasKey && !providerStatus.hasSubscription) {
+      if (!isOpencode && providerStatus && !providerStatus.hasKey && !providerStatus.hasSubscription) {
         showApiKeyError(`${providerStatus.name} isn't configured. Add a key or connect a subscription in Settings.`);
         return;
       }
@@ -703,7 +709,8 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
           currentSessionId,
           workspaceMode,
           selectedModel.modelName,
-          selectedModel.providerId,
+          // "opencode-free" maps to the real `opencode` provider on send.
+          selectedModel.providerId === 'opencode-free' ? 'opencode' : selectedModel.providerId,
           images,
           mcpIds,
           selectedImageModel || undefined,

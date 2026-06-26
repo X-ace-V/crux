@@ -449,6 +449,8 @@ export interface ProviderStatus {
   modelCapabilities?: Record<string, { tools: boolean; vision: boolean; thinking: boolean; audio: boolean }>;
   /** Authorized via a connected OAuth subscription (ChatGPT / Copilot / Grok). */
   hasSubscription?: boolean;
+  /** opencode Zen: the subset of `models` that are free (cost-0) — usable keyless. */
+  freeModels?: string[];
 }
 
 /** One subscription-capable provider from GET /api/subscriptions. */

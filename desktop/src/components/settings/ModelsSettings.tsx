@@ -17,6 +17,8 @@ import GrokWhite from "../../assets/grok-white.svg";
 import GrokBlack from "../../assets/grok-black.svg";
 import OpenRouterWhite from "../../assets/openrouter-white.svg";
 import OpenRouterBlack from "../../assets/openrouter-black.svg";
+import OpencodeWhite from "../../assets/opencode-white.svg";
+import OpencodeBlack from "../../assets/opencode-black.svg";
 import TavilyWhite from "../../assets/tavily-white.svg";
 import TavilyBlack from "../../assets/tavily-black.svg";
 import Deepgram from "../../assets/deepgram.svg";
@@ -38,6 +40,9 @@ const MODEL_PROVIDERS: ModelProvider[] = [
   { id: "google", name: "Google", darkIcon: Gemini, lightIcon: Gemini },
   { id: "xai", name: "Grok", darkIcon: GrokWhite, lightIcon: GrokBlack },
   { id: "openrouter", name: "OpenRouter", darkIcon: OpenRouterWhite, lightIcon: OpenRouterBlack },
+  // One key (from opencode.ai/auth) powers both opencode Zen (pay-as-you-go) and
+  // Go (subscription). Free Zen models work with no key at all.
+  { id: "opencode", name: "opencode", darkIcon: OpencodeBlack, lightIcon: OpencodeWhite },
 ];
 
 const TOOL_PROVIDERS: ModelProvider[] = [
@@ -287,8 +292,11 @@ const ModelsSettings = () => {
                     <img src={icon} alt={provider.name} className="w-5 h-5" />
                   </div>
                   <div className={isMobile ? '' : 'w-24 shrink-0'}>
-                    <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi">
+                    <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi whitespace-nowrap">
                       {provider.name}
+                      {provider.id === 'opencode' && (
+                        <span className="ml-1 text-[9px] font-normal text-light-text-secondary dark:text-gray-400 align-middle">Zen/Go</span>
+                      )}
                     </span>
                     {hasKey && (
                       <div className="flex items-center gap-1 mt-0.5">

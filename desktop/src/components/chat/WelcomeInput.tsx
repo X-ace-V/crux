@@ -28,6 +28,8 @@ import OpenAIWhite from '../../assets/openai-white.svg';
 import OpenAIBlack from '../../assets/openai-black.svg';
 import GrokWhite from '../../assets/grok-white.svg';
 import GrokBlack from '../../assets/grok-black.svg';
+import OpencodeWhite from '../../assets/opencode-white.svg';
+import OpencodeBlack from '../../assets/opencode-black.svg';
 
 // Per-provider icons for subscription "(sub)" menu entries (dynamic models).
 const SUB_PROVIDER_ICONS: Record<string, [dark: string, light: string]> = {
@@ -240,8 +242,9 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   // (same list as the API-key path) when the backend list is empty — that keeps
   // the provider selectable regardless of capture timing. Local endpoints can't
   // run on the cloud device (no Ollama there); subscriptions can.
-  const localProviders = useMemo<ModelProvider[]>(
-    () => (workspaceContext?.availableProviders ?? [])
+  const localProviders = useMemo<ModelProvider[]>(() => {
+    const avail = workspaceContext?.availableProviders ?? [];
+    const subsLocal = avail
       .filter((p) => {
         if (p.hasSubscription) return true;                   // subs work on cloud too
         if (p.isLocal) return runtime !== 'cloud';            // local only off-cloud
@@ -266,9 +269,41 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       })
       // Drop entries we still have no models for (e.g. a Copilot sub whose catalog
       // is empty and isn't in the static list) so they can't be picked emptily.
-      .filter((p) => (p.models?.length ?? 0) > 0),
-    [workspaceContext?.availableProviders, runtime]
-  );
+      .filter((p) => (p.models?.length ?? 0) > 0);
+
+    // opencode Zen/Go — first-party gateway, shown as up to three menu groups:
+    //   "opencode (Free)" — ALWAYS (keyless cost-0 models, no key needed),
+    //   "opencode (Zen)"  — when a key is saved: full catalog, split Free/Paid,
+    //   "opencode (Go)"   — when the Go provider is present (key saved).
+    // The free group sends as the real `opencode` provider (remapped on send).
+    const opencodeGroups: ModelProvider[] = [];
+    const zen = avail.find((p) => p.id === 'opencode');
+    const go = avail.find((p) => p.id === 'opencode-go');
+    if (zen) {
+      const free = zen.freeModels ?? [];
+      if (free.length) {
+        opencodeGroups.push({ id: 'opencode-free', name: 'opencode (Free)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: free });
+      }
+      // Only surface the full "opencode (Zen)" group when the catalog actually has
+      // PAID models — a working key expands /config/providers beyond the free set.
+      // Keyless (or before a keyed catalog loads) there are no paid models, so the
+      // Free group above already covers everything and a "Zen" group would just
+      // duplicate the free list. Gating on hasKey alone isn't enough: the store can
+      // still report a key while the live server is keyless, which is exactly what
+      // produced a "Zen" group showing only free models.
+      const paid = (zen.models ?? []).filter((m) => !free.includes(m));
+      if (paid.length > 0) {
+        // Sort free models first so the Free/Paid section headers stay contiguous.
+        const sorted = [...(zen.models ?? [])].sort((a, b) => (free.includes(b) ? 1 : 0) - (free.includes(a) ? 1 : 0));
+        opencodeGroups.push({ id: 'opencode', name: 'opencode (Zen)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: sorted, freeModels: free });
+      }
+    }
+    if (go && (go.models?.length ?? 0) > 0) {
+      opencodeGroups.push({ id: 'opencode-go', name: 'opencode (Go)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: go.models });
+    }
+
+    return [...subsLocal, ...opencodeGroups];
+  }, [workspaceContext?.availableProviders, runtime]);
 
   // A persisted selectedModel from a prior session can point at a provider that
   // isn't configured on this account. It's valid if available by API key (static

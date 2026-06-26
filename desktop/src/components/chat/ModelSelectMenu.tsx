@@ -42,6 +42,8 @@ export interface ModelProvider {
   models?: string[];
   /** Detected capabilities for local providers (Ollama /api/show); cloud providers use the static MODEL_CAPABILITIES map. */
   capabilities?: Record<string, LocalModelCapabilities>;
+  /** opencode Zen: model ids that are free (cost-0). Drives the Free/Paid section split in the menu. */
+  freeModels?: string[];
 }
 
 export const MODEL_PROVIDERS: ModelProvider[] = [
@@ -180,6 +182,7 @@ export const displayModelName = (model: string): string => {
 
 /** Human-readable labels for grouped provider prefixes such as OpenRouter sub-providers. */
 export const GROUP_LABELS: Record<string, string> = {
+  free: 'Free', paid: 'Paid',
   openai: 'OpenAI', google: 'Google', anthropic: 'Anthropic',
   'x-ai': 'Grok', deepseek: 'DeepSeek', 'z-ai': 'ZhipuAI',
   moonshotai: 'Moonshot', qwen: 'Qwen', minimax: 'MiniMax',
@@ -189,6 +192,16 @@ export const GROUP_LABELS: Record<string, string> = {
 /** Returns the provider prefix from a model id when one is present. */
 export const getModelGroup = (model: string): string | null =>
   model.includes('/') ? model.split('/')[0] : null;
+
+// Section a model falls under within its provider's list. A provider carrying a
+// `freeModels` list (opencode Zen) splits into Free vs Paid; everything else
+// groups by the vendor prefix (OpenRouter's "vendor/model"). null = no header.
+export const getModelSection = (provider: ModelProvider, model: string): string | null => {
+  if (provider.freeModels && provider.freeModels.length) {
+    return provider.freeModels.includes(model) ? 'free' : 'paid';
+  }
+  return getModelGroup(model);
+};
 
 /** Per-model capability flags based on official model documentation. */
 export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: true }> = {
@@ -741,7 +754,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                 let lastGroup: string | null | undefined = undefined;
                 return currentProvider!.models!.map((model) => {
                   const isSelected = selectedModel?.providerId === currentProvider!.id && selectedModel?.modelName === model;
-                  const group = getModelGroup(model);
+                  const group = getModelSection(currentProvider!, model);
                   const showHeader = group !== null && group !== lastGroup;
                   lastGroup = group;
                   const caps = resolveModelCapabilities(currentProvider!, model);
@@ -794,7 +807,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
       `}>
         {singleProvider.models.map((model) => {
           const isSelected = selectedModel?.providerId === singleProvider.id && selectedModel?.modelName === model;
-          const group = getModelGroup(model);
+          const group = getModelSection(singleProvider, model);
           const showHeader = group !== null && group !== lastGroupSingle;
           lastGroupSingle = group;
           const caps = resolveModelCapabilities(singleProvider, model);
@@ -874,7 +887,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
           let lastGroupHover: string | null | undefined = undefined;
           return hoveredProviderData!.models!.map((model) => {
             const isSelected = selectedModel?.providerId === hoveredProviderData!.id && selectedModel?.modelName === model;
-            const group = getModelGroup(model);
+            const group = getModelSection(hoveredProviderData!, model);
             const showHeader = group !== null && group !== lastGroupHover;
             lastGroupHover = group;
             const caps = resolveModelCapabilities(hoveredProviderData!, model);
