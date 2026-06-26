@@ -327,7 +327,9 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
         //     "spending cap" which is wrong for subscriptions; the provider's own
         //     message (e.g. "you've hit your limit, try again in X") is accurate.
         // Guard against non-string payloads leaking "[object Object]".
-        const PREFER_MESSAGE_CODES = ['PROVIDER_ERROR', 'ACCESS_DENIED', 'RATE_LIMIT', 'QUOTA_EXCEEDED'];
+        //   PAYMENT_REQUIRED -> opencode Zen/Go "No payment method. Add a payment
+        //     method here: <billing url>" — the link is the whole point, show it.
+        const PREFER_MESSAGE_CODES = ['PROVIDER_ERROR', 'ACCESS_DENIED', 'RATE_LIMIT', 'QUOTA_EXCEEDED', 'PAYMENT_REQUIRED'];
         const preferMessage =
           typeof data.code === 'string' && PREFER_MESSAGE_CODES.includes(data.code) &&
           typeof data.message === 'string' && !!data.message;
