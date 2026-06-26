@@ -374,6 +374,10 @@ const OverlayModelMenu = ({
       {filteredProviders.map((provider) => {
         const icon = provider.darkIcon;
         const hasModels = provider.models && provider.models.length > 0;
+        // Persistently mark the provider the current selection belongs to, so
+        // the active provider reads as selected even before the mouse hovers a
+        // row (otherwise the first row just looks chosen).
+        const isActiveProvider = provider.id === selectedModel?.providerId;
 
         return (
           <div
@@ -392,6 +396,7 @@ const OverlayModelMenu = ({
               className={`
                 w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi
                 text-white hover:bg-white/10 cursor-pointer
+                ${isActiveProvider ? 'bg-white/10' : ''}
               `}
             >
               {/* opencode's glyph has no internal padding, so it reads larger than

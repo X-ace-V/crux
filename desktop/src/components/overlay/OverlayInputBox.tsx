@@ -135,6 +135,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     sessionId,
     messages,
     runtime,
+    refreshProviders,
   } = useWorkspace();
 
   const [inputText, setInputText] = useState('');
@@ -1085,7 +1086,14 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               return (
                 <button
                   ref={modelBtnRef}
-                  onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
+                  onClick={() => {
+                    // The overlay is a separate window from settings, so its
+                    // provider list can be stale after a key is saved elsewhere
+                    // — re-fetch on open so newly-keyed providers (e.g. Google)
+                    // actually appear in the picker.
+                    if (!isModelMenuOpen) void refreshProviders?.();
+                    setIsModelMenuOpen(!isModelMenuOpen);
+                  }}
                   className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0 mt-0.5 self-start
                     hover:bg-white/15 transition-colors"
                   title={title}
