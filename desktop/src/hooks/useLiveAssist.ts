@@ -375,10 +375,11 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const refreshKeyAvailability = useCallback(async (): Promise<void> => {
     try {
       const providers = await fetchProviders();
-      const hasLlmKey = providers.some((p) => p.hasKey && isLiveAssistProvider(p.id));
+      // opencode Zen free models run keyless, so an LLM is ALWAYS available —
+      // Live Assist now only needs a Deepgram (STT) key to start.
       const hasDgKey = providers.some((p) => p.id === 'deepgram' && p.hasKey);
       setHasDeepgramKey(hasDgKey);
-      setNoKey(!hasLlmKey || !hasDgKey);
+      setNoKey(!hasDgKey);
     } catch {
       // If we can't reach the backend, don't block — let start() fail naturally.
       setNoKey(false);
@@ -684,18 +685,14 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const start = useCallback(async (): Promise<void> => {
     if (clientRef.current) return;
 
-    // Pre-flight check: block before doing anything if either an LLM or the
-    // Deepgram key is missing — both are required.
+    // Pre-flight check: only Deepgram (STT) is required now — opencode Zen free
+    // models run keyless, so an LLM is always available.
     await refreshKeyAvailability();
     const providers = await fetchProviders().catch(() => []);
-    const hasLlmKey = providers.some((p) => p.hasKey && isLiveAssistProvider(p.id));
     const hasDgKey = providers.some((p) => p.id === 'deepgram' && p.hasKey);
-    if (!hasLlmKey || !hasDgKey) {
+    if (!hasDgKey) {
       setNoKey(true);
-      const reason = !hasDgKey
-        ? 'Add a Deepgram API key in Settings to use Live Assist.'
-        : 'No API key configured for any Live Assist provider.';
-      setError(toUiError('NO_KEY', reason));
+      setError(toUiError('NO_KEY', 'Add a Deepgram API key in Settings to use Live Assist.'));
       return;
     }
     setNoKey(false);

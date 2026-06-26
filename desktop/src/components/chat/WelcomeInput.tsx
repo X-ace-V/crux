@@ -810,7 +810,9 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                         return icon;
                       })()}
                       alt={selectedModel.modelName}
-                      className="w-5 h-5"
+                      // opencode's glyph has no internal padding, so it reads larger
+                      // than the other provider icons at the same box — nudge it down.
+                      className={selectedModel.providerId.startsWith('opencode') ? 'w-4 h-4' : 'w-5 h-5'}
                     />
                   </button>
                 </div>

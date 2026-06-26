@@ -10,7 +10,10 @@ export type LiveAssistProviderId =
   | 'anthropic'
   | 'openai'
   | 'xai'
-  | 'openrouter';
+  | 'openrouter'
+  // opencode Zen/Go gateway. Free models run keyless; one provider id backs the
+  // Free/Zen/Go menu groups (the model id routes within zen/v1). Mirrors backend.
+  | 'opencode';
 
 export const LIVE_ASSIST_PROVIDER_IDS: readonly LiveAssistProviderId[] = [
   'google',
@@ -18,6 +21,7 @@ export const LIVE_ASSIST_PROVIDER_IDS: readonly LiveAssistProviderId[] = [
   'openai',
   'xai',
   'anthropic',
+  'opencode',
 ] as const;
 
 export const isLiveAssistProvider = (id: string): id is LiveAssistProviderId =>
@@ -41,6 +45,8 @@ export const LIVE_ASSIST_DEFAULT_MODEL: Record<LiveAssistProviderId, string> = {
   // so grok-4.3 is now the xAI default — it has vision for screen-frame turns.
   xai:        'grok-4.3',
   anthropic:  'claude-haiku-4-5',
+  // Keyless free + vision default (paid Zen/Go need the account key).
+  opencode:   'mimo-v2.5-free',
 };
 
 /** Full model list shown in the live-assist menu. Each provider's DEFAULT
@@ -102,6 +108,10 @@ export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly
     'qwen/qwen3.5-122b-a10b', 'qwen/qwen3.5-plus-02-15', 'qwen/qwen3.5-397b-a17b',
     'minimax/minimax-m3',
   ],
+  // opencode's list is DYNAMIC — the picker builds Free/Zen/Go groups from the
+  // live catalog's vision-capable models (see OverlayInputBox). This is just the
+  // keyless free floor so the type is satisfied.
+  opencode: ['mimo-v2.5-free'],
 };
 
 export const PROVIDER_NAMES: Record<LiveAssistProviderId, string> = {
@@ -110,4 +120,5 @@ export const PROVIDER_NAMES: Record<LiveAssistProviderId, string> = {
   anthropic: 'Anthropic',
   xai: 'Grok',
   openrouter: 'OpenRouter',
+  opencode: 'opencode',
 };

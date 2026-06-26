@@ -394,7 +394,9 @@ const OverlayModelMenu = ({
                 text-white hover:bg-white/10 cursor-pointer
               `}
             >
-              <img src={icon} alt={provider.name} className="w-4 h-4" />
+              {/* opencode's glyph has no internal padding, so it reads larger than
+                  the other provider icons at the same box — nudge it down a touch. */}
+              <img src={icon} alt={provider.name} className={provider.id.startsWith('opencode') ? 'w-3 h-3' : 'w-4 h-4'} />
               <span className="flex-1 text-left">{provider.name}</span>
               {hasModels && (
                 <svg className="w-3 h-3 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">

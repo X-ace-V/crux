@@ -22,6 +22,8 @@ import { disconnectMCP, connectMCP } from '../../api/workspaceApi';
 import PlusWhite from '../../assets/plus-white.svg';
 import ModelWhite from '../../assets/model-white.svg';
 import OpenEyeWhite from '../../assets/open-eye-white.svg';
+import OpencodeWhite from '../../assets/opencode-white.svg';
+import OpencodeBlack from '../../assets/opencode-black.svg';
 import { buildModelMenuProviders } from '../../lib/modelMenuProviders';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
@@ -334,8 +336,10 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const liveCustomProviders: ModelProvider[] | undefined = useMemo(() => {
     if (!liveActive) return undefined;
     const keyedSet = new Set(availableProviders?.filter((p) => p.hasKey).map((p) => p.id) ?? []);
-    return (Object.keys(LIVE_ASSIST_AVAILABLE_MODELS) as LiveAssistProviderId[])
-      .filter((id) => keyedSet.has(id))
+    // The keyed cloud providers (Google/OpenAI/xAI/Anthropic/OpenRouter), static lists.
+    // opencode is excluded here — it's keyless + dynamic, built from the live catalog below.
+    const keyedGroups = (Object.keys(LIVE_ASSIST_AVAILABLE_MODELS) as LiveAssistProviderId[])
+      .filter((id) => id !== 'opencode' && keyedSet.has(id))
       .map((id) => {
         const base = MODEL_PROVIDERS.find((p) => p.id === id);
         if (!base) return null;
@@ -346,10 +350,48 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         } as ModelProvider;
       })
       .filter((p): p is ModelProvider => p !== null);
+
+    // opencode Free/Zen/Go — vision-only, built from the live catalog. Live assist
+    // attaches screen frames, so only models with `capabilities.vision` are listed.
+    // Free is keyless (always shown); Zen/Go appear only when the account key is saved.
+    const visionOf = (models: string[] | undefined, caps: Record<string, { vision?: boolean }> | undefined) =>
+      (models ?? []).filter((m) => caps?.[m]?.vision === true);
+    const opencodeGroups: ModelProvider[] = [];
+    const zen = availableProviders?.find((p) => p.id === 'opencode');
+    const go = availableProviders?.find((p) => p.id === 'opencode-go');
+    if (zen) {
+      const free = zen.freeModels ?? [];
+      const freeVision = visionOf(free, zen.modelCapabilities);
+      if (freeVision.length) {
+        opencodeGroups.push({ id: 'opencode-free', name: 'opencode (Free)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: freeVision, capabilities: zen.modelCapabilities });
+      }
+      if (zen.hasKey) {
+        const paidVision = visionOf((zen.models ?? []).filter((m) => !free.includes(m)), zen.modelCapabilities);
+        if (paidVision.length) {
+          opencodeGroups.push({ id: 'opencode', name: 'opencode (Zen)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: paidVision, capabilities: zen.modelCapabilities });
+        }
+      }
+    }
+    if (go?.hasKey) {
+      const goVision = visionOf(go.models, go.modelCapabilities);
+      if (goVision.length) {
+        opencodeGroups.push({ id: 'opencode-go', name: 'opencode (Go)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: goVision, capabilities: go.modelCapabilities });
+      }
+    }
+
+    return [...keyedGroups, ...opencodeGroups];
   }, [liveActive, availableProviders]);
 
   const liveSelectedModel = liveActive && liveResolved
-    ? { providerId: liveResolved.providerId, modelName: liveResolved.modelId }
+    ? {
+        // The resolver always reports `opencode`, but the menu splits it into
+        // Free/Zen/Go display groups — point the highlight at the group that
+        // actually lists the resolved model so it shows as selected.
+        providerId: liveResolved.providerId === 'opencode'
+          ? (liveCustomProviders?.find((g) => g.id.startsWith('opencode') && g.models.includes(liveResolved.modelId))?.id ?? liveResolved.providerId)
+          : liveResolved.providerId,
+        modelName: liveResolved.modelId,
+      }
     : null;
 
 
@@ -1027,6 +1069,10 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               const iconSrc = liveActive && effectiveProviderData
                 ? effectiveProviderData.darkIcon
                 : (selectedProvider?.darkIcon ?? ModelWhite);
+              // opencode's glyph has no internal padding, so it reads larger than
+              // the other provider icons at the same box — nudge it down a touch.
+              const iconProviderId = liveActive ? effectiveProviderId : selectedModel?.providerId;
+              const isOpencodeIcon = !!iconProviderId && iconProviderId.startsWith('opencode');
               // In Live Assist the model id IS the tooltip — we stripped the
               // inline model-name text from the floating bubble's header,
               // so hover is the only place users see what's actually running.
@@ -1044,7 +1090,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                   <img
                     src={iconSrc}
                     alt="Model"
-                    className="w-5 h-5"
+                    className={isOpencodeIcon ? 'w-4 h-4' : 'w-5 h-5'}
                     style={liveActive && liveDim ? { opacity: 0.55 } : undefined}
                   />
                 </button>
@@ -1188,7 +1234,10 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         onClose={handleCloseModelMenu}
         onSelectModel={(sel) => {
           if (liveActive && liveAssist) {
-            void liveAssist.setProviderPref(sel.providerId as LiveAssistProviderId, sel.modelName);
+            // opencode Free/Zen/Go are display groups over the single `opencode`
+            // provider — the model id routes within zen/v1, so collapse the id.
+            const liveProviderId = (sel.providerId.startsWith('opencode') ? 'opencode' : sel.providerId) as LiveAssistProviderId;
+            void liveAssist.setProviderPref(liveProviderId, sel.modelName);
           } else {
             setSelectedModel(sel);
           }

@@ -692,7 +692,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                 <img
                   src={isDark ? currentProvider!.darkIcon : currentProvider!.lightIcon}
                   alt=""
-                  className="w-5 h-5"
+                  className={currentProvider!.id.startsWith('opencode') ? 'w-4 h-4' : 'w-5 h-5'}
                 />
               )}
               {isImageGenView && (
@@ -760,7 +760,9 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                         ${textColor} ${hoverColor} cursor-pointer
                       `}
                     >
-                      <img src={icon} alt={provider.name} className="w-5 h-5" />
+                      {/* opencode's glyph has no internal padding, so it reads larger
+                          than the other provider icons at the same box — nudge it down. */}
+                      <img src={icon} alt={provider.name} className={provider.id.startsWith('opencode') ? 'w-4 h-4' : 'w-5 h-5'} />
                       <span className="flex-1 text-left">{provider.name}</span>
                       {hasModels && (
                         <svg className="w-4 h-4 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -994,7 +996,9 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                   ${textColor} ${hoverColor} cursor-pointer
                 `}
               >
-                <img src={icon} alt={provider.name} className="w-4 h-4" />
+                {/* opencode's glyph has no internal padding, so it reads larger
+                    than the other provider icons at the same box — nudge it down. */}
+                <img src={icon} alt={provider.name} className={provider.id.startsWith('opencode') ? 'w-3 h-3' : 'w-4 h-4'} />
                 <span className="flex-1 text-left">{provider.name}</span>
                 {hasModels && (
                   <svg className="w-3 h-3 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
