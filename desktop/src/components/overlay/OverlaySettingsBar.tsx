@@ -2,6 +2,7 @@ import { useState, memo} from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
 import { useCloudStatus } from '../../hooks/useCloudStatus';
+import { modelSupportsVision } from '../chat/ModelSelectMenu';
 import NewChatWhite from '../../assets/new-chat-white.svg';
 import OpenEyeWhite from '../../assets/open-eye-white.svg';
 import TabIcon from '../../assets/tab.svg';
@@ -57,12 +58,14 @@ const OverlaySettingsBar = ({
   // Local (Ollama/etc.) models have no cloud realtime endpoint and only the
   // capabilities Ollama reports. Gate overlay features accordingly: Live Assist
   // is cloud-only, and screen viewing needs vision.
-  const activeProvider = availableProviders?.find((p) => p.id === selectedModel?.providerId);
+  // opencode Free renders as its own menu group but is the raw `opencode` provider.
+  const rawProviderId = selectedModel?.providerId === 'opencode-free' ? 'opencode' : selectedModel?.providerId;
+  const activeProvider = availableProviders?.find((p) => p.id === rawProviderId);
   const isLocalModel = !!activeProvider?.isLocal;
-  const localCaps = isLocalModel
-    ? activeProvider?.modelCapabilities?.[selectedModel?.modelName ?? '']
-    : undefined;
-  const modelHasVision = !isLocalModel || !!localCaps?.vision;
+  // Vision uses the backend's per-model caps for dynamic providers (local, opencode,
+  // Copilot) when present, else the static capability map (not assumed true).
+  const detectedCaps = activeProvider?.modelCapabilities?.[selectedModel?.modelName ?? ''];
+  const modelHasVision = modelSupportsVision(selectedModel?.modelName ?? '', detectedCaps);
 
   // Runtime (local/cloud) is selectable only while the chat is empty; once the
   // session has messages it's pinned to its origin — switching needs a new chat.
@@ -227,14 +230,16 @@ const OverlaySettingsBar = ({
         {!liveActive && (
           <button
             onClick={onToggleScreenViewing}
-            disabled={!modelHasVision}
+            disabled={!modelHasVision && !isScreenViewing}
             className={iconBtnClass}
             title={
               !modelHasVision
-                ? "This local model has no vision - screen viewing isn't available"
+                ? (isScreenViewing
+                    ? 'Selected model has no vision — switch to a vision model or stop screen viewing'
+                    : "Selected model has no vision — switch to a vision model to use screen viewing")
                 : isScreenViewing ? 'Stop screen viewing' : 'Start screen viewing'
             }
-            style={!modelHasVision ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
+            style={(!modelHasVision && !isScreenViewing) ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
           >
             <img
               src={OpenEyeWhite}

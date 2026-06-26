@@ -342,6 +342,12 @@ export const resolveModelCapabilities = (
 export const getModelCapabilities = (model: string): { reasoning?: true; vision?: true } =>
   MODEL_CAPABILITIES[model] ?? {};
 
+// Vision capability for a model. Dynamic providers (local Ollama, opencode,
+// Copilot) carry detected per-model caps; everything else uses the static map.
+// `detectedCaps` is the provider's modelCapabilities entry when present.
+export const modelSupportsVision = (model: string, detectedCaps?: LocalModelCapabilities): boolean =>
+  detectedCaps ? !!detectedCaps.vision : !!getModelCapabilities(model).vision;
+
 // ── Reasoning effort levels ──
 
 export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';

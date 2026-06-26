@@ -29,6 +29,9 @@ interface OverlayModelMenuProps {
    * static MODEL_PROVIDERS — so local models are selectable from the overlay.
    */
   extraProviders?: ModelProvider[];
+  /** When true, hide models without vision (and providers left with none) — used
+   *  by the overlay when screen-viewing/vision mode is on. */
+  visionOnly?: boolean;
   /** Optional: which model is the hardcoded default; rendered with a ★ badge. */
   defaultModelByProvider?: Record<string, string>;
   /** Optional: extra "Use default" entry below the model list. */
@@ -54,6 +57,7 @@ const OverlayModelMenu = ({
   onSelectImageModel,
   customProviders,
   extraProviders,
+  visionOnly,
   selectedTtsVoice,
   onSelectTtsVoice,
 }: OverlayModelMenuProps) => {
@@ -127,7 +131,7 @@ const OverlayModelMenu = ({
 
   // customProviders (live-assist mode) wins over MODEL_PROVIDERS + availableProviderIds.
   // Normal mode appends extraProviders (local/Ollama) after the keyed cloud ones.
-  const filteredProviders = customProviders
+  const baseProviders = customProviders
     ? customProviders
     : [
         ...(availableProviderIds
@@ -135,6 +139,14 @@ const OverlayModelMenu = ({
           : MODEL_PROVIDERS),
         ...(extraProviders ?? []),
       ];
+
+  // Vision mode (screen viewing): drop non-vision models and any provider left
+  // with none, so only screen-readable models are selectable.
+  const filteredProviders = visionOnly
+    ? baseProviders
+        .map((p) => p.models ? { ...p, models: p.models.filter((m) => resolveModelCapabilities(p, m).vision) } : p)
+        .filter((p) => !p.models || p.models.length > 0)
+    : baseProviders;
 
   // Image-gen submenu only makes sense in normal mode.
   const imageGenOptions = customProviders ? [] : getAvailableImageGenOptions(availableProviderIds || []);

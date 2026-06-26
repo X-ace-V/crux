@@ -3,7 +3,7 @@ import { useWorkspace } from '../../context/WorkspaceContext';
 import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useScreenStream } from '../../hooks/useScreenStream';
-import { MODEL_PROVIDERS, getReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from '../chat/ModelSelectMenu';
+import { MODEL_PROVIDERS, getReasoningEfforts, getEffortOpacity, modelSupportsVision, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from '../chat/ModelSelectMenu';
 import {
   LIVE_ASSIST_AVAILABLE_MODELS,
   LIVE_ASSIST_DEFAULT_MODEL,
@@ -20,8 +20,9 @@ import { MCP_ICONS, crescentMask } from '../workspace/WorkspaceCapsule';
 import { getToolDisplayLabel } from '../workspace/tools/getToolDisplayLabel';
 import { disconnectMCP, connectMCP } from '../../api/workspaceApi';
 import PlusWhite from '../../assets/plus-white.svg';
-import OllamaWhite from '../../assets/ollama-white.svg';
-import OllamaBlack from '../../assets/ollama-black.svg';
+import ModelWhite from '../../assets/model-white.svg';
+import OpenEyeWhite from '../../assets/open-eye-white.svg';
+import { buildModelMenuProviders } from '../../lib/modelMenuProviders';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
 import SquareIcon from '../../assets/square.svg';
@@ -351,10 +352,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     ? { providerId: liveResolved.providerId, modelName: liveResolved.modelId }
     : null;
 
-  const providerData = selectedModel
-    ? MODEL_PROVIDERS.find(p => p.id === selectedModel.providerId)
-    : null;
-  const providerIcon = providerData ? providerData.darkIcon : null;
 
   // Sync reasoning effort: reset to model default on model change, validate on init.
   useEffect(() => {
@@ -375,45 +372,33 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     setUserStorage('workspace_reasoning_effort', effort);
   }, []);
 
-  const availableProviderIds = useMemo(
-    () => availableProviders?.filter(p => p.hasKey).map(p => p.id),
-    [availableProviders]
+  // Cloud (API-key) rows, subscription "(sub)" rows, opencode groups, and local
+  // endpoints — built with the same shared helper as the main chat so the overlay
+  // shows every selectable provider (subs + opencode used to be missing here).
+  const { cloudProviderIds: availableProviderIds, dynamicProviders: localProviders } = useMemo(
+    () => buildModelMenuProviders(availableProviders, runtime),
+    [availableProviders, runtime],
   );
 
   // Local (Ollama/etc.) models only have the capabilities Ollama reports, so
   // overlay features that need a capability the model lacks are disabled.
   // Cloud models keep their existing behavior (treated as fully capable here).
-  const activeProvider = useMemo(
-    () => availableProviders?.find(p => p.id === selectedModel?.providerId),
-    [availableProviders, selectedModel?.providerId],
-  );
+  // opencode Free renders as its own menu group but is the raw `opencode` provider.
+  const activeProvider = useMemo(() => {
+    const rawId = selectedModel?.providerId === 'opencode-free' ? 'opencode' : selectedModel?.providerId;
+    return availableProviders?.find(p => p.id === rawId);
+  }, [availableProviders, selectedModel?.providerId]);
   const isLocalModel = !!activeProvider?.isLocal;
-  const localCaps = isLocalModel
-    ? activeProvider?.modelCapabilities?.[selectedModel?.modelName ?? '']
-    : undefined;
-  const modelHasVision = !isLocalModel || !!localCaps?.vision;
+  // Per-model caps the backend ships for dynamic providers (local Ollama, opencode,
+  // Copilot). Vision uses these when present, else the static map — so screen
+  // viewing is gated on a model that can actually read frames. tools/reasoning stay
+  // permissive for cloud models (only local detection narrows them).
+  const detectedCaps = activeProvider?.modelCapabilities?.[selectedModel?.modelName ?? ''];
+  const localCaps = isLocalModel ? detectedCaps : undefined;
+  const modelHasVision = modelSupportsVision(selectedModel?.modelName ?? '', detectedCaps);
   const modelHasTools = !isLocalModel || !!localCaps?.tools;
   const modelHasReasoning = !isLocalModel || !!localCaps?.thinking;
 
-  // Local (Ollama) providers aren't in the static MODEL_PROVIDERS, so the model
-  // menu can't list them on its own — build menu providers from the live list
-  // (with their detected per-model capabilities) and pass them in. Hidden on the
-  // cloud runtime, which can't reach local endpoints.
-  const localProviders = useMemo<ModelProvider[]>(
-    () => runtime === 'cloud'
-      ? []
-      : (availableProviders ?? [])
-          .filter((p) => p.isLocal)
-          .map((p) => ({
-            id: p.id,
-            name: p.name,
-            darkIcon: OllamaWhite,
-            lightIcon: OllamaBlack,
-            models: p.models ?? [],
-            capabilities: p.modelCapabilities,
-          })),
-    [availableProviders, runtime],
-  );
 
   const handleClosePlusMenu = useCallback(() => setIsPlusMenuOpen(false), []);
   const handleUploadClick = useCallback(() => fileInputRef.current?.click(), []);
@@ -527,6 +512,10 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       return;
     }
 
+    // Screen viewing attaches a frame the model must be able to read — block the
+    // send on a non-vision model; the warning above the pill tells the user why.
+    if (isScreenViewing && !modelHasVision) return;
+
     const images: ChatImage[] = selectedFiles
       .filter(att => att.uploadedId && !att.uploading && !att.error)
       .map(att => ({ id: att.uploadedId!, name: att.file?.name || att.name || att.id }));
@@ -573,7 +562,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     setBoxHeight(MIN_BOX_H);
     textareaRef.current?.focus();
-  }, [canSend, inputText, selectedFiles, sendMessage, isScreenViewing, sessionId, latestFrameRef]);
+  }, [canSend, inputText, selectedFiles, sendMessage, isScreenViewing, modelHasVision, sessionId, latestFrameRef]);
 
   const handleStop = () => {
     cancelGeneration();
@@ -726,6 +715,17 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               {selectedFiles.length} files attached
             </button>
           )}
+        </div>
+      )}
+
+      {/* Vision-mode guard: screen viewing is on but the model can't read frames.
+          Send is blocked until the user picks a vision model (or stops viewing). */}
+      {isScreenViewing && !modelHasVision && (
+        <div className="flex items-center gap-1.5 px-3 mb-1 self-start">
+          <img src={OpenEyeWhite} alt="" className="w-3.5 h-3.5" style={{ filter: 'brightness(0) saturate(100%) invert(60%) sepia(60%) saturate(1200%) hue-rotate(355deg)' }} />
+          <span className="text-xs font-family-satoshi" style={{ color: '#f59e0b' }}>
+            Switch to a vision model to use screen viewing
+          </span>
         </div>
       )}
 
@@ -1017,10 +1017,16 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                 providerIcon is null for them; fall back to the local-model icon
                 so the button still renders and the menu stays reachable. */}
             {(() => {
+              // Always render the model button so the picker stays reachable even with
+              // no selection or a dynamic-only provider (opencode / sub / local) — its
+              // icon isn't in the static MODEL_PROVIDERS. Look across static + dynamic
+              // providers, falling back to a generic model icon.
+              const selectedProvider = selectedModel
+                ? [...MODEL_PROVIDERS, ...localProviders].find(p => p.id === selectedModel.providerId)
+                : undefined;
               const iconSrc = liveActive && effectiveProviderData
                 ? effectiveProviderData.darkIcon
-                : (providerIcon ?? (isLocalModel ? OllamaWhite : null));
-              if (!iconSrc) return null;
+                : (selectedProvider?.darkIcon ?? ModelWhite);
               // In Live Assist the model id IS the tooltip — we stripped the
               // inline model-name text from the floating bubble's header,
               // so hover is the only place users see what's actually running.
@@ -1191,6 +1197,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         availableProviderIds={liveActive ? undefined : availableProviderIds}
         customProviders={liveCustomProviders}
         extraProviders={liveActive ? undefined : localProviders}
+        visionOnly={isScreenViewing && !liveActive}
         defaultModelByProvider={liveActive ? LIVE_ASSIST_DEFAULT_MODEL : undefined}
         onClearSelection={liveActive && liveAssist ? () => void liveAssist.setProviderPref(undefined) : undefined}
         anchorRect={modelBtnRef.current?.getBoundingClientRect() ?? null}

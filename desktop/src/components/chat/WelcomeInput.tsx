@@ -10,7 +10,7 @@ import UpArrowBlack from '../../assets/uparrow-black.svg';
 import SquareIcon from '../../assets/square.svg';
 import WorkspaceCapsule from '../workspace/WorkspaceCapsule';
 import WorkspacePlusMenu from '../workspace/WorkspacePlusMenu';
-import ModelSelectMenu, { MODEL_PROVIDERS, displayModelName, resolveReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from './ModelSelectMenu';
+import ModelSelectMenu, { MODEL_PROVIDERS, displayModelName, resolveReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort } from './ModelSelectMenu';
 import ReasoningEffortMenu from './ReasoningEffortMenu';
 import type { Attachment } from '../../types/chat';
 import { getItem as getUserStorage, setItem as setUserStorage } from '../../utils/userStorage';
@@ -20,46 +20,10 @@ import TelegramIcon from '../../assets/telegram.svg';
 import DiscordIcon from '../../assets/discord.svg';
 import LocalWhite from '../../assets/local-white.svg';
 import LocalBlack from '../../assets/local-black.svg';
-import OllamaWhite from '../../assets/ollama-white.svg';
-import OllamaBlack from '../../assets/ollama-black.svg';
-import GithubCopilotWhite from '../../assets/github-copilot-white.svg';
-import GithubCopilotBlack from '../../assets/github-copilot-black.svg';
-import OpenAIWhite from '../../assets/openai-white.svg';
-import OpenAIBlack from '../../assets/openai-black.svg';
-import GrokWhite from '../../assets/grok-white.svg';
-import GrokBlack from '../../assets/grok-black.svg';
 import OpencodeWhite from '../../assets/opencode-white.svg';
 import OpencodeBlack from '../../assets/opencode-black.svg';
+import { buildModelMenuProviders } from '../../lib/modelMenuProviders';
 
-// Per-provider icons for subscription "(sub)" menu entries (dynamic models).
-const SUB_PROVIDER_ICONS: Record<string, [dark: string, light: string]> = {
-  openai: [OpenAIWhite, OpenAIBlack],
-  xai: [GrokWhite, GrokBlack],
-  'github-copilot': [GithubCopilotWhite, GithubCopilotBlack],
-};
-
-// Models opencode lists for a subscription but the consumer plan can't actually
-// call — hidden from the picker so the user never picks a model that 400s.
-// Verified: ChatGPT Plus (Codex) rejects the -pro and codex variants.
-const SUB_UNSUPPORTED_MODELS: Record<string, RegExp> = {
-  openai: /(-pro|codex)/i,
-  // Grok: "multi-agent" models need beta access; "grok-imagine-*" are image/video
-  // generation models (wrong endpoint for chat). Hide both from the chat picker.
-  xai: /multi-agent|imagine/i,
-};
-
-// Static fallback model lists for sub providers NOT in the MODEL_PROVIDERS
-// catalog (GitHub Copilot). Its live catalog is flaky (often returns []), so we
-// fall back to this known list. (Real ids read from the Copilot catalog.)
-const SUB_STATIC_MODELS: Record<string, string[]> = {
-  'github-copilot': [
-    'claude-sonnet-4.6', 'claude-sonnet-4.5', 'claude-sonnet-4',
-    'claude-opus-4.8', 'claude-opus-4.7', 'claude-opus-4.6', 'claude-opus-4.5',
-    'claude-haiku-4.5',
-    'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5-mini', 'gpt-4.1',
-    'gemini-3.1-pro-preview', 'gemini-3-flash-preview', 'gemini-2.5-pro', 'gemini-3.5-flash',
-  ],
-};
 import CloudWhite from '../../assets/cloud-white.svg';
 import CloudBlack from '../../assets/cloud-black.svg';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
@@ -232,87 +196,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     setUserStorage('workspace_reasoning_effort', effort);
   }, []);
 
-  // Local models can't run on the cloud device (no Ollama in the hosted image),
-  // so on the cloud runtime only API-key providers (Gemini, OpenAI, …) qualify.
-  // Providers shown via the STATIC catalog (MODEL_PROVIDERS) = those authorized by
-  // an API key only. A subscription-backed provider is shown as a dynamic "(sub)"
-  // entry below instead, so exclude it here to avoid a duplicate menu row.
-  const availableProviderIds = useMemo(
-    () => workspaceContext?.availableProviders
-      ?.filter((p) => p.hasKey && !p.hasSubscription && !(runtime === 'cloud' && p.isLocal))
-      .map((p) => p.id),
-    [workspaceContext?.availableProviders, runtime]
+  // Cloud (API-key) rows, subscription "(sub)" rows, opencode groups, and local
+  // endpoints are all built together (shared with the overlay) so the picker shows
+  // every selectable provider — not just API-key ones.
+  const { cloudProviderIds: availableProviderIds, dynamicProviders: localProviders } = useMemo(
+    () => buildModelMenuProviders(workspaceContext?.availableProviders, runtime),
+    [workspaceContext?.availableProviders, runtime],
   );
-
-  // Dynamic-model menu entries: saved local endpoints (Ollama etc.) AND connected
-  // subscriptions (ChatGPT/Copilot/Grok), shown with a "(sub)" label + the
-  // provider's own icon. The backend's connect-time model capture is unreliable
-  // (it can return []), so for a sub we fall back to the provider's STATIC catalog
-  // (same list as the API-key path) when the backend list is empty — that keeps
-  // the provider selectable regardless of capture timing. Local endpoints can't
-  // run on the cloud device (no Ollama there); subscriptions can.
-  const localProviders = useMemo<ModelProvider[]>(() => {
-    const avail = workspaceContext?.availableProviders ?? [];
-    const subsLocal = avail
-      .filter((p) => {
-        if (p.hasSubscription) return true;                   // subs work on cloud too
-        if (p.isLocal) return runtime !== 'cloud';            // local only off-cloud
-        return false;
-      })
-      .map((p) => {
-        const subIcon = p.hasSubscription ? SUB_PROVIDER_ICONS[p.id] : undefined;
-        const staticModels = MODEL_PROVIDERS.find((mp) => mp.id === p.id)?.models ?? SUB_STATIC_MODELS[p.id] ?? [];
-        // Prefer the backend's entitled list; fall back to the static catalog.
-        const rawModels = (p.models?.length ? p.models : (p.hasSubscription ? staticModels : (p.models ?? [])));
-        // Drop models the plan can't actually call (e.g. ChatGPT Plus -pro/codex).
-        const unsupported = p.hasSubscription ? SUB_UNSUPPORTED_MODELS[p.id] : undefined;
-        const models = unsupported ? rawModels.filter((m) => !unsupported.test(m)) : rawModels;
-        return {
-          id: p.id,
-          name: p.hasSubscription ? `${p.name} (sub)` : p.name,
-          darkIcon: subIcon ? subIcon[0] : OllamaWhite,
-          lightIcon: subIcon ? subIcon[1] : OllamaBlack,
-          models,
-          capabilities: p.modelCapabilities,
-        };
-      })
-      // Drop entries we still have no models for (e.g. a Copilot sub whose catalog
-      // is empty and isn't in the static list) so they can't be picked emptily.
-      .filter((p) => (p.models?.length ?? 0) > 0);
-
-    // opencode Zen/Go — first-party gateway, shown as up to three menu groups:
-    //   "opencode (Free)" — ALWAYS (keyless cost-0 models, no key needed),
-    //   "opencode (Zen)"  — when a key is saved: full catalog, split Free/Paid,
-    //   "opencode (Go)"   — when the Go provider is present (key saved).
-    // The free group sends as the real `opencode` provider (remapped on send).
-    const opencodeGroups: ModelProvider[] = [];
-    const zen = avail.find((p) => p.id === 'opencode');
-    const go = avail.find((p) => p.id === 'opencode-go');
-    if (zen) {
-      const free = zen.freeModels ?? [];
-      if (free.length) {
-        opencodeGroups.push({ id: 'opencode-free', name: 'opencode (Free)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: free, capabilities: zen.modelCapabilities });
-      }
-      // Only surface the full "opencode (Zen)" group when the catalog actually has
-      // PAID models — a working key expands /config/providers beyond the free set.
-      // Keyless (or before a keyed catalog loads) there are no paid models, so the
-      // Free group above already covers everything and a "Zen" group would just
-      // duplicate the free list. Gating on hasKey alone isn't enough: the store can
-      // still report a key while the live server is keyless, which is exactly what
-      // produced a "Zen" group showing only free models.
-      const paid = (zen.models ?? []).filter((m) => !free.includes(m));
-      if (paid.length > 0) {
-        // Sort free models first so the Free/Paid section headers stay contiguous.
-        const sorted = [...(zen.models ?? [])].sort((a, b) => (free.includes(b) ? 1 : 0) - (free.includes(a) ? 1 : 0));
-        opencodeGroups.push({ id: 'opencode', name: 'opencode (Zen)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: sorted, freeModels: free, capabilities: zen.modelCapabilities });
-      }
-    }
-    if (go && (go.models?.length ?? 0) > 0) {
-      opencodeGroups.push({ id: 'opencode-go', name: 'opencode (Go)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: go.models, capabilities: go.modelCapabilities });
-    }
-
-    return [...subsLocal, ...opencodeGroups];
-  }, [workspaceContext?.availableProviders, runtime]);
 
   // A persisted selectedModel from a prior session can point at a provider that
   // isn't configured on this account. It's valid if available by API key (static
