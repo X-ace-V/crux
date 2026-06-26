@@ -32,12 +32,12 @@ import {
   estimateHintCostUsd,
   type ResolvedProvider,
 } from './llm/index.js';
-import { isLiveAssistProvider } from './llm/types.js';
+import { isLiveAssistProvider, buildAnnotationPrompt } from './llm/types.js';
 import type { TriggerReason, TranscriptLine } from './llm/types.js';
 import { runWithUserDb } from '../storage/database.js';
 import { generateTitle } from '../ai/titleGenerator.js';
 import { recordLiveAssistHint } from '../usage/liveAssistUsage.js';
-import { StreamFenceFilter } from './annotations/fenceFilter.js';
+import { StreamFenceFilter, type DrawBlock } from './annotations/fenceFilter.js';
 import type { AnnotationPrimitive } from './annotations/types.js';
 import type { LlmUsage } from './annotations/grounding.js';
 import { AnnotationTurnRunner, GROUND_FRAME_TIMEOUT_MS, type ClientFrame } from './annotations/turnRunner.js';
@@ -56,10 +56,9 @@ const VISUAL_REFERENCE_PATTERN = /\b(this|that|these|those|here|screen|page|tab|
 const log = createLogger('LIVE-ASSIST');
 
 const MAX_OUTPUT_TOKENS = 4096;
-// Longest the spoken answer waits for grounded marks to reach the screen before
-// it starts anyway. Grounding usually lands in 1-3s; this caps the silence if a
-// capture/grounding call stalls so the voice is never held hostage.
-const VOICE_HOLD_MAX_MS = 4_000;
+// The Tier 2 planner only emits small JSON drawing blocks (or nothing), so it
+// needs far fewer tokens than the conversational answer.
+const ANNOTATION_PLAN_MAX_TOKENS = 512;
 // Grace window after VAD reports BOTH streams silent. Catches late Deepgram
 // finalizations (which can lag the actual silence by a few hundred ms) so
 // they land in the same turn instead of triggering a second one. Combined
@@ -128,6 +127,11 @@ const RETRYABLE_CODES = new Set(['NETWORK', 'TIMEOUT', 'RATE_LIMIT', 'INTERNAL']
 const MAX_RETRY_ATTEMPTS = 10;
 const RETRY_WAIT_MS = 15_000;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+// Turn transcript lines with [USER]/[OTHER] labels — the shape both the Tier 2
+// planner request and the persisted user message use.
+const formatTurnLines = (lines: TranscriptLine[]): string =>
+  lines.map((line) => `${line.stream === 'mic' ? '[USER]' : '[OTHER]'}: ${line.text}`).join('\n');
 
 export interface LiveAssistSessionDeps {
   userId: string;
@@ -958,6 +962,13 @@ export class LiveAssistSession {
     // to its WS messages so a late verify-frame can't land on a newer turn.
     const turnId = `t${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`;
 
+    // Latency trace: end-of-speech → first token → answer, logged in `finally`
+    // so every turn (success, empty, or error) reports its timing.
+    const dispatchStartedAt = Date.now();
+    const speechEndedAt = turn[turn.length - 1]?.endedAt ?? dispatchStartedAt;
+    let firstTokenAt = 0;    // first raw token, even one swallowed by the fence
+    let firstVisibleAt = 0;  // first token the user actually sees stream in
+
     // hint-start used to fire upfront, but with retries we don't want a
     // dangling streaming bubble if every attempt fails. Defer it until the
     // first successful token (or first usage event) actually shows up — by
@@ -967,6 +978,7 @@ export class LiveAssistSession {
     const sendHintStartOnce = () => {
       if (hintStartSent) return;
       hintStartSent = true;
+      if (firstVisibleAt === 0) firstVisibleAt = Date.now();
       this.deps.send({
         type: 'hint-start',
         providerId: resolved.providerId,
@@ -986,42 +998,23 @@ export class LiveAssistSession {
       ? resolved
       : { ...resolved, modelId: LIVE_ASSIST_GROUNDING_MODEL[resolved.providerId] ?? resolved.modelId };
 
-    // Annotation orchestrator for this turn. Blocks are handed to it the
-    // moment the fence filter completes them MID-STREAM, and the full-res
-    // grounding frame is prefetched as soon as an ```annotate fence opens —
-    // grounding overlaps the text streaming so marks land near the words.
-    // Visible (spoken) answer text, accumulated as it streams. Declared here so
-    // the runner can read it to pace the guide cursor across the narration.
+    // Two-tier split. This scope is Tier 1 — the conversational answer: it
+    // streams text + voice IMMEDIATELY with no drawing responsibility, so the
+    // reply starts fast. On-screen marks come from the Tier 2 planner
+    // (runAnnotationTier), which runs in parallel and feeds `runner` — mark
+    // generation never sits on the spoken answer's critical path.
+    // textAccum: visible answer text, accumulated as it streams (used to pace
+    // the guide cursor across the narration).
     let textAccum = '';
 
-    // Voice/marks alignment: when a reply opens with an ```annotate block, hold
-    // the spoken answer until the marks are actually on screen, so the voice
-    // never describes something not yet drawn. A timeout releases the hold if
-    // grounding stalls, and the visible text bubble streams unaffected.
     let tts: TtsTurnStreamer | null = null;
-    let annotateExpected = false;
-    let voiceReleased = false;
-    let heldVoiceText = '';
-    let voiceHoldTimer: ReturnType<typeof setTimeout> | null = null;
-    const releaseHeldVoice = () => {
-      if (voiceReleased) return;
-      voiceReleased = true;
-      if (voiceHoldTimer) { clearTimeout(voiceHoldTimer); voiceHoldTimer = null; }
-      if (heldVoiceText && tts) tts.feed(heldVoiceText);
-      heldVoiceText = '';
-    };
-    const feedVoice = (text: string) => {
-      if (!tts) return;
-      if (annotateExpected && !voiceReleased) { heldVoiceText += text; return; }
-      tts.feed(text);
-    };
+    const feedVoice = (text: string) => { tts?.feed(text); };
 
     const runner = new AnnotationTurnRunner({
       turnId,
       frame: usedFrame ? cachedFrame! : null,
       groundingResolved,
-      // Marks just landed on screen → let the held voice start.
-      send: (msg) => { if (msg.type === 'annotations') releaseHeldVoice(); this.deps.send(msg); },
+      send: (msg) => this.deps.send(msg),
       waitForClientFrame: (key, timeoutMs) => this.waitForClientFrame(key, timeoutMs),
       addCost: (r, usage) => this.addAnnotationCost(r, usage),
       getNarration: () => textAccum,
@@ -1029,18 +1022,18 @@ export class LiveAssistSession {
       log: { info: (m) => log.info(m), warn: (m, e) => log.warn(m, e) },
     });
 
-    // Strips ```draw / ```annotate blocks from the visible stream and feeds
-    // them to the runner as they complete.
+    // Tier 1's lean prompt never emits drawing blocks, but keep a fence as a
+    // defensive strip so a stray ```annotate/```draw can't leak into the
+    // visible/spoken text. The runner is fed by the Tier 2 planner instead.
     const fence = new StreamFenceFilter({
-      onBlockStart: (tag) => {
-        if (tag !== 'annotate') return;
-        runner.prefetchGroundFrame();
-        if (annotateExpected) return;
-        annotateExpected = true;
-        voiceHoldTimer = setTimeout(releaseHeldVoice, VOICE_HOLD_MAX_MS);
-      },
-      onBlock: (block) => runner.addBlock(block),
+      onBlockStart: () => {},
+      onBlock: () => {},
     });
+
+    // Tier 2 — fire the annotation planner in parallel. It feeds `runner` and
+    // resolves with the blocks it emitted (for the history note). Grounding runs
+    // fire-and-forget inside, so awaiting this never blocks on the vision passes.
+    const annotationBlocks = this.runAnnotationTier({ turnId, turn, frameJpegBase64, groundingResolved, runner });
 
     // Voice responses: sentence-stream the visible answer through Deepgram
     // Aura (same key STT already requires) so speech starts on the first
@@ -1088,6 +1081,10 @@ export class LiveAssistSession {
               frameJpegBase64,
               customPersona: this.currentPersona ?? undefined,
               userAbout: this.userAbout ?? undefined,
+              // Tier 1 is latency-critical conversation, not deep reasoning —
+              // suppress thinking so the first token streams fast. Any heavier
+              // visual reasoning lives in the parallel Tier 2 planner.
+              minimizeLatency: true,
             },
             // No abort controller — turns run to completion. New speech queues.
             new AbortController().signal,
@@ -1097,6 +1094,7 @@ export class LiveAssistSession {
               // Any token (even one swallowed by the fence filter) means the
               // stream committed — retrying now would duplicate output.
               streamingStarted = true;
+              if (firstTokenAt === 0) firstTokenAt = Date.now();
 
               if (guidedMode === 'undecided') {
                 decideBuf += chunk.text;
@@ -1186,9 +1184,6 @@ export class LiveAssistSession {
         this.deps.send({ type: 'hint-token', text: tail });
         feedVoice(tail);
       }
-      // Stream ended: release any still-held voice (marks never landed, or a
-      // text-only reply) so the buffered narration is spoken, then finish.
-      releaseHeldVoice();
       // Flush the last (possibly unterminated) sentence into synthesis.
       tts?.finish();
 
@@ -1230,24 +1225,18 @@ export class LiveAssistSession {
         }
       }
 
-      // Blocks already started processing mid-stream; finish() just awaits
-      // them and runs the single end-of-turn verification round.
-      // Fire-and-forget — the next queued turn must never wait on it.
-      if (runner.hasWork()) {
-        void runner.finish().catch((err) => log.warn('[annotate] pipeline failed', err));
-      }
-
       const trimmed = textAccum.trim();
-      // Memory of what this turn drew. Appended to the persisted agent
-      // message so follow-ups like "what's the purple rectangle?" resolve
-      // from history — the visible text never described the drawing and the
-      // raw screen capture can't see the (content-protected) overlay.
-      const drawingNote = fence.getBlocks().length > 0
-        ? summarizeBlocksForHistory(fence.getBlocks())
+      // Memory of what this turn drew. Appended to the persisted agent message
+      // so follow-ups like "what's the purple rectangle?" resolve from history —
+      // the visible text never described the drawing and the raw screen capture
+      // can't see the (content-protected) overlay. The Tier 2 planner owns the
+      // blocks; await its plan (grounding keeps running in the background inside
+      // runAnnotationTier) so the note is accurate without delaying the answer.
+      const drawnBlocks = await annotationBlocks;
+      const drawingNote = drawnBlocks.length > 0
+        ? summarizeBlocksForHistory(drawnBlocks)
         : '';
-      const userText = turn
-        .map((t) => `${t.stream === 'mic' ? '[USER]' : '[OTHER]'}: ${t.text}`)
-        .join('\n');
+      const userText = formatTurnLines(turn);
       if (trimmed.length === 0 || trimmed === '-') {
         log.info(`[dispatch] empty/sentinel response - suppressed`);
         // Only emit hint-end if we actually opened a hint (avoids creating
@@ -1321,8 +1310,78 @@ export class LiveAssistSession {
       }
     } finally {
       if (!this.closed) this.deps.send({ type: 'status', state: 'listening' });
+      // answer = end-of-speech → first visible token (the user-perceived wait);
+      // ttft/ttvt are measured from dispatch so endpointing is broken out too.
+      log.info(
+        `[timing] turn=${turnId} endpointing=${dispatchStartedAt - speechEndedAt}ms ` +
+        `ttft=${firstTokenAt > 0 ? firstTokenAt - dispatchStartedAt : -1}ms ` +
+        `ttvt=${firstVisibleAt > 0 ? firstVisibleAt - dispatchStartedAt : -1}ms ` +
+        `answer=${firstVisibleAt > 0 ? firstVisibleAt - speechEndedAt : -1}ms ` +
+        `total=${Date.now() - dispatchStartedAt}ms`,
+      );
       this.maybeFlushQueueOrIdle();
     }
+  }
+
+  /**
+   * Tier 2 — the annotation planner. Runs in parallel with the conversational
+   * answer: it sees the user's request + the screen and emits ONLY drawing
+   * blocks (or nothing). Blocks feed the shared runner (grounding kicks off
+   * mid-stream, verify after); grounding is fire-and-forget, so neither the
+   * answer nor persistence waits on the vision passes. Resolves with the blocks
+   * it produced, for the conversation-history drawing note.
+   */
+  private async runAnnotationTier(args: {
+    turnId: string;
+    turn: TranscriptLine[];
+    frameJpegBase64: string | undefined;
+    groundingResolved: ResolvedProvider;
+    runner: AnnotationTurnRunner;
+  }): Promise<DrawBlock[]> {
+    const { turn, frameJpegBase64, groundingResolved, runner } = args;
+    // The planner can only mark what it can see — no frame, no marks.
+    if (!frameJpegBase64 || this.closed) return [];
+
+    const fence = new StreamFenceFilter({
+      onBlockStart: (tag) => { if (tag === 'annotate') runner.prefetchGroundFrame(); },
+      onBlock: (block) => runner.addBlock(block),
+    });
+    const userText = formatTurnLines(turn);
+
+    let usage: LlmUsage | null = null;
+    try {
+      for await (const chunk of streamHint(
+        {
+          providerId: groundingResolved.providerId,
+          modelId: groundingResolved.modelId,
+          apiKey: groundingResolved.apiKey,
+          transcripts: [],
+          triggerReason: 'manual',
+          maxOutputTokens: ANNOTATION_PLAN_MAX_TOKENS,
+          frameJpegBase64,
+          systemPromptOverride: buildAnnotationPrompt(),
+          rawUserText: userText,
+          minimizeLatency: true,
+        },
+        new AbortController().signal,
+      )) {
+        // Planner emits only fenced blocks; any stray prose is stripped + dropped.
+        if (chunk.type === 'token' && chunk.text.length > 0) fence.feed(chunk.text);
+        else if (chunk.type === 'usage') usage = { inputTokens: chunk.inputTokens, outputTokens: chunk.outputTokens };
+      }
+      fence.flush();
+    } catch (err) {
+      log.warn('[annotate] planner failed', err);
+      return fence.getBlocks();
+    }
+    this.addAnnotationCost(groundingResolved, usage);
+
+    const blocks = fence.getBlocks();
+    log.info(`[annotate] planner emitted ${blocks.length} block(s) via ${groundingResolved.modelId}`);
+    if (runner.hasWork() && !this.closed) {
+      void runner.finish().catch((err) => log.warn('[annotate] pipeline failed', err));
+    }
+    return blocks;
   }
 
   /**
