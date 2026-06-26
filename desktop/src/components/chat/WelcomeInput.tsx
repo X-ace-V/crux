@@ -10,7 +10,7 @@ import UpArrowBlack from '../../assets/uparrow-black.svg';
 import SquareIcon from '../../assets/square.svg';
 import WorkspaceCapsule from '../workspace/WorkspaceCapsule';
 import WorkspacePlusMenu from '../workspace/WorkspacePlusMenu';
-import ModelSelectMenu, { MODEL_PROVIDERS, displayModelName, getReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from './ModelSelectMenu';
+import ModelSelectMenu, { MODEL_PROVIDERS, displayModelName, resolveReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from './ModelSelectMenu';
 import ReasoningEffortMenu from './ReasoningEffortMenu';
 import type { Attachment } from '../../types/chat';
 import { getItem as getUserStorage, setItem as setUserStorage } from '../../utils/userStorage';
@@ -201,8 +201,17 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const selectedImageModel = workspaceContext?.selectedImageModel ?? null;
   const setSelectedImageModel = workspaceContext?.setSelectedImageModel ?? (() => {});
 
-  // Derive reasoning effort config for the currently selected model.
-  const effortConfig = selectedModel ? getReasoningEfforts(selectedModel.modelName) : null;
+  // Derive reasoning effort config for the currently selected model. Dynamic
+  // providers (opencode Zen/Go, Copilot) carry effort levels per model from the
+  // backend; static/cloud models fall back to the built-in map. opencode Free
+  // renders as its own group but is really the raw `opencode` provider.
+  const effortConfig = useMemo(() => {
+    if (!selectedModel) return null;
+    const rawProviderId = selectedModel.providerId === 'opencode-free' ? 'opencode' : selectedModel.providerId;
+    const dynamicLevels = (workspaceContext?.availableProviders ?? [])
+      .find((p) => p.id === rawProviderId)?.modelEffortLevels?.[selectedModel.modelName];
+    return resolveReasoningEfforts(dynamicLevels, selectedModel.modelName);
+  }, [selectedModel?.providerId, selectedModel?.modelName, workspaceContext?.availableProviders]);
 
   // Sync reasoning effort: reset to model default on model change, validate on init.
   useEffect(() => {
@@ -282,7 +291,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     if (zen) {
       const free = zen.freeModels ?? [];
       if (free.length) {
-        opencodeGroups.push({ id: 'opencode-free', name: 'opencode (Free)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: free });
+        opencodeGroups.push({ id: 'opencode-free', name: 'opencode (Free)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: free, capabilities: zen.modelCapabilities });
       }
       // Only surface the full "opencode (Zen)" group when the catalog actually has
       // PAID models — a working key expands /config/providers beyond the free set.
@@ -295,11 +304,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       if (paid.length > 0) {
         // Sort free models first so the Free/Paid section headers stay contiguous.
         const sorted = [...(zen.models ?? [])].sort((a, b) => (free.includes(b) ? 1 : 0) - (free.includes(a) ? 1 : 0));
-        opencodeGroups.push({ id: 'opencode', name: 'opencode (Zen)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: sorted, freeModels: free });
+        opencodeGroups.push({ id: 'opencode', name: 'opencode (Zen)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: sorted, freeModels: free, capabilities: zen.modelCapabilities });
       }
     }
     if (go && (go.models?.length ?? 0) > 0) {
-      opencodeGroups.push({ id: 'opencode-go', name: 'opencode (Go)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: go.models });
+      opencodeGroups.push({ id: 'opencode-go', name: 'opencode (Go)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: go.models, capabilities: go.modelCapabilities });
     }
 
     return [...subsLocal, ...opencodeGroups];

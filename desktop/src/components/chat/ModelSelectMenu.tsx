@@ -241,6 +241,19 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'grok-4.20-multi-agent': { reasoning: true, vision: true },
   'grok-4': { reasoning: true, vision: true },
   'grok-3-mini': { reasoning: true },
+  // GitHub Copilot (subscription) — bare ids in dot notation, distinct from the
+  // dash-form (claude-opus-4-8) and OpenRouter-prefixed (anthropic/…) keys above.
+  // Claude 4.x + Gemini are reasoning+vision; gpt-4.1 is a non-reasoning vision model.
+  'claude-sonnet-4.6': { reasoning: true, vision: true },
+  'claude-sonnet-4.5': { reasoning: true, vision: true },
+  'claude-sonnet-4': { reasoning: true, vision: true },
+  'claude-opus-4.8': { reasoning: true, vision: true },
+  'claude-opus-4.7': { reasoning: true, vision: true },
+  'claude-opus-4.6': { reasoning: true, vision: true },
+  'claude-opus-4.5': { reasoning: true, vision: true },
+  'claude-haiku-4.5': { reasoning: true, vision: true },
+  'gemini-2.5-pro': { reasoning: true, vision: true },
+  'gpt-4.1': { vision: true },
   // OpenRouter — OpenAI
   'openai/gpt-5.5-pro': { reasoning: true, vision: true },
   'openai/gpt-5.5': { reasoning: true, vision: true },
@@ -249,8 +262,9 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'openai/gpt-5.4-mini': { reasoning: true, vision: true },
   'openai/gpt-5.4-nano': { reasoning: true, vision: true },
   'openai/gpt-5.3-codex': { reasoning: true, vision: true },
-  'openai/gpt-5.3-chat': { reasoning: true, vision: true },
-  'openai/gpt-5.2-chat': { reasoning: true, vision: true },
+  // gpt-5.3-chat / gpt-5.2-chat are non-reasoning chat models via OpenRouter (models.dev) — vision only.
+  'openai/gpt-5.3-chat': { vision: true },
+  'openai/gpt-5.2-chat': { vision: true },
   'openai/gpt-5': { reasoning: true, vision: true },
   'openai/gpt-5-mini': { reasoning: true, vision: true },
   'openai/gpt-5-nano': { reasoning: true, vision: true },
@@ -349,73 +363,93 @@ interface ReasoningEffortConfig {
 
 /** Per-model reasoning effort / variant support across all providers. */
 export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
-  // ── OpenAI (direct) ──
-  'gpt-5.5':             { levels: ['minimal', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
-  'gpt-5.5-pro':         { levels: ['high', 'xhigh', 'max'], default: 'high' },
-  'gpt-5.4':             { levels: ['minimal', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
-  'gpt-5.4-pro':         { levels: ['high', 'xhigh'], default: 'high' },
-  'gpt-5.4-mini':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
-  'gpt-5.4-nano':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
-  'gpt-5.3-codex':       { levels: ['low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  // ── OpenAI (direct) ── (effort values per models.dev: 5.4/5.5 tiers use 'none', the 5.0 tier uses 'minimal')
+  'gpt-5.5':             { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'gpt-5.5-pro':         { levels: ['medium', 'high', 'xhigh'], default: 'high' },
+  'gpt-5.4':             { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'gpt-5.4-pro':         { levels: ['medium', 'high', 'xhigh'], default: 'high' },
+  'gpt-5.4-mini':        { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'gpt-5.4-nano':        { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'low' },
+  'gpt-5.3-codex':       { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
   'gpt-5':               { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
   'gpt-5-mini':          { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
   'gpt-5-nano':          { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
 
-  // ── Anthropic (direct) ──
-  // Claude 4.8 / 4.7 / 4.6 — adaptive thinking with effort levels
-  'claude-opus-4-8':     { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
-  'claude-opus-4-7':     { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
+  // ── Anthropic (direct) ── (effort values per models.dev. Opus 4.5–4.8 expose an effort
+  // enum; 4.5-era Sonnet/Haiku and the 4.0/4.1 models reason via budget_tokens only — no
+  // effort enum, so they keep the reasoning badge but get no effort selector.)
+  'claude-opus-4-8':     { levels: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },
+  'claude-opus-4-7':     { levels: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },
   'claude-opus-4-6':     { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
-  'claude-sonnet-4-6':   { levels: ['low', 'medium', 'high'], default: 'high' },
-  // Older Claude — manual budget_tokens, only high/max variants in OpenCode
-  'claude-opus-4-5':     { levels: ['high', 'max'], default: 'high' },
-  'claude-sonnet-4-5':   { levels: ['high', 'max'], default: 'high' },
-  'claude-haiku-4-5':    { levels: ['high', 'max'], default: 'high' },
-  'claude-opus-4-1':     { levels: ['high', 'max'], default: 'high' },
-  'claude-opus-4-0':     { levels: ['high', 'max'], default: 'high' },
-  'claude-sonnet-4-0':   { levels: ['high', 'max'], default: 'high' },
+  'claude-sonnet-4-6':   { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
+  'claude-opus-4-5':     { levels: ['low', 'medium', 'high'], default: 'high' },
 
-  // ── Google (direct) ──
+  // ── xAI (direct) ── (grok-4.20-multi-agent: effort maps to agent count. grok-4 / grok-4.20 /
+  // grok-build-0.1 / grok-3-mini have no effort enum in the catalog → no selector.)
+  'grok-4.3':                  { levels: ['none', 'low', 'medium', 'high'], default: 'high' },
+  'grok-4.20-multi-agent':     { levels: ['low', 'medium', 'high', 'xhigh'], default: 'low' },
+
+  // ── Google (direct) ── (effort values from models.dev: flash tiers accept 'minimal', pro does not)
   'gemini-3.5-flash':              { levels: ['minimal', 'low', 'medium', 'high'], default: 'high' },
   'gemini-3.1-pro-preview':        { levels: ['low', 'medium', 'high'], default: 'high' },
   'gemini-3-flash-preview':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'high' },
   'gemini-3.1-flash-lite':         { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
 
-  // ── OpenRouter — OpenAI ──
-  'openai/gpt-5.5-pro':       { levels: ['high', 'xhigh', 'max'], default: 'high' },
-  'openai/gpt-5.5':           { levels: ['minimal', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
-  'openai/gpt-5.4-pro':       { levels: ['high', 'xhigh'], default: 'high' },
-  'openai/gpt-5.4':           { levels: ['minimal', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
-  'openai/gpt-5.4-mini':      { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
-  'openai/gpt-5.4-nano':      { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
+  // ── OpenRouter — OpenAI ── (gpt-5.3-chat / gpt-5.2-chat are non-reasoning via OpenRouter → no effort)
+  'openai/gpt-5.5-pro':       { levels: ['medium', 'high', 'xhigh'], default: 'high' },
+  'openai/gpt-5.5':           { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'openai/gpt-5.4-pro':       { levels: ['medium', 'high', 'xhigh'], default: 'high' },
+  'openai/gpt-5.4':           { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'openai/gpt-5.4-mini':      { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'openai/gpt-5.4-nano':      { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'low' },
   'openai/gpt-5.3-codex':     { levels: ['low', 'medium', 'high', 'xhigh'], default: 'medium' },
-  'openai/gpt-5.3-chat':      { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'none' },
-  'openai/gpt-5.2-chat':      { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'none' },
   'openai/gpt-5':             { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
   'openai/gpt-5-mini':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'medium' },
   'openai/gpt-5-nano':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
 
-  // ── OpenRouter — Anthropic ──
-  'anthropic/claude-opus-4.8':      { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
-  'anthropic/claude-opus-4.8-fast': { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
-  'anthropic/claude-opus-4.7':      { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
-  'anthropic/claude-opus-4.7-fast': { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
-  'anthropic/claude-sonnet-4.6': { levels: ['low', 'medium', 'high'], default: 'high' },
+  // ── OpenRouter — Anthropic ── (claude-sonnet-4.5 / claude-haiku-4.5 reason via budget_tokens only → no effort)
+  'anthropic/claude-opus-4.8':      { levels: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },
+  'anthropic/claude-opus-4.8-fast': { levels: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },
+  'anthropic/claude-opus-4.7':      { levels: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },
+  'anthropic/claude-opus-4.7-fast': { levels: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },
+  'anthropic/claude-sonnet-4.6': { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
   'anthropic/claude-opus-4.6':   { levels: ['low', 'medium', 'high', 'max'], default: 'high' },
-  'anthropic/claude-opus-4.5':   { levels: ['high', 'max'], default: 'high' },
-  'anthropic/claude-haiku-4.5':  { levels: ['high', 'max'], default: 'high' },
-  'anthropic/claude-sonnet-4.5': { levels: ['high', 'max'], default: 'high' },
+  'anthropic/claude-opus-4.5':   { levels: ['low', 'medium', 'high'], default: 'high' },
 
   // ── OpenRouter — Google ──
   'google/gemini-3.5-flash':              { levels: ['minimal', 'low', 'medium', 'high'], default: 'high' },
   'google/gemini-3.1-pro-preview':        { levels: ['low', 'medium', 'high'], default: 'high' },
   'google/gemini-3-flash-preview':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'high' },
   'google/gemini-3.1-flash-lite':         { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
+
+  // ── OpenRouter — xAI ── (only grok-4.3 + grok-4.20-multi-agent expose an effort enum via OpenRouter)
+  'x-ai/grok-4.3':              { levels: ['none', 'low', 'medium', 'high'], default: 'high' },
+  'x-ai/grok-4.20-multi-agent': { levels: ['low', 'high'], default: 'low' },
 };
 
 /** Returns reasoning effort config for a model, or null if not supported. */
 export const getReasoningEfforts = (model: string): ReasoningEffortConfig | null =>
   MODEL_REASONING_EFFORTS[model] ?? null;
+
+const VALID_EFFORTS = Object.keys(REASONING_EFFORT_LABELS) as ReasoningEffort[];
+
+/** Picks a default from a dynamic level list — flagship convention prefers 'high'. */
+const pickEffortDefault = (levels: ReasoningEffort[]): ReasoningEffort =>
+  (['high', 'medium', 'low'] as ReasoningEffort[]).find((effort) => levels.includes(effort)) ?? levels[0];
+
+// Dynamic providers (opencode Zen/Go, GitHub Copilot) ship their effort levels
+// per model from the backend (models.dev); static/cloud models fall back to the
+// MODEL_REASONING_EFFORTS map keyed by model id.
+export const resolveReasoningEfforts = (
+  dynamicLevels: string[] | undefined,
+  model: string,
+): ReasoningEffortConfig | null => {
+  if (dynamicLevels?.length) {
+    const levels = dynamicLevels.filter((effort): effort is ReasoningEffort => VALID_EFFORTS.includes(effort as ReasoningEffort));
+    if (levels.length) return { levels, default: pickEffortDefault(levels) };
+  }
+  return getReasoningEfforts(model);
+};
 
 /** Returns the opacity class for the brain icon based on effort level. */
 export const getEffortOpacity = (effort: ReasoningEffort): number => {

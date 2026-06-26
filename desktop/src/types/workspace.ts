@@ -447,6 +447,8 @@ export interface ProviderStatus {
   models?: string[];
   /** Detected per-model capabilities (Ollama /api/show) — local providers only. */
   modelCapabilities?: Record<string, { tools: boolean; vision: boolean; thinking: boolean; audio: boolean }>;
+  /** Per-model reasoning-effort levels from models.dev — dynamic providers (opencode Zen/Go, Copilot). */
+  modelEffortLevels?: Record<string, string[]>;
   /** Authorized via a connected OAuth subscription (ChatGPT / Copilot / Grok). */
   hasSubscription?: boolean;
   /** opencode Zen: the subset of `models` that are free (cost-0) — usable keyless. */
