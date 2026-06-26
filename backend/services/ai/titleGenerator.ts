@@ -4,8 +4,6 @@
 import { callLLM } from './llmClient.js';
 import { getProviderKey } from '../storage/apiKeys.js';
 import { getLocalEndpoint } from '../storage/localEndpoints.js';
-import { getConnectedSubscriptionIds } from '../storage/subscriptions.js';
-import { getAnySessionWithClient } from '../session/sessionManager.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('TITLE');
@@ -120,72 +118,41 @@ const normalizeGeneratedTitle = (generatedTitle: string | null): string => {
   return windowedTitle;
 };
 
-// ── Subscription fallback ──
-// A subscription token can't be used by the direct llmClient call (it isn't an
-// API key and targets a different backend), so when the user has ONLY a sub we
-// generate the title through opencode — the one place that holds the token and
-// knows how to call it. Cheap-model preference for the entitled catalog:
-const CHEAP_MODEL_HINT = /mini|nano|flash|lite|fast|haiku|small/i;
+// ── Keyless fallback (no LLM call) ──
+// Subscriptions (ChatGPT/Copilot/Grok) and opencode Zen/Go/free have no API key
+// for a direct llmClient title call. Routing the title prompt through opencode
+// used to work but leaked the throwaway session's events into the live chat
+// (the chat listener consumes the server's GLOBAL event stream). So for keyless
+// chats we don't call any model — we derive a plain title from the user's own
+// first message. Instant, free, and nothing touches opencode.
+//
+// No ellipsis: the frontend visually fades long titles, so we cap by words/chars
+// at a word boundary and let it handle the truncation mask.
+const TRUNCATE_MAX_WORDS = 6;
+const TRUNCATE_MAX_CHARS = 50;
 
-const pickCheapModel = (models: string[]): string | null => {
-  if (models.length === 0) return null;
-  return models.find((m) => CHEAP_MODEL_HINT.test(m)) ?? models[0];
-};
+const deriveTitleFromMessage = (userMessage: string): string => {
+  const firstLine = (userMessage || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .find(Boolean) || '';
 
-// Returns a raw (un-normalized) title via the user's connected subscription, or
-// null if unavailable. Best-effort: any failure degrades to the default title.
-const generateTitleViaSubscription = async (
-  userMessage: string,
-  username?: string,
-): Promise<string | null> => {
-  const subs = getConnectedSubscriptionIds(username);
-  if (subs.length === 0) return null;
+  // Image-only / empty first turn (chat.ts passes a "[Uploaded N image(s)]"
+  // placeholder when there's no text) — nothing meaningful to title from.
+  if (!firstLine || /^\[uploaded\b.*image/i.test(firstLine)) return DEFAULT_TITLE;
 
-  const client = getAnySessionWithClient()?.client;
-  if (!client) return null;
-
-  try {
-    // Find the cheapest entitled model among the connected sub providers.
-    const provResp: any = await (client as any).config.providers();
-    const provData = provResp?.data ?? provResp;
-    const list = Array.isArray(provData?.providers) ? provData.providers
-      : (Array.isArray(provData) ? provData : []);
-    let chosen: { provider: string; model: string } | null = null;
-    for (const providerId of subs) {
-      const entry = list.find((p: any) => p?.id === providerId);
-      const model = entry?.models ? pickCheapModel(Object.keys(entry.models)) : null;
-      if (model) { chosen = { provider: providerId, model }; break; }
-    }
-    if (!chosen) return null;
-
-    // Throwaway session so the title prompt never pollutes a real chat thread.
-    const createResp: any = await client.session.create({ body: { title: 'title-gen' } });
-    const tempId = (createResp?.data ?? createResp)?.id;
-    if (!tempId) return null;
-
-    try {
-      const promptResp: any = await client.session.prompt({
-        path: { id: tempId },
-        body: {
-          parts: [{ type: 'text', text: userMessage }],
-          model: { providerID: chosen.provider, modelID: chosen.model },
-          system: TITLE_PROMPT,        // title instructions as the system prompt
-          tools: { '*': false },       // pure completion — never run tools
-        },
-      });
-      const data = promptResp?.data ?? promptResp;
-      const parts = data?.parts ?? data?.message?.parts ?? [];
-      const text = Array.isArray(parts)
-        ? parts.filter((p: any) => p?.type === 'text').map((p: any) => p.text || '').join('').trim()
-        : '';
-      return text || null;
-    } finally {
-      try { await (client as any).session.delete({ path: { id: tempId } }); } catch { /* best effort */ }
-    }
-  } catch (err) {
-    log.warn(`Subscription title-gen failed: ${(err as Error)?.message || err}`);
-    return null;
+  const words = firstLine.split(/\s+/);
+  let title = '';
+  for (let i = 0; i < words.length && i < TRUNCATE_MAX_WORDS; i++) {
+    const next = title ? `${title} ${words[i]}` : words[i];
+    if (next.length > TRUNCATE_MAX_CHARS) break;
+    title = next;
   }
+  // A single first word longer than the char cap — hard-slice so we still
+  // return something rather than an empty string.
+  if (!title) title = firstLine.slice(0, TRUNCATE_MAX_CHARS).trim();
+
+  return title.charAt(0).toUpperCase() + title.slice(1);
 };
 
 export const generateTitle = async (
@@ -215,15 +182,13 @@ export const generateTitle = async (
       }
     }
 
-    // No API-key provider produced a title — fall back to a connected
-    // subscription (ChatGPT / Copilot / Grok) via opencode. Covers sub-only users.
+    // No API-key (or local) title — keyless chat (subscriptions / opencode
+    // Zen/Go/free). Don't route a title prompt through opencode (it leaks into
+    // the chat); derive a plain title from the user's first message instead.
     if (!generatedTitle) {
-      generatedTitle = await generateTitleViaSubscription(userMessage, username);
-    }
-
-    if (!generatedTitle) {
-      log.warn('No provider available for title generation');
-      return DEFAULT_TITLE;
+      const derived = deriveTitleFromMessage(userMessage);
+      log.info(`Title (from message): "${derived}"`);
+      return derived;
     }
 
     const title = normalizeGeneratedTitle(generatedTitle);
