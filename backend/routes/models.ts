@@ -14,10 +14,52 @@ import { claimBootSession, stopSession, getAnySessionWithClient } from '../servi
 import { performStart } from './sessions/startSession.js';
 import { listLocalEndpoints } from '../services/storage/localEndpoints.js';
 import { getConnectedSubscriptionIds, isSubscriptionConnected, getSubscriptionModels } from '../services/storage/subscriptions.js';
+import { safeReadJSON, safeWriteJSON } from '../services/storage/storage.js';
+import { getUserPaths } from '../config.js';
 import { globalState } from '../state.js';
 import { createLogger } from '../utils/logger.js';
+import path from 'path';
 
 const log = createLogger('MODELS');
+
+// ── opencode catalog cache (PER-USER) ──
+// The opencode Zen/Go catalog can ONLY be read from a warm session
+// (fetchOpencodeCatalog needs a running client). On a cold app start the
+// provider list is fetched before the boot server is queryable, so opencode
+// comes back empty and the picker loses Zen/Go + the selector icon until
+// something re-fetches after warmup. We persist the last good catalog to disk
+// and serve it whenever the live fetch can't run — so returning users get the
+// full Zen/Go immediately, no race.
+//
+// Scoped PER-USER: the catalog the picker shows reflects that user's key state
+// (keyed → full Zen/Go; keyless → free only). A shared/global cache would leak
+// one user's full catalog to a keyless user on the same machine (and vice
+// versa). Each user's cache self-corrects on their next warm fetch.
+type OpencodeCatalog = Record<string, { models: string[]; free: string[] }>;
+const catalogMemCache = new Map<string, OpencodeCatalog>();
+const catalogCachePath = (username: string): string =>
+  path.join(getUserPaths(username).userDir, 'opencode-catalog.json');
+
+const readCatalogCache = (username?: string): OpencodeCatalog | null => {
+  if (!username) return null;
+  const cached = catalogMemCache.get(username);
+  if (cached) return cached;
+  const disk = safeReadJSON<OpencodeCatalog | null>(catalogCachePath(username), null);
+  if (disk && Object.keys(disk).length > 0) {
+    catalogMemCache.set(username, disk);
+    return disk;
+  }
+  return null;
+};
+
+const writeCatalogCache = (username: string | undefined, catalog: OpencodeCatalog): void => {
+  if (!username) return;
+  const json = JSON.stringify(catalog);
+  if (JSON.stringify(catalogMemCache.get(username)) === json) return; // unchanged
+  catalogMemCache.set(username, catalog);
+  try { safeWriteJSON(catalogCachePath(username), catalog); }
+  catch (err) { log.warn(`Could not persist opencode catalog cache: ${(err as Error)?.message || err}`); }
+};
 
 // ── Timing ──
 const VALIDATION_TIMEOUT_MS = 10_000;
@@ -181,14 +223,16 @@ const fetchLiveModelsByProvider = async (): Promise<Record<string, string[]>> =>
 // plus the opencode-go provider. We mirror that live list and flag free models by
 // cost (input===0 && output===0) so the picker can split Free/Paid sections and
 // offer the keyless free models even with no key saved.
-const fetchOpencodeCatalog = async (): Promise<Record<string, { models: string[]; free: string[] }>> => {
+const fetchOpencodeCatalog = async (username?: string): Promise<OpencodeCatalog> => {
   const session = getAnySessionWithClient();
-  if (!session?.client) return {};
+  // No warm session (e.g. cold start) — serve the last good catalog from cache
+  // so the picker still gets the full Zen/Go instead of losing it to the race.
+  if (!session?.client) return readCatalogCache(username) ?? {};
   try {
     const resp: any = await (session.client as any).config.providers();
     const data = resp?.data ?? resp;
     const list = Array.isArray(data?.providers) ? data.providers : (Array.isArray(data) ? data : []);
-    const out: Record<string, { models: string[]; free: string[] }> = {};
+    const out: OpencodeCatalog = {};
     for (const p of list) {
       if ((p?.id === 'opencode' || p?.id === 'opencode-go') && p?.models) {
         const models = Object.keys(p.models);
@@ -199,10 +243,12 @@ const fetchOpencodeCatalog = async (): Promise<Record<string, { models: string[]
         out[p.id] = { models, free };
       }
     }
+    // Persist the last good catalog so the next cold start serves it instantly.
+    if (Object.keys(out).length > 0) writeCatalogCache(username, out);
     return out;
   } catch (err) {
     log.warn(`Could not fetch opencode catalog: ${(err as Error)?.message || err}`);
-    return {};
+    return readCatalogCache(username) ?? {};
   }
 };
 
@@ -278,7 +324,7 @@ export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyRepl
   // catalog reports (free cost-0 models are listed + usable keyless; the full
   // catalog + the opencode-go provider appear once a key is saved). freeModels
   // lets the picker show a "Free" section and an always-available free group.
-  const opencodeCatalog = await fetchOpencodeCatalog();
+  const opencodeCatalog = await fetchOpencodeCatalog(username);
   // .some(id===) alone is wrong: getStoredProviders lists ALL valid providers
   // (each with a hasKey flag), so opencode is always present — must check hasKey,
   // else the Keys card shows a phantom masked key + "Connected" with nothing saved.
