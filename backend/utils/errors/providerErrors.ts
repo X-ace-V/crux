@@ -33,13 +33,23 @@ const PATTERN_MAP: [RegExp, string][] = [
 ];
 
 export const classifyProviderError = (info: ProviderErrorInfo): string => {
+  const text = `${info.name || ''} ${info.message}`;
+
+  // opencode Zen/Go: a paid model with no billing returns a CreditsError
+  // ("No payment method. Add a payment method here: <billing url>"). It can
+  // arrive with a 401/403 that STATUS_MAP would mislabel as an invalid key, so
+  // detect it FIRST and route to the dedicated payment code (its real message,
+  // with the billing link, is shown to the user verbatim).
+  if (/CreditsError|payment method|out of credits|no credits|add a payment/i.test(text)) {
+    return PROVIDER.PAYMENT_REQUIRED;
+  }
+
   // Fast: status code lookup
   if (info.statusCode && STATUS_MAP[info.statusCode]) {
     return STATUS_MAP[info.statusCode];
   }
 
   // Pattern matching on message + error name
-  const text = `${info.name || ''} ${info.message}`;
   for (const [pattern, code] of PATTERN_MAP) {
     if (pattern.test(text)) return code;
   }

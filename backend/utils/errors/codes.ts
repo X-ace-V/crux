@@ -22,6 +22,10 @@ export const PROVIDER = {
   CONTENT_FILTERED: 'CONTENT_FILTERED',
   OVERLOADED: 'PROVIDER_OVERLOADED',
   ERROR: 'PROVIDER_ERROR',
+  // opencode Zen/Go: a paid model with no billing returns a CreditsError
+  // ("No payment method. Add a payment method here: <billing url>"). Distinct
+  // from a key problem — the user needs to add billing, not fix a key.
+  PAYMENT_REQUIRED: 'PAYMENT_REQUIRED',
   // Backend watchdog fired — the SDK never surfaced events for this prompt
   // (typically because the provider SDK is silently retrying an exhausted
   // key or rate limit). Distinct from OVERLOADED because retrying probably
