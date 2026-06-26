@@ -520,6 +520,16 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
   const handleClosePlusMenu = useCallback(() => setIsWorkspacePlusMenuOpen(false), []);
   const handleCloseModelMenu = useCallback(() => setIsModelMenuOpen(false), []);
+  // Toggle the model menu, and re-fetch providers on OPEN. The opencode Zen/Go
+  // catalog needs a warm session; on a cold start the initial fetch can miss it,
+  // leaving the menu without Zen/Go. Refreshing as the user opens the menu picks
+  // up the now-warm catalog so it self-heals without a settings detour.
+  const openModelMenu = useCallback(() => {
+    setIsModelMenuOpen((prev) => {
+      if (!prev) workspaceContext?.refreshProviders?.();
+      return !prev;
+    });
+  }, [workspaceContext]);
   const handlePlusMenuUpload = useCallback(() => {
     fileInputRef.current?.click();
     setIsWorkspacePlusMenuOpen(false);
@@ -884,14 +894,21 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
               {selectedModel && selectedModelHasKey ? (
                 <div className="relative group">
                   <button
-                    onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
+                    onClick={() => openModelMenu()}
                     className="flex items-center justify-center w-10 h-10 rounded-full cursor-pointer transition-opacity duration-200 hover:opacity-70"
                     title={displayModelName(selectedModel.modelName)}
                   >
                     <img
                       src={(() => {
                         const provider = [...MODEL_PROVIDERS, ...localProviders].find(p => p.id === selectedModel.providerId);
-                        return isDark ? provider?.darkIcon : provider?.lightIcon;
+                        const icon = isDark ? provider?.darkIcon : provider?.lightIcon;
+                        // The opencode groups may not be built yet on a cold start
+                        // (catalog still loading) — fall back to the bundled icon so
+                        // the selector never shows a broken image.
+                        if (!icon && selectedModel.providerId.startsWith('opencode')) {
+                          return isDark ? OpencodeBlack : OpencodeWhite;
+                        }
+                        return icon;
                       })()}
                       alt={selectedModel.modelName}
                       className="w-5 h-5"
@@ -900,7 +917,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                 </div>
               ) : (
                 <button
-                  onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
+                  onClick={() => openModelMenu()}
                   className="
                   w-10 h-10 rounded-full flex items-center justify-center
                   transition-colors duration-200 cursor-pointer
