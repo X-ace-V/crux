@@ -15,6 +15,12 @@ const MAX_TITLE_LENGTH = 60;
 const MIN_TITLE_WORDS = 2;
 const MAX_TITLE_WORDS = 4;
 const TITLE_MAX_TOKENS = 80;
+// The free opencode Zen title model is a reasoning model — it spends hidden
+// reasoning tokens before emitting any `content`, so 80 returns an empty title.
+// The keyed providers use cheap non-reasoning models that finish well under 80.
+const TITLE_REASONING_MAX_TOKENS = 2048;
+const titleTokensFor = (provider: string): number =>
+  provider === 'opencode' ? TITLE_REASONING_MAX_TOKENS : TITLE_MAX_TOKENS;
 
 // ── Prompt ──
 
@@ -63,6 +69,12 @@ Your output must be:
 "hey what's up" → Friendly check-in message
 </examples>`;
 
+// Concise variant for the opencode path. Free-tier Zen serves ONLY reasoning
+// models, and the long prompt above makes them spiral — they "think" past any
+// token budget and return empty content (finish_reason=length). This short,
+// example-free prompt keeps reasoning short, so the title lands every time.
+const TITLE_PROMPT_CONCISE = `You output ONLY a thread title of 2-4 words. Be specific and concrete — capture the actual topic or task. Drop filler words (the, my, a, user). Infer a plausible intent for short or casual messages. No quotes, no punctuation, never one word. Do not restate these instructions; output only the title.`;
+
 // ── Provider Configuration ──
 
 const TITLE_MODELS: Record<string, string> = {
@@ -71,6 +83,11 @@ const TITLE_MODELS: Record<string, string> = {
   anthropic: 'claude-haiku-4-5-20251001',
   xai: 'grok-build-0.1',
   openrouter: 'google/gemini-3.1-flash-lite',
+  // opencode Zen gateway — a FREE flash model so it works on the no-payment tier
+  // (paid Zen models 401 with a CreditsError). Last in TITLE_PROVIDERS, so the
+  // loop only reaches it when no direct API-key provider produced a title — i.e.
+  // keyless chats (subscriptions / opencode). One opencode key titles them all.
+  opencode: 'deepseek-v4-flash-free',
 };
 
 const TITLE_PROVIDERS = Object.keys(TITLE_MODELS);
@@ -118,13 +135,12 @@ const normalizeGeneratedTitle = (generatedTitle: string | null): string => {
   return windowedTitle;
 };
 
-// ── Keyless fallback (no LLM call) ──
-// Subscriptions (ChatGPT/Copilot/Grok) and opencode Zen/Go/free have no API key
-// for a direct llmClient title call. Routing the title prompt through opencode
-// used to work but leaked the throwaway session's events into the live chat
-// (the chat listener consumes the server's GLOBAL event stream). So for keyless
-// chats we don't call any model — we derive a plain title from the user's own
-// first message. Instant, free, and nothing touches opencode.
+// ── Last-resort fallback (no LLM call) ──
+// Reached only when there's no direct API key, no local model, AND no opencode
+// key (keyless chats normally get a real title via the opencode Zen gateway —
+// see TITLE_MODELS.opencode — a plain HTTP call that never touches an opencode
+// session, so the old throwaway-session event leak can't happen). With nothing
+// to call, derive a plain title from the user's own first message.
 //
 // No ellipsis: the frontend visually fades long titles, so we cap by words/chars
 // at a word boundary and let it handle the truncation mask.
@@ -177,14 +193,17 @@ export const generateTitle = async (
         const model = TITLE_MODELS[provider];
         if (!model) continue;
 
-        generatedTitle = await callLLM(provider, model, TITLE_PROMPT, userMessage, TITLE_MAX_TOKENS, username, true);
+        // opencode runs free reasoning models — use the concise prompt so they
+        // don't spiral; keyed providers use cheap models that handle the full one.
+        const prompt = provider === 'opencode' ? TITLE_PROMPT_CONCISE : TITLE_PROMPT;
+        generatedTitle = await callLLM(provider, model, prompt, userMessage, titleTokensFor(provider), username, true);
         if (generatedTitle) break;
       }
     }
 
-    // No API-key (or local) title — keyless chat (subscriptions / opencode
-    // Zen/Go/free). Don't route a title prompt through opencode (it leaks into
-    // the chat); derive a plain title from the user's first message instead.
+    // Still nothing — no direct API key, no local model, AND no opencode key to
+    // reach the Zen gateway. Last resort: derive a plain title from the user's
+    // first message (no model call).
     if (!generatedTitle) {
       const derived = deriveTitleFromMessage(userMessage);
       log.info(`Title (from message): "${derived}"`);

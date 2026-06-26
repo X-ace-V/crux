@@ -26,6 +26,10 @@ export const PROVIDER_ENDPOINTS: Record<string, string> = {
   anthropic: 'https://api.anthropic.com/v1/messages',
   xai: 'https://api.x.ai/v1/chat/completions',
   openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+  // opencode Zen — OpenAI-compatible gateway, authed with the stored opencode key
+  // (one key covers Zen + Go). Lets keyless chats (subscriptions, opencode) get a
+  // real generated title without an API key for one of the direct providers.
+  opencode: 'https://opencode.ai/zen/v1/chat/completions',
 };
 
 // Cheap fallback models used only when a caller does NOT pin an exact model
