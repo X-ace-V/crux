@@ -335,7 +335,10 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   // provider-with-key, which looks like a bug from the UI side.
   const liveCustomProviders: ModelProvider[] | undefined = useMemo(() => {
     if (!liveActive) return undefined;
-    const keyedSet = new Set(availableProviders?.filter((p) => p.hasKey).map((p) => p.id) ?? []);
+    // Only real API-key providers — Live Assist dispatches direct HTTP with the key,
+    // so subscriptions (OAuth, no usable key here) are excluded. A sub carries
+    // hasKey=true too, hence the explicit !hasSubscription guard (mirrors the chat menu).
+    const keyedSet = new Set(availableProviders?.filter((p) => p.hasKey && !p.hasSubscription).map((p) => p.id) ?? []);
     // The keyed cloud providers (Google/OpenAI/xAI/Anthropic/OpenRouter), static lists.
     // opencode is excluded here — it's keyless + dynamic, built from the live catalog below.
     const keyedGroups = (Object.keys(LIVE_ASSIST_AVAILABLE_MODELS) as LiveAssistProviderId[])
