@@ -235,8 +235,8 @@ const OverlaySettingsBar = ({
             title={
               !modelHasVision
                 ? (isScreenViewing
-                    ? 'Selected model has no vision — switch to a vision model or stop screen viewing'
-                    : "Selected model has no vision — switch to a vision model to use screen viewing")
+                    ? 'Selected model has no vision - switch to a vision model or stop screen viewing'
+                    : "Selected model has no vision - switch to a vision model to use screen viewing")
                 : isScreenViewing ? 'Stop screen viewing' : 'Start screen viewing'
             }
             style={(!modelHasVision && !isScreenViewing) ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}

@@ -43,7 +43,7 @@ function ServiceUnavailableScreen({ onRetry }: { onRetry: () => void }) {
         We can't reach our servers right now
       </h1>
       <p className="text-sm font-family-satoshi text-[#525252] dark:text-dark-text-secondary max-w-sm">
-        This is usually temporary. We'll reconnect automatically — or you can try again.
+        This is usually temporary. We'll reconnect automatically - or you can try again.
       </p>
       <button
         type="button"
