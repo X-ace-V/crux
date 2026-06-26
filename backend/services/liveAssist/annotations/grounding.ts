@@ -11,14 +11,13 @@
 //      in that exact dialect is dramatically more accurate than a made-up
 //      schema. Other providers get a generic [x, y, w, h] format.
 //   3. A zoom refinement pass: small targets get their coarse box cropped
-//      out of the full-res frame (jpeg-js, pure JS) and re-grounded inside
-//      the crop, then mapped back — coarse finds the neighborhood, the
-//      zoom pass nails the pixels.
+//      out of the full-res frame (sharp/libvips, off the event loop) and
+//      re-grounded inside the crop, then mapped back — coarse finds the
+//      neighborhood, the zoom pass nails the pixels.
 //
 // All calls reuse the live-assist streaming adapters via systemPromptOverride
 // and rawUserText, so whichever provider the user keyed in does the work.
 
-import jpeg from 'jpeg-js';
 import sharp from 'sharp';
 import { streamHint } from '../llm/index.js';
 import type { ResolvedProvider } from '../llm/index.js';
@@ -292,91 +291,70 @@ const addUsage = (a: LlmUsage | null, b: LlmUsage | null): LlmUsage | null => {
   return { inputTokens: a.inputTokens + b.inputTokens, outputTokens: a.outputTokens + b.outputTokens };
 };
 
-// ── zoom refinement (jpeg-js crop) ───────────────────────────────────────────
+// ── zoom refinement (sharp crop — native, runs off the event loop) ────────────
 
-interface DecodedImage {
-  data: Uint8Array;
+interface FrameDims {
   width: number;
   height: number;
 }
 
-const decodeFrame = (jpegBase64: string): DecodedImage | null => {
-  try {
-    const buf = Buffer.from(jpegBase64, 'base64');
-    const img = jpeg.decode(buf, { useTArray: true, maxMemoryUsageInMB: 512 });
-    return { data: img.data, width: img.width, height: img.height };
-  } catch (err) {
-    log.warn('frame decode for refinement failed', err);
-    return null;
-  }
-};
-
-interface CropResult {
-  jpegBase64: string;
-  /** Crop origin + size in source-image pixels (for mapping back). */
-  rect: { x: number; y: number; w: number; h: number };
+/** Crop origin + size in source-image pixels, for mapping the result back. */
+interface CropRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 
-/** Cut a padded region around a coarse box out of the decoded frame. */
-const cropAround = (img: DecodedImage, coarse: NormBox): CropResult | null => {
-  try {
-    const bx = (coarse[0] / 1000) * img.width;
-    const by = (coarse[1] / 1000) * img.height;
-    const bw = (coarse[2] / 1000) * img.width;
-    const bh = (coarse[3] / 1000) * img.height;
-    // 3× the coarse box, with a floor so tiny icons still get real context.
-    const cw = Math.min(img.width, Math.max(bw * 3, 380));
-    const ch = Math.min(img.height, Math.max(bh * 3, 300));
-    const cx = Math.round(Math.min(Math.max(bx + bw / 2 - cw / 2, 0), img.width - cw));
-    const cy = Math.round(Math.min(Math.max(by + bh / 2 - ch / 2, 0), img.height - ch));
-    const w = Math.round(cw);
-    const h = Math.round(ch);
-
-    const out = new Uint8Array(w * h * 4);
-    for (let row = 0; row < h; row++) {
-      const srcStart = ((cy + row) * img.width + cx) * 4;
-      out.set(img.data.subarray(srcStart, srcStart + w * 4), row * w * 4);
-    }
-    const encoded = jpeg.encode({ data: out, width: w, height: h }, 85);
-    return {
-      jpegBase64: Buffer.from(encoded.data).toString('base64'),
-      rect: { x: cx, y: cy, w, h },
-    };
-  } catch (err) {
-    log.warn('crop failed', err);
-    return null;
-  }
+/** Padded region around a coarse box (3× its size, floored so tiny icons keep
+ *  context), in source pixels. */
+const cropRectAround = (dims: FrameDims, coarse: NormBox): CropRect => {
+  const boxX = (coarse[0] / 1000) * dims.width;
+  const boxY = (coarse[1] / 1000) * dims.height;
+  const boxW = (coarse[2] / 1000) * dims.width;
+  const boxH = (coarse[3] / 1000) * dims.height;
+  const cropW = Math.min(dims.width, Math.max(boxW * 3, 380));
+  const cropH = Math.min(dims.height, Math.max(boxH * 3, 300));
+  const left = Math.round(Math.min(Math.max(boxX + boxW / 2 - cropW / 2, 0), dims.width - cropW));
+  const top = Math.round(Math.min(Math.max(boxY + boxH / 2 - cropH / 2, 0), dims.height - cropH));
+  return { left, top, width: Math.round(cropW), height: Math.round(cropH) };
 };
 
 /** Map a box normalized to the crop back into the full frame's 0-1000 space. */
-const mapCropBoxToFrame = (
-  cropBox: NormBox,
-  rect: CropResult['rect'],
-  img: DecodedImage,
-): NormBox | null => {
-  const px = rect.x + (cropBox[0] / 1000) * rect.w;
-  const py = rect.y + (cropBox[1] / 1000) * rect.h;
-  const pw = (cropBox[2] / 1000) * rect.w;
-  const ph = (cropBox[3] / 1000) * rect.h;
+const mapCropBoxToFrame = (cropBox: NormBox, rect: CropRect, dims: FrameDims): NormBox | null => {
+  const px = rect.left + (cropBox[0] / 1000) * rect.width;
+  const py = rect.top + (cropBox[1] / 1000) * rect.height;
+  const pw = (cropBox[2] / 1000) * rect.width;
+  const ph = (cropBox[3] / 1000) * rect.height;
   return clampBox(
-    (px / img.width) * 1000,
-    (py / img.height) * 1000,
-    (pw / img.width) * 1000,
-    (ph / img.height) * 1000,
+    (px / dims.width) * 1000,
+    (py / dims.height) * 1000,
+    (pw / dims.width) * 1000,
+    (ph / dims.height) * 1000,
   );
 };
 
 const refineOne = async (
   resolved: ResolvedProvider,
-  img: DecodedImage,
+  frameBuffer: Buffer,
+  dims: FrameDims,
   target: GroundTarget,
   coarse: NormBox,
 ): Promise<{ box: NormBox | null; usage: LlmUsage | null }> => {
-  const crop = cropAround(img, coarse);
-  if (!crop) return { box: null, usage: null };
+  const rect = cropRectAround(dims, coarse);
+  let cropJpegBase64: string;
+  try {
+    // extract+encode is native (libvips) and runs on sharp's own thread pool,
+    // so cropping the full-res frame never stalls the response stream's loop.
+    const cropped = await sharp(frameBuffer).extract(rect).jpeg({ quality: 85 }).toBuffer();
+    cropJpegBase64 = cropped.toString('base64');
+  } catch (err) {
+    log.warn(`crop failed for target ${target.id}`, err);
+    return { box: null, usage: null };
+  }
   // Pixel coords are normalized to 0-1000 of the crop, so mapCropBoxToFrame
   // maps back regardless of the (possibly downscaled) sent resolution.
-  const { frame, fmt } = await prepareForGrounding(resolved, crop.jpegBase64);
+  const { frame, fmt } = await prepareForGrounding(resolved, cropJpegBase64);
   try {
     const { text, usage } = await completeVision(
       resolved,
@@ -390,7 +368,7 @@ const refineOne = async (
     if (!item || item.found === false) return { box: null, usage };
     const cropBox = fmt.parse(item[fmt.key] ?? item.box ?? item.box_2d);
     if (!cropBox) return { box: null, usage };
-    return { box: mapCropBoxToFrame(cropBox, crop.rect, img), usage };
+    return { box: mapCropBoxToFrame(cropBox, rect, dims), usage };
   } catch (err) {
     log.warn(`refine failed for target ${target.id}`, err);
     return { box: null, usage: null };
@@ -460,11 +438,14 @@ export const refineTargets = async (
   }).slice(0, MAX_REFINES);
   if (refinable.length === 0) return { boxes, usage: null, changed: false };
 
-  const img = decodeFrame(hdJpegBase64);
-  if (!img) return { boxes, usage: null, changed: false };
+  // Dimensions come from the JPEG header (no decode); sharp decodes per crop
+  // off-thread inside refineOne.
+  const dims = jpegDimensions(hdJpegBase64);
+  if (!dims) return { boxes, usage: null, changed: false };
+  const frameBuffer = Buffer.from(hdJpegBase64, 'base64');
 
   const results = await Promise.all(
-    refinable.map((t) => refineOne(resolved, img, t, coarse.get(t.id)!)),
+    refinable.map((t) => refineOne(resolved, frameBuffer, dims, t, coarse.get(t.id)!)),
   );
   let usage: LlmUsage | null = null;
   let refined = 0;
