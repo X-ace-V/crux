@@ -8,7 +8,9 @@ import { startEventListener } from '../../listeners/index.js';
 import { getSession, updateSession } from '../../services/storage/database.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
 import { buildConversationReplay } from '../../services/session/contextReplay.js';
-import { getProviderKey } from '../../services/storage/apiKeys.js';
+import { hasProviderKey } from '../../services/storage/apiKeys.js';
+import { isSubscriptionConnected } from '../../services/storage/subscriptions.js';
+import { isLocalProvider } from '../../services/storage/localEndpoints.js';
 import {
   createSession as smCreateSession,
   getSession as smGetSession,
@@ -39,11 +41,17 @@ export const resumeSessionRoute = async (
   }
 
   const resumeSlug = (req as any).authUser?.slug;
-  const apiKey = getProviderKey(provider, resumeSlug);
-  if (!apiKey) {
-    return reply.code(400).send({
-      error: `API key is not set`,
-    });
+  // Mirror the chat path's auth gate (see init.ts): keyless opencode gateway,
+  // local endpoints, and connected subscriptions are all allowed past the key
+  // check; only a paid BYOK provider with no key is rejected.
+  const KEYLESS_PROVIDERS = new Set(['opencode', 'opencode-go']);
+  if (
+    !KEYLESS_PROVIDERS.has(provider) &&
+    !hasProviderKey(provider, resumeSlug) &&
+    !isLocalProvider(provider, resumeSlug) &&
+    !isSubscriptionConnected(provider, resumeSlug)
+  ) {
+    return reply.code(400).send({ error: 'API key is not set' });
   }
 
   try {
