@@ -225,6 +225,7 @@ const performSoftShutdown = async () => {
 
 const hideOverlayWindow = (reason = 'hide') => {
   if (!overlayWindow || overlayWindow.isDestroyed()) return;
+  stopOverlayTopmostWatch(); // nothing to keep on top while hidden
   try { overlayWindow.webContents.send('overlay-deactivate', { reason }); } catch { /* ignore */ }
   try { overlayWindow.setIgnoreMouseEvents(true, { forward: true }); } catch { /* ignore */ }
   try { overlayWindow.hide(); } catch { /* ignore */ }
@@ -843,6 +844,30 @@ function assertOverlayTopmost() {
   } catch { /* ignore — window may be tearing down */ }
 }
 
+// Keep the overlay genuinely on top across app switches. setAlwaysOnTop is not
+// sticky on any desktop OS: launching/focusing another app (Explorer, an image
+// viewer, a fullscreen window) can quietly demote a topmost window below it, and
+// there is no cross-process "another app came forward" event to react to. So we
+// re-assert topmost on a light interval while the overlay is shown. This is
+// cross-platform on purpose — Windows, macOS and Linux all exhibit the demotion.
+let overlayTopmostTimer = null;
+function startOverlayTopmostWatch() {
+  stopOverlayTopmostWatch();
+  overlayTopmostTimer = setInterval(() => {
+    if (!overlayWindow || overlayWindow.isDestroyed() || !overlayWindow.isVisible()) {
+      stopOverlayTopmostWatch();
+      return;
+    }
+    assertOverlayTopmost();
+  }, 500);
+}
+function stopOverlayTopmostWatch() {
+  if (overlayTopmostTimer) {
+    clearInterval(overlayTopmostTimer);
+    overlayTopmostTimer = null;
+  }
+}
+
 // Allow/disallow Chromium throttling for an overlay window. We DISALLOW it
 // (keep active) only while the overlay is shown — so it doesn't freeze when an
 // app fullscreens over it — and ALLOW it (dormant) while hidden, so a hidden
@@ -1122,6 +1147,7 @@ function activateOverlay(sessionId) {
 
   overlayWindow.show();
   setOverlayThrottlingAllowed(overlayWindow, false); // active while shown
+  startOverlayTopmostWatch(); // keep it above apps focused after this point
 
   // NOTE: there is no longer a separate "answer" window. The response box now
   // lives inside the content-sized control window cluster (OverlayRoot), so the
