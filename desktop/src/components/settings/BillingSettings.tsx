@@ -4,18 +4,18 @@
  *
  *   Unpaid:
  *     ┌──────────────────────────────────────────────────────┐
- *     │ Get the app                             [ Pay $15 ]  │
+ *     │ Get the app                             [ Pay $10 ]  │
  *     │ Unlock the full app on desktop...                    │
  *     ├──────────────────────────────────────────────────────┤
  *
  *   Paid:
  *     ┌──────────────────────────────────────────────────────┐
- *     │ Owned                                        $15.00  │
+ *     │ Owned                                        $10.00  │
  *     │ Purchased on April 23, 2026                          │
  *     ├──────────────────────────────────────────────────────┤
  *     │ Invoice                                              │
  *     │ DATE          TOTAL    STATUS    ACTIONS             │
- *     │ Apr 23, 2026  $15.00   Paid        View              │
+ *     │ Apr 23, 2026  $10.00   Paid        View              │
  *
  * Confirming state ("awaiting webhook") is a subtle inline notice above
  * the product row so the user isn't yanked into a full-screen spinner.

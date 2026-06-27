@@ -30,7 +30,7 @@ const OverlayStatusBanner = () => {
   return (
     <div
       data-overlay-interactive
-      className="pointer-events-auto w-fit max-w-[560px] flex items-center gap-2 px-3 py-2 text-sm font-family-satoshi font-medium shadow-xl backdrop-blur-3xl backdrop-saturate-150 animate-fade-in"
+      className="pointer-events-auto w-fit max-w-140 flex items-center gap-2 px-3 py-2 text-sm font-family-satoshi font-medium shadow-xl backdrop-blur-3xl backdrop-saturate-150 animate-fade-in"
       style={{ backgroundColor: p.bg, border: `1px solid ${p.border}`, borderRadius: 10, color: p.text }}
     >
       {overlayMessage.severity === 'progress' && (

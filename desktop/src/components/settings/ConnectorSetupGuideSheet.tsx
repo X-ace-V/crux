@@ -103,7 +103,7 @@ const ConnectorSetupGuideSheet = ({
       <aside
         role="dialog"
         aria-label={ariaLabel}
-        className={`glass-surface fixed right-0 bottom-0 z-50 w-full max-w-[640px] flex flex-col shadow-2xl transition-transform duration-[280ms] ease-out border-l ${
+        className={`glass-surface fixed right-0 bottom-0 z-50 w-full max-w-160 flex flex-col shadow-2xl transition-transform duration-280 ease-out border-l ${
           isDark ? 'bg-dark-bg border-[#2a2a2a]' : 'bg-light-bg border-[#e0e0e0]'
         }`}
         style={{

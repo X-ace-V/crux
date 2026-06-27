@@ -209,7 +209,7 @@ const WorkspaceCapsule = ({
                   })}
                   {hiddenMcpCount > 0 && (
                     <span
-                      className={`flex items-center justify-center text-[10px] font-semibold rounded-full ${isDark ? 'bg-[#212121] text-white' : 'bg-white text-black'}`}
+                      className={`flex items-center justify-center text-[10px] font-semibold rounded-full ${isDark ? 'bg-dark-input text-white' : 'bg-white text-black'}`}
                       style={{
                         marginLeft: -6,
                         width: 22,

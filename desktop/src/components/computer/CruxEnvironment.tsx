@@ -537,9 +537,9 @@ const CruxEnvironment = () => {
         />
       )}
       {deleteTarget && createPortal(
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-70 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/40" onClick={() => !isDeleting && setDeleteTarget(null)} />
-          <div className="relative z-10 w-full max-w-sm rounded-2xl p-5 bg-white dark:bg-[#212121] border-[0.5px] border-[#C0B6B6]/15 dark:border-[#3E3939]/30 shadow-xl">
+          <div className="relative z-10 w-full max-w-sm rounded-2xl p-5 bg-white dark:bg-dark-input border-[0.5px] border-light-sidebar-stroke/15 dark:border-dark-sidebar-stroke/30 shadow-xl">
             <p className="text-sm font-semibold font-family-satoshi text-light-text-primary dark:text-white text-center mb-2">
               Delete "{deleteTarget.name}"?
             </p>

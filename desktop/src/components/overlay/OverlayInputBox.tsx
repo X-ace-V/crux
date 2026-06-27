@@ -393,7 +393,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         // Free/Zen/Go display groups — point the highlight at the group that
         // actually lists the resolved model so it shows as selected.
         providerId: liveResolved.providerId === 'opencode'
-          ? (liveCustomProviders?.find((g) => g.id.startsWith('opencode') && g.models.includes(liveResolved.modelId))?.id ?? liveResolved.providerId)
+          ? (liveCustomProviders?.find((g) => g.id.startsWith('opencode') && g.models?.includes(liveResolved.modelId))?.id ?? liveResolved.providerId)
           : liveResolved.providerId,
         modelName: liveResolved.modelId,
       }
@@ -786,7 +786,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
           const useLiveArc = liveActive && liveCapturing;
           return (
             <div
-              className={`absolute -inset-[1.5px] rounded-[27.5px] overlay-arc-track ${!useLiveArc && effectiveProviderId === 'google' ? 'google' : ''}`}
+              className={`absolute inset-[-1.5px] rounded-[27.5px] overlay-arc-track ${!useLiveArc && effectiveProviderId === 'google' ? 'google' : ''}`}
               style={{ background: useLiveArc ? LIVE_ASSIST_ARC_BACKGROUND : getArcBackground(effectiveProviderId) }}
             />
           );

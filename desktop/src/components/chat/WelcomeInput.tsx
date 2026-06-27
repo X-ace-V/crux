@@ -698,7 +698,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             welcome-extension
             absolute bottom-0 w-full z-10 flex flex-col
             transition-all duration-100 ease-out
-            rounded-t-[30px] rounded-b-[24px] bg-[#e4e4e4] dark:bg-[#191919]
+            rounded-t-[30px] rounded-b-3xl bg-[#e4e4e4] dark:bg-[#191919]
           `}
         >
           <div className={`
@@ -899,13 +899,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   {isRuntimeMenuOpen && isSessionEmpty && (
                     <>
                       <div className="fixed inset-0 z-40" onClick={() => setIsRuntimeMenuOpen(false)} />
-                      <div className={`absolute ${menuDropClass} left-0 z-50 min-w-36 rounded-xl py-1.5 px-1.5 shadow-lg border-[0.5px] bg-white dark:bg-[#212121] border-[#C0B6B6]/10 dark:border-[#3E3939]/10`}>
+                      <div className={`absolute ${menuDropClass} left-0 z-50 min-w-36 rounded-xl py-1.5 px-1.5 shadow-lg border-[0.5px] bg-white dark:bg-dark-input border-light-sidebar-stroke/10 dark:border-dark-sidebar-stroke/10`}>
                         {(['local', 'cloud'] as const).map((opt) => (
                           <button
                             key={opt}
                             type="button"
                             onClick={() => { setRuntime(opt); setIsRuntimeMenuOpen(false); }}
-                            className={`w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi cursor-pointer text-[#3D3D3A] dark:text-white hover:bg-accent-tint dark:hover:bg-accent-dark-tint ${
+                            className={`w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi cursor-pointer text-light-text-primary dark:text-white hover:bg-accent-tint dark:hover:bg-accent-dark-tint ${
                               runtime === opt ? 'bg-accent-tint dark:bg-accent-dark-surface' : ''
                             }`}
                           >
@@ -966,7 +966,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   className="w-4 h-4 shrink-0"
                   style={isDark ? undefined : { filter: 'invert(1)' }}
                 />
-                <FadeClip className={`text-sm font-family-satoshi text-light-text-primary dark:text-white ${isMobile ? 'max-w-[110px]' : 'max-w-[180px]'}`}>
+                <FadeClip className={`text-sm font-family-satoshi text-light-text-primary dark:text-white ${isMobile ? 'max-w-27.5' : 'max-w-45'}`}>
                   {workspaceContext?.isInitializing
                     ? <span className="shimmer-text">Connecting</span>
                     : selectedFolder ? selectedFolder.name : 'Workspace'}
@@ -982,7 +982,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
               {isWorkspaceMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setIsWorkspaceMenuOpen(false)} />
-                  <div className={`absolute ${menuDropClass} left-0 z-50 w-60 max-h-80 flex flex-col rounded-xl py-1.5 px-1.5 shadow-lg border-[0.5px] bg-white dark:bg-[#212121] border-[#C0B6B6]/10 dark:border-[#3E3939]/10`}>
+                  <div className={`absolute ${menuDropClass} left-0 z-50 w-60 max-h-80 flex flex-col rounded-xl py-1.5 px-1.5 shadow-lg border-[0.5px] bg-white dark:bg-dark-input border-light-sidebar-stroke/10 dark:border-dark-sidebar-stroke/10`}>
                     {recentFolders.length > 4 && (
                       <div className="px-1 pt-0.5 pb-1.5 shrink-0">
                         <input
@@ -990,14 +990,14 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                           onChange={(e) => setFolderSearch(e.target.value)}
                           placeholder="Search folders"
                           autoFocus
-                          className="w-full px-2.5 py-1.5 rounded-lg text-xs font-family-satoshi outline-none bg-black/[0.04] dark:bg-white/[0.06] text-[#3D3D3A] dark:text-white placeholder-[#3D3D3A]/50 dark:placeholder-white/40"
+                          className="w-full px-2.5 py-1.5 rounded-lg text-xs font-family-satoshi outline-none bg-black/4 dark:bg-white/6 text-light-text-primary dark:text-white placeholder-light-text-primary/50 dark:placeholder-white/40"
                         />
                       </div>
                     )}
 
                     <div className="overflow-y-auto custom-scrollbar min-h-0">
                       {filteredFolders.length === 0 ? (
-                        <div className="px-2 py-2 text-xs font-family-satoshi text-[#3D3D3A]/60 dark:text-white/50">
+                        <div className="px-2 py-2 text-xs font-family-satoshi text-light-text-primary/60 dark:text-white/50">
                           {recentFolders.length === 0 ? 'No folders connected yet' : 'No matches'}
                         </div>
                       ) : (
@@ -1009,7 +1009,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                               type="button"
                               onClick={() => handleSelectRecentFolder(f)}
                               title={f.path}
-                              className={`w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi cursor-pointer text-[#3D3D3A] dark:text-white hover:bg-accent-tint dark:hover:bg-accent-dark-tint ${
+                              className={`w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi cursor-pointer text-light-text-primary dark:text-white hover:bg-accent-tint dark:hover:bg-accent-dark-tint ${
                                 isActive ? 'bg-accent-tint dark:bg-accent-dark-surface' : ''
                               }`}
                             >
@@ -1031,12 +1031,12 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                       )}
                     </div>
 
-                    <div className="my-1 h-px shrink-0 bg-[#C0B6B6]/15 dark:bg-[#3E3939]/40" />
+                    <div className="my-1 h-px shrink-0 bg-light-sidebar-stroke/15 dark:bg-dark-sidebar-stroke/10" />
 
                     <button
                       type="button"
                       onClick={handleConnectNewFolder}
-                      className="w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi cursor-pointer text-[#3D3D3A] dark:text-white hover:bg-accent-tint dark:hover:bg-accent-dark-tint shrink-0"
+                      className="w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi cursor-pointer text-light-text-primary dark:text-white hover:bg-accent-tint dark:hover:bg-accent-dark-tint shrink-0"
                     >
                       <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />
@@ -1049,7 +1049,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                       <button
                         type="button"
                         onClick={handleDisconnectFromMenu}
-                        className="w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi cursor-pointer text-[#3D3D3A]/70 dark:text-white/60 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/10 shrink-0"
+                        className="w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi cursor-pointer text-light-text-primary/70 dark:text-white/60 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/10 shrink-0"
                       >
                         <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                           <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" />

@@ -423,7 +423,7 @@ const ActivitySettings = () => {
           the hairline tint, which renders cleanly at every wrap state
           (Tailwind's divide-x leaves stray borders when grid wraps). */}
       <PanelGroup>
-        <div className="relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px bg-black/6 dark:bg-white/6 [&>*]:bg-white [&>*]:dark:bg-dark-input">
+        <div className="relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px bg-black/6 dark:bg-white/6 `*:bg-white` `*:bg-dark-input`">
           <Section
             label="Messages"
             value={cards.messages.value}
@@ -458,7 +458,7 @@ const ActivitySettings = () => {
           collide with the streak number. Same gap-tint dividers. */}
       <div className="mt-3">
         <PanelGroup>
-          <div className="relative grid grid-cols-1 md:grid-cols-5 gap-px bg-black/6 dark:bg-white/6 [&>*]:bg-white [&>*]:dark:bg-dark-input">
+          <div className="relative grid grid-cols-1 md:grid-cols-5 gap-px bg-black/6 dark:bg-white/6 `*:bg-white` `*:bg-dark-input`">
             <div className="md:col-span-2">
               <Section
                 label="Longest streak"

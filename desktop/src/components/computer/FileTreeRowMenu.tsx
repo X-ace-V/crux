@@ -62,11 +62,11 @@ const FileTreeRowMenu = ({
 
   return createPortal(
     <>
-      <div className="fixed inset-0 z-[60]" onClick={onClose} />
+      <div className="fixed inset-0 z-60" onClick={onClose} />
       <div
         ref={panelRef}
         onClick={(e) => e.stopPropagation()}
-        className="fixed z-[61] flex flex-col rounded-xl py-1.5 px-1.5 shadow-lg border-[0.5px] bg-white dark:bg-[#212121] border-[#C0B6B6]/10 dark:border-[#3E3939]/10"
+        className="fixed z-61 flex flex-col rounded-xl py-1.5 px-1.5 shadow-lg border-[0.5px] bg-white dark:bg-dark-input border-light-sidebar-stroke/10 dark:border-dark-sidebar-stroke/10"
         style={{ top: pos.top, left: pos.left, width: MENU_WIDTH }}
       >
         {isFolder ? (
@@ -82,7 +82,7 @@ const FileTreeRowMenu = ({
             <button className={itemClass} onClick={run(onRename)}>Rename</button>
           </>
         )}
-        <div className="my-1 h-px shrink-0 bg-[#C0B6B6]/15 dark:bg-[#3E3939]/40" />
+        <div className="my-1 h-px shrink-0 bg-light-sidebar-stroke/15 dark:bg-dark-sidebar-stroke/40" />
         <button className={deleteClass} onClick={run(onDelete)}>Delete</button>
       </div>
     </>,

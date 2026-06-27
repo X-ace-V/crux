@@ -203,7 +203,7 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
               onPaste={handleOtpPaste}
               autoFocus={index === 0}
               aria-label={`Digit ${index + 1}`}
-              className="w-10 h-10 rounded-lg border border-[#C0B6B6] bg-white text-center text-lg font-semibold text-black font-family-satoshi outline-none focus:border-black focus:ring-2 focus:ring-black/10 shadow-[0px_2px_6px_0px_rgba(0,0,0,0.06)] transition-colors"
+              className="w-10 h-10 rounded-lg border border-light-sidebar bg-white text-center text-lg font-semibold text-black font-family-satoshi outline-none focus:border-black focus:ring-2 focus:ring-black/10 shadow-[0px_2px_6px_0px_rgba(0,0,0,0.06)] transition-colors"
               style={{ WebkitTextSecurity: otp[index] ? 'disc' : 'none' } as React.CSSProperties}
             />
           ))}

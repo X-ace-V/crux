@@ -14,7 +14,7 @@ const LightPreviewCard = ({ bubble, circle }: { bubble: string; circle: string }
       </div>
     </div>
     <div className="relative h-5 rounded-md" style={{ backgroundColor: '#FFFFFF', border: '1px solid #ddd' }}>
-      <div className="absolute right-0.5 top-1/2 -translate-y-[10%] rounded-full shrink-0" style={{ width: 8, height: 8, minWidth: 8, minHeight: 8, aspectRatio: '1', backgroundColor: circle }} />
+      <div className="absolute right-0.5 top-1/2 translate-y-[-10%] rounded-full shrink-0" style={{ width: 8, height: 8, minWidth: 8, minHeight: 8, aspectRatio: '1', backgroundColor: circle }} />
     </div>
   </div>
 );
@@ -31,7 +31,7 @@ const DarkPreviewCard = ({ bubble, circle }: { bubble: string; circle: string })
       </div>
     </div>
     <div className="relative h-5 rounded-md" style={{ backgroundColor: '#212121' }}>
-      <div className="absolute right-0.5 top-1/2 -translate-y-[10%] rounded-full shrink-0" style={{ width: 8, height: 8, minWidth: 8, minHeight: 8, aspectRatio: '1', backgroundColor: circle }} />
+      <div className="absolute right-0.5 top-1/2 translate-y-[-10%] rounded-full shrink-0" style={{ width: 8, height: 8, minWidth: 8, minHeight: 8, aspectRatio: '1', backgroundColor: circle }} />
     </div>
   </div>
 );
