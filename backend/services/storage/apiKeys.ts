@@ -3,9 +3,13 @@
 import { getUserPaths } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from './storage.js';
 import { createLogger } from '../../utils/logger.js';
+import { isCatalogProvider } from '../providers/opencodeCatalog.js';
 
 const log = createLogger('API_KEYS');
 
+// Featured providers, always shown in the Keys UI. Any OTHER provider id is
+// accepted too as long as it exists in the opencode catalog (the user connected
+// it via the "Connect a provider" picker) — see isValidProvider.
 const VALID_PROVIDERS = [
   'openai', 'anthropic', 'google', 'xai',
   'openrouter', 'tavily',
@@ -17,6 +21,8 @@ const VALID_PROVIDERS = [
 ] as const;
 
 type ProviderId = typeof VALID_PROVIDERS[number];
+
+const isFeaturedProvider = (id: string): boolean => VALID_PROVIDERS.includes(id as ProviderId);
 
 interface StoredKey {
   apiKey: string;
@@ -78,17 +84,25 @@ const notifyKeysChanged = (userId?: string): void => {
   try { keysChangedListener?.(userId); } catch { /* sync must never break key saves */ }
 };
 
-export const isValidProvider = (id: string): id is ProviderId => {
-  return VALID_PROVIDERS.includes(id as ProviderId);
+// A key may be stored for a featured provider OR any provider in the opencode
+// catalog (the long-tail ones connected via the "Connect a provider" picker).
+export const isValidProvider = (id: string): boolean => {
+  return isFeaturedProvider(id) || isCatalogProvider(id);
 };
 
 export const getStoredProviders = (userId?: string): Array<{ id: string; hasKey: boolean; savedAt?: string }> => {
   const data = loadModels(userId);
-  return VALID_PROVIDERS.map((id) => ({
+  const featured = VALID_PROVIDERS.map((id) => ({
     id,
     hasKey: !!data[id]?.apiKey,
     savedAt: data[id]?.savedAt,
   }));
+  // Long-tail providers the user connected via the catalog picker — surface them
+  // so the Keys list shows everything configured, not just the featured set.
+  const extra = Object.keys(data)
+    .filter((id) => !isFeaturedProvider(id) && !!data[id]?.apiKey)
+    .map((id) => ({ id, hasKey: true, savedAt: data[id]?.savedAt }));
+  return [...featured, ...extra];
 };
 
 export const getProviderKey = (providerId: string, userId?: string): string | null => {

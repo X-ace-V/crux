@@ -79,6 +79,7 @@ import {
 } from './usage/usage.js';
 import {
   getProvidersRoute,
+  getProviderCatalogRoute,
   saveProviderKeyRoute,
   deleteProviderKeyRoute,
 } from './models.js';
@@ -237,6 +238,7 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
 
   // ── Model Providers ──
   fastify.get('/api/models/providers', { config: { rateLimit: rl('read') } }, getProvidersRoute);
+  fastify.get('/api/models/providers/catalog', { config: { rateLimit: rl('read') } }, getProviderCatalogRoute);
   fastify.post('/api/models/providers/:id/key', { config: { rateLimit: rl('write') } }, saveProviderKeyRoute);
   fastify.delete('/api/models/providers/:id/key', { config: { rateLimit: rl('write') } }, deleteProviderKeyRoute);
 

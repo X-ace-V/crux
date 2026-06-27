@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { buildMCPConfig } from '../mcp/mcp.js';
 import { buildProviderModelConfig } from '../../config/modelConfig.js';
 import { getAllProviderKeys } from '../storage/apiKeys.js';
+import { catalogEnvVar } from '../providers/opencodeCatalog.js';
 import { getConnectedSubscriptionIds } from '../storage/subscriptions.js';
 import { buildAgentConfig } from '../../config/agentRegistry.js';
 import { createLogger } from '../../utils/logger.js';
@@ -91,6 +92,15 @@ const buildApiKeyEnvVars = (username?: string | null): Record<string, string> =>
     // key env so the injected OAuth token is the ONLY credential opencode sees for
     // that provider (otherwise an api key + oauth would both be present).
     apiKeyEnvVars[envName] = subscribed.has(providerId) ? '' : (keyMap.get(providerId) || '');
+  }
+
+  // Long-tail providers (connected via the catalog picker) aren't in the static
+  // map — inject each under the env var the opencode catalog declares for it
+  // (e.g. cohere → COHERE_API_KEY) so opencode can authenticate them as well.
+  for (const [providerId, apiKey] of keyMap) {
+    if (PROVIDER_ENV_MAP[providerId] || subscribed.has(providerId)) continue;
+    const envName = catalogEnvVar(providerId) ?? `${providerId.toUpperCase().replace(/-/g, '_')}_API_KEY`;
+    apiKeyEnvVars[envName] = apiKey;
   }
 
   return apiKeyEnvVars;

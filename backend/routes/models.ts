@@ -7,7 +7,10 @@ import {
   isValidProvider,
   saveProviderKey,
   deleteProviderKey,
+  getProviderKey,
 } from '../services/storage/apiKeys.js';
+import { listCatalogProviders, getCatalogProvider } from '../services/providers/opencodeCatalog.js';
+import { providerLogoUrl } from '../services/providers/providerLogos.js';
 import { authenticate } from '../services/session/opencode.js';
 import { removeProviderFromAuthJson } from '../services/session/subscriptionAuth.js';
 import { claimBootSession, stopSession, getAnySessionWithClient } from '../services/session/sessionManager.js';
@@ -298,7 +301,8 @@ export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyRepl
       const hasSubscription = connectedSubs.has(provider.id);
       return {
         ...provider,
-        name: PROVIDER_NAMES[provider.id] || provider.id,
+        name: PROVIDER_NAMES[provider.id] || getCatalogProvider(provider.id)?.name || provider.id,
+        logo: providerLogoUrl(provider.id),
         hasSubscription,
         ...(hasSubscription && { models: await subModels(provider.id) }),
       };
@@ -384,6 +388,27 @@ interface SaveKeyParams {
 interface SaveKeyBody {
   apiKey: string;
 }
+
+// Providers already surfaced as built-in rows in the Keys UI — the "Connect a
+// provider" picker marks these `featured` so the frontend can skip them.
+const FEATURED_PROVIDER_IDS = new Set([
+  'openai', 'anthropic', 'google', 'xai', 'openrouter', 'opencode', 'opencode-go', 'tavily', 'deepgram',
+]);
+
+// The full opencode provider catalog (models.dev) for the "Connect a provider"
+// picker: every provider opencode can route to, with display name + whether the
+// user already has a key + whether it's a built-in featured row.
+export const getProviderCatalogRoute = async (req: FastifyRequest, reply: FastifyReply) => {
+  const username = (req as any).authUser?.slug;
+  const providers = listCatalogProviders().map((provider) => ({
+    id: provider.id,
+    name: provider.name,
+    hasKey: !!getProviderKey(provider.id, username),
+    featured: FEATURED_PROVIDER_IDS.has(provider.id),
+    logo: providerLogoUrl(provider.id),
+  }));
+  return reply.send({ providers });
+};
 
 export const saveProviderKeyRoute = async (
   req: FastifyRequest<{ Params: SaveKeyParams; Body: SaveKeyBody }>,
