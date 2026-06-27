@@ -45,6 +45,8 @@ export interface ModelProvider {
   capabilities?: Record<string, LocalModelCapabilities>;
   /** opencode Zen: model ids that are free (cost-0). Drives the Free/Paid section split in the menu. */
   freeModels?: string[];
+  /** Icon is a single-colour remote logo (models.dev) — render it on a chip. */
+  remoteLogo?: boolean;
 }
 
 export const MODEL_PROVIDERS: ModelProvider[] = [

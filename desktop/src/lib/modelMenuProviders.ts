@@ -121,5 +121,27 @@ export const buildModelMenuProviders = (
     opencodeGroups.push({ id: 'opencode-go', name: 'opencode (Go)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: go.models, capabilities: go.modelCapabilities });
   }
 
-  return { cloudProviderIds, dynamicProviders: [...subsLocal, ...opencodeGroups] };
+  // Long-tail providers connected via the "Connect a provider" catalog: they
+  // aren't in the static MODEL_PROVIDERS list, so surface them as dynamic rows
+  // with their catalog model list (sent straight to opencode, which routes them).
+  const featuredIds = new Set(MODEL_PROVIDERS.map((mp) => mp.id));
+  const longTail: ModelProvider[] = avail
+    .filter((p) =>
+      p.hasKey && !p.hasSubscription && !p.isLocal &&
+      !featuredIds.has(p.id) && p.id !== 'opencode' && p.id !== 'opencode-go' &&
+      (p.models?.length ?? 0) > 0,
+    )
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      // Single-colour models.dev logo; the picker shows it on a chip. Falls back
+      // to the opencode glyph when a provider has no logo.
+      darkIcon: p.logo ?? OpencodeWhite,
+      lightIcon: p.logo ?? OpencodeBlack,
+      remoteLogo: !!p.logo,
+      models: p.models ?? [],
+      capabilities: p.modelCapabilities,
+    }));
+
+  return { cloudProviderIds, dynamicProviders: [...subsLocal, ...opencodeGroups, ...longTail] };
 };
