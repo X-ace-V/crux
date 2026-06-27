@@ -46,6 +46,13 @@ const OverlayRoot = () => {
   // of the hook to drive the slider.
   useOverlayBlur();
 
+  // Report the overlay's live session to the main process so the global shortcut
+  // carries it back to the desktop, and so in-overlay resumes (from the search
+  // menu) update the shared slot. Null = new chat.
+  useEffect(() => {
+    window.electronAPI?.notifyCurrentSession?.(sessionId ?? null);
+  }, [sessionId]);
+
 
   // Mode switch plumbing. Two things happen separately:
   //   1. Backend session termination (silent, mid-LA). When the user switches

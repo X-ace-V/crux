@@ -181,6 +181,13 @@ function AppShell() {
   }, [sessionId, setOverlayMode, isAgentWorking, isOverlayMode, location.pathname, isPaid, promptUpgrade]);
   useOverlayShortcut(toggleOverlay);
 
+  // Report the desktop's live session to the main process so the global
+  // shortcut can carry it into the overlay. Null = new chat. The main process
+  // wipes this on soft-close, so a cold shortcut from the tray starts fresh.
+  useEffect(() => {
+    window.electronAPI?.notifyCurrentSession?.(sessionId ?? null);
+  }, [sessionId]);
+
   // When the overlay closes, force-reload the session from DB (overlay may have added messages)
   useEffect(() => {
     const cleanup = window.electronAPI?.onOverlaySessionUpdate?.((returnedSessionId) => {

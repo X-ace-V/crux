@@ -156,6 +156,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Overlay sends its sessionId to desktop via main process
   sendOverlaySessionUpdate: (sessionId) => ipcRenderer.send('overlay-session-update', sessionId),
 
+  // Both desktop + overlay report their live session so the main process can
+  // carry it across the global shortcut. Pass null for a new chat.
+  notifyCurrentSession: (sessionId) => ipcRenderer.send('current-session:update', sessionId),
+
   // Screen capture for screen-viewing mode
   captureScreen: () => ipcRenderer.invoke('capture-screen'),
 

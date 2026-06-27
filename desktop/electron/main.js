@@ -304,6 +304,15 @@ const showOverlayFromBackground = async () => {
       if (!mainWindow.isVisible()) mainWindow.show();
       mainWindow.focus();
       mainWindow.webContents.send('overlay-mode-changed', false);
+      // Carry the overlay's current session back to the desktop so the shortcut
+      // lands on the same conversation, exactly like the top-right button does.
+      if (currentSessionId) mainWindow.webContents.send('overlay-session-update', currentSessionId);
+    } else {
+      // Soft-close had destroyed the desktop window; recreate it (focusMainWindow
+      // reboots the backend + window) and carry the session into the fresh
+      // renderer via pendingMainSessionRoute.
+      if (currentSessionId) pendingMainSessionRoute = currentSessionId;
+      await focusMainWindow();
     }
     return;
   }
@@ -339,10 +348,12 @@ const showOverlayFromBackground = async () => {
   }
   if (!overlayWindow || overlayWindow.isDestroyed()) {
     createOverlayWindow();
-    pendingActivation = { sessionId: null };
+    pendingActivation = { sessionId: currentSessionId };
     return;
   }
-  activateOverlay(null);
+  // Open the overlay on whatever session the user is currently on. This is null
+  // (fresh new chat) when Crux was idle in the tray, because soft-close wiped it.
+  activateOverlay(currentSessionId);
 };
 
 // Holds a set-password token that arrived via deep link before the renderer
@@ -361,6 +372,12 @@ let pendingSigninResult = null;
 // fires crux://billing-return so the desktop app can focus Billing even if the
 // checkout ran in the user's system browser.
 let pendingBillingReturn = null;
+
+// When the overlay hands control back to the desktop but soft-close had already
+// destroyed the main window, we recreate it and replay this session route once
+// its renderer finishes loading — so the freshly-booted desktop lands on the
+// session the user was on in the overlay instead of a blank new chat.
+let pendingMainSessionRoute = null;
 
 const sendSetPasswordToken = (token) => {
   if (!mainWindow || mainWindow.isDestroyed()) {
@@ -677,6 +694,12 @@ let overlayWindow = null;
 let overlayReady = false;
 let pendingActivation = null; // { sessionId: string | null } | null
 let activeOverlaySessionId = null; // last session the overlay was activated for
+// The session the user is actively on, shared across the desktop window and the
+// overlay so the global shortcut can carry it between them. Kept fresh by both
+// renderers (current-session:update) and by activateOverlay. WIPED to null when
+// Crux goes fully idle in the tray (soft-close), so a cold shortcut from the
+// background opens a fresh new chat instead of resurrecting old work.
+let currentSessionId = null;
 let overlayDisplayListenersAttached = false; // attach screen.on(...) only once
 let lastOverlayRecreateAt = 0; // throttle crash-recovery recreates (anti-loop)
 // Overlay panel windows (currently just the single content-sized control
@@ -780,6 +803,9 @@ function createWindow() {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       hideOverlayWindow('main-close');
     }
+    // App is now fully idle in the tray — drop the carried session so the next
+    // cold shortcut press opens a fresh new chat, not stale work.
+    currentSessionId = null;
     if (agentWorking) {
       // Defer destruction + backend stop until the active task finishes.
       pendingSoftShutdown = true;
@@ -808,6 +834,10 @@ function createWindow() {
     if (pendingBillingReturn) {
       mainWindow.webContents.send('deep-link-billing-return', pendingBillingReturn);
       pendingBillingReturn = null;
+    }
+    if (pendingMainSessionRoute) {
+      mainWindow.webContents.send('overlay-session-update', pendingMainSessionRoute);
+      pendingMainSessionRoute = null;
     }
   });
 
@@ -1120,8 +1150,10 @@ function activateOverlay(sessionId) {
     return;
   }
 
-  // Remember which session is on the overlay so crash-recovery can restore it.
+  // Remember which session is on the overlay so crash-recovery can restore it,
+  // and treat it as the live shared session the shortcut carries between screens.
   activeOverlaySessionId = sessionId;
+  currentSessionId = sessionId;
 
   // Pin the overlay to the full work-area of the display the desktop window is
   // on, so it covers exactly one monitor and the CSS-positioned cluster lands
@@ -1843,9 +1875,10 @@ ipcMain.on('restart-to-update', () => {
 
 // --- Overlay Mode ---
 ipcMain.on('set-overlay-mode', (_, enabled, payload) => {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-
   if (enabled) {
+    // Enabling is driven from the live desktop renderer, so a main window must
+    // exist; bail if it somehow doesn't.
+    if (!mainWindow || mainWindow.isDestroyed()) return;
     if (!isUserPaid) {
       mainWindow.webContents.send('overlay-blocked-unpaid');
       return;
@@ -1859,6 +1892,17 @@ ipcMain.on('set-overlay-mode', (_, enabled, payload) => {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       hideOverlayWindow('set-overlay-mode-false');
     }
+    // Keep the shared slot coherent with the button return.
+    currentSessionId = sessionId;
+    // Soft-close may have destroyed the desktop window while we were in the
+    // overlay (opened from the tray). Recreate it and carry the session into the
+    // fresh renderer, instead of silently no-opping (the old early-return bug
+    // that left the user stuck in the overlay with nowhere to switch to).
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      if (sessionId) pendingMainSessionRoute = sessionId;
+      void focusMainWindow();
+      return;
+    }
     mainWindow.show();
     mainWindow.focus();
     mainWindow.webContents.send('overlay-mode-changed', false);
@@ -1871,6 +1915,14 @@ ipcMain.on('set-overlay-mode', (_, enabled, payload) => {
 // --- Overlay session update forwarding ---
 ipcMain.on('overlay-session-update', (_, sessionId) => {
   mainWindow?.webContents.send('overlay-session-update', sessionId);
+});
+
+// Both renderers (desktop + overlay) report their current session here whenever
+// it changes, so the main process always knows the live session for the global
+// shortcut — even while the reporting window is hidden. Not persisted: soft-close
+// wipes it so a cold shortcut from the tray starts fresh.
+ipcMain.on('current-session:update', (_, sessionId) => {
+  currentSessionId = sessionId || null;
 });
 
 // Boot sequence: start the local backend child, wait for /api/health, then

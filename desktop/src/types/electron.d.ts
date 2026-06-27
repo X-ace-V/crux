@@ -46,6 +46,9 @@ interface ElectronAPI {
   relaunchApp?: () => void;
   onOverlaySessionUpdate?: (callback: (sessionId: string) => void) => () => void;
   sendOverlaySessionUpdate?: (sessionId: string) => void;
+  /** Desktop + overlay report their live session so the global shortcut can
+   *  carry it between screens. Pass null for a new chat. */
+  notifyCurrentSession?: (sessionId: string | null) => void;
   onOverlayActivate?: (callback: (sessionId: string | null) => void) => () => void;
   onOverlayDeactivate?: (callback: (payload?: { reason?: string }) => void) => () => void;
   captureScreen?: () => Promise<string | null>;
