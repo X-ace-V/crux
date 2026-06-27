@@ -130,7 +130,7 @@ const OverlayResponseBox = ({ isVisible, windowed = false, dragOffset, registerD
               title={selectedModel?.modelName}
             />
           )}
-          <span className="text-xs text-white/50 tracking-wide text-fade-clip flex-1 min-w-0">
+          <span className="text-xs text-white/50 tracking-wide truncate flex-1 min-w-0">
             {selectedModel?.modelName ?? 'Chat'}
           </span>
         </div>
