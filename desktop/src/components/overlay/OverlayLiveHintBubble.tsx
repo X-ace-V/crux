@@ -205,7 +205,7 @@ const OverlayLiveHintBubble = ({ windowed = false, dragOffset, registerDragEl, o
           </div>
           <button
             onClick={() => setRetryDismissed(true)}
-            className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md opacity-70 hover:opacity-100 hover:bg-white/10 transition-all cursor-pointer"
+            className="shrink-0 w-6 h-6 flex items-center justify-center rounded-full opacity-70 hover:opacity-100 hover:bg-white/10 transition-all cursor-pointer"
             title="Dismiss"
             aria-label="Dismiss"
           >
@@ -277,7 +277,7 @@ const OverlayLiveHintBubble = ({ windowed = false, dragOffset, registerDragEl, o
             )}
             <button
               onClick={dismissError}
-              className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md opacity-70 hover:opacity-100 hover:bg-white/10 transition-all cursor-pointer"
+              className="shrink-0 w-6 h-6 flex items-center justify-center rounded-full opacity-70 hover:opacity-100 hover:bg-white/10 transition-all cursor-pointer"
               title="Dismiss"
               aria-label="Dismiss"
             >

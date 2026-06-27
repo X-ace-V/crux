@@ -129,7 +129,7 @@ const ConnectorSetupGuideSheet = ({
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
+            className="p-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
             aria-label="Close"
           >
             <svg
