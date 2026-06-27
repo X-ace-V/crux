@@ -30,7 +30,7 @@ import { useEnvironment } from './EnvironmentContext';
 import { useTheme } from './ThemeContext';
 import { useUser } from './UserContext';
 import { useBilling } from './BillingContext';
-import type { WorkspaceContextType } from './workspacecontextutils/workspaceTypes';
+import type { WorkspaceContextType, OverlayMessage } from './workspacecontextutils/workspaceTypes';
 import type { ChatImage, SelectedModel, ProviderStatus } from '../types/workspace';
 import type { Message, Attachment } from '../types/chat';
 import ApiKeyToast from '../components/ApiKeyToast';
@@ -863,6 +863,31 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
   // --- Combine errors ---
   const combinedError = session.error || sse.error;
 
+  // Unified message for the overlay's single status banner. The overlay has no
+  // chat/welcome surface, so every workspace message (folder-connect errors,
+  // missing-key warnings, connect/disconnect status) funnels into one banner
+  // rendered in the cluster — same spot/style as the Live Assist "Marking your
+  // screen" indicator. Errors win over status toasts. Desktop is unaffected
+  // (it keeps its own top-center toasts + inline ChatPage error).
+  const overlayMessage = useMemo<OverlayMessage | null>(() => {
+    if (combinedError) return { text: combinedError, severity: 'error' };
+    if (apiKeyError) return { text: apiKeyError, severity: 'error' };
+    if (workspaceToast) {
+      const severity: OverlayMessage['severity'] =
+        workspaceToast.kind === 'connected' ? 'success'
+        : workspaceToast.kind === 'connecting' || workspaceToast.kind === 'disconnecting' ? 'progress'
+        : 'info';
+      return { text: workspaceToast.message, severity };
+    }
+    return null;
+  }, [combinedError, apiKeyError, workspaceToast]);
+
+  const dismissOverlayMessage = useCallback(() => {
+    clearError();
+    setApiKeyError(null);
+    setWorkspaceToast(null);
+  }, [clearError]);
+
   // Guard isAgentWorking: only true when the working session matches the current session.
   const sessionScopedIsAgentWorking = sse.isAgentWorking &&
     (!sse.streamingForSessionId || sse.streamingForSessionId === session.sessionId);
@@ -927,6 +952,8 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     showWorkspaceToast,
     error: combinedError,
     clearError,
+    overlayMessage,
+    dismissOverlayMessage,
   }), [
     session.sessionId, session.sessionTitle, session.folderPath, session.folderName,
     session.isInitializing, session.isFolderConnected, session.messages,
@@ -941,6 +968,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     selectedImageModel, setSelectedImageModel, connectFolder, disconnectFolder,
     sendMessage, cancelGeneration, store.saveScrollPosition, store.getScrollPosition, store.getScrollAnchor,
     showApiKeyError, showWorkspaceToast, combinedError, clearError,
+    overlayMessage, dismissOverlayMessage,
   ]);
 
   const { theme, surface } = useTheme();
@@ -963,8 +991,11 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     <WorkspaceContext.Provider value={value}>
       <RouteInfoContext.Provider value={setRouteInfo}>
         {children}
-        {apiKeyError && <ApiKeyToast onClose={() => setApiKeyError(null)} />}
-        {workspaceToast && (
+        {/* Desktop only: top-center toasts. In the overlay these (plus workspace
+            errors) funnel into the single OverlayStatusBanner in the cluster, at
+            the same spot/style as the Live Assist "Marking your screen" line. */}
+        {!isOverlayMode && apiKeyError && <ApiKeyToast onClose={() => setApiKeyError(null)} />}
+        {!isOverlayMode && workspaceToast && (
           <WorkspaceToast
             kind={workspaceToast.kind}
             message={workspaceToast.message}

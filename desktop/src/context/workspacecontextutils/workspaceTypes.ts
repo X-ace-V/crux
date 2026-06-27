@@ -6,6 +6,13 @@ import type { ReconnectState } from '../../hooks/useWorkspaceSSE';
 import type { WorkspaceToastKind } from '../../components/WorkspaceToast';
 import type { ScrollAnchor } from '../../hooks/useSessionStore';
 
+/** A single transient message for the overlay's shared status banner. Errors
+ *  win over status; severity drives the banner color (red / green / blue). */
+export interface OverlayMessage {
+  text: string;
+  severity: 'error' | 'success' | 'progress' | 'info';
+}
+
 export interface WorkspaceContextType {
   sessionId: string | null;
   sessionTitle: string | null;
@@ -88,4 +95,10 @@ export interface WorkspaceContextType {
 
   error: string | null;
   clearError: () => void;
+
+  // Overlay-only: the single message shown in the cluster status banner (the
+  // same spot as the Live Assist "Marking your screen" line). Folds together
+  // workspace errors, missing-key warnings, and connect/disconnect status.
+  overlayMessage: OverlayMessage | null;
+  dismissOverlayMessage: () => void;
 }

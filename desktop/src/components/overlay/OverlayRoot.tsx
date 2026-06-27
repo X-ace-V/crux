@@ -11,6 +11,7 @@ import OverlayResponseBox from './OverlayResponseBox';
 import OverlayLiveHintBubble from './OverlayLiveHintBubble';
 import OverlayTypingPill from './OverlayTypingPill';
 import OverlayAppearancePopover from './OverlayAppearancePopover';
+import OverlayStatusBanner from './OverlayStatusBanner';
 import { useOverlayBlur } from '../../hooks/useOverlayBlur';
 
 // Draggable boxes inside the content window. Module-scoped so it's a stable
@@ -290,6 +291,9 @@ const OverlayRoot = () => {
               onBoxDragStart={dragApi.pill.onStart}
             />
           </div>
+          {/* Single shared status banner — workspace errors/warnings/status land
+              here, the same spot as the Live Assist marking line. */}
+          <OverlayStatusBanner />
           {/* Chat answer — in the same window (no separate window, so no second
               app instance to overwhelm the backend). */}
           {!liveActive && (
@@ -337,6 +341,10 @@ const OverlayRoot = () => {
           onSwitchToDesktop={handleSwitchToDesktop}
         />
       </div>
+
+      {/* Single shared status banner — workspace errors/warnings/status land
+          here, the same spot as the Live Assist marking line. */}
+      <OverlayStatusBanner />
 
       {/* Response box — rendered locally (legacy full-screen path). Hidden while
           Live Assist is on so only one mode's chat ever shows. */}

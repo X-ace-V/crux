@@ -231,7 +231,7 @@ const OverlayLiveHintBubble = ({ windowed = false, dragOffset, registerDragEl, o
           }}
         >
           <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse shrink-0" />
-          <div className="flex-1 min-w-0 text-fade-clip">Marking your screen…</div>
+          <div className="flex-1 min-w-0 text-fade-clip">Marking your screen</div>
         </div>
       )}
 
