@@ -31,8 +31,6 @@ interface ElectronAPI {
   onOverlayModeChanged?: (callback: (enabled: boolean) => void) => () => void;
   setIgnoreMouseEvents?: (ignore: boolean, opts?: { forward?: boolean }) => void;
   resizeOverlayToContent?: (width: number, height: number) => void;
-  moveOverlayBy?: (dx: number, dy: number) => void;
-  setControlFullscreen?: (full: boolean) => void;
   setPaidStatus?: (paid: boolean) => void;
   onOverlayBlockedUnpaid?: (callback: () => void) => () => void;
   setAgentWorking?: (working: boolean) => void;

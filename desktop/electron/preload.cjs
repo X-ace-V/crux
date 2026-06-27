@@ -96,12 +96,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Mouse forwarding for overlay click-through
   setIgnoreMouseEvents: (ignore, opts) => ipcRenderer.send('set-ignore-mouse', ignore, opts),
 
-  // Phase 2 overlay panels: report this window's content size so main can shrink
-  // it to fit (content-sized panels, not full-screen), and move it for drag.
+  // Feature-detect flag for the modern full-screen overlay (see `windowed` in
+  // OverlayRoot). The overlay is a fixed full work-area window, so this is a
+  // no-op on the main side — it exists only so the renderer can tell it's running
+  // against a main process that supports the current overlay.
   resizeOverlayToContent: (width, height) => ipcRenderer.send('overlay:resize-to-content', { width, height }),
-  moveOverlayBy: (dx, dy) => ipcRenderer.send('overlay:move-by', { dx, dy }),
-  // Control window: expand to full-screen while a full-screen modal is open.
-  setControlFullscreen: (full) => ipcRenderer.send('overlay:control-fullscreen', !!full),
 
   // Sync billing.isPaid to main so the global shortcut / tray paths can
   // gate overlay launches for unpaid users.

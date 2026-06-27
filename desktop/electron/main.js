@@ -1826,30 +1826,14 @@ ipcMain.on('set-ignore-mouse', (event, ignore, opts) => {
   if (win) win.setIgnoreMouseEvents(ignore, opts || {});
 });
 
-// No-op: the overlay is now a fixed full work-area window laid out in CSS, so
-// the renderer never resizes it. Kept as a stub so a stale renderer that still
-// calls it doesn't error. (Other overlay panels, if any, are unaffected.)
+// No-op: the overlay is a fixed full work-area window laid out in CSS, so the
+// renderer never resizes it. Kept only because the renderer still uses the
+// presence of resizeOverlayToContent as a feature-detect for the modern overlay
+// (see `windowed` in OverlayRoot). The old overlay:move-by /
+// overlay:control-fullscreen channels are gone — nothing moves or resizes.
 ipcMain.on('overlay:resize-to-content', () => {
   /* intentionally empty — overlay geometry is fixed; see createOverlayWindow */
 });
-
-// Drag: renderer reports a cursor delta from a drag handle; move the panel
-// window by it (small windows are dragged by moving the OS window, not by
-// repositioning a CSS element inside a full-screen sheet).
-ipcMain.on('overlay:move-by', (event, delta) => {
-  const win = senderOverlayPanel(event);
-  if (!win) return;
-  const [x, y] = win.getPosition();
-  win.setPosition(Math.round(x + (delta?.dx || 0)), Math.round(y + (delta?.dy || 0)), false);
-});
-
-// No-op: the overlay is already a fixed full work-area window, so full-screen
-// modals (search, confirm dialog) center correctly without any window resize.
-// Kept as a stub so a stale renderer that still calls it doesn't error.
-ipcMain.on('overlay:control-fullscreen', () => {
-  /* intentionally empty — overlay is always full work-area; see createOverlayWindow */
-});
-
 
 // Renderer pushes its current billing.isPaid here so main-process code paths
 // (global shortcut, tray) can refuse to open overlay for unpaid users.
