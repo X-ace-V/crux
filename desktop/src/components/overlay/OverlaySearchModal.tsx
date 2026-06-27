@@ -35,7 +35,11 @@ const stripSpeakerLabels = (raw: string): string => {
 };
 
 const MODAL_WIDTH = 640;
-const MAX_LIST_HEIGHT = 320;
+// Fixed list height (not a max) so the modal always opens at the same size,
+// even with only a couple of sessions — matching the response box's collapsed
+// inner height (OverlayResponseBox COLLAPSED_INNER_MAX_HEIGHT) so the two
+// surfaces feel like the same size.
+const LIST_HEIGHT = 350;
 
 interface OverlaySearchModalProps {
   open: boolean;
@@ -280,13 +284,13 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
               onChange={(e) => setQuery(e.target.value)}
               // Prevent the drag handler from grabbing focus away from input.
               onMouseDown={(e) => e.stopPropagation()}
-              placeholder={mode === 'live-assist' ? 'Search live sessions…' : 'Search conversations…'}
+              placeholder={mode === 'live-assist' ? 'Search live sessions' : 'Search conversations'}
               className="flex-1 bg-transparent outline-none text-sm text-white placeholder-white/40 font-family-satoshi cursor-text"
             />
             <button
               onClick={onClose}
               onMouseDown={(e) => e.stopPropagation()}
-              className="shrink-0 w-5 h-5 flex items-center justify-center rounded-md text-white/50 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className="shrink-0 w-5 h-5 flex items-center justify-center rounded-full text-white/50 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               title="Close (Esc)"
               aria-label="Close"
             >
@@ -299,7 +303,7 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
           {/* BODY — the list. NOT a drag handle. */}
           <div
             className="overflow-y-auto custom-scrollbar px-2 py-2 font-family-satoshi"
-            style={{ maxHeight: MAX_LIST_HEIGHT }}
+            style={{ height: LIST_HEIGHT }}
           >
             {loading && (
               <div className="flex flex-col gap-0.5">
@@ -329,25 +333,38 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
                   onClick={() => handlePick(it.id)}
                   onMouseEnter={() => handleHover(it.id)}
                   onMouseLeave={() => setHovered((h) => (h === it.id ? null : h))}
-                  className="group flex flex-col text-left text-sm px-2 py-2 rounded-lg cursor-pointer text-white/90 hover:bg-white/6 transition-colors font-family-satoshi"
+                  className="flex flex-col text-left text-sm px-2 py-2 rounded-lg cursor-pointer text-white/90 hover:bg-white/6 transition-colors font-family-satoshi"
                 >
                   <div className="flex items-center gap-2">
                     <span className="text-fade-clip flex-1 font-family-satoshi">{it.title}</span>
-                    <span className="text-[11px] text-white/40 shrink-0 font-family-satoshi">
-                      {it.subtitle} · {formatTimeAgo(it.timestamp)}
-                    </span>
-                    <button
-                      onClick={(e) => askDelete(it, e)}
-                      className="ml-1 shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-white/10 cursor-pointer"
-                      title="Delete this session"
-                    >
-                      <img src={deleteIcon} alt="Delete" className="w-4 h-4" />
-                    </button>
+                    {/* Collapsed: time at the far end. Hover: delete takes its
+                        slot (no reserved width, so the time isn't pushed in). */}
+                    {isHovered ? (
+                      <button
+                        onClick={(e) => askDelete(it, e)}
+                        className="shrink-0 p-0.5 rounded hover:bg-white/10 cursor-pointer"
+                        title="Delete this session"
+                      >
+                        <img src={deleteIcon} alt="Delete" className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-white/40 shrink-0 font-family-satoshi">
+                        {it.subtitle} · {formatTimeAgo(it.timestamp)}
+                      </span>
+                    )}
                   </div>
-                  {/* First user message preview slides in on hover. */}
-                  {isHovered && preview && (
-                    <div className="text-[11px] text-white/55 mt-1 line-clamp-2 font-family-satoshi">
-                      {preview}
+                  {/* Expanded: prompt preview on the left, time dropped to the
+                      right (under the delete icon), aligned with the prompt. */}
+                  {isHovered && (
+                    <div className="flex items-start gap-2 mt-1">
+                      {preview && (
+                        <div className="text-[11px] text-white/55 line-clamp-2 flex-1 min-w-0 font-family-satoshi">
+                          {preview}
+                        </div>
+                      )}
+                      <span className="text-[11px] text-white/40 shrink-0 ml-auto font-family-satoshi">
+                        {it.subtitle} · {formatTimeAgo(it.timestamp)}
+                      </span>
                     </div>
                   )}
                 </div>

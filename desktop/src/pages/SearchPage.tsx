@@ -7,11 +7,10 @@ import { useState, useEffect, useRef, useCallback, memo} from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
 import { useTabs } from '../context/TabContext';
-import { fetchSessions } from '../api/workspaceApi';
+import { fetchSessions, deleteSessionApi } from '../api/workspaceApi';
 import type { ChatSessionSummary } from '../types/workspace';
 
-import ChatWhite from '../assets/chat-white.svg';
-import ChatBlack from '../assets/chat-black.svg';
+import deleteIcon from '../assets/delete.svg';
 import PlusWhite from '../assets/plus-white.svg';
 import PlusBlack from '../assets/plus-black.svg';
 import SearchWhite from '../assets/search-white.svg';
@@ -20,13 +19,23 @@ import SearchBlack from '../assets/search-black.svg';
 const PAGE_SIZE = 20;
 const DEBOUNCE_MS = 300;
 
+// Relative timestamp, same wording as the overlay search modal.
+const formatTimeAgo = (iso: string): string => {
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return '';
+  const sec = Math.floor((Date.now() - t) / 1000);
+  if (sec < 60) return 'just now';
+  if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
+  return `${Math.floor(sec / 86400)}d ago`;
+};
+
 const SearchPage = () => {
   const { theme } = useTheme();
   const { tabs, switchTab, addTab } = useTabs();
   const navigate = useNavigate();
   const isDark = theme === 'dark';
 
-  const chatIcon = isDark ? ChatWhite : ChatBlack;
   const closeIcon = isDark ? PlusWhite : PlusBlack;
   const searchIcon = isDark ? SearchWhite : SearchBlack;
 
@@ -41,6 +50,8 @@ const SearchPage = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ChatSessionSummary | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -63,11 +74,13 @@ const SearchPage = () => {
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeModal();
+      if (e.key !== 'Escape') return;
+      if (deleteTarget) setDeleteTarget(null);
+      else closeModal();
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [closeModal]);
+  }, [closeModal, deleteTarget]);
 
   // Keep the local cache in sync with real-time new-chat and title-update events
   useEffect(() => {
@@ -208,6 +221,27 @@ const SearchPage = () => {
     navigate(`/c/${session.id}`);
   };
 
+  const askDelete = useCallback((session: ChatSessionSummary, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setDeleteTarget(session);
+  }, []);
+
+  const confirmDelete = useCallback(async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    try {
+      await deleteSessionApi(deleteTarget.id);
+      const remove = (prev: ChatSessionSummary[]) => prev.filter((s) => s.id !== deleteTarget.id);
+      setCachedSessions(remove);
+      setDisplaySessions(remove);
+      setDeleteTarget(null);
+    } catch (err) {
+      console.error('Search delete error:', err);
+    } finally {
+      setIsDeleting(false);
+    }
+  }, [deleteTarget]);
+
   const handleOverlayClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
@@ -241,7 +275,7 @@ const SearchPage = () => {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search chats....."
+            placeholder="Search chats"
             className="
               flex-1 bg-transparent outline-none
               text-sm text-gray-900 dark:text-white
@@ -250,7 +284,7 @@ const SearchPage = () => {
           />
           <button
             onClick={(e) => { e.stopPropagation(); closeModal(); }}
-            className="shrink-0 p-1.5 rounded-lg cursor-pointer transition-colors hover:bg-accent-hover dark:hover:bg-accent-dark-tint"
+            className="shrink-0 p-1.5 rounded-full cursor-pointer transition-colors hover:bg-accent-hover dark:hover:bg-accent-dark-tint"
           >
             <img
               src={closeIcon}
@@ -286,7 +320,7 @@ const SearchPage = () => {
                     onMouseEnter={() => setHoveredId(session.id)}
                     onMouseLeave={() => setHoveredId(null)}
                     className="
-                      flex items-start gap-3 px-4 rounded-xl cursor-pointer
+                      flex flex-col px-4 rounded-xl cursor-pointer
                       transition-colors duration-150
                       bg-gray-100 dark:bg-accent-dark-tint
                       hover:bg-accent-hover dark:hover:bg-accent-dark-hover
@@ -296,21 +330,44 @@ const SearchPage = () => {
                       paddingBottom: '12px',
                     }}
                   >
-                    <img src={chatIcon} alt="" className="w-5 h-5 mt-0.5 shrink-0 opacity-60" />
-                    <div className="flex-1 min-w-0">
-                      <span className="text-sm font-medium text-gray-900 dark:text-white text-fade-clip block">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium text-gray-900 dark:text-white text-fade-clip flex-1 min-w-0">
                         {session.title || 'New conversation'}
                       </span>
-                      <div
-                        className="overflow-hidden transition-[grid-template-rows] duration-200 ease-out grid"
-                        style={{
-                          gridTemplateRows: isHovered && hasPreview ? '1fr' : '0fr',
-                        }}
-                      >
-                        <div className="min-h-0 overflow-hidden">
-                          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1.5 text-fade-clip">
-                            {session.firstMessage}
-                          </p>
+                      {/* Collapsed: time at the far end. Hover: delete takes its
+                          slot (no reserved width, so the time isn't pushed in). */}
+                      {isHovered ? (
+                        <button
+                          onClick={(e) => askDelete(session, e)}
+                          className="shrink-0 p-0.5 rounded hover:bg-white/10 cursor-pointer"
+                          title="Delete this session"
+                        >
+                          <img src={deleteIcon} alt="Delete" className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-gray-400 dark:text-gray-500 shrink-0">
+                          {session.mode === 'opencode' ? 'Build mode' : 'Sandbox'} · {formatTimeAgo(session.updatedAt || session.createdAt)}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className="overflow-hidden transition-[grid-template-rows] duration-200 ease-out grid"
+                      style={{
+                        gridTemplateRows: isHovered ? '1fr' : '0fr',
+                      }}
+                    >
+                      {/* Expanded: prompt preview on the left, time dropped to the
+                          right (under the delete icon), aligned with the prompt. */}
+                      <div className="min-h-0 overflow-hidden">
+                        <div className="flex items-start gap-2 mt-1.5">
+                          {hasPreview && (
+                            <p className="text-xs text-gray-500 dark:text-gray-400 text-fade-clip flex-1 min-w-0">
+                              {session.firstMessage}
+                            </p>
+                          )}
+                          <span className="text-[11px] text-gray-400 dark:text-gray-500 shrink-0 ml-auto">
+                            {session.mode === 'opencode' ? 'Build mode' : 'Sandbox'} · {formatTimeAgo(session.updatedAt || session.createdAt)}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -327,6 +384,50 @@ const SearchPage = () => {
           )}
         </div>
       </div>
+
+      {/* Delete confirmation — matches the overlay search modal verbatim. */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-10003 flex items-center justify-center pointer-events-auto"
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <div
+            className="absolute inset-0 bg-black/40"
+            onClick={() => setDeleteTarget(null)}
+          />
+          <div className="
+            relative z-10
+            bg-[#1a1a1a]
+            border border-white/10
+            shadow-2xl rounded-2xl px-6 py-5
+            min-w-70 max-w-85
+            font-family-satoshi
+          ">
+            <p className="text-sm font-medium text-white mb-1 text-center font-family-satoshi">
+              Delete "{deleteTarget.title || 'New conversation'}"?
+            </p>
+            <p className="text-xs text-gray-400 mb-5 text-center font-family-satoshi">
+              This will permanently delete "{deleteTarget.title || 'New conversation'}" and all its history.
+            </p>
+            <div className="flex items-center justify-center gap-3">
+              <button
+                onClick={() => setDeleteTarget(null)}
+                disabled={isDeleting}
+                className="px-4 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-white/15 text-white hover:bg-[#2a2a2a]"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmDelete}
+                disabled={isDeleting}
+                className="px-4 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-red-500 text-red-500 hover:bg-red-500/10"
+              >
+                {isDeleting ? <span className="shimmer-red">Deleting</span> : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
