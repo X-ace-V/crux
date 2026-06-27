@@ -2,6 +2,7 @@ import { useRef, useEffect, memo} from 'react';
 import { createPortal } from 'react-dom';
 import PlusWhite from '../../assets/plus-white.svg';
 import type { Attachment } from '../../types/chat';
+import FadeClip from '../common/FadeClip';
 
 interface OverlayFileMenuProps {
   isOpen: boolean;
@@ -68,9 +69,9 @@ const OverlayFileMenu = ({ isOpen, onClose, attachments, onRemove, anchorRect, d
             text-white hover:bg-white/10 group
           "
         >
-          <span className="text-fade-clip flex-1 opacity-80">
+          <FadeClip className="flex-1 opacity-80">
             {truncateName(att.file?.name || att.name || att.id)}
-          </span>
+          </FadeClip>
           <button
             onClick={() => onRemove(att.id)}
             className="w-4 h-4 flex items-center justify-center rounded-full cursor-pointer

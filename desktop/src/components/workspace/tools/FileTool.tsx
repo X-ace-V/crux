@@ -4,6 +4,7 @@ import { memo } from 'react';
  * height-capped content that fades out when truncated.
  */
 
+import FadeClip from '../../common/FadeClip';
 import WorkspaceCodeViewer from './WorkspaceCodeViewer';
 import { parseFileContent, getLanguageFromPath } from '../../../utils/fileContentParser';
 import { cleanPath } from './getToolSummary';
@@ -33,7 +34,7 @@ const FileTool = ({ type, target, content }: FileToolProps) => {
     <div className="w-full rounded-xl bg-black text-[#A0A0A0] p-2.5 font-mono text-[11px] flex flex-col gap-1.5">
       <div className="flex items-center text-[#A0A0A0] text-[12px] min-w-0 overflow-hidden">
         <span className="shrink-0">{headerPrefix} : </span>
-        <span className="ml-2 text-white/90 text-fade-clip flex-1 min-w-0 text-[12px]">{cleanPath(target)}</span>
+        <FadeClip className="ml-2 text-white/90 flex-1 min-w-0 text-[12px]">{cleanPath(target)}</FadeClip>
       </div>
       <div className="max-h-36.25 overflow-hidden relative">
         <WorkspaceCodeViewer content={displayContent} language={language} />

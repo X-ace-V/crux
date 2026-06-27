@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import FadeClip from '../../common/FadeClip';
 /** Renders a task checklist with visual completion indicators (filled/outlined circles). */
 
 export interface TodoItem {
@@ -25,9 +26,9 @@ const TodoTool = ({ tasks }: TodoToolProps) => {
                 : 'border border-[#666666] bg-transparent'
               }
             `} />
-            <span className="text-white text-[11px] leading-tight text-fade-clip flex-1 min-w-0">
+            <FadeClip className="text-white text-[11px] leading-tight flex-1 min-w-0">
               {task.text}
-            </span>
+            </FadeClip>
           </div>
         ))}
       </div>

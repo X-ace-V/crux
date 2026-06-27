@@ -10,6 +10,7 @@
 import { memo } from "react";
 import type { ModelTotalUsage } from "../../../api/workspaceApi";
 import { MODEL_PROVIDERS } from "../../chat/ModelSelectMenu";
+import FadeClip from '../../common/FadeClip';
 import { useTheme } from "../../../context/ThemeContext";
 import {
   CATEGORY_COLORS,
@@ -165,12 +166,12 @@ const ModelSegmentedPillList = ({
               {icon && (
                 <img src={icon} alt="" className="w-4 h-4 object-contain shrink-0" />
               )}
-              <span
-                className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi text-fade-clip flex-1 min-w-0"
+              <FadeClip
+                className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi flex-1 min-w-0"
                 title={model}
               >
                 {model}
-              </span>
+              </FadeClip>
             </div>
             <div className="flex-1 min-w-0">
               <SegmentedPill

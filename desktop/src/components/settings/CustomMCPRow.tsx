@@ -6,6 +6,7 @@ import { deleteCustomMCPApi } from "../../api/workspaceApi";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
 import type { MCPFullInfo, MCPStatusItem } from "../../types/workspace";
 import McpIdenticon from "../common/McpIdenticon";
+import FadeClip from "../common/FadeClip";
 import useIsMobile from "../../hooks/useIsMobile";
 
 interface CustomMCPRowProps {
@@ -54,9 +55,9 @@ const CustomMCPRow = ({ mcp, status, onEdit, onRefresh, onError }: CustomMCPRowP
         </div>
         <div className="flex flex-col min-w-0">
           <span className="flex items-center gap-2 min-w-0">
-            <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white text-fade-clip flex-1 min-w-0">
+            <FadeClip className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white flex-1 min-w-0">
               {mcp.name}
-            </span>
+            </FadeClip>
             <span
               className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium font-family-satoshi ${
                 mcp.localOnly

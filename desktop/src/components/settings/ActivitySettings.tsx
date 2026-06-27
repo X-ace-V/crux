@@ -32,6 +32,7 @@ import {
   sumMessages,
 } from "../../utils/activityStats";
 import { displayModelName } from "../chat/ModelSelectMenu";
+import FadeClip from "../common/FadeClip";
 import { useTheme, PALETTES, DARK_PALETTES } from "../../context/ThemeContext";
 
 // ── Mini visuals (SVG) ────────────────────────────────────────────────────
@@ -157,9 +158,9 @@ const Section = ({ label, value, unit, subline, visual, valueNode }: SectionProp
     )}
 
     <div className="flex items-center justify-between gap-2 min-w-0">
-      <p className="text-[10px] text-light-text-secondary dark:text-dark-text-secondary leading-tight text-fade-clip min-w-0 flex-1">
+      <FadeClip as="p" className="text-[10px] text-light-text-secondary dark:text-dark-text-secondary leading-tight min-w-0 flex-1">
         {subline}
-      </p>
+      </FadeClip>
       {visual && <div className="shrink-0">{visual}</div>}
     </div>
   </div>
@@ -383,7 +384,7 @@ const ActivitySettings = () => {
         style={{ backgroundColor: `${accent.strong}1f` }}
       >
         <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: accent.strong }} />
-        <span className="text-fade-clip flex-1 min-w-0">{cards.favoriteModel.chipLabel}</span>
+        <FadeClip className="flex-1 min-w-0">{cards.favoriteModel.chipLabel}</FadeClip>
       </span>
     </div>
   );

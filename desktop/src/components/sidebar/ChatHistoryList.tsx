@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useParams } from 'react-router-dom';
 import { useTabs } from '../../context/TabContext';
 import { deleteSessionApi } from '../../api/workspaceApi';
+import FadeClip from '../common/FadeClip';
 import api from '../../api/axiosClient';
 import { channelsApi } from '../../api/channelsClient';
 import deleteIcon from '../../assets/delete.svg';
@@ -316,7 +317,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
                       }
                     `}
                   >
-                    <span className="text-fade-clip flex-1 font-family-satoshi">{session.title || 'New conversation'}</span>
+                    <FadeClip className="flex-1 font-family-satoshi">{session.title || 'New conversation'}</FadeClip>
                     {isCloud && (
                       <img
                         src={cloudAgent}

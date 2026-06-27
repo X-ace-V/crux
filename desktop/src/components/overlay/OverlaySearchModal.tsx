@@ -13,6 +13,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDraggable } from '../../hooks/useDraggable';
+import FadeClip from '../common/FadeClip';
 import { useLiveAssistContext } from '../../context/LiveAssistContext';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { fetchSessions, fetchSession, deleteSessionApi } from '../../api/workspaceApi';
@@ -336,7 +337,7 @@ const OverlaySearchModal = ({ open, mode, onClose }: OverlaySearchModalProps) =>
                   className="flex flex-col text-left text-sm px-2 py-2 rounded-lg cursor-pointer text-white/90 hover:bg-white/6 transition-colors font-family-satoshi"
                 >
                   <div className="flex items-center gap-2">
-                    <span className="text-fade-clip flex-1 font-family-satoshi">{it.title}</span>
+                    <FadeClip className="flex-1 font-family-satoshi">{it.title}</FadeClip>
                     {/* Collapsed: time at the far end. Hover: delete takes its
                         slot (no reserved width, so the time isn't pushed in). */}
                     {isHovered ? (

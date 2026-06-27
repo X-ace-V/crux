@@ -6,6 +6,7 @@ import type { SelectedModel } from '../../types/workspace';
 import ImageGenWhite from '../../assets/image-gen-white.svg';
 import DeepgramIcon from '../../assets/deepgram.svg';
 import { TTS_VOICES, DEFAULT_TTS_VOICE } from '../../lib/ttsVoices';
+import FadeClip from '../common/FadeClip';
 
 interface OverlayModelMenuProps {
   isOpen: boolean;
@@ -240,7 +241,7 @@ const OverlayModelMenu = ({
                     ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
                   `}
                 >
-                  <span className="flex-1 text-fade-clip min-w-0">{displayModelName(model)}</span>
+                  <FadeClip className="flex-1 min-w-0">{displayModelName(model)}</FadeClip>
                   {caps.reasoning && <BrainIcon />}
                   {caps.vision && <EyeIcon />}
                 </button>
@@ -291,14 +292,14 @@ const OverlayModelMenu = ({
               `}
             >
               <div className="flex items-center gap-1">
-                <span className="flex-1 text-fade-clip min-w-0 text-xs">{voice.name}{isDefault ? ' ★' : ''}</span>
+                <FadeClip className="flex-1 min-w-0 text-xs">{voice.name}{isDefault ? ' ★' : ''}</FadeClip>
                 {isSelected && (
                   <svg className="w-3 h-3 shrink-0 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
                   </svg>
                 )}
               </div>
-              <div className="text-[9px] text-white/45 text-fade-clip">{voice.tagline}</div>
+              <FadeClip as="div" className="text-[9px] text-white/45">{voice.tagline}</FadeClip>
             </button>
           );
         })
@@ -318,7 +319,7 @@ const OverlayModelMenu = ({
               `}
             >
               <img src={opt.darkIcon} alt={opt.name} className="w-4 h-4 shrink-0" />
-              <span className="text-fade-clip flex-1 min-w-0">{opt.name}</span>
+              <FadeClip className="flex-1 min-w-0">{opt.name}</FadeClip>
             </button>
           );
         })
@@ -349,7 +350,7 @@ const OverlayModelMenu = ({
                     ${isSelected ? 'bg-white/10' : ''} text-white hover:bg-white/10
                   `}
                 >
-                  <span className="flex-1 text-fade-clip min-w-0">{displayModelName(model)}</span>
+                  <FadeClip className="flex-1 min-w-0">{displayModelName(model)}</FadeClip>
                   {caps.reasoning && <BrainIcon />}
                   {caps.vision && <EyeIcon />}
                 </button>

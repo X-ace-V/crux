@@ -15,6 +15,7 @@ import { uploadImage } from '../../api/workspaceApi';
 import type { ChatImage } from '../../types/workspace';
 import type { Attachment } from '../../types/chat';
 import { getItem as getUserStorage, setItem as setUserStorage } from '../../utils/userStorage';
+import FadeClip from '../common/FadeClip';
 
 import { MCP_ICONS, crescentMask } from '../workspace/WorkspaceCapsule';
 import { getToolDisplayLabel } from '../workspace/tools/getToolDisplayLabel';
@@ -965,9 +966,9 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
             {/* Textarea / Status text */}
             {folderStatus ? (
-              <div className="flex-1 text-xs font-family-satoshi text-white/70 text-fade-clip px-1 leading-7">
+              <FadeClip as="div" className="flex-1 text-xs font-family-satoshi text-white/70 px-1 leading-7">
                 <span className="shimmer-muted">{folderStatus}</span>
-              </div>
+              </FadeClip>
             ) : liveActive ? (
               // Live Assist owns the whole content row — no typing, no
               // placeholder. Dot conveys idle state; the pill's outer halo
@@ -994,9 +995,9 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                     />
                   )
                 )}
-                <span className={`text-fade-clip flex-1 min-w-0 ${liveShimmer ? 'animate-text-shimmer' : ''}`}>
+                <FadeClip className={`flex-1 min-w-0 ${liveShimmer ? 'animate-text-shimmer' : ''}`}>
                   {liveStatusText}
-                </span>
+                </FadeClip>
               </div>
             ) : isIdle ? (
               <textarea
@@ -1032,11 +1033,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               // Shimmer it the same way desktop ThinkingProcess/InlineSteps
               // shimmer — it's the overlay equivalent of the same "actively
               // producing" signal.
-              <div className="flex-1 text-xs font-family-satoshi text-white/70 text-fade-clip px-1 leading-7">
+              <FadeClip as="div" className="flex-1 text-xs font-family-satoshi text-white/70 px-1 leading-7">
                 <span className={statusText ? 'animate-text-shimmer' : ''}>
                   {statusText}
                 </span>
-              </div>
+              </FadeClip>
             )}
 
             {/* Reasoning effort icon — hidden in Live Assist (reasoning depth

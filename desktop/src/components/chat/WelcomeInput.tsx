@@ -1019,7 +1019,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                                 className="w-4 h-4 shrink-0"
                                 style={isDark ? undefined : { filter: 'invert(1)' }}
                               />
-                              <span className="text-fade-clip flex-1 text-left">{f.name}</span>
+                              <FadeClip className="flex-1 text-left">{f.name}</FadeClip>
                               {isActive && (
                                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className="shrink-0">
                                   <path d="M2 6.5L4.5 9L10 3.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />

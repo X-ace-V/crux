@@ -7,6 +7,7 @@ import { classifyError, extractErrorMessage } from "../../../utils/errors";
 import type { RegisteredProject } from "../../../api/workspaceApi";
 import ChevronDown from "../../../assets/chevron-down.svg";
 import ChevronDownWhite from "../../../assets/chevron-down-white.svg";
+import FadeClip from "../../common/FadeClip";
 
 interface AddCustomSkillModalProps {
   isOpen: boolean;
@@ -259,9 +260,9 @@ const AddCustomSkillModal = ({ isOpen, onClose, onAdded }: AddCustomSkillModalPr
                   ${isDark ? "border-[#2a2a2a] bg-[#2a2a2a]" : "border-green-300 bg-green-50"}
                 `}
               >
-                <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi text-fade-clip flex-1 min-w-0">
+                <FadeClip className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi flex-1 min-w-0">
                   {file.name}
-                </span>
+                </FadeClip>
                 <button
                   onClick={() => setFile(null)}
                   className={`

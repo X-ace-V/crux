@@ -4,6 +4,7 @@ import { memo } from 'react';
  * operation badges (created/deleted), +/- stats, and full diff content.
  */
 
+import FadeClip from '../common/FadeClip';
 import DiffViewer from './tools/DiffViewer';
 import { cleanPath } from './tools/getToolSummary';
 
@@ -70,9 +71,9 @@ const FullDiffView = ({ diffs }: FullDiffViewProps) => {
                 />
               </svg>
 
-              <span className="text-[#1f2328] dark:text-[#E6EDF3] text-[12px] font-mono text-fade-clip flex-1 min-w-0">
+              <FadeClip className="text-[#1f2328] dark:text-[#E6EDF3] text-[12px] font-mono flex-1 min-w-0">
                 {cleanPath(file.filename)}
-              </span>
+              </FadeClip>
 
               {/* Only show badge for created/deleted — "modified" is the implicit default */}
               {file.operation && file.operation !== 'modified' && (

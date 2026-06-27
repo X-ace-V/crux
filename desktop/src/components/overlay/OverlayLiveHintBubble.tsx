@@ -13,6 +13,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useLiveAssistContext } from '../../context/LiveAssistContext';
 import { useDraggable } from '../../hooks/useDraggable';
+import FadeClip from '../common/FadeClip';
 import { PROVIDER_NAMES } from '../../lib/liveAssistProviders';
 import { setPendingOverlaySettings } from '../../lib/pendingOverlaySettings';
 import OverlayMessageBubble from './OverlayMessageBubble';
@@ -200,9 +201,9 @@ const OverlayLiveHintBubble = ({ windowed = false, dragOffset, registerDragEl, o
           }}
         >
           <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
-          <div className="flex-1 min-w-0 text-fade-clip">
+          <FadeClip as="div" className="flex-1 min-w-0">
             Reconnecting… (attempt {retryStatus.attempt}/{retryStatus.maxAttempts})
-          </div>
+          </FadeClip>
           <button
             onClick={() => setRetryDismissed(true)}
             className="shrink-0 w-6 h-6 flex items-center justify-center rounded-full opacity-70 hover:opacity-100 hover:bg-white/10 transition-all cursor-pointer"
@@ -231,7 +232,7 @@ const OverlayLiveHintBubble = ({ windowed = false, dragOffset, registerDragEl, o
           }}
         >
           <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse shrink-0" />
-          <div className="flex-1 min-w-0 text-fade-clip">Marking your screen</div>
+          <FadeClip as="div" className="flex-1 min-w-0">Marking your screen</FadeClip>
         </div>
       )}
 
@@ -262,7 +263,7 @@ const OverlayLiveHintBubble = ({ windowed = false, dragOffset, registerDragEl, o
             }}
           >
             <div className="flex-1 min-w-0">
-              <div className="text-fade-clip">{oneLiner}</div>
+              <FadeClip as="div">{oneLiner}</FadeClip>
               {showBodyOnSecondLine && (
                 <div className="text-xs opacity-85 mt-0.5">{error.body}</div>
               )}

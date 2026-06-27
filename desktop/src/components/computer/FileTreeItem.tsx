@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import type { FileSystemNode } from '../../types/chat';
 
+import FadeClip from '../common/FadeClip';
 import FileIcon from '../common/FileIcon';
 import FileTreeCreateInput from './FileTreeCreateInput';
 import FileTreeRenameInput from './FileTreeRenameInput';
@@ -137,7 +138,7 @@ const FileTreeItem = ({
               onCancel={onCancelRename}
             />
           ) : (
-            <span className="text-fade-clip flex-1 min-w-0">{node.name}</span>
+            <FadeClip className="flex-1 min-w-0">{node.name}</FadeClip>
           )}
         </div>
 

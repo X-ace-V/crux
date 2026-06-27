@@ -15,6 +15,7 @@
  */
 
 import { memo } from "react";
+import FadeClip from '../../common/FadeClip';
 import type { CostBreakdown, InputBreakdown } from "../../../api/workspaceApi";
 import {
   CATEGORY_COLORS,
@@ -85,12 +86,12 @@ interface BarRowProps {
 const BarRow = ({ label, tokens, realPct, displayPct, color }: BarRowProps) => (
   <div className="flex items-center gap-3">
     {label !== undefined && (
-      <span
-        className="w-28 md:w-36 shrink-0 text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi text-fade-clip"
+      <FadeClip
+        className="w-28 md:w-36 shrink-0 text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi"
         title={label}
       >
         {label}
-      </span>
+      </FadeClip>
     )}
     <div className="flex-1 min-w-0">
       <PillBar color={color} displayPct={displayPct} />

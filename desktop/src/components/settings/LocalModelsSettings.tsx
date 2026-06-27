@@ -10,6 +10,7 @@ import {
   refreshLocalEndpointApi,
   deleteLocalEndpointApi,
 } from "../../api/workspaceApi";
+import FadeClip from "../common/FadeClip";
 import type { LocalEndpoint } from "../../types/workspace";
 import useIsMobile from "../../hooks/useIsMobile";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
@@ -222,17 +223,17 @@ const LocalModelsSettings = () => {
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-sm font-medium text-light-text-primary dark:text-white text-fade-clip flex-1 min-w-0">
+                        <FadeClip className="text-sm font-medium text-light-text-primary dark:text-white flex-1 min-w-0">
                           {endpoint.name}
-                        </span>
+                        </FadeClip>
                         <span className="flex items-center gap-1.5 text-xs shrink-0">
                           <span className="w-2 h-2 rounded-full bg-green-500" />
                           <span className="text-green-600 dark:text-green-400">Connected</span>
                         </span>
                       </div>
-                      <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary mt-0.5 text-fade-clip">
+                      <FadeClip as="p" className="text-xs text-light-text-secondary dark:text-dark-text-secondary mt-0.5">
                         {endpoint.baseUrl} · {endpoint.models.length} {endpoint.models.length === 1 ? 'model' : 'models'}
-                      </p>
+                      </FadeClip>
                     </div>
                   </div>
                   <div className={`flex items-center gap-2 ${isMobile ? '' : 'shrink-0 ml-3'}`}>

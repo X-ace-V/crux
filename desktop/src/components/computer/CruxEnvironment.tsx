@@ -5,6 +5,7 @@ import { useWorkspace } from '../../context/WorkspaceContext';
 import { useProjectFiles } from '../../hooks/useProjectFiles';
 import type { FileSystemNode, FileEntry } from '../../types/chat';
 import FileTreeItem from './FileTreeItem';
+import FadeClip from '../common/FadeClip';
 import FileIcon from '../common/FileIcon';
 import CodeViewer from './viewers/CodeViewer';
 import ImageViewer from './viewers/ImageViewer';
@@ -738,14 +739,14 @@ const CruxEnvironment = () => {
         <div className={`h-full flex flex-col select-none`}>
           {/* Top strip */}
           <div className={`h-10 shrink-0 flex items-center justify-between px-4 ${colors.topStrip} border-b-[0.5px] ${colors.borderColor}`}>
-            <span className={`font-mono font-bold text-lg ${colors.textColor} text-fade-clip flex-1 min-w-0`}>{headerTitle}</span>
+            <FadeClip className={`font-mono font-bold text-lg ${colors.textColor} flex-1 min-w-0`}>{headerTitle}</FadeClip>
           </div>
 
           {/* File header with close button */}
           <div className={`h-8.75 flex items-center justify-between px-4 ${colors.sidebarBg} border-b-[0.5px] ${colors.borderColor}`}>
             <div className="flex items-center gap-2 min-w-0">
               <FileIcon name={activeFile.name} className="w-4 h-4 shrink-0" />
-              <span className={`text-sm ${colors.textColor} text-fade-clip flex-1 min-w-0`}>{activeFile.name}</span>
+              <FadeClip className={`text-sm ${colors.textColor} flex-1 min-w-0`}>{activeFile.name}</FadeClip>
             </div>
 
             <div className="flex items-center gap-3">
@@ -798,7 +799,7 @@ const CruxEnvironment = () => {
       <div className={`h-full flex flex-col select-none`}>
         {/* Top strip */}
         <div className={`h-10 shrink-0 flex items-center justify-between px-4 ${colors.topStrip} border-b-[0.5px] ${colors.borderColor}`}>
-          <span className={`font-mono font-bold text-lg ${colors.textColor} text-fade-clip flex-1 min-w-0`}>{headerTitle}</span>
+          <FadeClip className={`font-mono font-bold text-lg ${colors.textColor} flex-1 min-w-0`}>{headerTitle}</FadeClip>
           {truncated && (
             <span className="text-[#808080] text-xs ml-2 shrink-0">5000+ files (truncated)</span>
           )}
@@ -865,7 +866,7 @@ const CruxEnvironment = () => {
 
       {/* 1. TOP STRIP */}
       <div className={`h-10 shrink-0 flex items-center justify-between px-4 ${colors.topStrip} border-b-[0.5px] ${colors.borderColor}`}>
-        <span className={`font-mono font-bold text-lg ${colors.textColor} text-fade-clip flex-1 min-w-0`}>{headerTitle}</span>
+        <FadeClip className={`font-mono font-bold text-lg ${colors.textColor} flex-1 min-w-0`}>{headerTitle}</FadeClip>
         {truncated && (
           <span className="text-[#808080] text-xs ml-2 shrink-0">5000+ files (truncated)</span>
         )}

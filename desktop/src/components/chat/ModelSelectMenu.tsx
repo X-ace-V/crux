@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, memo} from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
 import useIsMobile from '../../hooks/useIsMobile';
+import FadeClip from '../common/FadeClip';
 
 import OpenAIWhite from '../../assets/openai-white.svg';
 import OpenAIBlack from '../../assets/openai-black.svg';
@@ -818,7 +819,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                           ${isSelected ? hoverBg : ''} ${textColor} ${hoverColor}
                         `}
                       >
-                        <span className="flex-1 text-fade-clip min-w-0">{displayModelName(model)}</span>
+                        <FadeClip className="flex-1 min-w-0">{displayModelName(model)}</FadeClip>
                         {isPlainLocalChat(currentProvider!, model, caps) && <ChatIcon />}
                         {caps.tools && <AgenticIcon />}
                         {caps.reasoning && <BrainIcon />}
@@ -872,7 +873,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                 `}
                 title={model}
               >
-                <span className="flex-1 text-fade-clip min-w-0">{displayModelName(model)}</span>
+                <FadeClip className="flex-1 min-w-0">{displayModelName(model)}</FadeClip>
                 {isPlainLocalChat(singleProvider, model, caps) && <ChatIcon />}
                 {caps.tools && <AgenticIcon />}
                 {caps.reasoning && <BrainIcon />}
@@ -920,7 +921,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
               `}
             >
               <img src={optIcon} alt={opt.name} className="w-4 h-4 shrink-0" />
-              <span className="text-fade-clip flex-1 min-w-0">{opt.name}</span>
+              <FadeClip className="flex-1 min-w-0">{opt.name}</FadeClip>
             </button>
           );
         })
@@ -952,7 +953,7 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
                   `}
                   title={model}
                 >
-                  <span className="flex-1 text-fade-clip min-w-0">{displayModelName(model)}</span>
+                  <FadeClip className="flex-1 min-w-0">{displayModelName(model)}</FadeClip>
                   {isPlainLocalChat(hoveredProviderData!, model, caps) && <ChatIcon />}
                   {caps.tools && <AgenticIcon />}
                   {caps.reasoning && <BrainIcon />}

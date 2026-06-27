@@ -154,9 +154,9 @@ const ToolItemRow = ({
       >
         <span className="shrink-0">{getToolDisplayLabel(item.name)}</span>
         {detailText && (
-          <span className="font-normal opacity-70 text-fade-clip flex-1 min-w-0">
+          <FadeClip className="font-normal opacity-70 flex-1 min-w-0">
             : {detailText}
-          </span>
+          </FadeClip>
         )}
         {needsExpand && (
           <img

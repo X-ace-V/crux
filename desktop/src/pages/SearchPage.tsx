@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
 import { useTabs } from '../context/TabContext';
 import { fetchSessions, deleteSessionApi } from '../api/workspaceApi';
+import FadeClip from '../components/common/FadeClip';
 import type { ChatSessionSummary } from '../types/workspace';
 
 import deleteIcon from '../assets/delete.svg';
@@ -331,9 +332,9 @@ const SearchPage = () => {
                     }}
                   >
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-gray-900 dark:text-white text-fade-clip flex-1 min-w-0">
+                      <FadeClip className="text-sm font-medium text-gray-900 dark:text-white flex-1 min-w-0">
                         {session.title || 'New conversation'}
-                      </span>
+                      </FadeClip>
                       {/* Collapsed: time at the far end. Hover: delete takes its
                           slot (no reserved width, so the time isn't pushed in). */}
                       {isHovered ? (
@@ -361,9 +362,9 @@ const SearchPage = () => {
                       <div className="min-h-0 overflow-hidden">
                         <div className="flex items-start gap-2 mt-1.5">
                           {hasPreview && (
-                            <p className="text-xs text-gray-500 dark:text-gray-400 text-fade-clip flex-1 min-w-0">
+                            <FadeClip as="p" className="text-xs text-gray-500 dark:text-gray-400 flex-1 min-w-0">
                               {session.firstMessage}
-                            </p>
+                            </FadeClip>
                           )}
                           <span className="text-[11px] text-gray-400 dark:text-gray-500 shrink-0 ml-auto">
                             {session.mode === 'opencode' ? 'Build mode' : 'Sandbox'} · {formatTimeAgo(session.updatedAt || session.createdAt)}

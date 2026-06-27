@@ -11,6 +11,7 @@
 import { memo } from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import type { OverlayMessage } from '../../context/workspacecontextutils/workspaceTypes';
+import FadeClip from '../common/FadeClip';
 
 // Same palette the Live Assist error banner uses, so severities read identically
 // across the overlay.
@@ -35,7 +36,7 @@ const OverlayStatusBanner = () => {
       {overlayMessage.severity === 'progress' && (
         <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse shrink-0" />
       )}
-      <div className="flex-1 min-w-0 text-fade-clip">{overlayMessage.text}</div>
+      <FadeClip as="div" className="flex-1 min-w-0">{overlayMessage.text}</FadeClip>
       <button
         onClick={dismissOverlayMessage}
         className="shrink-0 w-5 h-5 flex items-center justify-center rounded-full opacity-70 hover:opacity-100 hover:bg-white/10 transition-all cursor-pointer"
