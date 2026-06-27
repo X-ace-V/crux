@@ -195,36 +195,26 @@ const OverlayRoot = () => {
     [responseSig],
   );
 
-  // Phase 2 control window: render the pill/menus/live widgets as a content-
-  // sized vertical cluster and report its size so main shrinks the OS window to
-  // fit (never full-screen → can't black out the desktop). When the new IPC is
-  // absent (stale main process), fall back to the legacy full-screen sheet.
+  // The overlay is a fixed full work-area sheet (see main.js createOverlayWindow);
+  // the cluster is laid out and dragged purely in CSS. `windowed` distinguishes
+  // it from the legacy non-windowed fallback branch below; resizeOverlayToContent
+  // is used only as a feature-detect for the modern overlay IPC surface.
   const windowed = typeof window !== 'undefined' && !!window.electronAPI?.resizeOverlayToContent;
   const clusterRef = useRef<HTMLDivElement>(null);
 
   // ── Box drag (modal-grade movement) ──
-  // The search modal feels great because it drags inside a full-screen window:
-  // pure CSS, zero per-frame window IPC. We replicate that for the pill/chat/
-  // live boxes WITHOUT keeping the window full-screen at rest (that blanked):
-  //   grab  → expand the window to full work-area (one move+resize)
-  //   drag  → move the box via direct DOM writes (no React re-render, no IPC)
-  //   release → rebase offsets + shrink the window tight around the boxes
-  // Offsets live here (not per-box) so the grab/release passes can shift every
-  // box together. draggingBoxRef tells report() to leave the window full-size
-  // mid-drag instead of fighting it.
+  // Each box (pill/chat/live) is moved by writing a CSS translate straight to its
+  // element during the drag — no React re-render, no window IPC (the window never
+  // moves) — then the final offset is committed to state on release so a later
+  // re-render keeps the box where the user left it. Offsets live here (not
+  // per-box) so a future pass could shift every box together.
   const dragElRefs = useRef<Record<DragId, HTMLElement | null>>({ pill: null, chat: null, live: null });
   const [boxOffsets, setBoxOffsets] = useState<Record<DragId, DragOffset>>({
     pill: { x: 0, y: 0 }, chat: { x: 0, y: 0 }, live: { x: 0, y: 0 },
   });
-  // Source of truth during a drag/expand (mutated without re-rendering). Kept
-  // in sync wherever setBoxOffsets is called, so it never needs a render write.
+  // Source of truth during a drag (mutated without re-rendering). Kept in sync
+  // wherever setBoxOffsets is called, so it never needs a render write.
   const boxOffsetsRef = useRef(boxOffsets);
-  const draggingBoxRef = useRef(false);
-  // True while the window is held at full work-area size — during a box drag OR
-  // while a full-screen modal/dialog (search, confirm) is open. Both expand the
-  // same way and keep every box visually put, so opening search/chat no longer
-  // yanks the input box to the corner the way the re-centering sheet did.
-  const expandedRef = useRef(false);
 
   const applyTransform = useCallback((id: DragId, o: DragOffset) => {
     const el = dragElRefs.current[id];
@@ -236,27 +226,11 @@ const OverlayRoot = () => {
     setBoxOffsets(next);
   }, []);
 
-  // The overlay window is now a fixed full work-area sheet (see main.js
-  // createOverlayWindow), so there is no OS window to grow/shrink. expand/shrink
-  // survive only as cheap state flags that other code (the drag release path,
-  // modal open/close) reads; box movement is pure CSS transform. This is what
-  // removed the open/app-switch flicker: nothing ever moves at the OS level.
-  const expandWindow = useCallback(() => {
-    expandedRef.current = true;
-  }, []);
-
-  const shrinkWindow = useCallback(() => {
-    expandedRef.current = false;
-    commitOffsets({ ...boxOffsetsRef.current });
-  }, [commitOffsets]);
-
   const startBoxDrag = useCallback((id: DragId) => (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
     if (target.closest('button, a, input, textarea, select, [data-no-drag]')) return;
-    if (!window.electronAPI?.moveOverlayBy || !window.electronAPI?.resizeOverlayToContent) return;
+    if (!window.electronAPI?.resizeOverlayToContent) return;
     e.preventDefault();
-    draggingBoxRef.current = true;
-    expandWindow();
 
     let lastX = e.screenX;
     let lastY = e.screenY;
@@ -273,13 +247,12 @@ const OverlayRoot = () => {
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
-      draggingBoxRef.current = false;
-      // Stay expanded if a modal is still open; otherwise shrink tight.
-      if (!document.querySelector('[data-overlay-fullscreen]')) shrinkWindow();
+      // Persist the dragged position into state so a later re-render keeps it.
+      commitOffsets({ ...boxOffsetsRef.current });
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
-  }, [applyTransform, expandWindow, shrinkWindow]);
+  }, [applyTransform, commitOffsets]);
 
   const dragApi = useMemo(() => ({
     pill: { ref: (el: HTMLElement | null) => { dragElRefs.current.pill = el; }, onStart: startBoxDrag('pill') },
