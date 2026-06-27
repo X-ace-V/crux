@@ -229,61 +229,19 @@ const OverlayRoot = () => {
     setBoxOffsets(next);
   }, []);
 
-  // Expand the OS window to the full work-area and shift every box by the
-  // window's move so each stays exactly where it was on screen (no jump). Shared
-  // by box drags (need room to move freely) and modal opens (need the screen).
+  // The overlay window is now a fixed full work-area sheet (see main.js
+  // createOverlayWindow), so there is no OS window to grow/shrink. expand/shrink
+  // survive only as cheap state flags that other code (the drag release path,
+  // modal open/close) reads; box movement is pure CSS transform. This is what
+  // removed the open/app-switch flicker: nothing ever moves at the OS level.
   const expandWindow = useCallback(() => {
-    if (expandedRef.current) return;
-    if (!window.electronAPI?.moveOverlayBy || !window.electronAPI?.resizeOverlayToContent) return;
     expandedRef.current = true;
-    const screen = window.screen as Screen & { availLeft?: number; availTop?: number };
-    const toCornerX = (screen.availLeft ?? 0) - window.screenX;
-    const toCornerY = (screen.availTop ?? 0) - window.screenY;
-    window.electronAPI.moveOverlayBy(toCornerX, toCornerY);
-    window.electronAPI.resizeOverlayToContent(
-      window.screen.availWidth || window.innerWidth,
-      window.screen.availHeight || window.innerHeight,
-    );
-    const cur = boxOffsetsRef.current;
-    const shifted = Object.fromEntries(
-      DRAG_IDS.map(d => [d, { x: cur[d].x - toCornerX, y: cur[d].y - toCornerY }]),
-    ) as Record<DragId, DragOffset>;
-    DRAG_IDS.forEach(d => applyTransform(d, shifted[d]));
-    commitOffsets(shifted);
-  }, [applyTransform, commitOffsets]);
+  }, []);
 
-  // Shrink the window back tight around the boxes: rebase offsets so content's
-  // top-left sits at PAD, move the window to keep it visually put, then resize.
   const shrinkWindow = useCallback(() => {
-    if (!expandedRef.current) return;
     expandedRef.current = false;
-    const el = clusterRef.current;
-    if (!el) { commitOffsets({ ...boxOffsetsRef.current }); return; }
-    const PAD = 8;
-    let minLeft = Infinity, minTop = Infinity, maxRight = -Infinity, maxBottom = -Infinity;
-    el.querySelectorAll('[data-overlay-interactive], [data-overlay-menu]').forEach((node) => {
-      const r = (node as HTMLElement).getBoundingClientRect();
-      if (r.width === 0 && r.height === 0) return;
-      minLeft = Math.min(minLeft, r.left);
-      minTop = Math.min(minTop, r.top);
-      maxRight = Math.max(maxRight, r.right);
-      maxBottom = Math.max(maxBottom, r.bottom);
-    });
-    if (!Number.isFinite(minLeft)) { commitOffsets({ ...boxOffsetsRef.current }); return; }
-    const rebaseX = Math.round(minLeft) - PAD;
-    const rebaseY = Math.round(minTop) - PAD;
-    const cur = boxOffsetsRef.current;
-    const rebased = Object.fromEntries(
-      DRAG_IDS.map(d => [d, { x: cur[d].x - rebaseX, y: cur[d].y - rebaseY }]),
-    ) as Record<DragId, DragOffset>;
-    DRAG_IDS.forEach(d => applyTransform(d, rebased[d]));
-    window.electronAPI?.moveOverlayBy?.(rebaseX, rebaseY);
-    window.electronAPI?.resizeOverlayToContent?.(
-      Math.ceil(maxRight - minLeft) + 2 * PAD,
-      Math.ceil(maxBottom - minTop) + 2 * PAD,
-    );
-    commitOffsets(rebased);
-  }, [applyTransform, commitOffsets]);
+    commitOffsets({ ...boxOffsetsRef.current });
+  }, [commitOffsets]);
 
   const startBoxDrag = useCallback((id: DragId) => (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
@@ -321,121 +279,59 @@ const OverlayRoot = () => {
     chat: { ref: (el: HTMLElement | null) => { dragElRefs.current.chat = el; }, onStart: startBoxDrag('chat') },
     live: { ref: (el: HTMLElement | null) => { dragElRefs.current.live = el; }, onStart: startBoxDrag('live') },
   }), [startBoxDrag]);
-  useEffect(() => {
-    if (!windowed) return;
-    const el = clusterRef.current;
-    if (!el || !window.electronAPI?.resizeOverlayToContent) return;
-    const report = () => {
-      // Full-screen modals/dialogs (search, confirm) need the whole screen.
-      // Expand the SAME way a box drag does — moving the window to the corner
-      // and shifting boxes to compensate — so the input box stays put instead of
-      // snapping to a corner/centre while the panel opens elsewhere.
-      const fs = !!document.querySelector('[data-overlay-fullscreen]');
-      if (fs) { expandWindow(); return; }
-
-      // Mid box-drag the window is intentionally full work-area; the drag owns
-      // sizing until its release pass runs.
-      if (draggingBoxRef.current) return;
-
-      // A modal just closed while we were expanded → shrink back tight, keeping
-      // the boxes where they are.
-      if (expandedRef.current) { shrinkWindow(); return; }
-
-      // Content-sized window with a FIXED top-left: it only grows down/right to
-      // fit the cluster. Box drags are pure CSS transforms (smooth, no per-frame
-      // window moves) inside the full-screen window from expandWindow.
-      const base = el.getBoundingClientRect();
-      let maxRight = base.right;
-      let maxBottom = base.bottom;
-      const measure = (node: Element) => {
-        const r = (node as HTMLElement).getBoundingClientRect();
-        if (r.width === 0 && r.height === 0) return;
-        maxRight = Math.max(maxRight, r.right);
-        maxBottom = Math.max(maxBottom, r.bottom);
-      };
-      // Boxes (transformed by their drag offset) + out-of-flow menus, so an open
-      // menu or a down/right-dragged box both grow the window to fit.
-      el.querySelectorAll('[data-overlay-interactive], [data-overlay-menu]').forEach(measure);
-      // Hover submenus (model list, TTS voices) portal to <body> — outside the
-      // cluster — and open to the RIGHT of the menu. Measure them too or the
-      // content-sized window clips them at its old right edge.
-      document.querySelectorAll('[data-overlay-submenu]').forEach(measure);
-
-      const w = Math.ceil(maxRight) + 8;
-      const h = Math.ceil(maxBottom) + 8;
-      if (w > 1 && h > 1) window.electronAPI?.resizeOverlayToContent?.(w, h);
-    };
-    // Coalesce bursts of mutations/resizes into one measurement per frame.
-    let raf = 0;
-    const schedule = () => {
-      if (raf) return;
-      raf = requestAnimationFrame(() => { raf = 0; report(); });
-    };
-    report();
-    const ro = new ResizeObserver(schedule);
-    ro.observe(el);
-    // Observe the whole body: menus/dialogs mount without resizing the cluster,
-    // and some (confirm dialog) portal OUTSIDE the cluster — we still need to
-    // catch them to toggle full-screen / re-measure.
-    const mo = new MutationObserver(schedule);
-    mo.observe(document.body, { childList: true, subtree: true });
-    // The response box is dragged via a CSS transform (no layout/DOM change),
-    // so it nudges us explicitly to re-fit the window around its new offset.
-    window.addEventListener('overlay-content-resize', schedule);
-    return () => {
-      if (raf) cancelAnimationFrame(raf);
-      ro.disconnect();
-      mo.disconnect();
-      window.removeEventListener('overlay-content-resize', schedule);
-    };
-  }, [windowed, expandWindow, shrinkWindow]);
-
   if (windowed) {
-    // The cluster is always content-sized (relative w-fit) at the window's
-    // top-left. When a drag or a modal expands the window to full work-area, the
-    // boxes are kept in place by their compensated offsets (expandWindow) — no
-    // layout switch, so nothing re-centres or jumps.
+    // The window is a fixed full work-area transparent sheet (see main.js), so
+    // the whole layout lives in CSS. The outer sheet is click-through
+    // (pointer-events-none); only the interactive boxes opt back in. The cluster
+    // is absolutely centred near the top and the boxes move via pure CSS drag
+    // transforms — nothing resizes the OS window, so there is no geometry
+    // desync to flicker or left-shift on open / app-switch.
     return (
       <div
-        ref={clusterRef}
-        id="overlay-root"
-        className={`flex flex-col items-center gap-2 font-family-satoshi relative w-fit ${
+        className={`fixed inset-0 pointer-events-none font-family-satoshi ${
           liveActive && isCursorLocked ? 'overlay-cursor-locked' : ''
         }`}
-        style={{ background: 'transparent', padding: 8 }}
+        style={{ background: 'transparent' }}
       >
-        <div className="pointer-events-auto" data-overlay-interactive>
-          <OverlayInputBox
-            windowed
-            showResponseBox={showResponseBox}
-            onToggleResponseBox={handleToggleResponseBox}
-            onSwitchToDesktop={handleSwitchToDesktop}
-            dragOffset={boxOffsets.pill}
-            registerDragEl={dragApi.pill.ref}
-            onBoxDragStart={dragApi.pill.onStart}
-          />
-        </div>
-        {/* Chat answer — in the same content-sized window (no separate window,
-            so no second app instance to overwhelm the backend). */}
-        {!liveActive && (
+        <div
+          ref={clusterRef}
+          id="overlay-root"
+          className="absolute left-1/2 -translate-x-1/2 top-6 flex flex-col items-center gap-2 w-fit"
+          style={{ background: 'transparent', padding: 8 }}
+        >
           <div className="pointer-events-auto" data-overlay-interactive>
-            <OverlayResponseBox
-              isVisible={showResponseBox}
+            <OverlayInputBox
               windowed
-              dragOffset={boxOffsets.chat}
-              registerDragEl={dragApi.chat.ref}
-              onBoxDragStart={dragApi.chat.onStart}
+              showResponseBox={showResponseBox}
+              onToggleResponseBox={handleToggleResponseBox}
+              onSwitchToDesktop={handleSwitchToDesktop}
+              dragOffset={boxOffsets.pill}
+              registerDragEl={dragApi.pill.ref}
+              onBoxDragStart={dragApi.pill.onStart}
             />
           </div>
-        )}
-        <OverlayLiveHintBubble
-          windowed
-          dragOffset={boxOffsets.live}
-          registerDragEl={dragApi.live.ref}
-          onBoxDragStart={dragApi.live.onStart}
-        />
-        <OverlayTypingPill windowed />
-        <OverlayAppearancePopover windowed />
+          {/* Chat answer — in the same window (no separate window, so no second
+              app instance to overwhelm the backend). */}
+          {!liveActive && (
+            <div className="pointer-events-auto" data-overlay-interactive>
+              <OverlayResponseBox
+                isVisible={showResponseBox}
+                windowed
+                dragOffset={boxOffsets.chat}
+                registerDragEl={dragApi.chat.ref}
+                onBoxDragStart={dragApi.chat.onStart}
+              />
+            </div>
+          )}
+          <OverlayLiveHintBubble
+            windowed
+            dragOffset={boxOffsets.live}
+            registerDragEl={dragApi.live.ref}
+            onBoxDragStart={dragApi.live.onStart}
+          />
+          <OverlayTypingPill windowed />
+          <OverlayAppearancePopover windowed />
+        </div>
       </div>
     );
   }

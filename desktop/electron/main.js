@@ -901,25 +901,29 @@ function recreateOverlayAfterCrash(why) {
 function createOverlayWindow() {
   if (overlayWindow && !overlayWindow.isDestroyed()) return;
 
-  // Content-sized control window (Phase 2): starts small and the renderer
-  // resizes it to fit the pill/menus cluster via overlay:resize-to-content.
-  // No longer full-screen — so the control surface can't black out the desktop.
+  // Fixed full work-area transparent window — never moved or resized after
+  // creation. On Windows a transparent window whose geometry changes desyncs
+  // from the Chromium paint by a frame (the OS moves/resizes on one frame, the
+  // renderer repaints the new region a frame later), which is what made the
+  // cluster flicker and left-shift on open and on app-switch. A window that
+  // never changes geometry is laid out entirely in CSS, so nothing moves at the
+  // OS level and there is nothing to desync. It can't black out the desktop:
+  // it's transparent + content-protected, exactly like the annotation window.
   const primaryDisplay = screen.getPrimaryDisplay();
   const wa = primaryDisplay.workArea;
-  const CTRL_W = 600;
-  const CTRL_H = 160;
 
   overlayWindow = new BrowserWindow({
-    x: Math.round(wa.x + (wa.width - CTRL_W) / 2),
-    y: Math.round(wa.y + 24),
-    width: CTRL_W,
-    height: CTRL_H,
+    x: wa.x,
+    y: wa.y,
+    width: wa.width,
+    height: wa.height,
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
     alwaysOnTop: true,
     skipTaskbar: true,
     resizable: false,
+    movable: false,
     // macOS draws a native drop shadow around the computed content bounds of
     // transparent frameless windows. With multiple floating panels (input pill,
     // bubble, portaled model menu), that bounding region grows as panels open
@@ -1094,10 +1098,12 @@ function activateOverlay(sessionId) {
   // Remember which session is on the overlay so crash-recovery can restore it.
   activeOverlaySessionId = sessionId;
 
-  // Position the content-sized control window near the top-center of the
-  // display the desktop window is on (the renderer drives its actual size via
-  // overlay:resize-to-content). mainWindow can be null if the desktop window was
-  // closed but the overlay survived — fall back to the primary display.
+  // Pin the overlay to the full work-area of the display the desktop window is
+  // on, so it covers exactly one monitor and the CSS-positioned cluster lands
+  // where expected. mainWindow can be null if the desktop window was closed but
+  // the overlay survived — fall back to the primary display. This is the only
+  // setBounds call; the window never moves or resizes again while shown, which
+  // is what keeps the cluster from flickering/left-shifting.
   const mainBounds = (mainWindow && !mainWindow.isDestroyed())
     ? mainWindow.getBounds()
     : null;
@@ -1105,12 +1111,7 @@ function activateOverlay(sessionId) {
     ? screen.getDisplayMatching(mainBounds)
     : screen.getPrimaryDisplay();
   const wa = display.workArea;
-  const [cw] = overlayWindow.getSize();
-  overlayWindow.setPosition(
-    Math.round(wa.x + (wa.width - cw) / 2),
-    Math.round(wa.y + 24),
-    false,
-  );
+  overlayWindow.setBounds({ x: wa.x, y: wa.y, width: wa.width, height: wa.height }, false);
 
   // Re-assert float-above-everything right before showing — macOS may have
   // dropped it since the last show (app/Space switch, fullscreen entry).
@@ -1767,22 +1768,11 @@ ipcMain.on('set-ignore-mouse', (event, ignore, opts) => {
   if (win) win.setIgnoreMouseEvents(ignore, opts || {});
 });
 
-// Renderer reports the bounding size of its visible content; size the window to
-// fit. This is what keeps overlay panels small (content-sized) instead of
-// full-screen — so a GPU/compositor failure can only black out the tiny panel
-// region, never the whole desktop.
-ipcMain.on('overlay:resize-to-content', (event, size) => {
-  const win = senderOverlayPanel(event);
-  if (!win) return;
-  // Ignore content-resize for the control window while it's expanded for a
-  // full-screen modal — the fullscreen toggle owns its bounds then.
-  if (win === overlayWindow && controlIsFullscreen) return;
-  const w = Math.max(1, Math.round(size?.width || 0));
-  const h = Math.max(1, Math.round(size?.height || 0));
-  if (w <= 1 || h <= 1) return;
-  const [cw, ch] = win.getSize();
-  if (cw === w && ch === h) return;
-  win.setSize(w, h, false);
+// No-op: the overlay is now a fixed full work-area window laid out in CSS, so
+// the renderer never resizes it. Kept as a stub so a stale renderer that still
+// calls it doesn't error. (Other overlay panels, if any, are unaffected.)
+ipcMain.on('overlay:resize-to-content', () => {
+  /* intentionally empty — overlay geometry is fixed; see createOverlayWindow */
 });
 
 // Drag: renderer reports a cursor delta from a drag handle; move the panel
@@ -1795,29 +1785,11 @@ ipcMain.on('overlay:move-by', (event, delta) => {
   win.setPosition(Math.round(x + (delta?.dx || 0)), Math.round(y + (delta?.dy || 0)), false);
 });
 
-// Full-screen modals (search, confirm dialog) render as inset-0 overlays that
-// need the whole screen to center correctly. While one is open the control
-// window temporarily expands to full-screen, then shrinks back to content-size.
-let controlIsFullscreen = false;
-ipcMain.on('overlay:control-fullscreen', (_event, full) => {
-  if (!overlayWindow || overlayWindow.isDestroyed()) return;
-  const want = !!full;
-  if (want === controlIsFullscreen) return;
-  controlIsFullscreen = want;
-  const mainBounds = (mainWindow && !mainWindow.isDestroyed()) ? mainWindow.getBounds() : null;
-  const display = mainBounds ? screen.getDisplayMatching(mainBounds) : screen.getPrimaryDisplay();
-  const wa = display.workArea;
-  if (want) {
-    overlayWindow.setBounds({ x: wa.x, y: wa.y, width: wa.width, height: wa.height }, false);
-  } else {
-    // Back to content-size: re-center near the top; resize-to-content then
-    // corrects the actual dimensions on the next renderer report.
-    const cw = 560;
-    overlayWindow.setBounds(
-      { x: Math.round(wa.x + (wa.width - cw) / 2), y: Math.round(wa.y + 24), width: cw, height: 160 },
-      false,
-    );
-  }
+// No-op: the overlay is already a fixed full work-area window, so full-screen
+// modals (search, confirm dialog) center correctly without any window resize.
+// Kept as a stub so a stale renderer that still calls it doesn't error.
+ipcMain.on('overlay:control-fullscreen', () => {
+  /* intentionally empty — overlay is always full work-area; see createOverlayWindow */
 });
 
 
