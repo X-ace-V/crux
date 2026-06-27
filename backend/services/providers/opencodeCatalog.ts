@@ -18,6 +18,8 @@ export interface CatalogProvider {
   name: string;
   /** Env var name(s) the provider's API key maps to (e.g. ['COHERE_API_KEY']). */
   env: string[];
+  /** Model ids the provider exposes (the keys of its `models` map). */
+  modelIds: string[];
 }
 
 const catalogPath = (): string =>
@@ -35,11 +37,12 @@ const load = (): Map<string, CatalogProvider> => {
     const byId = new Map<string, CatalogProvider>();
     for (const [id, entry] of Object.entries(raw ?? {})) {
       if (!id || typeof entry !== 'object' || entry === null) continue;
-      const provider = entry as { name?: unknown; env?: unknown };
+      const provider = entry as { name?: unknown; env?: unknown; models?: unknown };
       byId.set(id, {
         id,
         name: typeof provider.name === 'string' && provider.name ? provider.name : id,
         env: Array.isArray(provider.env) ? provider.env.filter((e): e is string => typeof e === 'string') : [],
+        modelIds: provider.models && typeof provider.models === 'object' ? Object.keys(provider.models as object) : [],
       });
     }
     cache = { mtimeMs: stat.mtimeMs, byId };
@@ -63,3 +66,7 @@ export const isCatalogProvider = (id: string): boolean => load().has(id);
 
 /** The env var an arbitrary provider's API key should be injected as. */
 export const catalogEnvVar = (id: string): string | null => load().get(id)?.env[0] ?? null;
+
+/** Model ids a provider exposes — used to populate the chat model picker for
+ *  long-tail providers connected via the catalog. */
+export const getCatalogModelIds = (id: string): string[] => load().get(id)?.modelIds ?? [];

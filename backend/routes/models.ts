@@ -9,7 +9,7 @@ import {
   deleteProviderKey,
   getProviderKey,
 } from '../services/storage/apiKeys.js';
-import { listCatalogProviders, getCatalogProvider } from '../services/providers/opencodeCatalog.js';
+import { listCatalogProviders, getCatalogProvider, getCatalogModelIds } from '../services/providers/opencodeCatalog.js';
 import { providerLogoUrl } from '../services/providers/providerLogos.js';
 import { authenticate } from '../services/session/opencode.js';
 import { removeProviderFromAuthJson } from '../services/session/subscriptionAuth.js';
@@ -299,10 +299,14 @@ export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyRepl
       .filter((provider) => provider.id !== 'opencode')
       .map(async (provider) => {
       const hasSubscription = connectedSubs.has(provider.id);
+      // Long-tail providers (connected via the catalog picker) carry their model
+      // list from the catalog so the chat model picker can surface + select them.
+      const isLongTail = !FEATURED_PROVIDER_IDS.has(provider.id);
       return {
         ...provider,
         name: PROVIDER_NAMES[provider.id] || getCatalogProvider(provider.id)?.name || provider.id,
         logo: providerLogoUrl(provider.id),
+        ...(isLongTail && { models: getCatalogModelIds(provider.id) }),
         hasSubscription,
         ...(hasSubscription && { models: await subModels(provider.id) }),
       };
