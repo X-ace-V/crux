@@ -137,9 +137,12 @@ const ProviderSelectorModal = ({ isOpen, onClose, onConnected }: ProviderSelecto
             <h2 className="text-base font-semibold text-black dark:text-white font-family-satoshi">Connect a provider</h2>
             <button
               onClick={onClose}
-              className="text-xs text-light-text-secondary dark:text-gray-400 hover:opacity-80 cursor-pointer font-family-satoshi"
+              aria-label="Close"
+              className="text-light-text-secondary dark:text-gray-400 hover:opacity-80 cursor-pointer transition-opacity"
             >
-              esc
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
             </button>
           </div>
 
@@ -216,9 +219,12 @@ const ProviderSelectorModal = ({ isOpen, onClose, onConnected }: ProviderSelecto
               </div>
               <button
                 onClick={clearSelected}
-                className="text-xs text-light-text-secondary dark:text-gray-400 hover:opacity-80 cursor-pointer font-family-satoshi shrink-0"
+                aria-label="Back"
+                className="text-light-text-secondary dark:text-gray-400 hover:opacity-80 cursor-pointer transition-opacity shrink-0"
               >
-                esc
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
               </button>
             </div>
             <input
