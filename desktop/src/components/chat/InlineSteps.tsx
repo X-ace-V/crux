@@ -11,6 +11,11 @@ import { getUploadedImageUrl } from '../../api/workspaceApi';
 import ChevronDown from '../../assets/chevron-down.svg';
 import ChevronDownWhite from '../../assets/chevron-down-white.svg';
 
+// In the overlay the surface is always dark (frosted glass over the desktop),
+// regardless of the app's light/dark theme, so the chevron must be white there.
+const isOverlayDoc = () =>
+  typeof document !== 'undefined' && document.documentElement.classList.contains('overlay');
+
 interface InlineStepsProps {
   blocks: InlineBlock[];
   isStreaming?: boolean;
@@ -29,7 +34,7 @@ const ReasoningSection = ({
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const { theme } = useTheme();
-  const chevronIcon = theme === 'dark' ? ChevronDownWhite : ChevronDown;
+  const chevronIcon = (theme === 'dark' || isOverlayDoc()) ? ChevronDownWhite : ChevronDown;
 
   if (steps.length === 0) return null;
 
@@ -129,7 +134,7 @@ const ToolItemRow = ({
   const [isExpanded, setIsExpanded] = useState(false);
   const [showLightbox, setShowLightbox] = useState(false);
   const { theme } = useTheme();
-  const chevronIcon = theme === 'dark' ? ChevronDownWhite : ChevronDown;
+  const chevronIcon = (theme === 'dark' || isOverlayDoc()) ? ChevronDownWhite : ChevronDown;
 
   const detailText = item.detail || '';
   const extraFields = item.input ? getExtraFields(item.input, detailText) : [];
