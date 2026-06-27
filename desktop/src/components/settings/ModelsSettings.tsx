@@ -8,6 +8,8 @@ import type { ProviderStatus } from "../../types/workspace";
 import useIsMobile from "../../hooks/useIsMobile";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
 import LocalModelsSettings from "./LocalModelsSettings";
+import ProviderSelectorModal from "./ProviderSelectorModal";
+import ProviderLogo from "../common/ProviderLogo";
 
 import OpenAIWhite from "../../assets/openai-white.svg";
 import OpenAIBlack from "../../assets/openai-black.svg";
@@ -88,6 +90,7 @@ const ModelsSettings = () => {
   const [borderStates, setBorderStates] = useState<Record<string, BorderState>>({});
   const [toast, setToast] = useState<Toast | null>(null);
   const [editing, setEditing] = useState<Record<string, boolean>>({});
+  const [showCatalog, setShowCatalog] = useState(false);
   const borderTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -152,7 +155,7 @@ const ModelsSettings = () => {
     classifyError(extractErrorMessage(err, fallback)).message;
 
   const handleSave = async (id: string) => {
-    const key = apiKeys[id];
+    const key = apiKeys[id] ?? '';
     if (!key.trim()) return;
 
     setSaving((prev) => ({ ...prev, [id]: true }));
@@ -210,6 +213,18 @@ const ModelsSettings = () => {
     return 'border-transparent focus:border-accent dark:focus:border-accent-dark';
   };
 
+  // Featured rows + any long-tail providers connected via the catalog picker
+  // (present in providerStatuses but not built-in). Long-tail rows have no bundled
+  // icon, so ProviderLogo renders an identicon. They sit between the models and
+  // tools sections so the Tools/Local header still precedes the first tool row.
+  type DisplayProvider = { id: string; name: string; darkIcon?: string; lightIcon?: string; logo?: string | null };
+  const knownIds = new Set(ALL_PROVIDERS.map((p) => p.id));
+  const extraProviders: DisplayProvider[] = Object.values(providerStatuses)
+    .filter((s) => s.hasKey && !s.isLocal && !knownIds.has(s.id) && s.id !== 'opencode-go')
+    .map((s) => ({ id: s.id, name: s.name || s.id, logo: s.logo ?? null }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const displayProviders: DisplayProvider[] = [...MODEL_PROVIDERS, ...extraProviders, ...TOOL_PROVIDERS];
+
   return (
     <div className="relative">
       {toast && (
@@ -248,15 +263,25 @@ const ModelsSettings = () => {
         </div>
       )}
 
-      <h2 className="text-md font-semibold text-black dark:text-white font-family-satoshi mb-2">
-        Models
-      </h2>
-      <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-8">
-        Securely connect any AI model to Crux by adding your API key
-      </p>
+      <div className="flex items-start justify-between gap-3 mb-8">
+        <div>
+          <h2 className="text-md font-semibold text-black dark:text-white font-family-satoshi mb-2">
+            Models
+          </h2>
+          <p className="text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi">
+            Securely connect any AI model to Crux by adding your API key
+          </p>
+        </div>
+        <button
+          onClick={() => setShowCatalog(true)}
+          className="shrink-0 px-4 py-1.5 rounded-lg border border-[#d1d1d1] dark:border-dark-circle-bg text-light-text-primary dark:text-white text-xs font-family-satoshi hover:bg-[#f0f0f0] dark:hover:bg-dark-input transition-colors cursor-pointer"
+        >
+          View more
+        </button>
+      </div>
 
       <div className="flex flex-col gap-4">
-        {ALL_PROVIDERS.map((provider) => {
+        {displayProviders.map((provider) => {
           const isFirstTool = TOOL_PROVIDERS[0]?.id === provider.id;
           const toolSection = isFirstTool ? (
             <div key="local-and-tools-header">
@@ -269,7 +294,10 @@ const ModelsSettings = () => {
               </div>
             </div>
           ) : null;
-          const icon = isDark ? provider.darkIcon : provider.lightIcon;
+          // Featured providers ship a bundled dark/light icon pair (theme-adaptive);
+          // long-tail providers fall back to the single-colour models.dev logo.
+          const hasBundledIcon = !!(provider.darkIcon || provider.lightIcon);
+          const icon = (isDark ? provider.darkIcon : provider.lightIcon) ?? provider.logo ?? undefined;
           const isVisible = visibleKeys[provider.id];
           const status = providerStatuses[provider.id];
           const hasKey = status?.hasKey ?? false;
@@ -282,15 +310,13 @@ const ModelsSettings = () => {
           const showMasked = hasKey && !isEditing && !apiKeys[provider.id];
           const inputValue = subConnected
             ? ''
-            : (showMasked ? '••••••••••••••••••••' : apiKeys[provider.id]);
+            : (showMasked ? '••••••••••••••••••••' : (apiKeys[provider.id] ?? ''));
 
           const card = (
             <div key={provider.id}>
               <div className={`${isMobile ? 'flex flex-col gap-2' : 'flex items-center gap-3'}`}>
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-white dark:bg-dark-input shrink-0">
-                    <img src={icon} alt={provider.name} className="w-5 h-5" />
-                  </div>
+                  <ProviderLogo name={provider.name} src={icon} adaptiveLogo={hasBundledIcon} size={40} className="shrink-0" />
                   <div className={isMobile ? '' : 'w-24 shrink-0'}>
                     <span className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi whitespace-nowrap">
                       {provider.name}
@@ -340,7 +366,7 @@ const ModelsSettings = () => {
                 <div className={`flex gap-2 ${isMobile ? '' : 'shrink-0'}`}>
                   <button
                     onClick={() => handleSave(provider.id)}
-                    disabled={isSaving || subConnected || !apiKeys[provider.id].trim()}
+                    disabled={isSaving || subConnected || !(apiKeys[provider.id] ?? '').trim()}
                     className={`${isMobile ? 'flex-1' : ''} px-4 py-1.5 rounded-lg border border-[#d1d1d1] dark:border-dark-circle-bg text-light-text-primary dark:text-white text-xs font-family-satoshi hover:bg-[#f0f0f0] dark:hover:bg-dark-input transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed`}
                   >
                     {isSaving ? <span className="shimmer-text">Saving</span> : "Save"}
@@ -360,6 +386,16 @@ const ModelsSettings = () => {
           return toolSection ? <>{toolSection}{card}</> : card;
         })}
       </div>
+
+      <ProviderSelectorModal
+        isOpen={showCatalog}
+        onClose={() => setShowCatalog(false)}
+        onConnected={() => {
+          showFeedback('catalog', 'success', 'Connected');
+          loadProviders();
+          workspaceContext?.refreshProviders();
+        }}
+      />
     </div>
   );
 };

@@ -444,6 +444,22 @@ export const fetchProviders = async (): Promise<ProviderStatus[]> => {
   return data.providers;
 };
 
+/** A provider from the full opencode catalog (models.dev) — used by the
+ *  "Connect a provider" picker. `featured` ids already have a built-in Keys row. */
+export interface CatalogProvider {
+  id: string;
+  name: string;
+  hasKey: boolean;
+  featured: boolean;
+  /** models.dev brand logo URL, or null when none exists (use an identicon). */
+  logo: string | null;
+}
+
+export const fetchProviderCatalog = async (): Promise<CatalogProvider[]> => {
+  const { data } = await api.get('/models/providers/catalog');
+  return data.providers;
+};
+
 export const saveProviderKeyApi = async (
   providerId: string,
   apiKey: string

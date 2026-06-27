@@ -442,6 +442,8 @@ export interface ProviderStatus {
   name: string;
   hasKey: boolean;
   savedAt?: string;
+  /** models.dev brand logo URL for long-tail providers (featured ones use bundled assets). */
+  logo?: string | null;
   /** Local endpoint provider (Ollama etc.) — no API key, dynamic model list. */
   isLocal?: boolean;
   models?: string[];
