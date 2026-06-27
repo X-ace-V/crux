@@ -329,9 +329,14 @@ const OverlayRoot = () => {
             registerDragEl={dragApi.live.ref}
             onBoxDragStart={dragApi.live.onStart}
           />
-          <OverlayTypingPill windowed />
-          <OverlayAppearancePopover windowed />
         </div>
+        {/* Rendered OUTSIDE the cluster: the cluster's -translate-x-1/2 transform
+            is a containing block for position:fixed, so a pill/popover nested in
+            it would anchor to the cluster, not the screen. As siblings of the
+            cluster (no `windowed` prop) they use their own default
+            `fixed left-1/2 bottom-6` and sit at the bottom of the screen. */}
+        <OverlayTypingPill />
+        <OverlayAppearancePopover />
       </div>
     );
   }
