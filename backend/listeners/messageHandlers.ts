@@ -23,6 +23,8 @@ import {
 import { processQueuedDiffs } from './sessionHandlers.js';
 import { recordUsage } from '../services/usage/usage.js';
 import { getModelPricing } from '../services/usage/modelPricing.js';
+import { getModelLimit } from '../services/usage/modelLimits.js';
+import { setLastContextUsage } from '../services/usage/contextUsage.js';
 import { createLogger } from '../utils/logger.js';
 import { event, errorTracker } from '../services/analytics/index.js';
 import { classifyProviderError } from '../utils/errors/providerErrors.js';
@@ -790,6 +792,40 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
 
       recordPromise.catch((err) => {
         log.error('Failed to record usage:', err);
+      });
+
+      // ── Context-window usage meter ─────────────────────────────────────
+      // "used" mirrors opencode's displayed figure: the latest turn's
+      // input+output+reasoning+cache.read+cache.write. opencode re-feeds the
+      // full history each turn, so this is cumulative by nature — never sum
+      // across turns. percent = round(used / model.limit.context * 100).
+      // Limit comes from the SDK's live catalog (never hardcoded). Fire-and-
+      // forget: a context-meter failure must not block completion handling.
+      const used = input + output + reasoning + cacheRead + cacheWrite;
+      const contextPromise = (async () => {
+        const limit = await getModelLimit(client, providerId, modelId);
+        const contextLimit = limit?.context || 0;
+        if (!contextLimit) {
+          log.debug(`No context limit for ${providerId}/${modelId} — skipping meter`);
+          return;
+        }
+        const percent = Math.round((used / contextLimit) * 100);
+        const payload = {
+          sessionId,
+          messageId: dbMessageId,
+          used,
+          limit: contextLimit,
+          percent,
+          model: modelId,
+          tokens: { input, output, reasoning, cacheRead, cacheWrite },
+        };
+        setLastContextUsage(sessionId, payload);
+        log.info(`Context | ${modelId} | ${used} / ${contextLimit} (${percent}%)`);
+        sendSSE('context_usage', payload);
+      })();
+
+      contextPromise.catch((err) => {
+        log.error('Failed to compute context usage:', err);
       });
     }
 

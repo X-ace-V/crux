@@ -137,6 +137,30 @@ export interface SessionState {
   lastActiveConnectorsPrompt: string | null;
 }
 
+// ── Context Usage ──
+
+// Snapshot of the latest assistant turn's context-window usage for a session.
+// `used` is the latest turn's input+output+reasoning+cache.read+cache.write —
+// cumulative by nature (opencode re-feeds the full history each turn), so this
+// already reflects the whole session; never sum across turns. `percent` is
+// round(used / limit * 100). Stored in a process-level map (contextUsage.ts)
+// so it outlives SessionState and is shared across windows on one backend.
+export interface ContextUsagePayload {
+  sessionId: string;
+  messageId: string;
+  used: number;
+  limit: number;
+  percent: number;
+  model: string;
+  tokens: {
+    input: number;
+    output: number;
+    reasoning: number;
+    cacheRead: number;
+    cacheWrite: number;
+  };
+}
+
 // ── Event Buffer (network resilience) ──
 
 export interface EventBufferEntry {
