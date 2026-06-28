@@ -103,6 +103,7 @@ export type InlineBlock =
   | { type: 'text'; content: string; key?: string; agentName?: string; agentDisplayName?: string; agentColor?: string }
   | { type: 'agent_switch'; agentName: string; displayName: string; color: string; description?: string }
   | { type: 'mcp_card'; app: McpAppData; toolEventId: string }
+  | { type: 'compaction'; model: string; status: 'start' | 'done'; durationMs?: number }
 
 export interface Message {
   role: 'user' | 'agent';
@@ -118,6 +119,9 @@ export interface Message {
   mcpApps?: McpAppData[];
   activeToolCalls?: ActiveToolCall[];
   inlineBlocks?: InlineBlock[];
+  // Standalone "Context compacted" separator message. Marks a boundary so the
+  // streaming logic never reopens it or merges the following summary into it.
+  isCompactionDivider?: boolean;
   // 'interrupted' means the OpenCode server crashed mid-response — the UI
   // renders a muted footer on the bubble so the user knows to retry.
   status?: 'complete' | 'interrupted';

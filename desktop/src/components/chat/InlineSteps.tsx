@@ -266,6 +266,32 @@ const AgentSwitchSection = ({
   );
 };
 
+// Full-width conversation separator marking a context compaction. While running,
+// the centered label carries an accent-coloured shimmer sweep (the text itself
+// stays muted); once done it settles to "Context compacted".
+//
+// PURE function of `status` — no local state, no timer. An earlier timer-based
+// minimum-visible hold could strand the label on "Compacting context" even after
+// the `done` block had arrived (the timer's flag never flipped). Deriving the
+// label directly from the block status makes a stuck state impossible: the moment
+// the store's compaction block is `done`, this renders "Context compacted". The
+// real start→done window (~1-2s of summarize) is long enough to see the shimmer,
+// so no artificial hold is needed.
+const CompactionSection = ({ status }: { status: 'start' | 'done' }) => {
+  const inProgress = status !== 'done';
+  return (
+    <div className="flex items-center gap-3 my-4 text-[#808080] dark:text-[#808080] select-none">
+      <div className="flex-1 h-px bg-current opacity-15" />
+      <span
+        className={`text-xs font-medium font-family-satoshi whitespace-nowrap ${inProgress ? 'animate-text-shimmer-accent' : ''}`}
+      >
+        {inProgress ? 'Compacting context' : 'Context compacted'}
+      </span>
+      <div className="flex-1 h-px bg-current opacity-15" />
+    </div>
+  );
+};
+
 const TextSection = ({ content, mcpApps, isStreaming }: { content: string; mcpApps?: McpAppData[]; isStreaming?: boolean }) => {
   if (!content) return null;
   return (
@@ -332,6 +358,14 @@ const InlineSteps = ({ blocks, isStreaming = false, mcpApps, webSearchApps }: In
           return (
             <div key={`mcp-${block.toolEventId}`} className="my-3">
               <McpAppCard app={block.app} />
+            </div>
+          );
+        }
+
+        if (block.type === 'compaction') {
+          return (
+            <div key={`compaction-${index}`} className={spacingClass}>
+              <CompactionSection status={block.status} />
             </div>
           );
         }

@@ -123,6 +123,16 @@ export interface SSEContextUsageEvent {
   };
 }
 
+export interface SSEAgentCompactionEvent {
+  id: string;
+  messageId: string;
+  sessionId: string;
+  model: string;
+  auto?: boolean;
+  status: 'start' | 'done';
+  durationMs?: number;
+}
+
 export interface SSEAgentStreamEvent {
   id: string;
   messageId?: string;

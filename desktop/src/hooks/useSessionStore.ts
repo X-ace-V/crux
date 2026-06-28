@@ -10,6 +10,7 @@ import type {
   SSEAgentToolEvent,
   SSEFileChangeEvent,
   SSEContextUsageEvent,
+  SSEAgentCompactionEvent,
   SelectedModel,
 } from '../types/workspace';
 import type { Message, ThinkingStep, InlineBlock } from '../types/chat';
@@ -299,7 +300,7 @@ function syncThinkingStepsToMessages(s: SessionLiveState): void {
     return;
   }
 
-  if (!lastMsg || lastMsg.role === 'user') {
+  if (!lastMsg || lastMsg.role === 'user' || lastMsg.isCompactionDivider) {
     s.messages = [
       ...msgs,
       {
@@ -345,7 +346,7 @@ function syncStreamingTextToMessages(s: SessionLiveState): void {
     return;
   }
 
-  if (!lastMsg || lastMsg.role === 'user') {
+  if (!lastMsg || lastMsg.role === 'user' || lastMsg.isCompactionDivider) {
     s.messages = [
       ...msgs,
       {
@@ -626,8 +627,10 @@ function syncInlineBlocksToMessages(s: SessionLiveState): void {
     return;
   }
 
-  // If no streaming agent message exists yet, create one
-  if (!lastMsg || lastMsg.role === 'user') {
+  // If no streaming agent message exists yet, create one. The compaction divider
+  // counts as a boundary (like a user message) so the summary that streams after
+  // it starts its OWN bubble instead of being merged into the divider.
+  if (!lastMsg || lastMsg.role === 'user' || lastMsg.isCompactionDivider) {
     s.messages = [
       ...msgs,
       {
@@ -686,6 +689,9 @@ function reopenLastAgentMessage(s: SessionLiveState): boolean {
   const lastIdx = s.messages.length - 1;
   const lastMsg = s.messages[lastIdx];
   if (!lastMsg || lastMsg.role !== 'agent' || lastMsg.isStreaming) return false;
+  // Never reopen the compaction divider — it's a standalone boundary. The
+  // summary that streams next must start its own bubble, not merge into it.
+  if (lastMsg.isCompactionDivider) return false;
 
   s.messages = [...s.messages];
   s.messages[lastIdx] = { ...lastMsg, isStreaming: true };
@@ -1358,6 +1364,68 @@ export const useSessionStore = () => {
     }
   }, []);
 
+  // Compaction renders as its own full-width separator in the message flow, so
+  // it lives as a standalone synthetic agent message (flagged isCompactionDivider)
+  // carrying a single compaction inline block. 'start' keys it `compaction-<id>`;
+  // 'done' re-keys it `compaction-<id>-done` (see the CRITICAL note below).
+  // isCompactionDivider makes the streaming helpers treat it as a boundary so a
+  // following summary (auto-compaction) starts its own bubble instead of being
+  // merged into the divider. The divider also persists: the backend writes a
+  // `compaction` marker message on done and loadSession rebuilds it on reload.
+  const applyCompactionBlock = (sessionId: string, compactionMsgId: string, block: InlineBlock) => {
+    const s = mapRef.current.get(sessionId);
+    if (!s) return;
+    // CRITICAL: 'done' must use a DIFFERENT messageId (→ React key) than 'start'.
+    // In the chat list, an in-place update to the SAME key does not repaint the
+    // divider (observed: 'start', which appends a new key, always renders; 'done',
+    // an in-place same-key update, never did — leaving it stuck on "Compacting
+    // context"). By keying 'done' as `${id}-done`, React unmounts the start
+    // divider and mounts a fresh done divider — the proven-reliable mount path.
+    const startId = compactionMsgId;
+    const doneId = `${compactionMsgId}-done`;
+    const targetId = (block as { status?: string }).status === 'done' ? doneId : startId;
+    const dividerMsg = {
+      role: 'agent' as const,
+      content: '',
+      messageId: targetId,
+      isStreaming: false,
+      isAgentMode: true,
+      isCompactionDivider: true,
+      inlineBlocks: [block],
+    };
+    // Replace any prior divider for THIS compaction (start or done) in place so
+    // position is preserved; otherwise append.
+    const existingIdx = s.messages.findIndex(
+      (m) => m.messageId === startId || m.messageId === doneId,
+    );
+    if (existingIdx >= 0) {
+      s.messages = [...s.messages];
+      s.messages[existingIdx] = dividerMsg;
+    } else {
+      s.messages = [...s.messages, dividerMsg];
+    }
+    if (isActive(sessionId) && syncRef.current) {
+      syncRef.current.setMessages(s.messages);
+    }
+  };
+
+  const processCompaction = useCallback((sessionId: string, data: SSEAgentCompactionEvent) => {
+    if (!mapRef.current.get(sessionId)) {
+      mapRef.current.set(sessionId, createEmptyState());
+    }
+
+    const compactionMsgId = `compaction-${data.messageId}`;
+    // Apply the backend state immediately — never defer, so the step can't get
+    // stuck on "start" if the active session shifts. CompactionSection renders
+    // the label as a pure function of status (no timer), so it can't strand.
+    applyCompactionBlock(sessionId, compactionMsgId, {
+      type: 'compaction',
+      model: data.model,
+      status: data.status === 'done' ? 'done' : 'start',
+      durationMs: data.durationMs,
+    });
+  }, []);
+
   const processIdleEvent = useCallback((sessionId: string) => {
     const s = mapRef.current.get(sessionId);
     if (!s) return;
@@ -1595,6 +1663,7 @@ export const useSessionStore = () => {
     processToolEvent,
     processFileChangeEvent,
     processContextUsage,
+    processCompaction,
     processIdleEvent,
     markCancelled,
     processThinkingComplete,

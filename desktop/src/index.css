@@ -260,6 +260,44 @@ html, body {
   }
 }
 
+/* Accent-tinted shimmer — the text stays a muted grey and an ACCENT-coloured
+   band sweeps across it (the highlight is the palette colour, not the whole
+   text). Used by the in-progress "Compacting context" label. */
+.animate-text-shimmer-accent {
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: text-shimmer 1.8s linear infinite;
+  will-change: background-position;
+  background-image: repeating-linear-gradient(
+    90deg,
+    #8f8f8f 0%,
+    #8f8f8f 42%,
+    var(--color-accent) 50%,
+    #8f8f8f 58%,
+    #8f8f8f 100%
+  );
+}
+
+/* Dark surface: darker grey base, same accent highlight band. */
+.dark .animate-text-shimmer-accent {
+  background-image: repeating-linear-gradient(
+    90deg,
+    #5a5a5a 0%,
+    #5a5a5a 42%,
+    var(--color-accent) 50%,
+    #5a5a5a 58%,
+    #5a5a5a 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-text-shimmer-accent {
+    animation: none;
+  }
+}
+
 /* ── Tinted progress shimmer ───────────────────────────────────────────────
    A loading cue that REPLACES spinners next to text. Unlike .animate-text-
    shimmer (always grey), each variant keeps the element's own resting colour

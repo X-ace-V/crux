@@ -10,6 +10,7 @@ import type {
   SSEAgentToolEvent,
   SSEFileChangeEvent,
   SSEContextUsageEvent,
+  SSEAgentCompactionEvent,
   SSEErrorEvent,
   SSESessionUpdatedEvent,
   SSEAgentSwitchEvent,
@@ -301,6 +302,13 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
       const data: SSEContextUsageEvent = JSON.parse(e.data);
       if (!data.sessionId) return;
       storeRef.current.processContextUsage(data.sessionId, data);
+    });
+
+    eventSource.addEventListener('agent_compaction', (e) => {
+      trackSeq(e as MessageEvent);
+      const data: SSEAgentCompactionEvent = JSON.parse(e.data);
+      if (!data.sessionId) return;
+      storeRef.current.processCompaction(data.sessionId, data);
     });
 
     eventSource.addEventListener('message_complete', (e) => {
